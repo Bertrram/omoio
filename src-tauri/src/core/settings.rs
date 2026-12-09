@@ -68,6 +68,14 @@ pub struct Settings {
     /// for; any other has the one keyboard_pad.rs picks for it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mouse_aims: std::collections::BTreeMap<String, String>,
+    /// Cemu's VSync for a Wii U game, by title id, in the words the game
+    /// settings sheet shows. Only games someone chose for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub vsyncs: std::collections::BTreeMap<String, String>,
+    /// Cemu's own VSync from before Omoio changed it for a game, put back
+    /// for the next game that has none chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vsync_kept: Option<String>,
     /// The language games start in on every console, by core::language's
     /// id. None leaves every emulator as it is and writes nothing anywhere,
     /// so nothing changes for someone who never picks one.
@@ -114,6 +122,8 @@ impl Default for Settings {
             recent_toypad: Vec::new(),
             portal_button: default_portal_button(),
             mouse_aims: Default::default(),
+            vsyncs: Default::default(),
+            vsync_kept: None,
             game_language: None,
             language_kept: Default::default(),
             region: None,
@@ -170,6 +180,8 @@ mod tests {
             recent_toypad: Vec::new(),
             portal_button: "Back".to_string(),
             mouse_aims: [("0005000010181f00".to_string(), "Right stick".to_string())].into(),
+            vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
+            vsync_kept: Some("0".to_string()),
             game_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
             region: Some("eu-en".to_string()),
