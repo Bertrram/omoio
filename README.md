@@ -55,7 +55,7 @@ issue.
 - For PS3 games, official updates and RPCS3's settings for each game. Saves are
   backed up before every update. Homebrew installs from a .pkg you already
   have.
-- For Wii U games, Cemu's settings for each game. Unpacked folders and .wua
+- For Wii U games, Cemu's settings for each game, VSync included. Unpacked folders and .wua
   files work as they are, and disc images are read with your own keys.
 - For Wii and GameCube games, disc images play where they are, and so do a
   disc's files unpacked into a folder. In a Wii game your pad is a Wii Remote
@@ -89,7 +89,7 @@ game instead, and these games have it so far:
 
 - Skylanders Spyro's Adventure on PS3 and Wii, through RPCS3 and Dolphin, and
   on Wii U, through Cemu (sold in Japan only, and not tested there yet)
-- Skylanders Giants on PS3, through RPCS3
+- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin
 - Skylanders SWAP Force on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders Trap Team on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders SuperChargers on Wii U, through Cemu
@@ -164,14 +164,15 @@ file is read as it is. A Wii U or Wii disc image can't be read as it is, so
 Omoio asks first, then has the emulator make a temporary copy, reads the
 pictures from it and deletes it again: Cemu makes it for a Wii U game, and
 Dolphin's own DolphinTool for a Wii game. Omoio never decrypts anything itself.
-It says how much room the copy needs for the few minutes it takes. For a PS3 game it reads the game's folder, and a disc image doesn't give pictures yet. A small
+It says how much room the copy needs for the few minutes it takes. For a PS3 game it reads the game's folder, or for a disc image copies out the few files that hold the pictures. An encrypted PS3 disc image can't give them. A small
 separate program, [omoio-portraits](https://github.com/Bertrram/omoio-portraits), does the reading.
 Omoio downloads it only when you ask and checks it before it runs. The pictures
 stay on your computer, and the screenshots above show them as they look once
 read.
 
-The menu isn't in SuperChargers and Imaginators on PS3 or in Giants, SWAP Force,
-Trap Team and SuperChargers on Wii yet, and the other Skylanders games aren't
+In Giants on Wii the menu shows Omoio's own drawings, as its pictures can't be
+read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
+Team and SuperChargers on Wii yet, and the other Skylanders games aren't
 supported. In the catalogue, Skylanders games show whether the portal menu works
 in them, and importing one where it doesn't warns you and names the version
 where it does.
@@ -186,8 +187,9 @@ it, and Omoio saves it so it keeps what it has earned.
 
 In Disney Infinity 1.0, 2.0 and 3.0, each place offers only what fits it in that
 game: characters on Player One and Player Two, power discs under them, and play
-sets and Toy Box discs on the hexagon. RPCS3 draws parts of these games too
-bright, a known RPCS3 problem.
+sets and Toy Box discs on the hexagon. RPCS3 draws Disney Infinity 1.0 too
+bright unless its colour and depth buffer settings are on, so Omoio switches
+those on for it. Parts of 2.0 and 3.0 may still look too bright.
 
 In LEGO Dimensions, minifigures go on any pad and can be moved from one pad to
 another when the game asks. For a vehicle or gadget, put a Blank Tag on the
@@ -326,7 +328,8 @@ storage rather than played from a disc, and Omoio doesn't do that.
 
 Xbox controllers, and other pads that speak XInput, work in all three
 emulators. So do PS5 and PS4 controllers (DualSense, DualSense Edge and
-DualShock 4), without DS4Windows, and the Switch Pro Controller. An 8BitDo pad
+DualShock 4), without DS4Windows, over a cable or Bluetooth, and the Switch Pro
+Controller. An 8BitDo pad
 works set to its XInput mode, and in RPCS3 and Cemu set to its Switch mode too.
 Other pads work in RPCS3 through SDL, but not in Cemu or Dolphin yet. A Switch
 Pro Controller works in Omoio's menus with Steam running too. Plug a pad
