@@ -1935,11 +1935,13 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     let (backend, pid) = running_emulator(&app)?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
     let path = figure.clone();
+    let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_load(pid, slot, Path::new(&path)))
         .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
+    note_portal(&app, &format!("put {} on slot {slot}", file_name(&figure)), asked, &names);
     let names = names?;
     crate::portal_menu::used(&app, &figure);
     Ok(names)
@@ -2111,11 +2113,14 @@ pub async fn portal_create(
     let file = crate::portal_menu::new_figure(&app, &character.name)?;
     let path = file.clone();
     let made = character.clone();
+    let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_create(pid, slot, &character, &path))
         .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
+    let what = format!("made {} ({} {:#06x}) on slot {slot}", made.name, made.id, made.variant);
+    note_portal(&app, &what, asked, &names);
     // The emulator can write the figure and only then run into a problem, so
     // a file it wrote is recorded as its character either way.
     if file.is_file() {
@@ -2141,12 +2146,45 @@ pub fn set_portal_button(app: AppHandle, button: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
+    let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_clear(pid, slot))
         .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
+    note_portal(&app, &format!("took slot {slot} off"), asked, &names);
     names
+}
+
+/// Writes down a change on the portal, with how long it took and what the
+/// portal held after, in the running game's log and in Omoio's own. A game
+/// stuck at a figure change left no trace of what was done before it (21
+/// reports of Giants on the PS3, October to December 2026), so the next one
+/// does.
+fn note_portal(app: &AppHandle, what: &str, asked: std::time::Instant, names: &Result<Vec<String>, String>) {
+    let answer = match names {
+        Ok(names) => {
+            let held: Vec<String> = names
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| !name.is_empty())
+                .map(|(slot, name)| format!("{slot} {name}"))
+                .collect();
+            format!("portal holds [{}]", held.join(", "))
+        }
+        Err(why) => format!("failed: {why}"),
+    };
+    let line = format!("portal: {what} in {} ms, {answer}", asked.elapsed().as_millis());
+    app.state::<Session>().note(&line);
+    crate::omoio_log::line(&line);
+}
+
+/// A figure's file name without its folder, which would name a player's own
+/// folders in a log they send.
+fn file_name(figure: &str) -> String {
+    Path::new(figure)
+        .file_name()
+        .map_or_else(|| "a figure".to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 /// The running game's toy, and for Disney Infinity which game it is, so the
