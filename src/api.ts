@@ -72,6 +72,9 @@ export interface Game {
   size_bytes: number;
   /// False when the folder isn't reachable right now, e.g. an external drive.
   available: boolean;
+  /// Where an unavailable game was looked for: its drive and its folder or
+  /// file's name, never the whole path.
+  looked_in: string | null;
   /// Cached copy of the dump's own ICON0.PNG, or null if it had none.
   cover: string | null;
   /// False for a game noted from the catalogue that has no files yet. Not the
@@ -148,6 +151,12 @@ export function libraryNotice(): Promise<string | null> {
 
 export function importGame(path: string): Promise<Game> {
   return invoke("import_game", { path });
+}
+
+/// Points Omoio at a game that moved. Refused when the folder or file holds
+/// another game.
+export function findGame(titleId: string, path: string): Promise<Game> {
+  return invoke("find_game", { titleId, path });
 }
 
 /// What to tell someone before a game that may not run well, or a Skylanders

@@ -403,6 +403,7 @@ fn entry(app: &AppHandle, game: crate::core::library::Game) -> GameEntry {
         set_up: game.is_set_up(),
         // A folder for most games, a single file for a Wii U disc image.
         available: game.is_set_up() && game.path.exists(),
+        looked_in: (game.is_set_up() && !game.path.exists()).then(|| crate::core::types::where_it_was(&game.path)),
         cover,
         cover_source,
         features,
@@ -621,6 +622,26 @@ pub async fn import_game(app: AppHandle, path: String) -> Result<GameEntry, Stri
             return Err(why);
         }
         let game = crate::backends::identify(Path::new(&path))?;
+        Library::edit(&library_path(&app)?, |library| {
+            library.upsert(game.clone());
+            Ok(())
+        })?;
+        Ok(entry(&app, game))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Points Omoio at a game that moved, so it plays from its new place with
+/// everything Omoio kept for it, rather than being imported again. Only the
+/// same game is taken: another title id would be another game.
+#[tauri::command]
+pub async fn find_game(app: AppHandle, title_id: String, path: String) -> Result<GameEntry, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let game = crate::backends::identify(Path::new(&path))?;
+        if game.title_id != title_id {
+            return Err("That's another game. Pick this game's folder or file.".to_string());
+        }
         Library::edit(&library_path(&app)?, |library| {
             library.upsert(game.clone());
             Ok(())

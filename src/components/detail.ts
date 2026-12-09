@@ -1,6 +1,8 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   addToLibrary,
+  findGame,
   figurePictures,
   gameCompatibility,
   communityPacks,
@@ -219,8 +221,31 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     list.classList.add("gone");
     reveal.classList.add("gone");
   } else if (!game.available) {
-    note.textContent = "Reconnect the drive this game is on to play it.";
+    // Players were told to reconnect a drive with nothing unplugged that
+    // they knew of, so the page says where Omoio looked, and takes the game
+    // where it is now instead of a second import.
+    note.textContent = game.looked_in
+      ? `Omoio can't find this game on ${game.looked_in}. Reconnect that drive, or show Omoio where the game is now.`
+      : "Omoio can't find this game. Reconnect its drive, or show Omoio where the game is now.";
     reveal.classList.add("gone");
+    const findIt = document.createElement("button");
+    findIt.className = "small-btn wide";
+    findIt.textContent = "Find game";
+    findIt.onclick = async () => {
+      // A disc image or a .wua is one file; any other game is its folder.
+      const oneFile = /\.[a-z0-9]{2,4}$/i.test(game.path);
+      const picked = await open({ directory: !oneFile, multiple: false, title: "Show Omoio where this game is" });
+      if (typeof picked !== "string") return;
+      findIt.disabled = true;
+      try {
+        await findGame(game.title_id, picked);
+        store.setGames(await listGames());
+      } catch (err) {
+        note.textContent = typeof err === "string" ? err : "Couldn't find this game there.";
+        findIt.disabled = false;
+      }
+    };
+    note.after(findIt);
   }
 
   // A PS3 game won't start without the firmware, so the panel says so before

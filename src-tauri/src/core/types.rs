@@ -48,6 +48,9 @@ pub struct GameEntry {
     /// show the one the patches are matched against.
     pub running_version: Option<String>,
     pub available: bool,
+    /// Where an unavailable game was looked for, said without its whole
+    /// path: the drive, and the folder or file's own name (`where_it_was`).
+    pub looked_in: Option<String>,
     pub set_up: bool,
     /// The dump's own tile art, copied somewhere we control so it still shows
     /// when the drive holding the game is unplugged.
@@ -96,4 +99,35 @@ pub struct Progress {
     pub stage: String,
     pub bytes: u64,
     pub total: u64,
+}
+
+/// Where a game was, for a player whose game isn't there: the drive, and
+/// the name of its folder or file, such as `drive E:, "Skylanders Giants"`.
+/// Never the whole path, which names a player's own folders (CLAUDE.md,
+/// section 7). Players were told to reconnect a drive with nothing unplugged
+/// that they knew of (Discord, tyler_durden100, December 2026).
+pub fn where_it_was(path: &std::path::Path) -> String {
+    let drive = match path.components().next() {
+        Some(std::path::Component::Prefix(prefix)) => Some(prefix.as_os_str().to_string_lossy().into_owned()),
+        _ => None,
+    };
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
+    match (drive, name) {
+        (Some(drive), Some(name)) => format!("drive {drive}, \"{name}\""),
+        (Some(drive), None) => format!("drive {drive}"),
+        (None, Some(name)) => format!("\"{name}\""),
+        (None, None) => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_game_is_placed_by_its_drive_and_name_only() {
+        let path = std::path::Path::new(r"E:\Games\PS3\Skylanders Giants");
+        assert_eq!(where_it_was(path), "drive E:, \"Skylanders Giants\"");
+        assert_eq!(where_it_was(std::path::Path::new(r"D:\Spyro.iso")), "drive D:, \"Spyro.iso\"");
+    }
 }
