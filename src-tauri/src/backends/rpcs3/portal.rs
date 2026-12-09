@@ -127,9 +127,29 @@ static NAMES: Mutex<Vec<Character>> = Mutex::new(Vec::new());
 
 /// The portal server of `pid`, when it answered as the game started and the
 /// figures it reports can be named. Otherwise the manager does the errand.
+///
+/// A game booted again inside the same RPCS3, from its own menu, keeps the
+/// pid while RPCS3 stops its server and starts it again (portal_ipc.rs), so
+/// a server that didn't answer as the game first started is asked again
+/// each time rather than left to the manager for the rest of the RPCS3's
+/// life (GitHub #38: after a restart the game saw no figure change until
+/// Omoio was started again).
 fn server(pid: u32) -> Option<Server> {
-    let answered = *ANSWERED.lock().unwrap_or_else(PoisonError::into_inner) == Some((pid, true));
-    (answered && !NAMES.lock().unwrap_or_else(PoisonError::into_inner).is_empty()).then(portal_ipc::ours)
+    if NAMES.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+        return None;
+    }
+    let mut answered = ANSWERED.lock().unwrap_or_else(PoisonError::into_inner);
+    match *answered {
+        Some((seen, true)) if seen == pid => Some(portal_ipc::ours()),
+        Some((seen, false)) if seen == pid => {
+            let server = portal_ipc::ours();
+            server.status().is_ok().then(|| {
+                *answered = Some((pid, true));
+                server
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Which way the portal of `pid` was filled, for the log kept of the game,
