@@ -233,7 +233,9 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     findIt.textContent = "Find game";
     findIt.onclick = async () => {
       // A disc image or a .wua is one file; any other game is its folder.
-      const oneFile = /\.[a-z0-9]{2,4}$/i.test(game.path);
+      // A folder may have a dot in its name ("Spyro.USA"), so only the
+      // endings of the one-file games Omoio imports count.
+      const oneFile = /\.(iso|wua|wud|wux|rvz|wbfs|gcz|ciso|wia|gcm|tgc)$/i.test(game.path);
       const picked = await open({ directory: !oneFile, multiple: false, title: "Show Omoio where this game is" });
       if (typeof picked !== "string") return;
       findIt.disabled = true;

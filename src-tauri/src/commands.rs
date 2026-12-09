@@ -2059,7 +2059,7 @@ pub fn portal_menu_note(app: AppHandle) -> Option<String> {
 pub fn late_pad_note(app: AppHandle) -> Option<String> {
     app.state::<crate::session::Session>().playing()?;
     crate::pads::plugged_since_start().then(|| {
-        "A controller plugged in during the game plays from the game's next start.".to_string()
+        "A controller Omoio found after the game started plays from the game's next start.".to_string()
     })
 }
 

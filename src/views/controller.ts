@@ -131,7 +131,7 @@ function swallowRestOfWheel(): void {
 function subtitleOf(view: ControllerView): string {
   return view.connected.length === 0
     ? view.unread > 0
-      ? "Windows has a controller Omoio can't read. Logs has Omoio's log for a report"
+      ? "Windows has a controller Omoio can't read. Omoio's log on the Logs page says which"
       : "Nothing plugged in right now"
     : view.connected.length === 1
       ? "1 controller plugged in"

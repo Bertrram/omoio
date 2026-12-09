@@ -28,7 +28,9 @@ pub fn say_if_start_fails() {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         line(&format!("Omoio failed: {info}"));
-        if !OPENED.load(std::sync::atomic::Ordering::Relaxed) {
+        // Only the main thread's: Tauri builds the window there, and a
+        // helper thread failing doesn't keep the window from opening.
+        if std::thread::current().name() == Some("main") {
             couldnt_open();
         }
         before(info);
@@ -42,15 +44,18 @@ pub fn opened() {
 }
 
 /// Says that the window couldn't open, in a box Windows draws itself, as
-/// Omoio's own window is what failed.
+/// Omoio's own window is what failed. Nothing once the window has opened.
 pub fn couldnt_open() {
+    if OPENED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     use windows::core::PCWSTR;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let text = wide(
         "Omoio couldn't open its window. Omoio draws it with Microsoft Edge WebView2, which may be missing \
-         or damaged: reinstalling Omoio sets it up again.\n\nWhat went wrong is in Omoio's log, \
-         %APPDATA%\\Omoio\\logs\\omoio.log.",
+         or damaged: reinstalling Omoio sets it up again.\n\nWhat went wrong is in Omoio's log, in the \
+         logs folder beside Omoio's settings.",
     );
     let title = wide("Omoio");
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };

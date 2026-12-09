@@ -606,7 +606,10 @@ pub fn identify(path: &Path) -> Result<Game, String> {
         None if games_inside(path) > 1 => Err(SEVERAL_GAMES.to_string()),
         // Players picked a folder inside a PS3 game and got only "doesn't
         // look like a game" (Discord, December 2026).
-        None if path.is_dir() && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("USRDIR")) => {
+        None if path.is_dir()
+            && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("USRDIR"))
+            && path.parent().and_then(Path::file_name).is_some_and(|name| name.eq_ignore_ascii_case("PS3_GAME")) =>
+        {
             Err(INSIDE_A_PS3_GAME.to_string())
         }
         None => Err(seen(path).unwrap_or_else(|| unknown_dump(all().iter().map(|backend| backend.console().short())))),

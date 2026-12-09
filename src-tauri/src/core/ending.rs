@@ -611,7 +611,9 @@ const DOLPHIN_NOISE: &[&str] = &[
 ];
 
 /// How long after the emulator started an end still counts as the game not
-/// starting at all, for `early_end`.
+/// starting at all, for `early_end`. Koveo's Cemu ended two to three
+/// seconds after Vulkan started (Discord, 8 December 2026); thirty seconds
+/// leaves room for a shader cache to load first, and is Omoio's own choice.
 pub const EARLY: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// One line for the player when a game ended within `EARLY` of starting and
@@ -639,7 +641,7 @@ pub fn early_end(console: Console, log: &str, crashed: bool) -> Option<&'static 
 const RPCS3_BOOT_ERRORS: [(&[&str], &str); 4] = [
     (
         &["Failed to decrypt SELF"],
-        "RPCS3 couldn't read the game's program, as it's still encrypted. Import a decrypted copy of the game.",
+        "RPCS3 couldn't read the game's program. The file may be damaged or incomplete. Import the whole game again.",
     ),
     (
         &[
@@ -976,7 +978,7 @@ mod tests {
         assert!(early_end(Console::WiiU, "", true).is_some_and(|line| line.starts_with("Cemu crashed")));
         assert_eq!(early_end(Console::WiiU, "", false), None);
         let ps3 = |log: &str| early_end(Console::Ps3, log, false);
-        assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("encrypted")));
+        assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
         assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")
             .is_some_and(|line| line.contains("missing or damaged")));
         assert!(ps3("·E SYS: The game's required firmware version is higher than the installed firmware's version")
