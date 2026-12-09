@@ -121,6 +121,40 @@ pub const SENSEIS: [Sensei; 31] = [
 /// (`FindSkylander`, v2.6), which `figures::fixed_name` names.
 pub const SENSEI_VARIANT: u16 = 0x5000;
 
+/// The Senseis released in another form, with the variant each real one
+/// carries, from Texthead1's Skylander-IDs (README, "Imaginators", lines
+/// 403 to 453, read 9 December 2026). No emulator's list has them: Cemu's
+/// lists each Sensei once, with 0x0000 (Skylander.cpp lines 321 to 351,
+/// Omoio's Cemu v2.6-2). Players asked for the Dark and holiday ones, since
+/// every Sensei raises an Imaginator's level (Discord, Lyss and piet_snot75,
+/// November 2026). Left out are the ones that list marks unreleased or not
+/// sure ("Heartbreaker Buckshot (UNRELEASED)", "Dec-Ember (???)", "Chain
+/// Reaction (Orange?)"), and its one-off prints.
+pub const SENSEI_VARIANTS: [(&str, u16, u16); 14] = [
+    ("Dark King Pen", 601, 21506),
+    ("Legendary Tri-Tip", 602, 21507),
+    ("Candy-Coated Chopscotch", 603, 21525),
+    ("Legendary Pit Boss", 605, 21507),
+    ("Egg Bomber Air Strike", 607, 21517),
+    ("Steel Plated Hood Sickle", 611, 21506),
+    ("Mystical Tae Kwon Crow", 612, 21506),
+    ("Dark Golden Queen", 613, 21506),
+    ("Dark Wolfgang", 614, 21506),
+    ("Rock Candy Pain-Yatta", 615, 20513),
+    ("Solar Flare Aurora", 619, 21506),
+    ("Hard-Boiled Flare Wolf", 620, 21517),
+    ("Jingle Bell Chompy Mage", 621, 21518),
+    ("Mystical Bad Juju", 622, 21506),
+];
+
+/// The name of one of `SENSEI_VARIANTS` by its id and variant.
+pub fn sensei_variant(id: u16, variant: u16) -> Option<&'static str> {
+    SENSEI_VARIANTS
+        .iter()
+        .find(|&&(_, own_id, own_variant)| (own_id, own_variant) == (id, variant))
+        .map(|&(name, ..)| name)
+}
+
 /// The design on a Creation Crystal's casing. Activision never named them;
 /// these are the names fans gave them in Texthead1's Skylander-IDs (README
 /// lines 458 to 493, read 7 October 2026), in the order of the design
@@ -438,9 +472,15 @@ mod tests {
         list.push(Character { name: "Whirlwind".into(), id: 0, variant: 0 });
         for console in [Console::WiiU, Console::Ps3] {
             let offered = figures::offers(list.clone(), Some(Game::Imaginators), console);
-            assert_eq!(offered.len(), 31 + 1 + 29);
-            let senseis: Vec<_> = offered.iter().filter(|offer| sensei(offer.character.id).is_some()).collect();
+            assert_eq!(offered.len(), 31 + 1 + 29 + 14);
+            let senseis: Vec<_> = offered
+                .iter()
+                .filter(|offer| sensei(offer.character.id).is_some() && sensei_variant(offer.character.id, offer.character.variant).is_none())
+                .collect();
             assert_eq!(senseis.len(), 31);
+            let forms: Vec<_> = offered.iter().filter(|offer| sensei_variant(offer.character.id, offer.character.variant).is_some()).collect();
+            assert_eq!(forms.len(), 14);
+            assert!(forms.iter().all(|offer| offer.battle_class.is_some() && offer.element.is_some()));
             assert!(senseis.iter().all(|offer| offer.character.variant == SENSEI_VARIANT));
             assert!(senseis.iter().all(|offer| offer.battle_class.is_some() && offer.element.is_some()));
             let crystals: Vec<_> = offered.iter().filter(|offer| offer.kind == Kind::Crystal).collect();
@@ -453,7 +493,7 @@ mod tests {
     fn a_crystal_cemu_lists_one_day_is_offered_once() {
         let list = vec![Character { name: "Magic Lantern".into(), id: 680, variant: 0x5208 }];
         let offered = figures::offers(list, Some(Game::Imaginators), Console::WiiU);
-        assert_eq!(offered.len(), 29);
+        assert_eq!(offered.len(), 29 + 14);
         assert_eq!(offered.iter().filter(|offer| offer.character.variant == 0x5208).count(), 1);
         assert_eq!(offered[0].character.name, "Magic Lantern", "Cemu's own name, which its slot shows");
     }

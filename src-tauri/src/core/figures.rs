@@ -618,9 +618,11 @@ pub fn fixed_name(id: u16, variant: u16) -> Option<&'static str> {
 }
 
 /// The name of a figure Omoio had made that the emulator's list can't name:
-/// one of those above, or a Creation Crystal, which no list has.
+/// one of those above, a Sensei in another form, or a Creation Crystal,
+/// which no list has.
 pub fn unlisted_name(id: u16, variant: u16) -> Option<String> {
     fixed_name(id, variant)
+        .or_else(|| imaginators::sensei_variant(id, variant))
         .map(str::to_string)
         .or_else(|| imaginators::crystal(id, variant).map(Crystal::name))
 }
@@ -695,6 +697,12 @@ pub fn offers(characters: Vec<Character>, game: Option<Game>, console: Console) 
             .map(|crystal| offer(Character { name: crystal.name(), id: crystal.id, variant: crystal.variant }))
             .collect();
         offered.extend(crystals);
+        let forms: Vec<Offer> = imaginators::SENSEI_VARIANTS
+            .iter()
+            .filter(|&&(_, id, variant)| !offered.iter().any(|o| (o.character.id, o.character.variant) == (id, variant)))
+            .map(|&(name, id, variant)| offer(Character { name: name.to_string(), id, variant }))
+            .collect();
+        offered.extend(forms);
     }
     offered
 }
