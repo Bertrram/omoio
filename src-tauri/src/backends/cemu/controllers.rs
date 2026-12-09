@@ -660,6 +660,17 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
     let usable = |player: &Player| reader_for(player, &hid, &ids).is_some();
     let players = stand_in(players, &crate::pads::connected(), &usable);
     let readers: Vec<Option<Reader>> = players.iter().map(|player| reader_for(player, &hid, &ids)).collect();
+    let told: Vec<String> = players
+        .iter()
+        .zip(&readers)
+        .enumerate()
+        .filter(|(_, (player, _))| !player.pad.is_none())
+        .map(|(at, (player, reader))| {
+            let read = reader.as_ref().map_or("nothing Cemu can read".to_string(), |r| r.names(player).0.to_string());
+            format!("player {} {} as {read}", at + 1, player.pad.device)
+        })
+        .collect();
+    crate::omoio_log::line(&format!("Cemu controllers: {}", told.join("; ")));
     write_all(&profile_dir(app)?, &players, &readers)
         .map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())
 }

@@ -60,6 +60,22 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     let pro = crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
         || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()));
     let _ = controllers::first_player(app, pro);
+    // Cemu gives each Pro Controller the first WPAD channel free, in the
+    // order of its files (`InputManager::set_controller`,
+    // src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
+    // player 1 is a Pro Controller and on channel 0 otherwise. Trap Team is
+    // the one game where it is 1, and the one where a second player's
+    // buttons were reported dead (Discord, Zero and Spruceee); written down
+    // so a report says which way the game started.
+    crate::omoio_log::line(&format!(
+        "Cemu: {} starts with player 1 as {}",
+        game.title,
+        if pro {
+            "a Pro Controller on WPAD channel 0, player 2 on channel 1"
+        } else {
+            "the GamePad, player 2 on WPAD channel 0"
+        }
+    ));
     // The game's own folder or .wua, so Cemu reads its meta and starts it
     // as a proper title rather than in the standalone mode it keeps for
     // loose programs. Given a .wua, Cemu starts the title `game_in_wua`
