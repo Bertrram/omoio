@@ -771,6 +771,10 @@ function renderFoot(): HTMLElement {
   const foot = node("div", "portal-foot");
   const hints: [string, string][] = [];
   if (lifted) {
+    // Players held a tag and didn't know the d-pad takes it from place to
+    // place (Discord, December 2026); the shoulder buttons are named at the
+    // ends of the place's name above.
+    hints.push(["Dpad", "Pick a place"]);
     if (canGo(place)) hints.push(["South", place === lifted.from ? "Put back" : "Put down"]);
     hints.push(["East", "Cancel"]);
     foot.append(hintRow(hints, false));
