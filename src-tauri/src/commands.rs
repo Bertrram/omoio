@@ -216,7 +216,7 @@ pub async fn import_archive(
 
         // Answered from the names inside, before anything is unpacked: a dump
         // that needs a key is refused in seconds rather than after the wait.
-        let names = archive::names(&source, kind)?;
+        let names = archive::names(&source, kind).map_err(unreadable_archive)?;
         if let Some(why) = crate::backends::refuses(&app, &names) {
             return Err(why);
         }
@@ -230,7 +230,7 @@ pub async fn import_archive(
             }
         }
 
-        let needed = archive::unpacked_size(&source, kind)?;
+        let needed = archive::unpacked_size(&source, kind).map_err(unreadable_archive)?;
         let free = free_space(&games_folder);
         if free.is_some_and(|free| free < needed) {
             return Err(format!(
@@ -254,6 +254,10 @@ pub async fn import_archive(
                 last_sent = done;
                 emit_import_progress(&app, "unpacking", done, needed);
             }
+        })
+        .map_err(|e| {
+            let _ = std::fs::remove_dir_all(&dest);
+            unreadable_archive(e)
         })?;
         if outcome.is_err() {
             return Err("cancelled".to_string());
@@ -289,6 +293,14 @@ pub async fn import_archive(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What an archive the zip or 7z reader couldn't read is told. The reader's
+/// own words, which reached players up to 0.3.6, go to Omoio's log.
+fn unreadable_archive(why: String) -> String {
+    crate::omoio_log::line(&format!("Import: couldn't read an archive: {why}"));
+    "Couldn't read this archive. It may be damaged, not fully downloaded or locked with a password. Unpack it with another program, then import the game's folder."
+        .to_string()
 }
 
 /// What `identify` said of an archive's unpacked folder, said of the archive
