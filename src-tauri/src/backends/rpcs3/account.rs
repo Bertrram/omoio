@@ -193,8 +193,8 @@ pub fn set_region(app: &AppHandle, id: &str) -> Result<(), String> {
 }
 
 /// Sets config.yml's Language to the Game language picked in Omoio's
-/// settings, as a game starts, and to the default's (`default_language`)
-/// once the setting is on its default.
+/// settings, as a game starts, and puts back the one it had once the
+/// setting is on its default again.
 ///
 /// RPCS3 reads config.yml again at every boot, and a game's own custom
 /// config over it, so a Language picked for one game in its settings still
@@ -205,10 +205,13 @@ pub fn set_region(app: &AppHandle, id: &str) -> Result<(), String> {
 /// refuses a value it can't read (Utilities/Config.cpp, `decode`) and logs
 /// "Failed to apply global config" as fatal (`Emulator::Init`).
 ///
-/// The Language config.yml had before Omoio first changed it is kept in
-/// Omoio's settings while a Game language is picked, and forgotten on the
-/// default. Without a config.yml with a Language line in it nothing is
-/// written: RPCS3 writes its whole file of defaults only where there is none or it is
+/// config.yml is RPCS3's own file and keeps what is written in it, so the
+/// Language it had before Omoio first changed it is kept in Omoio's
+/// settings, put back once on the default, and then forgotten. For a player
+/// who never picks a Game language, no file of RPCS3's is read or written
+/// here. Without a config.yml with a Language line in it nothing is written
+/// either: RPCS3
+/// writes its whole file of defaults only where there is none or it is
 /// empty (`Emulator::Init`, "Save new global config"), and Omoio only ever
 /// changes a line RPCS3 wrote (`replace_setting`).
 pub(super) fn start_in_game_language(app: &AppHandle) {
@@ -221,14 +224,16 @@ fn game_language_into(config_path: &Path, settings_path: &Path) {
     let mut settings = Settings::load(settings_path);
     let picked = settings.game_language.as_deref().and_then(language::rpcs3);
     let kept = settings.language_kept.get(KEPT).cloned();
+    if picked.is_none() && kept.is_none() {
+        return;
+    }
     let Ok(config) = std::fs::read_to_string(config_path) else {
         return;
     };
     let Some(current) = setting(&config, K_LANGUAGE) else {
         return;
     };
-    let default = default_language(&config, settings.region.as_deref());
-    let (write, kept_after) = language_at_start(&current, picked, kept.as_deref(), default);
+    let (write, kept_after) = language_at_start(&current, picked, kept.as_deref());
 
     // Kept before the file changes, and forgotten only once it has, so the
     // value Omoio replaced is never lost on the way.
@@ -255,35 +260,21 @@ fn game_language_into(config_path: &Path, settings_path: &Path) {
     }
 }
 
-/// The Language a game starts in on the default Game language: the
-/// region's, when the player picked one in Omoio or config.yml's pair names
-/// one, as picking a region always set it; otherwise RPCS3's own default,
-/// English (US) (`CellSysutilLang{1}`, Emu/system_config.h, RPCS3/rpcs3
-/// 10714e5, read 9 December 2026). Up to 0.3.6 the default left whatever
-/// config.yml held, so a Language from an older setting stayed, and a
-/// player's Spyro's Adventure started in Russian (Discord, ShadowMasterHDX).
-fn default_language(config: &str, remembered: Option<&str>) -> &'static str {
-    language_of_region(&region_of(config, remembered)).unwrap_or(RPCS3_DEFAULT_LANGUAGE)
-}
-
-const RPCS3_DEFAULT_LANGUAGE: &str = "English (US)";
-
 /// What a game start does to config.yml's Language, from the one it holds,
-/// the RPCS3 name of the Game language picked (none on the default), the
-/// one Omoio kept from before and the default's (`default_language`): the
-/// Language to write, when it changes, and what is kept after. The first
-/// value kept stays kept however often the pick changes, and is forgotten
-/// on the default.
+/// the RPCS3 name of the Game language picked (none on the default) and the
+/// one Omoio kept from before: the Language to write, when it changes, and
+/// what is kept after. The first value kept stays kept however often the
+/// pick changes, since that is the one from before Omoio.
 fn language_at_start<'a>(
     current: &'a str,
     picked: Option<&'a str>,
     kept: Option<&'a str>,
-    default: &'a str,
 ) -> (Option<&'a str>, Option<&'a str>) {
-    match picked {
-        Some(picked) if picked != current => (Some(picked), kept.or(Some(current))),
-        Some(_) => (None, kept),
-        None => ((default != current).then_some(default), None),
+    match (picked, kept) {
+        (Some(picked), kept) if picked != current => (Some(picked), kept.or(Some(current))),
+        (Some(_), kept) => (None, kept),
+        (None, Some(kept)) => ((kept != current).then_some(kept), None),
+        (None, None) => (None, None),
     }
 }
 
@@ -483,25 +474,24 @@ Video:
     #[test]
     fn the_language_from_before_is_kept_once_and_put_back_once() {
         // A pick that changes the Language keeps the one it replaces.
-        let us = "English (US)";
         assert_eq!(
-            language_at_start("English (UK)", Some("German"), None, us),
+            language_at_start("English (UK)", Some("German"), None),
             (Some("German"), Some("English (UK)"))
         );
         // Picked again, or another picked, the first one kept stays kept.
-        assert_eq!(language_at_start("German", Some("German"), Some("English (UK)"), us), (None, Some("English (UK)")));
+        assert_eq!(language_at_start("German", Some("German"), Some("English (UK)")), (None, Some("English (UK)")));
         assert_eq!(
-            language_at_start("German", Some("Japanese"), Some("English (UK)"), us),
+            language_at_start("German", Some("Japanese"), Some("English (UK)")),
             (Some("Japanese"), Some("English (UK)"))
         );
         // A pick the file already holds changes nothing, so nothing is kept.
-        assert_eq!(language_at_start("German", Some("German"), None, us), (None, None));
+        assert_eq!(language_at_start("German", Some("German"), None), (None, None));
 
-        // The default writes the default's Language and forgets the kept one.
-        assert_eq!(language_at_start("Japanese", None, Some("English (UK)"), "English (UK)"), (Some("English (UK)"), None));
-        assert_eq!(language_at_start("English (UK)", None, Some("English (UK)"), "English (UK)"), (None, None));
-        assert_eq!(language_at_start("Russian", None, None, us), (Some(us), None));
-        assert_eq!(language_at_start(us, None, None, us), (None, None));
+        // The default puts the kept one back, then forgets it.
+        assert_eq!(language_at_start("Japanese", None, Some("English (UK)")), (Some("English (UK)"), None));
+        assert_eq!(language_at_start("English (UK)", None, Some("English (UK)")), (None, None));
+        // And with nothing kept leaves the file alone.
+        assert_eq!(language_at_start("Danish", None, None), (None, None));
     }
 
     #[test]
@@ -536,18 +526,12 @@ Video:
         assert_eq!(kept(), None, "forgotten once it is back");
         assert!(!std::fs::read_to_string(&settings).unwrap().contains("language_kept"));
 
-        // On the default, a pair that names a region keeps the region's
-        // Language, and one that names none starts in RPCS3's default.
-        // The region Omoio remembered, Europe in English, would win over the
-        // pair, so it goes first.
-        let _ = std::fs::remove_file(&settings);
+        // On the default with nothing kept, a Language set in RPCS3 itself
+        // is left as it is.
         let own = config_set_to("SCEE", "Danish");
         std::fs::write(&config, &own).unwrap();
         pick(None);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), own);
-        std::fs::write(&config, config_set_to("SCEA", "Russian")).unwrap();
-        pick(None);
-        assert_eq!(std::fs::read_to_string(&config).unwrap(), config_set_to("SCEA", "English (US)"));
 
         // RPCS3 hasn't written its settings: nothing is made, nothing kept.
         std::fs::remove_file(&config).unwrap();
