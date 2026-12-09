@@ -26,6 +26,7 @@ mod vc_runtime;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    omoio_log::say_if_start_fails();
     cursor::let_go_if_omoio_fails();
     tauri::Builder::default()
         .manage(commands::InstallState::default())
@@ -77,6 +78,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            omoio_log::opened();
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             big_picture::start(app.handle());
@@ -209,5 +211,8 @@ pub fn run() {
             commands::pads_connected,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .unwrap_or_else(|e| {
+            omoio_log::line(&format!("Omoio couldn't start: {e}"));
+            omoio_log::couldnt_open();
+        });
 }

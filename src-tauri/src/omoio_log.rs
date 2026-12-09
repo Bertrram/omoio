@@ -12,6 +12,50 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const LIMIT: u64 = 1024 * 1024;
 
+/// Whether Omoio's window has opened, for `say_if_start_fails`.
+static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Writes a line as Omoio starts, before its window, and has a failure
+/// before the window opens say so in a Windows message box. A player's
+/// Omoio showed a white window that was gone a moment later, even after a
+/// reinstall, and left nothing to go on (Discord, December 2026). Tauri
+/// makes the window and its WebView2 inside its event loop and turns a
+/// failure there into a panic ("Failed to setup app", tauri 2.11.5,
+/// app.rs), and a release build then ends at once (`panic = "abort"`,
+/// Cargo.toml), so the panic hook is the one place to say it.
+pub fn say_if_start_fails() {
+    line(&format!("Omoio {} starting", env!("CARGO_PKG_VERSION")));
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        line(&format!("Omoio failed: {info}"));
+        if !OPENED.load(std::sync::atomic::Ordering::Relaxed) {
+            couldnt_open();
+        }
+        before(info);
+    }));
+}
+
+/// Omoio's window is up.
+pub fn opened() {
+    OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
+    line("Omoio's window opened");
+}
+
+/// Says that the window couldn't open, in a box Windows draws itself, as
+/// Omoio's own window is what failed.
+pub fn couldnt_open() {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let text = wide(
+        "Omoio couldn't open its window. Omoio draws it with Microsoft Edge WebView2, which may be missing \
+         or damaged: reinstalling Omoio sets it up again.\n\nWhat went wrong is in Omoio's log, \
+         %APPDATA%\\Omoio\\logs\\omoio.log.",
+    );
+    let title = wide("Omoio");
+    unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
+}
+
 fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Omoio").join("logs"))
 }
