@@ -290,8 +290,8 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     }
 }
 
-/// Copies `figure` into `BEFORE_FIX` beside it, unless a copy is there
-/// already, and writes it again with `right`. `false` when the file is not a
+/// Copies `figure` into `BEFORE_FIX` beside it, unless the same copy is
+/// there already, and writes it again with `right`. `false` when the file is not a
 /// new figure of `id` with `variant`, and nothing is written.
 pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> std::io::Result<bool> {
     let bytes = std::fs::read(figure)?;
@@ -309,7 +309,16 @@ pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> 
     };
     let kept = folder.join(BEFORE_FIX);
     std::fs::create_dir_all(&kept)?;
-    let copy = kept.join(name);
+    // A figure made again under a name already backed up gets a copy of its
+    // own beside the first, so no original is ever lost.
+    let stem = Path::new(name).file_stem().unwrap_or(name).to_string_lossy().into_owned();
+    let extension = Path::new(name).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut copy = kept.join(name);
+    let mut number = 1;
+    while copy.exists() && std::fs::read(&copy)? != bytes {
+        number += 1;
+        copy = kept.join(format!("{stem} ({number}){extension}"));
+    }
     if !copy.exists() {
         std::fs::write(&copy, &bytes)?;
     }
@@ -1121,6 +1130,12 @@ mod tests {
         assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000));
         assert!(!correct_file(&forge, 3302, 0x0000, 0x2206).unwrap(), "already right");
         assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000), "the first copy stays");
+        // Another figure made later under the same name keeps its own copy.
+        std::fs::write(&forge, made_figure(3303, 0x0000)).unwrap();
+        assert!(correct_file(&forge, 3303, 0x0000, 0x2206).unwrap());
+        assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000));
+        let second = root.join(BEFORE_FIX).join("Fiery Forge (2).sky");
+        assert_eq!(std::fs::read(&second).unwrap(), made_figure(3303, 0x0000));
         let _ = std::fs::remove_dir_all(&root);
     }
 
