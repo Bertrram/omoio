@@ -606,20 +606,22 @@ pub fn leave_ps_button_to_omoio(app: &AppHandle, title_id: &str) {
 }
 
 fn without_ps_button(profile: &str) -> String {
+    // Each line keeps its own ending, so a file with Windows line endings
+    // keeps them.
     let mut keyboard = false;
     profile
-        .lines()
+        .split_inclusive('\n')
         .map(|line| {
+            let ending = &line[line.trim_end_matches(['\r', '\n']).len()..];
             if let Some(handler) = line.trim().strip_prefix("Handler:") {
                 keyboard = handler.trim() == "Keyboard";
             }
             if !keyboard && line.trim_start().starts_with("PS Button:") {
-                "    PS Button: \"\"".to_string()
+                format!("    PS Button: \"\"{ending}")
             } else {
                 line.to_string()
             }
         })
-        .map(|line| line + "\n")
         .collect()
 }
 
@@ -793,6 +795,8 @@ mod tests {
         assert!(freed.contains("    Start: \"Start\"\n    PS Button: \"\"\nPlayer 2"), "{freed}");
         assert!(freed.contains("    PS Button: \"Y\"\n"), "the keyboard player's key stays: {freed}");
         assert_eq!(without_ps_button(&freed), freed);
+        let windows = profile.replace('\n', "\r\n");
+        assert_eq!(without_ps_button(&windows), freed.replace('\n', "\r\n"));
     }
 
     #[test]
