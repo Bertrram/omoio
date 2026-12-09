@@ -639,7 +639,9 @@ pub fn characters(pid: u32, game: Option<figures::Game>) -> Result<Listed<Charac
     }
 }
 
-/// How many times a figure is asked about before it counts as missed.
+/// How many times a figure is asked about before it counts as missed, and
+/// the wait between: Omoio's own choice, long enough for a file window
+/// that came late, not measured on a player's PC.
 const TRIES: usize = 3;
 const ASK_AGAIN_AFTER: Duration = Duration::from_millis(400);
 /// Figures missed one after another before the rest aren't asked about.

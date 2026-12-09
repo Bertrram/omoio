@@ -698,7 +698,9 @@ fn covers_screen(session: &Session) -> bool {
 /// emulator's to have happened, short enough that nothing the user does
 /// later is answered.
 /// Three seconds, as a Dolphin errand begun before the menu closed can
-/// still bring up one of its windows after a second and a half.
+/// still bring up one of its windows after a second and a half. These
+/// numbers are Omoio's own choice, not measured on a player's PC; the
+/// player tests in December 2026 will say whether they are right.
 const KEEP_WATCH: std::time::Duration = std::time::Duration::from_millis(3000);
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 const TAKES: u32 = 5;
