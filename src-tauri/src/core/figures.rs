@@ -444,9 +444,10 @@ pub fn repaired(name: &str) -> String {
 /// The name the menu and the portal show for a name in an emulator's list:
 /// `repaired`, and without the " (Nintendo Only)" Cemu puts after Nintendo's
 /// SuperChargers figures. Which figures those are is kept by id in
-/// `vehicles::NINTENDO_ONLY`, not read from the name.
+/// `vehicles::NINTENDO_ONLY`, not read from the name. Cemu's list (v2.6-2,
+/// Skylander.cpp lines 83 and 84) spells Drill Sergeant "Drill Seargeant".
 pub fn named(name: &str) -> String {
-    let name = repaired(name);
+    let name = repaired(name).replace("Drill Seargeant", "Drill Sergeant");
     name.strip_suffix(" (Nintendo Only)").unwrap_or(&name).to_string()
 }
 
@@ -586,15 +587,65 @@ const WRONG_VARIANTS: [(&str, u16, u16, u16); 10] = [
     ("Hog Wild Fryno", 3004, 0x3805, 0x3801),
 ];
 
+/// Items, adventure and location pieces and trophies whose real figures
+/// carry their game's own variant, where Cemu's list has 0x0000 for every
+/// one and RPCS3's for some: name, id, the game's variant. Made with
+/// 0x0000, SWAP Force unlocks none of its location pieces and lists none of
+/// its items in Other Toys (GitHub issue #40, 7 December 2026); made with
+/// these, from Dolphin's maker, they unlock. Texthead1's Skylander-IDs list,
+/// made from real figures, and Dolphin's list (2609a) agree on every one;
+/// RPCS3's (10714e5) has 208, 209, 3200 to 3203 and 3300 to 3303 the same.
+/// Read 9 December 2026. Midnight Museum also came out as 0x3000 without
+/// the light; the LightCore one is the one Dolphin makes.
+const ITEM_VARIANTS: [(&str, u16, u16); 23] = [
+    ("Dragonfire Cannon", 208, 0x1206),
+    ("Scorpion Striker", 209, 0x1206),
+    ("Hand of Fate", 230, 0x3000),
+    ("Piggy Bank", 231, 0x3000),
+    ("Rocket Ram", 232, 0x3000),
+    ("Tiki Speaky", 233, 0x3000),
+    ("Mirror of Mystery", 305, 0x3000),
+    ("Nightmare Express", 306, 0x3000),
+    ("Sunscraper Spire", 307, 0x3206),
+    ("Midnight Museum", 308, 0x3206),
+    ("Battle Hammer", 3200, 0x2000),
+    ("Sky Diamond", 3201, 0x2000),
+    ("Platinum Sheep", 3202, 0x2000),
+    ("Groove Machine", 3203, 0x2000),
+    ("UFO Hat", 3204, 0x2000),
+    ("Sheep Wreck Island", 3300, 0x2000),
+    ("Tower of Time", 3301, 0x2000),
+    ("Fiery Forge", 3302, 0x2206),
+    ("Arkeyan Crossbow", 3303, 0x2206),
+    ("Sky Trophy", 3500, 0x4000),
+    ("Land Trophy", 3501, 0x4000),
+    ("Sea Trophy", 3502, 0x4000),
+    ("Kaos Trophy", 3503, 0x4000),
+];
+
+/// The game's own variant for an item, adventure or location piece or
+/// trophy an emulator lists with 0x0000. Only those kinds: a character made
+/// with 0x0000 plays and keeps its progress, and nothing shows a game
+/// treating it differently.
+pub fn item_variant(id: u16, variant: u16) -> Option<u16> {
+    if variant != 0x0000 || !matches!(kind(id), Kind::Item | Kind::Adventure | Kind::Trophy) {
+        return None;
+    }
+    ITEM_VARIANTS.iter().find(|&&(_, figure, _)| figure == id).map(|&(.., right)| right)
+}
+
 /// The variant the game itself gives a figure. Only the figures above
-/// change, and only while Cemu still lists them wrongly; and a Sensei, which
-/// the emulators list with 0x0000 where a real one carries
+/// change, and only while an emulator still lists them wrongly; and a
+/// Sensei, which the emulators list with 0x0000 where a real one carries
 /// `imaginators::SENSEI_VARIANT`. Changed here, beside the wrong variants,
-/// rather than in the offers, so a Sensei is made the same way whichever
+/// rather than in the offers, so a figure is made the same way whichever
 /// game asks for it.
 pub fn game_variant(name: &str, id: u16, variant: u16) -> u16 {
     if variant == 0x0000 && imaginators::sensei(id).is_some() {
         return imaginators::SENSEI_VARIANT;
+    }
+    if let Some(right) = item_variant(id, variant) {
+        return right;
     }
     WRONG_VARIANTS
         .iter()
@@ -610,6 +661,12 @@ pub fn fixed_name(id: u16, variant: u16) -> Option<&'static str> {
         .iter()
         .find(|&&(_, figure_id, _, right)| figure_id == id && right == variant)
         .map(|&(name, ..)| name)
+        .or_else(|| {
+            ITEM_VARIANTS
+                .iter()
+                .find(|&&(_, figure, right)| figure == id && right == variant)
+                .map(|&(name, ..)| name)
+        })
         .or_else(|| {
             imaginators::sensei(id)
                 .filter(|_| variant == imaginators::SENSEI_VARIANT)
@@ -935,6 +992,39 @@ mod tests {
             Console::WiiU,
         );
         assert_eq!((made[0].character.id, made[0].character.variant), (212, 0x300E));
+    }
+
+    #[test]
+    fn items_pieces_and_trophies_listed_with_0x0000_are_made_with_the_games() {
+        assert_eq!(named("Series 2 Drill Seargeant"), "Series 2 Drill Sergeant");
+        assert_eq!(game_variant("Sheep Wreck Island", 3300, 0x0000), 0x2000);
+        assert_eq!(game_variant("Fiery Forge", 3302, 0x0000), 0x2206);
+        assert_eq!(game_variant("Battle Hammer", 3200, 0x0000), 0x2000);
+        assert_eq!(game_variant("UFO Hat", 3204, 0x0000), 0x2000);
+        assert_eq!(game_variant("Dragonfire Cannon", 208, 0x0000), 0x1206);
+        assert_eq!(game_variant("Hand of Fate", 230, 0x0000), 0x3000);
+        assert_eq!(game_variant("Midnight Museum", 308, 0x0000), 0x3206);
+        assert_eq!(game_variant("Kaos Trophy", 3503, 0x0000), 0x4000);
+        // What the lists already have right stays as it is.
+        assert_eq!(game_variant("Fiery Forge", 3302, 0x2206), 0x2206);
+        assert_eq!(game_variant("Golden Dragonfire Cannon", 208, 0x1602), 0x1602);
+        assert_eq!(game_variant("Legendary Hand of Fate", 230, 0x3403), 0x3403);
+        assert_eq!(game_variant("Anvil Rain", 200, 0x0000), 0x0000);
+        assert_eq!(game_variant("Dragon's Peak", 300, 0x0000), 0x0000);
+        // Characters are left as listed.
+        assert_eq!(game_variant("Whirlwind", 0, 0x0000), 0x0000);
+        assert_eq!(game_variant("Gusto", 450, 0x0000), 0x0000);
+        // Named right in every menu, where Cemu says "Unknown (3302 8710)".
+        assert_eq!(unlisted_name(3302, 0x2206).as_deref(), Some("Fiery Forge"));
+        assert_eq!(unlisted_name(3500, 0x4000).as_deref(), Some("Sky Trophy"));
+        assert_eq!(unlisted_name(3302, 0x0000), None);
+        let made = offers(
+            vec![Character { name: "Tower of Time".into(), id: 3301, variant: 0x0000 }],
+            Some(Game::SwapForce),
+            Console::WiiU,
+        );
+        assert_eq!((made[0].character.id, made[0].character.variant), (3301, 0x2000));
+        assert!(ITEM_VARIANTS.iter().all(|&(_, id, _)| matches!(kind(id), Kind::Item | Kind::Adventure | Kind::Trophy)));
     }
 
     #[test]
