@@ -1915,8 +1915,9 @@ pub async fn portal_figures(app: AppHandle) -> Result<Vec<String>, String> {
     // 2026).
     let took = asked.elapsed();
     if took >= SLOW_READ {
-        app.state::<Session>()
-            .note(&format!("read the portal in {} ms", took.as_millis()));
+        let line = format!("read the portal in {} ms", took.as_millis());
+        app.state::<Session>().note(&line);
+        crate::omoio_log::line(&format!("portal: {line}"));
     }
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
@@ -2084,10 +2085,19 @@ pub async fn figure_characters(app: AppHandle) -> Result<Vec<crate::core::figure
     let playing = app.state::<Session>().playing().ok_or("Start a game first.")?;
     let game = crate::core::figures::game_from_title(&playing.title);
     let handle = app.clone();
+    let asked = std::time::Instant::now();
     let characters = tauri::async_runtime::spawn_blocking(move || {
         crate::portal_menu::characters(&handle, backend, playing.console, pid)
     })
     .await;
+    // Dolphin's list is read by asking about each figure through its
+    // windows, which players saw as a menu slow to open (December 2026).
+    let took = asked.elapsed();
+    if took >= SLOW_READ {
+        let line = format!("read the figure list in {} ms", took.as_millis());
+        app.state::<Session>().note(&line);
+        crate::omoio_log::line(&format!("portal: {line}"));
+    }
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let characters = characters.map_err(|e| e.to_string())?;

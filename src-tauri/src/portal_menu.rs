@@ -639,6 +639,13 @@ impl Kept {
 /// from the emulator the first time and kept, since the list only changes
 /// with a new emulator. An emulator whose maker doesn't list them with
 /// their numbers gets those Omoio read from the others.
+/// The emulator, by process, whose figure list was read during this game.
+/// A list that still isn't whole is read again only once a game: Dolphin's
+/// read asks about some ninety figures through its windows, and doing that
+/// at every opening of the menu, for a figure that never answers, made the
+/// menu slow to open every time.
+static READ_FOR: Mutex<Option<u32>> = Mutex::new(None);
+
 pub fn characters(
     app: &AppHandle,
     backend: &dyn EmulatorBackend,
@@ -649,14 +656,18 @@ pub fn characters(
     let version = backend.detect_version(app).unwrap_or_default();
     let file = data_dir(app)?.join(&own);
     let lists = backend.lists_characters();
+    let read_already = *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(pid);
     let kept = std::fs::read_to_string(&file)
         .ok()
         .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
         .map(|kept| {
-            let whole = kept.whole(lists);
+            let whole = kept.whole(lists) || read_already;
             (kept.version, Listed { items: kept.characters, whole })
         });
-    let read = || backend.portal_characters(pid);
+    let read = || {
+        *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pid);
+        backend.portal_characters(pid)
+    };
     let (listed, keep) = backends::kept_or_read(kept, &version, read, |a, b| a.name == b.name);
     if let Some(keep) = keep.filter(|keep| !keep.items.is_empty()) {
         let kept = Kept { version, whole: keep.whole, all_answered: keep.whole, characters: keep.items };
