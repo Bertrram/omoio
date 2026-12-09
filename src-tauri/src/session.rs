@@ -936,6 +936,14 @@ fn keep_session_log(
 
     write_record(&data_dir, &logs, &record, &evidence);
     let _ = app.emit("session-kept", ());
+    let early = ended.process.as_ref().is_some_and(|process| {
+        ended_at.duration_since(process.started()).is_ok_and(|ran| ran < ending::EARLY)
+    });
+    if early && !ours && fresh {
+        if let Some(line) = ending::early_end(console, &emulator_log, evidence.crash_line.is_some()) {
+            let _ = app.emit("game-refused", line);
+        }
+    }
 
     let waits = !ours && exit_code.is_some_and(ending::windows_reports);
     if let Some(process) = ended.process.as_ref().filter(|_| waits) {

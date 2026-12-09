@@ -610,6 +610,22 @@ const DOLPHIN_NOISE: &[&str] = &[
     "CreateFile: ",
 ];
 
+/// How long after the emulator started an end still counts as the game not
+/// starting at all, for `early_end`.
+pub const EARLY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// One line for the player when a game ended within `EARLY` of starting and
+/// the emulator's log says why. Players whose game closed at once couldn't
+/// tell what was wrong (Discord, Koveo, 8 December 2026). The log itself,
+/// Cemu's crash report with its stack included, is kept on the Logs page.
+pub fn early_end(console: Console, log: &str, crashed: bool) -> Option<&'static str> {
+    let _ = log;
+    match console {
+        Console::WiiU if crashed => Some("Cemu crashed as the game started. The Logs page has the details."),
+        _ => None,
+    }
+}
+
 /// The line of the emulator's log that proves a crash, if it holds one.
 /// Give it the emulator's own log, before Omoio's notes are added.
 pub fn log_crash(console: Console, log: &str) -> Option<String> {
@@ -920,6 +936,12 @@ pub fn summary(console: Console, emulator: &str, ending: Ending, evidence: &Evid
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cemu_crash_as_the_game_starts_says_so_in_one_line() {
+        assert!(early_end(Console::WiiU, "", true).is_some_and(|line| line.starts_with("Cemu crashed")));
+        assert_eq!(early_end(Console::WiiU, "", false), None);
+    }
 
     // ---- exit codes -------------------------------------------------------
 
