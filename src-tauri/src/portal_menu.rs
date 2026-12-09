@@ -254,6 +254,69 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
     }
 }
 
+/// Where a figure's file is copied before its variant is put right, inside
+/// the figures folder, which lists files only.
+const BEFORE_FIX: &str = "Before the variant fix";
+
+/// Puts the game's own variant on an item, adventure or location piece or
+/// trophy Omoio made before with an emulator's 0x0000, as it goes on the
+/// portal: SWAP Force left such pieces locked (GitHub issue #40, 7 December
+/// 2026). The file is copied into `BEFORE_FIX` first. Characters are never
+/// touched, and neither is a figure a game has written to
+/// (`figure_data::with_variant`).
+pub fn correct(app: &AppHandle, figure: &Path) {
+    let Some(name) = figure.file_name().map(|name| name.to_string_lossy().into_owned()) else {
+        return;
+    };
+    let mut list = made_list(app);
+    let Some(&[id, variant]) = list.get(&name) else {
+        return;
+    };
+    let Some(right) = figures::item_variant(id, variant) else {
+        return;
+    };
+    match correct_file(figure, id, variant, right) {
+        Ok(true) => {
+            list.insert(name.clone(), [id, right]);
+            if let (Ok(file), Ok(text)) = (made_file(app), serde_json::to_string(&list)) {
+                let _ = std::fs::write(file, text);
+            }
+            crate::omoio_log::line(&format!("Figure {name}: variant {variant:#06x} put right as {right:#06x}"));
+        }
+        Ok(false) => crate::omoio_log::line(&format!(
+            "Figure {name}: variant {variant:#06x} left as made, the file isn't a new figure of {id}"
+        )),
+        Err(e) => crate::omoio_log::line(&format!("Figure {name}: couldn't put its variant right: {e}")),
+    }
+}
+
+/// Copies `figure` into `BEFORE_FIX` beside it, unless a copy is there
+/// already, and writes it again with `right`. `false` when the file is not a
+/// new figure of `id` with `variant`, and nothing is written.
+pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> std::io::Result<bool> {
+    let bytes = std::fs::read(figure)?;
+    let Ok(current) = <[u8; figure_data::SIZE]>::try_from(bytes.as_slice()) else {
+        return Ok(false);
+    };
+    if (figure_data::id(&current), figure_data::variant(&current)) != (id, variant) {
+        return Ok(false);
+    }
+    let Some(fixed) = figure_data::with_variant(&current, right) else {
+        return Ok(false);
+    };
+    let (Some(folder), Some(name)) = (figure.parent(), figure.file_name()) else {
+        return Ok(false);
+    };
+    let kept = folder.join(BEFORE_FIX);
+    std::fs::create_dir_all(&kept)?;
+    let copy = kept.join(name);
+    if !copy.exists() {
+        std::fs::write(&copy, &bytes)?;
+    }
+    std::fs::write(figure, fixed)?;
+    Ok(true)
+}
+
 /// The user's figure files, the ones used lately first, the rest by name.
 pub fn list(app: &AppHandle) -> Vec<Figure> {
     let Ok(dir) = folder(app) else {
@@ -1033,6 +1096,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_location_piece_made_with_0x0000_is_put_right_and_kept_beside() {
+        let root = scratch("variant-fix");
+        let forge = root.join("Fiery Forge.sky");
+        std::fs::write(&forge, made_figure(3302, 0x0000)).unwrap();
+        assert!(correct_file(&forge, 3302, 0x0000, 0x2206).unwrap());
+        assert_eq!(std::fs::read(&forge).unwrap(), made_figure(3302, 0x2206));
+        let kept = root.join(BEFORE_FIX).join("Fiery Forge.sky");
+        assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000));
+        assert!(!correct_file(&forge, 3302, 0x0000, 0x2206).unwrap(), "already right");
+        assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000), "the first copy stays");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_piece_a_game_wrote_to_is_not_put_right() {
+        let root = scratch("variant-played");
+        let hammer = root.join("Battle Hammer.sky");
+        let mut figure = made_figure(3200, 0x0000);
+        figure[0x80] = 0x2A;
+        std::fs::write(&hammer, &figure).unwrap();
+        assert!(!correct_file(&hammer, 3200, 0x0000, 0x2000).unwrap());
+        assert_eq!(std::fs::read(&hammer).unwrap(), figure);
+        assert!(!root.join(BEFORE_FIX).exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// King Pen as the game might have left him, `mark` standing in for

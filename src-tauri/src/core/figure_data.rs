@@ -3,8 +3,9 @@
 //! block of each sector of four are plain; every other block the game has
 //! written is encrypted with AES-128, under a key made with MD5 from the
 //! figure's first two blocks, the block's number and a fixed sentence of
-//! Activision's. Omoio only reads: it decrypts a copy and never writes a
-//! figure, and the app reads traps only, for the villain each one holds.
+//! Activision's. Omoio decrypts only a copy, and the app reads traps only,
+//! for the villain each one holds. The one write is `with_variant`, which
+//! puts the game's own variant on an item no game has written to yet.
 //!
 //! The game keeps its data twice, in two areas it writes in turn, so a
 //! figure is never left half written. An area is the 21 data blocks of seven
@@ -88,6 +89,28 @@ pub fn crc16(data: &[u8]) -> u16 {
 /// figure, so this holds for every figure, written to or not.
 pub fn number_ok(figure: &[u8; SIZE]) -> bool {
     crc16(&figure[..0x1E]) == u16::from_le_bytes([figure[0x1E], figure[0x1F]])
+}
+
+/// The figure with `variant` in place of its own, and the checksum after it
+/// made again: bytes 0x1C to 0x1F, nothing else. Only for a figure no game
+/// has written to, every data block still zero. Each data block's key is
+/// made from the first two blocks, the variant among them, so a block the
+/// game wrote would no longer read; `None` then, and for a file whose own
+/// number doesn't check out. Nothing is decrypted.
+pub fn with_variant(figure: &[u8; SIZE], variant: u16) -> Option<[u8; SIZE]> {
+    let untouched = figure
+        .chunks_exact(BLOCK)
+        .enumerate()
+        .filter(|&(index, _)| index >= 8 && !sector_end(index))
+        .all(|(_, block)| block.iter().all(|&byte| byte == 0));
+    if !untouched || !number_ok(figure) {
+        return None;
+    }
+    let mut out = *figure;
+    out[0x1C..0x1E].copy_from_slice(&variant.to_le_bytes());
+    let crc = crc16(&out[..0x1E]);
+    out[0x1E..0x20].copy_from_slice(&crc.to_le_bytes());
+    Some(out)
 }
 
 /// An area's 336 bytes: its blocks in order, each sector's last left out.
@@ -225,6 +248,30 @@ mod tests {
     #[test]
     fn the_checksum_is_ccitts() {
         assert_eq!(crc16(b"123456789"), 0x29B1);
+    }
+
+    #[test]
+    fn a_new_figure_gets_the_variant_and_a_checksum_that_checks_out() {
+        let figure = made(3302, 0x0000);
+        let fixed = with_variant(&figure, 0x2206).expect("a new figure");
+        assert_eq!((id(&fixed), variant(&fixed)), (3302, 0x2206));
+        assert!(number_ok(&fixed));
+        assert_eq!(fixed, made(3302, 0x2206), "as the emulator makes it with the right variant");
+        assert_eq!(fixed[0x20..], figure[0x20..], "nothing after the checksum changes");
+    }
+
+    #[test]
+    fn a_figure_a_game_wrote_to_is_left_alone() {
+        let mut plain = made(3302, 0x0000);
+        write(&mut plain, 8, 1, some_data(7));
+        assert_eq!(with_variant(&encrypted(&plain), 0x2206), None);
+    }
+
+    #[test]
+    fn a_file_whose_number_is_off_is_left_alone() {
+        let mut figure = made(3302, 0x0000);
+        figure[0x1E] ^= 1;
+        assert_eq!(with_variant(&figure, 0x2206), None);
     }
 
     #[test]

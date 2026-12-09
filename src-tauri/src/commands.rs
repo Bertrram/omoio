@@ -1934,6 +1934,7 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
+    crate::portal_menu::correct(&app, Path::new(&figure));
     let path = figure.clone();
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_load(pid, slot, Path::new(&path)))
