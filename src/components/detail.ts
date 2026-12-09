@@ -405,7 +405,9 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       picturesValue.className = "d-row-v";
       picturesValue.innerHTML = `<span class="pct"></span><span class="d-key">Stop</span>`;
       const pct = picturesValue.querySelector<HTMLElement>(".pct")!;
-      const copier = EMULATOR_OF[game.console];
+      // On the PS3 Omoio copies a disc image's few files itself; elsewhere the
+      // emulator's own tool makes the copy.
+      const copier = game.console === "ps3" ? "Omoio" : EMULATOR_OF[game.console];
       picturesNote.textContent = copy ? `${copier} is making a temporary copy of the game…` : "Reading the pictures from your game…";
       picturesFill.style.width = "0%";
       picturesBar.classList.remove("gone");
@@ -429,11 +431,11 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
             picturesValue.className = "d-row-v ask";
             picturesValue.textContent = "Make a copy";
             sayWithSizes([
-              `Omoio can't read this copy of the game as it is. ${copier} can make a temporary copy to read the pictures from, and Omoio deletes it afterwards. It needs `,
+              `Make a temporary copy to read the pictures from? The pictures can't be read from the game as it's stored, so ${copier} copies what holds them. That needs `,
               need,
-              " free for a few minutes, and ",
+              " for a few minutes, and ",
               free,
-              " is free.",
+              " is free. Omoio deletes the copy afterwards, and your game stays as it is.",
             ]);
           } else {
             sayWithSizes(["Reading the pictures needs ", need, " free for a few minutes, and ", free, " is free. Free some room first."]);
