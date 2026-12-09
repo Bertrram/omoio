@@ -329,6 +329,29 @@ pub fn heard(product: u16, nth: usize) -> Option<Heard> {
     imp::heard(product, nth)
 }
 
+/// A pad being read, in the order found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Found {
+    pub product: u16,
+    pub bluetooth: bool,
+}
+
+/// Every pad being read now, in the order found, whether or not gilrs lists
+/// it: pads.rs lists the ones it doesn't (`pads::with_unlisted_sonys`).
+pub fn found() -> Vec<Found> {
+    imp::found()
+}
+
+/// Whether a HID device's path is one Windows gives a device on Bluetooth:
+/// those carry the Bluetooth HID service's id, 0x1124, as their first part
+/// (the Bluetooth SIG's assigned numbers, "Human Interface Device Service";
+/// Windows names the device by its service's GUID, as in
+/// `HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6`).
+/// Only for the log.
+fn over_bluetooth(path: &str) -> bool {
+    path.to_lowercase().contains("00001124-0000-1000-8000-00805f9b34fb")
+}
+
 /// Starts looking for Sony's pads to read, once.
 pub fn watch() {
     imp::watch();
@@ -348,6 +371,19 @@ mod imp {
         path: String,
         product: u16,
         last: Option<Heard>,
+    }
+
+    pub fn found() -> Vec<super::Found> {
+        watch();
+        readings()
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| super::Found {
+                product: r.product,
+                bluetooth: super::over_bluetooth(&r.path),
+            })
+            .collect()
     }
 
     /// In the order found.
@@ -421,6 +457,10 @@ mod imp {
 
     pub fn heard(_product: u16, _nth: usize) -> Option<Heard> {
         None
+    }
+
+    pub fn found() -> Vec<super::Found> {
+        Vec::new()
     }
 
     pub fn watch() {}

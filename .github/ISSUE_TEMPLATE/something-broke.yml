@@ -21,6 +21,8 @@ body:
       options:
         - PS3
         - Wii U
+        - Wii
+        - GameCube
         - Not about one game
     validations:
       required: true

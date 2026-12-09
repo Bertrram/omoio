@@ -104,7 +104,7 @@ pub trait EmulatorBackend: Sync {
     }
 
     /// Every character the emulator's own figure maker can make.
-    fn portal_characters(&self, _pid: u32) -> Result<Listed<Character>, String> {
+    fn portal_characters(&self, _pid: u32, _game: Option<crate::core::figures::Game>) -> Result<Listed<Character>, String> {
         Err(NO_PORTAL.to_string())
     }
 
@@ -604,9 +604,20 @@ pub fn identify(path: &Path) -> Result<Game, String> {
     match all().iter().find(|backend| backend.recognises(path)) {
         Some(backend) => backend.identify(path),
         None if games_inside(path) > 1 => Err(SEVERAL_GAMES.to_string()),
+        // Players picked a folder inside a PS3 game and got only "doesn't
+        // look like a game" (Discord, December 2026).
+        None if path.is_dir()
+            && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("USRDIR"))
+            && path.parent().and_then(Path::file_name).is_some_and(|name| name.eq_ignore_ascii_case("PS3_GAME")) =>
+        {
+            Err(INSIDE_A_PS3_GAME.to_string())
+        }
         None => Err(seen(path).unwrap_or_else(|| unknown_dump(all().iter().map(|backend| backend.console().short())))),
     }
 }
+
+const INSIDE_A_PS3_GAME: &str =
+    "This is the USRDIR folder inside a PS3 game. Import the folder that holds PS3_GAME.";
 
 /// What an archive Omoio doesn't open is told.
 pub const OTHER_ARCHIVE: &str = "Omoio opens .zip and .7z only. Unpack it first.";
@@ -752,6 +763,16 @@ fn consoles<'a>(names: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_usrdir_folder_of_a_ps3_game_is_told_what_to_import() {
+        let root = std::env::temp_dir().join(format!("omoio-usrdir-{}", std::process::id()));
+        let usrdir = root.join("PS3_GAME").join("USRDIR");
+        std::fs::create_dir_all(&usrdir).unwrap();
+        std::fs::write(usrdir.join("EBOOT.BIN"), b"SCE").unwrap();
+        assert_eq!(identify(&usrdir).unwrap_err(), INSIDE_A_PS3_GAME);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn only_a_whole_list_is_kept_without_reading_again() {

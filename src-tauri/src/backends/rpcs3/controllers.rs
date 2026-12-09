@@ -578,6 +578,53 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
         .map_err(|_| "Couldn't save the controller settings.".to_string())
 }
 
+/// Leaves the PS button bound to nothing on every pad in the profile RPCS3
+/// reads for `title_id` (`cfg_input::load`, pad_config.cpp lines 130 to
+/// 158): for a game with a toy whose menu opens on that button. RPCS3 opens
+/// its own Home menu on any press bound to "PS Button" while a game runs
+/// (`pad_thread::operator()`, rpcs3/Input/pad_thread.cpp lines 701 to 742,
+/// RPCS3/rpcs3 10714e5, read 9 December 2026), and opening it tells the
+/// game the system menu is open (`send_open_home_menu_cmds`, line 977), so
+/// the one press opened Omoio's menu and paused the game under RPCS3's
+/// (lunmunman's log, Giants, December 2026). RPCS3 has no setting to keep
+/// its Home menu shut (`cfg_root`, Emu/system_config.h, has only "Pause
+/// Emulation During Home Menu"), so the button is left unbound, as RPCS3
+/// itself writes a button with nothing on it. A PS3 game has no use of its
+/// own for the PS button: on a PS3 it opens the system's menu. A keyboard
+/// player's keys are left as they are, as the menu opens on its own key.
+/// Before every game the layout is written afresh (controllers.rs,
+/// `before_launch`), so the button comes back for any other game.
+pub fn leave_ps_button_to_omoio(app: &AppHandle, title_id: &str) {
+    let scope = if read_profile(app, title_id).is_some() { title_id } else { "" };
+    let (Some(text), Ok(path)) = (read_profile(app, scope), profile_path(app, scope)) else {
+        return;
+    };
+    let updated = without_ps_button(&text);
+    if updated != text {
+        let _ = std::fs::write(path, updated);
+    }
+}
+
+fn without_ps_button(profile: &str) -> String {
+    // Each line keeps its own ending, so a file with Windows line endings
+    // keeps them.
+    let mut keyboard = false;
+    profile
+        .split_inclusive('\n')
+        .map(|line| {
+            let ending = &line[line.trim_end_matches(['\r', '\n']).len()..];
+            if let Some(handler) = line.trim().strip_prefix("Handler:") {
+                keyboard = handler.trim() == "Keyboard";
+            }
+            if !keyboard && line.trim_start().starts_with("PS Button:") {
+                format!("    PS Button: \"\"{ending}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect()
+}
+
 /// Whether the profile RPCS3 reads for `title_id` has a keyboard-and-mouse
 /// player: the game's own, else the one for every game (`cfg_input::load`,
 /// pad_config.cpp lines 130 to 158).
@@ -738,6 +785,18 @@ mod tests {
             handler: handler.to_string(),
             family: if handler == "XInput" { "xbox" } else { "generic" }.to_string(),
         }
+    }
+
+    #[test]
+    fn the_ps_button_is_left_to_omoio_on_pads_only() {
+        let profile = "Player 1 Input:\n  Handler: XInput\n  Device: \"XInput Pad #1\"\n  Config:\n    Start: \"Start\"\n    PS Button: \"Guide\"\n\
+                       Player 2 Input:\n  Handler: Keyboard\n  Device: \"Keyboard\"\n  Config:\n    PS Button: \"Y\"\n";
+        let freed = without_ps_button(profile);
+        assert!(freed.contains("    Start: \"Start\"\n    PS Button: \"\"\nPlayer 2"), "{freed}");
+        assert!(freed.contains("    PS Button: \"Y\"\n"), "the keyboard player's key stays: {freed}");
+        assert_eq!(without_ps_button(&freed), freed);
+        let windows = profile.replace('\n', "\r\n");
+        assert_eq!(without_ps_button(&windows), freed.replace('\n', "\r\n"));
     }
 
     #[test]

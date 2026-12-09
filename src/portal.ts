@@ -8,6 +8,7 @@ import {
   figureCharacters,
   figurePictures,
   figures as listFigures,
+  latePadNote,
   onCommunityProgress,
   onPortalMenu,
   portalClear,
@@ -2781,6 +2782,8 @@ async function show() {
       .catch(() => null);
     await refresh();
     await loadOffers();
+    const late = await latePadNote().catch(() => null);
+    if (late) notify({ kind: "info", title: late, detail: "The Controller screen sets who plays on it." });
   } finally {
     // Filled once, the menu draws itself from then on, a problem or not.
     if (!ready) {

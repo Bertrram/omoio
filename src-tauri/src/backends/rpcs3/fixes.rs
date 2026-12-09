@@ -2,8 +2,9 @@
 //!
 //! Only a fix tied to named games, with its reason written down, may be on
 //! without being asked. Anything that changes a game rather than fixing it waits for
-//! the user. Every entry here was measured on a real session, and its reason
-//! says what was seen. A fix is applied once per game, so one the user
+//! the user. Every entry here was measured on a real session, or reported
+//! by players and in RPCS3's own issue for the game, and its reason says
+//! what was seen. A fix is applied once per game, so one the user
 //! switches off afterwards stays off.
 
 use tauri::AppHandle;
@@ -41,6 +42,16 @@ const LBP3: &[&str] = &[
     "NPHA80277",
 ];
 
+/// Disney Infinity 1.0, the US and the European disc. Its picture comes out
+/// far too bright unless RPCS3 writes and reads the colour and depth buffers
+/// (RPCS3/rpcs3 issue 14572, "Disney Infinity 1.0 - lighting too bright",
+/// with the four settings confirmed in its comments, read 9 December 2026;
+/// players on Omoio's Discord, December 2026). A later comment there adds
+/// Strict Rendering Mode, which is left out: it costs speed and nobody
+/// showed it was needed.
+const INFINITY_1: &[&str] = &["BLUS30977", "BLES01842"];
+const INFINITY_1_BRIGHT: &str = "Without it Disney Infinity 1.0's picture comes out far too bright.";
+
 /// LittleBigPlanet 2 as RPCS3's patch list names it for update 01.33, then
 /// LittleBigPlanet 3 as above. The MLAA patch's own notes name both games.
 const LBP2_AND_3: &[&str] = &[
@@ -68,6 +79,30 @@ pub const FIXES: &[Fix] = &[
             value: "100",
         },
         reason: "Above 100% the emulator refuses the game's own image copies, which shows as dotted characters.",
+    },
+    Fix {
+        id: "infinity1-write-color-buffers",
+        serials: INFINITY_1,
+        change: Change::Setting { key: "Video\nWrite Color Buffers", value: "true" },
+        reason: INFINITY_1_BRIGHT,
+    },
+    Fix {
+        id: "infinity1-read-color-buffers",
+        serials: INFINITY_1,
+        change: Change::Setting { key: "Video\nRead Color Buffers", value: "true" },
+        reason: INFINITY_1_BRIGHT,
+    },
+    Fix {
+        id: "infinity1-write-depth-buffer",
+        serials: INFINITY_1,
+        change: Change::Setting { key: "Video\nWrite Depth Buffer", value: "true" },
+        reason: INFINITY_1_BRIGHT,
+    },
+    Fix {
+        id: "infinity1-read-depth-buffer",
+        serials: INFINITY_1,
+        change: Change::Setting { key: "Video\nRead Depth Buffer", value: "true" },
+        reason: INFINITY_1_BRIGHT,
     },
 ];
 

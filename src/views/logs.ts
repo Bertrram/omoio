@@ -1,6 +1,7 @@
 import {
   EMULATOR_OF,
   listSessions,
+  readOmoioLog,
   readSessionLog,
   sessionPrompt,
   type PlaySession,
@@ -136,10 +137,27 @@ function sessionCard(session: PlaySession): HTMLElement {
   return card;
 }
 
+/// Omoio's own log, omoio.log beside the sessions' logs: what Omoio saw of
+/// pads and portals, which no emulator's log holds.
+function omoioLogRow(): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "notice plain";
+  row.textContent = "Omoio's own log says which controllers it found and what it did on a portal. ";
+  const button = document.createElement("button");
+  button.className = "small-btn";
+  button.textContent = "Copy Omoio's log";
+  button.onclick = async () => {
+    await copy(await readOmoioLog().catch((why: string) => why), button, "Copied");
+  };
+  row.appendChild(button);
+  return row;
+}
+
 export async function renderLogs(): Promise<View> {
   const sessions = await listSessions();
 
   const content = document.createElement("div");
+  content.appendChild(omoioLogRow());
   if (sessions.length === 0) {
     content.appendChild(
       emptyState(

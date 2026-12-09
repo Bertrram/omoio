@@ -10,6 +10,7 @@ pub mod core;
 mod event_log;
 mod hardware;
 mod keyboard_pad;
+mod omoio_log;
 pub mod import;
 mod pads;
 mod figure_pictures;
@@ -25,6 +26,7 @@ mod vc_runtime;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    omoio_log::say_if_start_fails();
     cursor::let_go_if_omoio_fails();
     tauri::Builder::default()
         .manage(commands::InstallState::default())
@@ -76,6 +78,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            omoio_log::opened();
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             big_picture::start(app.handle());
@@ -92,6 +95,7 @@ pub fn run() {
             commands::list_games,
             commands::library_notice,
             commands::import_game,
+            commands::find_game,
             commands::import_check,
             commands::game_warning,
             commands::launch_game,
@@ -103,6 +107,8 @@ pub fn run() {
             commands::set_game_fullscreen,
             commands::list_sessions,
             commands::read_session_log,
+            commands::read_omoio_log,
+            commands::late_pad_note,
             commands::session_prompt,
             commands::game_compatibility,
             commands::refresh_compatibility,
@@ -205,5 +211,8 @@ pub fn run() {
             commands::pads_connected,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .unwrap_or_else(|e| {
+            omoio_log::line(&format!("Omoio couldn't start: {e}"));
+            omoio_log::couldnt_open();
+        });
 }

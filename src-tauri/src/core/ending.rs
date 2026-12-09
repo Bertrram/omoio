@@ -610,6 +610,58 @@ const DOLPHIN_NOISE: &[&str] = &[
     "CreateFile: ",
 ];
 
+/// How long after the emulator started an end still counts as the game not
+/// starting at all, for `early_end`. Koveo's Cemu ended two to three
+/// seconds after Vulkan started (Discord, 8 December 2026); thirty seconds
+/// leaves room for a shader cache to load first, and is Omoio's own choice.
+pub const EARLY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// One line for the player when a game ended within `EARLY` of starting and
+/// the emulator's log says why. Players whose game closed at once couldn't
+/// tell what was wrong (Discord, Koveo, 8 December 2026; four PS3 players
+/// whose game closed right after Play, December 2026). The log itself,
+/// Cemu's crash report with its stack included, is kept on the Logs page.
+pub fn early_end(console: Console, log: &str, crashed: bool) -> Option<&'static str> {
+    match console {
+        Console::WiiU if crashed => Some("Cemu crashed as the game started. The Logs page has the details."),
+        Console::Ps3 => RPCS3_BOOT_ERRORS
+            .iter()
+            .find(|(said, _)| said.iter().any(|said| log.contains(said)))
+            .map(|&(_, line)| line),
+        _ => None,
+    }
+}
+
+/// What RPCS3 logs when it can't boot a game, and what the player is told.
+/// The lines are RPCS3's own, from Emu/System.cpp (`Emulator::Load` and
+/// `BootGame`, RPCS3/rpcs3 master, read 9 December 2026): a program file it
+/// can't decrypt, a disc folder or program it can't open, a firmware older
+/// than the game needs, and an update it can't start. A missing firmware
+/// logs nothing, and Omoio says so before the game starts.
+const RPCS3_BOOT_ERRORS: [(&[&str], &str); 4] = [
+    (
+        &["Failed to decrypt SELF"],
+        "RPCS3 couldn't read the game's program. The file may be damaged or incomplete. Import the whole game again.",
+    ),
+    (
+        &[
+            "Invalid disc directory",
+            "Failed to open executable",
+            "Invalid or unsupported file format",
+            "Invalid or unsupported PPU executable format",
+        ],
+        "RPCS3 couldn't start the game, as some of its files are missing or damaged. Import the whole game again.",
+    ),
+    (
+        &["required firmware version is higher"],
+        "This game needs newer PS3 system software than RPCS3 has. Install a newer one on the System screen.",
+    ),
+    (
+        &["Failed to boot update"],
+        "RPCS3 couldn't start the game's update, which may be damaged. Install the update again.",
+    ),
+];
+
 /// The line of the emulator's log that proves a crash, if it holds one.
 /// Give it the emulator's own log, before Omoio's notes are added.
 pub fn log_crash(console: Console, log: &str) -> Option<String> {
@@ -920,6 +972,19 @@ pub fn summary(console: Console, emulator: &str, ending: Ending, evidence: &Evid
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cemu_crash_as_the_game_starts_says_so_in_one_line() {
+        assert!(early_end(Console::WiiU, "", true).is_some_and(|line| line.starts_with("Cemu crashed")));
+        assert_eq!(early_end(Console::WiiU, "", false), None);
+        let ps3 = |log: &str| early_end(Console::Ps3, log, false);
+        assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
+        assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")
+            .is_some_and(|line| line.contains("missing or damaged")));
+        assert!(ps3("·E SYS: The game's required firmware version is higher than the installed firmware's version")
+            .is_some_and(|line| line.contains("system software")));
+        assert_eq!(ps3("·S 0:00:00.1 SYS: Booting"), None);
+    }
 
     // ---- exit codes -------------------------------------------------------
 

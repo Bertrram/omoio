@@ -216,7 +216,7 @@ pub async fn import_archive(
 
         // Answered from the names inside, before anything is unpacked: a dump
         // that needs a key is refused in seconds rather than after the wait.
-        let names = archive::names(&source, kind)?;
+        let names = archive::names(&source, kind).map_err(unreadable_archive)?;
         if let Some(why) = crate::backends::refuses(&app, &names) {
             return Err(why);
         }
@@ -230,7 +230,7 @@ pub async fn import_archive(
             }
         }
 
-        let needed = archive::unpacked_size(&source, kind)?;
+        let needed = archive::unpacked_size(&source, kind).map_err(unreadable_archive)?;
         let free = free_space(&games_folder);
         if free.is_some_and(|free| free < needed) {
             return Err(format!(
@@ -254,6 +254,10 @@ pub async fn import_archive(
                 last_sent = done;
                 emit_import_progress(&app, "unpacking", done, needed);
             }
+        })
+        .map_err(|e| {
+            let _ = std::fs::remove_dir_all(&dest);
+            unreadable_archive(e)
         })?;
         if outcome.is_err() {
             return Err("cancelled".to_string());
@@ -289,6 +293,14 @@ pub async fn import_archive(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What an archive the zip or 7z reader couldn't read is told. The reader's
+/// own words, which reached players up to 0.3.6, go to Omoio's log.
+fn unreadable_archive(why: String) -> String {
+    crate::omoio_log::line(&format!("Import: couldn't read an archive: {why}"));
+    "Couldn't read this archive. It may be damaged, not fully downloaded or locked with a password. Unpack it with another program, then import the game's folder."
+        .to_string()
 }
 
 /// What `identify` said of an archive's unpacked folder, said of the archive
@@ -391,6 +403,7 @@ fn entry(app: &AppHandle, game: crate::core::library::Game) -> GameEntry {
         set_up: game.is_set_up(),
         // A folder for most games, a single file for a Wii U disc image.
         available: game.is_set_up() && game.path.exists(),
+        looked_in: (game.is_set_up() && !game.path.exists()).then(|| crate::core::types::where_it_was(&game.path)),
         cover,
         cover_source,
         features,
@@ -609,6 +622,26 @@ pub async fn import_game(app: AppHandle, path: String) -> Result<GameEntry, Stri
             return Err(why);
         }
         let game = crate::backends::identify(Path::new(&path))?;
+        Library::edit(&library_path(&app)?, |library| {
+            library.upsert(game.clone());
+            Ok(())
+        })?;
+        Ok(entry(&app, game))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Points Omoio at a game that moved, so it plays from its new place with
+/// everything Omoio kept for it, rather than being imported again. Only the
+/// same game is taken: another title id would be another game.
+#[tauri::command]
+pub async fn find_game(app: AppHandle, title_id: String, path: String) -> Result<GameEntry, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let game = crate::backends::identify(Path::new(&path))?;
+        if game.title_id != title_id {
+            return Err("That's another game. Pick this game's folder or file.".to_string());
+        }
         Library::edit(&library_path(&app)?, |library| {
             library.upsert(game.clone());
             Ok(())
@@ -878,6 +911,14 @@ pub fn list_sessions(app: AppHandle, title_id: Option<String>) -> Result<Vec<Pla
         Some(id) => all.into_iter().filter(|s| s.title_id == id).collect(),
         None => all,
     })
+}
+
+/// Omoio's own log (omoio_log.rs), for the Logs page to copy.
+#[tauri::command]
+pub fn read_omoio_log() -> Result<String, String> {
+    crate::omoio_log::path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
 }
 
 /// The whole log for one session, for when the errors alone are not enough.
@@ -1565,6 +1606,27 @@ pub struct ControllerView {
     pub inputs: Vec<&'static str>,
     pub consoles: Vec<ConsoleButtons>,
     pub keyboard: KeyboardView,
+    /// How many game controllers Windows lists while Omoio shows none, so
+    /// the screen can say one is there that Omoio can't read rather than
+    /// that nothing is plugged in.
+    pub unread: usize,
+}
+
+/// The game controllers Windows lists that Omoio can't read, noted in
+/// Omoio's log when that changes so a report says which they are.
+fn unread_controllers() -> usize {
+    static LOGGED: std::sync::Mutex<Option<Vec<(u16, u16)>>> = std::sync::Mutex::new(None);
+    let listed = crate::pads::windows_lists();
+    let mut logged = LOGGED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if logged.as_ref() != Some(&listed) {
+        let ids: Vec<String> = listed.iter().map(|(vendor, product)| format!("{vendor:04x}:{product:04x}")).collect();
+        crate::omoio_log::line(&format!(
+            "Pads: Omoio shows none; Windows' joystick list has [{}]",
+            ids.join(", ")
+        ));
+        *logged = Some(listed.clone());
+    }
+    listed.len()
 }
 
 /// `title_id` empty is the layout for every game.
@@ -1575,6 +1637,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
     // Every pad a player can be given: the four XInput slots, which can be
     // chosen before anything is in them, whatever else is plugged in, and any
     // pad a player already has that is not plugged in right now.
+    let unread = if connected.is_empty() { unread_controllers() } else { 0 };
     let mut pads = crate::pads::xinput_slots();
     for pad in connected.iter().chain(current.players.iter().map(|p| &p.pad)) {
         if !pads.iter().any(|known| known.device == pad.device) {
@@ -1597,6 +1660,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         saved: current.saved,
         own: current.own,
         connected,
+        unread,
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
         consoles: crate::backends::all()
             .iter()
@@ -1884,8 +1948,9 @@ pub async fn portal_figures(app: AppHandle) -> Result<Vec<String>, String> {
     // 2026).
     let took = asked.elapsed();
     if took >= SLOW_READ {
-        app.state::<Session>()
-            .note(&format!("read the portal in {} ms", took.as_millis()));
+        let line = format!("read the portal in {} ms", took.as_millis());
+        app.state::<Session>().note(&line);
+        crate::omoio_log::line(&format!("portal: {line}"));
     }
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
@@ -1903,12 +1968,15 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
+    crate::portal_menu::correct(&app, Path::new(&figure));
     let path = figure.clone();
+    let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_load(pid, slot, Path::new(&path)))
         .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
+    note_portal(&app, &format!("put {} on slot {slot}", file_name(&figure)), asked, &names);
     let names = names?;
     crate::portal_menu::used(&app, &figure);
     Ok(names)
@@ -1984,6 +2052,17 @@ pub fn portal_menu_note(app: AppHandle) -> Option<String> {
     crate::portal_menu::note(&app)
 }
 
+/// The line the menu shows when a pad was plugged in after the running game
+/// started, which plays nothing in it until the next start (pads.rs,
+/// `plugged_since_start`). `None` otherwise.
+#[tauri::command]
+pub fn late_pad_note(app: AppHandle) -> Option<String> {
+    app.state::<crate::session::Session>().playing()?;
+    crate::pads::plugged_since_start().then(|| {
+        "A controller Omoio found after the game started plays from the game's next start.".to_string()
+    })
+}
+
 /// The Skylanders game running now, so the menu lays itself out for it.
 /// `None` when nothing runs or the title doesn't say which game it is.
 #[tauri::command]
@@ -2039,10 +2118,19 @@ pub async fn figure_characters(app: AppHandle) -> Result<Vec<crate::core::figure
     let playing = app.state::<Session>().playing().ok_or("Start a game first.")?;
     let game = crate::core::figures::game_from_title(&playing.title);
     let handle = app.clone();
+    let asked = std::time::Instant::now();
     let characters = tauri::async_runtime::spawn_blocking(move || {
-        crate::portal_menu::characters(&handle, backend, playing.console, pid)
+        crate::portal_menu::characters(&handle, backend, playing.console, game, pid)
     })
     .await;
+    // Dolphin's list is read by asking about each figure through its
+    // windows, which players saw as a menu slow to open (December 2026).
+    let took = asked.elapsed();
+    if took >= SLOW_READ {
+        let line = format!("read the figure list in {} ms", took.as_millis());
+        app.state::<Session>().note(&line);
+        crate::omoio_log::line(&format!("portal: {line}"));
+    }
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let characters = characters.map_err(|e| e.to_string())?;
@@ -2069,11 +2157,14 @@ pub async fn portal_create(
     let file = crate::portal_menu::new_figure(&app, &character.name)?;
     let path = file.clone();
     let made = character.clone();
+    let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_create(pid, slot, &character, &path))
         .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
+    let what = format!("made {} ({} {:#06x}) on slot {slot}", made.name, made.id, made.variant);
+    note_portal(&app, &what, asked, &names);
     // The emulator can write the figure and only then run into a problem, so
     // a file it wrote is recorded as its character either way.
     if file.is_file() {
@@ -2099,12 +2190,45 @@ pub fn set_portal_button(app: AppHandle, button: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
+    let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_clear(pid, slot))
         .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
+    note_portal(&app, &format!("took slot {slot} off"), asked, &names);
     names
+}
+
+/// Writes down a change on the portal, with how long it took and what the
+/// portal held after, in the running game's log and in Omoio's own. A game
+/// stuck at a figure change left no trace of what was done before it (21
+/// reports of Giants on the PS3, October to December 2026), so the next one
+/// does.
+fn note_portal(app: &AppHandle, what: &str, asked: std::time::Instant, names: &Result<Vec<String>, String>) {
+    let answer = match names {
+        Ok(names) => {
+            let held: Vec<String> = names
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| !name.is_empty())
+                .map(|(slot, name)| format!("{slot} {name}"))
+                .collect();
+            format!("portal holds [{}]", held.join(", "))
+        }
+        Err(why) => format!("failed: {why}"),
+    };
+    let line = format!("portal: {what} in {} ms, {answer}", asked.elapsed().as_millis());
+    app.state::<Session>().note(&line);
+    crate::omoio_log::line(&line);
+}
+
+/// A figure's file name without its folder, which would name a player's own
+/// folders in a log they send.
+fn file_name(figure: &str) -> String {
+    Path::new(figure)
+        .file_name()
+        .map_or_else(|| "a figure".to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 /// The running game's toy, and for Disney Infinity which game it is, so the

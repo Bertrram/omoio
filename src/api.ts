@@ -72,6 +72,9 @@ export interface Game {
   size_bytes: number;
   /// False when the folder isn't reachable right now, e.g. an external drive.
   available: boolean;
+  /// Where an unavailable game was looked for: its drive and its folder or
+  /// file's name, never the whole path.
+  looked_in: string | null;
   /// Cached copy of the dump's own ICON0.PNG, or null if it had none.
   cover: string | null;
   /// False for a game noted from the catalogue that has no files yet. Not the
@@ -148,6 +151,12 @@ export function libraryNotice(): Promise<string | null> {
 
 export function importGame(path: string): Promise<Game> {
   return invoke("import_game", { path });
+}
+
+/// Points Omoio at a game that moved. Refused when the folder or file holds
+/// another game.
+export function findGame(titleId: string, path: string): Promise<Game> {
+  return invoke("find_game", { titleId, path });
 }
 
 /// What to tell someone before a game that may not run well, or a Skylanders
@@ -417,6 +426,11 @@ export function revealFolder(path: string): Promise<void> {
 
 export function forgetAllGames(): Promise<void> {
   return invoke("forget_all_games");
+}
+
+/// Omoio's own log, omoio.log in the logs folder.
+export function readOmoioLog(): Promise<string> {
+  return invoke("read_omoio_log");
 }
 
 export function clearSessionLogs(): Promise<void> {
@@ -880,6 +894,8 @@ export interface ControllerView {
   inputs: string[];
   consoles: ConsoleButtons[];
   keyboard: KeyboardChoices;
+  /// Game controllers Windows lists while Omoio shows none.
+  unread: number;
 }
 
 export function controllerView(titleId: string): Promise<ControllerView> {
@@ -1106,6 +1122,11 @@ export function portalGame(): Promise<SkylandersGame | null> {
 /// What the menu shows instead of itself over a Skylanders game it isn't
 /// offered in: "The portal menu doesn't work in this version yet. It works
 /// in the PS3 version." `null` where it works.
+/// Said when a pad was plugged in after the running game started.
+export function latePadNote(): Promise<string | null> {
+  return invoke("late_pad_note");
+}
+
 export function portalMenuNote(): Promise<string | null> {
   return invoke("portal_menu_note");
 }

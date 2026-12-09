@@ -25,6 +25,15 @@ pub enum Error {
     EncryptedImage,
     /// A disc image a 3k3y drive wrote encrypted, with no key file beside it.
     EncryptedBy3k3y,
+    /// The PS3_GAME folder of a disc game picked in place of the folder
+    /// that holds it. Its own PARAM.SFO made it pass for an installed game,
+    /// which RPCS3 then can't start without the disc's PS3_DISC.SFB beside
+    /// it (Emu/System.cpp, "Invalid disc directory", RPCS3/rpcs3 master,
+    /// read 9 December 2026).
+    InsideTheGame,
+    /// A disc game's folder without its program, PS3_GAME\USRDIR\EBOOT.BIN,
+    /// which up to 0.3.6 was imported and failed only at Play.
+    NoProgram,
 }
 
 impl std::fmt::Display for Error {
@@ -57,6 +66,16 @@ impl std::fmt::Display for Error {
                     f,
                     "This disc image is encrypted the way a 3k3y drive writes it, which Omoio doesn't take. \
                      Import a decrypted image or the game's folder."
+                )
+            }
+            Self::InsideTheGame => {
+                write!(f, "This is the PS3_GAME folder inside a game. Import the folder that holds PS3_GAME.")
+            }
+            Self::NoProgram => {
+                write!(
+                    f,
+                    "This game's folder is missing its EBOOT.BIN, so part of the game isn't there. \
+                     Import the whole game folder."
                 )
             }
         }
@@ -204,6 +223,13 @@ pub fn identify(picked: &Path) -> Result<Game, Error> {
         return identify_image(&find_image(picked).ok_or(Error::NotAGameDump)?);
     };
     let sfo_file = sfo_path(&root).ok_or(Error::NotAGameDump)?;
+    if root.file_name().is_some_and(|name| name.eq_ignore_ascii_case("PS3_GAME")) {
+        return Err(Error::InsideTheGame);
+    }
+    let disc = root.join("PS3_GAME");
+    if sfo_file.starts_with(&disc) && !disc.join("USRDIR").join("EBOOT.BIN").is_file() {
+        return Err(Error::NoProgram);
+    }
 
     let bytes = std::fs::read(&sfo_file).map_err(|_| Error::UnreadableMetadata)?;
     let (title_id, title, version) = read_sfo(&bytes)?;
@@ -432,10 +458,23 @@ mod tests {
         let dir = TempDir::new("nested");
         dir.write("LittleBigPlanet (Europe)/PS3_DISC.SFB", &[0; 16]);
         dir.write("LittleBigPlanet (Europe)/PS3_GAME/PARAM.SFO", &sfo(&disc_game()));
+        dir.write("LittleBigPlanet (Europe)/PS3_GAME/USRDIR/EBOOT.BIN", b"SCE");
 
         let game = identify(&dir.0).unwrap();
         assert_eq!(game.title_id, "BCES00141");
         assert_eq!(game.path, dir.0.join("LittleBigPlanet (Europe)"));
+    }
+
+    #[test]
+    fn a_folder_inside_the_game_or_a_game_without_its_program_says_so() {
+        let dir = TempDir::new("inside");
+        dir.write("PS3_DISC.SFB", &[0; 16]);
+        dir.write("PS3_GAME/PARAM.SFO", &sfo(&disc_game()));
+        assert_eq!(identify(&dir.0).unwrap_err(), Error::NoProgram);
+        assert_eq!(identify(&dir.0.join("PS3_GAME")).unwrap_err(), Error::InsideTheGame);
+        dir.write("PS3_GAME/USRDIR/EBOOT.BIN", b"SCE");
+        assert_eq!(identify(&dir.0).unwrap().title_id, "BCES00141");
+        assert_eq!(identify(&dir.0.join("PS3_GAME")).unwrap_err(), Error::InsideTheGame);
     }
 
     #[test]
@@ -468,6 +507,7 @@ mod tests {
         let dir = TempDir::new("extras");
         dir.write("PS3_DISC.SFB", &[0; 16]);
         dir.write("PS3_GAME/PARAM.SFO", &sfo(&disc_game()));
+        dir.write("PS3_GAME/USRDIR/EBOOT.BIN", b"SCE");
         dir.write("PS3_EXTRA/PARAM.SFO", &sfo(&disc_game()));
         dir.write("notes.txt", b"whatever");
 

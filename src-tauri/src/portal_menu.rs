@@ -254,6 +254,78 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
     }
 }
 
+/// Where a figure's file is copied before its variant is put right, inside
+/// the figures folder, which lists files only.
+const BEFORE_FIX: &str = "Before the variant fix";
+
+/// Puts the game's own variant on an item, adventure or location piece or
+/// trophy Omoio made before with an emulator's 0x0000, as it goes on the
+/// portal: SWAP Force left such pieces locked (GitHub issue #40, 7 December
+/// 2026). The file is copied into `BEFORE_FIX` first. Characters are never
+/// touched, and neither is a figure a game has written to
+/// (`figure_data::with_variant`).
+pub fn correct(app: &AppHandle, figure: &Path) {
+    let Some(name) = figure.file_name().map(|name| name.to_string_lossy().into_owned()) else {
+        return;
+    };
+    let mut list = made_list(app);
+    let Some(&[id, variant]) = list.get(&name) else {
+        return;
+    };
+    let Some(right) = figures::item_variant(id, variant) else {
+        return;
+    };
+    match correct_file(figure, id, variant, right) {
+        Ok(true) => {
+            list.insert(name.clone(), [id, right]);
+            if let (Ok(file), Ok(text)) = (made_file(app), serde_json::to_string(&list)) {
+                let _ = std::fs::write(file, text);
+            }
+            crate::omoio_log::line(&format!("Figure {name}: variant {variant:#06x} put right as {right:#06x}"));
+        }
+        Ok(false) => crate::omoio_log::line(&format!(
+            "Figure {name}: variant {variant:#06x} left as made, the file isn't a new figure of {id}"
+        )),
+        Err(e) => crate::omoio_log::line(&format!("Figure {name}: couldn't put its variant right: {e}")),
+    }
+}
+
+/// Copies `figure` into `BEFORE_FIX` beside it, unless the same copy is
+/// there already, and writes it again with `right`. `false` when the file is not a
+/// new figure of `id` with `variant`, and nothing is written.
+pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> std::io::Result<bool> {
+    let bytes = std::fs::read(figure)?;
+    let Ok(current) = <[u8; figure_data::SIZE]>::try_from(bytes.as_slice()) else {
+        return Ok(false);
+    };
+    if (figure_data::id(&current), figure_data::variant(&current)) != (id, variant) {
+        return Ok(false);
+    }
+    let Some(fixed) = figure_data::with_variant(&current, right) else {
+        return Ok(false);
+    };
+    let (Some(folder), Some(name)) = (figure.parent(), figure.file_name()) else {
+        return Ok(false);
+    };
+    let kept = folder.join(BEFORE_FIX);
+    std::fs::create_dir_all(&kept)?;
+    // A figure made again under a name already backed up gets a copy of its
+    // own beside the first, so no original is ever lost.
+    let stem = Path::new(name).file_stem().unwrap_or(name).to_string_lossy().into_owned();
+    let extension = Path::new(name).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut copy = kept.join(name);
+    let mut number = 1;
+    while copy.exists() && std::fs::read(&copy)? != bytes {
+        number += 1;
+        copy = kept.join(format!("{stem} ({number}){extension}"));
+    }
+    if !copy.exists() {
+        std::fs::write(&copy, &bytes)?;
+    }
+    std::fs::write(figure, fixed)?;
+    Ok(true)
+}
+
 /// The user's figure files, the ones used lately first, the rest by name.
 pub fn list(app: &AppHandle) -> Vec<Figure> {
     let Ok(dir) = folder(app) else {
@@ -547,35 +619,69 @@ fn copies_in(kept: &Path) -> Vec<PathBuf> {
 /// emulator's version so a newer emulator is asked again, and whether the
 /// read reached both ends of the maker's list (`backends::kept_or_read`).
 /// A list kept by Omoio 0.3.5 or before doesn't say, so it is read once more.
+///
+/// `all_answered` says the read counted as whole only when every question
+/// it asked was answered, as reads have since 0.4.0. Dolphin's maker is
+/// asked about each figure one by one, and up to 0.3.6 its read was kept as
+/// whole even when some questions went wrong, so a Dolphin list kept
+/// without it is read once more (backends/dolphin/portal.rs, `characters`).
+/// The other makers list their figures at once and are read as before.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
     version: String,
     #[serde(default)]
     whole: bool,
+    #[serde(default)]
+    all_answered: bool,
     characters: Vec<Character>,
+}
+
+impl Kept {
+    /// Whether this kept list can be offered without reading again, for a
+    /// maker that `lists` its figures at once or not.
+    fn whole(&self, lists: bool) -> bool {
+        self.whole && (lists || self.all_answered)
+    }
 }
 
 /// Every character the running game's emulator can make a figure of. Read
 /// from the emulator the first time and kept, since the list only changes
 /// with a new emulator. An emulator whose maker doesn't list them with
 /// their numbers gets those Omoio read from the others.
+/// The emulator, by process, whose figure list was read during this game.
+/// A list that still isn't whole is read again only once a game: Dolphin's
+/// read asks about some ninety figures through its windows, and doing that
+/// at every opening of the menu, for a figure that never answers, made the
+/// menu slow to open every time.
+static READ_FOR: Mutex<Option<u32>> = Mutex::new(None);
+
 pub fn characters(
     app: &AppHandle,
     backend: &dyn EmulatorBackend,
     console: Console,
+    game: Option<figures::Game>,
     pid: u32,
 ) -> Result<Vec<Character>, String> {
-    let own = figures::characters_file(console);
+    let own = figures::characters_file_for(console, game);
     let version = backend.detect_version(app).unwrap_or_default();
     let file = data_dir(app)?.join(&own);
+    let lists = backend.lists_characters();
+    let read_already = *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(pid);
     let kept = std::fs::read_to_string(&file)
         .ok()
         .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
-        .map(|kept| (kept.version, Listed { items: kept.characters, whole: kept.whole }));
-    let read = || backend.portal_characters(pid);
+        .map(|kept| {
+            let whole = kept.whole(lists) || read_already;
+            (kept.version, Listed { items: kept.characters, whole })
+        });
+    let read = || {
+        *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pid);
+        backend.portal_characters(pid, game)
+    };
     let (listed, keep) = backends::kept_or_read(kept, &version, read, |a, b| a.name == b.name);
     if let Some(keep) = keep.filter(|keep| !keep.items.is_empty()) {
-        if let Ok(text) = serde_json::to_string(&Kept { version, whole: keep.whole, characters: keep.items }) {
+        let kept = Kept { version, whole: keep.whole, all_answered: keep.whole, characters: keep.items };
+        if let Ok(text) = serde_json::to_string(&kept) {
             let _ = std::fs::write(&file, text);
         }
     }
@@ -941,6 +1047,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_dolphin_list_kept_before_every_answer_counted_is_read_again() {
+        let kept = |text: &str| serde_json::from_str::<Kept>(text).unwrap();
+        let old = kept(r#"{"version":"2609a","whole":true,"characters":[]}"#);
+        assert!(!old.whole(false), "Dolphin's, from 0.3.6");
+        assert!(old.whole(true), "a maker that lists its figures at once");
+        let new = kept(r#"{"version":"2609a","whole":true,"all_answered":true,"characters":[]}"#);
+        assert!(new.whole(false));
+        let gaps = kept(r#"{"version":"2609a","whole":false,"all_answered":false,"characters":[]}"#);
+        assert!(!gaps.whole(false) && !gaps.whole(true));
+    }
+
+    #[test]
     fn the_menu_key_counts_once_for_each_press() {
         // Seen down at a look: a press.
         assert!(key_went_down(false, true, true));
@@ -999,6 +1117,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_location_piece_made_with_0x0000_is_put_right_and_kept_beside() {
+        let root = scratch("variant-fix");
+        let forge = root.join("Fiery Forge.sky");
+        std::fs::write(&forge, made_figure(3302, 0x0000)).unwrap();
+        assert!(correct_file(&forge, 3302, 0x0000, 0x2206).unwrap());
+        assert_eq!(std::fs::read(&forge).unwrap(), made_figure(3302, 0x2206));
+        let kept = root.join(BEFORE_FIX).join("Fiery Forge.sky");
+        assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000));
+        assert!(!correct_file(&forge, 3302, 0x0000, 0x2206).unwrap(), "already right");
+        assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000), "the first copy stays");
+        // Another figure made later under the same name keeps its own copy.
+        std::fs::write(&forge, made_figure(3303, 0x0000)).unwrap();
+        assert!(correct_file(&forge, 3303, 0x0000, 0x2206).unwrap());
+        assert_eq!(std::fs::read(&kept).unwrap(), made_figure(3302, 0x0000));
+        let second = root.join(BEFORE_FIX).join("Fiery Forge (2).sky");
+        assert_eq!(std::fs::read(&second).unwrap(), made_figure(3303, 0x0000));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_piece_a_game_wrote_to_is_not_put_right() {
+        let root = scratch("variant-played");
+        let hammer = root.join("Battle Hammer.sky");
+        let mut figure = made_figure(3200, 0x0000);
+        figure[0x80] = 0x2A;
+        std::fs::write(&hammer, &figure).unwrap();
+        assert!(!correct_file(&hammer, 3200, 0x0000, 0x2000).unwrap());
+        assert_eq!(std::fs::read(&hammer).unwrap(), figure);
+        assert!(!root.join(BEFORE_FIX).exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// King Pen as the game might have left him, `mark` standing in for

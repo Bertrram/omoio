@@ -216,7 +216,88 @@ struct Seen {
     /// Whether Windows takes it for an Xbox-style pad, which XInput reads
     /// too.
     xbox_like: bool,
+    /// A Sony pad sony_pad.rs reads over HID that gilrs doesn't list
+    /// (`with_unlisted_sonys`).
+    hid_only: bool,
     held: Vec<&'static str>,
+}
+
+/// The name gilrs gives each of Sony's pads sony_pad.rs reads, which a
+/// saved layout keeps: its entry in the SDL_GameControllerDB gilrs 0.11.2
+/// carries (`SDL_GameControllerDB/gamecontrollerdb.txt`, the Windows lines
+/// `030000004c050000e60c000000000000` and `f20d` for "PS5 Controller",
+/// `c405`, `cc09` and `a00b` for "PS4 Controller"), found by the GUID
+/// gilrs-core 0.6.8 makes from a pad's USB ids (`Gamepad::new`,
+/// `windows_wgi/gamepad.rs`) and read through `map_name`.
+fn sdl_name(product: u16) -> &'static str {
+    match product {
+        0x0CE6 | 0x0DF2 => "PS5 Controller",
+        _ => "PS4 Controller",
+    }
+}
+
+/// Adds to `seen` the Sony pads sony_pad.rs reads over HID (`found`, in the
+/// order found) that gilrs doesn't list, each named and numbered as gilrs
+/// would have, so a layout saved with it listed still matches, with what
+/// its reports hold (`held`, by product and how many of that product come
+/// before it).
+///
+/// gilrs lists pads through Windows.Gaming.Input, whose list "is initially
+/// empty and will not list raw game controllers even if they are already
+/// connected" (Microsoft Learn, `RawGameController.RawGameControllers`);
+/// gilrs fills it from the events that follow, which it says need a window
+/// of the program in focus (gilrs 0.11.2, `lib.rs`), and one controller
+/// whose id Windows won't give stops gilrs starting at all
+/// (`Gilrs::new` collects every `Gamepad::new` with `?`, gilrs-core 0.6.8,
+/// `windows_wgi/gamepad.rs`). So a DualSense joy.cpl and Cemu's SDL saw was
+/// missing from Omoio while a game was in front or from the start (GitHub
+/// #37, and 17 reports on Discord, October to December 2026). Its reports
+/// were being read all along.
+///
+/// A pad gilrs lists is matched to the reports in the order each finds
+/// them, as `watch` matches them, so it isn't listed twice.
+fn with_unlisted_sonys(
+    seen: &mut Vec<Seen>,
+    found: &[crate::sony_pad::Found],
+    held: impl Fn(u16, usize) -> Vec<&'static str>,
+) {
+    let mut before: HashMap<u16, usize> = HashMap::new();
+    for pad in found {
+        let at = before.entry(pad.product).or_insert(0);
+        let nth = *at;
+        *at += 1;
+        let listed = seen
+            .iter()
+            .filter(|s| !s.hid_only && s.vendor == Some(SONY) && s.product == Some(pad.product))
+            .count();
+        if nth < listed {
+            continue;
+        }
+        let name = sdl_name(pad.product);
+        let number = seen.iter().filter(|s| s.pad.name == name).count();
+        seen.push(Seen {
+            pad: Pad {
+                device: format!("{name} {number}"),
+                name: name.to_string(),
+                handler: "SDL".to_string(),
+                family: "playstation".to_string(),
+            },
+            vendor: Some(SONY),
+            product: Some(pad.product),
+            xbox_like: false,
+            hid_only: true,
+            held: held(pad.product, nth),
+        });
+    }
+}
+
+/// What a Sony pad gilrs doesn't list holds: its last report, if it came
+/// recently enough to count (`FRESH`).
+fn reported(product: u16, nth: usize) -> Vec<&'static str> {
+    crate::sony_pad::heard(product, nth)
+        .filter(|heard| Instant::now().saturating_duration_since(heard.at) < FRESH)
+        .map(|heard| heard.held)
+        .unwrap_or_default()
 }
 
 /// Whether a pad gilrs reads is one XInput also answers for. Microsoft's own
@@ -251,16 +332,24 @@ fn is_virtual_joystick(vendor: Option<u16>, product: Option<u16>) -> bool {
 /// choosing them, as pads plugged in are when Play is pressed: all but a
 /// joystick no hand holds (`is_virtual_joystick`). That one can still be
 /// picked on the Controller screen.
+///
+/// Nor is a Sony pad only HID shows (`with_unlisted_sonys`) while an XInput
+/// pad is plugged in: DS4Windows and the like read such a pad and stand an
+/// Xbox pad in for it, and gilrs, which may have missed the pad itself,
+/// had it given to nobody before. It can be picked, and plays as player 1
+/// when nothing else is plugged in.
 pub fn seatable(connected: &[Pad]) -> Vec<Pad> {
-    // Only looks at what gilrs has seen, so asking never starts it.
+    // Only looks at what has been seen, so asking never starts anything.
     let seen = seen().lock().unwrap();
-    let virtual_joystick = |pad: &Pad| {
+    let xinput = connected.iter().any(|pad| pad.handler == "XInput");
+    let left_out = |pad: &Pad| {
         seen.as_ref().is_some_and(|seen| {
-            seen.iter()
-                .any(|s| s.pad.device == pad.device && is_virtual_joystick(s.vendor, s.product))
+            seen.iter().any(|s| {
+                s.pad.device == pad.device && (is_virtual_joystick(s.vendor, s.product) || (xinput && s.hid_only))
+            })
         })
     };
-    connected.iter().filter(|pad| !virtual_joystick(pad)).cloned().collect()
+    connected.iter().filter(|pad| !left_out(pad)).cloned().collect()
 }
 
 /// What is kept of a DualSense or DualShock 4 between looks, to tell whether
@@ -357,8 +446,37 @@ fn seen() -> &'static Mutex<Option<Vec<Seen>>> {
 /// Set by `rescan` to have gilrs started again before its next look, and
 /// cleared once that look is published.
 static LOOK_AGAIN: AtomicBool = AtomicBool::new(false);
-/// Set when gilrs couldn't start at all, so nothing waits for it to look.
-static NO_GILRS: AtomicBool = AtomicBool::new(false);
+
+/// What the pads look like to Omoio, for its log (omoio_log.rs): whether
+/// gilrs started, what it lists, which Sony pads HID shows, and what Omoio
+/// shows, which together say why a pad someone has isn't there.
+fn describe(gilrs: &Result<(), String>, seen: &[Seen], found: &[crate::sony_pad::Found], shown: &[Pad]) -> String {
+    let ids = |vendor: Option<u16>, product: Option<u16>| match (vendor, product) {
+        (Some(vendor), Some(product)) => format!("{vendor:04x}:{product:04x}"),
+        _ => "no ids".to_string(),
+    };
+    let gilrs = match gilrs {
+        Ok(()) => {
+            let listed: Vec<String> = seen
+                .iter()
+                .filter(|s| !s.hid_only)
+                .map(|s| format!("{} ({})", s.pad.name, ids(s.vendor, s.product)))
+                .collect();
+            format!("gilrs lists [{}]", listed.join(", "))
+        }
+        Err(why) => format!("gilrs didn't start ({why})"),
+    };
+    let found: Vec<String> = found
+        .iter()
+        .map(|pad| format!("054c:{:04x} {}", pad.product, if pad.bluetooth { "Bluetooth" } else { "cable" }))
+        .collect();
+    let shown: Vec<&str> = shown.iter().map(|pad| pad.device.as_str()).collect();
+    format!(
+        "Pads: {gilrs}; Sony pads over HID [{}]; Omoio shows [{}]",
+        found.join(", "),
+        shown.join(", ")
+    )
+}
 
 /// Starts the thread that owns gilrs the first time a pad is asked about, and
 /// waits a moment for its first look so that question gets a real answer.
@@ -379,24 +497,34 @@ fn watch() {
         crate::switch_pro::watch();
         crate::sony_pad::watch();
         std::thread::spawn(|| {
-            let start = || gilrs::GilrsBuilder::new().with_force_feedback(false).build();
-            let Ok(mut gilrs) = start() else {
-                NO_GILRS.store(true, Ordering::SeqCst);
-                *seen().lock().unwrap() = Some(Vec::new());
-                return;
+            let start = || {
+                gilrs::GilrsBuilder::new()
+                    .with_force_feedback(false)
+                    .build()
+                    .map_err(|e| e.to_string())
             };
+            // Without gilrs, XInput pads and the Sony pads HID shows are
+            // still listed, and it is tried again whenever `rescan` asks.
+            let mut gilrs = start();
             // Each Sony pad's `Hearing`, by device, kept while gilrs is
             // started again, since the pad is the same.
             let mut hearings: HashMap<String, Hearing> = HashMap::new();
+            let mut logged = String::new();
+            let mut looks: u32 = 0;
+            let mut slots = xinput_in_use();
             loop {
                 let asked = LOOK_AGAIN.load(Ordering::SeqCst);
                 let mut left = false;
-                while let Some(event) = gilrs.next_event() {
-                    left |= matches!(event.event, gilrs::EventType::Disconnected);
+                if let Ok(gilrs) = gilrs.as_mut() {
+                    while let Some(event) = gilrs.next_event() {
+                        left |= matches!(event.event, gilrs::EventType::Disconnected);
+                    }
                 }
                 if left || asked {
-                    if let Ok(fresh) = start() {
-                        gilrs = fresh;
+                    match start() {
+                        Ok(fresh) => gilrs = Ok(fresh),
+                        Err(why) if gilrs.is_err() => gilrs = Err(why),
+                        Err(_) => {}
                     }
                 }
                 // Pads of the same name are numbered from zero, which tells
@@ -409,9 +537,13 @@ fn watch() {
                 let mut pros = 0;
                 // Sony's pads likewise, among those of the same model.
                 let mut sonys: HashMap<u16, usize> = HashMap::new();
-                let now = gilrs
-                    .gamepads()
-                    .map(|(_, pad)| {
+                let gamepads: Vec<gilrs::Gamepad> = match gilrs.as_ref() {
+                    Ok(gilrs) => gilrs.gamepads().map(|(_, pad)| pad).collect(),
+                    Err(_) => Vec::new(),
+                };
+                let mut now = gamepads
+                    .into_iter()
+                    .map(|pad| {
                         let name = pad.map_name().unwrap_or(pad.name()).to_string();
                         let at = named.entry(name.clone()).or_insert(0);
                         let device = format!("{name} {at}");
@@ -443,11 +575,26 @@ fn watch() {
                             vendor: pad.vendor_id(),
                             product: pad.product_id(),
                             xbox_like,
+                            hid_only: false,
                             held,
                         }
                     })
                     .collect::<Vec<Seen>>();
+                let found = crate::sony_pad::found();
+                with_unlisted_sonys(&mut now, &found, reported);
                 hearings.retain(|device, _| now.iter().any(|s| s.pad.device == *device));
+                // XInput is asked about every two seconds or so here, only
+                // for the log: asking about an empty slot takes a while.
+                if looks % 128 == 0 {
+                    slots = xinput_in_use();
+                }
+                looks = looks.wrapping_add(1);
+                let status = gilrs.as_ref().map(|_| ()).map_err(Clone::clone);
+                let described = describe(&status, &now, &found, &shown(&slots, &now));
+                if described != logged {
+                    crate::omoio_log::line(&described);
+                    logged = described;
+                }
                 *seen().lock().unwrap() = Some(now);
                 if asked {
                     LOOK_AGAIN.store(false, Ordering::SeqCst);
@@ -472,9 +619,6 @@ fn watch() {
 /// front may not have been heard of.
 pub fn rescan() {
     watch();
-    if NO_GILRS.load(Ordering::SeqCst) {
-        return;
-    }
     LOOK_AGAIN.store(true, Ordering::SeqCst);
     for _ in 0..50 {
         if !LOOK_AGAIN.load(Ordering::SeqCst) {
@@ -482,6 +626,25 @@ pub fn rescan() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// The pads plugged in as the last game started, by device.
+static AT_START: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Keeps which pads were plugged in as a game starts (controllers.rs,
+/// `before_launch`), which are the ones its emulator was told about.
+pub fn note_start(connected: &[Pad]) {
+    *AT_START.lock().unwrap() = connected.iter().map(|pad| pad.device.clone()).collect();
+}
+
+/// Whether a pad is plugged in now that wasn't as the running game started.
+/// The emulator was given the players' pads as the game started, so one
+/// plugged in since plays nothing in it: its Guide or PS button still opens
+/// Omoio's menu, which Omoio reads itself, and nothing else does (Discord,
+/// seblator, a pad plugged in with player 1 on the keyboard and mouse).
+pub fn plugged_since_start() -> bool {
+    let at_start = AT_START.lock().unwrap().clone();
+    connected().iter().any(|pad| !at_start.contains(&pad.device))
 }
 
 /// Which XInput slots have a pad in them.
@@ -493,18 +656,60 @@ fn xinput_in_use() -> Vec<usize> {
 /// people have.
 pub fn connected() -> Vec<Pad> {
     let slots = xinput_in_use();
-    let mut found: Vec<Pad> = slots.iter().map(|&slot| xinput_slot(slot)).collect();
     watch();
-    if let Some(seen) = seen().lock().unwrap().as_ref() {
-        // Pads XInput answers for were listed through it already, so they are
-        // not listed a second time.
-        found.extend(
-            seen.iter()
-                .filter(|s| slots.is_empty() || !answers_through_xinput(s.vendor, s.xbox_like))
-                .map(|s| s.pad.clone()),
-        );
-    }
+    let seen = seen().lock().unwrap();
+    shown(&slots, seen.as_deref().unwrap_or_default())
+}
+
+/// The pads in XInput slots `slots`, then those in `seen`, but for the ones
+/// XInput answers for, which were listed through it already.
+fn shown(slots: &[usize], seen: &[Seen]) -> Vec<Pad> {
+    let mut found: Vec<Pad> = slots.iter().map(|&slot| xinput_slot(slot)).collect();
+    found.extend(
+        seen.iter()
+            .filter(|s| slots.is_empty() || !answers_through_xinput(s.vendor, s.xbox_like))
+            .map(|s| s.pad.clone()),
+    );
     found
+}
+
+/// The game controllers Windows' own joystick functions answer for
+/// (`joyGetNumDevs`, `joyGetPosEx`, `joyGetDevCapsW`, Microsoft Learn), by
+/// USB vendor and product id, the ones joy.cpl's older list shows. Asked
+/// only when Omoio has no pad to show, to tell "nothing is plugged in"
+/// from "something is, and Omoio can't read it".
+#[cfg(windows)]
+pub fn windows_lists() -> Vec<(u16, u16)> {
+    use windows::Win32::Media::Multimedia::{
+        joyGetDevCapsW, joyGetNumDevs, joyGetPosEx, JOYCAPSW, JOYINFOEX,
+    };
+    // Every axis, the hat and the buttons (`JOY_RETURNALL`, joystickapi.h).
+    const JOY_RETURNALL: u32 = 0xFF;
+    // Each call fills in only the struct it is handed, sized as it asks.
+    unsafe {
+        (0..joyGetNumDevs())
+            .filter_map(|id| {
+                let mut info = JOYINFOEX {
+                    dwSize: std::mem::size_of::<JOYINFOEX>() as u32,
+                    dwFlags: JOY_RETURNALL,
+                    ..Default::default()
+                };
+                if joyGetPosEx(id, &mut info) != 0 {
+                    return None;
+                }
+                let mut caps = JOYCAPSW::default();
+                if joyGetDevCapsW(id as usize, &mut caps, std::mem::size_of::<JOYCAPSW>() as u32) != 0 {
+                    return Some((0, 0));
+                }
+                Some((caps.wMid, caps.wPid))
+            })
+            .collect()
+    }
+}
+
+#[cfg(not(windows))]
+pub fn windows_lists() -> Vec<(u16, u16)> {
+    Vec::new()
 }
 
 /// What is held on a pad right now, by place. `None` when it does not
@@ -718,6 +923,94 @@ mod tests {
                 assert_eq!(read, ["Guide"]);
             }
         }
+    }
+
+    use crate::sony_pad::Found;
+
+    fn gilrs_listed(name: &str, number: u32, vendor: u16, product: u16) -> Seen {
+        Seen {
+            pad: Pad {
+                device: format!("{name} {number}"),
+                name: name.to_string(),
+                handler: "SDL".to_string(),
+                family: family_of(Some(vendor)).to_string(),
+            },
+            vendor: Some(vendor),
+            product: Some(product),
+            xbox_like: false,
+            hid_only: false,
+            held: Vec::new(),
+        }
+    }
+
+    const DUALSENSE: Found = Found { product: 0x0CE6, bluetooth: false };
+
+    #[test]
+    fn a_dualsense_gilrs_misses_is_listed_as_gilrs_names_it() {
+        let mut seen = Vec::new();
+        with_unlisted_sonys(&mut seen, &[DUALSENSE], |_, _| vec!["Guide"]);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].pad.device, "PS5 Controller 0");
+        assert_eq!(seen[0].pad.name, "PS5 Controller");
+        assert_eq!(seen[0].pad.handler, "SDL");
+        assert_eq!(seen[0].pad.family, "playstation");
+        assert_eq!((seen[0].vendor, seen[0].product), (Some(SONY), Some(0x0CE6)));
+        assert!(seen[0].hid_only);
+        let shown = shown(&[], &seen);
+        assert_eq!(shown.len(), 1, "shown on the Controller page");
+    }
+
+    #[test]
+    fn a_dualsense_gilrs_lists_is_listed_once() {
+        let mut seen = vec![gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6)];
+        with_unlisted_sonys(&mut seen, &[DUALSENSE], |_, _| Vec::new());
+        assert_eq!(seen.len(), 1);
+        assert!(!seen[0].hid_only);
+    }
+
+    #[test]
+    fn two_dualsenses_are_numbered_from_zero() {
+        let mut seen = Vec::new();
+        with_unlisted_sonys(&mut seen, &[DUALSENSE, DUALSENSE], |_, _| Vec::new());
+        let devices: Vec<&str> = seen.iter().map(|s| s.pad.device.as_str()).collect();
+        assert_eq!(devices, ["PS5 Controller 0", "PS5 Controller 1"]);
+        // gilrs lists the first; the second is numbered after it.
+        let mut seen = vec![gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6)];
+        with_unlisted_sonys(&mut seen, &[DUALSENSE, DUALSENSE], |_, _| Vec::new());
+        let devices: Vec<&str> = seen.iter().map(|s| s.pad.device.as_str()).collect();
+        assert_eq!(devices, ["PS5 Controller 0", "PS5 Controller 1"]);
+        assert!(seen[1].hid_only);
+    }
+
+    #[test]
+    fn a_dualshock_4_is_named_as_gilrs_names_it() {
+        let mut seen = Vec::new();
+        let ds4 = Found { product: 0x09CC, bluetooth: true };
+        with_unlisted_sonys(&mut seen, &[ds4], |_, _| Vec::new());
+        assert_eq!(seen[0].pad.device, "PS4 Controller 0");
+    }
+
+    #[test]
+    fn the_ps_button_from_a_report_reaches_the_menu_button() {
+        let mut seen = Vec::new();
+        with_unlisted_sonys(&mut seen, &[DUALSENSE], |product, nth| {
+            assert_eq!((product, nth), (0x0CE6, 0));
+            vec!["Guide"]
+        });
+        // As `held` and `held_anywhere` read it, which the portal menu
+        // button's check is made with (portal_menu.rs).
+        assert!(seen.iter().any(|s| s.pad.device == "PS5 Controller 0" && s.held.contains(&"Guide")));
+    }
+
+    #[test]
+    fn the_log_says_what_gilrs_and_hid_found() {
+        let mut seen = Vec::new();
+        with_unlisted_sonys(&mut seen, &[Found { product: 0x0CE6, bluetooth: true }], |_, _| Vec::new());
+        let line = describe(&Err("no WGI".to_string()), &seen, &[Found { product: 0x0CE6, bluetooth: true }], &shown(&[0], &seen));
+        assert_eq!(
+            line,
+            "Pads: gilrs didn't start (no WGI); Sony pads over HID [054c:0ce6 Bluetooth]; Omoio shows [XInput Pad #1, PS5 Controller 0]"
+        );
     }
 
     #[test]

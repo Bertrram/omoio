@@ -32,6 +32,7 @@ const KEYS: Record<string, string> = {
   LB: "PgUp",
   RB: "PgDn",
   Start: "F2",
+  Dpad: "Arrows",
 };
 
 /// A direction held down keeps moving after a pause, as on a console.
@@ -80,6 +81,7 @@ export let keyHeld = false;
 /// the key that does its job, or the button as printed on the pad.
 export function named(place: string): string {
   if (keysNamed) return KEYS[place] ?? place;
+  if (place === "Dpad") return "D-pad";
   return nameOf(family ?? "generic", place === HOLD ? "North" : place);
 }
 

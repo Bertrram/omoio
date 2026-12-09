@@ -253,6 +253,17 @@ pub fn has_owner(window: isize) -> bool {
     unsafe { GetWindow(HWND(window as *mut _), GW_OWNER) }.is_ok()
 }
 
+/// Whether the window sits where Omoio puts an emulator's windows it works
+/// in out of sight, at -32000 (backends/qt.rs, `out_of_sight`), or past it,
+/// as Cemu's starts (backends/cemu/mod.rs). Nothing there is for the player
+/// to read.
+pub fn off_screen(window: isize) -> bool {
+    let mut rect = windows::Win32::Foundation::RECT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(HWND(window as *mut _), &mut rect) }.is_ok()
+        && rect.left <= -30000
+        && rect.top <= -30000
+}
+
 /// Whether the window in front belongs to one of these processes. Asked by
 /// process rather than by window, so the portal menu and the emulator's own
 /// dialogs count as Omoio's too.
@@ -268,6 +279,17 @@ pub fn front_belongs_to(processes: &[u32]) -> bool {
 
 pub fn place(game: isize, x: i32, y: i32, width: i32, height: i32) {
     if width <= 0 || height <= 0 {
+        return;
+    }
+    // Asked every 400 ms while a game runs (session.rs, `watch`). A window
+    // already where it belongs isn't sent the move again: each one is a
+    // message the emulator's window thread has to answer, which Dolphin's
+    // also runs its interface on, and players reported "constant periodical
+    // lags" on the Wii (Discord, ShadowMasterHDX, December 2026). That these
+    // moves caused it is not shown.
+    let mut rect = windows::Win32::Foundation::RECT::default();
+    let read = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(HWND(game as *mut _), &mut rect) }.is_ok();
+    if read && (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top) == (x, y, width, height) {
         return;
     }
     unsafe {

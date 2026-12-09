@@ -60,6 +60,22 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     let pro = crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
         || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()));
     let _ = controllers::first_player(app, pro);
+    // Cemu gives each Pro Controller the first WPAD channel free, in the
+    // order of its files (`InputManager::set_controller`,
+    // src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
+    // player 1 is a Pro Controller and on channel 0 otherwise. Trap Team is
+    // the one game where it is 1, and the one where a second player's
+    // buttons were reported dead (Discord, Zero and Spruceee); written down
+    // so a report says which way the game started.
+    crate::omoio_log::line(&format!(
+        "Cemu: {} starts with player 1 as {}",
+        game.title,
+        if pro {
+            "a Pro Controller on WPAD channel 0, player 2 on channel 1"
+        } else {
+            "the GamePad, player 2 on WPAD channel 0"
+        }
+    ));
     // The game's own folder or .wua, so Cemu reads its meta and starts it
     // as a proper title rather than in the standalone mode it keeps for
     // loose programs. Given a .wua, Cemu starts the title `game_in_wua`
@@ -1063,6 +1079,66 @@ fn tune_settings(settings: &Path, toy: Option<Toy>, port: u16, omoio: &mut Setti
     Ok(())
 }
 
+/// The game settings sheet's VSync for a Wii U game, and Cemu's value for
+/// each choice: `<Graphic><VSync>`, 0 off and 1 on, on Vulkan double
+/// buffering (src/config/CemuConfig.cpp line 217, CemuConfig.h line 443,
+/// src/gui/wxgui/GeneralSettings2.cpp `HandleGraphicsApiSelection`, v2.6-2,
+/// read 9 December 2026). Cemu has more values for Vulkan, but OpenGL
+/// takes the number as its swap interval (OpenGLCanvas.cpp line 67), where
+/// 2 would halve the frame rate, so only the two that mean the same on both
+/// are offered. Players asked for it three times, SWAP Force tearing
+/// (Discord, Lyss, December 2026).
+const VSYNC: &str = "Graphics\nVSync";
+const VSYNC_CHOICES: [&str; 2] = ["Off", "On"];
+
+fn vsync_option() -> crate::core::game_settings::Setting {
+    crate::core::game_settings::Setting {
+        key: VSYNC.to_string(),
+        group: "Graphics".to_string(),
+        name: "VSync".to_string(),
+        label: "VSync".to_string(),
+        hint: "Waits for the screen before showing each picture, which stops the picture tearing. Left on \
+               default, Cemu's own setting stays as it is."
+            .to_string(),
+        kind: "choice".to_string(),
+        choices: &VSYNC_CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+/// Writes the VSync chosen for the game about to start into Cemu's
+/// settings.xml, keeping Cemu's own value from before, and puts that back
+/// for a game with none chosen. Cemu's VSync is one setting for every game.
+fn tune_vsync(settings: &Path, chosen: Option<&str>, kept: &mut Option<String>) -> std::io::Result<()> {
+    let before = std::fs::read_to_string(settings)?;
+    let text = vsync_in(&before, chosen, kept);
+    if text != before {
+        std::fs::write(settings, text)?;
+    }
+    Ok(())
+}
+
+fn vsync_in(text: &str, chosen: Option<&str>, kept: &mut Option<String>) -> String {
+    let had = setting(text, &["Graphic"], "VSync").map(|value| value.trim().to_string());
+    match chosen.and_then(|chosen| VSYNC_CHOICES.iter().position(|&choice| choice == chosen)) {
+        Some(value) => {
+            let value = value.to_string();
+            if had.as_deref() == Some(value.as_str()) {
+                return text.to_string();
+            }
+            kept.get_or_insert_with(|| had.unwrap_or_else(|| "0".to_string()));
+            set_setting(text, &["Graphic"], "VSync", &value)
+        }
+        None => match kept.take() {
+            Some(own) => set_setting(text, &["Graphic"], "VSync", &own),
+            None => text.to_string(),
+        },
+    }
+}
+
 fn write_first_settings(portable: &Path) -> std::io::Result<()> {
     let path = portable.join("settings.xml");
     if path.exists() {
@@ -1184,12 +1260,16 @@ impl super::EmulatorBackend for Cemu {
         let toy = toy(game);
         let omoio_file = settings_file(app);
         let mut omoio = omoio_file.as_deref().map(Settings::load).unwrap_or_default();
-        let kept = omoio.language_kept.clone();
-        let tuned = tune_settings(&portable.join("settings.xml"), toy, portal::server_port(toy.is_some()), &mut omoio);
+        let kept = (omoio.language_kept.clone(), omoio.vsync_kept.clone());
+        let tuned = tune_settings(&portable.join("settings.xml"), toy, portal::server_port(toy.is_some()), &mut omoio)
+            .and_then(|()| {
+                let chosen = omoio.vsyncs.get(&game.title_id).cloned();
+                tune_vsync(&portable.join("settings.xml"), chosen.as_deref(), &mut omoio.vsync_kept)
+            });
         // Only once Cemu's file holds the change, so a value is never
         // forgotten that wasn't put back.
         if let (Ok(()), Ok(file)) = (tuned, &omoio_file) {
-            if omoio.language_kept != kept {
+            if (omoio.language_kept.clone(), omoio.vsync_kept.clone()) != kept {
                 let _ = omoio.save(file);
             }
         }
@@ -1202,6 +1282,22 @@ impl super::EmulatorBackend for Cemu {
         // Cemu asks for a served pad only as it starts.
         controllers::serve_keyboard(app, game);
         Ok(())
+    }
+
+    /// Cemu's main window, once its title says a game is loading or running.
+    /// Cemu builds the game's canvas, starts its renderer and makes its menu
+    /// again in one go on its main thread (`MainWindow::FileLoad`), and only
+    /// then handles the title the game start queued, " - loading..." and
+    /// later " - FPS: " (src/gui/guiWrapper.cpp, `gui_updateWindowTitles`,
+    /// v2.6). Up to 0.3.6 Omoio took the window as soon as it showed, which
+    /// was in the middle of that, and changed its style, owner, place and
+    /// menu from outside. On one player's PC Cemu then crashed in its window
+    /// code two seconds after its renderer started, every game, and never
+    /// on its own (Discord, Koveo, 8 December 2026). That the two are linked
+    /// is not proven: the crash's frames can't be named without Cemu's
+    /// symbols. Waiting for the title is what Cemu's own windows expect.
+    fn is_game_window(&self, title: &str) -> bool {
+        title.contains(" - loading...") || title.contains(" - FPS: ")
     }
 
     fn tidy_window(&self, pid: u32, _game: isize) {
@@ -1252,9 +1348,14 @@ impl super::EmulatorBackend for Cemu {
         let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
         let mut options = game_profile::options();
         options.push(mouse_aim_option());
+        options.push(vsync_option());
         let mut chosen = game_profile::read(&install_dir(app)?, &title_id);
         if let Some(aim) = mouse_aim(app, game) {
             chosen.insert(MOUSE_AIM.to_string(), aim);
+        }
+        let own = settings_file(app).map(|file| Settings::load(&file)).unwrap_or_default();
+        if let Some(vsync) = own.vsyncs.get(&game.title_id) {
+            chosen.insert(VSYNC.to_string(), vsync.clone());
         }
         Ok(crate::core::game_settings::GameSettings {
             emulator: "Cemu".to_string(),
@@ -1276,12 +1377,17 @@ impl super::EmulatorBackend for Cemu {
         let aim = chosen
             .remove(MOUSE_AIM)
             .filter(|aim| crate::keyboard_pad::AIM_CHOICES.contains(&aim.as_str()));
+        let vsync = chosen.remove(VSYNC).filter(|vsync| VSYNC_CHOICES.contains(&vsync.as_str()));
         let file = settings_file(app)?;
         let mut settings = Settings::load(&file);
-        if settings.mouse_aims.get(&game.title_id) != aim.as_ref() {
+        if settings.mouse_aims.get(&game.title_id) != aim.as_ref() || settings.vsyncs.get(&game.title_id) != vsync.as_ref() {
             match aim {
                 Some(aim) => settings.mouse_aims.insert(game.title_id.clone(), aim),
                 None => settings.mouse_aims.remove(&game.title_id),
+            };
+            match vsync {
+                Some(vsync) => settings.vsyncs.insert(game.title_id.clone(), vsync),
+                None => settings.vsyncs.remove(&game.title_id),
             };
             settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())?;
         }
@@ -1314,7 +1420,7 @@ impl super::EmulatorBackend for Cemu {
         portal::clear(pid, slot)
     }
 
-    fn portal_characters(&self, pid: u32) -> Result<super::Listed<crate::core::figures::Character>, String> {
+    fn portal_characters(&self, pid: u32, _game: Option<crate::core::figures::Game>) -> Result<super::Listed<crate::core::figures::Character>, String> {
         portal::characters(pid).map(super::Listed::whole)
     }
 
@@ -1505,6 +1611,33 @@ impl super::EmulatorBackend for Cemu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_games_vsync_is_written_and_cemus_own_put_back_after() {
+        let cemu = "<content><Graphic><VSync>0</VSync></Graphic></content>";
+        let mut kept = None;
+        let on = vsync_in(cemu, Some("On"), &mut kept);
+        assert_eq!(setting(&on, &["Graphic"], "VSync").as_deref(), Some("1"));
+        assert_eq!(kept.as_deref(), Some("0"));
+        // Another game with it on keeps the first value kept.
+        assert_eq!(vsync_in(&on, Some("On"), &mut kept), on);
+        assert_eq!(kept.as_deref(), Some("0"));
+        // A game with none chosen gets Cemu's own back.
+        let back = vsync_in(&on, None, &mut kept);
+        assert_eq!(setting(&back, &["Graphic"], "VSync").as_deref(), Some("0"));
+        assert_eq!(kept, None);
+        // Never chosen, nothing changes.
+        assert_eq!(vsync_in(cemu, None, &mut kept), cemu);
+    }
+
+    #[test]
+    fn cemus_window_is_taken_only_once_its_title_says_a_game_runs() {
+        use crate::backends::EmulatorBackend;
+        let cemu = Cemu;
+        assert!(!cemu.is_game_window("Cemu 2.6-2"));
+        assert!(cemu.is_game_window("Cemu 2.6-2 - loading..."));
+        assert!(cemu.is_game_window("Cemu 2.6-2 - FPS: 60.00 [Vulkan] [NVIDIA GPU] [TitleId: 00050000-1017c600] Skylanders Trap Team [EU v1]"));
+    }
 
     /// Made up, in the shape Cemu's parser reads: a menu element holding each
     /// value as text, with the escaping and line breaks real names carry.
