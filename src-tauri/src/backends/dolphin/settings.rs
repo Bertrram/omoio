@@ -41,7 +41,16 @@ use std::path::Path;
 ///   for this session" does (DolphinQt/Main.cpp); each still goes into its
 ///   log (log.rs), and errors and questions still show
 ///   (`ShowMessageAlert`, Common/MsgHandler.cpp).
-pub const EVERY_GAME: [(&str, &str, &str); 10] = [
+/// - `LockCursor` is off. With it on, the game hears nothing, pads
+///   included, until Dolphin has hold of the cursor, which after the game's
+///   window has been out of the front Dolphin takes again only on a click in
+///   the game (`HELD_CURSOR` below has the sources), so every close of the
+///   portal menu left the game deaf until a click for a player who had
+///   switched it on (Discord, spettualberto, mattee and matthias62,
+///   December 2026). Dolphin ships with it off (`MAIN_LOCK_CURSOR`,
+///   Core/Config/MainSettings.cpp line 440, Dolphin 2609a), and Omoio keeps
+///   the cursor inside the game itself (cursor.rs).
+pub const EVERY_GAME: [(&str, &str, &str); 11] = [
     ("Analytics", "PermissionAsked", "True"),
     ("AutoUpdate", "UpdateTrack", ""),
     ("Interface", "ConfirmStop", "False"),
@@ -52,6 +61,7 @@ pub const EVERY_GAME: [(&str, &str, &str); 10] = [
     ("Interface", "LanguageCode", "en"),
     ("Interface", "SkipNKitWarning", "True"),
     ("Interface", "UsePanicHandlers", "False"),
+    ("Interface", "LockCursor", "False"),
 ];
 
 /// GFX.ini's settings for every game, set before each one.
@@ -126,7 +136,7 @@ pub fn prepare(config: &Path, toy: Option<Toy>, figures: &Path) -> std::io::Resu
 /// DolphinQt/RenderWidget.cpp lines 397 to 404), and the mouse moves all
 /// the time while it aims.
 ///
-/// Dolphin's `LockCursor` is left alone. With it on, the game hears nothing,
+/// Dolphin's `LockCursor` is off for every game (`EVERY_GAME`). With it on, the game hears nothing,
 /// pads included, until Dolphin has hold of the cursor (`UpdateInputGate`,
 /// Core/Core.cpp lines 1028 to 1038, given `LockCursor` at every reading of
 /// the pads, Core/HW/VideoInterface.cpp lines 955 to 956), and after its
