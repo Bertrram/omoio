@@ -10,6 +10,7 @@ pub mod core;
 mod event_log;
 mod hardware;
 mod keyboard_pad;
+mod omoio_log;
 pub mod import;
 mod pads;
 mod figure_pictures;
@@ -103,6 +104,8 @@ pub fn run() {
             commands::set_game_fullscreen,
             commands::list_sessions,
             commands::read_session_log,
+            commands::read_omoio_log,
+            commands::late_pad_note,
             commands::session_prompt,
             commands::game_compatibility,
             commands::refresh_compatibility,

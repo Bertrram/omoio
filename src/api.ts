@@ -419,6 +419,11 @@ export function forgetAllGames(): Promise<void> {
   return invoke("forget_all_games");
 }
 
+/// Omoio's own log, omoio.log in the logs folder.
+export function readOmoioLog(): Promise<string> {
+  return invoke("read_omoio_log");
+}
+
 export function clearSessionLogs(): Promise<void> {
   return invoke("clear_session_logs");
 }
@@ -880,6 +885,8 @@ export interface ControllerView {
   inputs: string[];
   consoles: ConsoleButtons[];
   keyboard: KeyboardChoices;
+  /// Game controllers Windows lists while Omoio shows none.
+  unread: number;
 }
 
 export function controllerView(titleId: string): Promise<ControllerView> {
@@ -1106,6 +1113,11 @@ export function portalGame(): Promise<SkylandersGame | null> {
 /// What the menu shows instead of itself over a Skylanders game it isn't
 /// offered in: "The portal menu doesn't work in this version yet. It works
 /// in the PS3 version." `null` where it works.
+/// Said when a pad was plugged in after the running game started.
+export function latePadNote(): Promise<string | null> {
+  return invoke("late_pad_note");
+}
+
 export function portalMenuNote(): Promise<string | null> {
   return invoke("portal_menu_note");
 }

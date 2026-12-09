@@ -880,6 +880,14 @@ pub fn list_sessions(app: AppHandle, title_id: Option<String>) -> Result<Vec<Pla
     })
 }
 
+/// Omoio's own log (omoio_log.rs), for the Logs page to copy.
+#[tauri::command]
+pub fn read_omoio_log() -> Result<String, String> {
+    crate::omoio_log::path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
+}
+
 /// The whole log for one session, for when the errors alone are not enough.
 #[tauri::command]
 pub fn read_session_log(path: String) -> Result<String, String> {
@@ -1565,6 +1573,27 @@ pub struct ControllerView {
     pub inputs: Vec<&'static str>,
     pub consoles: Vec<ConsoleButtons>,
     pub keyboard: KeyboardView,
+    /// How many game controllers Windows lists while Omoio shows none, so
+    /// the screen can say one is there that Omoio can't read rather than
+    /// that nothing is plugged in.
+    pub unread: usize,
+}
+
+/// The game controllers Windows lists that Omoio can't read, noted in
+/// Omoio's log when that changes so a report says which they are.
+fn unread_controllers() -> usize {
+    static LOGGED: std::sync::Mutex<Option<Vec<(u16, u16)>>> = std::sync::Mutex::new(None);
+    let listed = crate::pads::windows_lists();
+    let mut logged = LOGGED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if logged.as_ref() != Some(&listed) {
+        let ids: Vec<String> = listed.iter().map(|(vendor, product)| format!("{vendor:04x}:{product:04x}")).collect();
+        crate::omoio_log::line(&format!(
+            "Pads: Omoio shows none; Windows' joystick list has [{}]",
+            ids.join(", ")
+        ));
+        *logged = Some(listed.clone());
+    }
+    listed.len()
 }
 
 /// `title_id` empty is the layout for every game.
@@ -1575,6 +1604,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
     // Every pad a player can be given: the four XInput slots, which can be
     // chosen before anything is in them, whatever else is plugged in, and any
     // pad a player already has that is not plugged in right now.
+    let unread = if connected.is_empty() { unread_controllers() } else { 0 };
     let mut pads = crate::pads::xinput_slots();
     for pad in connected.iter().chain(current.players.iter().map(|p| &p.pad)) {
         if !pads.iter().any(|known| known.device == pad.device) {
@@ -1597,6 +1627,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         saved: current.saved,
         own: current.own,
         connected,
+        unread,
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
         consoles: crate::backends::all()
             .iter()
@@ -1982,6 +2013,17 @@ pub fn portal_menu_family() -> String {
 #[tauri::command]
 pub fn portal_menu_note(app: AppHandle) -> Option<String> {
     crate::portal_menu::note(&app)
+}
+
+/// The line the menu shows when a pad was plugged in after the running game
+/// started, which plays nothing in it until the next start (pads.rs,
+/// `plugged_since_start`). `None` otherwise.
+#[tauri::command]
+pub fn late_pad_note(app: AppHandle) -> Option<String> {
+    app.state::<crate::session::Session>().playing()?;
+    crate::pads::plugged_since_start().then(|| {
+        "A controller plugged in during the game plays from the game's next start.".to_string()
+    })
 }
 
 /// The Skylanders game running now, so the menu lays itself out for it.
