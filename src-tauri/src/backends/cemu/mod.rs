@@ -1220,6 +1220,22 @@ impl super::EmulatorBackend for Cemu {
         Ok(())
     }
 
+    /// Cemu's main window, once its title says a game is loading or running.
+    /// Cemu builds the game's canvas, starts its renderer and makes its menu
+    /// again in one go on its main thread (`MainWindow::FileLoad`), and only
+    /// then handles the title the game start queued, " - loading..." and
+    /// later " - FPS: " (src/gui/guiWrapper.cpp, `gui_updateWindowTitles`,
+    /// v2.6). Up to 0.3.6 Omoio took the window as soon as it showed, which
+    /// was in the middle of that, and changed its style, owner, place and
+    /// menu from outside. On one player's PC Cemu then crashed in its window
+    /// code two seconds after its renderer started, every game, and never
+    /// on its own (Discord, Koveo, 8 December 2026). That the two are linked
+    /// is not proven: the crash's frames can't be named without Cemu's
+    /// symbols. Waiting for the title is what Cemu's own windows expect.
+    fn is_game_window(&self, title: &str) -> bool {
+        title.contains(" - loading...") || title.contains(" - FPS: ")
+    }
+
     fn tidy_window(&self, pid: u32, _game: isize) {
         portal::tidy(pid);
     }
@@ -1521,6 +1537,15 @@ impl super::EmulatorBackend for Cemu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cemus_window_is_taken_only_once_its_title_says_a_game_runs() {
+        use crate::backends::EmulatorBackend;
+        let cemu = Cemu;
+        assert!(!cemu.is_game_window("Cemu 2.6-2"));
+        assert!(cemu.is_game_window("Cemu 2.6-2 - loading..."));
+        assert!(cemu.is_game_window("Cemu 2.6-2 - FPS: 60.00 [Vulkan] [NVIDIA GPU] [TitleId: 00050000-1017c600] Skylanders Trap Team [EU v1]"));
+    }
 
     /// Made up, in the shape Cemu's parser reads: a menu element holding each
     /// value as text, with the escaping and line breaks real names carry.
