@@ -451,6 +451,16 @@ mod tests {
     }
 
     #[test]
+    fn a_boot_rpcs3_logged_as_failed_is_said_in_plain_words() {
+        let reason = "\u{b7}E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)";
+        let failed = format!("{reason}\n\u{b7}E 0:00:01.0 SYS: Booting 'E:/PS3/Spyro/' with cli argument failed: reason: Invalid file or folder");
+        assert!(boot_refusal(&failed).is_some_and(|line| line.contains("missing or damaged")));
+        let unknown = "\u{b7}E SYS: Booting 'x' with cli argument failed: reason: Unknown";
+        assert!(boot_refusal(unknown).is_some_and(|line| line.contains("Logs page")));
+        assert_eq!(boot_refusal(reason), None, "until RPCS3 says the boot failed");
+    }
+
+    #[test]
     fn a_disc_image_is_listed_as_the_file_itself() {
         let line = games_list_line("BLUS30779", Path::new("E:\\PS3\\Skylanders Spyro's Adventure.ISO"));
         assert_eq!(line, "BLUS30779: \"E:/PS3/Skylanders Spyro's Adventure.ISO\"");
@@ -603,7 +613,25 @@ mod tests {
 /// October 2026).
 pub fn refused_image(app: &AppHandle, since: std::time::SystemTime) -> Option<&'static str> {
     let log = super::install_dir(app).ok()?.join("log").join("RPCS3.log");
-    key_refusal(&this_run(&log, since))
+    let log = this_run(&log, since);
+    key_refusal(&log).or_else(|| boot_refusal(&log))
+}
+
+/// Why RPCS3 didn't boot a game, once it has logged that it didn't:
+/// "Booting '...' with cli argument failed" (rpcs3.cpp, the boot from the
+/// command line, RPCS3/rpcs3 master, read 9 December 2026), with the reason
+/// it logged before it in plain words (`ending::early_end`). RPCS3 then
+/// stayed up with no game, and players saw only "the ps3 emulator is
+/// running in the background and doesn't open my game" (Discord,
+/// Denxss_rub, December 2026).
+fn boot_refusal(log: &str) -> Option<&'static str> {
+    if !log.contains("with cli argument failed") {
+        return None;
+    }
+    Some(
+        crate::core::ending::early_end(crate::core::console::Console::Ps3, log, false)
+            .unwrap_or("RPCS3 couldn't start the game. The Logs page has its reason."),
+    )
 }
 
 /// The plain words for the two lines `check_disc_key` logs (Emu/System.cpp
