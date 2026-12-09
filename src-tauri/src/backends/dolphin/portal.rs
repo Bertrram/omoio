@@ -593,8 +593,9 @@ fn make(automation: &Automation, pid: u32, maker: HWND, character: &Character, f
 /// (core/figures.rs, `variant_game`), and its ids are those Omoio knows
 /// the element or the kind of (`first_game_figures`). Later games' figures
 /// carry a variant for each release, which nothing in Dolphin's windows
-/// shows without making the figure, so those still come from the other
-/// emulators' makers (portal_menu.rs, `characters`).
+/// shows without making the figure, so for Giants Omoio asks about the
+/// numbers in Dolphin's own list (`GIANTS_FIGURES`), and the rest come from
+/// the other emulators' makers (portal_menu.rs, `characters`).
 ///
 /// The menu waits for this while it says it is getting the characters, so
 /// it is done once for each Dolphin version (portal_menu.rs keeps the list).
@@ -607,8 +608,12 @@ fn make(automation: &Automation, pid: u32, maker: HWND, character: &Character, f
 /// missing from Spyro's Adventure on the Wii, "a common complaint"). A few
 /// figures going wrong in a row means Dolphin's windows aren't as expected,
 /// and asking on would only add waits.
-pub fn characters(pid: u32) -> Result<Listed<Character>, String> {
-    let read = read_all(first_game_figures(), |id, variant| name_for(pid, id, variant), || {
+pub fn characters(pid: u32, game: Option<figures::Game>) -> Result<Listed<Character>, String> {
+    let mut asked = first_game_figures();
+    if game == Some(figures::Game::Giants) {
+        asked.extend_from_slice(&GIANTS_FIGURES);
+    }
+    let read = read_all(asked, |id, variant| name_for(pid, id, variant), || {
         std::thread::sleep(ASK_AGAIN_AFTER)
     });
     {
@@ -700,6 +705,31 @@ fn first_game_figures() -> Vec<(u16, u16)> {
         .collect()
 }
 
+/// Every figure that came out with Giants, by id and variant, as Dolphin's
+/// own list has them (`list_skylanders`, Source/Core/Core/IOS/USB/Emulated/
+/// Skylanders/Skylander.cpp, Dolphin 2609a, read 9 December 2026): the
+/// variants of the Giants year (top four bits 1, core/figures.rs,
+/// `variant_game`) and the four sidekicks Giants gave out with variant 0.
+/// Only the numbers: the names are Dolphin's answers. Asked about while
+/// Giants runs, after the first game's (`characters`).
+const GIANTS_FIGURES: [(u16, u16); 91] = [
+    (0, 0x1801), (0, 0x1812), (0, 0x1C02), (1, 0x1801), (1, 0x1811), (1, 0x1813), (3, 0x1801),
+    (3, 0x1814), (4, 0x1801), (5, 0x1801), (7, 0x1206), (7, 0x1801), (9, 0x1206), (9, 0x1801),
+    (9, 0x1814), (10, 0x1801), (10, 0x1C03), (11, 0x1801), (11, 0x1802), (12, 0x1801), (14, 0x1801),
+    (14, 0x1817), (15, 0x1801), (15, 0x1C03), (16, 0x1801), (18, 0x1801), (18, 0x1C02),
+    (19, 0x1801), (20, 0x1206), (20, 0x1801), (21, 0x1801), (23, 0x1801), (25, 0x1801),
+    (25, 0x1812), (26, 0x1801), (26, 0x1C03), (27, 0x1801), (27, 0x1814), (29, 0x1206),
+    (29, 0x1801), (30, 0x1801), (30, 0x1804), (32, 0x1801), (32, 0x1811), (100, 0x1000),
+    (100, 0x1206), (100, 0x1403), (101, 0x1206), (102, 0x1206), (102, 0x1602), (103, 0x1000),
+    (103, 0x1402), (104, 0x1206), (104, 0x1213), (105, 0x1000), (105, 0x1015), (105, 0x1402),
+    (106, 0x1000), (106, 0x1206), (106, 0x1603), (107, 0x1206), (108, 0x1000), (108, 0x1206),
+    (108, 0x1402), (109, 0x1206), (109, 0x1602), (110, 0x1206), (110, 0x1603), (111, 0x1000),
+    (111, 0x1013), (112, 0x1206), (112, 0x1602), (113, 0x1000), (113, 0x1017), (113, 0x1206),
+    (114, 0x1206), (114, 0x1214), (114, 0x1215), (115, 0x1000), (115, 0x1015), (208, 0x1206),
+    (208, 0x1602), (209, 0x1206), (505, 0x0000), (514, 0x0000), (519, 0x0000), (526, 0x0000),
+    (540, 0x1000), (541, 0x1000), (542, 0x1000), (543, 0x1000),
+];
+
 /// The name a file window offered for a figure, as its name box holds it:
 /// the list's name, or `None` for numbers the list doesn't have. Dolphin
 /// offers the entry's name with ".sky" after it, and for numbers not in its
@@ -767,6 +797,18 @@ fn ask(automation: &Automation, pid: u32, maker: HWND, id: u16, variant: u16) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn giants_figures_are_giants_own_and_asked_about_once() {
+        let mut seen = std::collections::HashSet::new();
+        for (id, variant) in GIANTS_FIGURES {
+            assert!(seen.insert((id, variant)), "{id} {variant:#06x} twice");
+            assert!(figures::reads(figures::Game::Giants, id, variant), "{id} {variant:#06x}");
+            assert!(!figures::reads(figures::Game::Spyro, id, variant), "{id} {variant:#06x} is the first game's");
+        }
+        assert!(GIANTS_FIGURES.contains(&(112, 0x1206)), "Tree Rex");
+        assert!(!first_game_figures().iter().any(|figure| GIANTS_FIGURES.contains(figure)));
+    }
 
     #[test]
     fn a_name_is_taken_from_what_dolphin_offers_to_save() {

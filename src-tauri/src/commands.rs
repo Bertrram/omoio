@@ -2120,7 +2120,7 @@ pub async fn figure_characters(app: AppHandle) -> Result<Vec<crate::core::figure
     let handle = app.clone();
     let asked = std::time::Instant::now();
     let characters = tauri::async_runtime::spawn_blocking(move || {
-        crate::portal_menu::characters(&handle, backend, playing.console, pid)
+        crate::portal_menu::characters(&handle, backend, playing.console, game, pid)
     })
     .await;
     // Dolphin's list is read by asking about each figure through its

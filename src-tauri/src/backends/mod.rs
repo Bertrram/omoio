@@ -104,7 +104,7 @@ pub trait EmulatorBackend: Sync {
     }
 
     /// Every character the emulator's own figure maker can make.
-    fn portal_characters(&self, _pid: u32) -> Result<Listed<Character>, String> {
+    fn portal_characters(&self, _pid: u32, _game: Option<crate::core::figures::Game>) -> Result<Listed<Character>, String> {
         Err(NO_PORTAL.to_string())
     }
 

@@ -383,16 +383,16 @@ mod tests {
         lists.push(List::new(
             Console::Wii,
             "Dolphin",
-            vec![Entry { regions: vec!["EU"], ..entry(Console::Wii, "SKYP52", "Skylanders: Giants", "Perfect") }],
+            vec![Entry { regions: vec!["EU"], ..entry(Console::Wii, "SK8P52", "Skylanders: SWAP Force", "Perfect") }],
         ));
-        let wii_giants = Imported { console: Console::Wii, title_id: "SKYP52".into(), title: "Skylanders Giants".into() };
-        let giants = warning(&wii_giants, &lists).unwrap();
+        let wii_swap = Imported { console: Console::Wii, title_id: "SK8P52".into(), title: "Skylanders SWAP Force".into() };
+        let swap = warning(&wii_swap, &lists).unwrap();
         assert_eq!(
-            giants.portal,
-            "Omoio's portal menu doesn't work in Skylanders Giants on the Wii, so you can't put figures on the portal."
+            swap.portal,
+            "Omoio's portal menu doesn't work in Skylanders SWAP Force on the Wii, so you can't put figures on the portal."
         );
-        assert_eq!(giants.rating, "", "Dolphin rates it Perfect");
-        assert_eq!(giants.better, "The portal menu works in the PS3 version.");
+        assert_eq!(swap.rating, "", "Dolphin rates it Perfect");
+        assert_eq!(swap.better, "The portal menu works in the PS3 and Wii U versions.");
 
         let imaginators = warning(&ps3_game("BLES02240", "Skylanders Imaginators"), &[]).unwrap();
         assert_eq!(imaginators.rating, "", "no lists yet");

@@ -80,6 +80,18 @@ pub fn characters_file(console: Console) -> String {
     format!("characters-{key}.json")
 }
 
+/// The same for the game being played. Dolphin is asked about each figure
+/// (backends/dolphin/portal.rs, `characters`), and Giants' figures only
+/// while Giants runs, so the Wii keeps Giants' list beside the first
+/// game's, and each menu takes the other's too (portal_menu.rs,
+/// `from_the_others`).
+pub fn characters_file_for(console: Console, game: Option<Game>) -> String {
+    match (console, game) {
+        (Console::Wii, Some(Game::Giants)) => "characters-wii-giants.json".to_string(),
+        _ => characters_file(console),
+    }
+}
+
 /// Every Wii U Skylanders release by its title id, from WiiUBrew's title
 /// database (revision 4868, 24 October 2026) and GameTDB's, which agree,
 /// as do the ids in Cemu's community packs for these games. The last is
@@ -173,8 +185,10 @@ pub fn game_from_title(title: &str) -> Option<Game> {
 /// PS3 has it too, though in one test on 7 October 2026 a figure made new
 /// there, Voodood, left the game on the portal screen. That was never
 /// settled, and the menu is offered so players can say how it goes. On the
-/// Wii, Spyro's Adventure comes first, through Dolphin; the Wii's other
-/// Skylanders games follow once each has been played there. Spyro's
+/// Wii, Spyro's Adventure came first, through Dolphin, and Giants follows
+/// (December 2026), offered so players can say how it goes: nobody has
+/// played it with the menu yet. The Wii's other Skylanders games follow
+/// once each has been played there. Spyro's
 /// Adventure on the Wii U, sold in Japan only, has it untested: nobody has
 /// played it with the menu yet, and it is offered so players can say how it
 /// goes (GitHub issue 27, October 2026).
@@ -187,7 +201,7 @@ pub fn has_portal_menu(console: Console, title: &str) -> bool {
                     Console::WiiU,
                     Some(Game::Spyro | Game::SwapForce | Game::TrapTeam | Game::SuperChargers | Game::Imaginators)
                 )
-                | (Console::Wii, Some(Game::Spyro))
+                | (Console::Wii, Some(Game::Spyro | Game::Giants))
         )
 }
 
@@ -1080,8 +1094,9 @@ mod tests {
     #[test]
     fn the_other_skylanders_games_have_no_portal_menu_yet() {
         // SuperChargers and Imaginators have it on the Wii U only so far, and
-        // the Wii's later games wait for a play there.
-        assert!(!has_portal_menu(Console::Wii, "Skylanders Giants"));
+        // the Wii's games after Giants wait for a play there.
+        assert!(has_portal_menu(Console::Wii, "Skylanders Giants"));
+        assert!(!has_portal_menu(Console::Wii, "Skylanders SWAP Force"));
         assert!(!has_portal_menu(Console::Ps3, "Skylanders SuperChargers"));
         assert!(!has_portal_menu(Console::Ps3, "Skylanders: SuperChargers"));
         assert!(!has_portal_menu(Console::Ps3, "Skylanders Imaginators"));
@@ -1113,7 +1128,7 @@ mod tests {
         let elsewhere = |console, title| portal_menu_elsewhere(console, title);
         assert_eq!(elsewhere(Ps3, "Skylanders SuperChargers™"), Some(vec![WiiU]));
         assert_eq!(elsewhere(Ps3, "Skylanders Imaginators"), Some(vec![WiiU]));
-        assert_eq!(elsewhere(Wii, "Skylanders Giants"), Some(vec![Ps3]));
+        assert_eq!(elsewhere(Wii, "Skylanders Giants"), None);
         assert_eq!(elsewhere(Wii, "Skylanders SWAP Force"), Some(vec![Ps3, WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders Trap Team"), Some(vec![Ps3, WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders SuperChargers Racing"), Some(vec![WiiU]));
@@ -1196,8 +1211,8 @@ mod tests {
     fn the_menu_key_shows_the_game_pages_line_where_the_menu_isnt_offered() {
         let portal = Features { portal: true, ..Features::default() };
         assert_eq!(
-            menu_note(portal, Console::Wii, "Skylanders Giants").as_deref(),
-            Some("The portal menu doesn't work in this version yet. It works in the PS3 version.")
+            menu_note(portal, Console::Wii, "Skylanders SWAP Force").as_deref(),
+            Some("The portal menu doesn't work in this version yet. It works in the PS3 and Wii U versions.")
         );
         assert_eq!(
             menu_note(portal, Console::Ps3, "Skylanders SuperChargers").as_deref(),

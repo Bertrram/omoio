@@ -1420,7 +1420,7 @@ impl super::EmulatorBackend for Cemu {
         portal::clear(pid, slot)
     }
 
-    fn portal_characters(&self, pid: u32) -> Result<super::Listed<crate::core::figures::Character>, String> {
+    fn portal_characters(&self, pid: u32, _game: Option<crate::core::figures::Game>) -> Result<super::Listed<crate::core::figures::Character>, String> {
         portal::characters(pid).map(super::Listed::whole)
     }
 

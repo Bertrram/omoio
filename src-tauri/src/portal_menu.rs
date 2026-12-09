@@ -650,9 +650,10 @@ pub fn characters(
     app: &AppHandle,
     backend: &dyn EmulatorBackend,
     console: Console,
+    game: Option<figures::Game>,
     pid: u32,
 ) -> Result<Vec<Character>, String> {
-    let own = figures::characters_file(console);
+    let own = figures::characters_file_for(console, game);
     let version = backend.detect_version(app).unwrap_or_default();
     let file = data_dir(app)?.join(&own);
     let lists = backend.lists_characters();
@@ -666,7 +667,7 @@ pub fn characters(
         });
     let read = || {
         *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pid);
-        backend.portal_characters(pid)
+        backend.portal_characters(pid, game)
     };
     let (listed, keep) = backends::kept_or_read(kept, &version, read, |a, b| a.name == b.name);
     if let Some(keep) = keep.filter(|keep| !keep.items.is_empty()) {
