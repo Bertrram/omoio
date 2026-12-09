@@ -669,7 +669,14 @@ fn front_now(game: isize, emulator: u32, main: isize) -> Front {
             Front::OmoioOther
         }
     } else if owner == emulator {
-        if overlay::has_owner(front) {
+        // A window of the emulator's that Omoio works in out of sight, such
+        // as Dolphin's figure maker or a file window of its portal, holds no
+        // message for the player. One left in front by an errand that ended
+        // after the menu closed kept Dolphin's game deaf until a click
+        // (Discord, spettualberto: the game heard him "only if i were
+        // spamming mouse left click", December 2026), so it counts as the
+        // emulator's own and the game takes the front from it.
+        if overlay::has_owner(front) && !overlay::off_screen(front) {
             Front::EmulatorDialog
         } else {
             Front::Emulator
@@ -690,9 +697,11 @@ fn covers_screen(session: &Session) -> bool {
 /// for what the hand-over set off in Omoio's own window and in the
 /// emulator's to have happened, short enough that nothing the user does
 /// later is answered.
-const KEEP_WATCH: std::time::Duration = std::time::Duration::from_millis(1500);
+/// Three seconds, as a Dolphin errand begun before the menu closed can
+/// still bring up one of its windows after a second and a half.
+const KEEP_WATCH: std::time::Duration = std::time::Duration::from_millis(3000);
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
-const TAKES: u32 = 3;
+const TAKES: u32 = 5;
 
 /// Which hand-over is being watched. A newer one ends the watch of the one
 /// before, so two never look at once.
