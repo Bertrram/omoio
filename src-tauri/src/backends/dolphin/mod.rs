@@ -362,9 +362,10 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     /// The first game's figures, named as Dolphin's list names them, asked
-    /// of its Customize window one by one (portal.rs, `characters`).
+    /// of its Customize window one by one (portal.rs, `characters`), whole
+    /// only when every one was answered.
     fn portal_characters(&self, pid: u32) -> Result<super::Listed<Character>, String> {
-        portal::characters(pid).map(super::Listed::whole)
+        portal::characters(pid)
     }
 
     /// Dolphin's figure maker makes a figure from any ID and Variant typed

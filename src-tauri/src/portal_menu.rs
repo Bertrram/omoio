@@ -547,12 +547,29 @@ fn copies_in(kept: &Path) -> Vec<PathBuf> {
 /// emulator's version so a newer emulator is asked again, and whether the
 /// read reached both ends of the maker's list (`backends::kept_or_read`).
 /// A list kept by Omoio 0.3.5 or before doesn't say, so it is read once more.
+///
+/// `all_answered` says the read counted as whole only when every question
+/// it asked was answered, as reads have since 0.4.0. Dolphin's maker is
+/// asked about each figure one by one, and up to 0.3.6 its read was kept as
+/// whole even when some questions went wrong, so a Dolphin list kept
+/// without it is read once more (backends/dolphin/portal.rs, `characters`).
+/// The other makers list their figures at once and are read as before.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
     version: String,
     #[serde(default)]
     whole: bool,
+    #[serde(default)]
+    all_answered: bool,
     characters: Vec<Character>,
+}
+
+impl Kept {
+    /// Whether this kept list can be offered without reading again, for a
+    /// maker that `lists` its figures at once or not.
+    fn whole(&self, lists: bool) -> bool {
+        self.whole && (lists || self.all_answered)
+    }
 }
 
 /// Every character the running game's emulator can make a figure of. Read
@@ -568,14 +585,19 @@ pub fn characters(
     let own = figures::characters_file(console);
     let version = backend.detect_version(app).unwrap_or_default();
     let file = data_dir(app)?.join(&own);
+    let lists = backend.lists_characters();
     let kept = std::fs::read_to_string(&file)
         .ok()
         .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
-        .map(|kept| (kept.version, Listed { items: kept.characters, whole: kept.whole }));
+        .map(|kept| {
+            let whole = kept.whole(lists);
+            (kept.version, Listed { items: kept.characters, whole })
+        });
     let read = || backend.portal_characters(pid);
     let (listed, keep) = backends::kept_or_read(kept, &version, read, |a, b| a.name == b.name);
     if let Some(keep) = keep.filter(|keep| !keep.items.is_empty()) {
-        if let Ok(text) = serde_json::to_string(&Kept { version, whole: keep.whole, characters: keep.items }) {
+        let kept = Kept { version, whole: keep.whole, all_answered: keep.whole, characters: keep.items };
+        if let Ok(text) = serde_json::to_string(&kept) {
             let _ = std::fs::write(&file, text);
         }
     }
@@ -939,6 +961,18 @@ pub fn watch(app: AppHandle, pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dolphin_list_kept_before_every_answer_counted_is_read_again() {
+        let kept = |text: &str| serde_json::from_str::<Kept>(text).unwrap();
+        let old = kept(r#"{"version":"2609a","whole":true,"characters":[]}"#);
+        assert!(!old.whole(false), "Dolphin's, from 0.3.6");
+        assert!(old.whole(true), "a maker that lists its figures at once");
+        let new = kept(r#"{"version":"2609a","whole":true,"all_answered":true,"characters":[]}"#);
+        assert!(new.whole(false));
+        let gaps = kept(r#"{"version":"2609a","whole":false,"all_answered":false,"characters":[]}"#);
+        assert!(!gaps.whole(false) && !gaps.whole(true));
+    }
 
     #[test]
     fn the_menu_key_counts_once_for_each_press() {

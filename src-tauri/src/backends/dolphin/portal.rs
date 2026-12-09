@@ -22,6 +22,7 @@ use crate::backends::qt::{
     self, all_windows, arrives, class, gone, hide, key, name, open_menus, out_of_sight, owned_by, process_of,
     showing, soon, title, value, visible, Automation as Qt, WAIT,
 };
+use crate::backends::Listed;
 use crate::core::figures::{self, Character};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -597,29 +598,19 @@ fn make(automation: &Automation, pid: u32, maker: HWND, character: &Character, f
 ///
 /// The menu waits for this while it says it is getting the characters, so
 /// it is done once for each Dolphin version (portal_menu.rs keeps the list).
-/// A question that goes wrong costs that figure alone, so the names already
-/// read are kept; a few going wrong in a row means Dolphin's windows aren't
-/// as expected, and asking on would only add waits.
-pub fn characters(pid: u32) -> Result<Vec<Character>, String> {
-    const GIVE_UP_AFTER: usize = 3;
-    let mut found = Vec::new();
-    let mut wrong_in_a_row = 0;
-    for (id, variant) in first_game_figures() {
-        match name_for(pid, id, variant) {
-            Ok(answer) => {
-                wrong_in_a_row = 0;
-                if let Some(name) = listed_name(&answer) {
-                    found.push(Character { name, id, variant });
-                }
-            }
-            Err(_) => {
-                wrong_in_a_row += 1;
-                if wrong_in_a_row == GIVE_UP_AFTER {
-                    break;
-                }
-            }
-        }
-    }
+/// A question that goes wrong is asked again, a few times with a wait
+/// between, as a file window that comes late or a name box read too early
+/// answers the next time. One that still goes wrong costs that figure, and
+/// the read then isn't whole, so the next opening of the menu reads again:
+/// up to 0.3.6 a figure lost once stayed lost, as the read was always kept
+/// as whole (Discord, Deadly_Pheonix, 9 December 2026: Drill Sergeant
+/// missing from Spyro's Adventure on the Wii, "a common complaint"). A few
+/// figures going wrong in a row means Dolphin's windows aren't as expected,
+/// and asking on would only add waits.
+pub fn characters(pid: u32) -> Result<Listed<Character>, String> {
+    let read = read_all(first_game_figures(), |id, variant| name_for(pid, id, variant), || {
+        std::thread::sleep(ASK_AGAIN_AFTER)
+    });
     {
         let _turn = turn();
         let automation = Automation::new()?;
@@ -628,11 +619,73 @@ pub fn characters(pid: u32) -> Result<Vec<Character>, String> {
             gone(maker);
         }
     }
-    if found.is_empty() {
+    if !read.missed.is_empty() || read.stopped {
+        let missed: Vec<String> = read.missed.iter().map(|(id, variant)| format!("{id} {variant:#06x}")).collect();
+        crate::omoio_log::line(&format!(
+            "Dolphin's figure list: no answer for [{}]{}",
+            missed.join(", "),
+            if read.stopped { ", and stopped asking after that" } else { "" }
+        ));
+    }
+    if read.found.is_empty() {
         Err("Couldn't read Dolphin's list of characters.".to_string())
     } else {
-        Ok(found)
+        Ok(Listed { whole: read.missed.is_empty() && !read.stopped, items: read.found })
     }
+}
+
+/// How many times a figure is asked about before it counts as missed.
+const TRIES: usize = 3;
+const ASK_AGAIN_AFTER: Duration = Duration::from_millis(400);
+/// Figures missed one after another before the rest aren't asked about.
+const GIVE_UP_AFTER: usize = 3;
+
+/// What asking about each figure got: the names given, the figures that got
+/// no answer, and whether asking stopped before the end.
+#[derive(Debug, PartialEq)]
+struct Read {
+    found: Vec<Character>,
+    missed: Vec<(u16, u16)>,
+    stopped: bool,
+}
+
+/// Asks `name_for` about each of `figures`, each up to `TRIES` times with
+/// `wait` between, and stops after `GIVE_UP_AFTER` figures in a row got no
+/// answer. At most `TRIES` questions a figure, so it always ends.
+fn read_all(
+    figures: Vec<(u16, u16)>,
+    mut name_for: impl FnMut(u16, u16) -> Result<String, String>,
+    wait: impl Fn(),
+) -> Read {
+    let mut read = Read { found: Vec::new(), missed: Vec::new(), stopped: false };
+    let mut missed_in_a_row = 0;
+    for (id, variant) in figures {
+        let mut answer = name_for(id, variant);
+        for _ in 1..TRIES {
+            if answer.is_ok() {
+                break;
+            }
+            wait();
+            answer = name_for(id, variant);
+        }
+        match answer {
+            Ok(answer) => {
+                missed_in_a_row = 0;
+                if let Some(name) = listed_name(&answer) {
+                    read.found.push(Character { name, id, variant });
+                }
+            }
+            Err(_) => {
+                read.missed.push((id, variant));
+                missed_in_a_row += 1;
+                if missed_in_a_row == GIVE_UP_AFTER {
+                    read.stopped = true;
+                    break;
+                }
+            }
+        }
+    }
+    read
 }
 
 /// The ids and variant Omoio asks Dolphin about: every id of the first game
@@ -762,6 +815,62 @@ mod tests {
         ] {
             assert!(!opened_by_omoio(title), "{title}");
         }
+    }
+
+    /// Asks as `read_all` does, with Dolphin's answers by id: `fails` times
+    /// wrong before the right one, `None` for an id never answered.
+    fn read_with(answers: &[(u16, Option<usize>)]) -> (Read, usize) {
+        let figures = answers.iter().map(|&(id, _)| (id, 0)).collect();
+        let mut asked: std::collections::HashMap<u16, usize> = std::collections::HashMap::new();
+        let mut questions = 0;
+        let read = read_all(
+            figures,
+            |id, _| {
+                questions += 1;
+                let times = asked.entry(id).or_insert(0);
+                *times += 1;
+                match answers.iter().find(|(own, _)| *own == id).and_then(|(_, fails)| *fails) {
+                    Some(fails) if *times > fails => Ok(format!("Figure {id}.sky")),
+                    _ => Err("no answer".to_string()),
+                }
+            },
+            || {},
+        );
+        (read, questions)
+    }
+
+    #[test]
+    fn a_read_with_every_answer_is_whole() {
+        let (read, questions) = read_with(&[(16, Some(0)), (21, Some(0)), (404, Some(0))]);
+        assert_eq!(read.found.len(), 3);
+        assert!(read.missed.is_empty() && !read.stopped);
+        assert_eq!(questions, 3);
+    }
+
+    #[test]
+    fn a_question_that_goes_wrong_is_asked_again() {
+        let (read, questions) = read_with(&[(16, Some(0)), (21, Some(2)), (404, Some(0))]);
+        assert_eq!(read.found.iter().map(|c| c.id).collect::<Vec<_>>(), [16, 21, 404], "Drill Sergeant on the third try");
+        assert!(read.missed.is_empty());
+        assert_eq!(questions, 5);
+    }
+
+    #[test]
+    fn a_figure_never_answered_is_missed_and_the_rest_are_still_asked() {
+        let (read, questions) = read_with(&[(16, Some(0)), (21, None), (404, Some(0))]);
+        assert_eq!(read.missed, [(21, 0)]);
+        assert!(!read.stopped);
+        assert_eq!(read.found.len(), 2);
+        assert_eq!(questions, 1 + TRIES + 1, "each figure is asked at most TRIES times");
+    }
+
+    #[test]
+    fn three_missed_in_a_row_stop_the_read() {
+        let (read, questions) = read_with(&[(0, None), (1, None), (2, None), (3, Some(0))]);
+        assert!(read.stopped);
+        assert_eq!(read.missed.len(), GIVE_UP_AFTER);
+        assert!(read.found.is_empty());
+        assert_eq!(questions, GIVE_UP_AFTER * TRIES);
     }
 
     #[test]
