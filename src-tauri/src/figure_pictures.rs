@@ -43,12 +43,17 @@ const READER: &str = "omoio-portraits.exe";
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
 /// made only for one of these, or one of `TOYS_READ`: for any other the
 /// minutes and gigabytes would come to nothing.
-const COPIES_FOR: [(Console, figures::Game); 5] = [
+const COPIES_FOR: [(Console, figures::Game); 9] = [
     (Console::WiiU, figures::Game::SwapForce),
     (Console::WiiU, figures::Game::TrapTeam),
     (Console::WiiU, figures::Game::SuperChargers),
     (Console::WiiU, figures::Game::Imaginators),
     (Console::Wii, figures::Game::Spyro),
+    // A PS3 disc image, its few files copied out (backends/rpcs3/image_copy.rs).
+    (Console::Ps3, figures::Game::Spyro),
+    (Console::Ps3, figures::Game::Giants),
+    (Console::Ps3, figures::Game::SwapForce),
+    (Console::Ps3, figures::Game::TrapTeam),
 ];
 
 /// The games played with a toy other than Skylanders whose pictures the
@@ -384,11 +389,14 @@ impl Drop for Copying {
 /// temporary copy first, once `copy` says the user agreed to it, and the
 /// copy is deleted again whatever happens.
 pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Game, copy: bool) -> Result<Got, String> {
-    // The reader takes a PS3 game's folder only, and is fetched for nothing
-    // when the game is a disc image (backends/rpcs3, `readable_copy`).
-    if game.console == crate::core::console::Console::Ps3 && crate::import::is_image(&game.path) {
-        return Err("Pictures can't be read from a PS3 disc image yet. A game imported as its folder gives them."
-            .to_string());
+    // The reader takes a PS3 game's folder only. A plain disc image is
+    // copied from (backends/rpcs3/image_copy.rs); an encrypted one can't be
+    // read without its key, so the reader isn't fetched for nothing.
+    if game.console == crate::core::console::Console::Ps3
+        && crate::import::is_image(&game.path)
+        && crate::backends::rpcs3::image_encrypted(&game.path)
+    {
+        return Err(crate::backends::rpcs3::ENCRYPTED_IMAGE.to_string());
     }
     // Nor is it fetched for a Disney Infinity or LEGO Dimensions release it
     // doesn't know.
@@ -605,7 +613,9 @@ mod tests {
         }
         assert!(copies(Wii, "Skylanders: Spyro's Adventure"));
         assert!(!copies(WiiU, "Skylanders Giants"));
-        assert!(!copies(Ps3, "Skylanders Giants"));
+        // A PS3 disc image of one of these four has its few files copied out.
+        assert!(copies(Ps3, "Skylanders Giants"));
+        assert!(!copies(Ps3, "Skylanders SuperChargers"));
         // The reader doesn't know the Wii U's and the Wii's toy games, so no
         // copy of one is made.
         assert!(!copies(WiiU, "Disney Infinity"));

@@ -1,0 +1,142 @@
+//! The few files of a PS3 disc image the picture reader needs, copied out
+//! for it. omoio-portraits reads a game's folder, and a player's Spyro's
+//! Adventure imported as an image got only "can't be read from a PS3 disc
+//! image yet" (Discord, Devdragonx12, December 2026).
+//!
+//! Only an image whose files are plain is copied from: in an encrypted one
+//! the game's files need the disc's key, which Omoio never uses
+//! (CLAUDE.md, rule 3).
+
+use crate::core::figures::Game;
+use crate::core::{iso9660, ps3_image};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The files omoio-portraits reads for each Skylanders game on the PS3,
+/// below PS3_GAME, as its main.rs names them (omoio-portraits v0.4.0,
+/// 52b6961, read 9 December 2026), and PARAM.SFO, by which it tells the
+/// game. Giants' badge for a Giant is read from the hub's level; the reader
+/// would look through every level for it when the hub has none, and an
+/// image's copy gives it the hub only.
+fn files_for(game: Game) -> Option<&'static [&'static str]> {
+    Some(match game {
+        Game::Spyro => &["PARAM.SFO", "USRDIR/uigameimage.str"],
+        Game::Giants => &[
+            "PARAM.SFO",
+            "USRDIR/misc/ui_collection_champions.bld",
+            "USRDIR/misc/ui_cardgame_handselect_streaming.bld",
+            "USRDIR/level/level_008_islandtown.bld",
+        ],
+        Game::SwapForce => &["PARAM.SFO", "USRDIR/archives/characterillustrations.pak"],
+        Game::TrapTeam => &[
+            "PARAM.SFO",
+            "USRDIR/misc/UI_Collection_Champions.arc",
+            "USRDIR/misc/ui_collection_traps.arc",
+            "USRDIR/misc/ui_villainvault_stream.arc",
+        ],
+        _ => return None,
+    })
+}
+
+/// What a player is told for an image whose files are encrypted.
+pub const ENCRYPTED: &str =
+    "Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.";
+
+/// Whether the image's files need its key, by its own first sectors.
+pub fn encrypted(image: &Path) -> bool {
+    std::fs::File::open(image).is_ok_and(|mut file| {
+        ps3_image::encrypted(&mut file) || ps3_image::encrypted_by_3k3y(&mut file)
+    })
+}
+
+/// The files of `game` that are in the image, each with where it lies.
+fn found(image: &mut (impl Read + Seek), game: Game) -> Option<Vec<(&'static str, iso9660::Entry)>> {
+    let found: Vec<_> = files_for(game)?
+        .iter()
+        .filter_map(|&path| {
+            let names: Vec<&str> = std::iter::once("PS3_GAME").chain(path.split('/')).collect();
+            iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry))
+        })
+        .collect();
+    // PARAM.SFO and at least one file with pictures.
+    (found.len() >= 2).then_some(found)
+}
+
+/// The room the copy takes, `None` when the image isn't one to copy from.
+pub fn size(image: &Path, game: Game) -> Option<u64> {
+    let mut file = std::fs::File::open(image).ok()?;
+    if ps3_image::encrypted(&mut file) || ps3_image::encrypted_by_3k3y(&mut file) {
+        return None;
+    }
+    Some(found(&mut file, game)?.iter().map(|(_, entry)| entry.size).sum())
+}
+
+/// Copies the files into `into`, laid out as a game's folder, and returns
+/// that folder.
+pub fn make(image: &Path, game: Game, into: &Path, progress: &dyn Fn(u32), cancel: &AtomicBool) -> Result<PathBuf, String> {
+    const CANT: &str = "Couldn't copy the pictures' files out of the disc image.";
+    let mut file = std::fs::File::open(image).map_err(|_| CANT.to_string())?;
+    let files = found(&mut file, game).ok_or(CANT)?;
+    let total: u64 = files.iter().map(|(_, entry)| entry.size).sum::<u64>().max(1);
+    let folder = into.join("game");
+    let mut done = 0u64;
+    let mut buffer = vec![0u8; 1 << 20];
+    for (path, entry) in files {
+        let to = folder.join("PS3_GAME").join(path);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(|_| CANT.to_string())?;
+        }
+        let mut out = std::fs::File::create(&to).map_err(|_| CANT.to_string())?;
+        file.seek(SeekFrom::Start(entry.offset)).map_err(|_| CANT.to_string())?;
+        let mut left = entry.size;
+        while left > 0 {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("cancelled".to_string());
+            }
+            let take = usize::try_from(left.min(buffer.len() as u64)).unwrap_or(buffer.len());
+            file.read_exact(&mut buffer[..take]).map_err(|_| CANT.to_string())?;
+            out.write_all(&buffer[..take]).map_err(|_| CANT.to_string())?;
+            left -= take as u64;
+            done += take as u64;
+            progress((done * 100 / total) as u32);
+        }
+    }
+    Ok(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_skylanders_games_the_reader_knows_have_files_to_copy() {
+        assert!(files_for(Game::Spyro).is_some_and(|files| files.contains(&"USRDIR/uigameimage.str")));
+        assert!(files_for(Game::TrapTeam).is_some_and(|files| files.len() == 4));
+        assert_eq!(files_for(Game::SuperChargers), None);
+        assert!([Game::Spyro, Game::Giants, Game::SwapForce, Game::TrapTeam]
+            .iter()
+            .all(|&game| files_for(game).is_some_and(|files| files[0] == "PARAM.SFO")));
+    }
+
+    #[test]
+    fn a_plain_image_gives_its_picture_files_laid_out_as_a_folder() {
+        let bytes = crate::core::ps3_image::tests::disc(&[
+            ("PS3_GAME/PARAM.SFO", b"sfo"),
+            ("PS3_GAME/USRDIR/uigameimage.str", b"strm pictures"),
+            ("PS3_GAME/USRDIR/EBOOT.BIN", b"SCE program"),
+        ]);
+        let root = std::env::temp_dir().join(format!("omoio-image-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let image = root.join("Spyro.iso");
+        std::fs::write(&image, &bytes).unwrap();
+        assert_eq!(size(&image, Game::Spyro), Some(3 + 13));
+        assert_eq!(size(&image, Game::SwapForce), None, "none of SWAP Force's files");
+        let folder = make(&image, Game::Spyro, &root.join("copy"), &|_| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!(std::fs::read(folder.join("PS3_GAME/USRDIR/uigameimage.str")).unwrap(), b"strm pictures");
+        assert_eq!(std::fs::read(folder.join("PS3_GAME/PARAM.SFO")).unwrap(), b"sfo");
+        assert!(!folder.join("PS3_GAME/USRDIR/EBOOT.BIN").exists(), "only what the reader needs");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

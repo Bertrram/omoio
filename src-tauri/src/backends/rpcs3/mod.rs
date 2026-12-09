@@ -6,6 +6,8 @@ mod dimensions;
 pub mod firmware;
 pub mod fixes;
 pub mod game_config;
+mod image_copy;
+pub use image_copy::{encrypted as image_encrypted, ENCRYPTED as ENCRYPTED_IMAGE};
 pub mod graphics;
 #[cfg(windows)]
 mod infinity;
@@ -590,8 +592,8 @@ impl super::EmulatorBackend for Rpcs3 {
     }
 
     /// A PS3 game in a folder is plain files, which is all the picture
-    /// reader needs. A disc image has none yet: omoio-portraits reads
-    /// folders and Cemu's .wua, and takes any other file for a .wua.
+    /// reader needs. A disc image is copied from instead: omoio-portraits
+    /// reads folders and Cemu's .wua, and takes any other file for a .wua.
     fn readable_copy(
         &self,
         _app: &AppHandle,
@@ -599,6 +601,27 @@ impl super::EmulatorBackend for Rpcs3 {
         _title_of: &dyn Fn(&Path) -> Option<String>,
     ) -> Option<PathBuf> {
         game.path.is_dir().then(|| game.path.clone())
+    }
+
+    /// The few files the picture reader needs from a plain disc image
+    /// (image_copy.rs).
+    fn copy_size(&self, game: &crate::core::library::Game) -> Option<u64> {
+        if !crate::import::is_image(&game.path) {
+            return None;
+        }
+        image_copy::size(&game.path, crate::core::figures::game_from_title(&game.title)?)
+    }
+
+    fn make_copy(
+        &self,
+        _app: &AppHandle,
+        game: &crate::core::library::Game,
+        into: &Path,
+        progress: &dyn Fn(u32),
+        cancel: &AtomicBool,
+    ) -> Result<PathBuf, String> {
+        let which = crate::core::figures::game_from_title(&game.title).ok_or("Omoio can't read this game's pictures yet.")?;
+        image_copy::make(&game.path, which, into, progress, cancel)
     }
 
     fn game_settings(
