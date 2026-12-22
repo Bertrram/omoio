@@ -120,6 +120,9 @@ const SOUND: u8 = 111;
 #[cfg(test)]
 const PACKET: usize = 1_200;
 
+/// What a packet of the encrypted channels begins with (RFC 7983).
+const DTLS: std::ops::RangeInclusive<u8> = 20..=63;
+
 /// What str0m is told for that. It leaves out the 32 bytes that go in front
 /// of each piece of a picture: 12 of header and 20 of extensions.
 const MTU: usize = 1_168;
@@ -404,7 +407,14 @@ impl Link {
         let next = loop {
             match self.rtc.poll_output()? {
                 Output::Transmit(out) if frame.is_some() => packets.push(out.contents.to_vec()),
-                Output::Transmit(out) => self.way.send(&out.contents),
+                Output::Transmit(out) => {
+                    self.way.send(&out.contents);
+                    // Words that are lost come again only after a second or
+                    // more, so they all go twice. The page drops the second.
+                    if out.contents.first().is_some_and(|first| DTLS.contains(first)) {
+                        self.way.send(&out.contents);
+                    }
+                }
                 Output::Event(event) => self.hear(event)?,
                 Output::Timeout(next) => break next,
             }
