@@ -28,7 +28,7 @@ import {
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { trophyProgress } from "../components/trophiesSheet";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
-import { byPlay, playedText, whenText, type LibrarySort } from "../playTime";
+import { byPlay, LIBRARY_SORTS, playedText, whenText, type LibrarySort } from "../playTime";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
@@ -959,19 +959,10 @@ function home(): Screen {
 function homeGames(): Game[] {
   return games()
     .filter((game) => game.set_up)
-    .sort(
-      (a, b) =>
-        b.last_played - a.last_played || a.title.localeCompare(b.title)
-    );
+    .sort(byPlay("last"));
 }
 
 // ---- Library ----
-
-const SORTS: { value: LibrarySort; label: string }[] = [
-  { value: "usual", label: "Name" },
-  { value: "last", label: "Last played" },
-  { value: "most", label: "Most played" },
-];
 
 function library(): Screen {
   const screen: Screen = {
@@ -992,11 +983,11 @@ function library(): Screen {
       if (all.length > 1) {
         const { librarySort } = store.get();
         const sort = navButton("bp-btn", "library:sort", async () => {
-          const picked = await pick("Sort by", SORTS, librarySort);
+          const picked = await pick("Sort by", LIBRARY_SORTS, librarySort);
           if (picked) store.setLibrarySort(picked as LibrarySort);
           render(false);
         });
-        sort.textContent = `Sort: ${SORTS.find(({ value }) => value === librarySort)!.label}`;
+        sort.textContent = `Sort: ${LIBRARY_SORTS.find(({ value }) => value === librarySort)!.label}`;
         head.append(sort);
       }
       const kinds = consoles();
@@ -1045,7 +1036,7 @@ function library(): Screen {
 function libraryGames(): Game[] {
   return games()
     .filter((game) => !libraryConsole || game.console === libraryConsole)
-    .sort((a, b) => Number(b.set_up) - Number(a.set_up) || byPlay(store.get().librarySort)(a, b) || a.title.localeCompare(b.title));
+    .sort((a, b) => Number(b.set_up) - Number(a.set_up) || byPlay(store.get().librarySort)(a, b));
 }
 
 // ---- a game's page ----

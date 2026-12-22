@@ -1,0 +1,68 @@
+import { getFirmwareVersion, launchGame, launchWarning, type Game } from "../api";
+import { firmwareActions } from "./firmware";
+import { store } from "../state";
+
+/// What goes inside every Play button.
+export const PLAY =
+  '<svg viewBox="0 0 12 14" fill="currentColor" aria-hidden="true"><path d="M1 1l10 6-10 6z"/></svg><span>Play</span>';
+
+/// Makes `play` start a game, with everything that can come before it: a
+/// warning when nobody can answer the game, the firmware a PS3 game needs,
+/// and what went wrong. All of it is said in `note`. The library and a game's
+/// page both start games through here.
+export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Game): void {
+  const label = play.querySelector("span")!;
+  play.disabled = !game.available;
+
+  // A PS3 game won't start without the firmware, so that is said before Play
+  // is pressed, with the way to add it right here. Only once RPCS3 is there,
+  // since it is what unpacks the file, and only once the version has been
+  // read: undefined means not known yet, not missing.
+  let askedForFirmware = false;
+  const askForFirmware = () => {
+    if (askedForFirmware) return;
+    askedForFirmware = true;
+    note.textContent = "Add PS3 firmware first, then you can play. Sony publishes it free: download the file, then choose it here.";
+    note.after(firmwareActions());
+  };
+  const { rpcs3Version, firmwareVersion } = store.get();
+  if (game.console === "ps3" && game.set_up && game.available && rpcs3Version && firmwareVersion === null) {
+    askForFirmware();
+  }
+
+  const start = async () => {
+    play.disabled = true;
+    label.textContent = "Starting…";
+    note.textContent = "";
+    try {
+      await launchGame(game.title_id);
+      store.setSelected(null);
+    } catch (err) {
+      note.textContent = typeof err === "string" ? err : "Couldn't start this game.";
+      // The firmware can go missing or be removed outside Omoio, which leaves
+      // the version read at startup behind. Asking again after a failed start
+      // still shows the way to add it.
+      if (game.console === "ps3" && store.get().rpcs3Version && (await getFirmwareVersion()) === null) {
+        askForFirmware();
+        if (store.get().firmwareVersion !== null) store.setFirmwareVersion(null);
+      }
+    } finally {
+      label.textContent = "Play";
+      play.disabled = false;
+    }
+  };
+
+  play.onclick = async () => {
+    play.disabled = true;
+    // A game nobody can answer says so first, and starts only if asked to.
+    const warning = await launchWarning(game.title_id).catch(() => null);
+    if (!warning) return start();
+    note.textContent = warning;
+    const anyway = document.createElement("button");
+    anyway.className = "link-btn";
+    anyway.textContent = "Start anyway";
+    anyway.onclick = () => void start();
+    note.append(" ", anyway);
+    play.disabled = false;
+  };
+}

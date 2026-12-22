@@ -28,6 +28,7 @@ import { store, type ViewId } from "./state";
 import { renderTitlebar } from "./components/titlebar";
 import { renderSidebar } from "./components/sidebar";
 import { renderDetail } from "./components/detail";
+import { renderLibraryRail } from "./components/libraryRail";
 import { renderLibrary } from "./views/library";
 import { renderSkylanders } from "./views/skylanders";
 import { renderCatalogue } from "./views/catalogue";
@@ -69,17 +70,14 @@ const viewTitle = stageHead.querySelector<HTMLElement>(".view-title")!;
 const viewSub = stageHead.querySelector<HTMLElement>(".view-sub")!;
 const searchBox = stageHead.querySelector<HTMLInputElement>(".search input")!;
 
-// One box, searching whatever is on screen. The library holds a handful of
-// games and filters as you type; the catalogue holds thousands and is asked
-// once you pause, so the grid does not rebuild faster than it can be read.
+// The catalogue holds thousands of games and is asked once you pause, so the
+// grid does not rebuild faster than it can be read.
+searchBox.placeholder = "Search every game";
+searchBox.setAttribute("aria-label", searchBox.placeholder);
 let searchDelay: number | undefined;
 searchBox.oninput = () => {
   window.clearTimeout(searchDelay);
-  if (store.get().view === "catalogue") {
-    searchDelay = window.setTimeout(() => store.setCatalogueQuery(searchBox.value), 200);
-  } else {
-    store.setSearch(searchBox.value);
-  }
+  searchDelay = window.setTimeout(() => store.setCatalogueQuery(searchBox.value), 200);
 };
 
 const content = document.createElement("div");
@@ -91,12 +89,11 @@ main.append(stageHead, content);
 
 const shell = document.createElement("div");
 shell.className = "shell";
-shell.append(renderSidebar(), main, renderDetail());
+shell.append(renderSidebar(), renderLibraryRail(), main, renderDetail());
 
 app.append(renderTitlebar(), shell, renderBigPicture());
 
 let renderToken = 0;
-let searchingIn: ViewId | null = null;
 let pageShown: string | null = null;
 
 store.subscribe((state) => {
@@ -116,27 +113,19 @@ store.subscribe((state) => {
     return;
   }
 
-  // Only when the view changes, so what is being typed is never overwritten.
-  if (state.view !== searchingIn) {
-    searchingIn = state.view;
-    const catalogue = state.view === "catalogue";
-    searchBox.placeholder = catalogue ? "Search every game" : "Search your games";
-    searchBox.setAttribute("aria-label", searchBox.placeholder);
-    searchBox.value = catalogue ? state.catalogueQuery : state.search;
-    // Nothing else has a search, so the box goes away rather than sitting
-    // there doing nothing.
-    searchBox.parentElement!.classList.toggle(
-      "gone",
-      state.view !== "catalogue" && state.view !== "library"
-    );
-  }
+  // Nothing else has a search here, so the box goes away rather than sitting
+  // there doing nothing.
+  searchBox.parentElement!.classList.toggle("gone", state.view !== "catalogue");
 
   const token = ++renderToken;
   Promise.resolve(VIEWS[state.view]()).then((view) => {
     if (token !== renderToken || store.get().playing) return;
     viewTitle.textContent = view.title;
     viewSub.textContent = view.subtitle;
-    content.replaceChildren(view.content);
+    stageHead.classList.toggle("gone", Boolean(view.bare));
+    content.classList.toggle("bare", Boolean(view.bare));
+    // The library hands back the same page when nothing in it changed.
+    if (content.firstChild !== view.content) content.replaceChildren(view.content);
     // A page opens at its top. Redrawing the one on screen leaves it where
     // it was scrolled to.
     const page = state.view === "settings" ? state.settingsPage : state.view;
@@ -154,9 +143,11 @@ document.addEventListener("keydown", (event) => {
   if (ctrl && event.key === ",") {
     event.preventDefault();
     store.openSettings("general");
-  } else if (ctrl && event.key.toLowerCase() === "f" && (view === "library" || view === "catalogue")) {
+  } else if (ctrl && event.key.toLowerCase() === "f") {
+    const search = [...app.querySelectorAll<HTMLInputElement>(".search input")].find((box) => box.offsetParent);
+    if (!search) return;
     event.preventDefault();
-    searchBox.select();
+    search.select();
   } else if (event.key === "Escape") {
     if (view === "library") store.setSelected(null);
     if (view === "catalogue") store.setCatalogueSelected(null);

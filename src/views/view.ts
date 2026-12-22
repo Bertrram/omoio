@@ -2,6 +2,8 @@ export interface View {
   title: string;
   subtitle: string;
   content: HTMLElement;
+  /// It has its own heading and runs to the edges of the stage.
+  bare?: boolean;
 }
 
 export function emptyState(title: string, subtitle: string): HTMLElement {

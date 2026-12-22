@@ -10,9 +10,6 @@ import {
   gameSettings,
   gameTrophies,
   gameUpdates,
-  getFirmwareVersion,
-  launchGame,
-  launchWarning,
   listGames,
   padsHeld,
   portalButton,
@@ -31,7 +28,6 @@ import {
   type UsedSkylander,
 } from "../api";
 import { fitCovers, placeholderArt } from "./art";
-import { firmwareActions } from "./firmware";
 import { nameOf } from "./padNames";
 import type { CatalogueSelection } from "../state";
 import { openGameSettings } from "./gameSettingsSheet";
@@ -40,6 +36,7 @@ import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
+import { PLAY, startsWith } from "./startGame";
 import { openTrophies, trophyProgress } from "./trophiesSheet";
 import { openUpdates } from "./updatesSheet";
 import { playedText } from "../playTime";
@@ -137,9 +134,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       <div class="d-name"><div class="d-title"></div><div class="d-sub"></div><div class="d-played"></div></div>
       <span class="status gone" id="detail-compat-badge"></span>
     </div>
-    <button class="play" id="detail-play">
-      <svg viewBox="0 0 12 14" fill="currentColor"><path d="M1 1l10 6-10 6z"/></svg>Play
-    </button>
+    <button class="play" id="detail-play">${PLAY}</button>
     <div class="note" id="detail-note"></div>
     <div class="d-list" id="detail-list">
       ${listRow("update", ICON.version, "Game version")}
@@ -199,7 +194,6 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   const listNote = body.querySelector<HTMLElement>("#detail-list-note")!;
   const reveal = body.querySelector<HTMLButtonElement>("#detail-reveal")!;
   const valueOf = (id: string) => body.querySelector<HTMLElement>(`#detail-${id} .d-row-v`)!;
-  play.disabled = !game.available;
 
   // Only what this game's emulator can do. A row with nothing behind it is
   // left out rather than shown as a button that does nothing.
@@ -257,22 +251,6 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       }
     };
     note.after(findIt);
-  }
-
-  // A PS3 game won't start without the firmware, so the panel says so before
-  // Play is pressed and offers the way to add it right here. Only once RPCS3
-  // is there, since it is what unpacks the file, and only once the version
-  // has been read: undefined means not known yet, not missing.
-  let askedForFirmware = false;
-  const askForFirmware = () => {
-    if (askedForFirmware) return;
-    askedForFirmware = true;
-    note.textContent = "Add PS3 firmware first, then you can play. Sony publishes it free: download the file, then choose it here.";
-    note.after(firmwareActions());
-  };
-  const { rpcs3Version, firmwareVersion } = store.get();
-  if (game.console === "ps3" && game.set_up && game.available && rpcs3Version && firmwareVersion === null) {
-    askForFirmware();
   }
 
   // A pad has no motion, so the moves a Wii game asks of the remote are on
@@ -462,37 +440,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       }
     };
   }
-  const start = async () => {
-    play.disabled = true;
-    note.textContent = "Starting…";
-    try {
-      await launchGame(game.title_id);
-      store.setSelected(null);
-    } catch (err) {
-      note.textContent = typeof err === "string" ? err : "Couldn't start this game.";
-      play.disabled = false;
-      // The firmware can go missing or be removed outside Omoio, which leaves
-      // the version read at startup behind. Asking again after a failed start
-      // still shows the way to add it.
-      if (game.console === "ps3" && store.get().rpcs3Version && (await getFirmwareVersion()) === null) {
-        askForFirmware();
-        if (store.get().firmwareVersion !== null) store.setFirmwareVersion(null);
-      }
-    }
-  };
-  play.onclick = async () => {
-    play.disabled = true;
-    // A game nobody can answer says so first, and starts only if asked to.
-    const warning = await launchWarning(game.title_id).catch(() => null);
-    if (!warning) return start();
-    note.textContent = warning;
-    const anyway = document.createElement("button");
-    anyway.className = "link-btn";
-    anyway.textContent = "Start anyway";
-    anyway.onclick = () => void start();
-    note.append(" ", anyway);
-    play.disabled = false;
-  };
+  startsWith(play, note, game);
 
   // The sheet asks Sony when it opens. Opening a game should not quietly
   // make that request, so the row only shows the version it runs.

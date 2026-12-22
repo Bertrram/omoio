@@ -1,5 +1,5 @@
 import type { BigPictureState, Console, Game, Listing, Playing, UsedSkylander } from "./api";
-import type { LibrarySort } from "./playTime";
+import { LIBRARY_SORTS, type LibrarySort } from "./playTime";
 
 /// A catalogue title opened in the side panel.
 export interface CatalogueSelection {
@@ -87,7 +87,7 @@ class Store {
     games: undefined,
     search: "",
     libraryConsole: null,
-    librarySort: "usual",
+    librarySort: LIBRARY_SORTS.find(({ value }) => value === localStorage.getItem("library-sort"))?.value ?? "last",
     skylander: null,
     catalogueQuery: "",
     catalogueFilter: {
@@ -153,6 +153,7 @@ class Store {
   }
 
   setLibrarySort(librarySort: LibrarySort): void {
+    localStorage.setItem("library-sort", librarySort);
     this.state = { ...this.state, librarySort };
     this.notify();
   }

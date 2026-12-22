@@ -45,6 +45,19 @@ export function isSettings(view: ViewId): boolean {
   return SETTINGS_VIEWS.has(view);
 }
 
+/// One Tab stop for a whole rail list, with the arrows moving inside it. The
+/// item the list is on is the stop, which is up to the list.
+export function moveWithArrows(list: HTMLElement): void {
+  list.onkeydown = (event) => {
+    const items = [...list.querySelectorAll<HTMLButtonElement>(".rail-item")];
+    const at = items.findIndex((item) => item === document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    items[to]?.focus();
+  };
+}
+
 /// The rail down the left of every page under Settings.
 export function renderSidebar(): HTMLElement {
   const rail = document.createElement("nav");
@@ -71,14 +84,7 @@ export function renderSidebar(): HTMLElement {
     }
   }
 
-  // One Tab stop for the whole list, with the arrows moving inside it.
-  list.onkeydown = (event) => {
-    const at = items.findIndex(([, button]) => button === document.activeElement);
-    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
-    if (at < 0 || to === undefined) return;
-    event.preventDefault();
-    items[to]?.[1].focus();
-  };
+  moveWithArrows(list);
 
   store.subscribe(({ view, settingsPage, playing }) => {
     rail.classList.toggle("gone", playing !== null || !isSettings(view));

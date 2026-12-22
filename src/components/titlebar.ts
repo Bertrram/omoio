@@ -8,6 +8,7 @@ import { store, type ViewId } from "../state";
 
 const PLACES: [ViewId, string][] = [
   ["library", "Library"],
+  ["skylanders", "Skylanders"],
   ["catalogue", "Catalogue"],
   ["settings", "Settings"],
 ];
@@ -50,7 +51,13 @@ export function renderTitlebar(): HTMLElement {
     button.className = "place";
     button.dataset.view = view;
     button.textContent = label;
-    button.onclick = () => (view === "settings" ? store.openSettings("general") : store.setView(view));
+    button.onclick = () => {
+      if (view === "settings") return store.openSettings("general");
+      // Library comes back to the game left open, and pressed there it goes
+      // back to every game.
+      if (view === "library" && store.get().view === view) store.setSelected(null);
+      store.setView(view);
+    };
     places.appendChild(button);
     return button;
   });
@@ -69,7 +76,7 @@ export function renderTitlebar(): HTMLElement {
   // the time played aren't lost to the next change of anything else.
   let playingBar: HTMLElement | null = null;
   let playingId: string | null = null;
-  store.subscribe(({ view, playing }) => {
+  store.subscribe(({ view, playing, games }) => {
     if ((playing?.title_id ?? null) !== playingId) {
       playingId = playing?.title_id ?? null;
       playingBar?.remove();
@@ -80,6 +87,8 @@ export function renderTitlebar(): HTMLElement {
     for (const button of buttons) {
       const place = button.dataset.view as ViewId;
       const here = place === "settings" ? isSettings(view) : place === view;
+      // Only for someone with a Skylanders game.
+      if (place === "skylanders") button.classList.toggle("gone", !games?.some((game) => game.toy === "skylanders"));
       if (here) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
