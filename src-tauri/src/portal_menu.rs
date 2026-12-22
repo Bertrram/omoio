@@ -1029,9 +1029,10 @@ pub fn watch(app: AppHandle, pid: u32) {
             // over Omoio or the game, never over a program the player went
             // to. It closes the menu from anywhere, since the menu stays
             // drawn over the screen.
-            let by_pad = now && !was && (showing(&app) || crate::session::front_is_ours(pid));
-            let by_key = (key && !with_shift_or_ctrl() && omoio_or_game_in_front(session.window()))
-                || (second && !key_held(VK_CONTROL) && !switched && game_or_menu_in_front(&app, session.window()));
+            let by_pad = now && !was && answers(showing(&app), session.is_hidden(), crate::session::front_is_ours(pid));
+            let by_key = ((key && !with_shift_or_ctrl() && omoio_or_game_in_front(session.window()))
+                || (second && !key_held(VK_CONTROL) && !switched && game_or_menu_in_front(&app, session.window())))
+                && answers(showing(&app), session.is_hidden(), true);
             if by_pad || by_key {
                 *FAMILY.lock().unwrap() = match pressing.filter(|_| by_pad) {
                     Some(pad) => pad.family,
@@ -1055,6 +1056,18 @@ pub fn watch(app: AppHandle, pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_never_opens_over_big_picture_or_shares_its_presses() {
+        assert!(answers(false, false, true), "over the game");
+        assert!(!answers(false, false, false), "not over another program");
+        assert!(!answers(false, true, true), "not while the game waits behind Big Picture");
+        assert!(answers(true, true, false), "one that is up always closes");
+        for up in [true, false] {
+            assert_ne!(hears(LABEL, up), hears("main", up));
+        }
+        assert!(hears(LABEL, true));
+    }
 
     #[test]
     fn a_dolphin_list_kept_before_every_answer_counted_is_read_again() {

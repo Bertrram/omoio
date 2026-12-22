@@ -2105,7 +2105,7 @@ pub async fn portal_made_figures(app: AppHandle) -> crate::core::community::Made
 pub fn pads_held(app: AppHandle, window: tauri::Window) -> Vec<&'static str> {
     // The portal menu's page lives on hidden between opens, and one hidden
     // before it heard so would otherwise act on presses made in the game.
-    if window.label() == "portal" && !crate::portal_menu::showing(&app) {
+    if !crate::portal_menu::hears(window.label(), crate::portal_menu::showing(&app)) {
         return Vec::new();
     }
     let mut ours = vec![std::process::id()];
