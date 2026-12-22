@@ -554,7 +554,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
         h(
           "p",
           "bp-list-note",
-          `Made by ${source || "the emulator's community"}. A pack that is on without being asked says why; the rest stay off until you turn them on.`
+          `Fixes and changes to the game, made by ${source || "the emulator's community"}. Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.`
         )
       );
       if (!have_list && with_emulator) {

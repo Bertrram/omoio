@@ -55,12 +55,18 @@ function row(installed: InstalledPackage, note: HTMLElement): HTMLElement {
   return line;
 }
 
+const NOT_NEEDED = "You don't need this to play your games. It installs PS3 packages you already have.";
+
 export async function renderHomebrew(): Promise<View> {
   const packages = await installedPackages();
 
   const content = document.createElement("div");
   const note = document.createElement("div");
   note.className = "note plain";
+  // Players took this for something their games needed.
+  const purpose = document.createElement("div");
+  purpose.className = "note plain";
+  purpose.textContent = NOT_NEEDED;
 
   const install = document.createElement("button");
   install.className = "small-btn";
@@ -91,7 +97,7 @@ export async function renderHomebrew(): Promise<View> {
   if (packages.length === 0) {
     const empty = emptyState(
       "Nothing installed",
-      "Pick a .pkg file to put it on the emulated console. Homebrew, demos and add-ons all install this way."
+      `${NOT_NEEDED} Pick a .pkg file to put it on the emulated console. Homebrew, demos and add-ons all install this way.`
     );
     install.style.marginTop = "14px";
     empty.append(install, note);
@@ -107,7 +113,7 @@ export async function renderHomebrew(): Promise<View> {
   bar.style.marginTop = "14px";
   bar.append(install, note);
 
-  content.append(list, bar);
+  content.append(purpose, list, bar);
 
   const total = packages.reduce((sum, one) => sum + one.size_bytes, 0);
   const subtitle = `${packages.length} installed${total > 0 ? ` · ${formatSize(total)}` : ""}`;

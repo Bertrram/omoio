@@ -162,7 +162,7 @@ export async function openPacks(titleId: string, title: string, console: Console
   async function show() {
     const packs = await communityPacks(titleId, console);
     body.textContent = "";
-    intro.textContent = `Made by ${packs.source || "the emulator's community"} for ${title}. A pack that is on without being asked says why; the rest stay off until you turn them on.`;
+    intro.textContent = `Fixes and changes to ${title}, made by ${packs.source || "the emulator's community"}. Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.`;
     get.textContent = packs.have_list ? "Check for new packs" : "Download packs";
     // Packs that come with the emulator have nothing to download.
     get.classList.toggle("gone", packs.with_emulator);
