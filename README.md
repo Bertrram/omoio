@@ -50,6 +50,12 @@ issue.
   Dolphin, ready to switch on, and the graphics mods Dolphin comes with too. For
   Skylanders: Spyro's Adventure and Giants that's Bloom Removal, Bloom Blurred
   and Native Resolution Bloom.
+- Play time for every game, and when you last played it. The library can be
+  sorted by either.
+- The trophies of a PS3 game, the ones you have and the ones you don't, with a
+  hidden one kept secret until you press it.
+- A Skylanders page with every Skylander you've used: its level, gold, time
+  played and upgrades, read from the file your game wrote.
 - Save backups for PS3, Wii U, Wii and GameCube games. The game's panel backs
   up its saves and puts an older copy back.
 - For PS3 games, official updates and RPCS3's settings for each game. Saves are
@@ -89,7 +95,8 @@ game instead, and these games have it so far:
 
 - Skylanders Spyro's Adventure on PS3 and Wii, through RPCS3 and Dolphin, and
   on Wii U, through Cemu (sold in Japan only, and not tested there yet)
-- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin
+- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin, and on Wii U,
+  through Cemu (not tested there yet)
 - Skylanders SWAP Force on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders Trap Team on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders SuperChargers on Wii U, through Cemu
@@ -103,7 +110,7 @@ better in Omoio than the others.
 | Game | Play this one | The others |
 |---|---|---|
 | Spyro's Adventure | **Wii.** Rated Perfect in Dolphin, and the portal menu works. | PS3: has the menu, but the picture can freeze at random. Wii U: sold in Japan only, and the menu is not tested. |
-| Giants | **PS3.** Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures. | Wii: has the menu, not tested. Wii U: no menu yet. One is being built, and it will be offered as untested. |
+| Giants | **PS3.** Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures. | Wii and Wii U: have the menu, not tested. |
 | SWAP Force | **Wii U or PS3.** Both tested in Omoio with the portal menu. | Wii: no menu yet. |
 | Trap Team | **Wii U.** Tested in Omoio with the portal menu and its villains. | PS3: the menu works, but the game is unstable, with drops and lag. Wii: no menu yet. |
 | SuperChargers | **Wii U.** Rated Perfect in Cemu, and the portal menu works. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
@@ -182,15 +189,15 @@ sprites from the game. A Wii U game imported as an unpacked folder or a .wua
 file is read as it is. A Wii U or Wii disc image can't be read as it is, so
 Omoio asks first, then has the emulator make a temporary copy, reads the
 pictures from it and deletes it again: Cemu makes it for a Wii U game, and
-Dolphin's own DolphinTool for a Wii game. Omoio never decrypts anything itself.
+Dolphin's own DolphinTool for a Wii game. Omoio never decrypts a game itself.
 It says how much room the copy needs for the few minutes it takes. For a PS3 game it reads the game's folder, or for a disc image copies out the few files that hold the pictures. An encrypted PS3 disc image can't give them. A small
 separate program, [omoio-portraits](https://github.com/Bertrram/omoio-portraits), does the reading.
 Omoio downloads it only when you ask and checks it before it runs. The pictures
 stay on your computer, and the screenshots above show them as they look once
 read.
 
-In Giants on Wii the menu shows Omoio's own drawings, as its pictures can't be
-read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
+In Giants on Wii and Wii U the menu shows Omoio's own drawings, as its pictures
+can't be read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
 Team and SuperChargers on Wii yet, and the other Skylanders games aren't
 supported. In the catalogue, Skylanders games show whether the portal menu works
 in them, and importing one where it doesn't warns you and names the version
@@ -239,7 +246,8 @@ first.
 From 0.2.2 on, Omoio updates itself. It downloads a new version in the
 background and asks before it restarts, never while a game is running. If you
 have an older version, install the newest one once by hand; it keeps your
-library.
+library. Automatic updates can be switched off in Settings, for Omoio and for
+the emulators separately.
 
 The installer isn't code signed yet, so Windows may warn you twice.
 Edge may say the file isn't commonly downloaded. Point at it in the downloads
@@ -496,9 +504,7 @@ date.
 
 **Being worked on**
 
-- The portal menu in Giants on Wii U
 - A second player in Trap Team on Wii U, which a player reported doesn't work
-- Play time, PS3 trophies and an overview of the Skylanders you've used
 
 **Next**
 

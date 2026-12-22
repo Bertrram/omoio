@@ -74,6 +74,10 @@
           "PS3 game updates",
           "A Skylanders portal menu for Spyro's Adventure, Giants, SWAP Force, Trap Team, SuperChargers and Imaginators, through the emulator's own portal server on PS3 and Wii U",
           "An Infinity Base menu for Disney Infinity and a Toy Pad menu for LEGO Dimensions on PS3, where you can name your own tags and figures",
+          "Play time for every game, and when it was last played",
+          "PS3 trophies, unlocked and locked",
+          "A Skylanders overview with each figure's level, gold, time played and upgrades",
+          "Automatic updates that can be switched off, for Omoio and for the emulators",
           "One game language for every system",
           "Logs that say when a game ended unexpectedly, with what the emulator and Windows reported"
         ],
@@ -193,7 +197,7 @@
             "name": "Which Skylanders games work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. Giants on Wii has it untested too. SuperChargers and Imaginators on PS3, Giants on Wii U and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them."
+              "text": "On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. Giants on Wii and Wii U has it untested too. SuperChargers and Imaginators on PS3 and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them."
             }
           },
           {
@@ -202,6 +206,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "On PS3, yes. Disney Infinity 1.0, 2.0 and 3.0 get an Infinity Base menu and LEGO Dimensions a Toy Pad menu, opened like the portal menu, with the figures' pictures read from your own copy of Disney Infinity 1.0 or LEGO Dimensions. For a vehicle or gadget in LEGO Dimensions, put a Blank Tag on the centre pad and build it in the game. Press F2, or Menu on the pad, to name one of your own tags or figures. Omoio switches on the RPCS3 settings that keep Disney Infinity 1.0 from looking too bright; parts of 2.0 and 3.0 may still. The menus aren't on Wii U or Wii yet."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I switch off automatic updates?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes, in Settings, for Omoio and for the emulators separately. They are on until you switch them off. With them off, nothing updates until you press the button there."
             }
           },
           {
@@ -342,6 +354,24 @@
       <div class="shot"><img src="shots/portal-menu.jpg" width="1600" height="900" loading="lazy" alt="The portal menu over Skylanders SWAP Force, with Blast Zone and Boom Jet on the portal"></div>
     </section>
 
+    <section class="wrap plan" aria-labelledby="progress-title">
+      <h2 id="progress-title">See how far you've come</h2>
+      <div class="plan-columns">
+        <div>
+          <h3>Play time</h3>
+          <ul><li>Every game shows how long you've played it and when you last did. Sort the library by either.</li></ul>
+        </div>
+        <div>
+          <h3>Trophies</h3>
+          <ul><li>A PS3 game lists the trophies you have and the ones you don't. Hidden ones stay hidden until you press them.</li></ul>
+        </div>
+        <div>
+          <h3>Your Skylanders</h3>
+          <ul><li>Every Skylander you've used, with its level, gold, time played and upgrades, read from the file your game wrote.</li></ul>
+        </div>
+      </div>
+    </section>
+
     <section class="wrap versions" id="versions" aria-labelledby="versions-title">
       <h2 id="versions-title">Which Skylanders version to play</h2>
       <p>Most of the games came out on several consoles, and one version usually runs better in Omoio than the others.</p>
@@ -358,7 +388,7 @@
           <tr>
             <th scope="row">Giants</th>
             <td><strong>PS3</strong>Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures.</td>
-            <td>Wii: has the menu, not tested. Wii U: no menu yet. One is being built, and it will be offered as untested.</td>
+            <td>Wii and Wii U: have the menu, not tested.</td>
           </tr>
           <tr>
             <th scope="row">SWAP Force</th>
@@ -425,9 +455,7 @@
         <div>
           <h3>Being worked on</h3>
           <ul>
-            <li>The portal menu in Giants on Wii U</li>
             <li>A second player in Trap Team on Wii U, which a player reported doesn't work</li>
-            <li>Play time, PS3 trophies and an overview of the Skylanders you've used</li>
           </ul>
         </div>
         <div>
@@ -511,11 +539,15 @@
         </details>
         <details>
           <summary>Which Skylanders games work?</summary>
-          <p>On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. Giants on Wii has it untested too. SuperChargers and Imaginators on PS3, Giants on Wii U and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them.</p>
+          <p>On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. Giants on Wii and Wii U has it untested too. SuperChargers and Imaginators on PS3 and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them.</p>
         </details>
         <details>
           <summary>Do Disney Infinity and LEGO Dimensions work?</summary>
           <p>On PS3, yes. Disney Infinity 1.0, 2.0 and 3.0 get an Infinity Base menu and LEGO Dimensions a Toy Pad menu, opened like the portal menu, with the figures' pictures read from your own copy of Disney Infinity 1.0 or LEGO Dimensions. For a vehicle or gadget in LEGO Dimensions, put a Blank Tag on the centre pad and build it in the game. Press F2, or Menu on the pad, to name one of your own tags or figures. Omoio switches on the RPCS3 settings that keep Disney Infinity 1.0 from looking too bright; parts of 2.0 and 3.0 may still. The menus aren't on Wii U or Wii yet.</p>
+        </details>
+        <details>
+          <summary>Can I switch off automatic updates?</summary>
+          <p>Yes, in Settings, for Omoio and for the emulators separately. They are on until you switch them off. With them off, nothing updates until you press the button there.</p>
         </details>
         <details id="windows-warning">
           <summary>Why does Windows warn me about the installer?</summary>
