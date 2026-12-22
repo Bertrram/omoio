@@ -135,6 +135,20 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_never_written_over_bit_by_bit() {
+        let dir = scratch("swapped");
+        let path = dir.join("keys.txt");
+        std::fs::write(&path, "the old keys").unwrap();
+        // The old file, opened before the write, still holds all it held: it
+        // was put out of the way whole, and never emptied to be filled again.
+        let mut old = std::fs::File::open(&path).unwrap();
+        replace(&path, "new").unwrap();
+        assert_eq!(io::read_to_string(&mut old).unwrap(), "the old keys");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_read_only_file_is_left_alone() {
         let dir = scratch("read-only");
         let path = dir.join("config.yml");
