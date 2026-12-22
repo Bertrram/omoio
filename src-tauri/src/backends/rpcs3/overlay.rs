@@ -261,6 +261,12 @@ pub fn has_owner(window: isize) -> bool {
     unsafe { GetWindow(HWND(window as *mut _), GW_OWNER) }.is_ok()
 }
 
+/// Whether the window can be used, which it can't while a message has to be
+/// answered first.
+pub fn enabled(window: isize) -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(HWND(window as *mut _)) }.as_bool()
+}
+
 /// Whether the window sits where Omoio puts an emulator's windows it works
 /// in out of sight, at -32000 (backends/qt.rs, `out_of_sight`), or past it,
 /// as Cemu's starts (backends/cemu/mod.rs). Nothing there is for the player

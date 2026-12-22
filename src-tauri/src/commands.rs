@@ -27,6 +27,7 @@ pub struct InstallState {
     cancel_compat: Arc<AtomicBool>,
     cancel_cemu: Arc<AtomicBool>,
     cancel_dolphin: Arc<AtomicBool>,
+    cancel_azahar: Arc<AtomicBool>,
     cancel_community: Arc<AtomicBool>,
     /// Emulators whose files are being replaced right now, by name: Dolphin
     /// runs two consoles from the same files.
@@ -453,6 +454,19 @@ fn unpack_archive(
         return Err(crate::backends::OTHER_ARCHIVE.to_string());
     }
     let kind = archive::detect_kind(source).ok_or("That file isn't a .7z or .zip archive.")?;
+    let there = |title_id: &str| -> Result<(), String> {
+        let library = Library::load(&library_path(app)?);
+        if library.games().iter().any(|had| had.title_id == title_id && had.path.exists()) {
+            return Err("That game is already in your library.".to_string());
+        }
+        Ok(())
+    };
+
+    // A package says which game it is, and whether it can be taken, before
+    // it is unpacked.
+    if kind == archive::Kind::Package {
+        there(&crate::backends::azahar::in_package(source)?.title_id)?;
+    }
 
     // Answered from the names inside, before anything is unpacked: a dump
     // that needs a key is refused in seconds rather than after the wait.
@@ -464,10 +478,12 @@ fn unpack_archive(
     // Unpacking the same archive again would leave a second copy of the
     // whole game behind the replaced library entry.
     if let Some(game) = crate::backends::identify_packed(&names, &|name| archive::read_small(source, kind, name)) {
-        let library = Library::load(&library_path(app)?);
-        if library.games().iter().any(|had| had.title_id == game.title_id && had.path.exists()) {
-            return Err("That game is already in your library.".to_string());
-        }
+        there(&game.title_id)?;
+    }
+    // The same for a 3DS game, which says it in the start of its one large
+    // file.
+    if let Some(id) = crate::backends::packed_start(&names, &|name, count| archive::read_start(source, kind, name, count))? {
+        there(&id)?;
     }
 
     // For an archive inside another, the outer one's files are on the drive
@@ -1494,6 +1510,12 @@ pub struct ScanResult {
     /// Wii U disc images left out because their file is named as another
     /// game's is, which renaming them puts right.
     pub same_name: usize,
+    /// 3DS games left out because they are encrypted, which Omoio doesn't
+    /// take, 3DS packages (.cia), each of which has to be unpacked, and 3DS
+    /// games in Azahar's compressed form.
+    pub encrypted_3ds: usize,
+    pub packages: usize,
+    pub compressed_3ds: usize,
     pub cancelled: bool,
     /// The games added that may not run well, said once at the end rather
     /// than asked about one at a time across a whole drive.
@@ -1569,12 +1591,16 @@ pub async fn scan_folder(
             encrypted: 0,
             without_keys: 0,
             same_name: 0,
+            encrypted_3ds: 0,
+            packages: 0,
+            compressed_3ds: 0,
             // Stopped while still looking, perhaps before anything was found.
             cancelled: cancel.load(Ordering::Relaxed),
             warnings: Vec::new(),
         };
         let mut added = Vec::new();
         let mut found = Vec::new();
+        let mut packages = Vec::new();
 
         let total = dumps.len();
         for (done, dump) in dumps.iter().enumerate() {
@@ -1620,9 +1646,22 @@ pub async fn scan_folder(
                     }
                 }
                 Err(why) if why == crate::import::Error::EncryptedImage.to_string() => result.encrypted += 1,
+                Err(why) if why == crate::core::ctr::ENCRYPTED || why == crate::core::ctr::MARKED_ENCRYPTED => {
+                    result.encrypted_3ds += 1
+                }
+                Err(why) if why == crate::backends::azahar::PACKAGE => packages.push(dump),
+                Err(why) if why == crate::core::ctr::COMPRESSED => result.compressed_3ds += 1,
                 // A folder that is not a game, or is an update rather than a
                 // title, is not a failure worth stopping a whole drive for.
                 Err(_) => result.not_games += 1,
+            }
+        }
+        // A package whose game is there already has nothing left to import.
+        // Asked last, since the game may have come later in the same scan.
+        for package in packages {
+            match crate::backends::azahar::in_package(package) {
+                Ok(game) if known(found.iter().chain(library.games()), &game) == Known::Here => result.already_there += 1,
+                _ => result.packages += 1,
             }
         }
 
@@ -2424,6 +2463,20 @@ pub async fn open_retro_achievements(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn cancel_dolphin_install(state: State<'_, InstallState>) {
     state.cancel_dolphin.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub async fn install_azahar(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+    refuse_while_playing(&app, &crate::backends::azahar::Azahar)?;
+    let _installing = state.begin_install(&crate::backends::azahar::Azahar)?;
+    state.cancel_azahar.store(false, Ordering::Relaxed);
+    let cancel = state.cancel_azahar.clone();
+    crate::backends::azahar::install(app, cancel).await
+}
+
+#[tauri::command]
+pub fn cancel_azahar_install(state: State<'_, InstallState>) {
+    state.cancel_azahar.store(true, Ordering::Relaxed);
 }
 
 /// The emulator running the game right now, and its process.

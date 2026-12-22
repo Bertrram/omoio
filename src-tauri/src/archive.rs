@@ -1,11 +1,12 @@
-//! Unpacking a compressed dump.
+//! Unpacking a compressed dump, or a 3DS package.
 //!
 //! These archives run to 19 GB, so extraction reports progress as it goes and
 //! stops when asked. Stopping leaves nothing behind: a half-unpacked game is
 //! not something the user should have to clean up.
 
+use crate::core::ctr;
 use crate::core::files::{in_use, move_folder, move_folder_while};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,6 +16,10 @@ use std::time::{Duration, Instant};
 pub enum Kind {
     SevenZip,
     Zip,
+    /// A 3DS game's package (.cia), which holds its program as it is, among
+    /// what the console installs it with. Azahar plays the program only once
+    /// the package is installed or, as here, taken out of it.
+    Package,
 }
 
 /// Decided by what the file actually starts with, not by its extension, so a
@@ -28,7 +33,7 @@ pub fn detect_kind(path: &Path) -> Option<Kind> {
     } else if magic[..2] == [0x50, 0x4B] {
         Some(Kind::Zip)
     } else {
-        None
+        (ctr::kind(&mut file) == Some(ctr::Kind::Package)).then_some(Kind::Package)
     }
 }
 
@@ -49,6 +54,7 @@ pub fn unpacked_size(path: &Path, kind: Kind) -> Result<u64, String> {
             }
             Ok(total)
         }
+        Kind::Package => Ok(program(path)?.1.size),
     }
 }
 
@@ -65,6 +71,7 @@ pub fn names(path: &Path, kind: Kind) -> Result<Vec<String>, String> {
             let archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
             Ok(archive.file_names().map(str::to_string).collect())
         }
+        Kind::Package => Ok(vec![program_name(path)]),
     }
 }
 
@@ -83,6 +90,7 @@ fn read_within(path: &Path, kind: Kind, name: &str, most_ahead: u64) -> Option<V
     const LARGEST: u64 = 1024 * 1024;
 
     match kind {
+        Kind::Package => None,
         Kind::Zip => {
             let file = std::fs::File::open(path).ok()?;
             let mut archive = zip::ZipArchive::new(file).ok()?;
@@ -115,6 +123,39 @@ fn read_within(path: &Path, kind: Kind, name: &str, most_ahead: u64) -> Option<V
             reader.read_file(name).ok()
         }
     }
+}
+
+/// The first `count` bytes of a file in the archive, however large the file
+/// is. `None` when it isn't the first one in its part of a 7z, since what is
+/// packed before it would have to be decoded to reach it.
+pub fn read_start(path: &Path, kind: Kind, name: &str, count: usize) -> Option<Vec<u8>> {
+    let mut start = Vec::new();
+    match kind {
+        Kind::Package => return None,
+        Kind::Zip => {
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+            let entry = archive.by_name(name).ok()?;
+            entry.take(count as u64).read_to_end(&mut start).ok()?;
+        }
+        Kind::SevenZip => {
+            let index = open_7z(path).ok()?;
+            let archive = index.archive();
+            let at = archive.files.iter().position(|file| file.name == name)?;
+            let block = archive.stream_map.file_block_index.get(at).copied().flatten()?;
+            if archive.stream_map.block_first_file_index.get(block) != Some(&at) {
+                return None;
+            }
+            let password = sevenz_rust2::Password::empty();
+            let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+            sevenz_rust2::BlockDecoder::new(1, block, archive, &password, &mut file)
+                .for_each_entries(&mut |_, data| {
+                    data.take(count as u64).read_to_end(&mut start)?;
+                    Ok(false)
+                })
+                .ok()?;
+        }
+    }
+    Some(start)
 }
 
 #[derive(Debug)]
@@ -256,7 +297,7 @@ fn hold(folder: &Path) -> Option<std::fs::File> {
 }
 
 /// Unpacks into `dest`, calling `progress` with bytes written so far.
-fn extract(
+pub(crate) fn extract(
     path: &Path,
     kind: Kind,
     dest: &Path,
@@ -272,6 +313,7 @@ fn extract(
     let result = match kind {
         Kind::SevenZip => extract_7z(path, &write_root, cancel, progress),
         Kind::Zip => extract_zip(path, &write_root, cancel, progress),
+        Kind::Package => extract_program(path, &write_root, cancel, progress),
     };
 
     // Whether the user stopped it or it failed, what is on disk is a partial
@@ -409,6 +451,37 @@ fn extract_zip(
 
 fn skipped(name: &str) {
     crate::omoio_log::line(&format!("Import: left {name:?} out of an archive: its name leads outside the game's folder"));
+}
+
+/// A package's program, and the package open to read it from.
+fn program(package: &Path) -> Result<(std::fs::File, ctr::Part), String> {
+    let mut file = std::fs::File::open(package).map_err(|e| e.to_string())?;
+    let part = ctr::read(&mut file)?.program;
+    Ok((file, part))
+}
+
+fn program_name(package: &Path) -> String {
+    let stem = package.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("{stem}.cxi")
+}
+
+/// Copies a package's program out as a file of its own, byte for byte.
+fn extract_program(
+    package: &Path,
+    dest: &Path,
+    cancel: &Arc<AtomicBool>,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Result<(), Cancelled>, Failure> {
+    let (mut file, part) = program(package).map_err(Failure::Archive)?;
+    file.seek(SeekFrom::Start(part.at)).map_err(|e| Failure::Archive(e.to_string()))?;
+    let mut out = std::fs::File::create(dest.join(program_name(package))).map_err(Failure::Drive)?;
+    let mut written = 0;
+    match copy_watching_cancel(&mut file.take(part.size), &mut out, cancel, &mut written, progress) {
+        Ok(Completed::Whole) if written == part.size => Ok(Ok(())),
+        Ok(Completed::Whole) => Err(Failure::Archive("the package ended early".to_string())),
+        Ok(Completed::Stopped) => Ok(Err(Cancelled)),
+        Err(why) => Err(why),
+    }
 }
 
 enum Completed {
@@ -819,6 +892,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn the_start_of_a_large_file_comes_out_by_itself() {
+        use std::io::Write;
+        let dir = scratch("start");
+        let game: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
+        let zipped = dir.join("game.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zipped).unwrap());
+        zip.start_file("Game/Game.3ds", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(&game).unwrap();
+        zip.finish().unwrap();
+        assert_eq!(read_start(&zipped, Kind::Zip, "Game/Game.3ds", 1000).as_deref(), Some(&game[..1000]));
+        assert_eq!(read_start(&zipped, Kind::Zip, "Game/Other.3ds", 1000), None);
+
+        let packed = dir.join("game.7z");
+        let mut writer = sevenz_rust2::ArchiveWriter::create(&packed).unwrap();
+        writer
+            .push_archive_entries(
+                ["Game.3ds", "Second.3ds"].map(sevenz_rust2::ArchiveEntry::new_file).to_vec(),
+                [&game[..], &game[..]].map(sevenz_rust2::SourceReader::new).into_iter().collect(),
+            )
+            .unwrap();
+        writer.finish().unwrap();
+        assert_eq!(read_start(&packed, Kind::SevenZip, "Game.3ds", 1000).as_deref(), Some(&game[..1000]));
+        assert_eq!(read_start(&packed, Kind::SevenZip, "Second.3ds", 1000), None, "behind the first");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// In a solid 7z a file is reached by decoding everything packed before
     /// it, so one sitting behind the game's data is not worth the wait.
     #[test]
@@ -942,6 +1042,30 @@ mod tests {
         assert!(!dir.join("out").exists());
         std::fs::write(dir.join("cut.7z"), &std::fs::read(dir.join("game.7z")).unwrap()[..64]).unwrap();
         assert!(matches!(out_of(&dir.join("cut.7z"), &dir.join("out")), Err(Failure::Archive(_))));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_3ds_package_gives_its_program_whole() {
+        use crate::core::ctr::tests::{package, program, TITLE};
+        let dir = std::env::temp_dir().join(format!("omoio-package-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Some game.cia");
+        std::fs::write(&path, package(TITLE, &program(TITLE), false)).unwrap();
+        assert_eq!(detect_kind(&path), Some(Kind::Package));
+        assert_eq!(names(&path, Kind::Package).unwrap(), ["Some game.cxi"]);
+        assert_eq!(unpacked_size(&path, Kind::Package).unwrap(), program(TITLE).len() as u64);
+        let out = dir.join("out");
+        let go = Arc::new(AtomicBool::new(false));
+        let mut seen = 0;
+        extract(&path, Kind::Package, &out, &go, &mut |done| seen = done).unwrap().unwrap();
+        assert_eq!(std::fs::read(out.join("Some game.cxi")).unwrap(), program(TITLE));
+        assert_eq!(seen, program(TITLE).len() as u64);
+
+        let stop = Arc::new(AtomicBool::new(true));
+        assert!(extract(&path, Kind::Package, &out, &stop, &mut |_| {}).unwrap().is_err());
+        assert!(!out.exists(), "nothing half unpacked is left");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

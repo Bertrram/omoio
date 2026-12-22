@@ -67,12 +67,6 @@ const MARKERS: &[(usize, &[u8], &str)] = &[
     // program (.nro) has "NRO0" at 0x10 (switchbrew, NRO).
     (0, b"PFS0", "Switch"),
     (0x10, b"NRO0", "Switch"),
-    // A 3DS card image (.3ds, .cci) is an NCSD and a program (.cxi) an
-    // NCCH, each named at 0x100, after its header's signature (3dbrew, NCSD
-    // and NCCH). A homebrew program starts "3DSX" (3dbrew, 3DSX Format).
-    (0x100, b"NCSD", "3DS"),
-    (0x100, b"NCCH", "3DS"),
-    (0, b"3DSX", "3DS"),
     // An N64 image's first word, 0x80371240 in every commercial game, which
     // emulators read to tell a dump's byte order (n64brew, ROM Header): as
     // it is, swapped in pairs, and little-endian.
@@ -198,10 +192,6 @@ fn by_marker(head: &[u8]) -> Option<&'static str> {
 /// would pick.
 fn by_extension(extension: &str, head: &[u8]) -> Option<&'static str> {
     match extension {
-        // A CIA has no fixed bytes, as its header's sizes are only the usual
-        // ones, but its extension is the format's name, CTR Importable
-        // Archive (3dbrew, CIA).
-        "cia" => Some("3DS"),
         // A Game Boy cartridge's one marker is Nintendo's logo, which Omoio
         // doesn't copy, so its extensions tell it (libretro docs, Gambatte).
         // Gambatte's .dmg is left out, as a Mac disk image is named so too.
@@ -507,16 +497,6 @@ mod tests {
         assert_eq!(other_console("game.xci", &keyed), Some("Switch"), "with the card's key area first");
         assert_eq!(other_console("game.xci", &placed(0x100, b"HEAD")), None, "no backup area address");
         assert_eq!(other_console("hbmenu.nro", &placed(0x10, b"NRO0")), Some("Switch"));
-    }
-
-    #[test]
-    fn a_3ds_card_program_or_cia_is_told() {
-        assert_eq!(other_console("game.3ds", &placed(0x100, b"NCSD")), Some("3DS"));
-        assert_eq!(other_console("game.cci", &placed(0x100, b"NCSD")), Some("3DS"));
-        assert_eq!(other_console("game.cxi", &placed(0x100, b"NCCH")), Some("3DS"));
-        assert_eq!(other_console("game.3dsx", b"3DSX\x2C\x00"), Some("3DS"));
-        assert_eq!(other_console("game.cia", &[0x20, 0x20, 0, 0]), Some("3DS"));
-        assert_eq!(other_console("model.3ds", &placed(0x100, b"NCSE")), None, "a .3ds isn't taken on its name");
     }
 
     /// A DS cartridge's header for `unit`, with both its checksums.
@@ -841,8 +821,6 @@ mod tests {
         let named = [
             other_console("game.nsp", b"PFS0"),
             other_console("game.xci", &card),
-            other_console("game.3ds", &placed(0x100, b"NCSD")),
-            other_console("game.cia", &[]),
             other_console("game.nds", &ds_header(0)),
             other_console("game.nds", &ds_header(3)),
             other_console("game.gba", &gba_header(0x96)),

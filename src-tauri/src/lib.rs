@@ -208,6 +208,8 @@ pub fn run() {
             commands::retro_achievements,
             commands::set_retro_achievements,
             commands::open_retro_achievements,
+            commands::install_azahar,
+            commands::cancel_azahar_install,
             commands::cemu_keys,
             commands::add_cemu_keys,
             commands::use_opengl,

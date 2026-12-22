@@ -214,7 +214,9 @@ export async function renderLogs(): Promise<View> {
     // until something calls it the lines wait in memory; for a game that is
     // InfoLog_TitleLoaded in src/Cafe/CafeSystem.cpp, Omoio's Cemu build
     // v2.6-2, read 4 November 2026). Dolphin only adds to its log, so Omoio
-    // empties it before each game (backends/dolphin/log.rs).
+    // empties it before each game (backends/dolphin/log.rs). Azahar keeps one
+    // older log and starts afresh (FileBackend in
+    // src/common/logging/backend.cpp, 2127.1.1, read 22 December 2026).
     const note = document.createElement("div");
     note.className = "notice plain";
     note.textContent =

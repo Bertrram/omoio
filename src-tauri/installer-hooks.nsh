@@ -153,6 +153,7 @@ FunctionEnd
       RMDir "$LOCALAPPDATA\Omoio\rpcs3"
       RMDir /r "$LOCALAPPDATA\Omoio\cemu"
       RMDir /r "$LOCALAPPDATA\Omoio\dolphin"
+      RMDir /r "$LOCALAPPDATA\Omoio\azahar"
       RMDir /r "$LOCALAPPDATA\Omoio\tools"
       RMDir /r "$LOCALAPPDATA\Omoio\picture-copy"
       RMDir "$LOCALAPPDATA\Omoio"

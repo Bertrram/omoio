@@ -1,0 +1,111 @@
+//! Where Azahar keeps a 3DS game's saved games, for Omoio's backups of them
+//! (crate::saves), read in Azahar's source at the release Omoio installs
+//! (src/core/file_sys/archive_source_sd_savedata.cpp and
+//! archive_extsavedata.cpp, Azahar 2127.1.1, read 22 December 2026).
+//!
+//! Both kinds are plain files on Azahar's copy of the console's SD card,
+//! under two folders the console names by its own numbers and Azahar by
+//! zeros. A game's save is in its title's `data` folder. What a game keeps
+//! beside it, such as pictures or downloaded levels, is extra data, under a
+//! number of its own that its program gives (`ctr::Game::extra_data`).
+
+use crate::backends::SaveFolder;
+use crate::core::ctr;
+use std::path::{Path, PathBuf};
+
+const SAVE: &str = "save";
+const EXTRA_DATA: &str = "extra data";
+
+fn card(user: &Path) -> PathBuf {
+    let zeros = "0".repeat(32);
+    user.join("sdmc").join("Nintendo 3DS").join(&zeros).join(&zeros)
+}
+
+/// The title id's two halves, as the card's folders are named.
+fn halves(id: u64) -> (String, String) {
+    (format!("{:08x}", id >> 32), format!("{:08x}", id & 0xFFFF_FFFF))
+}
+
+fn title_id(library_id: &str) -> Option<u64> {
+    (library_id.len() == 16).then(|| u64::from_str_radix(library_id, 16).ok()).flatten()
+}
+
+fn extra_data(game: &Path) -> Option<u64> {
+    ctr::read(&mut std::fs::File::open(game).ok()?).ok()?.extra_data
+}
+
+fn has_files(dir: &Path) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+        let path = entry.path();
+        path.is_file() || (path.is_dir() && has_files(&path))
+    })
+}
+
+pub fn folders(user: &Path, library_id: &str, game: &Path) -> Vec<SaveFolder> {
+    let kept = |kept_as: &str, path: Option<PathBuf>, inside: Option<String>| {
+        let path = path?;
+        let saves = path.join(inside?);
+        has_files(&saves).then(|| SaveFolder { kept_as: kept_as.to_string(), path, saves: vec![saves] })
+    };
+    [
+        kept(SAVE, folder(user, library_id, game, SAVE), Some("data".to_string())),
+        kept(EXTRA_DATA, folder(user, library_id, game, EXTRA_DATA), extra_data(game).map(|id| halves(id).1)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The folder a backup's part goes back into. The extra data's number is
+/// read from the game, so its folder is known only while the game is there.
+pub fn folder(user: &Path, library_id: &str, game: &Path, kept_as: &str) -> Option<PathBuf> {
+    match kept_as {
+        SAVE => {
+            let (upper, lower) = halves(title_id(library_id)?);
+            Some(card(user).join("title").join(upper).join(lower))
+        }
+        EXTRA_DATA => Some(card(user).join("extdata").join(halves(extra_data(game)?).0)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ctr::tests::{program, TITLE};
+
+    #[test]
+    fn a_save_and_its_extra_data_are_found_once_there_are_any() {
+        let dir = std::env::temp_dir().join(format!("omoio-azahar-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let game = dir.join("game.cxi");
+        std::fs::write(&game, program(TITLE)).unwrap();
+        let id = format!("{TITLE:016X}");
+        // The folders Azahar made for this title on 22 December 2026.
+        let zeros = "0".repeat(32);
+        let card = dir.join("sdmc").join("Nintendo 3DS").join(&zeros).join(&zeros);
+        let title = card.join("title").join("00040000").join("000ff0a0");
+        let extra = card.join("extdata").join("00000000");
+        std::fs::create_dir_all(title.join("data").join("00000001")).unwrap();
+        assert!(folders(&dir, &id, &game).is_empty(), "an empty folder is no save");
+        std::fs::write(title.join("data").join("00000001").join("save.bin"), "x").unwrap();
+        std::fs::create_dir_all(extra.join("000002a5").join("user")).unwrap();
+        std::fs::write(extra.join("000002a5").join("user").join("photo"), "x").unwrap();
+        std::fs::create_dir_all(extra.join("000002a6")).unwrap();
+        std::fs::write(extra.join("000002a6").join("another game's"), "x").unwrap();
+        assert_eq!(
+            folders(&dir, &id, &game),
+            [
+                SaveFolder { kept_as: SAVE.to_string(), path: title.clone(), saves: vec![title.join("data")] },
+                SaveFolder { kept_as: EXTRA_DATA.to_string(), path: extra.clone(), saves: vec![extra.join("000002a5")] },
+            ]
+        );
+        std::fs::remove_file(&game).unwrap();
+        assert_eq!(folder(&dir, &id, &game, SAVE), Some(title), "the save alone, with the game away");
+        assert_eq!(folder(&dir, &id, &game, EXTRA_DATA), None);
+        assert_eq!(folder(&dir, "3DSX0123456789AB", &game, SAVE), None, "homebrew has no title");
+        assert_eq!(folder(&dir, &id, &game, ".."), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

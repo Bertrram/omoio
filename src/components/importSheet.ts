@@ -34,6 +34,9 @@ let busy = false;
 export function importing(): boolean {
   return busy;
 }
+/// 3DS games Azahar plays where they are. A .cia is unpacked like an archive.
+const CARD_IMAGES = ["3ds", "cci", "cxi", "3dsx"];
+const PLAYED_IN_PLACE = ["wua", ...DISC_IMAGES, ...CARD_IMAGES];
 
 function formatGB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -90,7 +93,7 @@ function sheet(dropped?: string[]): void {
     busy = false;
     sheet.innerHTML = `
       <div class="sheet-h">Import a game</div>
-      <div class="sheet-p">Point Omoio at a folder you've already unpacked, a .7z or .zip archive, a Wii&nbsp;U .wua, or a PS3, Wii&nbsp;U, Wii or GameCube disc image.</div>
+      <div class="sheet-p">Point Omoio at a folder you've already unpacked, a .7z or .zip archive, a Wii&nbsp;U .wua, a PS3, Wii&nbsp;U, Wii or GameCube disc image, or a decrypted 3DS game.</div>
       ${note ? `<div class="notice" style="margin-top:16px">${note}</div>` : ""}
       <div class="sheet-actions">
         <button class="btn ghost" id="pick-folder">Choose a folder</button>
@@ -309,11 +312,11 @@ function sheet(dropped?: string[]): void {
       multiple: false,
       directory: false,
       title: "Choose a game file",
-      filters: [{ name: "Game archive, .wua or disc image", extensions: ["7z", "zip", "wua", ...DISC_IMAGES] }],
+      filters: [{ name: "Game archive, disc image or 3DS game", extensions: ["7z", "zip", "cia", ...PLAYED_IN_PLACE] }],
     });
     if (typeof picked !== "string") return;
-    // A .wua or disc image is played where it is, as an unpacked folder is.
-    if (new RegExp(`\\.(wua|${DISC_IMAGES.join("|")})$`, "i").test(picked)) {
+    // A .wua, disc image or 3DS game is played where it is, as an unpacked folder is.
+    if (new RegExp(`\\.(${PLAYED_IN_PLACE.join("|")})$`, "i").test(picked)) {
       await importOne(picked, "other");
       return;
     }
@@ -386,6 +389,15 @@ function sheet(dropped?: string[]): void {
         : result.same_name === 1
           ? "1 Wii U disc image was left out: another game's file has the same name. Rename it after its game, then scan again."
           : `${result.same_name} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.`,
+      result.encrypted_3ds === 0
+        ? ""
+        : `${result.encrypted_3ds === 1 ? "1 3DS game was" : `${result.encrypted_3ds} 3DS games were`} left out: encrypted, and Omoio takes only decrypted ones.`,
+      result.packages === 0
+        ? ""
+        : `${result.packages === 1 ? "1 .cia file was" : `${result.packages} .cia files were`} left out: each has to be unpacked, so import them one at a time.`,
+      result.compressed_3ds === 0
+        ? ""
+        : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
       result.cancelled ? "Stopped early." : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {

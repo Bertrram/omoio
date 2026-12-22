@@ -211,7 +211,7 @@ fn language_args(console: Console, game_language: Option<&str>) -> Vec<String> {
         Console::GameCube => {
             game_language.and_then(language::gamecube).map(|value| format!("Dolphin.Core.SelectedLanguage={value}"))
         }
-        Console::Ps3 | Console::WiiU => None,
+        Console::Ps3 | Console::WiiU | Console::N3ds => None,
     };
     setting.into_iter().flat_map(|setting| ["--config".to_string(), setting]).collect()
 }
