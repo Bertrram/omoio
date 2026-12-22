@@ -237,6 +237,7 @@ function fill(body: HTMLElement, game: Game): void {
     [offers.saves, "saves"],
     [offers.settings, "settings"],
     [offers.packs, "packs"],
+    [offers.language, "language"],
   ] as const) {
     if (!on) body.querySelector(`#detail-${id}`)?.classList.add("gone");
   }

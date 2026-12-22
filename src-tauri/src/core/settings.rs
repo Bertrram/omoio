@@ -113,7 +113,7 @@ pub struct Settings {
     /// for the next game that has none chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vsync_kept: Option<String>,
-    /// The language games start in on every console, by core::language's
+    /// The language games start in on every console but the 3DS, by core::language's
     /// id. None leaves every emulator as it is and writes nothing anywhere,
     /// so nothing changes for someone who never picks one.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -58,6 +58,9 @@ pub struct Features {
     /// The Toy Pad of a LEGO Dimensions game, filled from Omoio's Toy Pad
     /// menu.
     pub toypad: bool,
+    /// The game starts in the language picked for every game
+    /// (core/language.rs).
+    pub language: bool,
     /// The game stops reading the pad while one of Omoio's menus is over it,
     /// so presses in Big Picture or the portal menu never reach the game.
     pub quiet_behind: bool,

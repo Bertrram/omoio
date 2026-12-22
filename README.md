@@ -41,7 +41,8 @@ appreciated, so open an issue.
 - An Infinity Base menu for Disney Infinity and a Toy Pad menu for LEGO
   Dimensions, on PS3, with each figure's own picture read from your copy of the
   game.
-- One game language for every system. Games start in it when they have it.
+- One game language for PS3, Wii U, Wii and GameCube. Games start in it when
+  they have it. 3DS games keep the language set in Azahar.
 - When a game ends unexpectedly, the Logs screen says so, with what the
   emulator and Windows reported.
 - Community packs: RPCS3's patches for PS3 games and Cemu's graphic packs for

@@ -169,7 +169,9 @@ impl super::EmulatorBackend for Azahar {
     }
 
     /// Azahar has no emulated toy portal, and its list of games and how they
-    /// run states no licence, so neither is offered. The mouse moves nothing
+    /// run states no licence, so neither is offered. Omoio doesn't write the
+    /// 3DS's language, which Azahar keeps in the console's own settings, a
+    /// file in its copy of the 3DS's storage. The mouse moves nothing
     /// in a 3DS game: a click touches its lower screen.
     fn features(&self) -> Features {
         Features { saves: true, quiet_behind: true, ..Features::default() }

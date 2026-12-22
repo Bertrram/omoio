@@ -1360,6 +1360,7 @@ impl super::EmulatorBackend for Cemu {
             settings: true,
             packs: true,
             saves: true,
+            language: true,
             quiet_behind: true,
             // Cemu reads no mouse, but the pad Omoio serves it for a keyboard
             // player turns a stick with the mouse (controllers.rs,

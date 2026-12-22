@@ -243,7 +243,7 @@ export async function renderSettings(): Promise<View> {
 
   const languageRow = row(
     "Game language",
-    "The language games start in, on every console, when your copy has it. A disc often has only the languages of the region it was sold in."
+    "The language PS3, Wii U, Wii and GameCube games start in, when your copy has it. A disc often has only the languages of the region it was sold in. 3DS games keep the language set in Azahar."
   );
   // Which consoles don't have the language picked, under the hint.
   const languageNote = document.createElement("div");

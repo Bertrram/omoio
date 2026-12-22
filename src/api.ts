@@ -102,6 +102,8 @@ export interface Game {
     infinity: boolean;
     /// The Toy Pad of a LEGO Dimensions game, filled from the Toy Pad menu.
     toypad: boolean;
+    /// The game starts in the language picked in Settings.
+    language: boolean;
     /// The game stops reading the pad while Omoio is in front of it, so
     /// Big Picture's presses never reach a game waiting behind it.
     quiet_behind: boolean;

@@ -106,7 +106,7 @@ function languageRow(kit: Kit, screen: Screen, settings: Settings, languages: La
       }
       kit.redraw(screen);
     },
-    `For every game, when your copy has it. A disc often has only the languages of the region it was sold in.${chosen?.note ? ` ${chosen.note}` : ""}`
+    `For PS3, Wii U, Wii and GameCube games, when your copy has it. A disc often has only the languages of the region it was sold in. 3DS games keep the language set in Azahar.${chosen?.note ? ` ${chosen.note}` : ""}`
   );
 }
 

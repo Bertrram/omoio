@@ -427,6 +427,7 @@ impl super::EmulatorBackend for Rpcs3 {
             packs: true,
             settings: true,
             saves: true,
+            language: true,
             compatibility: true,
             portal: true,
             // Omoio switches RPCS3's background input off before each game.
