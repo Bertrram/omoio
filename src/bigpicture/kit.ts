@@ -25,7 +25,8 @@ export interface Question {
   title: string;
   text: string;
   confirm: string;
-  run: () => void;
+  /// Left out when there is only something to read, which has no Cancel.
+  run?: () => void;
 }
 
 export interface Choice {

@@ -429,9 +429,11 @@ async function begin(game: Game): Promise<void> {
 }
 
 /// Says why a game didn't start, and offers OpenGL when Vulkan was why.
-function sayRefused({ message, opengl }: Refused): void {
-  const game = store.get().games?.find((g) => g.title_id === opengl);
+/// It stays until it is read, since it can name something to do about it.
+function sayRefused({ title_id, message, opengl }: Refused): void {
+  const game = store.get().games?.find((g) => g.title_id === title_id);
   if (!game) return say(message);
+  if (!opengl) return ask({ title: `${game.title} didn't start`, text: message, confirm: "OK" });
   ask({
     title: `Try OpenGL for ${game.title}?`,
     text: `${message} OpenGL is Cemu's other way to draw. The game keeps it until you change it in its settings.`,
@@ -599,12 +601,15 @@ function ask(next: Question): void {
   const actions = h("div", "bp-dialog-actions");
   const yes = navButton("bp-btn primary", "question:yes", () => {
     closeModal();
-    next.run();
+    next.run?.();
   });
   yes.textContent = next.confirm;
-  const no = navButton("bp-btn", "question:no", closeModal);
-  no.textContent = "Cancel";
-  actions.append(yes, no);
+  actions.append(yes);
+  if (next.run) {
+    const no = navButton("bp-btn", "question:no", closeModal);
+    no.textContent = "Cancel";
+    actions.append(no);
+  }
   card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
   openModal(card, { cancel: closeModal }, yes);
 }
