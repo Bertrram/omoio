@@ -143,7 +143,7 @@ fn typed_name(virtual_key: u16, typed: char) -> Option<String> {
 
 /// Upper case as `QChar::toUpper` gives it: one character, or the character
 /// itself where upper case takes more than one, as ß does.
-fn upper(c: char) -> char {
+pub fn upper(c: char) -> char {
     let mut up = c.to_uppercase();
     match (up.next(), up.next()) {
         (Some(one), None) => one,

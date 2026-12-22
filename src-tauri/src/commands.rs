@@ -27,6 +27,7 @@ pub struct InstallState {
     cancel_compat: Arc<AtomicBool>,
     cancel_cemu: Arc<AtomicBool>,
     cancel_dolphin: Arc<AtomicBool>,
+    cancel_azahar: Arc<AtomicBool>,
     cancel_community: Arc<AtomicBool>,
     /// Emulators whose files are being replaced right now, by name: Dolphin
     /// runs two consoles from the same files.
@@ -229,6 +230,16 @@ pub async fn import_archive(
         }
         let kind = archive::detect_kind(&source)
             .ok_or("That file isn't a .7z or .zip archive.")?;
+
+        // A package says which game it is, and whether it can be taken,
+        // before it is unpacked.
+        if kind == archive::Kind::Package {
+            let game = crate::backends::azahar::in_package(&source)?;
+            let library = Library::load(&library_path(&app)?);
+            if library.games().iter().any(|had| had.title_id == game.title_id && had.path.exists()) {
+                return Err("That game is already in your library.".to_string());
+            }
+        }
 
         // Answered from the names inside, before anything is unpacked: a dump
         // that needs a key is refused in seconds rather than after the wait.
@@ -1139,6 +1150,10 @@ pub struct ScanResult {
     /// PS3 disc images left out because they are encrypted and their key
     /// file isn't beside them, which the player can put right.
     pub encrypted: usize,
+    /// 3DS games left out because they are encrypted, which Omoio doesn't
+    /// take, and 3DS packages (.cia), each of which has to be unpacked.
+    pub encrypted_3ds: usize,
+    pub packages: usize,
     pub cancelled: bool,
     /// The games added that may not run well, said once at the end rather
     /// than asked about one at a time across a whole drive.
@@ -1187,6 +1202,8 @@ pub async fn scan_folder(
             already_there: 0,
             not_games: 0,
             encrypted: 0,
+            encrypted_3ds: 0,
+            packages: 0,
             cancelled: false,
             warnings: Vec::new(),
         };
@@ -1219,6 +1236,10 @@ pub async fn scan_folder(
                     }
                 }
                 Err(why) if why == crate::import::Error::EncryptedImage.to_string() => result.encrypted += 1,
+                Err(why) if why == crate::core::ctr::ENCRYPTED || why == crate::core::ctr::MARKED_ENCRYPTED => {
+                    result.encrypted_3ds += 1
+                }
+                Err(why) if why == crate::backends::azahar::PACKAGE => result.packages += 1,
                 // A folder that is not a game, or is an update rather than a
                 // title, is not a failure worth stopping a whole drive for.
                 Err(_) => result.not_games += 1,
@@ -1937,6 +1958,20 @@ pub async fn install_dolphin(app: AppHandle, state: State<'_, InstallState>) -> 
 #[tauri::command]
 pub fn cancel_dolphin_install(state: State<'_, InstallState>) {
     state.cancel_dolphin.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub async fn install_azahar(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+    refuse_while_playing(&app, &crate::backends::azahar::Azahar)?;
+    let _installing = state.begin_install(&crate::backends::azahar::Azahar)?;
+    state.cancel_azahar.store(false, Ordering::Relaxed);
+    let cancel = state.cancel_azahar.clone();
+    crate::backends::azahar::install(app, cancel).await
+}
+
+#[tauri::command]
+pub fn cancel_azahar_install(state: State<'_, InstallState>) {
+    state.cancel_azahar.store(true, Ordering::Relaxed);
 }
 
 /// The emulator running the game right now, and its process.

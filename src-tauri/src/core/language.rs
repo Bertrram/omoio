@@ -165,6 +165,9 @@ pub fn lacks(console: Console, id: &str) -> bool {
         Console::WiiU => values.cemu.is_none(),
         Console::Wii => values.wii.is_none(),
         Console::GameCube => values.gamecube.is_none(),
+        // Azahar keeps the console's language in the 3DS's own settings,
+        // which Omoio leaves alone, so nothing is said of it.
+        Console::N3ds => false,
     }
 }
 

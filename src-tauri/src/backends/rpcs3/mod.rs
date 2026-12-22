@@ -11,7 +11,7 @@ pub use image_copy::{encrypted as image_encrypted, ENCRYPTED as ENCRYPTED_IMAGE}
 pub mod graphics;
 #[cfg(windows)]
 mod infinity;
-mod keyboard;
+pub mod keyboard;
 pub mod launch;
 #[cfg(windows)]
 pub mod overlay;

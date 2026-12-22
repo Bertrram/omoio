@@ -153,6 +153,8 @@ pub fn run() {
             commands::cancel_cemu_install,
             commands::install_dolphin,
             commands::cancel_dolphin_install,
+            commands::install_azahar,
+            commands::cancel_azahar_install,
             commands::cemu_keys,
             commands::add_cemu_keys,
             commands::look_at_own_cemu,

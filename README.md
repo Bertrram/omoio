@@ -2,7 +2,7 @@
   <img src="Images/Icon/omoio-icon.svg" width="96" alt="Omoio logo">
 </p>
 <h1 align="center">Omoio</h1>
-<p align="center">Your PS3, Wii U, Wii and GameCube games in one library. Press Play and Omoio sets up the emulator for you.</p>
+<p align="center">Your PS3, Wii U, Wii, GameCube and 3DS games in one library. Press Play and Omoio sets up the emulator for you.</p>
 <p align="center"><a href="https://omoio.app">omoio.app</a> · <a href="https://ko-fi.com/omoio">Support on Ko-fi</a></p>
 
 [![The Omoio video on YouTube, 1 minute 14 seconds](design/screenshots/video.jpg)](https://youtu.be/0TUUBSyC67I)
@@ -16,8 +16,8 @@ starts the game in its own window. It's made for big collections spread across
 systems, the kind that sits on a few drives in a home lab.
 
 Omoio is in very early development. PS3 games run through RPCS3, Wii U games
-through Cemu, and Wii and GameCube games through Dolphin. More systems are
-planned. Things will break, and feedback is really appreciated, so open an
+through Cemu, Wii and GameCube games through Dolphin, and 3DS games through
+Azahar. More systems are planned. Things will break, and feedback is really appreciated, so open an
 issue.
 
 ## What you get
@@ -50,8 +50,8 @@ issue.
   Dolphin, ready to switch on, and the graphics mods Dolphin comes with too. For
   Skylanders: Spyro's Adventure and Giants that's Bloom Removal, Bloom Blurred
   and Native Resolution Bloom.
-- Save backups for PS3, Wii U, Wii and GameCube games. The game's panel backs
-  up its saves and puts an older copy back.
+- Save backups for PS3, Wii U, Wii, GameCube and 3DS games. The game's panel
+  backs up its saves and puts an older copy back.
 - For PS3 games, official updates and RPCS3's settings for each game. Saves are
   backed up before every update. Homebrew installs from a .pkg you already
   have.
@@ -60,6 +60,8 @@ issue.
 - For Wii and GameCube games, disc images play where they are, and so do a
   disc's files unpacked into a folder. In a Wii game your pad is a Wii Remote
   with a Nunchuk, and Dolphin's picture is sized for your screen.
+- For 3DS games, decrypted dumps play where they are, with the upper screen
+  large and the lower one beside it.
 - A catalogue of PS3, Wii U, Wii and GameCube games that tells you how well
   each one runs, from [RPCS3's compatibility list](https://rpcs3.net/compatibility),
   the [Cemu wiki](https://wiki.cemu.info/) and the
@@ -68,7 +70,7 @@ issue.
   version that runs better, when there is one.
 - Real covers from RAWG if you add a free key. Without one, Omoio shows the
   game's own picture (ICON0 for PS3, the boot picture or icon for Wii U, the
-  banner for GameCube and the save's banner for Wii), and draws a tile when
+  banner for GameCube, the save's banner for Wii and the icon for 3DS), and draws a tile when
   there is none.
 
 ## Big Picture
@@ -240,7 +242,8 @@ or help you find them.
 <summary>Which systems does it run?</summary>
 <br>
 
-PS3 through RPCS3, Wii U through Cemu, and Wii and GameCube through Dolphin.
+PS3 through RPCS3, Wii U through Cemu, Wii and GameCube through Dolphin, and
+3DS through Azahar.
 The Emulators screen lists what comes next: PS2, PSP, PS1, Game Boy Advance,
 PS Vita and DS. Each one is added once its download and its licence have been
 checked. PS4 isn't among them: its emulator runs only games that are already
@@ -323,6 +326,22 @@ storage rather than played from a disc, and Omoio doesn't do that.
 </details>
 
 <details>
+<summary>Which 3DS files import?</summary>
+<br>
+
+Decrypted dumps named .3ds, .cci or .cxi, which Omoio plays where they are, and
+.cia files, which it unpacks into your games folder first. Homebrew in .3dsx
+form works too. An encrypted dump won't import: Omoio doesn't decrypt 3DS games.
+Neither will a game's update, its add-on content or a compressed file (.zcci and
+the like).
+
+The upper screen is large and the lower one sits beside it. Click the lower
+screen to touch it, press F9 to swap the two, and F10 to lay them out another
+way.
+
+</details>
+
+<details>
 <summary>Which controllers work?</summary>
 <br>
 
@@ -337,7 +356,7 @@ in before you press Play, since Omoio tells Cemu and Dolphin about the pads it
 finds then. A PlayStation or Switch pad on its own is player 1 without being
 picked. You set one layout on the Controller screen and Omoio uses it
 everywhere, for up to four players. Every button is labelled with what it does
-on PS3, Wii U, Wii and GameCube, and you change one by picking its label and
+on PS3, Wii U, Wii, GameCube and 3DS, and you change one by picking its label and
 pressing the new button. Big Picture has the same screen, used with the pad.
 
 A Wii game plays as a Wii Remote with a Nunchuk. The left stick is the
@@ -345,6 +364,10 @@ Nunchuk's stick, and the right stick moves the pointer. A and B are the bottom a
 buttons, with B on the right trigger too. The Nunchuk's Z is the left button and
 the left trigger, C is the top button, and the right shoulder shakes the remote.
 A GameCube game uses Dolphin's own layout for a gamepad.
+
+A 3DS game has one player. Its buttons go by where they sit, so A is the right
+one, the left stick is the Circle Pad and the right one the C Stick. Any pad
+that is plugged in plays. With the keyboard, the mouse clicks the lower screen.
 
 Any player can be set to Keyboard and mouse instead. W A S D move, Space jumps,
 the left and right mouse buttons (or J and K) attack, E confirms, Q and R are
@@ -363,7 +386,7 @@ stays in the game, and a pad plugged in goes to the next player.
 <br>
 
 In Omoio's own copy of the emulator: PS3 saves in RPCS3, Wii U saves in Cemu,
-and Wii and GameCube saves in Dolphin. The game's panel can back them up or put
+Wii and GameCube saves in Dolphin, and 3DS saves in Azahar. The game's panel can back them up or put
 an older copy back, and reinstalling the emulator leaves the copies alone. For
 PS3 games, Omoio also backs up the saves before every game update.
 
@@ -382,7 +405,10 @@ allows, and only if you haven't chosen one. It switches off Dolphin's
 first-start questions, its update check and its keyboard shortcuts, so nothing
 comes up over the game, and makes sure the game hears the pad only while its
 window is in front, so presses in Big Picture and the portal menu don't reach
-it. Everything else stays at the emulator's defaults, and for PS3 and Wii U
+it. For 3DS games it does the same with Azahar's questions, update check and
+most of its shortcuts, lays the two screens out for a wide display and sizes the
+picture, unless you've chosen those yourself, and pauses the game while Big
+Picture is over it. Everything else stays at the emulator's defaults, and for PS3 and Wii U
 games you can change any setting for each game.
 
 </details>
@@ -415,8 +441,8 @@ Bloom.
 <br>
 
 Without a RAWG key, Omoio shows the game's own picture from your dump: ICON0
-for PS3 games, the boot picture for Wii U games and the banner for GameCube
-games. A Wii U disc image's files are encrypted, so it gets the game's icon from
+for PS3 games, the boot picture for Wii U games, the banner for GameCube games
+and the icon for 3DS games. A Wii U disc image's files are encrypted, so it gets the game's icon from
 its save once you've played it. A Wii game's banner is in the encrypted part of
 the disc, so Omoio shows the one its save carries, once you've played and saved.
 Until then, or when a game has no picture, Omoio draws a tile. Turn covers on

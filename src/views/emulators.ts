@@ -1,12 +1,15 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   addCemuKeys,
+  cancelAzaharInstall,
   cancelCemuInstall,
   cancelDolphinInstall,
   cemuKeys,
   emulatorVersions,
+  installAzahar,
   installCemu,
   installDolphin,
+  onAzaharInstallProgress,
   onCemuInstallProgress,
   onDolphinInstallProgress,
   type Console,
@@ -23,6 +26,7 @@ import duckstationIcon from "../icons/emulators/duckstation.png";
 import cemuIcon from "../icons/emulators/cemu.png";
 import mgbaIcon from "../icons/emulators/mgba.png";
 import vita3kIcon from "../icons/emulators/vita3k.svg";
+import azaharIcon from "../icons/emulators/azahar.svg";
 import melondsIcon from "../icons/emulators/melonds.svg";
 
 type Emulator = {
@@ -48,9 +52,11 @@ const NINTENDO_HANDHELD = 268;
 /// Stars are the one measure of popularity anyone can check, which is why they
 /// decide the order rather than a list of favourites.
 ///
-/// Switch and 3DS emulators are absent on purpose. The big ones were shut down
-/// after legal action, and they cannot run anything without decryption keys,
-/// which Omoio never handles. shadPS4, the PS4's, is left out too: it runs only
+/// Azahar was added on 22 December 2026, for games already decrypted: it has
+/// taken over from the 3DS emulators that were shut down, and stands last as
+/// its stars weren't counted. Switch emulators are absent on purpose. The big
+/// ones were shut down after legal action, and they cannot run anything
+/// without decryption keys, which Omoio never handles. shadPS4, the PS4's, is left out too: it runs only
 /// games already decrypted, and a PS4 game someone bought is locked to Sony's
 /// keys (Bertram dropped it, 2 October 2026).
 const EMULATORS: Emulator[] = [
@@ -63,6 +69,7 @@ const EMULATORS: Emulator[] = [
   { name: "mGBA", console: "Game Boy Advance", icon: mgbaIcon, hue: NINTENDO_HANDHELD },
   { name: "Vita3K", console: "PS Vita", icon: vita3kIcon, hue: SONY_HANDHELD, needs: "Your own firmware" },
   { name: "melonDS", console: "Nintendo DS", icon: melondsIcon, hue: NINTENDO_HANDHELD },
+  { name: "Azahar", console: "Nintendo 3DS", icon: azaharIcon, hue: NINTENDO_HANDHELD, runs: "n3ds" },
 ];
 
 const STAGE: Record<InstallProgress["stage"], string> = {
@@ -123,6 +130,7 @@ const INSTALLERS: Partial<
 > = {
   wiiu: { install: installCemu, progress: onCemuInstallProgress, cancel: cancelCemuInstall },
   wii: { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall },
+  n3ds: { install: installAzahar, progress: onAzaharInstallProgress, cancel: cancelAzaharInstall },
 };
 
 /// Installs an emulator where the button was, with progress and a way to

@@ -689,7 +689,10 @@ pub fn log_crash(console: Console, log: &str) -> Option<String> {
         // after an invalid read (Core/PowerPC/MMU.cpp lines 1229 to 1234).
         // So a Dolphin crash shows in its exit code and in Windows'
         // Application Error, and its log holds only what came before.
-        Console::Wii | Console::GameCube => None,
+        // Azahar's says nothing of its own crashes either: it sets no crash
+        // handler (a search of src for SetUnhandledExceptionFilter and
+        // MiniDumpWriteDump, Azahar 2127.1.1, read 22 December 2026).
+        Console::Wii | Console::GameCube | Console::N3ds => None,
     }
 }
 
@@ -701,6 +704,7 @@ pub fn log_problems(console: Console, log: &str, limit: usize) -> Vec<String> {
         Console::Ps3 => rpcs3_problems(log, limit),
         Console::WiiU => cemu_problems(log, limit),
         Console::Wii | Console::GameCube => dolphin_problems(log, limit),
+        Console::N3ds => azahar_problems(log, limit),
     }
 }
 
@@ -833,6 +837,22 @@ fn dolphin_problems(log: &str, limit: usize) -> Vec<String> {
     problems
 }
 
+/// Azahar's critical lines, and the errors of its loader, each once. A line
+/// is "[  12.345678] Loader <Error> core/loader/ncch.cpp:Load:345: words"
+/// (`FormatLogMessage`, common/logging/text_formatter.cpp, Azahar 2127.1.1,
+/// read 22 December 2026). Its other errors come in games that run well: a
+/// plain start logs two of them.
+fn azahar_problems(log: &str, limit: usize) -> Vec<String> {
+    let mut seen = HashSet::new();
+    log.lines()
+        .filter_map(|line| Some((line, line.strip_prefix('[')?.split_once("] ")?.1)))
+        .filter(|(line, said)| (said.contains(" <Critical> ") || said.starts_with("Loader <Error> ")) && !holds_path(line))
+        .filter(|(_, said)| seen.insert(said.to_string()))
+        .map(|(line, _)| line.trim().to_string())
+        .take(limit)
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // How it ended
 // ---------------------------------------------------------------------------
@@ -904,7 +924,7 @@ fn crash_words(console: Console, emulator: &str, evidence: &Evidence) -> String 
         match console {
             Console::Ps3 => format!("{emulator} logged a fatal error."),
             Console::WiiU => format!("{emulator} caught a crash and closed."),
-            Console::Wii | Console::GameCube => format!("{emulator}'s log shows a crash."),
+            Console::Wii | Console::GameCube | Console::N3ds => format!("{emulator}'s log shows a crash."),
         }
     } else if evidence.events.iter().any(is_crash_event) {
         format!("Windows reported that {emulator} crashed.")
@@ -1396,6 +1416,20 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
     fn dolphin_never_shows_a_line_with_a_path() {
         let log = "12:00:001 Core\\Boot\\Boot.cpp:100 E[BOOT]: Could not open D:\\Games\\Someone\\game.iso\n";
         assert!(log_problems(Console::Wii, log, 40).is_empty());
+    }
+
+    #[test]
+    fn azahars_problems_are_what_kept_a_game_from_starting() {
+        // Its own lines, from a start that failed and one that went well.
+        let log = "[   3.536193] Service.HTTP <Error> core/hle/service/http/http_c.cpp:DecryptClCertA:2312: ClCertA file missing, using default\n\
+                   [   3.600000] Loader <Error> core/loader/ncch.cpp:LoadExec:135: Encountered unsupported GBA Virtual Console code section.\n\
+                   [   3.700000] Core <Critical> core/core.cpp:Load:501: Failed to load ROM (Error 6)!\n\
+                   [   3.800000] Core <Critical> core/core.cpp:Load:501: Failed to load ROM (Error 6)!\n\
+                   [   3.900000] Frontend <Critical> citra_qt/citra_qt.cpp:LoadROM:1503: Failed to obtain loader for D:\\Games\\Game.3ds\n";
+        let problems = log_problems(Console::N3ds, log, 40);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("GBA Virtual Console") && problems[1].contains("Failed to load ROM"));
+        assert!(log_crash(Console::N3ds, log).is_none());
     }
 
     #[test]

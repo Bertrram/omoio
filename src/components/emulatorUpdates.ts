@@ -1,12 +1,15 @@
 import {
+  cancelAzaharInstall,
   cancelCemuInstall,
   cancelDolphinInstall,
   cancelRpcs3Install,
   emulatorUpdates,
   getSettings,
+  installAzahar,
   installCemu,
   installDolphin,
   installRpcs3,
+  onAzaharInstallProgress,
   onCemuInstallProgress,
   onDolphinInstallProgress,
   onRpcs3InstallProgress,
@@ -33,6 +36,7 @@ const INSTALL: Record<
   wiiu: { install: installCemu, progress: onCemuInstallProgress, cancel: cancelCemuInstall },
   wii: dolphin,
   gamecube: dolphin,
+  n3ds: { install: installAzahar, progress: onAzaharInstallProgress, cancel: cancelAzaharInstall },
 };
 
 const STAGE: Record<InstallProgress["stage"], string> = {

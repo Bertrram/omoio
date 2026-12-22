@@ -4,6 +4,7 @@
 //! launch and cover art go through here, so adding an emulator means adding an
 //! implementation and a line in `all`, not touching the library or a screen.
 
+pub mod azahar;
 pub mod cemu;
 pub mod dolphin;
 pub mod portal_ipc;
@@ -535,7 +536,8 @@ const NO_LIST: &str = "There is no compatibility list for this emulator.";
 /// and is listed once for each, so every list kept per console (the
 /// catalogue, the Controller screen's names, the layouts) has it in both.
 pub fn all() -> &'static [&'static dyn EmulatorBackend] {
-    static ALL: [&dyn EmulatorBackend; 4] = [&rpcs3::Rpcs3, &cemu::Cemu, &dolphin::WII, &dolphin::GAMECUBE];
+    static ALL: [&dyn EmulatorBackend; 5] =
+        [&rpcs3::Rpcs3, &cemu::Cemu, &dolphin::WII, &dolphin::GAMECUBE, &azahar::Azahar];
     &ALL
 }
 
@@ -750,7 +752,7 @@ fn unknown_dump<'a>(names: impl Iterator<Item = &'a str>) -> String {
     format!("This doesn't look like a game Omoio can play. It takes {} games.", consoles(names))
 }
 
-/// "PS3, Wii U, Wii and GameCube".
+/// "PS3, Wii U, Wii, GameCube and 3DS".
 fn consoles<'a>(names: impl Iterator<Item = &'a str>) -> String {
     let names: Vec<&str> = names.collect();
     match names.as_slice() {
@@ -835,7 +837,7 @@ mod tests {
         let nes = write("Game.nes", b"NES\x1A\x02\x01\x01\x00");
         assert_eq!(
             identify(&nes).unwrap_err(),
-            "This is a game for the NES. Omoio plays PS3, Wii U, Wii and GameCube games."
+            "This is a game for the NES. Omoio plays PS3, Wii U, Wii, GameCube and 3DS games."
         );
         write("Download/Spyro.rar", b"Rar!\x1A\x07\x00and the rest");
         assert_eq!(
@@ -927,14 +929,16 @@ mod tests {
         assert!(rpcs3::Rpcs3.sizes_picture());
         assert!(dolphin::WII.sizes_picture());
         assert!(dolphin::GAMECUBE.sizes_picture());
+        assert!(azahar::Azahar.sizes_picture());
     }
 
     #[test]
-    fn only_dolphin_is_asked_to_close() {
+    fn only_dolphin_and_azahar_are_asked_to_close() {
         assert!(!rpcs3::Rpcs3.closes_when_asked());
         assert!(!cemu::Cemu.closes_when_asked());
         assert!(dolphin::WII.closes_when_asked());
         assert!(dolphin::GAMECUBE.closes_when_asked());
+        assert!(azahar::Azahar.closes_when_asked());
     }
 
     #[test]
@@ -947,5 +951,6 @@ mod tests {
         assert!(for_console(Console::WiiU).is_some());
         assert_eq!(for_console(Console::Wii).map(|b| b.name()), Some("Dolphin"));
         assert_eq!(for_console(Console::GameCube).map(|b| b.name()), Some("Dolphin"));
+        assert_eq!(for_console(Console::N3ds).map(|b| b.name()), Some("Azahar"));
     }
 }

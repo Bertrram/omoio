@@ -600,6 +600,10 @@ export interface ScanResult {
   not_games: number;
   /// PS3 disc images left out because their key file isn't beside them.
   encrypted: number;
+  /// 3DS games left out because they are encrypted, and .cia files, which
+  /// are imported one at a time because each has to be unpacked.
+  encrypted_3ds: number;
+  packages: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];
@@ -740,13 +744,13 @@ export function pendingUpdates(): Promise<[boolean, PendingUpdate[]]> {
   return invoke("pending_updates");
 }
 
-export type Console = "ps3" | "wiiu" | "wii" | "gamecube";
+export type Console = "ps3" | "wiiu" | "wii" | "gamecube" | "n3ds";
 
 /// Each console as it is usually shortened, where room is short.
-export const CONSOLE_SHORT: Record<Console, string> = { ps3: "PS3", wiiu: "Wii U", wii: "Wii", gamecube: "GameCube" };
+export const CONSOLE_SHORT: Record<Console, string> = { ps3: "PS3", wiiu: "Wii U", wii: "Wii", gamecube: "GameCube", n3ds: "3DS" };
 
 /// The emulator that runs each console. Dolphin runs two.
-export const EMULATOR_OF: Record<Console, string> = { ps3: "RPCS3", wiiu: "Cemu", wii: "Dolphin", gamecube: "Dolphin" };
+export const EMULATOR_OF: Record<Console, string> = { ps3: "RPCS3", wiiu: "Cemu", wii: "Dolphin", gamecube: "Dolphin", n3ds: "Azahar" };
 
 export interface Release {
   title_id: string;
@@ -1457,6 +1461,18 @@ export function cancelDolphinInstall(): Promise<void> {
 
 export function onDolphinInstallProgress(handler: (progress: InstallProgress) => void): Promise<UnlistenFn> {
   return listen<InstallProgress>("dolphin-install-progress", (event) => handler(event.payload));
+}
+
+export function installAzahar(): Promise<string> {
+  return invoke("install_azahar");
+}
+
+export function cancelAzaharInstall(): Promise<void> {
+  return invoke("cancel_azahar_install");
+}
+
+export function onAzaharInstallProgress(handler: (progress: InstallProgress) => void): Promise<UnlistenFn> {
+  return listen<InstallProgress>("azahar-install-progress", (event) => handler(event.payload));
 }
 
 /// An installed emulator with a newer official release.

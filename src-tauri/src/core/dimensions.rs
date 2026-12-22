@@ -48,7 +48,7 @@ pub fn is_dimensions(console: Console, title_id: &str, title: &str) -> bool {
     let ids: &[&str] = match console {
         Console::Ps3 => &PS3,
         Console::WiiU => &WII_U,
-        Console::Wii | Console::GameCube => &[],
+        Console::Wii | Console::GameCube | Console::N3ds => &[],
     };
     ids.iter().any(|id| id.eq_ignore_ascii_case(title_id)) || says_dimensions(title)
 }

@@ -283,7 +283,7 @@ pub fn made_figures_note(console: Console, title: &str) -> Option<&'static str> 
         Console::WiiU => Some(
             "Senseis and Creation Crystals made in an emulator work only while the Signature Patch is on. Omoio switches it on, and you'll find it under Community packs.",
         ),
-        Console::Wii | Console::GameCube => None,
+        Console::Wii | Console::GameCube | Console::N3ds => None,
     }
 }
 

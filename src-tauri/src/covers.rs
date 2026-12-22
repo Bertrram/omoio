@@ -31,6 +31,7 @@ fn platform(console: Console) -> &'static str {
         Console::WiiU => "Wii U",
         Console::Wii => "Wii",
         Console::GameCube => "GameCube",
+        Console::N3ds => "Nintendo 3DS",
     }
 }
 

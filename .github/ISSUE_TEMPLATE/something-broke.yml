@@ -23,6 +23,7 @@ body:
         - Wii U
         - Wii
         - GameCube
+        - Nintendo 3DS
         - Not about one game
     validations:
       required: true

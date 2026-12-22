@@ -31,7 +31,7 @@ impl InfinityGame {
             Console::Ps3 => &PS3,
             Console::WiiU => &WII_U,
             Console::Wii => &WII,
-            Console::GameCube => &[],
+            Console::GameCube | Console::N3ds => &[],
         };
         ids.iter()
             .find(|(id, _)| id.eq_ignore_ascii_case(title_id))

@@ -6,12 +6,14 @@ import {
   getAccount,
   getFirmwareVersion,
   getRpcs3Version,
+  installAzahar,
   installCemu,
   installDolphin,
   installFirmware,
   installRpcs3,
   listRegions,
   needsSetup,
+  onAzaharInstallProgress,
   onCemuInstallProgress,
   onDolphinInstallProgress,
   onRpcs3InstallProgress,
@@ -56,6 +58,7 @@ const EMULATORS: Emulator[] = [
     install: installDolphin,
     progress: onDolphinInstallProgress,
   },
+  { console: "n3ds", games: "Nintendo 3DS games", name: "Azahar", install: installAzahar, progress: onAzaharInstallProgress },
 ];
 
 /// Asked once, on the first run.
