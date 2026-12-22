@@ -31,9 +31,10 @@ pub use install::install;
 use crate::core::community::{PackChange, Packs};
 use crate::core::console::{Console, Features};
 use crate::core::figures::{self, Character};
-use crate::core::game_settings::{Chosen, GameSettings};
+use crate::core::game_settings::{Chosen, GameSettings, Setting};
 use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
+use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy, ToyFigure};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -194,6 +195,40 @@ fn language_args(console: Console, game_language: Option<&str>) -> Vec<String> {
         Console::Ps3 | Console::WiiU => None,
     };
     setting.into_iter().flat_map(|setting| ["--config".to_string(), setting]).collect()
+}
+
+/// The game settings sheet's key for how the Wii Remote is held. Dolphin has
+/// it in its controller layout, which Omoio writes before every game, so the
+/// choice is kept in Omoio's settings.
+const WII_REMOTE: &str = "Controls\nWii Remote";
+
+fn remote_option() -> Setting {
+    Setting {
+        key: WII_REMOTE.to_string(),
+        group: "Controls".to_string(),
+        name: "Wii Remote".to_string(),
+        label: "Wii Remote".to_string(),
+        hint: "How the game wants the remote held. Left on default, it is the remote and Nunchuk, which most games \
+               use. With Nunchuk shake, pressing the right stick shakes the Nunchuk. For a game played with the \
+               remote alone, choose on its own, or sideways if you hold it like a gamepad: 2 is then on the \
+               bottom button and 1 on the left one. The left stick is the D-pad in both."
+            .to_string(),
+        kind: "choice".to_string(),
+        choices: &controllers::REMOTE_CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+fn omoio_settings(app: &AppHandle) -> Settings {
+    crate::commands::settings_path(app).map(|file| Settings::load(&file)).unwrap_or_default()
+}
+
+/// How the Wii Remote is held in this game. An empty id is every game.
+fn remote(app: &AppHandle, title_id: &str) -> controllers::Remote {
+    controllers::Remote::chosen(omoio_settings(app).wii_remotes.get(title_id).map(String::as_str))
 }
 
 impl Dolphin {
@@ -462,17 +497,36 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<GameSettings, String> {
+        let mut options = game_config::options();
+        let mut chosen = game_config::read(app, &game.title_id)?;
+        if self.console == Console::Wii {
+            options.push(remote_option());
+            if let Some(choice) = omoio_settings(app).wii_remotes.get(&game.title_id) {
+                chosen.insert(WII_REMOTE.to_string(), choice.clone());
+            }
+        }
         Ok(GameSettings {
             emulator: "Dolphin".to_string(),
-            options: game_config::options(),
-            chosen: game_config::read(app, &game.title_id)?,
+            options,
+            chosen,
             reasons: Default::default(),
-            common_groups: vec![game_config::GROUP.to_string()],
+            common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
         })
     }
 
     fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {
-        game_config::write(app, &game.title_id, chosen)
+        game_config::write(app, &game.title_id, chosen)?;
+        let choice = chosen.get(WII_REMOTE).filter(|choice| controllers::REMOTE_CHOICES.contains(&choice.as_str()));
+        let mut settings = omoio_settings(app);
+        if settings.wii_remotes.get(&game.title_id) == choice {
+            return Ok(());
+        }
+        match choice {
+            Some(choice) => settings.wii_remotes.insert(game.title_id.clone(), choice.clone()),
+            None => settings.wii_remotes.remove(&game.title_id),
+        };
+        let file = crate::commands::settings_path(app)?;
+        settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())
     }
 
     fn save_folders(&self, app: &AppHandle, game: &Game) -> Vec<super::SaveFolder> {
@@ -503,8 +557,22 @@ impl super::EmulatorBackend for Dolphin {
         controllers::button_names(self.console)
     }
 
+    fn game_button_names(&self, app: &AppHandle, title_id: &str) -> Vec<(&'static str, &'static str)> {
+        match self.console {
+            Console::Wii => remote(app, title_id).button_names(),
+            _ => self.button_names().to_vec(),
+        }
+    }
+
     fn write_layout(&self, app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), String> {
-        controllers::write(app, self.console, title_id, players)
+        controllers::write(app, self.console, title_id, players, remote(app, title_id))
+    }
+
+    /// The layout for every game goes in with the remote held as this game
+    /// has it: Dolphin keeps the two together, and the file is written
+    /// afresh before each game.
+    fn write_layout_to_start(&self, app: &AppHandle, title_id: &str, scope: &str, players: &[Player]) -> Result<(), String> {
+        controllers::write(app, self.console, scope, players, remote(app, title_id))
     }
 
     fn missing_first_player(&self, _app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {

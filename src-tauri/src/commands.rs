@@ -111,7 +111,7 @@ pub(crate) fn library_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(omoio_data_dir(app)?.join("library.json"))
 }
 
-fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(omoio_data_dir(app)?.join("settings.json"))
 }
 
@@ -1683,7 +1683,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
             .map(|backend| ConsoleButtons {
                 console: backend.console(),
                 name: backend.console().short(),
-                buttons: backend.button_names().iter().copied().collect(),
+                buttons: backend.game_button_names(&app, &title_id).into_iter().collect(),
             })
             .collect(),
         keyboard: {

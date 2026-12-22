@@ -191,7 +191,7 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
         layouts.set(scope, players.clone());
         let _ = store(app, &layouts);
     }
-    backend.write_layout(app, scope, &players)
+    backend.write_layout_to_start(app, title_id, scope, &players)
 }
 
 #[cfg(test)]
