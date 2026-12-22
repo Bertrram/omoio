@@ -10,9 +10,11 @@ import {
   gameSettings,
   gameUpdates,
   getFirmwareVersion,
+  getSettings,
   launchGame,
   launchWarning,
   listGames,
+  listLanguages,
   makeShortcut,
   padsHeld,
   portalButton,
@@ -41,6 +43,7 @@ import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { openUpdates } from "./updatesSheet";
 import { store } from "../state";
+import { openGameLanguage } from "../views/settings";
 
 function formatSize(bytes: number): string {
   if (bytes <= 0) return "unknown";
@@ -58,6 +61,7 @@ const ICON = {
   saves: '<path d="M3 2.5h7.8l2.7 2.7v8.3H3z"/><path d="M5.5 2.5v3h4.5v-3M5.3 13.5V9.5h5.4v4"/>',
   settings:
     '<path d="M2.5 4.5h1.4M7.1 4.5h6.4M2.5 8h5.9M11.6 8h1.9M2.5 11.5h2.4M8.1 11.5h5.4"/><circle cx="5.5" cy="4.5" r="1.6"/><circle cx="10" cy="8" r="1.6"/><circle cx="6.5" cy="11.5" r="1.6"/>',
+  language: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2.2 1.8 2.2 10.2 0 12M8 2c-2.2 1.8-2.2 10.2 0 12"/>',
   packs: '<rect x="1.6" y="5.7" width="12.8" height="4.6" rx="2.3" transform="rotate(-45 8 8)"/><path d="M6.6 6.6l2.8 2.8"/>',
   portal: '<ellipse cx="8" cy="6.5" rx="5.5" ry="2.3"/><path d="M2.5 6.5v3c0 1.3 2.5 2.3 5.5 2.3s5.5-1 5.5-2.3v-3"/>',
   pictures: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>',
@@ -148,6 +152,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       ${listRow("update", ICON.version, "Game version")}
       ${listRow("saves", ICON.saves, "Saved games")}
       ${listRow("settings", ICON.settings, "Settings")}
+      ${listRow("language", ICON.language, "Game language")}
       ${listRow("packs", ICON.packs, "Community packs")}
     </div>
     <div class="note plain" id="detail-list-note"></div>
@@ -600,6 +605,14 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   };
   if (offers.settings && game.set_up) void showSettingsCount();
   settingsRow.onclick = () => openGameSettings(game.title_id, game.title, showSettingsCount);
+
+  // One choice for every game, so the row shows it and opens it in Settings.
+  const showLanguage = async () => {
+    const [{ game_language }, languages] = await Promise.all([getSettings(), listLanguages()]);
+    valueOf("language").textContent = languages.find((choice) => choice.id === game_language)?.name ?? "Default";
+  };
+  if (game.set_up) void showLanguage();
+  body.querySelector<HTMLButtonElement>("#detail-language")!.onclick = openGameLanguage;
 
   body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async () => {
     await removeGame(game.title_id);

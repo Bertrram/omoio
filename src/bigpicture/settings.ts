@@ -11,6 +11,7 @@ import {
   getHardwareInfo,
   getSettings,
   listGames,
+  listLanguages,
   listRegions,
   portalButton,
   cancelCommunity,
@@ -18,6 +19,7 @@ import {
   refreshCommunity,
   restoreSaves,
   setCovers,
+  setGameLanguage,
   setGameSettings,
   setCommunityPack,
   setHideMenuFromCapture,
@@ -32,6 +34,7 @@ import {
   type GameOption,
   type GameSettings,
   type HardwareInfo,
+  type LanguageChoice,
   type Packs,
   type RegionChoice,
   type SaveBackup,
@@ -68,6 +71,34 @@ function gigabytes(bytes: number): string {
   return `${Math.round(bytes / 1024 ** 3)} GB`;
 }
 
+/// The language every game starts in, on the Settings screen and on a game's
+/// own. `settings` is the caller's copy, kept as it is saved.
+function languageRow(kit: Kit, screen: Screen, settings: Settings, languages: LanguageChoice[]): HTMLElement {
+  const chosen = languages.find((choice) => choice.id === settings.game_language);
+  const unset = "As each emulator has it";
+  return row(
+    "gen:language",
+    "Game language",
+    chosen?.name ?? unset,
+    async () => {
+      const choices: Choice[] = [
+        { value: "", label: unset },
+        ...languages.map((choice) => ({ value: choice.id, label: choice.name })),
+      ];
+      const picked = await kit.pick("Game language", choices, chosen?.id ?? "");
+      if (picked === null || picked === (chosen?.id ?? "")) return;
+      try {
+        await setGameLanguage(picked || null);
+        settings.game_language = picked || undefined;
+      } catch (err) {
+        kit.say(problem(err, "Couldn't change the game language."));
+      }
+      kit.redraw(screen);
+    },
+    `For every game, when your copy has it. A disc often has only the languages of the region it was sold in.${chosen?.note ? ` ${chosen.note}` : ""}`
+  );
+}
+
 // ---- the Settings screen ----
 
 export type Category = "general" | "controllers" | "system";
@@ -82,6 +113,7 @@ interface General {
   settings: Settings;
   account: Account;
   regions: RegionChoice[];
+  languages: LanguageChoice[];
 }
 
 interface Controllers {
@@ -154,11 +186,16 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
   function drawGeneral(): HTMLElement[] {
     if (!general) {
       return load("general", async () => {
-        const [settings, account, regions] = await Promise.all([getSettings(), getAccount(), listRegions()]);
-        general = { settings, account, regions };
+        const [settings, account, regions, languages] = await Promise.all([
+          getSettings(),
+          getAccount(),
+          listRegions(),
+          listLanguages(),
+        ]);
+        general = { settings, account, regions, languages };
       });
     }
-    const { settings, account, regions } = general;
+    const { settings, account, regions, languages } = general;
     const rows: HTMLElement[] = [heading("Big Picture")];
     rows.push(
       switchRow(
@@ -226,6 +263,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         },
         "The PS3's region, and the language its games start in unless a game language is picked."
       ),
+      languageRow(kit, screen, settings, languages),
       row("gen:name", "Username", account.username || "Not set", undefined, "Changed in Settings on the desktop, where there is a keyboard.")
     );
     return rows;
@@ -370,6 +408,7 @@ function shown(option: GameOption, value: string | undefined, fallback: string):
 
 export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Screen {
   let data: GameSettings | null = null;
+  let language: { settings: Settings; languages: LanguageChoice[] } | null = null;
   let failed = "";
   let asked = false;
 
@@ -388,8 +427,11 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       if (!data) {
         if (!asked) {
           asked = true;
-          gameSettings(game.title_id)
-            .then((found) => (data = found))
+          Promise.all([gameSettings(game.title_id), getSettings(), listLanguages()])
+            .then(([found, settings, languages]) => {
+              data = found;
+              language = { settings, languages };
+            })
             .catch((err) => (failed = problem(err, "Couldn't read this game's settings.")))
             .finally(() => kit.redraw(screen));
         }
@@ -406,6 +448,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       if (store.get().playing?.title_id === game.title_id) {
         list.append(h("p", "bp-list-note", "Changes take effect the next time the game starts."));
       }
+      if (language) list.append(languageRow(kit, screen, language.settings, language.languages));
       let group = "";
       for (const option of options) {
         if (option.group !== group) {

@@ -130,6 +130,14 @@ function section(title: string, ...children: HTMLElement[]): HTMLElement {
   return sec;
 }
 
+let toLanguage = false;
+
+/// Opens Settings at the game language, from a game's own page.
+export function openGameLanguage(): void {
+  toLanguage = true;
+  store.setView("settings");
+}
+
 export async function renderSettings(): Promise<View> {
   const [places, settings, version]: [Places, Settings, string] = await Promise.all([
     getPlaces(),
@@ -226,7 +234,10 @@ export async function renderSettings(): Promise<View> {
   };
   regionRow.right.append(regionSaid, regionSelect);
 
-  const languageRow = row("Game language", "The language games start in, on every console, when the game has it.");
+  const languageRow = row(
+    "Game language",
+    "The language games start in, on every console, when your copy has it. A disc often has only the languages of the region it was sold in."
+  );
   // Which consoles don't have the language picked, under the hint.
   const languageNote = document.createElement("div");
   languageNote.className = "setting-hint";
@@ -262,6 +273,13 @@ export async function renderSettings(): Promise<View> {
     }
   };
   languageRow.right.append(languageSaid, languageSelect);
+  if (toLanguage) {
+    toLanguage = false;
+    requestAnimationFrame(() => {
+      languageRow.row.scrollIntoView({ block: "center" });
+      languageSelect.focus({ preventScroll: true });
+    });
+  }
 
   content.appendChild(section("Console", nameRow.row, regionRow.row, languageRow.row));
   content.appendChild(section("Playing", fullscreen.row, bigPicture.row, capture.row, games.row));
