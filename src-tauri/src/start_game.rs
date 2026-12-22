@@ -7,7 +7,6 @@
 
 use crate::core::library::{Game, Library};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -24,10 +23,9 @@ pub const UPDATED: &str = "--updated";
 
 static ASKED: Mutex<Option<String>> = Mutex::new(None);
 
-/// Omoio's window has been closed and it waits for a game to end before it
-/// goes, and whether Omoio was started again meanwhile.
-static CLOSING: AtomicBool = AtomicBool::new(false);
-static WANTED_BACK: AtomicBool = AtomicBool::new(false);
+/// Set while Omoio's window has been closed and it waits for a game to end
+/// before it goes: whether Omoio was started again meanwhile.
+static CLOSING: Mutex<Option<bool>> = Mutex::new(None);
 
 fn title_id_in(args: &[String]) -> Option<String> {
     if args.iter().any(|arg| arg == UPDATED) {
@@ -45,33 +43,45 @@ pub fn first() {
 }
 
 /// Omoio was started a second time: this window comes to the front, and the
-/// game asked for is passed on.
+/// game asked for is passed on. While a closed Omoio waits for its game to
+/// end, both are left for `back`: asked now, the interface would find that
+/// game still running and refuse.
 pub fn again(app: &AppHandle, args: &[String]) {
     if let Some(title_id) = title_id_in(args) {
         *ASKED.lock().unwrap() = Some(title_id);
-        let _ = app.emit("start-asked", ());
     }
-    if CLOSING.load(Ordering::SeqCst) {
-        WANTED_BACK.store(true, Ordering::SeqCst);
+    if kept_for_later() {
         return;
     }
+    let _ = app.emit("start-asked", ());
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.unminimize();
         let _ = main.set_focus();
     }
 }
 
+fn kept_for_later() -> bool {
+    let mut closing = CLOSING.lock().unwrap();
+    if let Some(wanted_back) = closing.as_mut() {
+        *wanted_back = true;
+    }
+    closing.is_some()
+}
+
 pub fn closing() {
-    CLOSING.store(true, Ordering::SeqCst);
+    *CLOSING.lock().unwrap() = Some(false);
 }
 
 /// Whether to open the window again rather than let it go.
 pub fn wanted_back() -> bool {
-    let wanted = WANTED_BACK.swap(false, Ordering::SeqCst);
-    if wanted {
-        CLOSING.store(false, Ordering::SeqCst);
-    }
-    wanted
+    *CLOSING.lock().unwrap() == Some(true)
+}
+
+/// The window is open again and the game it waited for is over, so a game
+/// asked for meanwhile can start.
+pub fn back(app: &AppHandle) {
+    *CLOSING.lock().unwrap() = None;
+    let _ = app.emit("start-asked", ());
 }
 
 /// The game the command line asked for, once, or `None` when it asked for
@@ -201,6 +211,21 @@ mod tests {
     #[test]
     fn a_restart_after_an_update_doesnt_play_the_game_again() {
         assert_eq!(title_id_in(&args(&["omoio.exe", "--play", "BLES01234", UPDATED])), None);
+    }
+
+    #[test]
+    fn a_start_while_closing_waits_until_the_window_is_back() {
+        assert!(!kept_for_later());
+        closing();
+        assert!(!wanted_back());
+        assert!(kept_for_later());
+        assert!(wanted_back());
+        assert!(kept_for_later(), "the old game's end hasn't been told yet");
+        // Closed once more, with nobody asking for it back.
+        closing();
+        assert!(!wanted_back());
+        *CLOSING.lock().unwrap() = None;
+        assert!(!kept_for_later());
     }
 
     #[test]

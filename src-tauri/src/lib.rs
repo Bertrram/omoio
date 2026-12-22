@@ -41,7 +41,7 @@ pub fn run() {
         // be moved whenever ours is, and taken down when ours closes rather
         // than left running with nothing to sit on.
         .on_window_event(|window, event| {
-            use tauri::{Manager, WindowEvent};
+            use tauri::{Listener, Manager, WindowEvent};
             let app = window.app_handle();
             let session = app.state::<session::Session>();
             match event {
@@ -60,12 +60,22 @@ pub fn run() {
                     let _ = window.hide();
                     start_game::closing();
                     let (handle, ours) = (app.clone(), window.clone());
+                    let (told, over) = std::sync::mpsc::channel();
+                    app.once("game-stopped", move |_| {
+                        let _ = told.send(());
+                    });
                     std::thread::spawn(move || {
                         handle.state::<session::Session>().stop();
                         // Started again before it was gone: it stays.
                         if start_game::wanted_back() {
                             let _ = ours.show();
                             let _ = ours.set_focus();
+                            // Said once the game's log is read, which the
+                            // next start of its emulator would write over.
+                            // Never said if the game ended by itself before
+                            // it was listened for, so not waited on for good.
+                            let _ = over.recv_timeout(std::time::Duration::from_secs(10));
+                            start_game::back(&handle);
                         } else {
                             let _ = ours.destroy();
                         }
