@@ -268,10 +268,18 @@ pub fn tidy_unpacking(app: &AppHandle) {
     let Ok(note) = unpacking_note(app) else {
         return;
     };
-    let left: Vec<PathBuf> = crate::leftovers::noted(&note).into_iter().filter(|place| is_unpacking(place)).collect();
+    let left = left_unpacking(&note);
     if !left.is_empty() {
         std::thread::spawn(move || left.iter().for_each(|place| crate::leftovers::remove(&note, place)));
     }
+}
+
+/// The folders noted as being unpacked that nobody is unpacking any more:
+/// none while another Omoio runs, since they may be the game it is importing.
+fn left_unpacking(note: &Path) -> Vec<PathBuf> {
+    let mut left = crate::leftovers::noted(note);
+    left.retain(|place| is_unpacking(place));
+    if left.is_empty() || crate::backends::processes::only_omoio() { left } else { Vec::new() }
 }
 
 /// Only a folder named the way Omoio names one it unpacks into is ever
@@ -2675,6 +2683,33 @@ mod tests {
         assert_eq!(known("BLES00002"), Known::Lost, "its drive has another letter now");
         assert_eq!(known("BLES00003"), Known::Lost, "noted from the catalogue");
         assert_eq!(known("BLES00004"), Known::New);
+    }
+
+    /// The second Omoio here is this test's own program, started once more to
+    /// run only this test, which then waits.
+    #[test]
+    fn a_second_omoio_leaves_the_game_the_first_one_unpacks() {
+        const SECOND: &str = "OMOIO_TEST_SECOND";
+        if std::env::var_os(SECOND).is_some() {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("omoio-second-{}", std::process::id()));
+        let (note, part) = (dir.join("unpacking.txt"), dir.join(format!("{}Game", import::UNPACKING)));
+        crate::leftovers::add(&note, &part);
+        crate::leftovers::add(&note, &dir.join("Game"));
+        assert_eq!(left_unpacking(&note), [part.clone()], "left behind by an Omoio that is gone");
+        let mut second = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "commands::tests::a_second_omoio_leaves_the_game_the_first_one_unpacks"])
+            .env(SECOND, "1")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let left = left_unpacking(&note);
+        second.kill().unwrap();
+        second.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(left.is_empty());
     }
 
     #[test]

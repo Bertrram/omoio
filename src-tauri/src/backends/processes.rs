@@ -33,6 +33,12 @@ pub fn copies(exe: &Path) -> (System, Vec<Pid>) {
     (system, ours)
 }
 
+/// Whether this is the only Omoio running. A second one, opened by mistake
+/// while the first works, must leave the first one's half made folders alone.
+pub fn only_omoio() -> bool {
+    std::env::current_exe().is_ok_and(|exe| copies(&exe).1 == [Pid::from_u32(std::process::id())])
+}
+
 pub fn running(exe: &Path) -> bool {
     !copies(exe).1.is_empty()
 }

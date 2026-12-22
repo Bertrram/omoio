@@ -346,11 +346,15 @@ fn remove_copy(app: &AppHandle, place: &Path) {
 /// one was being made or read.
 pub fn tidy(app: &AppHandle) {
     let noted = data_dir(app).map(|dir| leftovers::noted(&dir.join(COPY_NOTE))).unwrap_or_default();
+    let own = local_dir(app).map(|dir| dir.join(COPY_FOLDER)).ok().filter(|own| own.exists());
+    if (noted.is_empty() && own.is_none()) || !crate::backends::processes::only_omoio() {
+        return;
+    }
     for place in noted.iter().filter(|place| place.ends_with(COPY_BESIDE) || place.ends_with(COPY_FOLDER)) {
         remove_copy(app, place);
     }
-    if let Ok(dir) = local_dir(app) {
-        let _ = std::fs::remove_dir_all(dir.join(COPY_FOLDER));
+    if let Some(own) = own {
+        let _ = std::fs::remove_dir_all(own);
     }
 }
 
