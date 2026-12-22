@@ -11,7 +11,9 @@
 //!   encrypted, only signed.
 //! - The words are in its SFM files, XML with a `trophy` for each: `id`,
 //!   `ttype` (P, G, S or B), `hidden` ("yes" or "no"), and inside it `name`
-//!   and `detail`. TROP.SFM is the set's own language and TROP_05.SFM, say,
+//!   and `detail`. A set with add-ons also has a `group` for each, with a
+//!   `name` and `detail` of its own (rpcs3qt/trophy_manager_dialog.cpp),
+//!   which are no trophy's. TROP.SFM is the set's own language and TROP_05.SFM, say,
 //!   Italian, by the PS3's number for it. The archive's TROPCONF.SFM has no
 //!   words; the one RPCS3 installs is the language's file under that name
 //!   (`sceNpTrophyRegisterContext`, Emu/Cell/Modules/sceNpTrophy.cpp).
@@ -67,6 +69,9 @@ pub struct Trophies {
     /// The game has a set Omoio can't read until the game has run: one in an
     /// encrypted disc image, which RPCS3 unpacks as the game starts.
     pub waiting: bool,
+    /// The game's files can't be found, so a set, or whether it has any,
+    /// can't be read.
+    pub missing: bool,
 }
 
 /// Seconds from the year 1, where the PS3 counts from, to 1970.
@@ -88,9 +93,14 @@ pub fn read_set(id: &str, sfm: &[u8]) -> Option<TrophySet> {
     let text = String::from_utf8_lossy(sfm);
     let mut reader = quick_xml::Reader::from_str(text.trim_start_matches('\u{feff}'));
     let mut set = TrophySet { id: id.to_string(), title: String::new(), trophies: Vec::new() };
+    let mut in_trophy = false;
     while let Ok(event) = reader.read_event() {
         let start = match event {
             Event::Start(start) => start,
+            Event::End(end) if end.name().as_ref() == b"trophy" => {
+                in_trophy = false;
+                continue;
+            }
             Event::Eof => break,
             _ => continue,
         };
@@ -118,6 +128,7 @@ pub fn read_set(id: &str, sfm: &[u8]) -> Option<TrophySet> {
                     unlocked: false,
                     unlocked_at: None,
                 });
+                in_trophy = true;
             }
             tag @ (b"title-name" | b"name" | b"detail") => {
                 let Ok(raw) = reader.read_text(start.name()) else {
@@ -126,7 +137,7 @@ pub fn read_set(id: &str, sfm: &[u8]) -> Option<TrophySet> {
                 let raw = String::from_utf8_lossy(&raw);
                 let words = quick_xml::escape::unescape(&raw).map_or_else(|_| raw.to_string(), |words| words.into_owned());
                 let words = words.trim().to_string();
-                match (tag, set.trophies.last_mut()) {
+                match (tag, set.trophies.last_mut().filter(|_| in_trophy)) {
                     (b"title-name", _) => set.title = words,
                     (b"name", Some(trophy)) => trophy.name = words,
                     (b"detail", Some(trophy)) => trophy.detail = words,
@@ -281,6 +292,25 @@ pub(crate) mod tests {
         // The archive's own TROPCONF.SFM lists the trophies without words.
         assert_eq!(read_set("NPWR00001_00", br#"<trophyconf><trophy id="000" ttype="P"></trophy></trophyconf>"#), None);
         assert_eq!(read_set("NPWR00001_00", b"\x9a\x13 scrambled"), None);
+    }
+
+    #[test]
+    fn an_add_ons_name_is_never_a_trophys() {
+        let group = r#"<group id="001"><name>Add-on</name><detail>Its own words</detail></group>"#;
+        let later = r#"<trophy id="002" ttype="S" gid="001"><name>Later</name><detail>In the add-on.</detail></trophy>"#;
+        let last = "</trophyconf>";
+        let plain = read_set("NPWR00001_00", SFM.replace(last, &format!("{later}{last}")).as_bytes()).unwrap();
+        assert_eq!((plain.trophies.len(), plain.trophies[2].name.as_str()), (3, "Later"));
+        for grouped in [
+            SFM.replace(last, &format!("{group}{later}{last}")),
+            SFM.replace(last, &format!("{later}{group}{last}")),
+            SFM.replace(last, &format!("{later}{last}")).replacen(" <trophy", &format!("{group} <trophy"), 1),
+        ] {
+            assert_eq!(read_set("NPWR00001_00", grouped.as_bytes()).unwrap(), plain);
+        }
+        // One without a number is left out, and its words with it.
+        let unnumbered = SFM.replace(r#"id="001""#, "");
+        assert_eq!(read_set("NPWR00001_00", unnumbered.as_bytes()).unwrap().trophies, plain.trophies[..1]);
     }
 
     #[test]

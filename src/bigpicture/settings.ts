@@ -41,11 +41,10 @@ import {
 import { GROUP_TITLES } from "../components/gameSettingsSheet";
 import {
   HIDDEN_TROPHY,
-  TROPHIES_WAITING,
   trophyFacts,
   trophyGroups,
+  trophyNote,
   trophyPicture,
-  trophyProgress,
 } from "../components/trophiesSheet";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
@@ -735,9 +734,7 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
     first: () => groups[0] && keyOf(groups[0].set, groups[0].trophies[0].id),
     draw() {
       const { page, list } = listPage(game.title, "Trophies");
-      list.append(
-        h("p", "bp-list-note", groups.length > 0 ? `${trophyProgress(trophies).text} unlocked.` : TROPHIES_WAITING)
-      );
+      list.append(h("p", "bp-list-note", trophyNote(trophies)));
       for (const group of groups) {
         list.append(heading(group.heading));
         for (const trophy of group.trophies) {

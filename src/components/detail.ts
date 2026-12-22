@@ -38,7 +38,7 @@ import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { PLAY, startsWith } from "./startGame";
-import { openTrophies, TROPHIES_WAITING, trophyPicture, trophyProgress } from "./trophiesSheet";
+import { hasTrophies, openTrophies, trophyNote, trophyPicture, trophyProgress } from "./trophiesSheet";
 import { openUpdates } from "./updatesSheet";
 import { playTimeText, whenLabel } from "../playTime";
 import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
@@ -597,7 +597,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const trophyCard = body.querySelector<HTMLElement>("#detail-trophies")!;
   const showTrophies = async () => {
     const trophies = await gameTrophies(game.title_id);
-    if (trophies.sets.length === 0 && !trophies.waiting) return;
+    if (!hasTrophies(trophies)) return;
     trophyCard.classList.remove("gone");
     const inside = trophyCard.querySelector<HTMLElement>(".card-b")!;
     const all = trophyCard.querySelector<HTMLButtonElement>("#detail-trophies-all")!;
@@ -605,7 +605,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     if (trophies.sets.length === 0) {
       all.classList.add("gone");
       inside.innerHTML = `<div class="note plain"></div>`;
-      inside.querySelector(".note")!.textContent = TROPHIES_WAITING;
+      inside.querySelector(".note")!.textContent = trophyNote(trophies);
       return;
     }
     const { text, percent } = trophyProgress(trophies);
