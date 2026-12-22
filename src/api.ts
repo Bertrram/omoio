@@ -988,6 +988,8 @@ export interface Figure {
   /// Known for figures Omoio had the emulator make, null for the user's own files.
   id: number | null;
   variant: number | null;
+  /// The character's plain figure, whichever number its emulator gave it.
+  plain: boolean;
   element: FigureElement | null;
   kind: FigureKind | null;
   /// Set where the figure's name doesn't say its series, as with SWAP
@@ -1092,6 +1094,8 @@ export interface Character {
 /// A character as the portal menu lists it: what the game reads, with the
 /// element and kind that decide its tab.
 export interface Offer extends Character {
+  /// The character's plain figure, whichever number its emulator gives it.
+  plain: boolean;
   element: FigureElement | null;
   kind: FigureKind;
   /// A Swap Force swapper is two figures, a top and a bottom.

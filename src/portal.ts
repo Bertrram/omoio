@@ -442,8 +442,7 @@ function slotOfFile(path: string | undefined): number {
 /// The name the portal shows for a tile's figure, which is the emulator's
 /// name for the character rather than the file's.
 function portalName(entry: Entry): string {
-  const figure = entry.figure;
-  const madeAs = figure && offers.find((offer) => offer.id === figure.id && offer.variant === figure.variant);
+  const madeAs = entry.figure && offerOf(entry.figure);
   return entry.offer?.name ?? madeAs?.name ?? entry.name;
 }
 
@@ -453,8 +452,18 @@ function baseName(name: string): string {
   return name.replace(/\s*\((Top|Bottom)\)\s*$/i, "").trim();
 }
 
+/// The saved figure of a character. One emulator's list numbers a plain
+/// figure otherwise than another's, so failing the same number, a plain
+/// figure saved under the other one is it.
 function savedFor(offer: Offer): Figure | undefined {
-  return mine.find((figure) => figure.id === offer.id && figure.variant === offer.variant);
+  const same = mine.filter((figure) => figure.id === offer.id);
+  return same.find((figure) => figure.variant === offer.variant) ?? (offer.plain ? same.find((figure) => figure.plain) : undefined);
+}
+
+/// The character a saved figure is, the same way.
+function offerOf(figure: Figure): Offer | undefined {
+  const same = offers.filter((offer) => offer.id === figure.id);
+  return same.find((offer) => offer.variant === figure.variant) ?? (figure.plain ? same.find((offer) => offer.plain) : undefined);
 }
 
 /// The slot holding what a tile stands for, or -1: its saved figure's file
@@ -1984,7 +1993,7 @@ interface Pick {
 function pickFor(id: number): Pick | null {
   const figure = mine.find((each) => each.id === id);
   if (figure) {
-    const offer = offers.find((each) => each.id === id && each.variant === figure.variant);
+    const offer = offerOf(figure);
     return { id, name: offer?.name ?? figure.name, figure, offer };
   }
   const offer = offers.filter((each) => each.id === id).sort((a, b) => a.variant - b.variant)[0];

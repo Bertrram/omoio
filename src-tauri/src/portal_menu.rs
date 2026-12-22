@@ -183,6 +183,8 @@ pub struct Figure {
     /// and is listed in every game as before.
     pub id: Option<u16>,
     pub variant: Option<u16>,
+    /// The character's plain figure (`figures::is_plain`).
+    pub plain: bool,
     pub element: Option<Element>,
     pub kind: Option<Kind>,
     pub series: Option<u8>,
@@ -350,6 +352,7 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
                         path: path.to_string_lossy().into_owned(),
                         id: character.map(|[id, _]| id),
                         variant: character.map(|[_, variant]| variant),
+                        plain: character.is_some_and(|[id, variant]| figures::is_plain(id, variant)),
                         element: character.and_then(|[id, _]| figures::element(id)),
                         kind: character.map(|[id, _]| figures::kind(id)),
                         series: character.and_then(|[_, variant]| figures::series(variant)),
