@@ -1051,7 +1051,7 @@ function doesInSuperChargers(entry: Entry): string[] {
     ];
   }
   if (kind === "trap") {
-    const held = villainList.find((villain) => villain.trap?.path === entry.figure?.path);
+    const held = entry.figure && villainList.find((villain) => villain.trap?.path === entry.figure!.path);
     if (held) return [`Opens ${held.name}'s Skystones card, and gives a special attack`];
   }
   const words = kind ? OLDER_PIECES[kind] : undefined;
@@ -2808,7 +2808,7 @@ drive({
     }
   },
   hold() {
-    if (deletable(tabs[tab]?.entries[at])) startHold("key");
+    if (!choosingCopy() && deletable(tabs[tab]?.entries[at])) startHold("key");
   },
 });
 
