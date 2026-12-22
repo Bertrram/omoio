@@ -19,6 +19,7 @@ use crate::core::library::Game;
 use crate::core::figures::Character;
 use crate::core::pad_layout::{Pad, Player};
 use crate::core::toys::{Toy, ToyFigure};
+use crate::core::trophies::Trophies;
 use crate::process_watch::Launched;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -396,6 +397,18 @@ pub trait EmulatorBackend: Sync {
     /// always replaced; most emulators know a save by its name alone.
     fn is_same_save(&self, _kept: &Path, _saved: &Path) -> bool {
         false
+    }
+
+    /// The game's trophies and which are unlocked. None at all for an
+    /// emulator whose games have none.
+    fn trophies(&self, _app: &AppHandle, _game: &Game) -> Trophies {
+        Trophies::default()
+    }
+
+    /// The picture of one trophy, as the bytes of a PNG file, by its set's
+    /// id and its own.
+    fn trophy_picture(&self, _app: &AppHandle, _game: &Game, _set: &str, _trophy: u32) -> Option<Vec<u8>> {
+        None
     }
 
     /// Every title this console's compatibility list knows, or `None` until
