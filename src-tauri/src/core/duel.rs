@@ -10,10 +10,26 @@
 //! No emulator tells Omoio who won, so the players do. The loser says "I
 //! lost" and the other's PC agrees by itself.
 //!
-//! The calls to come: src/duel.rs, which will hold the duel that is on, puts
-//! its loan figures on the portal and answers the page; and duel_link.rs,
-//! which will carry the moves between two PCs, name the duel a move belongs
-//! to, and end one whose connection stays lost.
+//! Still to come is src/duel.rs, which will hold the duel that is on, put its
+//! loan figures on the portal and answer the page. It has to:
+//! - hold two PCs to 20 seconds for a ban, then none, and 20 for a pick, then
+//!   the first card. Each PC does so for its own player, and gives up
+//!   (`lose`) on one that sends nothing for some seconds more;
+//! - keep everything else off the portal while a duel is on, by one check
+//!   that `portal_load`, `portal_create` and the game modes' `run_put_on` and
+//!   timed swap share. Their `run_keep` must turn a loan away too.
+//!
+//! And duel_link.rs, which will carry the moves between two PCs. It has to:
+//! - compare `RULES` as they connect, since two versions that differ would
+//!   each take the other for a cheat;
+//! - name the duel each move belongs to, and keep a duel until the other PC
+//!   has named its rematch (`carry_leave`);
+//! - end a duel whose connection stays lost for 60 seconds (`lose`).
+//!
+//! What a changed Omoio can still do: see the other player's pick, which is
+//! sent openly and only hidden by `view`, and the hands to come; leave on
+//! seeing the roll; and, as the host, start a fight over. Duels are for
+//! friends, and nothing is ranked.
 
 use super::duel_draw::{commitment, hands, seed, Format, Secret, Side, Terms};
 use super::figure_data::{Path, SIZE};
@@ -86,8 +102,11 @@ pub enum Outcome {
     /// The players never agreed on a match, or both left.
     NoWinner,
     Left(Side),
-    /// A secret didn't fit its commitment, so the roll can't be trusted.
-    Broken,
+    /// This side's secret didn't fit its commitment, so the roll can't be
+    /// trusted.
+    Broken(Side),
+    /// This PC gave up on the other one. Nobody left.
+    Lost,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +142,9 @@ pub struct View {
     pub round: u8,
     pub again: u8,
     pub asked: u8,
+    /// The host started this fight over, and an answer to the one before
+    /// counts for nothing. The guest is told.
+    pub started_over: bool,
     /// Whose ban is in. What they banned shows with the roll.
     pub banned: [bool; 2],
     pub bans: Option<[Option<Element>; 2]>,
@@ -137,6 +159,8 @@ pub struct View {
     pub answers: [Option<Answer>; 2],
     pub played: Vec<Played>,
     pub rematch: [bool; 2],
+    /// Who has left, also after the end, when no rematch will come.
+    pub left: [bool; 2],
 }
 
 /// How far the moves bring the duel, leaving aside.
@@ -145,6 +169,7 @@ struct Standing {
     round: u8,
     again: u8,
     asked: u8,
+    started_over: bool,
     /// The seed and every hand, once both secrets are in.
     roll: Option<([u8; 32], Vec<[Vec<u16>; 2]>)>,
     played: Vec<Played>,
@@ -154,12 +179,13 @@ pub struct Duel {
     id: [u8; 16],
     terms: Terms,
     moves: [Vec<Move>; 2],
+    lost: bool,
 }
 
 impl Duel {
     /// `id` names the duel on both PCs.
     pub fn new(id: [u8; 16], terms: Terms) -> Self {
-        Self { id, terms, moves: [Vec::new(), Vec::new()] }
+        Self { id, terms, moves: [Vec::new(), Vec::new()], lost: false }
     }
 
     pub fn id(&self) -> &[u8; 16] {
@@ -168,7 +194,14 @@ impl Duel {
 
     /// Takes a move of `side`'s, made here or on the other PC.
     pub fn act(&mut self, side: Side, step: Move) -> Result<(), Refused> {
+        if self.lost {
+            return Err(Refused::NotNow);
+        }
         let made = self.moves(side);
+        // Heard twice when it was carried over from the duel before.
+        if step == Move::Leave && made.contains(&step) {
+            return Ok(());
+        }
         // Nothing follows leaving.
         if made.iter().any(|made| *made == Move::Leave || made.settles() == step.settles()) {
             return Err(Refused::AlreadyMade);
@@ -202,6 +235,13 @@ impl Duel {
         }
         self.moves[side as usize].push(step);
         Ok(())
+    }
+
+    /// Gives up on the other PC, when the connection stays lost or it stays
+    /// silent. Not a move: neither player left, and the other PC finds out
+    /// for itself. A duel that is over stays as it ended.
+    pub fn lose(&mut self) {
+        self.lost = self.outcome().is_none();
     }
 
     /// The move `side`'s PC makes by itself: committing to the secret once
@@ -240,6 +280,7 @@ impl Duel {
             round: now.round,
             again: now.again,
             asked: now.asked,
+            started_over: now.started_over,
             banned: Side::BOTH.map(|side| self.committed(side)),
             bans: now.roll.as_ref().map(|_| Side::BOTH.map(|side| self.revealed(side).and_then(Secret::banned))),
             hands: now.roll.as_ref().map_or_else(Vec::new, |(_, hands)| {
@@ -252,17 +293,24 @@ impl Duel {
             }),
             answers: Side::BOTH.map(|side| self.answer(side, &now)),
             rematch: Side::BOTH.map(|side| self.moves(side).contains(&Move::Rematch)),
+            left: Side::BOTH.map(|side| self.moves(side).contains(&Move::Leave)),
             played: now.played,
         }
     }
 
     /// The loan figures the host puts on next, each side's, and the move to
-    /// make once they are on. During a fight they are for starting it over.
+    /// make once they are on. During a fight they are for starting it over,
+    /// which the host can't do once the guest has said how it went, or a loss
+    /// could be wiped out. `act` still takes that move, since the guest's
+    /// answer may have crossed it on the way.
     pub fn loans(&self) -> Option<(Move, [Vec<[u8; SIZE]>; 2])> {
         if self.outcome().is_some() {
             return None;
         }
         let now = self.standing();
+        if now.phase == Phase::Fighting && self.answer(Side::Guest, &now).is_some() {
+            return None;
+        }
         let (round, again) = self.next_placed(&now)?;
         let (seed, _) = now.roll.as_ref()?;
         let [Some(host), Some(guest)] = Side::BOTH.map(|side| self.chosen(side, &now)) else {
@@ -272,12 +320,27 @@ impl Duel {
         Some((Move::Placed { round, again }, [files(Side::Host, host), files(Side::Guest, guest)]))
     }
 
-    /// The next duel, once both have asked for it and neither has left. Its
-    /// roll is new, bans and all.
+    /// The next duel, once both have asked for it. Its roll is new, bans and
+    /// all. It starts on both PCs even when a player left after asking, since
+    /// the other may have started it before hearing so.
     pub fn rematch(&self) -> Option<Duel> {
-        let asked = Side::BOTH.iter().all(|&side| self.moves(side).last() == Some(&Move::Rematch));
+        if !Side::BOTH.iter().all(|&side| self.moves(side).contains(&Move::Rematch)) {
+            return None;
+        }
         let digest = Sha256::new().chain_update(b"omoio-duel-again-1").chain_update(self.id).finalize();
-        asked.then(|| Duel::new(digest[..16].try_into().expect("16 bytes"), self.terms))
+        let mut next = Duel::new(digest[..16].try_into().expect("16 bytes"), self.terms);
+        self.carry_leave(&mut next);
+        Some(next)
+    }
+
+    /// Whoever left this duel leaves `next`, its rematch, too. For each move
+    /// heard for this one after `next` started here.
+    pub fn carry_leave(&self, next: &mut Duel) {
+        for side in Side::BOTH {
+            if self.moves(side).contains(&Move::Leave) {
+                let _ = next.act(side, Move::Leave);
+            }
+        }
     }
 
     /// How the duel ended, if it has. One that was settled stays so when a
@@ -285,6 +348,9 @@ impl Duel {
     fn outcome(&self) -> Option<Outcome> {
         if let Phase::Over(outcome) = self.standing().phase {
             return Some(outcome);
+        }
+        if self.lost {
+            return Some(Outcome::Lost);
         }
         match Side::BOTH.map(|side| self.moves(side).contains(&Move::Leave)) {
             [true, true] => Some(Outcome::NoWinner),
@@ -295,8 +361,15 @@ impl Duel {
     }
 
     fn standing(&self) -> Standing {
-        let mut now =
-            Standing { phase: Phase::Banning, round: 1, again: 0, asked: 0, roll: None, played: Vec::new() };
+        let mut now = Standing {
+            phase: Phase::Banning,
+            round: 1,
+            again: 0,
+            asked: 0,
+            started_over: false,
+            roll: None,
+            played: Vec::new(),
+        };
         let secrets = Side::BOTH.map(|side| self.revealed(side));
         for (side, secret) in Side::BOTH.into_iter().zip(secrets) {
             let fits = |secret: &Secret| {
@@ -304,7 +377,7 @@ impl Duel {
                 self.moves(side).contains(&made) && (secret.ban == 0 || secret.banned().is_some())
             };
             if secret.is_some_and(|secret| !fits(secret)) {
-                now.phase = Phase::Over(Outcome::Broken);
+                now.phase = Phase::Over(Outcome::Broken(side));
                 return now;
             }
         }
@@ -326,7 +399,7 @@ impl Duel {
                 now.phase = Phase::Over(Outcome::Won(winner));
                 return now;
             }
-            (now.round, now.again, now.asked) = (now.round + 1, 0, 0);
+            (now.round, now.again, now.asked, now.started_over) = (now.round + 1, 0, 0, false);
         }
     }
 
@@ -339,14 +412,18 @@ impl Duel {
                 return None;
             }
             match Side::BOTH.map(|side| self.answer(side, now)) {
-                [None, _] if self.placed(now.round, now.again + 1) => now.again += 1,
+                [None, _] if self.placed(now.round, now.again + 1) => {
+                    (now.again, now.started_over) = (now.again + 1, true);
+                }
                 [None, _] | [_, None] => {
                     now.phase = Phase::Fighting;
                     return None;
                 }
                 [Some(Answer::Won), Some(Answer::Lost)] => return Some(Side::Host),
                 [Some(Answer::Lost), Some(Answer::Won)] => return Some(Side::Guest),
-                [Some(Answer::Draw), Some(Answer::Draw)] => now.again += 1,
+                [Some(Answer::Draw), Some(Answer::Draw)] => {
+                    (now.again, now.started_over) = (now.again + 1, false);
+                }
                 _ => {
                     now.asked += 1;
                     if now.asked == DISAGREEMENTS {
@@ -354,7 +431,7 @@ impl Duel {
                         return None;
                     }
                     if now.asked == DISAGREEMENTS - 1 {
-                        now.again += 1;
+                        (now.again, now.started_over) = (now.again + 1, false);
                     }
                 }
             }
@@ -617,7 +694,7 @@ mod tests {
         let mut duel = fighting(Format::TwoRandom);
         place(&mut duel);
         let view = duel.view(None);
-        assert_eq!((view.phase, view.again), (Phase::Fighting, 1));
+        assert_eq!((view.phase, view.again, view.started_over), (Phase::Fighting, 1, true));
         // The guest had already answered for the first go. It counts for nothing.
         duel.act(Guest, Move::Result { round: 1, again: 0, asked: 0, answer: Answer::Lost }).unwrap();
         settle(&mut duel);
@@ -628,6 +705,43 @@ mod tests {
         say(&mut duel, Host, Answer::Won);
         assert!(duel.loans().is_none());
         assert_eq!(duel.act(Host, Move::Placed { round: 1, again: 2 }), Err(Refused::NotNow));
+        say(&mut duel, Guest, Answer::Lost);
+        assert!(!duel.view(None).started_over, "the next match is a new fight");
+    }
+
+    #[test]
+    fn the_host_cant_start_over_a_fight_the_guest_says_they_won() {
+        let mut duel = fighting(Format::TwoRandom);
+        say(&mut duel, Guest, Answer::Won);
+        assert!(duel.loans().is_none());
+        // A start that crossed the answer on the way is taken, and shows.
+        duel.act(Host, Move::Placed { round: 1, again: 1 }).unwrap();
+        assert!(duel.view(Some(Guest)).started_over && duel.loans().is_some());
+        // A host who says something else gets to play it again in the end.
+        for _ in 0..2 {
+            say(&mut duel, Guest, Answer::Won);
+            say(&mut duel, Host, Answer::Won);
+        }
+        let view = duel.view(None);
+        assert_eq!((view.phase, view.started_over), (Phase::Placing, false));
+        assert!(duel.loans().is_some());
+    }
+
+    #[test]
+    fn a_lost_connection_is_nobodys_leaving_and_changes_no_ending() {
+        for mut duel in [new(Format::TwoRandom), fighting(Format::TwoRandom)] {
+            duel.lose();
+            let view = duel.view(None);
+            assert_eq!((view.phase, view.left), (Phase::Over(Outcome::Lost), [false, false]));
+            assert!(duel.loans().is_none() && duel.due(Host, &SECRETS[0]).is_none());
+            for step in [Move::Leave, Move::Rematch, Move::Commit([0; 32])] {
+                assert_eq!(duel.act(Host, step), Err(Refused::NotNow));
+            }
+        }
+        let mut left = fighting(Format::TwoRandom);
+        left.act(Guest, Move::Leave).unwrap();
+        left.lose();
+        assert_eq!(left.view(None).phase, Phase::Over(Outcome::Left(Guest)));
     }
 
     #[test]
@@ -678,8 +792,13 @@ mod tests {
         assert_eq!(next.view(None).phase, Phase::Banning);
         settle(&mut next);
         assert_ne!(next.view(None).hands, duel.view(None).hands);
+        // The guest leaves the old one, not having heard that the host agreed.
         duel.act(Guest, Move::Leave).unwrap();
-        assert!(duel.rematch().is_none());
+        duel.carry_leave(&mut next);
+        assert_eq!(next.view(None).phase, Phase::Over(Outcome::Left(Guest)));
+        // On the guest's PC the new one starts so.
+        let theirs = duel.rematch().expect("it starts all the same");
+        assert_eq!((theirs.id(), theirs.view(None).phase), (next.id(), Phase::Over(Outcome::Left(Guest))));
     }
 
     #[test]
@@ -701,7 +820,7 @@ mod tests {
             duel.act(Host, duel.due(Host, &SECRETS[0]).unwrap()).unwrap();
             duel.act(Guest, duel.due(Guest, &SECRETS[1]).unwrap()).unwrap();
             duel.act(Guest, Move::Reveal(changed)).unwrap();
-            assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Broken));
+            assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Broken(Guest)));
             assert_eq!(duel.due(Host, &SECRETS[0]), None);
         }
         // Sending back the other player's own commitment and secret.
@@ -711,14 +830,14 @@ mod tests {
         duel.act(Guest, copied).unwrap();
         duel.act(Host, Move::Reveal(SECRETS[0])).unwrap();
         duel.act(Guest, Move::Reveal(SECRETS[0])).unwrap();
-        assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Broken));
+        assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Broken(Guest)));
         // A ban there is no element for.
         let mut duel = new(Format::TwoRandom);
         let odd = Secret { ban: 9, ..SECRETS[1] };
         duel.act(Host, duel.due(Host, &SECRETS[0]).unwrap()).unwrap();
         duel.act(Guest, duel.due(Guest, &odd).unwrap()).unwrap();
         duel.act(Guest, Move::Reveal(odd)).unwrap();
-        assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Broken));
+        assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Broken(Guest)));
     }
 
     #[test]
@@ -752,21 +871,41 @@ mod tests {
         assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Left(Host)));
     }
 
+    /// Takes a move for the duel at `at` of those a PC has played in a row,
+    /// as duel_link.rs will.
+    fn take(duels: &mut Vec<Duel>, at: usize, side: Side, step: Move) -> Result<(), Refused> {
+        duels[at].act(side, step)?;
+        if let [old, next, ..] = &mut duels[at..] {
+            old.carry_leave(next);
+        } else {
+            let next = duels[at].rematch();
+            duels.extend(next);
+        }
+        Ok(())
+    }
+
     /// Two PCs with a slow line between them: moves are made on both at
     /// once, heard late, and lost when the line drops, which happens at any
-    /// moment. Both must take every move the other made, and end alike.
+    /// moment. Both must take every move the other made, and end alike,
+    /// through up to two rematches.
     #[test]
     fn two_pcs_end_with_the_same_duel_whatever_order_they_hear_things_in() {
         let mut ends = [0; 4];
+        let (mut rematches, mut left_asking) = (0, 0);
         for run in 0..200u64 {
             let mut dice = Stream(run);
             let format = if run % 2 == 0 { Format::TwoRandom } else { Format::OneOfThree };
-            let mut pcs = [new(format), new(format)];
-            // What is on its way from each side.
+            let mut pcs = [vec![new(format)], vec![new(format)]];
+            // What is on its way from each side, and for which duel.
             let mut line = [VecDeque::new(), VecDeque::new()];
+            let mut steps = 0;
             loop {
-                let over = pcs.iter().all(|pc| matches!(pc.view(None).phase, Phase::Over(_)));
-                if over && line.iter().all(VecDeque::is_empty) && pcs[0].moves == pcs[1].moves {
+                steps += 1;
+                assert!(steps < 100_000, "run {run}: a player waits for ever");
+                let over = || pcs.iter().all(|duels| duels.last().unwrap().outcome().is_some());
+                let same = || pcs[0].iter().map(|duel| &duel.moves).eq(pcs[1].iter().map(|duel| &duel.moves));
+                // Some stay a while after the end, to ask for a rematch.
+                if line.iter().all(VecDeque::is_empty) && same() && over() && dice.below(8) == 0 {
                     break;
                 }
                 let side = Side::BOTH[dice.below(2)];
@@ -775,26 +914,41 @@ mod tests {
                     // The line drops. Once back, each is sent what it hasn't got.
                     0 => {
                         for side in Side::BOTH {
-                            let heard = pcs[side.other() as usize].moves(side).len();
-                            line[side as usize] = pcs[side as usize].moves(side)[heard..].iter().copied().collect();
+                            let (from, to) = (&pcs[side as usize], &pcs[side.other() as usize]);
+                            line[side as usize].clear();
+                            for (at, duel) in from.iter().enumerate() {
+                                let heard = to.get(at).map_or(0, |duel| duel.moves(side).len());
+                                line[side as usize].extend(duel.moves(side)[heard..].iter().map(|&step| (at, step)));
+                            }
                         }
                     }
                     1..=19 => {
-                        if let Some(step) = line[here].pop_front() {
-                            pcs[there].act(side, step).unwrap_or_else(|why| panic!("run {run}: {step:?} was refused, {why:?}"));
+                        if let Some((at, step)) = line[here].pop_front() {
+                            take(&mut pcs[there], at, side, step)
+                                .unwrap_or_else(|why| panic!("run {run}: {step:?} was refused, {why:?}"));
                         }
                     }
                     _ => {
-                        let pc = &mut pcs[here];
-                        let step = pc.due(side, &SECRETS[here]).or_else(|| press(pc, side, &mut dice));
-                        if let Some(step) = step.filter(|&step| pc.act(side, step).is_ok()) {
-                            line[here].push_back(step);
+                        let duels = &mut pcs[here];
+                        let at = duels.len() - 1;
+                        let step = duels[at].due(side, &SECRETS[here]).or_else(|| press(&duels[at], side, &mut dice));
+                        let step = step.filter(|&step| at < 2 || step != Move::Rematch);
+                        // Leaving twice is taken, and changes nothing to send.
+                        let made = duels[at].moves(side).len();
+                        if let Some(step) = step.filter(|&step| take(duels, at, side, step).is_ok()) {
+                            if duels[at].moves(side).len() > made {
+                                line[here].push_back((at, step));
+                            }
                         }
                     }
                 }
             }
-            assert_eq!(pcs[0].view(None), pcs[1].view(None), "run {run}");
-            ends[match pcs[0].view(None).phase {
+            for (host, guest) in pcs[0].iter().zip(&pcs[1]) {
+                assert_eq!((host.id(), host.view(None)), (guest.id(), guest.view(None)), "run {run}");
+            }
+            rematches += pcs[0].len() - 1;
+            left_asking += pcs[0][..pcs[0].len() - 1].iter().filter(|duel| duel.view(None).left != [false; 2]).count();
+            ends[match pcs[0].last().unwrap().view(None).phase {
                 Phase::Over(Outcome::Won(_)) => 0,
                 Phase::Over(Outcome::NoWinner) => 1,
                 Phase::Over(Outcome::Left(_)) => 2,
@@ -802,6 +956,7 @@ mod tests {
             }] += 1;
         }
         assert!(ends[..3].iter().all(|&count| count > 10) && ends[3] == 0, "every way to end came up: {ends:?}");
+        assert!(rematches > 10 && left_asking > 5, "{rematches} rematches, {left_asking} left after asking");
     }
 
     /// Something a player might press, going by what their own PC shows.
@@ -819,7 +974,12 @@ mod tests {
                 let answer = [Answer::Won, Answer::Lost, Answer::Lost, Answer::Draw][dice.below(4)];
                 Some(Move::Result { round, again, asked, answer })
             }
-            Phase::Over(_) => (dice.below(4) == 0).then_some(Move::Rematch),
+            Phase::Over(_) => match dice.below(8) {
+                0 | 1 => Some(Move::Rematch),
+                // Asks, and then won't wait for the other.
+                2 if pc.moves(side).contains(&Move::Rematch) => Some(Move::Leave),
+                _ => None,
+            },
             _ => None,
         }
     }

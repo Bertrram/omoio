@@ -90,10 +90,17 @@ FunctionEnd
 ; other things, when the checkbox that already exists is ticked. Left unticked,
 ; they stay for a reinstall to find. Their games are never touched: those live
 ; wherever they put them, and Omoio only ever referenced them.
+;
+; Figures lent for a duel are never kept, so any still there go either way,
+; by the name Omoio gives them (duel_loans.rs). The folder goes if that
+; empties it.
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
+
+    Delete "$APPDATA\Omoio\duel-loans\omoio-loan-*.sky"
+    RMDir "$APPDATA\Omoio\duel-loans"
 
     ${If} $DeleteAppDataCheckboxState = 1
       RMDir /r "$INSTDIR"

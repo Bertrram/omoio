@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 /// Raised when a duel would be drawn or played another way, so two versions
 /// of Omoio never draw differently without noticing: the commitments of one
 /// don't fit in the other.
-const RULES: u16 = 1;
+pub const RULES: u16 = 1;
 
 /// Matches in a duel at most. Whoever wins two first has won it.
 const BEST_OF: u8 = 3;
@@ -158,7 +158,8 @@ impl Stream {
 
 /// What each side is dealt, the host's first: one hand for the whole duel, or
 /// one for each match. Nobody is dealt twice in a duel, and a Giant only ever
-/// meets Giants.
+/// meets Giants, so in Giants they come up a little less in later hands of
+/// three, for both players alike: one such hand leaves too few for another.
 pub(super) fn hands(terms: &Terms, secrets: [&Secret; 2], seed: &[u8; 32]) -> Vec<[Vec<u16>; 2]> {
     let bans = secrets.map(Secret::banned);
     let mut left: Vec<u16> =

@@ -9,8 +9,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
-/// What a player is told who tries to keep one.
-pub const NOT_KEPT: &str = "That Skylander was lent for a duel, so it can't be kept.";
+/// What a loan's file name starts with. The uninstaller goes by it too
+/// (installer-hooks.nsh).
+const NAME: &str = "omoio-loan-";
 
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(crate::portal_menu::data_dir(app)?.join("duel-loans"))
@@ -20,6 +21,14 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn is_loan(file: &Path) -> bool {
     let mut start = [0u8; 16];
     std::fs::File::open(file).and_then(|mut file| file.read_exact(&mut start)).is_ok() && loan::is_loan(&start)
+}
+
+/// Turns a loan away where the player's own figures go.
+pub fn turn_away(file: &Path) -> Result<(), String> {
+    match is_loan(file) {
+        true => Err("That Skylander was lent for a duel, so it can't be kept.".to_string()),
+        false => Ok(()),
+    }
 }
 
 /// Deletes every loan figure left. One an emulator still holds stays until
@@ -35,10 +44,11 @@ fn empty(folder: &Path) {
         return;
     };
     for file in files.flatten().map(|entry| entry.path()) {
-        // A whole figure without the mark isn't Omoio's to delete, however it
-        // got here. A loan only half written has no mark yet, and goes.
-        let whole = std::fs::metadata(&file).is_ok_and(|file| file.is_dir() || file.len() >= SIZE as u64);
-        if whole && !is_loan(&file) {
+        // What has no mark isn't Omoio's to delete, however it got here, but
+        // for a loan only half written, told by its name.
+        let named = file.file_name().is_some_and(|name| name.to_string_lossy().starts_with(NAME));
+        let half = named && std::fs::metadata(&file).is_ok_and(|file| file.is_file() && file.len() < SIZE as u64);
+        if !half && !is_loan(&file) {
             crate::omoio_log::line("duel: left a file in the loan folder that isn't a loan");
             continue;
         }
@@ -52,7 +62,8 @@ fn empty(folder: &Path) {
 
 /// Writes the figures for one fight, each side's in the order they go on the
 /// portal, and gives their files. The last fight's go first, so they must be
-/// off the portal. Never writes over a file.
+/// off the portal. Never writes over a file: one still held, by an emulator
+/// or a virus scanner, keeps its name, and the new one gets another.
 ///
 /// Called by the duel page's "put them on", which comes with src/duel.rs.
 #[expect(dead_code, reason = "src/duel.rs, which puts them on the portal, comes next")]
@@ -64,9 +75,10 @@ fn write_in(folder: &Path, loans: &[Vec<[u8; SIZE]>; 2]) -> Result<[Vec<PathBuf>
     empty(folder);
     let written = std::fs::create_dir_all(folder).and_then(|()| {
         let mut files = [Vec::new(), Vec::new()];
+        let mut names = (1..).map(|n| folder.join(format!("{NAME}{n}.sky")));
         for (side, figures) in loans.iter().enumerate() {
-            for (part, figure) in figures.iter().enumerate() {
-                let file = folder.join(format!("player-{}-{}.sky", side + 1, part + 1));
+            for figure in figures {
+                let file = names.find(|file| !file.exists()).expect("the numbers don't run out");
                 std::fs::File::create_new(&file)?.write_all(figure)?;
                 files[side].push(file);
             }
@@ -152,20 +164,27 @@ mod tests {
         let (folder, figures) = (temp.0.join("duel-loans"), temp.0.join("figures"));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::create_dir_all(&figures).unwrap();
-        let theirs = [figures.join("player-1-1.sky"), folder.join("player-1-1.sky"), folder.join("Spyro.sky")];
-        for file in &theirs {
-            std::fs::write(file, [7u8; SIZE]).unwrap();
-            assert!(!is_loan(file));
+        // One with a loan's name, and an Infinity figure and a LEGO tag, which
+        // are smaller than a Skylander.
+        let theirs = [
+            (figures.join("omoio-loan-1.sky"), SIZE),
+            (folder.join("omoio-loan-1.sky"), SIZE),
+            (folder.join("Spyro.sky"), SIZE),
+            (folder.join("Elsa.bin"), 320),
+            (folder.join("Gandalf.bin"), 180),
+        ];
+        for (file, size) in &theirs {
+            std::fs::write(file, vec![7u8; *size]).unwrap();
+            assert!(turn_away(file).is_ok());
         }
-        // A figure of theirs in the way is left as it is, and no loan stays.
-        assert!(write_in(&folder, &loans()).is_err());
-        std::fs::remove_file(&theirs[1]).unwrap();
-        write_in(&folder, &loans()).unwrap();
+        // None is in the way of a fight, and none goes with it.
+        let lent = write_in(&folder, &loans()).unwrap();
+        assert!(lent.iter().flatten().all(|file| turn_away(file).is_err()));
         empty(&folder);
-        for file in [&theirs[0], &theirs[2]] {
-            assert_eq!(std::fs::read(file).unwrap(), [7u8; SIZE]);
+        for (file, size) in &theirs {
+            assert_eq!(std::fs::read(file).unwrap(), vec![7u8; *size]);
         }
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 4);
     }
 
     #[test]
@@ -173,12 +192,15 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let temp = Temp::new("held");
         let files = write_in(&temp.0, &loans()).unwrap();
-        std::fs::write(temp.0.join("cut.sky"), [0u8; 9]).unwrap();
+        std::fs::write(temp.0.join("omoio-loan-9.sky"), [0u8; 9]).unwrap();
         // Read and written by others, as an emulator shares it, but not deleted.
         let held = std::fs::OpenOptions::new().read(true).write(true).share_mode(3).open(&files[0][0]).unwrap();
         empty(&temp.0);
         let left: Vec<PathBuf> = std::fs::read_dir(&temp.0).unwrap().flatten().map(|entry| entry.path()).collect();
         assert_eq!(left, [files[0][0].clone()]);
+        // The next fight doesn't wait for it.
+        let next = write_in(&temp.0, &loans()).unwrap();
+        assert!(!next.iter().flatten().any(|file| *file == files[0][0]));
         drop(held);
         empty(&temp.0);
         assert!(!temp.0.exists());

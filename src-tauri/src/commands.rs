@@ -746,6 +746,9 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 
     // One game at a time: starting another stops the one already running.
     app.state::<Session>().stop();
+    // The old game's watcher may see the new one first, and then tidies
+    // nothing.
+    crate::duel_loans::tidy(&app);
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;
@@ -1993,9 +1996,7 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 #[tauri::command]
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
-    if crate::duel_loans::is_loan(Path::new(&figure)) {
-        return Err(crate::duel_loans::NOT_KEPT.to_string());
-    }
+    crate::duel_loans::turn_away(Path::new(&figure))?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
     crate::portal_menu::correct(&app, Path::new(&figure));
     let path = figure.clone();

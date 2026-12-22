@@ -63,6 +63,8 @@ pub fn run() {
                 // as a game ends, and then the next game may already run.
                 WindowEvent::Destroyed if window.label() == "main" => {
                     session.stop();
+                    // Omoio ends before the game's watcher gets to it.
+                    duel_loans::tidy(app);
                 }
                 // Omoio's window came to the front, as Alt+Tab back to Omoio
                 // brings it. Over a game that fills the screen the game gets

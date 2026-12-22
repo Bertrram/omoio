@@ -47,6 +47,8 @@ fn serial(seed: &[u8; 32], round: u8, again: u8, side: Side, part: u8) -> [u8; 4
 
 /// The variant of the plain toy of each Skylander a duel draws: Dolphin's
 /// list has it for all of them (`list_skylanders`, Skylander.cpp, 2609a).
+/// RPCS3's and Cemu's own lists have 0x0000 for the ones after Spyro's
+/// Adventure, so the first test in a game needs a Giant and one of those.
 fn variant(id: u16) -> u16 {
     match id {
         0..=99 => 0x0000,
