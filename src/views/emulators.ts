@@ -126,11 +126,16 @@ const INSTALLERS: Partial<
 };
 
 /// Installs an emulator where the button was, with progress and a way to
-/// stop.
-function installer(box: HTMLElement, emulator: Emulator, how: NonNullable<(typeof INSTALLERS)[Console]>): HTMLButtonElement {
+/// stop. `again` is for one that is there already, to put it right.
+function installer(
+  box: HTMLElement,
+  emulator: Emulator,
+  how: NonNullable<(typeof INSTALLERS)[Console]>,
+  again = false
+): HTMLButtonElement {
   const install = document.createElement("button");
   install.className = "small-btn";
-  install.textContent = "Install to Omoio";
+  install.textContent = again ? "Reinstall" : "Install to Omoio";
   install.onclick = async () => {
     const bar = document.createElement("div");
     bar.className = "progress-row emu-progress";
@@ -170,7 +175,9 @@ function installer(box: HTMLElement, emulator: Emulator, how: NonNullable<(typeo
       note.className = "note plain";
       note.textContent =
         err === "cancelled"
-          ? "Stopped. Nothing was installed."
+          ? again
+            ? `Stopped. ${emulator.name} stays as it was.`
+            : "Stopped. Nothing was installed."
           : typeof err === "string"
             ? err
             : `Couldn't install ${emulator.name}.`;
@@ -283,6 +290,17 @@ export async function renderEmulators(): Promise<View> {
     const words = text(emulator);
     card.append(badge(emulator, "big"), words);
     if (emulator.runs === "wiiu") words.append(await keysBlock(), ownCemuBlock());
+    // RPCS3's is in Settings, beside its firmware.
+    const how = emulator.runs && INSTALLERS[emulator.runs];
+    if (how) {
+      const again = document.createElement("div");
+      again.className = "emu-keys";
+      const why = document.createElement("div");
+      why.className = "setting-hint";
+      why.textContent = `Reinstalling replaces ${emulator.name} itself. Your games, saves and settings stay as they are.`;
+      again.append(installer(again, emulator, how, true), why);
+      words.append(again);
+    }
     const side = document.createElement("div");
     side.className = "emu-side";
     side.innerHTML = `<span class="status go">Installed</span><span class="emu-ver"></span>`;

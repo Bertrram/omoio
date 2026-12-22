@@ -159,15 +159,15 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
 }
 
 /// The archive holds one folder, `Dolphin-x64`, around everything. It is
-/// dropped, so Dolphin.exe sits in Omoio's folder whatever the release. The
-/// archive carries nothing of the `User` folder, so settings and saves stay
-/// as they are through an update.
+/// dropped, so Dolphin.exe sits in Omoio's folder whatever the release.
+/// Nothing is ever unpacked into the `User` folder, so settings and saves
+/// stay as they are through an update or a second install.
 fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
     let top = dest.join(release::TOP_FOLDER);
     sevenz_rust2::decompress_file_with_extract_fn(archive, dest, |entry, reader, path| {
         // The library has already refused any name that climbs out of `dest`.
         match path.strip_prefix(&top) {
-            Ok(inner) if !inner.as_os_str().is_empty() => {
+            Ok(inner) if inner.components().next().is_some_and(|first| !first.as_os_str().eq_ignore_ascii_case("User")) => {
                 sevenz_rust2::default_entry_extract_fn(entry, reader, &dest.join(inner))
             }
             _ => Ok(true),
@@ -214,6 +214,32 @@ pub fn end_running(exe: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpacking_again_replaces_the_program_and_leaves_the_users_folder() {
+        let root = std::env::temp_dir().join(format!("omoio-dolphin-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |at: &str, text: &str| {
+            let path = root.join(at);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("new/Dolphin-x64/Dolphin.exe", "new");
+        write("new/Dolphin-x64/user/GC/EUR/Card A/a.gci", "an empty card");
+        write("dolphin/Dolphin.exe", "broken");
+        write("dolphin/User/GC/EUR/Card A/a.gci", "level 20");
+        write("dolphin/User/Config/Dolphin.ini", "settings");
+        let archive = root.join("new.7z");
+        sevenz_rust2::compress_to_path(root.join("new"), &archive).unwrap();
+
+        unpack(&archive, &root.join("dolphin")).unwrap();
+
+        let read = |at: &str| std::fs::read_to_string(root.join("dolphin").join(at)).unwrap();
+        assert_eq!(read("Dolphin.exe"), "new");
+        assert_eq!(read("User/GC/EUR/Card A/a.gci"), "level 20");
+        assert_eq!(read("User/Config/Dolphin.ini"), "settings");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// Needs the release archive on disk, so it runs only by hand:
     /// `OMOIO_DOLPHIN_7Z=<dolphin-2609a-x64.7z> cargo test unpacks_the_release -- --ignored`
