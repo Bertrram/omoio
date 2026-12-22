@@ -254,6 +254,32 @@ pub fn cancel_import(state: State<'_, InstallState>) {
     state.cancel_import.store(true, Ordering::Relaxed);
 }
 
+/// Where a game being unpacked is noted, for taking it away if Omoio is
+/// closed before it is whole.
+fn unpacking_note(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(omoio_data_dir(app)?.join("unpacking.txt"))
+}
+
+/// Deletes what an import left half unpacked when Omoio was closed in the
+/// middle of it. On a thread of its own, since it can be many gigabytes, and
+/// from a list read first, so an import begun meanwhile is never taken for
+/// one left behind.
+pub fn tidy_unpacking(app: &AppHandle) {
+    let Ok(note) = unpacking_note(app) else {
+        return;
+    };
+    let left: Vec<PathBuf> = crate::leftovers::noted(&note).into_iter().filter(|place| is_unpacking(place)).collect();
+    if !left.is_empty() {
+        std::thread::spawn(move || left.iter().for_each(|place| crate::leftovers::remove(&note, place)));
+    }
+}
+
+/// Only a folder named the way Omoio names one it unpacks into is ever
+/// deleted on the note's word.
+fn is_unpacking(place: &Path) -> bool {
+    place.file_name().is_some_and(|name| name.to_string_lossy().starts_with(import::UNPACKING))
+}
+
 /// Unpacks a compressed dump into the games folder, then imports what came out.
 #[tauri::command]
 pub async fn import_archive(
@@ -776,18 +802,31 @@ pub async fn import_game(app: AppHandle, path: String, state: State<'_, InstallS
 #[tauri::command]
 pub async fn find_game(app: AppHandle, title_id: String, path: String) -> Result<GameEntry, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let game = crate::backends::identify(Path::new(&path))?;
-        if game.title_id != title_id {
-            return Err("That's another game. Pick this game's folder or file.".to_string());
-        }
-        Library::edit(&library_path(&app)?, |library| {
+        let found = crate::backends::identify(Path::new(&path))?;
+        let game = Library::edit(&library_path(&app)?, |library| {
+            let game = found_again(library.games(), &title_id, found)
+                .ok_or("That's another game. Pick this game's folder or file.")?;
             library.upsert(game.clone());
-            Ok(())
+            Ok(game)
         })?;
         Ok(entry(&app, game))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The library's game `title_id` in the place it was `found`, under the id it
+/// has, since everything Omoio keeps for it is filed by that. `None` when what
+/// was found is another game.
+fn found_again(library: &[Game], title_id: &str, found: Game) -> Option<Game> {
+    let had = library.iter().find(|game| game.title_id == title_id)?;
+    let another = library.iter().any(|game| game.title_id == found.title_id && game.title_id != title_id);
+    let same = crate::backends::for_console(had.console).is_some_and(|backend| backend.is_same_game(had, &found));
+    if another || had.console != found.console || !same {
+        return None;
+    }
+    let title = if had.title_id == found.title_id { found.title } else { had.title.clone() };
+    Some(Game { title_id: had.title_id.clone(), title, update_version: had.update_version.clone(), ..found })
 }
 
 /// Why the game would start with nobody answering player 1, asked before
@@ -1256,21 +1295,44 @@ pub struct ScanProgress {
 #[derive(serde::Serialize)]
 pub struct ScanResult {
     pub added: usize,
+    /// Games the library had with their files gone, or only noted from the
+    /// catalogue, which play from where the scan found them now.
+    pub found_again: usize,
     pub already_there: usize,
     pub not_games: usize,
     /// PS3 disc images left out because they are encrypted and their key
     /// file isn't beside them, which the player can put right.
     pub encrypted: usize,
+    /// Wii U disc images left out for want of the user's keys.
+    pub without_keys: usize,
     pub cancelled: bool,
     /// The games added that may not run well, said once at the end rather
     /// than asked about one at a time across a whole drive.
     pub warnings: Vec<Warning>,
 }
 
+/// What the library has of a game a scan found.
+#[derive(Debug, PartialEq)]
+enum Known {
+    New,
+    /// Its files are gone from where they were, or it was only noted from
+    /// the catalogue and never had any.
+    Lost,
+    Here,
+}
+
+fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known {
+    match library.find(|had| had.title_id == found.title_id) {
+        None => Known::New,
+        Some(had) if had.is_set_up() && had.path.exists() => Known::Here,
+        Some(_) => Known::Lost,
+    }
+}
+
 /// Imports every dump under a folder in one pass.
 ///
-/// Anything already in the library is left alone rather than replaced, so a
-/// second scan over the same drive is harmless and quick.
+/// A game in the library that is where it was is left alone rather than
+/// replaced, so a second scan over the same drive is harmless and quick.
 #[tauri::command]
 pub async fn scan_folder(
     app: AppHandle,
@@ -1306,10 +1368,13 @@ pub async fn scan_folder(
         let library = Library::load(&library_file);
         let mut result = ScanResult {
             added: 0,
+            found_again: 0,
             already_there: 0,
             not_games: 0,
             encrypted: 0,
-            cancelled: false,
+            without_keys: 0,
+            // Stopped while still looking, perhaps before anything was found.
+            cancelled: cancel.load(Ordering::Relaxed),
             warnings: Vec::new(),
         };
         let mut added = Vec::new();
@@ -1321,9 +1386,18 @@ pub async fn scan_folder(
                 result.cancelled = true;
                 break;
             }
+            if let Some(why) = crate::backends::refuses(&app, &[dump.to_string_lossy().into_owned()]) {
+                if why == crate::backends::cemu::NEEDS_KEYS {
+                    result.without_keys += 1;
+                } else {
+                    result.not_games += 1;
+                }
+                continue;
+            }
             match crate::backends::identify(dump) {
                 Ok(game) => {
-                    if library.games().iter().chain(&found).any(|g| g.title_id == game.title_id) {
+                    let known = known(library.games().iter().chain(&found), &game);
+                    if known == Known::Here {
                         result.already_there += 1;
                     } else {
                         let _ = app.emit(
@@ -1335,9 +1409,13 @@ pub async fn scan_folder(
                                 title: game.title.clone(),
                             },
                         );
-                        added.push(Imported::of(&game));
+                        if known == Known::Lost {
+                            result.found_again += 1;
+                        } else {
+                            added.push(Imported::of(&game));
+                            result.added += 1;
+                        }
                         found.push(game);
-                        result.added += 1;
                     }
                 }
                 Err(why) if why == crate::import::Error::EncryptedImage.to_string() => result.encrypted += 1,
@@ -1347,10 +1425,12 @@ pub async fn scan_folder(
             }
         }
 
-        if result.added > 0 {
+        if !found.is_empty() {
             Library::edit(&library_file, |library| {
-                for game in found {
-                    if !library.games().iter().any(|g| g.title_id == game.title_id) {
+                for mut game in found {
+                    if known(library.games().iter(), &game) != Known::Here {
+                        // Omoio's own note, which the game's files don't hold.
+                        game.update_version = library.get_mut(&game.title_id).and_then(|had| had.update_version.clone());
                         library.upsert(game);
                     }
                 }
@@ -2553,4 +2633,89 @@ pub fn stop_figure_pictures() {
 #[tauri::command]
 pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
     crate::pads::held(&device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(title_id: &str, path: &Path) -> Game {
+        Game { path: path.to_path_buf(), ..Game::not_set_up(Console::Ps3, title_id.into(), title_id.into()) }
+    }
+
+    #[test]
+    fn a_scan_leaves_alone_only_a_game_that_is_where_it_was() {
+        let there = std::env::temp_dir();
+        let gone = there.join("omoio-never-here");
+        let library = [game("BLES00001", &there), game("BLES00002", &gone), game("BLES00003", Path::new(""))];
+        let known = |id| known(library.iter(), &game(id, &there));
+        assert_eq!(known("BLES00001"), Known::Here);
+        assert_eq!(known("BLES00002"), Known::Lost, "its drive has another letter now");
+        assert_eq!(known("BLES00003"), Known::Lost, "noted from the catalogue");
+        assert_eq!(known("BLES00004"), Known::New);
+    }
+
+    #[test]
+    fn a_game_found_again_keeps_the_id_everything_is_kept_under() {
+        let image = |title_id: &str, title: &str, path: &str| Game {
+            console: Console::WiiU,
+            title: title.into(),
+            ..game(title_id, Path::new(path))
+        };
+        let had = image("WUD0000000000001", "Skylanders Trap Team", "Q:\\gone\\Trap Team (Europe).wux");
+        let other = image("WUD0000000000002", "Other", "Q:\\gone\\Other.wux");
+        let library = [Game { update_version: Some("01.02".into()), ..had.clone() }, other.clone()];
+        let renamed = image("WUD0000000000003", "Skylanders Trap Team", "Q:\\new\\tt.wux");
+        let again = found_again(&library, &had.title_id, renamed.clone()).unwrap();
+        assert_eq!((again.title_id.as_str(), again.path.as_path()), ("WUD0000000000001", renamed.path.as_path()));
+        assert_eq!(again.update_version.as_deref(), Some("01.02"));
+        assert_eq!(found_again(&library, &had.title_id, other), None, "another game of the library's");
+        let swap_force = image("WUD0000000000004", "Skylanders SWAP Force", "Q:\\new\\sf.wux");
+        assert_eq!(found_again(&library, &had.title_id, swap_force), None);
+        assert_eq!(found_again(&[game("BLES00001", Path::new("Q:\\a"))], "BLES00001", game("BLES00002", Path::new("Q:\\b"))), None);
+    }
+
+    #[test]
+    fn a_restart_waits_for_what_it_would_cut_off() {
+        let state = InstallState::default();
+        assert_eq!(state.busy(None), None);
+        let importing = Marked::begin(&state.importing).unwrap();
+        assert!(Marked::begin(&state.importing).is_none(), "one at a time");
+        assert_eq!(state.busy(None).as_deref(), Some("importing a game"));
+        assert_eq!(state.busy(Some("Cemu")).as_deref(), Some("getting figure pictures"));
+        let installing = state.begin_install(&rpcs3::Rpcs3).unwrap();
+        assert_eq!(state.busy(None).as_deref(), Some("updating RPCS3"));
+        drop((importing, installing));
+        assert_eq!(state.busy(None), None);
+    }
+
+    #[test]
+    fn a_drives_own_trouble_is_never_called_a_damaged_archive() {
+        use std::io::{Error, ErrorKind};
+        let full = Error::from(ErrorKind::StorageFull);
+        assert!(not_written(&full, Some(4096)).contains("is full"));
+        assert!(not_written(&full, Some(50 << 30)).contains("too large"), "a FAT32 drive with room left");
+        assert_eq!(not_written(&Error::from(ErrorKind::NotFound), None), NO_GAMES_FOLDER);
+        assert!(not_written(&Error::from(ErrorKind::PermissionDenied), Some(1)).contains("Couldn't write"));
+    }
+
+    #[test]
+    fn only_a_folder_omoio_was_unpacking_into_is_tidied_away() {
+        assert!(is_unpacking(Path::new("D:\\Games\\.omoio-unpacking-Game (2)")));
+        assert!(!is_unpacking(Path::new("D:\\Games\\Game")));
+        assert!(!is_unpacking(Path::new("D:\\")));
+    }
+
+    /// The interface opens these in the browser, and Tauri opens only what
+    /// the capability lists.
+    #[test]
+    fn every_catalogue_credit_is_a_link_that_opens() {
+        let allowed = include_str!("../capabilities/default.json");
+        for backend in crate::backends::all() {
+            if let Some((_, url)) = backend.catalogue_source() {
+                let host = url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+                assert!(allowed.contains(&format!("\"{host}/*\"")), "{url}");
+            }
+        }
+    }
 }

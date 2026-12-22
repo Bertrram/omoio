@@ -56,20 +56,23 @@ fn file_name(name: &str) -> String {
     name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_lowercase()
 }
 
-/// The one disc image picked, or the one inside the folder picked, at the
-/// top or one level down, which is where an archive unpacks it. Two or more
-/// is not clear, so none. A file picked itself may be a .bin, which only its
-/// header says is a disc (`disc::is_picked_disc_name`).
+/// The one disc image picked, or the one inside the folder picked. Two or
+/// more is not clear, so none. A file picked itself may be a .bin, which only
+/// its header says is a disc (`disc::is_picked_disc_name`).
 fn disc_image(picked: &Path) -> Option<PathBuf> {
     if picked.is_file() && disc::is_picked_disc_name(&picked.to_string_lossy()) {
         return Some(picked.to_path_buf());
     }
+    let mut found = disc_images_in(picked);
+    (found.len() == 1).then(|| found.remove(0))
+}
+
+/// The disc images in a folder, at the top or one level down, which is where
+/// an archive unpacks them.
+fn disc_images_in(folder: &Path) -> Vec<PathBuf> {
     let is_image = |path: &Path| path.is_file() && disc::is_disc_name(&path.to_string_lossy());
-    if !picked.is_dir() {
-        return None;
-    }
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(picked).ok()?.flatten() {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
         if is_image(&path) {
             found.push(path);
@@ -79,7 +82,19 @@ fn disc_image(picked: &Path) -> Option<PathBuf> {
             }
         }
     }
-    (found.len() == 1).then(|| found.remove(0))
+    found
+}
+
+/// The one folder in the one picked that is an unpacked disc, as an archive
+/// of a game's folder unpacks. Two or more is not clear, so none.
+fn unpacked_inside(picked: &Path) -> Option<(PathBuf, disc::Disc)> {
+    let mut discs = std::fs::read_dir(picked)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter_map(|folder| Some((folder.clone(), disc::read_folder(&folder)?)));
+    let only = discs.next()?;
+    discs.next().is_none().then_some(only)
 }
 
 /// Where a Wii game's save keeps its banner in Dolphin's copy of the Wii's
@@ -101,6 +116,9 @@ fn find(picked: &Path) -> Option<(PathBuf, disc::Disc)> {
     if picked.is_dir() {
         if let Some(found) = disc::read_folder(picked) {
             return Some((picked.to_path_buf(), found));
+        }
+        if disc_images_in(picked).is_empty() {
+            return unpacked_inside(picked);
         }
     }
     let image = disc_image(picked)?;
@@ -248,6 +266,26 @@ impl Dolphin {
     }
 }
 
+/// A Wii channel (.wad) is installed into the console's own storage rather
+/// than played from a disc, and Omoio doesn't do that. Other games use the
+/// ending for their own files, as id Software's do, so one inside a game is
+/// left alone: the marks here are the PS3's and the Wii U's, and an unpacked
+/// Wii or GameCube disc's.
+fn channel_refusal(names: &[String]) -> Option<String> {
+    let a_game = |name: &String| {
+        let file = file_name(name);
+        matches!(file.as_str(), "param.sfo" | "meta.xml" | "main.dol")
+            || [".wua", ".wud", ".wux"].iter().any(|ending| file.ends_with(ending))
+            || disc::is_disc_name(name)
+    };
+    if names.iter().any(a_game) {
+        return None;
+    }
+    names.iter().any(|name| disc::is_channel_name(&file_name(name))).then(|| {
+        "This is a Wii channel (.wad), which Omoio doesn't install. Omoio takes Wii and GameCube disc images.".to_string()
+    })
+}
+
 const NOT_A_DISC: &str = "This doesn't look like a Wii or GameCube disc image.";
 
 impl super::EmulatorBackend for Dolphin {
@@ -294,15 +332,12 @@ impl super::EmulatorBackend for Dolphin {
         disc::is_disc_name(name)
     }
 
-    /// A Wii channel (.wad) is installed into the console's own storage rather
-    /// than played from a disc, and Omoio doesn't do that.
+    fn is_game_folder(&self, folder: &Path) -> bool {
+        disc::read_folder(folder).is_some_and(|found| console_of(&found.platform) == self.console)
+    }
+
     fn refuses(&self, _app: &AppHandle, names: &[String]) -> Option<String> {
-        if names.iter().any(|name| disc::is_disc_name(name)) {
-            return None;
-        }
-        names.iter().any(|name| disc::is_channel_name(&file_name(name))).then(|| {
-            "This is a Wii channel (.wad), which Omoio doesn't install. Omoio takes Wii and GameCube disc images.".to_string()
-        })
+        channel_refusal(names)
     }
 
     /// A GameCube disc's own banner, which is plain on the disc. A Wii disc's
@@ -668,6 +703,41 @@ impl super::EmulatorBackend for Dolphin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wad_inside_another_game_is_that_games_own_file() {
+        let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        assert!(channel_refusal(&names(&["D:\\Channel.wad"])).is_some());
+        assert!(channel_refusal(&names(&["Download/Channel.wad", "Download/readme.txt"])).is_some());
+        assert_eq!(channel_refusal(&names(&["Doom/PS3_GAME/PARAM.SFO", "Doom/PS3_GAME/USRDIR/doom.wad"])), None);
+        assert_eq!(channel_refusal(&names(&["Game\\meta\\meta.xml", "Game\\content\\a.wad"])), None);
+        assert_eq!(channel_refusal(&names(&["Game/files/a.wad", "Game/sys/main.dol"])), None);
+        assert_eq!(channel_refusal(&names(&["Game.iso", "extra.wad"])), None);
+    }
+
+    #[test]
+    fn a_disc_unpacked_in_a_folder_of_its_own_is_found() {
+        use crate::backends::EmulatorBackend;
+        let dir = std::env::temp_dir().join(format!("omoio-dolphin-inside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut boot = vec![0u8; 0x440];
+        boot[..6].copy_from_slice(b"SSPP52");
+        boot[0x18..0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
+        boot[0x20..0x24].copy_from_slice(b"Game");
+        let unpacked = |at: &str| {
+            let sys = dir.join(at).join("sys");
+            std::fs::create_dir_all(&sys).unwrap();
+            std::fs::write(sys.join("boot.bin"), &boot).unwrap();
+            std::fs::write(sys.join("main.dol"), b"x").unwrap();
+        };
+        unpacked("Game/DATA");
+        assert_eq!(find(&dir).unwrap().0, dir.join("Game"));
+        assert!(!WII.is_game_folder(&dir), "a scan goes on into the folder it is in");
+        assert!(WII.is_game_folder(&dir.join("Game")));
+        unpacked("Second");
+        assert!(find(&dir).is_none(), "two is not clear");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_disc_is_known_by_its_game_and_number() {

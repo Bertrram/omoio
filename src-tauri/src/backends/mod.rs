@@ -56,6 +56,16 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// Whether this very folder is one of this console's games, unpacked, and
+    /// not a folder one lies in. A scan asks it of every folder it meets.
+    fn is_game_folder(&self, folder: &Path) -> bool;
+
+    /// Whether `found`, which the player picked, is the library's game `had`,
+    /// to play from its new place.
+    fn is_same_game(&self, had: &Game, found: &Game) -> bool {
+        had.title_id == found.title_id
+    }
+
     /// Which of this console's games an archive holds, from the one small
     /// file in it that says, so it is known before anything is unpacked.
     /// `read` gives a file by its name in `names`, or `None` when getting it
@@ -708,6 +718,11 @@ pub fn games_inside(folder: &Path) -> usize {
 /// Whether any emulator takes this one file as a whole game.
 pub fn is_game_file(name: &str) -> bool {
     all().iter().any(|backend| backend.is_game_file(name))
+}
+
+/// Whether any emulator takes this very folder as a game.
+pub fn is_game_folder(folder: &Path) -> bool {
+    all().iter().any(|backend| backend.is_game_folder(folder))
 }
 
 /// Which game an archive holds, by whichever emulator can tell, before it is

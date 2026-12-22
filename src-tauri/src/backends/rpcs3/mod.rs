@@ -625,6 +625,10 @@ impl super::EmulatorBackend for Rpcs3 {
         saves::folder(app, kept_as)
     }
 
+    fn is_game_folder(&self, folder: &Path) -> bool {
+        crate::import::is_dump(folder)
+    }
+
     fn recognises(&self, path: &Path) -> bool {
         crate::import::recognises(path)
     }

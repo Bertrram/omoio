@@ -607,10 +607,14 @@ export interface ScanProgress {
 
 export interface ScanResult {
   added: number;
+  /// Games the library had without their files, which play again now.
+  found_again: number;
   already_there: number;
   not_games: number;
   /// PS3 disc images left out because their key file isn't beside them.
   encrypted: number;
+  /// Wii U disc images left out for want of the user's keys.
+  without_keys: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];

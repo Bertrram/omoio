@@ -360,10 +360,18 @@ function sheet(dropped?: string[]): void {
         : result.added === 1
           ? "1 game added."
           : `${result.added} games added.`,
+      result.found_again === 0
+        ? ""
+        : result.found_again === 1
+          ? "1 game found again."
+          : `${result.found_again} games found again.`,
       result.already_there > 0 ? `${result.already_there} already in your library.` : "",
       result.encrypted === 0
         ? ""
         : `${result.encrypted === 1 ? "1 disc image was" : `${result.encrypted} disc images were`} left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.`,
+      result.without_keys === 0
+        ? ""
+        : `${result.without_keys === 1 ? "1 Wii U disc image was" : `${result.without_keys} Wii U disc images were`} left out: Cemu needs your keys file for them, which you choose on the Emulators screen.`,
       result.cancelled ? "Stopped early." : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {
@@ -371,11 +379,9 @@ function sheet(dropped?: string[]): void {
       return;
     }
     sheet.innerHTML = `
-      <div class="sheet-h">${result.added > 0 ? "Games added" : "Nothing new"}</div>
+      <div class="sheet-h">${result.added > 0 ? "Games added" : result.found_again > 0 ? "Games found again" : "Nothing new"}</div>
       <div class="sheet-p">${
-        result.added === 0 && result.already_there === 0 && result.encrypted === 0 && !result.cancelled
-          ? "No games were found in that folder."
-          : lines.join(" ")
+        lines.join(" ") || "No games were found in that folder."
       }</div>
       <div class="sheet-actions">
         <button class="btn solid" id="scan-done">Done</button>
