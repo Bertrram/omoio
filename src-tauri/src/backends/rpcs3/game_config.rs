@@ -94,6 +94,10 @@ const CURATED: &[Curated] = &[
     choice("Core", "SPU Decoder", "SPU decoder", "As above, for the PS3's other processors.", &["Recompiler (LLVM)", "Recompiler (ASMJIT)", "Interpreter (dynamic)", "Interpreter (static)"]),
     choice("Core", "SPU Block Size", "SPU block size", "Larger blocks can be faster and can break games.", &["Safe", "Mega", "Giga"]),
     choice("Core", "SPU XFloat Accuracy", "SPU float accuracy", "Lower accuracy is faster and can corrupt graphics or physics.", &["Accurate", "Approximate", "Relaxed", "Inaccurate"]),
+    // RPCS3 reads it as it prepares the game, after the game's own file
+    // (Emu/Cell/PPUThread.cpp `jit_core_allocator` line 3879, Emu/System.cpp
+    // lines 1828 and 2077, RPCS3/rpcs3 7172747, read 22 December 2026).
+    number("Core", "Max LLVM Compile Threads", "Threads for preparing the game", "0 uses the whole processor, which makes a first start as short as it gets. If the PC gets too hot, try half its threads. A PC that switches itself off has a cooling or power problem of its own.", 0, 32),
     number("Core", "Preferred SPU Threads", "Preferred SPU threads", "0 lets RPCS3 decide, which is usually right.", 0, 6),
     switch("Core", "SPU loop detection", "SPU loop detection", "Occasionally helps games that stutter."),
     choice("Audio", "Renderer", "Audio backend", "Try another if sound crackles or is silent.", &["Cubeb", "XAudio2", "FAudio", "Null"]),
