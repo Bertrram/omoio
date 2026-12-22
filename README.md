@@ -356,19 +356,19 @@ way.
 <summary>Which controllers work?</summary>
 <br>
 
-Xbox controllers, and other pads that speak XInput, work in all three
-emulators. So do PS5 and PS4 controllers (DualSense, DualSense Edge and
-DualShock 4), without DS4Windows, over a cable or Bluetooth, and the Switch Pro
-Controller. An 8BitDo pad
-works set to its XInput mode, and in RPCS3 and Cemu set to its Switch mode too.
-Other pads work in RPCS3 through SDL, but not in Cemu or Dolphin yet. A Switch
-Pro Controller works in Omoio's menus with Steam running too. Plug a pad
-in before you press Play, since Omoio tells Cemu and Dolphin about the pads it
-finds then. A PlayStation or Switch pad on its own is player 1 without being
-picked. You set one layout on the Controller screen and Omoio uses it
-everywhere, for up to four players. Every button is labelled with what it does
-on PS3, Wii U, Wii, GameCube and 3DS, and you change one by picking its label and
-pressing the new button. Big Picture has the same screen, used with the pad.
+Xbox controllers, and other pads that speak XInput, work on every system. So do
+PS5 and PS4 controllers (DualSense, DualSense Edge and DualShock 4), without
+DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo
+pad works set to its XInput mode, and in RPCS3 and Cemu set to its Switch mode
+too. Other pads work in RPCS3 and Azahar through SDL, but not in Cemu or
+Dolphin yet. A Switch Pro Controller works in Omoio's menus with Steam running
+too. Plug a pad in before you press Play, since Omoio tells Cemu and Dolphin
+about the pads it finds then. A 3DS game takes one plugged in later too. A
+PlayStation or Switch pad on its own is player 1 without being picked. You set
+one layout on the Controller screen and Omoio uses it everywhere, for up to
+four players. Every button is labelled with what it does on PS3, Wii U, Wii,
+GameCube and 3DS, and you change one by picking its label and pressing the new
+button. Big Picture has the same screen, used with the pad.
 
 A Wii game plays as a Wii Remote with a Nunchuk. The left stick is the
 Nunchuk's stick, and the right stick moves the pointer. A and B are the bottom and right
