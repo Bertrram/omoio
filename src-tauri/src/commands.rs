@@ -347,33 +347,65 @@ fn unpacking_note(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Deletes what an import left half unpacked when Omoio was closed in the
-/// middle of it. On a thread of its own, since it can be many gigabytes, and
-/// from a list read first, so an import begun meanwhile is never taken for
-/// one left behind.
+/// middle of it, and adds a game that was whole by then to the library. On a
+/// thread of its own, since it can be many gigabytes, and from a list read
+/// first, so an import begun meanwhile is never taken for one left behind.
 pub fn tidy_unpacking(app: &AppHandle) {
     let Ok(note) = unpacking_note(app) else {
         return;
     };
     let left = left_unpacking(&note);
     if !left.is_empty() {
+        let app = app.clone();
         std::thread::spawn(move || {
             for place in &left {
-                if !place.exists() || archive::clear(place) {
-                    crate::leftovers::remove(&note, place);
+                // Only a folder named the way Omoio names one it unpacks
+                // into is ever deleted on the note's word.
+                if archive::is_partial(place) {
+                    if !place.exists() || archive::clear(place) {
+                        crate::leftovers::remove(&note, place);
+                    }
+                } else if library_path(&app).is_ok_and(|library| add_unpacked(&library, &note, place)) {
+                    let _ = app.emit("library-changed", ());
                 }
             }
         });
     }
 }
 
-/// The folders noted as being unpacked that nobody is unpacking any more:
+/// The folders noted as being unpacked that nobody is importing any more:
 /// none while another Omoio runs, since they may be the game it is importing.
 fn left_unpacking(note: &Path) -> Vec<PathBuf> {
-    let mut left = crate::leftovers::noted(note);
-    // Only a folder named the way Omoio names one it unpacks into is ever
-    // deleted on the note's word.
-    left.retain(|place| archive::is_partial(place));
+    let left = crate::leftovers::noted(note);
     if left.is_empty() || crate::backends::processes::only_omoio() { left } else { Vec::new() }
+}
+
+/// Adds the game in a folder Omoio unpacked whole, but was closed before it
+/// had added, and says whether it did. It stays noted while its drive isn't
+/// there or the library can't be saved.
+fn add_unpacked(library: &Path, note: &Path, place: &Path) -> bool {
+    if !place.exists() {
+        if place.ancestors().last().is_some_and(Path::exists) {
+            crate::leftovers::forget(note, place);
+        }
+        return false;
+    }
+    let Ok(mut game) = crate::backends::identify(place) else {
+        crate::leftovers::forget(note, place);
+        return false;
+    };
+    let added = Library::edit(library, |library| {
+        crate::backends::keep_known_id(&mut game, library.games());
+        let had = library.games().iter().any(|had| had.title_id == game.title_id && had.path.exists());
+        if !had {
+            library.upsert(game);
+        }
+        Ok(!had)
+    });
+    if added.is_ok() {
+        crate::leftovers::forget(note, place);
+    }
+    added.unwrap_or(false)
 }
 
 /// Unpacks a compressed dump into the games folder, then imports what came out.
@@ -389,6 +421,7 @@ pub async fn import_archive(
     let games_folder = Settings::load(&settings_path(&app)?)
         .games_folder
         .ok_or("Choose a games folder first.")?;
+    let note = unpacking_note(&app)?;
 
     tauri::async_runtime::spawn_blocking(move || {
         let cancelled = || cancel.load(Ordering::Relaxed);
@@ -407,9 +440,7 @@ pub async fn import_archive(
         // One level is opened; the copy in between goes as soon as it is
         // done, or at a later start should Omoio be closed meanwhile.
         if found.is_err() && archive::archives_inside(&dest).len() == 1 {
-            let note = unpacking_note(&app)?;
-            let outer = archive::as_part(&dest);
-            crate::leftovers::add(&note, &outer);
+            let outer = on_its_way_out(&note, &dest);
             let unpacked = match archive::archives_inside(&outer).as_slice() {
                 [inner] => unpack_archive(&app, inner, &games_folder, &cancel),
                 _ => Err(ARCHIVES_INSIDE.to_string()),
@@ -423,12 +454,12 @@ pub async fn import_archive(
             Err(e) => {
                 let e = if archive::archives_inside(&dest).is_empty() { e } else { ARCHIVES_INSIDE.to_string() };
                 // Nothing importable came out, so don't leave it behind.
-                let _ = std::fs::remove_dir_all(&dest);
+                crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
                 return Err(for_an_archive(&e));
             }
         };
         if cancelled() {
-            let _ = std::fs::remove_dir_all(&dest);
+            crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
             return Err("cancelled".to_string());
         }
         // A disc image in an archive can't be named before it is unpacked
@@ -441,19 +472,38 @@ pub async fn import_archive(
             .iter()
             .any(|had| had.title_id == game.title_id && had.path.exists() && !had.path.starts_with(&dest))
         {
-            let _ = std::fs::remove_dir_all(&dest);
+            crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
             return Err("That game is already in your library.".to_string());
         }
 
         Library::edit(&library_path(&app)?, |library| {
             library.upsert(game.clone());
             Ok(())
+        })
+        .map_err(|why| {
+            crate::omoio_log::line(&format!("Import: couldn't add the unpacked game: {why}"));
+            NOT_ADDED.to_string()
         })?;
+        crate::leftovers::forget(&note, &dest);
         Ok(entry(&app, game))
     })
     .await
     .map_err(|e| e.to_string())?
 }
+
+/// Makes a whole folder a part again before it is deleted, on disk and in
+/// the note, so one deleted only half is never added to the library later.
+fn on_its_way_out(note: &Path, folder: &Path) -> PathBuf {
+    let part = archive::as_part(folder);
+    if part != folder {
+        crate::leftovers::add(note, &part);
+    }
+    crate::leftovers::forget(note, folder);
+    part
+}
+
+/// It is noted, so the next start adds it (`add_unpacked`).
+const NOT_ADDED: &str = "The game is unpacked, but Omoio couldn't save it in your game list. Restart Omoio and it is added, without unpacking it again.";
 
 const ARCHIVES_INSIDE: &str =
     "This archive holds other archives, not a game. Unpack it with another program, then import the game inside.";
@@ -3129,6 +3179,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_game_unpacked_but_not_added_is_added_later() {
+        use crate::core::ctr::tests::{program, TITLE};
+        let dir = std::env::temp_dir().join(format!("omoio-unpacked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (library, note, place) = (dir.join("library.json"), dir.join("unpacking.txt"), dir.join("Game"));
+        std::fs::create_dir_all(&place).unwrap();
+        std::fs::write(place.join("Game.cxi"), program(TITLE)).unwrap();
+        std::fs::write(&library, "{}").unwrap();
+        crate::leftovers::add(&note, &place);
+
+        let locked = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 0)
+            .open(&library)
+            .unwrap();
+        assert!(!add_unpacked(&library, &note, &place));
+        assert_eq!(crate::leftovers::noted(&note), [place.clone()], "tried again at the next start");
+        drop(locked);
+        assert!(add_unpacked(&library, &note, &place));
+        assert_eq!(Library::load(&library).games()[0].path, place.join("Game.cxi"));
+        assert!(!note.exists());
+
+        // One that couldn't be used is never added, however little of it
+        // could be deleted.
+        crate::leftovers::add(&note, &place);
+        let part = on_its_way_out(&note, &place);
+        assert!(archive::is_partial(&part) && part.exists());
+        assert_eq!(crate::leftovers::noted(&note), [part.clone()]);
+        std::fs::rename(&part, &place).unwrap();
+        crate::leftovers::forget(&note, &part);
+
+        // A second copy of it, or a folder with no game in it, is only
+        // forgotten.
+        let (second, empty) = (dir.join("Game (2)"), dir.join("Empty"));
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::write(second.join("Game.cxi"), program(TITLE)).unwrap();
+        for folder in [&second, &empty, &dir.join("Gone")] {
+            crate::leftovers::add(&note, folder);
+            assert!(!add_unpacked(&library, &note, folder));
+            assert!(!note.exists());
+        }
+        assert!(second.exists());
+        assert_eq!(Library::load(&library).games().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn game(title_id: &str, path: &Path) -> Game {
         Game { path: path.to_path_buf(), ..Game::not_set_up(Console::Ps3, title_id.into(), title_id.into()) }
     }
@@ -3188,7 +3284,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("omoio-second-{}", std::process::id()));
         let (note, part) = (dir.join("unpacking.txt"), dir.join("Game.omoio-part"));
         crate::leftovers::add(&note, &part);
-        crate::leftovers::add(&note, &dir.join("Game"));
         assert_eq!(left_unpacking(&note), [part.clone()], "left behind by an Omoio that is gone");
         let mut second = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "commands::tests::a_second_omoio_leaves_the_game_the_first_one_unpacks"])

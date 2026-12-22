@@ -196,7 +196,8 @@ fn partial(folder: &Path) -> PathBuf {
 /// Unpacks into a folder of its own in `parent`, named after the archive,
 /// and gives that folder once everything is in it. The folder is in `note`
 /// while it is a part (leftovers.rs), so one that Omoio was closed in the
-/// middle of goes at a later start.
+/// middle of goes at a later start. Whole, it is there by its own name until
+/// the caller has done something with it.
 pub fn unpack(
     path: &Path,
     kind: Kind,
@@ -218,6 +219,9 @@ pub fn unpack(
         Ok(Err(cancelled)) => Ok(Err(cancelled)),
         Err(why) => Err(why),
     };
+    if let Ok(Ok(whole)) = &outcome {
+        crate::leftovers::add(note, whole);
+    }
     // Renamed, it is only forgotten.
     crate::leftovers::remove(note, &part);
     outcome
@@ -823,7 +827,7 @@ mod tests {
         assert!(looked > 0);
         let dest = dest.unwrap().unwrap();
         assert_eq!(dest, games.join("Game"));
-        assert!(crate::leftovers::noted(&note).is_empty());
+        assert_eq!(crate::leftovers::noted(&note), [dest.clone()], "until it is in the library");
         assert!(dest.join("PS3_GAME").join("USRDIR").join("DATA.BIN").is_file());
         assert_eq!(found(), [dest.clone()]);
 

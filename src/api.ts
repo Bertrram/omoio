@@ -156,6 +156,11 @@ export function libraryNotice(): Promise<string | null> {
   return invoke("library_notice");
 }
 
+/// A game Omoio had unpacked before it was closed is in the library now.
+export function onLibraryChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("library-changed", () => handler());
+}
+
 export function importGame(path: string): Promise<Game> {
   return invoke("import_game", { path });
 }

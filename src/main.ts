@@ -16,6 +16,7 @@ import {
   onGameRefused,
   onGameStarted,
   onGameStopped,
+  onLibraryChanged,
   onPadNotFound,
   onSessionKept,
   onStartAsked,
@@ -169,6 +170,8 @@ const versionsRead = Promise.allSettled([
 const gamesRead = listGames()
   .then((games) => store.setGames(games))
   .finally(startUpdateChecks);
+
+void onLibraryChanged(() => void listGames().then((games) => store.setGames(games)));
 
 // Whatever a load of the game list had to keep or couldn't open is said
 // each time the list comes in, not only at start-up, so a problem met while
