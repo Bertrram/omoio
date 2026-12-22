@@ -17,7 +17,7 @@
 
 use crate::core::tga::{self, Picture};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 
 /// The unit an NCSD's and an NCCH's offsets and sizes are counted in.
 const UNIT: u64 = 0x200;
@@ -30,7 +30,8 @@ const CUT_SHORT: &str = "This 3DS game's file is cut short or damaged. Copy the 
 const UPDATE: &str = "This is an update for a 3DS game, which Omoio doesn't install yet. Import the game itself.";
 const ADD_ON: &str = "This is an add-on for a 3DS game, which Omoio doesn't install yet. Import the game itself.";
 const NOT_A_GAME: &str = "This is a part of the 3DS's own software, not a game.";
-const COMPRESSED: &str = "This 3DS game is compressed, and Omoio doesn't take those yet. Import the uncompressed file.";
+const DSI_GAME: &str = "This is a DSi game, which Omoio doesn't play.";
+pub const COMPRESSED: &str = "This 3DS game is compressed, and Omoio doesn't take those yet. Import the uncompressed file.";
 
 /// What the first bytes of a file say it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,8 +160,54 @@ fn takes(title_id: u64) -> Result<(), &'static str> {
         0x0004_0000 | 0x0004_0002 => Ok(()),
         0x0004_000E => Err(UPDATE),
         0x0004_008C => Err(ADD_ON),
+        0x0004_8004 => Err(DSI_GAME),
         _ => Err(NOT_A_GAME),
     }
+}
+
+/// How much of a file `from_start` needs: a card image's program starts at
+/// 0x4000, and what is read of it is its first 0x600.
+pub const START: usize = 0x8000;
+
+/// What the start of a game's file already says, for one still packed in an
+/// archive: which title it is, or why it can't be taken. `None` when only the
+/// whole file can say.
+pub fn from_start(start: &[u8]) -> Result<Option<u64>, &'static str> {
+    let mut file = Cursor::new(start);
+    let at = match kind(&mut file) {
+        Some(Kind::Card) => bytes(&mut file, 0x120).map(|at| u64::from(u32::from_le_bytes(at)) * UNIT),
+        Some(Kind::Program) => Some(0),
+        Some(Kind::Compressed) => return Err(COMPRESSED),
+        _ => None,
+    };
+    let Some((header, extended)) = at.and_then(|at| Some((bytes(&mut file, at)?, bytes(&mut file, at + 0x200)?))) else {
+        return Ok(None);
+    };
+    if &header[0x100..0x104] != b"NCCH" {
+        return Ok(None);
+    }
+    if !names_itself(&header, &extended) {
+        return Err(ENCRYPTED);
+    }
+    if !says_plain(&header) {
+        return Err(MARKED_ENCRYPTED);
+    }
+    let title_id = u64_at(&header, 0x118);
+    takes(title_id)?;
+    Ok(Some(title_id))
+}
+
+fn says_plain(header: &[u8; 0x200]) -> bool {
+    header[0x18F] & 4 != 0
+}
+
+/// Whether the extended header, which every program that starts has, is
+/// plain.
+fn names_itself(header: &[u8; 0x200], extended: &[u8; 0x400]) -> bool {
+    u32_at(header, 0x180) == 0
+        || is_hash_of(extended, &header[0x160..0x180])
+        // A changed game's hashes no longer match, but it still names itself.
+        || u64_at(extended, 0x200) == u64_at(header, 0x118)
 }
 
 fn read_program(file: &mut (impl Read + Seek), kind: Kind, program: Part) -> Result<Game, &'static str> {
@@ -182,12 +229,8 @@ fn read_program(file: &mut (impl Read + Seek), kind: Kind, program: Part) -> Res
         return Err(CUT_SHORT);
     }
 
-    // The extended header, which every program that starts has.
     let extended: [u8; 0x400] = bytes(file, program.at + 0x200).ok_or(CUT_SHORT)?;
-    let mut plain = u32_at(&header, 0x180) == 0
-        || is_hash_of(&extended, &header[0x160..0x180])
-        // A changed game's hashes no longer match, but it still names itself.
-        || u64_at(&extended, 0x200) == title_id;
+    let mut plain = names_itself(&header, &extended);
     let mut icon = None;
     if let Some(files) = files {
         let list: [u8; 0x200] = bytes(file, files.at).ok_or(CUT_SHORT)?;
@@ -201,8 +244,7 @@ fn read_program(file: &mut (impl Read + Seek), kind: Kind, program: Part) -> Res
     if let Some(data) = data {
         plain &= bytes(file, data.at) == Some(*b"IVFC");
     }
-    let says_plain = header[0x18F] & 4 != 0;
-    match (says_plain, plain) {
+    match (says_plain(&header), plain) {
         (_, false) => return Err(ENCRYPTED),
         (false, true) => return Err(MARKED_ENCRYPTED),
         (true, true) => {}
@@ -306,7 +348,6 @@ pub fn icon_png(game: &Game) -> Option<Vec<u8>> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::io::Cursor;
 
     pub const TITLE: u64 = 0x0004_0000_000F_F0A0;
 
@@ -438,6 +479,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_start_of_a_file_says_which_game_it_is_or_that_it_is_encrypted() {
+        let start = |file: &[u8]| from_start(&file[..file.len().min(START)]);
+        let mut plain = program(TITLE);
+        assert_eq!(start(&card(&plain)), Ok(Some(TITLE)));
+        assert_eq!(start(&plain), Ok(Some(TITLE)));
+        assert_eq!(from_start(&card(&plain)[..0x4100]), Ok(None), "too little to tell");
+        assert_eq!(start(&package(TITLE, &plain, false)), Ok(None));
+        assert_eq!(start(&b"3D Studio's own .3ds".repeat(40)), Ok(None));
+        let update = 0x0004_000E_000F_F0A0;
+        assert_eq!(start(&card(&program(update))), Err(UPDATE));
+        plain[0x18F] = 0;
+        assert_eq!(start(&card(&plain)), Err(MARKED_ENCRYPTED));
+        scramble(&mut plain[0x200..0xA00]);
+        assert_eq!(start(&card(&plain)), Err(ENCRYPTED));
+    }
+
+    #[test]
     fn a_changed_game_whose_hashes_no_longer_match_is_taken() {
         let mut file = program(TITLE);
         file[0x160..0x180].fill(0);
@@ -447,7 +505,7 @@ pub(crate) mod tests {
 
     #[test]
     fn updates_add_ons_and_system_software_are_refused_in_their_own_words() {
-        for (upper, why) in [(0x0004_000Eu64, UPDATE), (0x0004_008C, ADD_ON), (0x0004_0010, NOT_A_GAME)] {
+        for (upper, why) in [(0x0004_000Eu64, UPDATE), (0x0004_008C, ADD_ON), (0x0004_8004, DSI_GAME), (0x0004_0010, NOT_A_GAME)] {
             let id = upper << 32 | 0xF_F0A0;
             assert_eq!(read(&package(id, &program(id), false)).unwrap_err(), why);
             assert_eq!(read(&program(id)).unwrap_err(), why);

@@ -257,6 +257,16 @@ pub async fn import_archive(
             }
         }
 
+        // The same for a 3DS game, which says it in the start of its one
+        // large file.
+        let started = crate::backends::packed_start(&names, &|name, count| archive::read_start(&source, kind, name, count))?;
+        if let Some(id) = started {
+            let library = Library::load(&library_path(&app)?);
+            if library.games().iter().any(|had| had.title_id == id && had.path.exists()) {
+                return Err("That game is already in your library.".to_string());
+            }
+        }
+
         let needed = archive::unpacked_size(&source, kind).map_err(unreadable_archive)?;
         let free = free_space(&games_folder);
         if free.is_some_and(|free| free < needed) {
@@ -1151,9 +1161,11 @@ pub struct ScanResult {
     /// file isn't beside them, which the player can put right.
     pub encrypted: usize,
     /// 3DS games left out because they are encrypted, which Omoio doesn't
-    /// take, and 3DS packages (.cia), each of which has to be unpacked.
+    /// take, 3DS packages (.cia), each of which has to be unpacked, and 3DS
+    /// games in Azahar's compressed form.
     pub encrypted_3ds: usize,
     pub packages: usize,
+    pub compressed_3ds: usize,
     pub cancelled: bool,
     /// The games added that may not run well, said once at the end rather
     /// than asked about one at a time across a whole drive.
@@ -1204,11 +1216,13 @@ pub async fn scan_folder(
             encrypted: 0,
             encrypted_3ds: 0,
             packages: 0,
+            compressed_3ds: 0,
             cancelled: false,
             warnings: Vec::new(),
         };
         let mut added = Vec::new();
         let mut found = Vec::new();
+        let mut packages = Vec::new();
 
         let total = dumps.len();
         for (done, dump) in dumps.iter().enumerate() {
@@ -1239,10 +1253,21 @@ pub async fn scan_folder(
                 Err(why) if why == crate::core::ctr::ENCRYPTED || why == crate::core::ctr::MARKED_ENCRYPTED => {
                     result.encrypted_3ds += 1
                 }
-                Err(why) if why == crate::backends::azahar::PACKAGE => result.packages += 1,
+                Err(why) if why == crate::backends::azahar::PACKAGE => packages.push(dump),
+                Err(why) if why == crate::core::ctr::COMPRESSED => result.compressed_3ds += 1,
                 // A folder that is not a game, or is an update rather than a
                 // title, is not a failure worth stopping a whole drive for.
                 Err(_) => result.not_games += 1,
+            }
+        }
+        // A package whose game is there already has nothing left to import.
+        // Asked last, since the game may have come later in the same scan.
+        for package in packages {
+            match crate::backends::azahar::in_package(package) {
+                Ok(game) if library.games().iter().chain(&found).any(|g| g.title_id == game.title_id) => {
+                    result.already_there += 1
+                }
+                _ => result.packages += 1,
             }
         }
 

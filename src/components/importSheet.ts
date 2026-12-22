@@ -364,6 +364,9 @@ function sheet(dropped?: string[]): void {
       result.packages === 0
         ? ""
         : `${result.packages === 1 ? "1 .cia file was" : `${result.packages} .cia files were`} left out: each has to be unpacked, so import them one at a time.`,
+      result.compressed_3ds === 0
+        ? ""
+        : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
       result.cancelled ? "Stopped early." : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {

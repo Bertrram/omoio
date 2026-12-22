@@ -123,6 +123,39 @@ fn read_within(path: &Path, kind: Kind, name: &str, most_ahead: u64) -> Option<V
     }
 }
 
+/// The first `count` bytes of a file in the archive, however large the file
+/// is. `None` when it isn't the first one in its part of a 7z, since what is
+/// packed before it would have to be decoded to reach it.
+pub fn read_start(path: &Path, kind: Kind, name: &str, count: usize) -> Option<Vec<u8>> {
+    let mut start = Vec::new();
+    match kind {
+        Kind::Package => return None,
+        Kind::Zip => {
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+            let entry = archive.by_name(name).ok()?;
+            entry.take(count as u64).read_to_end(&mut start).ok()?;
+        }
+        Kind::SevenZip => {
+            let index = open_7z(path).ok()?;
+            let archive = index.archive();
+            let at = archive.files.iter().position(|file| file.name == name)?;
+            let block = archive.stream_map.file_block_index.get(at).copied().flatten()?;
+            if archive.stream_map.block_first_file_index.get(block) != Some(&at) {
+                return None;
+            }
+            let password = sevenz_rust2::Password::empty();
+            let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+            sevenz_rust2::BlockDecoder::new(1, block, archive, &password, &mut file)
+                .for_each_entries(&mut |_, data| {
+                    data.take(count as u64).read_to_end(&mut start)?;
+                    Ok(false)
+                })
+                .ok()?;
+        }
+    }
+    Some(start)
+}
+
 #[derive(Debug)]
 pub struct Cancelled;
 
@@ -549,6 +582,33 @@ mod tests {
 
         assert_eq!(read_small(&path, Kind::Zip, "Game/PS3_GAME/PARAM.SFO").as_deref(), Some(&b"sfo"[..]));
         assert_eq!(read_small(&path, Kind::Zip, "Game/PS3_GAME/ICON0.PNG"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_start_of_a_large_file_comes_out_by_itself() {
+        use std::io::Write;
+        let dir = scratch("start");
+        let game: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
+        let zipped = dir.join("game.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zipped).unwrap());
+        zip.start_file("Game/Game.3ds", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(&game).unwrap();
+        zip.finish().unwrap();
+        assert_eq!(read_start(&zipped, Kind::Zip, "Game/Game.3ds", 1000).as_deref(), Some(&game[..1000]));
+        assert_eq!(read_start(&zipped, Kind::Zip, "Game/Other.3ds", 1000), None);
+
+        let packed = dir.join("game.7z");
+        let mut writer = sevenz_rust2::ArchiveWriter::create(&packed).unwrap();
+        writer
+            .push_archive_entries(
+                ["Game.3ds", "Second.3ds"].map(sevenz_rust2::ArchiveEntry::new_file).to_vec(),
+                [&game[..], &game[..]].map(sevenz_rust2::SourceReader::new).into_iter().collect(),
+            )
+            .unwrap();
+        writer.finish().unwrap();
+        assert_eq!(read_start(&packed, Kind::SevenZip, "Game.3ds", 1000).as_deref(), Some(&game[..1000]));
+        assert_eq!(read_start(&packed, Kind::SevenZip, "Second.3ds", 1000), None, "behind the first");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

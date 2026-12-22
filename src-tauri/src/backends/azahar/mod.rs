@@ -53,7 +53,8 @@ fn kind(path: &Path) -> Option<ctr::Kind> {
 
 /// The one 3DS file picked, or the one inside the folder picked, at the top
 /// or one level down, which is where an archive unpacks it. Two or more is
-/// not clear, so none. A file's name isn't enough: 3D Studio's models are
+/// not clear, so none. One Azahar plays goes before those it doesn't, as
+/// homebrew comes as a .3dsx and a .cia side by side. A file's name isn't enough: 3D Studio's models are
 /// named .3ds too. A program picked by hand may be an .app, as the console
 /// itself names it.
 fn game_file(picked: &Path) -> Option<PathBuf> {
@@ -64,12 +65,30 @@ fn game_file(picked: &Path) -> Option<PathBuf> {
     let files = |dir: &Path| -> Vec<PathBuf> {
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect()
     };
-    let mut found: Vec<PathBuf> = files(picked)
+    let found: Vec<PathBuf> = files(picked)
         .into_iter()
         .flat_map(|path| if path.is_dir() { files(&path) } else { vec![path] })
         .filter(|path| is_named(path) && path.is_file() && kind(path).is_some())
         .collect();
+    let (mut played, mut others): (Vec<_>, Vec<_>) = found.into_iter().partition(|path| is_played(path));
+    let found = if played.is_empty() { &mut others } else { &mut played };
     (found.len() == 1).then(|| found.remove(0))
+}
+
+fn is_played(path: &Path) -> bool {
+    PLAYED.contains(&extension(&path.to_string_lossy()).as_str())
+}
+
+/// Whether what was picked is, or holds, one game in a form Azahar plays.
+pub fn plays(picked: &Path) -> bool {
+    game_file(picked).is_some_and(|file| is_played(&file))
+}
+
+/// Whether a name in an archive may belong to another console's game, which
+/// the archive is then left to be unpacked for.
+fn may_be_another_consoles(name: &str) -> bool {
+    crate::backends::dolphin::disc::is_disc_name(name)
+        || ["sfo", "xml", "bin", "wua", "wud", "wux"].contains(&extension(name).as_str())
 }
 
 /// The library's id: the title's own, or for homebrew, which has none, one
@@ -113,11 +132,24 @@ fn refusal(log: &str) -> Option<&'static str> {
     if log.contains("Encountered unsupported GBA Virtual Console code section") {
         return Some("This is a Game Boy Advance game sold for the 3DS, and Azahar can't play those.");
     }
+    // `GRenderWindow::LoadOpenGL`, citra_qt/bootmanager.cpp.
+    if log.contains("GPU does not support OpenGL") {
+        return Some("Azahar needs OpenGL 4.3, which this graphics card or its driver doesn't have. Update the graphics driver, then try again.");
+    }
+    if log.contains("Failed to initialize system") {
+        return Some("Azahar couldn't start. Update the graphics driver, then try again.");
+    }
     ["Failed to obtain loader for", "Failed to determine system mode", "Failed to load ROM"]
         .iter()
         .any(|said| log.contains(said))
         .then_some("Azahar couldn't start this game. Its file may be damaged or incomplete.")
 }
+
+/// What is said when Azahar has neither started the game nor written why, as
+/// when Windows has no OpenGL to give it: it then only puts up a message
+/// (`GRenderWindow::InitializeOpenGL` and `LoadOpenGL`, bootmanager.cpp).
+const NOT_STARTED: &str =
+    "Azahar didn't get this game started within a minute. Update the graphics driver, then try again.";
 
 impl super::EmulatorBackend for Azahar {
     fn console(&self) -> Console {
@@ -152,15 +184,29 @@ impl super::EmulatorBackend for Azahar {
         Ok(describe(file, found))
     }
 
-    /// A .cia too, so a scan can say it found one.
+    /// The ones Azahar doesn't play too, so a scan can say it found them.
     fn is_game_file(&self, name: &str) -> bool {
-        let extension = extension(name);
-        PLAYED.contains(&extension.as_str()) || extension == "cia"
+        is_named(Path::new(name))
     }
 
-    fn refuses(&self, _app: &AppHandle, names: &[String]) -> Option<String> {
-        let any = |of: &[&str]| names.iter().any(|name| of.contains(&extension(name).as_str()));
-        (any(&["cia"]) && !any(&PLAYED)).then(|| PACKAGE.to_string())
+    /// Homebrew has no id to give, and is known only once it is unpacked.
+    fn packed_start(
+        &self,
+        names: &[String],
+        read: &dyn Fn(&str, usize) -> Option<Vec<u8>>,
+    ) -> Result<Option<String>, String> {
+        if names.iter().any(|name| may_be_another_consoles(name)) {
+            return Ok(None);
+        }
+        let mut played = names.iter().filter(|name| is_played(Path::new(name)));
+        match (played.next(), played.next()) {
+            (Some(name), None) => match read(name, ctr::START) {
+                Some(start) => Ok(ctr::from_start(&start)?.map(|id| format!("{id:016X}"))),
+                None => Ok(None),
+            },
+            (None, _) if names.iter().any(|name| extension(name) == "cia") => Err(PACKAGE.to_string()),
+            _ => Ok(None),
+        }
     }
 
     fn icon(&self, _app: &AppHandle, game: &Game) -> Option<Vec<u8>> {
@@ -271,10 +317,14 @@ impl super::EmulatorBackend for Azahar {
     /// Azahar starts its log afresh each time, so one written since the start
     /// is this game's.
     fn refused_start(&self, app: &AppHandle, since: SystemTime) -> Option<String> {
-        let log = self.log_file(app)?;
-        let written = std::fs::metadata(&log).ok()?.modified().ok()?;
-        let text = (written >= since).then(|| std::fs::read(&log).ok()).flatten()?;
-        refusal(&String::from_utf8_lossy(&text)).map(str::to_string)
+        let said = || {
+            let log = self.log_file(app)?;
+            let written = std::fs::metadata(&log).ok()?.modified().ok()?;
+            let text = (written >= since).then(|| std::fs::read(&log).ok()).flatten()?;
+            refusal(&String::from_utf8_lossy(&text))
+        };
+        let too_long = || since.elapsed().is_ok_and(|waited| waited > window::START_WAIT).then_some(NOT_STARTED);
+        said().or_else(too_long).map(str::to_string)
     }
 
     fn hush(&self, pid: u32, hushed: bool) -> Result<(), String> {
@@ -316,10 +366,62 @@ mod tests {
         assert_eq!(in_package(&cia).unwrap().title_id, "00040000000FF0A0");
         assert_eq!(Azahar.identify(&cia).unwrap_err(), PACKAGE);
 
+        // One in a form Azahar plays goes before the same one in a package.
+        std::fs::write(&game, card(&program(TITLE))).unwrap();
+        std::fs::write(inner.join("Game.cia"), package(TITLE, &program(TITLE), false)).unwrap();
+        assert_eq!(crate::backends::identify(&dir.join("Unpacked")).unwrap().path, game);
+        assert_eq!(crate::backends::identify(&inner).unwrap().path, game);
+
         // Two games in a folder aren't one.
         std::fs::write(inner.join("Other.cxi"), program(TITLE)).unwrap();
         assert!(!Azahar.recognises(&dir.join("Unpacked")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Wii game's image, as far as its header.
+    fn wii_disc() -> Vec<u8> {
+        let mut disc = vec![0; 0x50000];
+        disc[..6].copy_from_slice(b"RTEE01");
+        disc[0x18..0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
+        disc[0x20..0x24].copy_from_slice(b"Test");
+        disc
+    }
+
+    #[test]
+    fn a_folder_with_another_consoles_game_is_not_taken_for_a_3ds_one() {
+        let dir = std::env::temp_dir().join(format!("omoio-azahar-mixed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Game.iso"), wii_disc()).unwrap();
+        std::fs::write(dir.join("Extra.cia"), package(TITLE, &program(TITLE), false)).unwrap();
+        assert_eq!(crate::backends::identify(&dir).unwrap().console, Console::Wii, "a .cia beside it changes nothing");
+
+        std::fs::write(dir.join("Handheld.3ds"), card(&program(TITLE))).unwrap();
+        assert_eq!(crate::backends::identify(&dir).unwrap_err(), crate::backends::SEVERAL_GAMES);
+        std::fs::write(dir.join("Second.iso"), wii_disc()).unwrap();
+        assert_eq!(crate::backends::identify(&dir).unwrap_err(), crate::backends::SEVERAL_GAMES);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_archive_is_judged_before_it_is_unpacked() {
+        let judge = |names: &[&str], file: Vec<u8>| {
+            let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+            Azahar.packed_start(&names, &|_, count| Some(file[..count.min(file.len())].to_vec()))
+        };
+        let game = || card(&program(TITLE));
+        let mut locked = program(TITLE);
+        locked[0x200..0xA00].reverse();
+        let locked = card(&locked);
+        assert_eq!(judge(&["Game/Game.3ds", "readme.txt"], game()), Ok(Some("00040000000FF0A0".to_string())));
+        assert_eq!(judge(&["Game.3ds"], locked.clone()), Err(ctr::ENCRYPTED.to_string()));
+        assert_eq!(judge(&["Game.cia"], Vec::new()), Err(PACKAGE.to_string()));
+        assert_eq!(judge(&["App.3dsx", "App.cia"], b"3DSX".repeat(200)), Ok(None));
+        assert_eq!(judge(&["One.3ds", "Two.3ds"], game()), Ok(None));
+        for other in ["Game.iso", "Game/PS3_GAME/PARAM.SFO", "Game/meta/meta.xml", "Game.wua"] {
+            assert_eq!(judge(&[other, "Extra.cia"], Vec::new()), Ok(None), "{other}");
+            assert_eq!(judge(&[other, "Extra.3ds"], locked.clone()), Ok(None), "{other}");
+        }
     }
 
     /// Writes what Omoio writes before a game into the Azahar settings folder
@@ -357,6 +459,9 @@ mod tests {
         assert!(refusal("Loader <Error> core/loader/ncch.cpp:LoadExec:135: Encountered unsupported GBA Virtual Console code section.")
             .is_some_and(|why| why.contains("Game Boy Advance")));
         assert!(refusal("Core <Critical> core/core.cpp:Load:501: Failed to load ROM (Error 6)!").is_some());
+        assert!(refusal("Frontend <Error> citra_qt/bootmanager.cpp:LoadOpenGL:838: GPU does not support OpenGL 4.3: GDI Generic")
+            .is_some_and(|why| why.contains("OpenGL 4.3")));
+        assert!(refusal("Core <Critical> core/core.cpp:Load:464: Failed to initialize system (Error 1)!").is_some());
         assert_eq!(refusal("Kernel <Error> process.cpp:HeapAllocate:325: Not enough space"), None);
     }
 }

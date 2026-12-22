@@ -64,6 +64,19 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// The id of the one game of this console's an archive holds, or why it
+    /// can't be taken, from the start of its one large file. `read` gives
+    /// that much of a file by its name in `names`, or `None` when it can't be
+    /// had without unpacking. `None` when the archive has to be unpacked to
+    /// tell.
+    fn packed_start(
+        &self,
+        _names: &[String],
+        _read: &dyn Fn(&str, usize) -> Option<Vec<u8>>,
+    ) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
     /// Why a dump with these file names cannot be taken, when it is one of
     /// this console's in a form that needs something the user has not given.
     /// Asked with only the names, so an archive is answered before anything
@@ -603,6 +616,9 @@ impl Drop for Process {
 /// When none takes it, says what Omoio saw where it can be sure (players got
 /// only "doesn't look like a game" with no idea why, October 2026).
 pub fn identify(path: &Path) -> Result<Game, String> {
+    if several_consoles(path) {
+        return Err(SEVERAL_GAMES.to_string());
+    }
     match all().iter().find(|backend| backend.recognises(path)) {
         Some(backend) => backend.identify(path),
         None if games_inside(path) > 1 => Err(SEVERAL_GAMES.to_string()),
@@ -706,6 +722,19 @@ pub fn games_inside(folder: &Path) -> usize {
         .count()
 }
 
+/// Whether a folder holds games for more than one console at its top. Each
+/// emulator counts only its own, so the one with a single game there would
+/// otherwise be taken and the others left without a word. A 3DS file Azahar
+/// can't play isn't a game beside another.
+fn several_consoles(folder: &Path) -> bool {
+    let mut consoles = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
+        let inside = entry.path();
+        let console = all().iter().find(|backend| backend.recognises(&inside))?.console();
+        (console != Console::N3ds || azahar::plays(&inside)).then_some(console)
+    });
+    consoles.next().is_some_and(|first| consoles.any(|other| other != first))
+}
+
 /// Whether any emulator takes this one file as a whole game.
 pub fn is_game_file(name: &str) -> bool {
     all().iter().any(|backend| backend.is_game_file(name))
@@ -715,6 +744,20 @@ pub fn is_game_file(name: &str) -> bool {
 /// unpacked.
 pub fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
     all().iter().find_map(|backend| backend.identify_packed(names, read))
+}
+
+/// Which game an archive holds, or why it can't be taken, from the start of
+/// its one large file.
+pub fn packed_start(
+    names: &[String],
+    read: &dyn Fn(&str, usize) -> Option<Vec<u8>>,
+) -> Result<Option<String>, String> {
+    for backend in all() {
+        if let Some(id) = backend.packed_start(names, read)? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 /// Why no emulator can take a dump with these file names, if one knows why.

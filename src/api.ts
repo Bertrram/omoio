@@ -600,10 +600,12 @@ export interface ScanResult {
   not_games: number;
   /// PS3 disc images left out because their key file isn't beside them.
   encrypted: number;
-  /// 3DS games left out because they are encrypted, and .cia files, which
-  /// are imported one at a time because each has to be unpacked.
+  /// 3DS games left out because they are encrypted, .cia files, which are
+  /// imported one at a time because each has to be unpacked, and compressed
+  /// 3DS files.
   encrypted_3ds: number;
   packages: number;
+  compressed_3ds: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];
