@@ -23,6 +23,7 @@ import {
   villains as listVillains,
   type BattleClass,
   type Casing,
+  type Edition,
   type Figure,
   type FigureClass,
   type FigureElement,
@@ -40,6 +41,7 @@ import swapperIcon from "./icons/swappers.svg";
 import { image, node, svg } from "./menu/dom";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
+import { matches } from "./menu/search";
 import { act, acting, inTurn } from "./menu/turns";
 
 /// The Skylanders menu, drawn by Omoio over the running game and used with
@@ -49,11 +51,12 @@ import { act, acting, inTurn } from "./menu/turns";
 /// swords, and adventure packs. SuperChargers puts its garage of vehicles
 /// next to Saved instead, and the older pieces last. Imaginators puts its
 /// Creation Crystals and its Senseis there, the Senseis by battle class, and
-/// SWAP Force its swappers. The d-pad or left stick moves, the bottom face
-/// button puts a figure on the portal, the left one takes it off, the right
+/// SWAP Force its swappers. The special editions sit right before the
+/// elements. The d-pad or left stick moves, the bottom face button puts a figure on the portal, the left one takes it off, the right
 /// one closes, and in SuperChargers the top one puts a SuperCharger and its
 /// vehicle on together. Mouse and keyboard work as well, and the menu names
-/// the keys when it was opened with one or one was pressed last.
+/// the keys when it was opened with one or one was pressed last. F2 or the
+/// pad's Start opens a box to find a figure in by typing.
 ///
 /// A character is made by the emulator's own figure maker the first time it
 /// is chosen, and saved. After that the saved figure goes on, so it keeps
@@ -152,6 +155,8 @@ const MARKS: Record<string, string> = {
   supercharged: `<path d="M13.6 2 4.8 13.4h6.1L9.6 22l9.6-12.2h-6.3z" fill="currentColor"/>`,
   trophy: `<path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H4a3 3 0 0 0 3.3 4M17 5h3a3 3 0 0 1-3.3 4M12 13v4M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
   figure: `<circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21a8 8 0 0 1 16 0z" fill="currentColor"/>`,
+  special: `<path d="M12 2.5 14 10l7.5 2-7.5 2-2 7.5-2-7.5L2.5 12 10 10z" fill="currentColor"/>`,
+  search: `<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5.5 5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
   // Imaginators: Kaos's own element as a spiral, a Creation Crystal as a
   // cut gem, and a Sensei as the knot of a belt.
   kaos: `<path d="M10.5 12a1.5 1.5 0 0 1 3 0 3 3 0 0 1-6 0 4.5 4.5 0 0 1 9 0 6 6 0 0 1-12 0 7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
@@ -229,6 +234,25 @@ const CASINGS: Record<Casing, string> = {
   claw: "Claw",
   rocket: "Rocket",
 };
+
+/// The special editions in the order their tab shows them, with the line a
+/// tile has for one, and more words it is found by: a player looks for
+/// "Christmas" and "holiday", which no figure has in its name.
+const EDITIONS: Record<Edition, { line?: string; found: string }> = {
+  christmas: { line: "Christmas edition", found: "Christmas Xmas holiday winter" },
+  halloween: { line: "Halloween edition", found: "Halloween holiday" },
+  easter: { line: "Easter edition", found: "Easter holiday spring" },
+  valentines: { line: "Valentine's Day edition", found: "Valentine's Day holiday" },
+  birthday: { line: "Birthday edition", found: "Birthday" },
+  legendary: { found: "Legendary" },
+  alternate: { found: "variant" },
+  chase: { found: "chase variant" },
+};
+
+const EDITION_ORDER = Object.keys(EDITIONS) as Edition[];
+
+/// The tab the search box fills.
+const SEARCH = "Search";
 
 /// How many saved crystals sit side by side in the Imaginators tab, next to
 /// the card of the one picked.
@@ -361,6 +385,13 @@ let ready = false;
 let unavailable: string | null = null;
 /// The top half picked for a swapper, while waiting for its bottom.
 let pickedTop: { name: string; top: Offer } | null = null;
+/// Whether the search box is open, the tab to go back to from it, and
+/// whether the keyboard is in it. The box itself is kept while the menu is
+/// drawn again around it, with what is typed in it.
+let searching = false;
+let searchedFrom = "";
+let typing = false;
+const field = node("input", "portal-search-field");
 /// Whether the running game takes the figures the emulator makes: in
 /// Imaginators, whether Cemu's Signature Patch is on. Asked each time the
 /// menu opens.
@@ -608,7 +639,11 @@ function buildTabs() {
     offer,
     figure: savedFor(offer),
   });
-  const characters = offers.filter((offer) => offer.kind === "character" && !offer.half);
+  // A special edition that looks like the ordinary figure in the game would
+  // fill the other tabs with the same picture over and over, so those are in
+  // the special editions' own tab, and in the search.
+  const usualLook = offers.filter((offer) => !offer.same_look);
+  const characters = usualLook.filter((offer) => offer.kind === "character" && !offer.half);
   const saved: Tab = {
     label: "Saved",
     mine: true,
@@ -632,12 +667,20 @@ function buildTabs() {
       return bottom ? [{ name: baseName(top.name), element: top.element, kind: top.kind, swap: { top, bottom } }] : [];
     })
     .sort(byName);
-  const swapperTab: Tab = { label: "Swappers", icon: "swapper", entries: swappers };
+  const swapperTab: Tab = { label: "Swappers", icon: "swapper", entries: swappers.filter((each) => !each.swap?.top.same_look) };
+  const editionRank = (each: Entry) => EDITION_ORDER.indexOf(editionOf(each)!);
+  const specialTab: Tab = {
+    label: "Special editions",
+    mark: "special",
+    entries: [...offers.filter((offer) => !offer.half).map(entry), ...swappers]
+      .filter(editionOf)
+      .sort((a, b) => editionRank(a) - editionRank(b) || a.name.localeCompare(b.name)),
+  };
   const kindTab = (kind: FigureKind): Tab => ({
     label: KINDS.find(([each]) => each === kind)?.[1] ?? "",
     icon: kindIcon(kind) ?? undefined,
     mark: kind === "vehicle" || kind === "trophy" ? kind : undefined,
-    entries: offers.filter((offer) => offer.kind === kind).map(entry).sort(byName),
+    entries: usualLook.filter((offer) => offer.kind === kind).map(entry).sort(byName),
   });
   // SuperChargers' trophies in the order of the terrains, and Kaos's last.
   const trophies = kindTab("trophy");
@@ -668,7 +711,7 @@ function buildTabs() {
     label: "Senseis",
     mark: "sensei",
     senseis: true,
-    entries: offers
+    entries: usualLook
       .filter((offer) => offer.class === "sensei" || offer.class === "villain_sensei")
       .map(entry)
       .sort(byBattle),
@@ -691,6 +734,7 @@ function buildTabs() {
   const usual: (Tab | null)[] = [
     trapTab,
     villainTab,
+    specialTab,
     ...elementTabs,
     otherTab,
     swapperTab,
@@ -700,16 +744,59 @@ function buildTabs() {
     kindTab("trophy"),
   ];
   const orders: Partial<Record<SkylandersGame, (Tab | null)[]>> = {
-    superchargers: [garage(offers.filter((offer) => offer.kind === "vehicle").map(entry)), ...elementTabs, otherTab, swapperTab, trophies, trapTab, kindTab("item"), kindTab("adventure")],
-    imaginators: [crystalTab, senseiTab, ...elementTabs, otherTab, swapperTab, trapTab, kindTab("item"), kindTab("adventure"), kindTab("vehicle"), trophies],
+    superchargers: [garage(usualLook.filter((offer) => offer.kind === "vehicle").map(entry)), specialTab, ...elementTabs, otherTab, swapperTab, trophies, trapTab, kindTab("item"), kindTab("adventure")],
+    imaginators: [crystalTab, senseiTab, specialTab, ...elementTabs, otherTab, swapperTab, trapTab, kindTab("item"), kindTab("adventure"), kindTab("vehicle"), trophies],
     swapforce: [swapperTab, ...usual.filter((each) => each !== swapperTab)],
   };
   const order: (Tab | null)[] = (game && orders[game]) || usual;
   tabs = [saved, ...order.filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
+  if (searching) {
+    // Everything the menu can put on, once each, and the user's own files
+    // that no character stands for.
+    const own = mine.filter((figure) => figure.id == null || figure.kind === "crystal");
+    const all: Entry[] = [
+      ...saved.entries.filter((each) => own.includes(each.figure!)),
+      ...offers
+        .filter((offer) => !offer.half)
+        .map((offer) => (offer.kind === "crystal" ? { name: offer.name, element: offer.element, kind: offer.kind, offer, fresh: true as const } : entry(offer))),
+      ...swappers,
+    ];
+    // One whose own name has it comes before one found by its other words.
+    const named = (each: Entry) => Number(!matches(field.value, [each.name]));
+    const found = all
+      .filter((each) => matches(field.value, wordsOf(each)))
+      .sort((a, b) => named(a) - named(b) || a.name.localeCompare(b.name));
+    tabs.push({ label: SEARCH, entries: found });
+  }
   const again = tabs.findIndex((each) => each.label === kept);
   tab = again >= 0 ? again : Math.min(tab, tabs.length - 1);
   const found = again >= 0 && picked ? tabs[tab].entries.findIndex((entry) => keyOf(entry) === picked) : -1;
   if (found >= 0) at = found;
+}
+
+function editionOf(entry: Entry): Edition | null {
+  return (entry.offer ?? entry.swap?.top)?.edition ?? null;
+}
+
+/// The words a figure is found by beside its name: what its tile says of
+/// it, and the occasion of a special edition.
+function wordsOf(entry: Entry): (string | null | undefined)[] {
+  const edition = editionOf(entry);
+  const kind = classOf(entry);
+  const battle = battleOf(entry);
+  const terrain = terrainOf(entry);
+  const moves = entry.swap?.bottom.movement;
+  return [
+    entry.name,
+    entry.element && ELEMENT_NAMES.get(entry.element),
+    entry.kind && KIND_NAMES[entry.kind],
+    kind && CLASSES[kind].words,
+    battle && BATTLE_CLASSES[battle].words,
+    terrain && TERRAIN_NAMES.get(terrain),
+    entry.swap && "Swapper",
+    moves && MOVEMENT_NAMES[moves],
+    edition && `${EDITIONS[edition].found} special edition`,
+  ];
 }
 
 /// The vehicles tab: a column to each terrain, and in each, the vehicles
@@ -1083,15 +1170,20 @@ function doesInImaginators(entry: Entry): string[] {
   return words ? [words] : [];
 }
 
-/// What an older piece does in the game running, under its name, in the
-/// games where it does something else than in its own.
+/// What an older piece does in the game running, in the games where it does
+/// something else than in its own.
 const NOTES: Partial<Record<SkylandersGame, (entry: Entry) => string[]>> = {
   superchargers: doesInSuperChargers,
   imaginators: doesInImaginators,
 };
 
+/// What a tile says under its figure's name: what an older piece does, what
+/// a special edition was made for, and that one looks like any other.
 function noteLines(entry: Entry): HTMLElement[] {
-  const lines = (game && NOTES[game]?.(entry)) || [];
+  const lines = [...((game && NOTES[game]?.(entry)) || [])];
+  const edition = editionOf(entry);
+  if (edition && EDITIONS[edition].line) lines.push(EDITIONS[edition].line);
+  if ((entry.offer ?? entry.swap?.top)?.same_look) lines.push("Looks like the ordinary one in the game");
   return lines.map((words) => node("span", "portal-note", words));
 }
 
@@ -1155,7 +1247,19 @@ function renderHead(): HTMLElement {
   return head;
 }
 
+/// The search box, in the tabs' place while it is open.
+function renderSearch(): HTMLElement {
+  const nav = node("div", "portal-nav portal-search");
+  nav.insertAdjacentHTML("beforeend", svg(MARKS.search));
+  const close = node("button", "portal-bumper", "Close search");
+  close.tabIndex = -1;
+  close.onclick = closeSearch;
+  nav.append(field, close);
+  return nav;
+}
+
 function renderTabs(): HTMLElement {
+  if (searching) return renderSearch();
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
   bar.setAttribute("role", "tablist");
@@ -1180,7 +1284,12 @@ function renderTabs(): HTMLElement {
     button.onclick = () => showTab(index);
     bar.appendChild(button);
   });
-  nav.append(bumper("LB", "Previous tab"), bar, bumper("RB", "Next tab"));
+  const search = node("button", "portal-bumper portal-search-open");
+  search.tabIndex = -1;
+  search.innerHTML = svg(MARKS.search);
+  search.append("Search", node("kbd", "", named("Start")));
+  search.onclick = openSearch;
+  nav.append(bumper("LB", "Previous tab"), bar, bumper("RB", "Next tab"), search);
   return nav;
 }
 
@@ -1198,6 +1307,10 @@ function renderBody(): HTMLElement {
         "portal-quiet",
         asking
           ? "Getting the characters…"
+          : searching
+            ? field.value.trim()
+              ? "No figure found. Try fewer letters."
+              : "Type a name, an element or an occasion, such as Christmas."
           : "No saved figures yet. Choose a character under its element and it is saved here."
       )
     );
@@ -2049,8 +2162,8 @@ function renderFoot(): HTMLElement {
     if (deletable(entry)) hints.push([HOLD, "Hold to delete"]);
     else if (entry && pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
-  const closing = !gettingPacks && !pickedTop;
-  hints.push(["East", gettingPacks ? "Stop" : pickedTop ? "Back" : "Close"]);
+  const closing = !gettingPacks && !pickedTop && !searching;
+  hints.push(["East", gettingPacks ? "Stop" : pickedTop ? "Back" : searching ? "Close search" : "Close"]);
   foot.append(hintRow(hints, closing));
   return foot;
 }
@@ -2075,6 +2188,7 @@ function render() {
   if (unavailable) return renderUnavailable(unavailable);
   settle();
   const scrolled = root.querySelector(".portal-body")?.scrollTop ?? 0;
+  // The search takes the tabs' place while it is open.
   const tabsScrolled = root.querySelector(".portal-tabs")?.scrollLeft ?? 0;
   // The garage's columns scroll on their own, each kept by its name.
   const columnsScrolled = new Map(
@@ -2086,7 +2200,8 @@ function render() {
   panel.append(renderHead(), renderTabs(), renderBody(), renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
-  panel.querySelector<HTMLElement>(".portal-tabs")!.scrollLeft = tabsScrolled;
+  panel.querySelector(".portal-tabs")?.scrollTo({ left: tabsScrolled });
+  if (typing) field.focus();
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
     column.scrollTop = columnsScrolled.get(column.dataset.scroll) ?? 0;
   }
@@ -2101,6 +2216,63 @@ function render() {
 function pictureNamed(name: string): (string | null)[] {
   const known = offers.find((offer) => offer.name === name);
   return [pictureOf(known?.id, known?.variant)];
+}
+
+// ---- the search ----
+
+field.type = "text";
+field.placeholder = "Find a figure";
+field.spellcheck = false;
+field.setAttribute("aria-label", "Find a figure");
+field.addEventListener("focus", () => (typing = true));
+field.addEventListener("input", () => {
+  at = 0;
+  zone = "grid";
+  buildTabs();
+  render();
+  root.querySelector(".portal-body")!.scrollTop = 0;
+});
+field.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    // Not to the menu's own keys too, where Esc closes the menu.
+    event.stopPropagation();
+    closeSearch();
+  } else if (event.key === "ArrowDown") {
+    // Out of the box and onto the first figure found.
+    event.preventDefault();
+    event.stopPropagation();
+    stopTyping();
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    if (!event.repeat) press("South");
+  }
+});
+
+function openSearch() {
+  if (searching) {
+    typing = true;
+    return render();
+  }
+  searchedFrom = tabs[tab]?.label ?? "";
+  searching = true;
+  typing = true;
+  field.value = "";
+  buildTabs();
+  showTab(tabs.length - 1);
+}
+
+function closeSearch() {
+  stopTyping();
+  searching = false;
+  buildTabs();
+  showTab(Math.max(0, tabs.findIndex((each) => each.label === searchedFrom)));
+}
+
+/// Gives the keys back to the menu, so they move through what was found.
+function stopTyping() {
+  typing = false;
+  field.blur();
 }
 
 function showTab(index: number) {
@@ -2581,7 +2753,9 @@ async function loadOffers() {
     // portal and a pick of each half (`putSwapper`), a Skylander of an
     // element one place and one press.
     const firstElement = tabs.findIndex((each) => each.element);
-    const elementFirst = game === "superchargers" || game === "imaginators" || game === "swapforce";
+    // The special editions come before the elements, and aren't where anyone
+    // starts either.
+    const elementFirst = game === "superchargers" || game === "imaginators" || game === "swapforce" || tabs[1]?.mark === "special";
     if (mine.length === 0 && tab === 0 && tabs.length > 1) tab = elementFirst && firstElement > 0 ? firstElement : 1;
     render();
   }
@@ -2633,6 +2807,9 @@ function press(input: string) {
   }
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
+  if (input === "Start") return openSearch();
+  // A pad moves through what was found while the box still has the keyboard.
+  if (typing) stopTyping();
   const move = MOVES[input];
   if (move) {
     if (zone === "portal") return movePortal(move);
@@ -2643,11 +2820,12 @@ function press(input: string) {
     if (current?.senseis) return moveDojo(move);
     return moveGrid(move);
   }
+  if (searching && (input === "LB" || input === "RB")) return closeSearch();
   if (input === "LB") return showTab(tab - 1);
   if (input === "RB") return showTab(tab + 1);
   if (input === "East") {
     if (gettingPacks) return void cancelCommunity();
-    if (!pickedTop) return void closePortalMenu();
+    if (!pickedTop) return searching ? closeSearch() : void closePortalMenu();
     pickedTop = null;
     notify(null);
     return render();
@@ -2799,6 +2977,7 @@ void onPortalMenu((state) => {
   else {
     shown = false;
     holding = null;
+    if (searching) closeSearch();
   }
 });
 void show();

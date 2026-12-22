@@ -2,6 +2,7 @@ pub mod catalogue;
 pub mod community;
 pub mod console;
 pub mod dimensions;
+pub mod editions;
 pub mod ending;
 pub mod figure_data;
 pub mod figures;

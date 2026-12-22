@@ -1112,7 +1112,16 @@ export interface Offer extends Character {
   battle_class: BattleClass | null;
   /// A Creation Crystal's casing.
   casing: Casing | null;
+  /// Why the figure is a special edition, null for an ordinary one.
+  edition: Edition | null;
+  /// A special edition that looks like the ordinary figure in the game.
+  same_look: boolean;
 }
+
+/// The special editions: made for a day of the year, Legendary, with a look
+/// of their own, or a chase variant, which is an ordinary Skylander in gold,
+/// glitter or glow in the dark plastic.
+export type Edition = "christmas" | "halloween" | "easter" | "valentines" | "birthday" | "legendary" | "alternate" | "chase";
 
 /// The kinds of Skylander the games' checklists mark apart: the Giants,
 /// Trap Team's Trap Masters, the Minis, SuperChargers' own Skylanders, and
