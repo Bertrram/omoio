@@ -54,6 +54,10 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// Whether Omoio's own copy of the emulator is running, in a game or
+    /// opened by itself, as Dolphin is for RetroAchievements.
+    fn is_running(&self, app: &AppHandle) -> bool;
+
     fn features(&self) -> Features;
 
     /// Whether this looks like one of this console's dumps. It must not

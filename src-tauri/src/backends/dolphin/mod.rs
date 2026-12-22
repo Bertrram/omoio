@@ -364,6 +364,11 @@ impl super::EmulatorBackend for Dolphin {
         Box::pin(async { Ok(release::VERSION.to_string()) })
     }
 
+    /// Not its DolphinTool, which never opens a save.
+    fn is_running(&self, app: &AppHandle) -> bool {
+        install::exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    }
+
     fn features(&self) -> Features {
         Features {
             packs: true,

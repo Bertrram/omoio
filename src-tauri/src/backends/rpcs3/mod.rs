@@ -417,6 +417,10 @@ impl super::EmulatorBackend for Rpcs3 {
         Box::pin(newest_version())
     }
 
+    fn is_running(&self, app: &AppHandle) -> bool {
+        exe_path(app).is_ok_and(|exe| running(&exe))
+    }
+
     fn features(&self) -> crate::core::console::Features {
         crate::core::console::Features {
             updates: true,

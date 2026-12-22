@@ -123,6 +123,20 @@ fn refuse_while_playing(app: &AppHandle, emulator: &dyn crate::backends::Emulato
     Ok(())
 }
 
+/// Saves aren't replaced while the emulator is open, whoever opened it: a
+/// game may be writing the very ones being put back, or hold them in memory
+/// and write them over the backup when it next saves.
+fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
+    let name = emulator.name();
+    if is_playing_on(app, emulator) {
+        return Err(format!("Close the game first. Saves can't be put back while {name} runs one."));
+    }
+    if emulator.is_running(app) {
+        return Err(format!("Close {name} first. A game in it could save over the saves you put back."));
+    }
+    Ok(())
+}
+
 /// Why Omoio can't restart to update itself now, if it can't: the installer
 /// ends it at once, whatever it is in the middle of, which can leave an
 /// emulator half replaced.
@@ -1888,16 +1902,11 @@ pub async fn bring_in_backup(app: AppHandle, title_id: String, folder: String) -
     crate::saves::bring_in(&app, backend, &game, Path::new(&folder))
 }
 
-/// Refused while the emulator runs a game, which may be writing the very
-/// saves being put back, or hold them in memory and write them over the
-/// backup when it next saves.
 #[tauri::command]
 pub async fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Result<(), String> {
     move_saves(app.clone(), move || {
         let (backend, game) = game_and_emulator(&app, &title_id)?;
-        if is_playing_on(&app, backend) {
-            return Err(format!("Close the game first. Saves can't be put back while {} runs one.", backend.name()));
-        }
+        refuse_while_open(&app, backend)?;
         crate::saves::restore(&app, backend, &game, made)
     })
     .await
@@ -2442,7 +2451,7 @@ pub fn look_at_own_cemu(app: AppHandle, path: String) -> Result<crate::backends:
 #[tauri::command]
 pub async fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Brought, String> {
     move_saves(app.clone(), move || {
-        refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
+        refuse_while_open(&app, &crate::backends::cemu::Cemu)?;
         crate::backends::cemu::own_cemu::bring_over(&app, &path)
     })
     .await
@@ -2453,7 +2462,7 @@ pub async fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backe
 #[tauri::command]
 pub async fn replace_with_own_save(app: AppHandle, path: String, title_id: String) -> Result<(), String> {
     move_saves(app.clone(), move || {
-        refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
+        refuse_while_open(&app, &crate::backends::cemu::Cemu)?;
         crate::backends::cemu::own_cemu::replace_save(&app, &path, &title_id)
     })
     .await
@@ -2491,6 +2500,9 @@ pub fn set_retro_achievements(app: AppHandle, on: bool) -> Result<(), String> {
 /// Off the window's thread, since it lasts until Dolphin is closed.
 #[tauri::command]
 pub async fn open_retro_achievements(app: AppHandle) -> Result<(), String> {
+    if app.state::<InstallState>().is_moving_saves() {
+        return Err("Omoio is copying saves. Open Dolphin when that is done.".to_string());
+    }
     tauri::async_runtime::spawn_blocking(move || crate::backends::dolphin::achievements::open(&app))
         .await
         .map_err(|e| e.to_string())?

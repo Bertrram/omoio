@@ -1342,6 +1342,10 @@ impl super::EmulatorBackend for Cemu {
         on_official(app)
     }
 
+    fn is_running(&self, app: &AppHandle) -> bool {
+        exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    }
+
     fn features(&self) -> Features {
         // Starting games, the Skylanders portal through Cemu's own window
         // or the portal server of the build made for Omoio (portal.rs),

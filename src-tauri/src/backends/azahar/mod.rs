@@ -164,6 +164,10 @@ impl super::EmulatorBackend for Azahar {
         Box::pin(async { Ok(release::VERSION.to_string()) })
     }
 
+    fn is_running(&self, app: &AppHandle) -> bool {
+        install::running(app)
+    }
+
     /// Azahar has no emulated toy portal, and its list of games and how they
     /// run states no licence, so neither is offered. The mouse moves nothing
     /// in a 3DS game: a click touches its lower screen.
