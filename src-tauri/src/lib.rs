@@ -11,6 +11,7 @@ mod event_log;
 mod hardware;
 mod keyboard_pad;
 mod omoio_log;
+mod own_portal;
 pub mod import;
 mod pads;
 mod figure_pictures;

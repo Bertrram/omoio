@@ -82,6 +82,10 @@ pub struct Settings {
     /// the game settings sheet shows. Only games someone chose for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub wii_remotes: std::collections::BTreeMap<String, String>,
+    /// Whose portal a Skylanders game is played on, by title id, in the
+    /// words the game settings sheet shows. Only games someone chose for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub portals: std::collections::BTreeMap<String, String>,
     /// Cemu's own VSync from before Omoio changed it for a game, put back
     /// for the next game that has none chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,6 +144,7 @@ impl Default for Settings {
             mouse_aims: Default::default(),
             vsyncs: Default::default(),
             wii_remotes: Default::default(),
+            portals: Default::default(),
             vsync_kept: None,
             game_language: None,
             language_kept: Default::default(),
@@ -201,6 +206,7 @@ mod tests {
             mouse_aims: [("0005000010181f00".to_string(), "Right stick".to_string())].into(),
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
             wii_remotes: [("SUKE01".to_string(), "Remote held sideways".to_string())].into(),
+            portals: [("SSPP52".to_string(), "My own portal".to_string())].into(),
             vsync_kept: Some("0".to_string()),
             game_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
@@ -219,6 +225,7 @@ mod tests {
         assert_eq!(loaded.tuned_scale, Some(200));
         assert_eq!(loaded.mouse_aims["0005000010181f00"], "Right stick");
         assert_eq!(loaded.wii_remotes["SUKE01"], "Remote held sideways");
+        assert_eq!(loaded.portals["SSPP52"], "My own portal");
         assert_eq!(loaded.recent_figures, ["Whirlwind.sky"]);
         assert_eq!(loaded.recent_infinity, ["Mr. Incredible.bin"], "each menu's own");
         assert_eq!(loaded.game_language.as_deref(), Some("de"));

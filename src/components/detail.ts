@@ -576,7 +576,11 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     }
   };
   if (offers.settings && game.set_up) void showSettingsCount();
-  settingsRow.onclick = () => openGameSettings(game.title_id, game.title, showSettingsCount);
+  settingsRow.onclick = () => openGameSettings(game.title_id, game.title, async () => {
+    void showSettingsCount();
+    // Which portal the game uses decides what its page says.
+    store.setGames(await listGames());
+  });
 
   body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async () => {
     await removeGame(game.title_id);

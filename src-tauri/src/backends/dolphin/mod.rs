@@ -197,6 +197,25 @@ fn language_args(console: Console, game_language: Option<&str>) -> Vec<String> {
     setting.into_iter().flat_map(|setting| ["--config".to_string(), setting]).collect()
 }
 
+/// The real portal's USB id as Dolphin lists a device to pass through.
+const REAL_PORTAL: &str = "1430:0150";
+
+/// Dolphin's arguments that let a game have the real portal, beside any
+/// device the user passes through already: `[USBPassthrough] Devices`,
+/// vendor and product ids in hex with commas between (MAIN_USB_PASSTHROUGH_
+/// DEVICES, Core/Config/MainSettings.cpp line 590; `FromString`,
+/// Core/IOS/USB/USBUtils.cpp lines 76 to 97, Dolphin 2609a, read 22 December
+/// 2026). For this run alone, as `controllers::gamecube_ports_off` says, so
+/// the user's own list never changes.
+fn own_portal_args(dolphin_ini: &str) -> Vec<String> {
+    let listed = ini::get(dolphin_ini, "USBPassthrough", "Devices").unwrap_or_default();
+    let mut devices: Vec<&str> = listed.split(',').map(str::trim).filter(|device| !device.is_empty()).collect();
+    if !devices.contains(&REAL_PORTAL) {
+        devices.push(REAL_PORTAL);
+    }
+    vec!["--config".to_string(), format!("Dolphin.USBPassthrough.Devices={}", devices.join(","))]
+}
+
 /// The game settings sheet's key for how the Wii Remote is held. Dolphin has
 /// it in its controller layout, which Omoio writes before every game, so the
 /// choice is kept in Omoio's settings.
@@ -247,6 +266,12 @@ impl Dolphin {
             return None;
         }
         toys::plugged_in(self.console, &game.title_id, &game.title).filter(|&toy| toy != Toy::ToyPad)
+    }
+
+    /// The toy Dolphin emulates as this game starts: none for a game the
+    /// player has on their own portal (own_portal.rs).
+    fn plugged_in(&self, app: &AppHandle, game: &Game) -> Option<Toy> {
+        self.toy(game).filter(|_| !crate::own_portal::picked(app, &game.title_id))
     }
 
     /// The base's errands are for the Wii's Infinity Base alone.
@@ -376,7 +401,7 @@ impl super::EmulatorBackend for Dolphin {
             return Ok(());
         };
         let config = user.join("Config");
-        settings::prepare(&config, self.toy(game), &figures)
+        settings::prepare(&config, self.plugged_in(app, game), &figures)
             .map_err(|_| "Couldn't change Dolphin's settings, so the game can't start. Try again in a moment.".to_string())?;
         let _ = settings::quiet_hotkeys(&config);
         let _ = log::prepare(&user);
@@ -620,7 +645,7 @@ impl super::EmulatorBackend for Dolphin {
         if !game.path.exists() {
             return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
         }
-        let toy = self.toy(game);
+        let toy = self.plugged_in(app, game);
         let user = install::user_dir(app)?;
         let mut command = install::command(&exe);
         command.arg("--user").arg(&user);
@@ -629,6 +654,9 @@ impl super::EmulatorBackend for Dolphin {
             // that can't be read counts as Dolphin's defaults.
             let dolphin_ini = ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
             command.args(controllers::gamecube_ports_off(&dolphin_ini));
+            if crate::own_portal::picked(app, &game.title_id) {
+                command.args(own_portal_args(&dolphin_ini));
+            }
         }
         if toy.is_some() {
             command.env("QT_QPA_PLATFORM", portal::QT_PLATFORM);
@@ -753,6 +781,14 @@ impl super::EmulatorBackend for Dolphin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_real_portal_joins_the_devices_dolphin_passes_through() {
+        let args = |ini: &str| own_portal_args(ini).pop().unwrap();
+        assert_eq!(args(""), "Dolphin.USBPassthrough.Devices=1430:0150");
+        let others = args("[USBPassthrough]\r\nDevices = 057e:0306, 1430:0150\r\n");
+        assert_eq!(others, "Dolphin.USBPassthrough.Devices=057e:0306,1430:0150");
+    }
 
     #[test]
     fn a_disc_is_known_by_its_game_and_number() {

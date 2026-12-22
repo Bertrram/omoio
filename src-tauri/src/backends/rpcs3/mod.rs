@@ -437,12 +437,14 @@ impl super::EmulatorBackend for Rpcs3 {
         }
     }
 
-    /// RPCS3's portal server on for a Skylanders game and off for any other,
+    /// RPCS3's portal server on for a Skylanders game, unless it is played on
+    /// the player's own portal (own_portal.rs), and off for any other,
     /// written before RPCS3 starts, which is when it reads it. A file that
     /// couldn't be written leaves the portal to RPCS3's windows, so the game
     /// starts all the same.
     fn prepare(&self, app: &AppHandle, game: &crate::core::library::Game) -> Result<(), String> {
-        let skylanders = crate::core::figures::is_skylanders(&game.title);
+        let skylanders =
+            crate::core::figures::is_skylanders(&game.title) && !crate::own_portal::picked(app, &game.title_id);
         if exe_path(app)?.exists() {
             let _ = portal_ipc::get_ready(&install_dir(app)?.join("config"), skylanders);
         }
