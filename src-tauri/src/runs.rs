@@ -1,0 +1,1161 @@
+//! The game modes' runs on this computer (core/runs.rs): where each is
+//! kept, its own figures, what the menu asks for, and the timer that brings
+//! someone new in Surprise.
+//!
+//! A run has figures of its own, new at level 1, in its own folder, so no
+//! saved figure is touched by a run played with new ones. They never go
+//! through the menu's own commands (`portal_load`, `portal_create`), which
+//! note a figure by its file's name and would take a run's Eruptor for the
+//! player's. What is out in a run is a line in run.json; its figure's file
+//! stays as the game left it.
+
+use crate::backends::EmulatorBackend;
+use crate::commands::{came_off, game_and_emulator, let_the_portal_settle, note_portal, running_emulator};
+use crate::core::community::Check;
+use crate::core::draws::{self, DailyRule};
+use crate::core::figure_data;
+use crate::core::figures::{self, half, reads, Character, Element, Game, Half};
+use crate::core::roster;
+use crate::core::runs::{self, Action, Member, Mode, Picks, PlayedIn, Run, RunView, Setup, State};
+use crate::portal_menu;
+use crate::session::Session;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager};
+
+const DAY: u64 = 24 * 60 * 60 * 1000;
+
+/// Around every read and write of the runs' files.
+static FILES: Mutex<()> = Mutex::new(());
+
+/// A run's figure Omoio put on, and the name its slot showed then. A slot
+/// that shows another name has been changed since.
+#[derive(Clone)]
+struct Placed {
+    slot: usize,
+    id: u16,
+    name: String,
+}
+
+static PLACED: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
+
+fn hold<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
+}
+
+fn dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(portal_menu::data_dir(app)?.join("runs"))
+}
+
+/// A run's id becomes a folder name here, so only digits pass.
+fn run_dir(runs: &Path, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err(GONE.to_string());
+    }
+    Ok(runs.join(id))
+}
+
+const GONE: &str = "That run isn't there any more.";
+
+/// Every run kept, the newest first. One whose file can't be read is set
+/// aside under another name, for a player who wants to look at it, and the
+/// rest still list.
+fn all(runs: &Path) -> Vec<Run> {
+    let mut found: Vec<Run> = std::fs::read_dir(runs)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| {
+                    let file = entry.path().join("run.json");
+                    let text = std::fs::read_to_string(&file).ok()?;
+                    let read = serde_json::from_str::<Run>(&text).ok().filter(|run| entry.file_name().to_str() == Some(&run.id));
+                    if read.is_none() {
+                        let _ = std::fs::rename(&file, file.with_extension("json.unreadable"));
+                        crate::omoio_log::line("runs: a run's file couldn't be read and was set aside");
+                    }
+                    read
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by_key(|run| std::cmp::Reverse(run.id.parse::<u64>().unwrap_or(0)));
+    found
+}
+
+/// Written beside the old one and then put in its place, so one cut off
+/// halfway leaves the run as it was.
+fn save(runs: &Path, run: &Run) -> Result<(), String> {
+    let dir = run_dir(runs, &run.id)?;
+    let written = || -> std::io::Result<()> {
+        std::fs::create_dir_all(&dir)?;
+        let half = dir.join("run.json.new");
+        std::fs::write(&half, serde_json::to_vec_pretty(run)?)?;
+        std::fs::rename(half, dir.join("run.json"))
+    };
+    written().map_err(|_| "Couldn't save the run. Check that the drive has room.".to_string())
+}
+
+/// Reads a run, changes it and saves it, with nobody else in between.
+fn change<T>(runs: &Path, id: &str, with: impl FnOnce(&mut Run) -> Result<T, String>) -> Result<T, String> {
+    let _held = hold(&FILES);
+    let mut run = all(runs).into_iter().find(|run| run.id == id).ok_or(GONE)?;
+    let done = with(&mut run)?;
+    save(runs, &run)?;
+    Ok(done)
+}
+
+fn read(runs: &Path, id: &str) -> Result<Run, String> {
+    let _held = hold(&FILES);
+    all(runs).into_iter().find(|run| run.id == id).ok_or_else(|| GONE.to_string())
+}
+
+/// A run as the pages show it.
+fn shown(run: &Run, all: &[Run]) -> RunView {
+    let game = run.games.last().map(|played| played.game);
+    let view = runs::view(run, |id| game.is_none_or(|game| reads(game, id, 0)));
+    // Only a day's first run that ended counts.
+    let started = |run: &Run| run.id.parse::<u64>().unwrap_or(0);
+    let practice = run.day.is_some()
+        && all.iter().any(|other| other.day == run.day && started(other) < started(run) && runs::view(other, |_| true).ended.is_some());
+    RunView { practice, ..view }
+}
+
+/// The run on in the running game, and the slots its figures are in.
+#[derive(Serialize)]
+pub struct Here {
+    run: Option<RunView>,
+    /// Slot and Skylander, a swapper's two halves both under the one.
+    slots: Vec<(usize, u16)>,
+}
+
+fn playing(app: &AppHandle) -> Result<(crate::session::Playing, Game), String> {
+    let playing = app.state::<Session>().playing().ok_or("Start a game first.")?;
+    let game = figures::game_from_title(&playing.title).ok_or("Game modes don't work in this game.")?;
+    Ok((playing, game))
+}
+
+fn here(app: &AppHandle) -> Result<Here, String> {
+    let title_id = playing(app)?.0.title_id;
+    let _held = hold(&FILES);
+    let all = all(&dir(app)?);
+    let run = all.iter().find(|run| run.on_in.as_deref() == Some(&title_id)).map(|run| shown(run, &all));
+    let slots = if run.is_some() { hold(&PLACED).iter().map(|one| (one.slot, one.id)).collect() } else { Vec::new() };
+    Ok(Here { run, slots })
+}
+
+/// Runs work that reads files or waits on an emulator off the interface
+/// thread.
+async fn aside<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
+/// What a game's page shows of its game modes.
+#[derive(Serialize)]
+pub struct Modes {
+    offered: bool,
+    on: Option<RunView>,
+    /// The others that can be played on in it, and those that ended.
+    others: Vec<RunView>,
+}
+
+#[tauri::command]
+pub async fn game_modes(app: AppHandle, title_id: String) -> Result<Modes, String> {
+    aside(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        let offered = figures::offers_portal_menu(backend.features(), game.console, &game.title)
+            && figures::game_from_title(&game.title).is_some();
+        let _held = hold(&FILES);
+        let all = all(&dir(&app)?);
+        let (on, others): (Vec<&Run>, Vec<&Run>) = all.iter().partition(|run| run.on_in.as_deref() == Some(&title_id));
+        Ok(Modes {
+            offered,
+            on: on.first().map(|run| shown(run, &all)),
+            others: others.into_iter().map(|run| shown(run, &all)).collect(),
+        })
+    })
+    .await
+}
+
+/// A mode picked on a game's page, to be opened once the game is up.
+struct Asked {
+    title_id: String,
+    mode: Option<Mode>,
+    at: Instant,
+    opened: bool,
+}
+
+static ASKED: Mutex<Option<Asked>> = Mutex::new(None);
+
+/// How long a mode picked on a page waits for its game. The player may be
+/// asked about pictures or a warning first, or turn away from both, and then
+/// the menu mustn't open by itself another day.
+const ASKED_FOR: Duration = Duration::from_secs(10 * 60);
+
+/// Opens the menu at `mode`, or at the run that is on, when the game runs.
+/// `false` when it doesn't: the page starts it, and the menu opens by itself
+/// once the game's window is up.
+#[tauri::command]
+pub async fn start_modes(app: AppHandle, title_id: String, mode: Option<Mode>) -> Result<bool, String> {
+    aside(move || {
+        let runs_now = app.state::<Session>().playing().is_some_and(|playing| playing.title_id == title_id);
+        *hold(&ASKED) = Some(Asked { title_id, mode, at: Instant::now(), opened: runs_now });
+        if runs_now {
+            portal_menu::open_by_button(&app)?;
+        }
+        Ok(runs_now)
+    })
+    .await
+}
+
+/// Whether a mode picked on the page of `title_id` waits for the menu, which
+/// is to open now.
+pub fn asked_for(title_id: &str) -> bool {
+    let mut asked = hold(&ASKED);
+    let Some(waiting) = asked.as_mut().filter(|asked| asked.title_id == title_id && !asked.opened) else {
+        return false;
+    };
+    waiting.opened = true;
+    waiting.at.elapsed() < ASKED_FOR
+}
+
+/// What the menu was opened for. Told once.
+#[derive(Serialize)]
+pub struct Opening {
+    mode: Option<Mode>,
+}
+
+#[tauri::command]
+pub fn modes_opening(app: AppHandle) -> Option<Opening> {
+    let playing = app.state::<Session>().playing()?;
+    let asked = hold(&ASKED).take()?;
+    (asked.title_id == playing.title_id && asked.at.elapsed() < ASKED_FOR).then_some(Opening { mode: asked.mode })
+}
+
+/// The game whose Skylanders a new run in the running game can draw: its
+/// own, but for Imaginators, whose Senseis go in only with the pack that
+/// lets made figures through.
+fn pool_game(app: &AppHandle, backend: &dyn EmulatorBackend, title: &str, game: Game) -> Game {
+    if game == Game::Imaginators && !matches!(backend.made_figures(app, title).check, Check::None | Check::Passed) {
+        return Game::SuperChargers;
+    }
+    game
+}
+
+/// The ids of the player's saved figures.
+fn saved_ids(app: &AppHandle) -> Vec<u16> {
+    portal_menu::list(app).into_iter().filter_map(|figure| figure.id).collect()
+}
+
+/// The day by UTC, the same for everyone, counted from 1 January 1970.
+fn today(at: u64) -> u32 {
+    (at / DAY) as u32
+}
+
+#[derive(Serialize)]
+pub struct Daily {
+    rule: DailyRule,
+    /// Who, and their elements.
+    three: Vec<u16>,
+    /// When the next one comes.
+    next_at: u64,
+    /// Whether today's has been played to its end.
+    tried: bool,
+}
+
+/// What can be set up in the running game.
+#[derive(Serialize)]
+pub struct Facts {
+    game: Game,
+    /// Imaginators without its Senseis, which need the Signature Patch.
+    without_senseis: bool,
+    elements: &'static [Element],
+    /// How many can be drawn from the player's saved figures.
+    saved: usize,
+    /// Whether Surprise can bring someone new by itself.
+    timed: bool,
+    daily: Daily,
+}
+
+#[tauri::command]
+pub async fn modes_setup(app: AppHandle) -> Result<Facts, String> {
+    aside(move || {
+        let (backend, pid) = running_emulator(&app)?;
+        let (playing, running) = playing(&app)?;
+        let game = pool_game(&app, backend, &playing.title, running);
+        let at = now();
+        let day = today(at);
+        let (three, rule) = draws::daily(day);
+        let tried = {
+            let _held = hold(&FILES);
+            all(&dir(&app)?).iter().any(|run| run.day == Some(day) && runs::view(run, |_| true).ended.is_some())
+        };
+        Ok(Facts {
+            game,
+            without_senseis: game != running,
+            elements: draws::elements(game),
+            saved: runs::drawable(&saved_ids(&app), game),
+            timed: backend.portal_is_quiet(pid),
+            daily: Daily {
+                rule,
+                three: three.iter().map(|one| one.id).collect(),
+                next_at: (u64::from(day) + 1) * DAY,
+                tried,
+            },
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn run_here(app: AppHandle) -> Result<Here, String> {
+    aside(move || here(&app)).await
+}
+
+/// Reads a friend's code, for a game that reads the Skylanders in it.
+#[tauri::command]
+pub async fn run_read_code(app: AppHandle, text: String) -> Result<Setup, String> {
+    aside(move || {
+        let setup = draws::read_code(&text).map_err(|bad| bad.words().to_string())?;
+        let (backend, _) = running_emulator(&app)?;
+        let (playing, game) = playing(&app)?;
+        if setup.game > game {
+            return Err(format!("This code needs {} or a later game.", setup.game.name()));
+        }
+        if setup.game > pool_game(&app, backend, &playing.title, game) {
+            return Err("This code can draw Senseis, which need the Signature Patch. See Community packs.".to_string());
+        }
+        Ok(setup)
+    })
+    .await
+}
+
+/// Pauses every other run that is on in `title_id`: a game plays one.
+fn pause_others(runs: &Path, title_id: &str, but: &str) -> Result<(), String> {
+    for mut run in all(runs) {
+        if run.id != but && run.on_in.as_deref() == Some(title_id) {
+            runs::act(&mut run, Action::Pause, now())?;
+            save(runs, &run)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn run_start(app: AppHandle, setup: Setup, picks: Picks, own: bool, guests: bool) -> Result<Here, String> {
+    aside(move || {
+        let (playing, game) = playing(&app)?;
+        let at = now();
+        let daily = setup.mode == Mode::Daily;
+        // The timer never swaps a saved figure while its game may be writing
+        // to it.
+        let minutes = setup.minutes.filter(|_| !own);
+        let run = Run {
+            id: at.to_string(),
+            setup: Setup { minutes, ..setup },
+            day: daily.then(|| today(at)),
+            picks,
+            own: own && !daily,
+            saved: if own { saved_ids(&app) } else { Vec::new() },
+            guests: guests && !daily,
+            on_in: None,
+            games: Vec::new(),
+            seconds: 0,
+            kept: false,
+            steps: Vec::new(),
+        };
+        let title_id = playing.title_id.clone();
+        let run = runs::start(run, PlayedIn { title_id: playing.title_id, title: playing.title, game }, at)?;
+        {
+            let _held = hold(&FILES);
+            let dir = dir(&app)?;
+            save(&dir, &run)?;
+            pause_others(&dir, &title_id, &run.id)?;
+        }
+        hold(&PLACED).clear();
+        here(&app)
+    })
+    .await
+}
+
+/// Goes on with a paused run, or one from another game, in the running one.
+#[tauri::command]
+pub async fn run_move_here(app: AppHandle, run: String) -> Result<Here, String> {
+    aside(move || {
+        let (backend, _) = running_emulator(&app)?;
+        let (playing, game) = playing(&app)?;
+        let pool = pool_game(&app, backend, &playing.title, game);
+        let dir = dir(&app)?;
+        let title_id = playing.title_id.clone();
+        change(&dir, &run, |run| {
+            if run.on_in.as_ref() != Some(&title_id) {
+                runs::emptied(run, now());
+            }
+            runs::go_on_in(run, PlayedIn { title_id: playing.title_id, title: playing.title, game }, pool, now());
+            Ok(())
+        })?;
+        let _held = hold(&FILES);
+        pause_others(&dir, &title_id, &run)?;
+        drop(_held);
+        hold(&PLACED).clear();
+        here(&app)
+    })
+    .await
+}
+
+/// Every press that changes a run and nothing on the portal.
+#[tauri::command]
+pub async fn run_do(app: AppHandle, run: String, action: Action) -> Result<Here, String> {
+    aside(move || {
+        change(&dir(&app)?, &run, |run| Ok(runs::act(run, action.clone(), now())?))?;
+        match action {
+            Action::Off { id } => hold(&PLACED).retain(|one| one.id != id),
+            Action::Pause => hold(&PLACED).clear(),
+            _ => {}
+        }
+        here(&app)
+    })
+    .await
+}
+
+/// Notes that one of the player's own saved figures went on for a run, which
+/// the menu puts on as it always does.
+#[tauri::command]
+pub async fn run_went_on(app: AppHandle, run: String, id: u16, seat: u8, slots: Vec<usize>, names: Vec<String>) -> Result<Here, String> {
+    aside(move || {
+        change(&dir(&app)?, &run, |run| Ok(runs::act(run, Action::On { id, seat }, now())?))?;
+        remember(id, &slots, &names);
+        here(&app)
+    })
+    .await
+}
+
+fn remember(id: u16, slots: &[usize], names: &[String]) {
+    let mut placed = hold(&PLACED);
+    placed.retain(|one| one.id != id && !slots.contains(&one.slot));
+    placed.extend(slots.iter().map(|&slot| Placed { slot, id, name: names.get(slot).cloned().unwrap_or_default() }));
+}
+
+/// The name a figure goes by in the emulators' lists, a swapper's half with
+/// which half it is.
+fn figure_name(id: u16) -> String {
+    let half = match half(id) {
+        Some(Half::Top) => " (Top)",
+        Some(Half::Bottom) => " (Bottom)",
+        None => "",
+    };
+    format!("{}{half}", roster::name(id))
+}
+
+fn figure_file(folder: &Path, id: u16) -> PathBuf {
+    folder.join("figures").join(format!("{id} {}.sky", figures::file_safe(&figure_name(id))))
+}
+
+/// Whether a file is still a figure of `id`, as the emulator wrote it.
+fn is_whole(file: &Path, id: u16) -> bool {
+    std::fs::read(file)
+        .ok()
+        .and_then(|bytes| <[u8; figure_data::SIZE]>::try_from(bytes).ok())
+        .is_some_and(|figure| figure_data::number_ok(&figure) && figure_data::id(&figure) == id)
+}
+
+/// A run's figure ready to go on: as it is, or its newest good copy when the
+/// file is gone or broken. `None` when it has to be made.
+fn kept_figure(folder: &Path, id: u16) -> Option<PathBuf> {
+    let file = figure_file(folder, id);
+    if is_whole(&file, id) {
+        return Some(file);
+    }
+    let copies = portal_menu::copies_in(&folder.join("Backups").join(file.file_name()?));
+    if let Some(copy) = copies.iter().rev().find(|copy| is_whole(copy, id)) {
+        std::fs::create_dir_all(file.parent()?).ok()?;
+        std::fs::copy(copy, &file).ok()?;
+        return Some(file);
+    }
+    None
+}
+
+/// The emulator's own plain figure of `id`, for its figure maker.
+fn plain_character(offers: &[figures::Offer], id: u16) -> Option<Character> {
+    // Of two numbers for a plain figure, the higher is the one real figures
+    // carry (figures::is_plain); of repaints alone, the first is the oldest.
+    let plain = offers.iter().filter(|offer| offer.character.id == id && offer.plain).max_by_key(|offer| offer.character.variant);
+    plain
+        .or_else(|| offers.iter().filter(|offer| offer.character.id == id).min_by_key(|offer| offer.character.variant))
+        .map(|offer| offer.character.clone())
+}
+
+fn character(app: &AppHandle, backend: &dyn EmulatorBackend, pid: u32, id: u16) -> Result<Character, String> {
+    let (playing, game) = playing(app)?;
+    let listed = portal_menu::characters(app, backend, playing.console, Some(game), pid)?;
+    plain_character(&figures::offers(listed, Some(game), playing.console), id)
+        .ok_or_else(|| format!("{} can't make {}.", backend.name(), roster::name(id)))
+}
+
+/// Puts a run's figure on, or has the emulator make it there. Whether it was
+/// made comes with what the portal holds.
+fn put_figure(app: &AppHandle, folder: &Path, id: u16, slot: usize) -> Result<(Vec<String>, bool), String> {
+    let (backend, pid) = running_emulator(app)?;
+    let asked = Instant::now();
+    if let Some(file) = kept_figure(folder, id) {
+        let _ = portal_menu::back_up_into(&file, &folder.join("Backups"), now() / 1000);
+        let_the_portal_settle();
+        let names = backend.portal_load(pid, slot, &file);
+        note_portal(app, &format!("put a run's {} on slot {slot}", figure_name(id)), asked, &names);
+        return Ok((names?, false));
+    }
+    let character = character(app, backend, pid, id)?;
+    let file = new_file(folder, id)?;
+    let_the_portal_settle();
+    let names = backend.portal_create(pid, slot, &character, &file);
+    note_portal(app, &format!("made a run's {} on slot {slot}", figure_name(id)), asked, &names);
+    Ok((names?, true))
+}
+
+/// The file a new figure is made into. A broken one in its way is set aside
+/// among the copies, never thrown away: an emulator won't make a figure over
+/// a file.
+fn new_file(folder: &Path, id: u16) -> Result<PathBuf, String> {
+    let file = figure_file(folder, id);
+    let making = || -> std::io::Result<()> {
+        std::fs::create_dir_all(folder.join("figures"))?;
+        if file.exists() {
+            portal_menu::back_up_into(&file, &folder.join("Backups"), now() / 1000)?;
+            std::fs::remove_file(&file)?;
+        }
+        Ok(())
+    };
+    making().map_err(|_| "Couldn't make room for the run's figure.".to_string())?;
+    Ok(file)
+}
+
+#[derive(Serialize)]
+pub struct PutOn {
+    names: Vec<String>,
+    here: Here,
+    /// Said when a figure that had been played with had to be made again.
+    note: Option<String>,
+}
+
+/// Puts a run's Skylander on in `slots`, a swapper's two halves in two.
+#[tauri::command]
+pub async fn run_put_on(app: AppHandle, run: String, id: u16, seat: u8, slots: Vec<usize>) -> Result<PutOn, String> {
+    let handle = app.clone();
+    let done = aside(move || {
+        let runs = dir(&app)?;
+        let folder = run_dir(&runs, &run)?;
+        let read = read(&runs, &run)?;
+        let view = shown(&read, &[]);
+        let member = view
+            .members
+            .iter()
+            .find(|one| one.member.id == id && one.state == State::Ready)
+            .map(|one| one.member)
+            .ok_or("That Skylander can't go on now.")?;
+        let ids = member.figures();
+        if ids.len() != slots.len() {
+            return Err("The portal is full. Take a figure off first.".to_string());
+        }
+        let played = read.steps.iter().any(|step| matches!(step.did, runs::Did::On { id: on, .. } if on == id));
+        let mut names = Vec::new();
+        let mut made = false;
+        for (at, (&figure, &slot)) in ids.iter().zip(&slots).enumerate() {
+            match put_figure(&app, &folder, figure, slot) {
+                Ok((now, new)) => (names, made) = (now, made || new),
+                Err(why) => {
+                    // Half a swapper is nobody.
+                    let (backend, pid) = running_emulator(&app)?;
+                    for &slot in &slots[..at] {
+                        let _ = backend.portal_clear(pid, slot);
+                        came_off();
+                    }
+                    return Err(why);
+                }
+            }
+        }
+        change(&runs, &run, |run| Ok(runs::act(run, Action::On { id, seat }, now())?))?;
+        remember(id, &slots, &names);
+        let note = (made && played).then(|| format!("{} starts again at level 1. Its figure's file was gone.", member.name()));
+        Ok(PutOn { names, here: here(&app)?, note })
+    })
+    .await;
+    // The emulator's own windows may have taken the front.
+    portal_menu::take_front(&handle);
+    done
+}
+
+/// How many figures take turns where a new one can't be made unseen.
+const AHEAD: usize = 4;
+
+/// Makes the figures a timed Surprise takes turns with, where the emulator
+/// can only make one by putting it on: each comes and goes once, now, rather
+/// than in the middle of a fight. Does nothing for a run that needs none.
+#[tauri::command]
+pub async fn run_make_ahead(app: AppHandle, run: String, slot: usize) -> Result<(), String> {
+    let handle = app.clone();
+    let done = aside(move || {
+        let runs = dir(&app)?;
+        let folder = run_dir(&runs, &run)?;
+        let mut run = read(&runs, &run)?;
+        let (backend, pid) = running_emulator(&app)?;
+        if run.setup.minutes.is_none() || !backend.portal_is_quiet(pid) {
+            return Ok(());
+        }
+        // Asked with someone who never goes on, so nothing here is recorded.
+        for _ in 0..AHEAD {
+            let Some(next) = runs::next_for(&run, None, |one| one.bottom.is_none()) else {
+                return Ok(());
+            };
+            runs::came_in(&mut run, next, 0);
+            if kept_figure(&folder, next.id).is_some() {
+                continue;
+            }
+            let character = character(&app, backend, pid, next.id)?;
+            let file = new_file(&folder, next.id)?;
+            if backend.portal_make(pid, &character, &file)? {
+                continue;
+            }
+            let_the_portal_settle();
+            backend.portal_create(pid, slot, &character, &file)?;
+            // Long enough for the game to have seen it, so it is told of
+            // the figure leaving too (commands.rs, `SETTLE`).
+            std::thread::sleep(Duration::from_millis(300));
+            backend.portal_clear(pid, slot)?;
+            came_off();
+        }
+        Ok(())
+    })
+    .await;
+    portal_menu::take_front(&handle);
+    done
+}
+
+/// Copies the figures a run played with into the player's saved ones, with
+/// all they earned, each under a name not taken.
+#[tauri::command]
+pub async fn run_keep(app: AppHandle, run: String) -> Result<usize, String> {
+    aside(move || {
+        let runs = dir(&app)?;
+        let folder = run_dir(&runs, &run)?;
+        let kept = change(&runs, &run, |run| {
+            if run.own || run.kept {
+                return Err("These Skylanders are among your saved ones already.".to_string());
+            }
+            let mut kept = 0;
+            for id in played_with(run) {
+                let Some(file) = kept_figure(&folder, id) else { continue };
+                let name = figure_name(id);
+                let copy = portal_menu::new_figure(&app, &name)?;
+                std::fs::copy(&file, &copy).map_err(|_| "Couldn't copy the figures. Check that the drive has room.".to_string())?;
+                let variant = std::fs::read(&copy)
+                    .ok()
+                    .and_then(|bytes| <[u8; figure_data::SIZE]>::try_from(bytes).ok())
+                    .map_or(0, |figure| figure_data::variant(&figure));
+                portal_menu::made(&app, &copy, &Character { name, id, variant });
+                kept += 1;
+            }
+            run.kept = true;
+            Ok(kept)
+        })?;
+        Ok(kept)
+    })
+    .await
+}
+
+/// The figures of everyone who has been on the portal in a run.
+fn played_with(run: &Run) -> Vec<u16> {
+    let on = |id: u16| run.steps.iter().any(|step| matches!(step.did, runs::Did::On { id: on, .. } if on == id));
+    let mut figures = Vec::new();
+    for step in &run.steps {
+        let members: Vec<Member> = match &step.did {
+            runs::Did::Drew(members) | runs::Did::Chapter { pack: members } => members.clone(),
+            runs::Did::Again { member, .. } | runs::Did::Next(member) => vec![*member],
+            _ => continue,
+        };
+        for id in members.iter().filter(|member| on(member.id)).flat_map(Member::figures) {
+            if !figures.contains(&id) {
+                figures.push(id);
+            }
+        }
+    }
+    figures
+}
+
+#[tauri::command]
+pub async fn run_delete(app: AppHandle, run: String) -> Result<(), String> {
+    aside(move || {
+        let _held = hold(&FILES);
+        let folder = run_dir(&dir(&app)?, &run)?;
+        portal_menu::to_recycle_bin(&folder).map_err(|_| "Couldn't move that run to the Recycle Bin.".to_string())
+    })
+    .await
+}
+
+/// The most a result picture may take: many times what one does.
+const LARGEST_PICTURE: usize = 20 << 20;
+
+/// Saves the result's picture, which the page drew, in Pictures, and says
+/// what it is called there. The PNG comes as it is, since a picture as text
+/// takes seconds to pass.
+#[tauri::command]
+pub async fn run_save_picture(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+        return Err("That isn't a picture.".to_string());
+    };
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || png.len() > LARGEST_PICTURE {
+        return Err("That isn't a picture.".to_string());
+    }
+    let png = png.clone();
+    aside(move || {
+        let folder = app.path().picture_dir().map_err(|e| e.to_string())?.join("Omoio");
+        let name = format!("Omoio run {}.png", now() / 1000);
+        std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::write(folder.join(&name), png))
+            .map_err(|_| "Couldn't save the picture in your Pictures folder.".to_string())?;
+        Ok(name)
+    })
+    .await
+}
+
+/// A picture of a figure, and how wide it is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Picture {
+    file: String,
+    width: u32,
+}
+
+/// The largest picture of each Skylander among the player's games, since
+/// they run from 88 to 512 pixels: the running game's when two are as large.
+/// A swapper's two halves come from one game, so they fit each other.
+#[tauri::command]
+pub async fn run_pictures(app: AppHandle, members: Vec<Member>) -> Result<Vec<Vec<Picture>>, String> {
+    aside(move || {
+        let own = playing(&app).map(|(playing, _)| playing.title_id).unwrap_or_default();
+        let folder = portal_menu::data_dir(&app)?.join("figure-pictures");
+        Ok(largest(&folder, &own, &members))
+    })
+    .await
+}
+
+fn largest(folder: &Path, own: &str, members: &[Member]) -> Vec<Vec<Picture>> {
+    let mut games: Vec<(PathBuf, Vec<(u16, u16, String)>)> = std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|game| {
+                    let names = std::fs::read_dir(game.path())
+                        .map(|files| files.flatten().filter_map(|file| file.file_name().into_string().ok()).collect())
+                        .unwrap_or_else(|_| Vec::<String>::new());
+                    (game.path(), names.into_iter().filter_map(numbered).collect())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    games.sort_by_key(|(game, _)| (game.file_name().and_then(|name| name.to_str()) != Some(own), game.clone()));
+    let in_game = |(game, names): &(PathBuf, Vec<(u16, u16, String)>), id: u16| {
+        // The plain figure's, which some games number and others don't.
+        let (_, _, name) = names
+            .iter()
+            .filter(|(known, ..)| *known == id)
+            .min_by_key(|(_, variant, _)| (!figures::is_plain(id, *variant), *variant))?;
+        let file = game.join(name);
+        Some(Picture { width: png_width(&file)?, file: file.to_string_lossy().into_owned() })
+    };
+    members
+        .iter()
+        .map(|member| {
+            let mut best: Vec<Picture> = Vec::new();
+            for game in &games {
+                let Some(found) = member.figures().into_iter().map(|id| in_game(game, id)).collect::<Option<Vec<_>>>() else {
+                    continue;
+                };
+                if best.first().is_none_or(|best| found[0].width > best.width) {
+                    best = found;
+                }
+            }
+            best
+        })
+        .collect()
+}
+
+/// `<id>-<variant>.png`, the variant as four hex digits (figure_pictures.rs).
+fn numbered(name: String) -> Option<(u16, u16, String)> {
+    let (id, variant) = name.strip_suffix(".png")?.split_once('-')?;
+    Some((id.parse().ok()?, u16::from_str_radix(variant, 16).ok()?, name.clone()))
+}
+
+/// A PNG says how wide it is right after its signature and the first
+/// chunk's length and name.
+fn png_width(file: &Path) -> Option<u32> {
+    use std::io::Read;
+    let mut start = [0u8; 20];
+    std::fs::File::open(file).ok()?.read_exact(&mut start).ok()?;
+    (start.starts_with(b"\x89PNG") && &start[12..16] == b"IHDR").then(|| u32::from_be_bytes([start[16], start[17], start[18], start[19]]))
+}
+
+/// How often a run's time is written down.
+const TICK: Duration = Duration::from_secs(10);
+
+/// While a Skylanders game runs, counts the time of the run that is on in it
+/// and brings someone new when a Surprise with a timer says so. The portal
+/// starts and ends empty, which the run is told without anybody counting as
+/// taken off.
+pub fn watch(app: AppHandle, pid: u32) {
+    let Ok((playing, _)) = playing(&app) else { return };
+    let Ok(runs) = dir(&app) else { return };
+    let title_id = playing.title_id;
+    std::thread::spawn(move || {
+        let empty = || {
+            hold(&PLACED).clear();
+            on_in(&runs, &title_id, |run| runs::emptied(run, now()));
+        };
+        empty();
+        let mut counted = Instant::now();
+        while app.state::<Session>().pid() == Some(pid) {
+            std::thread::sleep(Duration::from_secs(1));
+            if counted.elapsed() < TICK {
+                continue;
+            }
+            let seconds = counted.elapsed().as_secs();
+            counted = Instant::now();
+            on_in(&runs, &title_id, |run| {
+                let over = runs::view(run, |_| true).ended.is_some();
+                if !over {
+                    // A computer that slept wasn't played on.
+                    run.seconds += seconds.min(2 * TICK.as_secs());
+                }
+                !over
+            });
+            if let Err(why) = bring_someone_new(&app, &runs, &title_id, pid) {
+                crate::omoio_log::line(&format!("runs: nobody new came in: {why}"));
+            }
+        }
+        // The next game may be up already, with figures of its own on.
+        if app.state::<Session>().pid().is_none() {
+            empty();
+        }
+    });
+}
+
+/// Changes the run that is on in a game, if one is and `with` says it did.
+fn on_in(runs: &Path, title_id: &str, with: impl FnOnce(&mut Run) -> bool) {
+    let _held = hold(&FILES);
+    if let Some(mut run) = all(runs).into_iter().find(|run| run.on_in.as_deref() == Some(title_id)) {
+        if with(&mut run) {
+            let _ = save(runs, &run);
+        }
+    }
+}
+
+/// Whether a Surprise's timer has run out since the last one came in.
+fn is_due(run: &Run) -> bool {
+    let last = run
+        .steps
+        .iter()
+        .rev()
+        .find(|step| !step.undone && matches!(step.did, runs::Did::Next(_) | runs::Did::Drew(_)))
+        .map_or(0, |step| step.seconds);
+    run.setup.minutes.is_some_and(|minutes| run.seconds.saturating_sub(last) >= u64::from(minutes) * 60)
+}
+
+/// The timed swap: the one on comes off, the next goes on, as by hand. It
+/// waits while a menu is up, and leaves a slot alone that holds anything but
+/// what the run put there.
+fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> Result<(), String> {
+    let Some(run) = ({
+        let _held = hold(&FILES);
+        all(runs).into_iter().find(|run| run.on_in.as_deref() == Some(title_id))
+    }) else {
+        return Ok(());
+    };
+    let view = shown(&run, &[]);
+    if view.ended.is_some() || run.own || !is_due(&run) || portal_menu::showing(app) || crate::big_picture::is_on() {
+        return Ok(());
+    }
+    let (backend, now_running) = running_emulator(app)?;
+    if now_running != pid || !backend.portal_is_quiet(pid) {
+        return Ok(());
+    }
+    let folder = run_dir(runs, &run.id)?;
+    let names = backend.portal_figures(pid)?;
+    for old in view.members.iter().filter(|one| one.state == State::Ready && one.on) {
+        let placed: Vec<Placed> = hold(&PLACED).iter().filter(|one| one.id == old.member.id).cloned().collect();
+        let Some(slot) = placed.first().map(|one| one.slot) else { continue };
+        if placed.iter().any(|one| names.get(one.slot) != Some(&one.name)) {
+            continue;
+        }
+        let run = read(runs, &run.id)?;
+        let whole = |one: &draws::Drawn| one.bottom.is_none();
+        let made = |one: &draws::Drawn| whole(one) && kept_figure(&folder, one.id).is_some();
+        // The next one drawn, where it can be made unseen, else one that is
+        // made already.
+        let mut next = runs::next_for(&run, old.member.seat, whole);
+        if let Some(wanted) = next.filter(|next| kept_figure(&folder, next.id).is_none()) {
+            let character = character(app, backend, pid, wanted.id)?;
+            if !backend.portal_make(pid, &character, &new_file(&folder, wanted.id)?)? {
+                next = runs::next_for(&run, old.member.seat, made);
+            }
+        }
+        let Some(next) = next else { continue };
+        for one in &placed {
+            let asked = Instant::now();
+            let names = backend.portal_clear(pid, one.slot);
+            came_off();
+            note_portal(app, &format!("took slot {} off for a run", one.slot), asked, &names);
+            names?;
+        }
+        match put_figure(app, &folder, next.id, slot) {
+            Ok((names, _)) => {
+                change(runs, &run.id, |run| {
+                    let at = now();
+                    runs::emptied(run, at);
+                    runs::came_in(run, next, at);
+                    let seat = next.seat.unwrap_or(0);
+                    Ok(runs::act(run, Action::On { id: next.id, seat }, at)?)
+                })?;
+                hold(&PLACED).retain(|one| one.id != old.member.id);
+                remember(next.id, &[slot], &names);
+            }
+            Err(why) => {
+                for (&id, one) in old.member.figures().iter().zip(&placed) {
+                    let _ = put_figure(app, &folder, id, one.slot);
+                }
+                return Err(why);
+            }
+        }
+    }
+    let _ = app.emit("run-changed", ());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::runs::{Falls, Players};
+
+    /// A folder of its own for one test, gone when the test is.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!("omoio-runs-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            Self(folder)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn run(id: &str, mode: Mode, minutes: Option<u8>) -> Run {
+        let setup = Setup {
+            mode,
+            game: Game::Giants,
+            element: None,
+            team: 6,
+            falls: Falls::Out,
+            minutes,
+            players: Players::One,
+            seed: 7,
+        };
+        let run = Run {
+            id: id.to_string(),
+            setup,
+            day: (mode == Mode::Daily).then_some(20809),
+            picks: Picks::You,
+            own: false,
+            saved: Vec::new(),
+            guests: true,
+            on_in: None,
+            games: Vec::new(),
+            seconds: 0,
+            kept: false,
+            steps: Vec::new(),
+        };
+        let game = PlayedIn { title_id: "BLES01689".to_string(), title: "Skylanders Giants".to_string(), game: Game::Giants };
+        runs::start(run, game, 0).unwrap()
+    }
+
+    fn figure(id: u16) -> Vec<u8> {
+        let mut bytes = vec![0u8; figure_data::SIZE];
+        bytes[0x10..0x12].copy_from_slice(&id.to_le_bytes());
+        let number = figure_data::crc16(&bytes[..0x1E]).to_le_bytes();
+        bytes[0x1E..0x20].copy_from_slice(&number);
+        bytes
+    }
+
+    #[test]
+    fn a_run_is_read_back_as_it_was_saved() {
+        let folder = Folder::new("saved");
+        let first = run("1000", Mode::LastStanding, None);
+        let mut second = run("2000", Mode::Unboxing, None);
+        save(&folder.0, &first).unwrap();
+        save(&folder.0, &second).unwrap();
+        change(&folder.0, "2000", |run| Ok(runs::act(run, Action::Chapter, 5)?)).unwrap();
+        runs::act(&mut second, Action::Chapter, 5).unwrap();
+        assert_eq!(all(&folder.0), [second, first]);
+        assert!(!folder.0.join("1000").join("run.json.new").exists());
+    }
+
+    #[test]
+    fn a_run_cut_in_half_is_set_aside_and_the_rest_still_list() {
+        let folder = Folder::new("cut");
+        save(&folder.0, &run("1000", Mode::LastStanding, None)).unwrap();
+        save(&folder.0, &run("2000", Mode::Surprise, None)).unwrap();
+        let file = folder.0.join("1000").join("run.json");
+        let text = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &text[..text.len() / 2]).unwrap();
+        assert_eq!(all(&folder.0).iter().map(|run| run.id.as_str()).collect::<Vec<_>>(), ["2000"]);
+        assert!(!file.exists());
+        assert_eq!(std::fs::read(folder.0.join("1000").join("run.json.unreadable")).unwrap().len(), text.len() / 2);
+        assert!(change(&folder.0, "1000", |_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn a_run_from_before_a_field_came_still_reads() {
+        let old = r#"{"id":"1000","setup":{"mode":"last_standing","game":"giants","element":null,"team":3,"falls":"out",
+            "minutes":null,"players":"one","seed":5},"steps":[{"at":1,"seconds":0,"did":{"drew":[{"id":9},{"id":2004,"bottom":1015}]}}]}"#;
+        let folder = Folder::new("old");
+        std::fs::create_dir_all(folder.0.join("1000")).unwrap();
+        std::fs::write(folder.0.join("1000").join("run.json"), old).unwrap();
+        let shown = shown(&all(&folder.0)[0], &[]);
+        assert_eq!(shown.members.iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["Eruptor", "Blast Buckler"]);
+    }
+
+    #[test]
+    fn a_runs_name_never_leads_out_of_its_folder() {
+        for id in ["", "..", "../figures", "1000/..", "C:"] {
+            assert!(run_dir(Path::new("runs"), id).is_err(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_game_plays_one_run_and_the_others_wait() {
+        let folder = Folder::new("one");
+        for id in ["1000", "2000"] {
+            save(&folder.0, &run(id, Mode::LastStanding, None)).unwrap();
+        }
+        pause_others(&folder.0, "BLES01689", "2000").unwrap();
+        let on: Vec<Option<String>> = all(&folder.0).into_iter().map(|run| run.on_in).collect();
+        assert_eq!(on, [Some("BLES01689".to_string()), None]);
+    }
+
+    #[test]
+    fn a_lost_figure_comes_back_from_its_newest_good_copy() {
+        let folder = Folder::new("lost");
+        let file = figure_file(&folder.0, 2004);
+        assert_eq!(file.file_name().unwrap(), "2004 Blast Zone (Top).sky");
+        assert_eq!(kept_figure(&folder.0, 2004), None);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, figure(2004)).unwrap();
+        let mut played = figure(2004);
+        played[0x100] = 9;
+        for (bytes, at) in [(figure(2004), 1), (played.clone(), 2), (vec![1, 2, 3], 3)] {
+            std::fs::write(&file, bytes).unwrap();
+            portal_menu::back_up_into(&file, &folder.0.join("Backups"), at).unwrap();
+        }
+        assert_eq!(kept_figure(&folder.0, 2004), Some(file.clone()));
+        assert_eq!(std::fs::read(&file).unwrap(), played);
+        // Another Skylander's file isn't it, and is set aside, not lost.
+        std::fs::write(figure_file(&folder.0, 9), figure(4)).unwrap();
+        assert_eq!(kept_figure(&folder.0, 9), None);
+        let made = new_file(&folder.0, 9).unwrap();
+        assert!(!made.exists());
+        assert_eq!(portal_menu::copies_in(&folder.0.join("Backups").join("9 Eruptor.sky")).len(), 1);
+    }
+
+    #[test]
+    fn only_a_days_first_try_that_ended_counts() {
+        let mut first = run("1000", Mode::Daily, None);
+        let second = run("2000", Mode::Daily, None);
+        let all = [second.clone(), first.clone()];
+        assert!(!shown(&second, &all).practice);
+        runs::act(&mut first, Action::End(runs::How::Finished), 0).unwrap();
+        let all = [second.clone(), first.clone()];
+        assert!(shown(&second, &all).practice);
+        assert!(!shown(&first, &all).practice);
+    }
+
+    #[test]
+    fn the_timer_counts_from_the_last_one_to_come_in() {
+        let mut run = run("1000", Mode::Surprise, Some(3));
+        run.seconds = 179;
+        assert!(!is_due(&run));
+        run.seconds = 180;
+        assert!(is_due(&run));
+        runs::act(&mut run, Action::Chapter, 0).unwrap();
+        assert!(!is_due(&run));
+        run.seconds = 360;
+        assert!(is_due(&run));
+        runs::act(&mut run, Action::Undo, 0).unwrap();
+        assert!(is_due(&run));
+        run.setup.minutes = None;
+        assert!(!is_due(&run));
+    }
+
+    #[test]
+    fn only_those_played_with_are_kept_both_halves_of_a_swapper() {
+        let mut run = run("1000", Mode::LastStanding, None);
+        let runs::Did::Drew(members) = &mut run.steps[0].did else { panic!() };
+        members[2] = Member { id: 2004, bottom: Some(1015), seat: None };
+        let other = members[0].id;
+        assert!(played_with(&run).is_empty());
+        for id in [2004, other] {
+            runs::act(&mut run, Action::On { id, seat: 0 }, 0).unwrap();
+        }
+        assert_eq!(played_with(&run), [other, 2004, 1015]);
+    }
+
+    #[test]
+    fn a_plain_figure_is_made_with_the_number_real_ones_carry() {
+        let character = |name: &str, id, variant| Character { name: name.to_string(), id, variant };
+        let offers = figures::offers(
+            vec![
+                character("Legendary Tree Rex", 112, 0x1403),
+                character("Tree Rex", 112, 0x1206),
+                character("Repaint", 9, 0x1801),
+                character("Eruptor", 9, 0x0000),
+            ],
+            Some(Game::Giants),
+            crate::core::console::Console::Ps3,
+        );
+        assert_eq!(plain_character(&offers, 112).unwrap().name, "Tree Rex");
+        assert_eq!(plain_character(&offers, 9).unwrap().name, "Eruptor");
+        assert_eq!(plain_character(&offers, 16), None);
+    }
+
+    #[test]
+    fn the_largest_picture_is_taken_and_halves_come_from_one_game() {
+        let folder = Folder::new("pictures");
+        let png = |game: &str, name: &str, width: u32| {
+            let dir = folder.0.join(game);
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+            bytes.extend(width.to_be_bytes());
+            std::fs::write(dir.join(format!("{name}.png")), bytes).unwrap();
+        };
+        png("OLD", "9-0000", 88);
+        png("OWN", "9-0000", 256);
+        png("OWN", "9-1801", 256);
+        png("BIG", "9-0000", 256);
+        png("OWN", "2004-0000", 128);
+        png("OWN", "1015-0000", 128);
+        png("BIG", "2004-2000", 512);
+        std::fs::write(folder.0.join("OLD").join("112-0000.png"), b"not one").unwrap();
+        let members = [(9, None), (2004, Some(1015)), (112, None)].map(|(id, bottom)| Member { id, bottom, seat: None });
+        let found = largest(&folder.0, "OWN", &members);
+        assert!(found[0][0].file.ends_with("OWN\\9-0000.png"));
+        assert_eq!(found[1].iter().map(|one| one.width).collect::<Vec<_>>(), [128, 128]);
+        assert!(found[2].is_empty());
+        assert!(largest(&folder.0.join("none"), "OWN", &members).iter().all(Vec::is_empty));
+    }
+}

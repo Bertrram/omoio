@@ -17,6 +17,7 @@ mod figure_pictures;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
+mod runs;
 mod saves;
 pub mod session;
 mod sony_pad;
@@ -163,6 +164,22 @@ pub fn run() {
             commands::portal_figures,
             commands::portal_load,
             commands::portal_clear,
+            runs::game_modes,
+            runs::start_modes,
+            runs::modes_opening,
+            runs::modes_setup,
+            runs::run_here,
+            runs::run_start,
+            runs::run_read_code,
+            runs::run_do,
+            runs::run_put_on,
+            runs::run_went_on,
+            runs::run_make_ahead,
+            runs::run_move_here,
+            runs::run_keep,
+            runs::run_delete,
+            runs::run_save_picture,
+            runs::run_pictures,
             commands::figure_pictures,
             commands::get_figure_pictures,
             commands::stop_figure_pictures,

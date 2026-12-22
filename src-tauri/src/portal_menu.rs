@@ -721,7 +721,7 @@ fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Resul
 }
 
 /// The copies kept of one figure, oldest first, by the second in each name.
-fn copies_in(kept: &Path) -> Vec<PathBuf> {
+pub(crate) fn copies_in(kept: &Path) -> Vec<PathBuf> {
     let mut copies: Vec<(u64, PathBuf)> = std::fs::read_dir(kept)
         .map(|entries| {
             entries
@@ -1131,6 +1131,18 @@ pub fn watch(app: AppHandle, pid: u32) {
             // game played with another toy.
             if toys::toy_of(playing.console, &playing.title_id, &playing.title).is_none() {
                 return;
+            }
+            // Asked for from the game's page before the game was up. A look
+            // after its window comes, so the window has the front first.
+            if session.window().is_some() && !showing(&app) && crate::runs::asked_for(&playing.title_id) {
+                std::thread::sleep(Duration::from_secs(1));
+                *FAMILY.lock().unwrap() =
+                    crate::pads::connected().into_iter().next().map_or_else(|| BY_KEYBOARD.to_string(), |pad| pad.family);
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let _ = open(&handle);
+                });
+                continue;
             }
             let pressing = crate::pads::connected()
                 .into_iter()

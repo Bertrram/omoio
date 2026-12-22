@@ -152,6 +152,11 @@ fn server(pid: u32) -> Option<Server> {
     }
 }
 
+/// Whether the server fills the portal of `pid`, with no window.
+pub fn is_quiet(pid: u32) -> bool {
+    server(pid).is_some()
+}
+
 /// Which way the portal of `pid` was filled, for the log kept of the game,
 /// or `None` when `prepare` never saw it start, as for a game with no
 /// portal.

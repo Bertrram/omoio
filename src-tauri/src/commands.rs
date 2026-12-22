@@ -804,6 +804,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
         });
     }
     crate::portal_menu::watch(app.clone(), pid);
+    crate::runs::watch(app.clone(), pid);
     Ok(())
 }
 
@@ -828,7 +829,7 @@ pub fn set_game_settings(
 }
 
 /// A game in the library and the emulator that runs it.
-fn game_and_emulator(
+pub(crate) fn game_and_emulator(
     app: &AppHandle,
     title_id: &str,
 ) -> Result<(&'static dyn crate::backends::EmulatorBackend, crate::core::library::Game), String> {
@@ -1940,7 +1941,7 @@ pub fn cancel_dolphin_install(state: State<'_, InstallState>) {
 }
 
 /// The emulator running the game right now, and its process.
-fn running_emulator(app: &AppHandle) -> Result<(&'static dyn crate::backends::EmulatorBackend, u32), String> {
+pub(crate) fn running_emulator(app: &AppHandle) -> Result<(&'static dyn crate::backends::EmulatorBackend, u32), String> {
     let session = app.state::<Session>();
     let (Some(playing), Some(pid)) = (session.playing(), session.pid()) else {
         return Err("Start a game first.".to_string());
@@ -1986,7 +1987,11 @@ static CAME_OFF: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex
 /// only milliseconds behind the one before it.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(200);
 
-fn let_the_portal_settle() {
+pub(crate) fn came_off() {
+    *CAME_OFF.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+}
+
+pub(crate) fn let_the_portal_settle() {
     let left = *CAME_OFF.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(wait) = left.and_then(|left| SETTLE.checked_sub(left.elapsed())) {
         std::thread::sleep(wait);
@@ -2249,7 +2254,7 @@ pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, St
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_clear(pid, slot))
         .await;
-    *CAME_OFF.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+    came_off();
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
@@ -2262,7 +2267,7 @@ pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, St
 /// stuck at a figure change left no trace of what was done before it (21
 /// reports of Giants on the PS3, October to December 2026), so the next one
 /// does.
-fn note_portal(app: &AppHandle, what: &str, asked: std::time::Instant, names: &Result<Vec<String>, String>) {
+pub(crate) fn note_portal(app: &AppHandle, what: &str, asked: std::time::Instant, names: &Result<Vec<String>, String>) {
     let answer = match names {
         Ok(names) => {
             let held: Vec<String> = names
