@@ -6,10 +6,14 @@
   --line: #252c3d;
   --line2: #323a4e;
   --ink: #e6eaf2;
-  --mute: #7b8598;
-  --dim: #5a6377;
+  /* Both at 4.5:1 or better on every surface above. */
+  --mute: #a3adc0;
+  --dim: #8791a7;
   --brand: #126bfc;
   --brand-soft: rgba(18, 107, 252, 0.14);
+  /* A filled button under the pointer. White on it is 5.3:1, where on
+     --brand-lit it is 3.9:1, so that one is for edges. */
+  --brand-press: #0f62e8;
   /* The light a highlighted tile throws in Big Picture, seen from a sofa. */
   --brand-glow: rgba(18, 107, 252, 0.5);
   --go: #2ed37e;
@@ -28,6 +32,17 @@
   /* Windows' own close-button red. Matching it is what makes the title bar
      feel like a window rather than a web page. */
   --close: #c4383a;
+
+  /* The outline of a field or a switch, 3:1 on every surface, and the
+     keyboard's ring, apart from the blue that means selected. */
+  --edge: #667189;
+  --focus: #8fbaff;
+  /* Under the pointer and pressed, over whichever surface is there. */
+  --hover: rgba(230, 234, 242, 0.06);
+  --held: rgba(230, 234, 242, 0.1);
+  /* A select's arrow. A picture can't read a token, so --mute is written
+     out in it. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3adc0' stroke-width='1.6'%3E%3Cpath d='M4 6.5l4 4 4-4'/%3E%3C/svg%3E");
 
   /* Surfaces that sit over other content, where the transparency is part of
      the colour: a badge and a scrim are both the background, seen through. */
@@ -92,10 +107,42 @@
   --console-gamecube: #a99bf5;
   --on-console: #0b0e14;
 
+  /* Trophy grades, and nothing else. */
+  --grade-bronze: #d9935f;
+  --grade-silver: #c3cbd8;
+  --grade-gold: #f0c24b;
+  --grade-platinum: #9fd6f5;
+
   --ui: system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
+  /* Uppercase labels, hints and facts, body, card heading, page title, and
+     a game's name over its picture. Control text is 13px. */
+  --fs-label: 11px;
+  --fs-small: 12px;
+  --fs-base: 14px;
+  --fs-head: 16px;
+  --fs-title: 22px;
+  --fs-hero: 30px;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* Keycaps, controls, and cards, art and sheets. */
+  --r-s: 5px;
   --r: 7px;
+  --r-l: 12px;
+
+  /* The top bar, the list on the left and a detail on the right. A running
+     game's picture starts right under the bar, so CONTENT_TOP in
+     src-tauri/src/session.rs is the same height. */
+  --bar: 52px;
+  --rail: 256px;
+  --drawer: 360px;
 
   /* Motion. Things arriving start fast and settle; things moving on screen
      speed up and slow down; drawers follow the curve iOS uses for sheets.
@@ -103,4 +150,17 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-press: 100ms;
+  --t-fast: 120ms;
+  --t-leave: 160ms;
+  --t-ui: 180ms;
+  --t-enter: 240ms;
+  --t-ambient: 500ms;
+}
+
+@media (max-width: 1159px) {
+  :root {
+    --rail: 224px;
+    --drawer: 320px;
+  }
 }

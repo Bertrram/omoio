@@ -11,7 +11,7 @@ body {
   background: var(--void);
   color: var(--ink);
   font-family: var(--ui);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
@@ -24,15 +24,111 @@ button {
   cursor: pointer;
 }
 :focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 3px;
+  border-radius: var(--r-s);
 }
+/* Movement goes, fades and changes of colour stay. */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition-property: opacity, color, background-color, border-color !important;
   }
+}
+
+/* ---------- buttons ---------- */
+.btn,
+.small-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  background: var(--raise);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-fast) ease,
+    color var(--t-fast) ease,
+    transform var(--t-press) var(--ease-out);
+}
+.btn:active,
+.small-btn:active {
+  transform: scale(0.97);
+}
+.btn.solid {
+  background: var(--brand);
+  border-color: transparent;
+  color: var(--on-brand);
+}
+.btn[disabled],
+.small-btn[disabled] {
+  background: var(--raise);
+  border-color: var(--line2);
+  color: var(--dim);
+  pointer-events: none;
+}
+.small-btn.wide {
+  display: flex;
+  width: 100%;
+}
+.small-btn.danger {
+  color: var(--bad-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover,
+  .small-btn:hover {
+    background: var(--raise2);
+  }
+  .btn.solid:hover {
+    background: var(--brand-press);
+  }
+}
+
+/* ---------- fields ---------- */
+.select,
+.number,
+.text-in {
+  height: 34px;
+  padding: 0 10px;
+  background: var(--void);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.select {
+  padding-right: 30px;
+  appearance: none;
+  background: var(--void) var(--chevron) no-repeat right 9px center / 14px;
+  text-overflow: ellipsis;
+}
+.select option {
+  background: var(--raise);
+}
+.select:focus,
+.number:focus,
+.text-in:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+.number {
+  width: 84px;
+  font-family: var(--mono);
+}
+.text-in.search {
+  width: 100%;
+}
+.text-in::placeholder {
+  color: var(--dim);
 }
 
 /* ---------- app shell ---------- */
@@ -77,22 +173,24 @@ button {
   border: 1px solid var(--line2);
   border-radius: var(--r);
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--fs-small);
   font-weight: 600;
   transition:
-    background-color 0.12s,
-    color 0.12s,
-    border-color 0.12s,
-    transform 0.12s var(--ease-out);
+    background-color var(--t-fast),
+    color var(--t-fast),
+    border-color var(--t-fast),
+    transform var(--t-press) var(--ease-out);
 }
 .tb-big svg {
   width: 14px;
   height: 14px;
 }
-.tb-big:hover {
-  background: var(--raise);
-  border-color: var(--brand);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .tb-big:hover {
+    background: var(--raise);
+    border-color: var(--brand);
+    color: var(--ink);
+  }
 }
 .tb-big:active {
   transform: scale(0.96);
@@ -103,15 +201,17 @@ button {
   display: grid;
   place-items: center;
   color: var(--mute);
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--t-fast), color var(--t-fast);
 }
-.tb-btn:hover {
-  background: var(--raise);
-  color: var(--ink);
-}
-.tb-btn.close:hover {
-  background: var(--close);
-  color: var(--on-brand);
+@media (hover: hover) and (pointer: fine) {
+  .tb-btn:hover {
+    background: var(--raise);
+    color: var(--ink);
+  }
+  .tb-btn.close:hover {
+    background: var(--close);
+    color: var(--on-brand);
+  }
 }
 .tb-btn svg {
   width: 10px;
@@ -136,9 +236,9 @@ button {
   padding: 12px 10px 10px;
 }
 .nav-label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
   padding: 0 8px;
@@ -157,16 +257,18 @@ button {
   color: var(--mute);
   text-align: left;
   transition:
-    background 0.12s,
-    color 0.12s,
-    transform 0.12s var(--ease-out);
+    background var(--t-fast),
+    color var(--t-fast),
+    transform var(--t-press) var(--ease-out);
 }
 .nav-item:active {
   transform: scale(0.98);
 }
-.nav-item:hover {
-  background: var(--raise);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .nav-item:hover {
+    background: var(--raise);
+    color: var(--ink);
+  }
 }
 .nav-item.on {
   background: var(--brand-soft);
@@ -181,15 +283,17 @@ button {
   opacity: 0.45;
   cursor: default;
 }
-.nav-item[aria-disabled="true"]:hover {
-  background: none;
-  color: var(--mute);
+@media (hover: hover) and (pointer: fine) {
+  .nav-item[aria-disabled="true"]:hover {
+    background: none;
+    color: var(--mute);
+  }
 }
 .nav-item[aria-disabled="true"]:active {
   transform: none;
 }
 .nav-note {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--dim);
   padding: 10px 8px 0;
@@ -210,7 +314,7 @@ button {
   display: flex;
   justify-content: space-between;
   padding: 3px 8px;
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 .stat span:first-child {
   color: var(--dim);
@@ -227,15 +331,17 @@ button {
   background: var(--brand);
   color: var(--on-brand);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  transition: transform 0.1s ease-out, background 0.12s;
+  transition: transform var(--t-press) var(--ease-out), background var(--t-fast);
 }
-.import-btn:hover {
-  background: var(--brand-lit);
+@media (hover: hover) and (pointer: fine) {
+  .import-btn:hover {
+    background: var(--brand-press);
+  }
 }
 .import-btn:active {
   transform: scale(0.975);
@@ -262,12 +368,12 @@ button {
   padding: 0 18px;
 }
 .view-title {
-  font-size: 15px;
+  font-size: var(--fs-head);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .view-sub {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
   font-family: var(--mono);
 }
@@ -278,24 +384,26 @@ button {
 }
 .search input {
   width: 100%;
-  padding: 6.5px 10px 6.5px 30px;
-  background: var(--raise);
-  border: 1px solid var(--line);
+  height: 34px;
+  padding: 0 10px 0 32px;
+  background: var(--void);
+  border: 1px solid var(--edge);
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .search input::placeholder {
   color: var(--dim);
 }
 .search input:focus {
   outline: none;
-  border-color: var(--brand);
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
 }
 .search svg {
   position: absolute;
-  left: 9px;
+  left: 10px;
   top: 50%;
   transform: translateY(-50%);
   width: 13px;
@@ -313,7 +421,7 @@ button {
 }
 .content::-webkit-scrollbar-thumb {
   background: var(--line2);
-  border-radius: 5px;
+  border-radius: var(--r-s);
   border: 3px solid var(--void);
 }
 
@@ -322,11 +430,11 @@ button {
   padding: 70px 20px;
 }
 .empty-t {
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .empty-s {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--dim);
   margin-top: 5px;
 }
@@ -336,9 +444,9 @@ button {
   margin-top: 20px;
 }
 .sec-h {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
   margin-bottom: 8px;
@@ -359,9 +467,9 @@ button {
   border-bottom: none;
 }
 .hw-k {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -371,7 +479,7 @@ button {
 }
 .hw-n {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--mute);
   text-align: right;
 }
@@ -387,34 +495,12 @@ button {
   border-bottom: none;
 }
 .cfg-k {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
 }
 .cfg-v {
   font-family: var(--mono);
-  font-size: 11.5px;
-}
-.small-btn {
-  padding: 5px 11px;
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  font-size: 11.5px;
-  color: var(--mute);
-  transition:
-    background 0.12s,
-    color 0.12s,
-    transform 0.12s var(--ease-out);
-}
-.small-btn:hover {
-  background: var(--raise);
-  color: var(--ink);
-}
-.small-btn:active {
-  transform: scale(0.97);
-}
-.small-btn[disabled] {
-  opacity: 0.5;
-  pointer-events: none;
+  font-size: var(--fs-small);
 }
 
 .progress-row {
@@ -427,7 +513,7 @@ button {
 .progress-label {
   display: flex;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
   margin-bottom: 6px;
 }
@@ -438,16 +524,16 @@ button {
 .progress {
   height: 6px;
   border-radius: 3px;
-  background: var(--raise);
+  background: var(--raise2);
   overflow: hidden;
 }
 .progress-fill {
   height: 100%;
   background: var(--brand);
-  transition: width 0.15s ease-out;
+  transition: width var(--t-leave) linear;
 }
 .progress-error {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
   margin-top: 8px;
 }
@@ -462,7 +548,7 @@ button {
   place-items: center;
   z-index: 20;
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity var(--t-leave);
 }
 .scrim.on {
   opacity: 1;
@@ -472,25 +558,25 @@ button {
   max-width: calc(100vw - 48px);
   background: var(--panel);
   border: 1px solid var(--line2);
-  border-radius: 12px;
+  border-radius: var(--r-l);
   padding: 22px;
   box-shadow: 0 24px 60px -12px rgb(var(--shadow) / 0.8);
-  transform: scale(0.97) translateY(6px);
-  transition: transform 0.15s var(--ease-out);
+  transform: scale(0.98) translateY(8px);
+  transition: transform var(--t-leave) var(--ease-out);
 }
 /* Arriving takes a moment longer than leaving: a sheet that has been
    dismissed should get out of the way at once. */
 .scrim.on .sheet {
   transform: none;
-  transition-duration: 0.24s;
+  transition-duration: var(--t-enter);
 }
 .sheet-h {
-  font-size: 16px;
+  font-size: var(--fs-head);
   font-weight: 650;
   letter-spacing: -0.015em;
 }
 .sheet-p {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
   margin-top: 4px;
   line-height: 1.5;
@@ -500,50 +586,22 @@ button {
   gap: 9px;
   margin-top: 18px;
 }
-.btn {
+.sheet-actions .btn {
   flex: 1;
-  padding: 9px;
-  border-radius: var(--r);
-  font-size: 12.5px;
-  font-weight: 600;
-  text-align: center;
-  transition: background 0.12s, transform 0.1s;
-}
-.btn:active {
-  transform: scale(0.98);
-}
-.btn.ghost {
-  border: 1px solid var(--line2);
-  color: var(--mute);
-}
-.btn.ghost:hover {
-  background: var(--raise);
-  color: var(--ink);
-}
-.btn.solid {
-  background: var(--brand);
-  color: var(--on-brand);
-}
-.btn.solid:hover {
-  background: var(--brand-lit);
-}
-.btn[disabled] {
-  opacity: 0.45;
-  pointer-events: none;
 }
 
 /* Said before a game that may not run well is imported, and listed after a
    scan. The better version is marked in the colour of Playable. */
 .warn-kicker {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--warn);
   margin-bottom: 6px;
 }
 .warn-console {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
   margin-top: 2px;
 }
@@ -557,7 +615,7 @@ button {
   border: 1px solid var(--line);
   border-left: 2px solid var(--go);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink);
 }
 .warn-list-h {
@@ -590,24 +648,24 @@ button {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 .warn-item-console {
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-weight: 400;
   color: var(--dim);
 }
 .warn-item-p {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .warn-item-better {
   margin-top: 6px;
   padding-left: 8px;
   border-left: 2px solid var(--go);
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--ink);
 }
 
@@ -626,7 +684,7 @@ button {
   gap: 16px;
 }
 .session-title {
-  font-size: 13.5px;
+  font-size: var(--fs-base);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -634,16 +692,16 @@ button {
   display: flex;
   gap: 6px;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 .session-meta .id {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
 }
 .session-ending {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .session-ending.go {
@@ -654,7 +712,7 @@ button {
 }
 .session-summary {
   margin-top: 9px;
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .session-list {
@@ -662,9 +720,9 @@ button {
   padding: 10px 11px;
   background: var(--void);
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-s);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
   line-height: 1.6;
   color: var(--mute);
   max-height: 260px;
@@ -677,9 +735,9 @@ button {
   display: block;
   margin-bottom: 2px;
   font-family: var(--ui);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -709,7 +767,7 @@ button {
   font-weight: 550;
 }
 .setting-hint {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
   margin-top: 3px;
   line-height: 1.45;
@@ -732,66 +790,37 @@ button {
 }
 
 .switch {
-  width: 38px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--raise2);
-  border: 1px solid var(--line2);
-  padding: 0;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--void);
+  border: 1px solid var(--edge);
+  padding: 0 3px;
   display: flex;
   align-items: center;
-  transition: background 0.14s, border-color 0.14s;
+  transition:
+    background-color var(--t-fast) ease,
+    border-color var(--t-fast) ease;
 }
 .switch-dot {
   width: 16px;
   height: 16px;
   border-radius: 50%;
   background: var(--mute);
-  margin-left: 2px;
-  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.3, 1), background 0.14s;
+  transition:
+    transform var(--t-ui) var(--ease-out),
+    background-color var(--t-fast) ease;
 }
 .switch.on {
   background: var(--brand);
   border-color: var(--brand);
 }
 .switch.on .switch-dot {
-  transform: translateX(16px);
+  transform: translateX(18px);
   background: var(--on-brand);
 }
 
-.select {
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  color: var(--ink);
-  font: inherit;
-  font-size: 11.5px;
-  padding: 5px 8px;
-}
-.select:focus {
-  outline: none;
-  border-color: var(--brand);
-}
-.number {
-  width: 84px;
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  color: var(--ink);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  padding: 5px 8px;
-}
-.number:focus {
-  outline: none;
-  border-color: var(--brand);
-}
-.small-btn.wide {
-  display: block;
-  width: 100%;
-  text-align: center;
-}
 
 /* The per-game settings sheet is tall; the list scrolls, the buttons do not. */
 .sheet.wide {
@@ -817,49 +846,31 @@ button {
   border-bottom: 2px solid transparent;
   color: var(--mute);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-small);
   padding: 7px 10px;
   margin-bottom: -1px;
 }
-.tab:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    color: var(--ink);
+  }
 }
 .tab.on {
   color: var(--ink);
   border-bottom-color: var(--brand);
 }
 .tab:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .sheet-search {
   padding: 10px 0 4px;
 }
-.text-in {
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  color: var(--ink);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  padding: 5px 8px;
-}
-.text-in:focus {
-  outline: none;
-  border-color: var(--brand);
-}
-.text-in.search {
-  width: 100%;
-  font-family: inherit;
-  font-size: 12.5px;
-  padding: 8px 10px;
-}
 /* RPCS3's own name for the setting, so advice written about RPCS3 can be
    followed literally. Machine data, so mono. */
 .setting-path {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
   color: var(--dim);
   margin-top: 3px;
 }
@@ -902,7 +913,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pack-choice .select {
@@ -921,7 +932,7 @@ button {
 }
 .status {
   display: inline-block;
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-weight: 600;
   padding: 3px 9px;
   border-radius: 999px;
@@ -939,7 +950,7 @@ button {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 .status.bad {
-  color: var(--bad);
+  color: var(--bad-text);
   border-color: color-mix(in srgb, var(--bad) 45%, transparent);
   background: color-mix(in srgb, var(--bad) 12%, transparent);
 }
@@ -971,7 +982,7 @@ button {
 }
 .sheet-foot .btn {
   flex: 0 0 auto;
-  padding: 9px 18px;
+  padding: 0 18px;
 }
 
 /* ---------- playing ---------- */
@@ -989,14 +1000,14 @@ button {
   flex: 0 0 7px;
 }
 .playing-name {
-  font-size: 13.5px;
+  font-size: var(--fs-base);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .playing-note {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-small);
   line-height: 1.4;
   color: var(--warn);
 }
@@ -1004,11 +1015,6 @@ button {
   margin-left: auto;
   display: flex;
   gap: 8px;
-}
-.small-btn.danger:hover {
-  background: var(--raise);
-  color: var(--bad-text);
-  border-color: var(--bad-line);
 }
 
 /* ---------- library grid ---------- */
@@ -1032,9 +1038,9 @@ button {
   border: 1px solid var(--line);
   background: var(--raise);
   transition:
-    transform 0.16s var(--ease-out),
-    border-color 0.16s,
-    box-shadow 0.16s;
+    transform var(--t-leave) var(--ease-out),
+    border-color var(--t-leave),
+    box-shadow var(--t-leave);
 }
 .art svg,
 .art img {
@@ -1124,7 +1130,7 @@ img.cover-behind {
   left: 8px;
   padding: 2.5px 6px;
   border-radius: 4px;
-  font-size: 9.5px;
+  font-size: var(--fs-label);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1145,7 +1151,7 @@ img.cover-behind {
   right: 8px;
   padding: 2.5px 7px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--fs-label);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1172,7 +1178,7 @@ img.cover-behind {
   gap: 8px;
   min-width: 0;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
   white-space: nowrap;
 }
@@ -1185,11 +1191,11 @@ img.cover-behind {
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
 }
 .meta .region {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: var(--fs-label);
   padding: 1px 4px;
   border: 1px solid var(--line2);
   border-radius: 3px;
@@ -1210,12 +1216,14 @@ img.cover-behind {
   margin-top: 4px;
 }
 .link-btn {
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
-  transition: color 0.12s;
+  transition: color var(--t-fast);
 }
-.link-btn:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .link-btn:hover {
+    color: var(--ink);
+  }
 }
 
 /* Emulator updates start on their own, so they sit in a corner rather than
@@ -1232,7 +1240,7 @@ img.cover-behind {
   background: var(--panel);
   border: 1px solid var(--line2);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
 }
 .emu-updating .link-btn {
@@ -1255,7 +1263,7 @@ img.cover-behind {
   border: 1px solid var(--line2);
   border-radius: var(--r);
   box-shadow: 0 16px 40px -12px rgb(var(--shadow) / 0.7);
-  animation: omoio-update-in 0.24s var(--ease-out);
+  animation: omoio-update-in var(--t-enter) var(--ease-out);
 }
 .omoio-update[hidden],
 body:has(.scrim) .omoio-update,
@@ -1277,7 +1285,7 @@ body:has(.emu-updating) .omoio-update {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--mute);
 }
@@ -1288,7 +1296,7 @@ body:has(.emu-updating) .omoio-update {
   margin-top: 10px;
 }
 .update-said {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 
@@ -1299,7 +1307,7 @@ body:has(.emu-updating) .omoio-update {
   border: 1px solid var(--line);
   border-left: 2px solid var(--warn);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
 }
 
@@ -1342,20 +1350,20 @@ body:has(.emu-updating) .omoio-update {
    would lay the whole grid out again on every frame. Leaving is quicker
    than arriving. */
 .shell.with-detail .main {
-  margin-right: 352px;
+  margin-right: var(--drawer);
 }
 .detail {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
-  width: 352px;
+  width: var(--drawer);
   background: var(--panel);
   border-left: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   transition:
-    transform 0.26s var(--ease-drawer),
+    transform var(--t-enter) var(--ease-drawer),
     visibility 0s;
 }
 .detail.hidden {
@@ -1363,8 +1371,8 @@ body:has(.emu-updating) .omoio-update {
   visibility: hidden;
   pointer-events: none;
   transition:
-    transform 0.18s var(--ease-out),
-    visibility 0s 0.18s;
+    transform var(--t-leave) var(--ease-out),
+    visibility 0s var(--t-leave);
 }
 .d-hero {
   position: relative;
@@ -1389,15 +1397,17 @@ body:has(.emu-updating) .omoio-update {
   z-index: 2;
   width: 24px;
   height: 24px;
-  border-radius: 5px;
+  border-radius: var(--r-s);
   display: grid;
   place-items: center;
   background: var(--glass-soft);
   backdrop-filter: blur(6px);
   color: var(--mute);
 }
-.d-close:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .d-close:hover {
+    color: var(--ink);
+  }
 }
 .d-close svg {
   width: 11px;
@@ -1432,7 +1442,7 @@ body:has(.emu-updating) .omoio-update {
   pointer-events: none;
 }
 .d-title {
-  font-size: 19px;
+  font-size: var(--fs-title);
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -1440,47 +1450,47 @@ body:has(.emu-updating) .omoio-update {
 .d-sub {
   margin-top: 4px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 .play {
   width: 100%;
+  height: 46px;
   margin: 14px 0 4px;
-  padding: 11px;
   border-radius: var(--r);
   background: var(--brand);
   color: var(--on-brand);
-  font-weight: 650;
-  font-size: 13.5px;
+  font-weight: 700;
+  font-size: var(--fs-head);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  transition: transform 0.1s ease-out, background 0.12s;
+  gap: var(--s2);
+  transition:
+    background-color var(--t-fast) ease,
+    transform var(--t-press) var(--ease-out);
+}
+.play:active {
+  transform: scale(0.97);
 }
 /* A game with no files, or on a drive that is out. The button has to look as
    dead as it is, or it reads as a fault when nothing happens. */
 .play[disabled] {
-  background: var(--raise2);
+  background: var(--raise);
   color: var(--dim);
   pointer-events: none;
 }
-.play:hover {
-  background: var(--brand-lit);
-}
-.play:active {
-  transform: scale(0.98);
-}
-.play[disabled] {
-  opacity: 0.4;
-  pointer-events: none;
+@media (hover: hover) and (pointer: fine) {
+  .play:hover {
+    background: var(--brand-press);
+  }
 }
 .play svg {
   width: 13px;
   height: 13px;
 }
 .note {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
   text-align: center;
   margin-top: 8px;
@@ -1506,11 +1516,11 @@ body:has(.emu-updating) .omoio-update {
 }
 .row-k {
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 .row-v {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
 }
 .row-v.warn {
   color: var(--warn);
@@ -1551,12 +1561,14 @@ body:has(.emu-updating) .omoio-update {
   padding: 11px 12px;
   background: var(--raise);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
-.d-row:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .d-row:hover {
+    background: var(--raise2);
+  }
 }
 /* At once on press, and eased only on the way back. */
 .d-row:active {
@@ -1564,7 +1576,7 @@ body:has(.emu-updating) .omoio-update {
   transition: none;
 }
 .d-row:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .d-row[disabled] {
@@ -1585,14 +1597,14 @@ body:has(.emu-updating) .omoio-update {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
   white-space: nowrap;
 }
 .d-row-v.mono,
 .d-row-v .pct {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 /* Something the row would do rather than something it reports. */
 .d-row-v.ask {
@@ -1610,9 +1622,9 @@ body:has(.emu-updating) .omoio-update {
   padding: 3px 8px;
   background: var(--raise2);
   border: 1px solid var(--line2);
-  border-radius: 5px;
+  border-radius: var(--r-s);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--fs-small);
   white-space: nowrap;
 }
 .d-key.on {
@@ -1633,7 +1645,7 @@ body:has(.emu-updating) .omoio-update {
   width: 0;
   height: 100%;
   background: var(--brand);
-  transition: width 0.2s linear;
+  transition: width var(--t-leave) linear;
 }
 .d-group-h {
   display: flex;
@@ -1662,7 +1674,7 @@ body:has(.emu-updating) .omoio-update {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
 }
 .d-foot .link-btn svg {
   width: 13px;
@@ -1680,22 +1692,17 @@ body:has(.emu-updating) .omoio-update {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 
-/* A destructive action that has asked for confirmation. */
-.small-btn.danger {
-  color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
-}
 
 /* The catalogue's cards carry an action, and its status sits with the id. */
 .card .small-btn.wide {
   margin-top: 8px;
 }
 .status.tiny {
-  font-size: 9.5px;
+  font-size: var(--fs-label);
   padding: 1px 6px;
   font-weight: 500;
 }
@@ -1711,7 +1718,7 @@ body:has(.emu-updating) .omoio-update {
   background: var(--scrim);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s;
+  transition: opacity var(--t-fast);
 }
 .drop-over.on {
   opacity: 1;
@@ -1731,12 +1738,12 @@ body:has(.emu-updating) .omoio-update {
 }
 .drop-t {
   margin-top: 10px;
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .drop-s {
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--dim);
 }
 
@@ -1752,20 +1759,22 @@ body:has(.emu-updating) .omoio-update {
   padding: 4px 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
   transition:
-    background 0.12s,
-    color 0.12s,
-    border-color 0.12s,
-    transform 0.12s var(--ease-out);
+    background var(--t-fast),
+    color var(--t-fast),
+    border-color var(--t-fast),
+    transform var(--t-press) var(--ease-out);
 }
 .chip:active {
   transform: scale(0.96);
 }
-.chip:hover {
-  background: var(--raise);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover {
+    background: var(--raise);
+    color: var(--ink);
+  }
 }
 .chip.on {
   background: var(--brand-soft);
@@ -1788,7 +1797,7 @@ body:has(.emu-updating) .omoio-update {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pad-scope .select {
@@ -1814,11 +1823,13 @@ body:has(.emu-updating) .omoio-update {
   border-radius: var(--r);
   text-align: left;
   transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease;
+    background-color var(--t-fast) ease,
+    border-color var(--t-fast) ease;
 }
-.player-tab:hover {
-  border-color: var(--line2);
+@media (hover: hover) and (pointer: fine) {
+  .player-tab:hover {
+    border-color: var(--line2);
+  }
 }
 .player-tab:active {
   background: var(--raise2);
@@ -1829,7 +1840,7 @@ body:has(.emu-updating) .omoio-update {
   border-color: var(--brand);
 }
 .player-tab:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .player-num {
@@ -1851,7 +1862,7 @@ body:has(.emu-updating) .omoio-update {
   min-width: 0;
 }
 .player-tab-name {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink);
 }
@@ -1860,7 +1871,7 @@ body:has(.emu-updating) .omoio-update {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .player-tab-pad-name {
@@ -1904,7 +1915,7 @@ body:has(.emu-updating) .omoio-update {
   align-items: center;
   gap: 7px;
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pad-board-foot {
@@ -1913,12 +1924,12 @@ body:has(.emu-updating) .omoio-update {
   justify-content: space-between;
   gap: 16px;
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pad-board-foot .link-btn {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
 }
 
 /* The drawing in the middle, labels in a column either side and a row
@@ -1977,11 +1988,11 @@ body:has(.emu-updating) .omoio-update {
   fill: none;
   stroke: var(--line2);
   stroke-width: 1;
-  transition: stroke 0.12s ease;
+  transition: stroke var(--t-fast) ease;
 }
 .pad-lead-dot {
   fill: var(--line2);
-  transition: fill 0.12s ease;
+  transition: fill var(--t-fast) ease;
 }
 .pad-lead.lit {
   stroke: var(--brand);
@@ -2010,9 +2021,9 @@ body:has(.emu-updating) .omoio-update {
   padding: 4px 7px 4px 5px;
   border-radius: 6px;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
 /* On the left the key sits next to the line, so it comes last. */
 .pad-callout.left > * {
@@ -2020,9 +2031,11 @@ body:has(.emu-updating) .omoio-update {
   padding: 4px 5px 4px 7px;
   text-align: right;
 }
-.pad-place:hover,
-.pad-group:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .pad-place:hover,
+  .pad-group:hover {
+    background: var(--raise2);
+  }
 }
 .pad-place:active,
 .pad-group:active {
@@ -2032,7 +2045,7 @@ body:has(.emu-updating) .omoio-update {
 .pad-place:focus-visible,
 .pad-group:focus-visible,
 .pad-dir:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .pad-words {
@@ -2053,7 +2066,7 @@ body:has(.emu-updating) .omoio-update {
 .pad-console {
   margin-right: 1px;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
 }
 .pad-group .pad-console {
   margin: 0;
@@ -2071,13 +2084,13 @@ body:has(.emu-updating) .omoio-update {
   gap: 2px;
   min-width: 26px;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 var(--s2);
   background: var(--raise2);
   border: 1px solid var(--line2);
   border-bottom-width: 2px;
-  border-radius: 6px;
+  border-radius: var(--r-s);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-weight: 650;
   white-space: nowrap;
   transition:
@@ -2125,12 +2138,14 @@ body:has(.emu-updating) .omoio-update {
   padding: 5px 6px;
   border-radius: 6px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
-.pad-dir:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .pad-dir:hover {
+    background: var(--raise2);
+  }
 }
 .pad-dir:active {
   background: var(--line);
@@ -2147,7 +2162,7 @@ body:has(.emu-updating) .omoio-update {
   align-items: center;
   gap: 10px;
   margin-top: 14px;
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .key-speed input {
@@ -2158,7 +2173,7 @@ body:has(.emu-updating) .omoio-update {
   min-width: 4ch;
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 /* Kept on the page while empty, so a screen reader hears what it says once
    it says something, and the list below doesn't move when it does. */
@@ -2189,19 +2204,21 @@ body:has(.emu-updating) .omoio-update {
   padding: 5px 6px;
   border-radius: 6px;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
-.key-place:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .key-place:hover {
+    background: var(--raise2);
+  }
 }
 .key-place:active {
   background: var(--line);
   transition: none;
 }
 .key-place:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .key-place.listening {
@@ -2215,7 +2232,7 @@ body:has(.emu-updating) .omoio-update {
 }
 .key-or {
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 .key-mouse {
   flex: none;
@@ -2307,12 +2324,12 @@ body:has(.emu-updating) .omoio-update {
 /* Ink reads both on the trigger and on the trigger lit up. */
 .pad-art .pad-label {
   fill: var(--ink);
-  font-size: 10px;
+  font-size: var(--fs-label);
   font-weight: 650;
 }
 .pad-art .pad-face {
   fill: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-small);
   font-weight: 700;
 }
 /* The small question mark that opens an explanation, such as the portal
@@ -2329,17 +2346,22 @@ body:has(.emu-updating) .omoio-update {
   border-radius: 50%;
   color: var(--mute);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-weight: 700;
   cursor: pointer;
 }
-.help-dot:hover,
 .help-dot[aria-expanded="true"] {
   border-color: var(--brand);
   color: var(--ink);
 }
+@media (hover: hover) and (pointer: fine) {
+  .help-dot:hover {
+    border-color: var(--brand);
+    color: var(--ink);
+  }
+}
 .help-dot:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 /* ---------- emulators ---------- */
@@ -2382,22 +2404,22 @@ body:has(.emu-updating) .omoio-update {
   min-width: 0;
 }
 .emu-name {
-  font-size: 13.5px;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .emu-hero + .emu-hero {
   margin-top: 10px;
 }
 .emu-hero .emu-name {
-  font-size: 15px;
+  font-size: var(--fs-head);
 }
 .emu-sub {
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
   margin-top: 2px;
 }
 .emu-needs {
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
   margin-top: 4px;
 }
@@ -2408,7 +2430,7 @@ body:has(.emu-updating) .omoio-update {
 }
 .emu-ver {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
   color: var(--dim);
 }
 .emu-grid {
@@ -2433,7 +2455,7 @@ body:has(.emu-updating) .omoio-update {
   padding: 2px 7px;
   border: 1px solid var(--line2);
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--fs-label);
   color: var(--dim);
 }
 
@@ -2441,7 +2463,7 @@ body:has(.emu-updating) .omoio-update {
 .rawg-credit {
   display: inline-block;
   margin-top: 14px;
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 .d-art .rawg-credit {
   position: absolute;
@@ -2478,9 +2500,9 @@ body:has(.emu-updating) .omoio-update {
   gap: 6px;
 }
 .filter-label {
-  font-size: 10px;
+  font-size: var(--fs-label);
   text-transform: uppercase;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   color: var(--dim);
   margin-right: 2px;
 }
@@ -2494,7 +2516,7 @@ body:has(.emu-updating) .omoio-update {
   background: var(--raise);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
 }
 .list-getter {
