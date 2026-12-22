@@ -623,14 +623,16 @@ impl Shared {
     fn report(&self, now: &mut Now, route: SocketAddr) {
         let count = hold(&self.mender).count();
         let trip = now.trip.take();
+        // The trip is left as it was at the last report that was sent, so the
+        // next one says how much longer it has got over both.
+        if Instant::now() < now.counts_from {
+            return;
+        }
         let delay_us = match (now.trip_before, trip) {
             (Some(before), Some(trip)) => trip.saturating_sub(before).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
             _ => 0,
         };
         now.trip_before = trip.or(now.trip_before);
-        if Instant::now() < now.counts_from {
-            return;
-        }
         let short = |count: u32| count.min(u32::from(u16::MAX)) as u16;
         self.sign(now, Body::Report { received: short(count.received), mended: short(count.mended), lost: short(count.lost), delay_us }, route);
     }

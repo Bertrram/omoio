@@ -29,6 +29,14 @@ const DRAINED: i64 = 15_000;
 /// the reports after next.
 const CUT_EVERY: u64 = 500;
 
+/// How long after a cut the reports still count what was lost before it, in
+/// milliseconds: two reports and a trip there and back (`Mender::count`).
+const COUNTS_LATE: u64 = 300;
+
+/// How long after a cut the next report comes at the latest, in
+/// milliseconds.
+const GONE_AT_ONCE: u64 = 150;
+
 /// How long the line has to do well before more is sent, in milliseconds.
 const CLEAN: u64 = 3_000;
 
@@ -67,7 +75,8 @@ pub struct Rate {
     delay: i64,
     /// The shortest it has been lately.
     low: i64,
-    /// How many reports running it has been `QUEUED` longer.
+    /// How many reports running it has been `QUEUED` longer, with one that is
+    /// twice that as two.
     queued: u32,
     /// The share lost in each report of the last second.
     losses: VecDeque<f32>,
@@ -78,6 +87,8 @@ pub struct Rate {
     /// What the line seems to carry and since when it is waited for the
     /// queue to empty before that much is sent.
     after: Option<(f32, u64)>,
+    /// What was sent before a cut that one report alone brought on.
+    before: Option<f32>,
     small: bool,
 }
 
@@ -98,6 +109,7 @@ impl Rate {
             cut_at: None,
             clean_since: None,
             after: None,
+            before: None,
             small: false,
         }
     }
@@ -133,7 +145,10 @@ impl Rate {
         let share = |share: f32| if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 };
         let lost = (share(line.lost) + share(line.mended)).min(1.0);
         self.loss += (lost - self.loss) * 0.1;
-        self.losses.push_back(lost);
+        let since_cut = self.cut_at.map(|cut| at_ms.saturating_sub(cut));
+        // What was lost before a cut is still being counted for a while after
+        // it, and must not bring on the next.
+        self.losses.push_back(if since_cut.is_some_and(|since| since <= COUNTS_LATE) { 0.0 } else { lost });
         if self.losses.len() > SECOND {
             self.losses.pop_front();
         }
@@ -141,20 +156,30 @@ impl Rate {
         // The two clocks drift, and a route can get longer for good.
         self.low = self.low.saturating_add(200).min(self.delay);
         let up = self.delay.saturating_sub(self.low);
-        self.queued = if up >= QUEUED { self.queued.saturating_add(1) } else { 0 };
+        // Twice as long at once needs no second report: a queue that fills
+        // this fast has filled by then.
+        let bad = if up >= 2 * QUEUED { 2 } else { 1 };
+        let at_once = self.queued == 0 && bad == 2;
+        self.queued = if up >= QUEUED { self.queued.saturating_add(bad) } else { 0 };
         // Always over a whole second, so the first bad report has to be very
         // bad to count alone.
         let lately = self.losses.iter().sum::<f32>() / SECOND as f32;
 
-        let rested = self.cut_at.is_none_or(|cut| at_ms.saturating_sub(cut) >= CUT_EVERY);
+        let rested = since_cut.is_none_or(|since| since >= CUT_EVERY);
         // While a queue empties the trip stays long for a while, and that is
         // no reason to send less still unless it gets longer.
         let fills = self.queued >= 2 && (self.after.is_none() || line.delay_up_us > 5_000);
         if rested && (fills || lately > TOO_LOST) {
+            let before = self.total;
             self.cut(lost, line.delay_up_us, at_ms);
+            self.before = (at_once && self.after.is_some()).then_some(before);
         } else if let Some((carries, since)) = self.after {
             if up < DRAINED {
-                self.settle(carries, at_ms);
+                // A queue that made the trip that much longer takes more than
+                // one report to empty, however little is sent. So there was
+                // none: a PC or a Wi-Fi card stood still for a moment.
+                let nothing = self.before.filter(|_| since_cut.is_some_and(|since| since <= GONE_AT_ONCE));
+                self.settle(nothing.unwrap_or(carries), at_ms);
             } else if at_ms.saturating_sub(since) >= DRAINS_IN {
                 self.low = self.delay;
                 self.settle(carries, at_ms);
@@ -195,7 +220,7 @@ impl Rate {
 
     fn settle(&mut self, carries: f32, at_ms: u64) {
         self.total = carries.clamp(LOWEST, self.most);
-        self.after = None;
+        (self.after, self.before) = (None, None);
         self.queued = 0;
         self.clean_since = Some(at_ms);
     }
@@ -259,6 +284,18 @@ mod tests {
             rate.hear(FINE, turn * 100);
         }
         assert!(rate.total_kbps() > 6_000, "{}", rate.total_kbps());
+    }
+
+    #[test]
+    fn a_moment_when_everything_stood_still_costs_nothing() {
+        let mut rate = Rate::new(Place::Elsewhere);
+        for turn in 0..30 {
+            rate.hear(FINE, turn * 100);
+        }
+        rate.hear(Line { delay_up_us: 170_000, ..FINE }, 3_000);
+        assert!(rate.total_kbps() < 6_000, "it might be a queue");
+        rate.hear(Line { delay_up_us: -170_000, ..FINE }, 3_100);
+        assert_eq!(rate.total_kbps(), 6_000);
     }
 
     /// A line with a queue in front of it, in steps of a tenth of a second.
