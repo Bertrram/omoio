@@ -327,10 +327,13 @@ fn title_from_file(stem: &str) -> String {
 }
 
 /// An id for a disc image, which cannot be read for its real one without
-/// decrypting it. Made from the file's name so it is the same every time.
-fn disc_id(file: &str) -> String {
+/// decrypting it. Made from the product code on the disc (`product_code`),
+/// so two games in files of the same name, as disc dumpers call every one
+/// game.wud, are two games. Up to 0.4.0 it was made from the file's name, as
+/// it still is for an image with no code (`older_id`).
+fn disc_id(name: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in file.to_lowercase().bytes() {
+    for byte in name.to_lowercase().bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -392,7 +395,7 @@ fn identify_disc(image: &Path) -> Game {
     let title = title_from_file(&stem);
     Game {
         console: Console::WiiU,
-        title_id: disc_id(&file),
+        title_id: disc_id(&product_code(image).map_or(file, |code| format!("WUP-P-{code}"))),
         title: named_by_disc(image, &title).map_or(title, str::to_string),
         version: None,
         update_version: None,
@@ -747,7 +750,8 @@ fn identify(picked: &Path) -> Result<Game, String> {
 }
 
 /// Which game an archive holds, before anything is unpacked: from its
-/// meta.xml, or from a disc image's file name. The places `find_root` and
+/// meta.xml, or only by name from a disc image's file name, with no id, since
+/// the product code that makes it is read once the image is out. The places `find_root` and
 /// `disc_image` look, the top or one folder down, and only when there is one.
 /// A .wua in there is told only once it is out: its meta.xml is inside it.
 fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
@@ -768,7 +772,7 @@ fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> 
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
     Some(Imported {
         console: Console::WiiU,
-        title_id: disc_id(file),
+        title_id: String::new(),
         title: title_from_file(stem),
     })
 }
@@ -1229,6 +1233,11 @@ impl super::EmulatorBackend for Cemu {
 
     fn identify_packed(&self, names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
         identify_packed(names, read)
+    }
+
+    fn older_id(&self, game: &Game) -> Option<String> {
+        let file = game.path.file_name()?.to_string_lossy();
+        is_disc_image(&file).then(|| disc_id(&file))
     }
 
     fn title_from_image(&self, game: &Game) -> Option<String> {
@@ -1964,6 +1973,39 @@ Deluxe");
         let named = Game { path: named.clone(), title: "Skylanders - Trap Team".into(), ..before.clone() };
         assert_eq!(Cemu.title_from_image(&named), None);
         assert_eq!(Cemu.title_from_image(&Game { path: dir.clone(), ..before }), None, "a folder");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_disc_images_of_the_same_name_are_two_games() {
+        use crate::backends::{keep_known_id, older_id};
+        let dir = scratch("same-name");
+        let image = |folder: &str, code: &str| {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            let image = dir.join(folder).join("game.wud");
+            std::fs::write(&image, format!("WUP-P-{code}-00-000EUR-0{}", "\0".repeat(16))).unwrap();
+            identify_disc(&image)
+        };
+        let trap_team = image("Trap Team", "BK7P");
+        let swap_force = image("SWAP Force", "ASFP");
+        assert_ne!(trap_team.title_id, swap_force.title_id);
+        assert!(crate::core::library::is_plain_id(&trap_team.title_id));
+        assert_eq!(image("Moved", "BK7P").title_id, trap_team.title_id, "the same disc, wherever it is");
+
+        // Trap Team as an Omoio up to 0.4.0 imported it.
+        let kept = Game { title_id: older_id(&trap_team).unwrap(), ..trap_team.clone() };
+        let library = [kept.clone()];
+        let mut again = trap_team.clone();
+        keep_known_id(&mut again, &library);
+        assert_eq!(again.title_id, kept.title_id, "imported again, it stays the same game");
+        let mut other = swap_force.clone();
+        keep_known_id(&mut other, &library);
+        assert_eq!(other.title_id, swap_force.title_id, "another game never takes its place");
+        // On a drive that isn't there it can't be told, so its entry stays.
+        std::fs::remove_file(&trap_team.path).unwrap();
+        let mut unsure = swap_force.clone();
+        keep_known_id(&mut unsure, &library);
+        assert_eq!(unsure.title_id, swap_force.title_id);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

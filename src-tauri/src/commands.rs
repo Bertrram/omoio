@@ -266,7 +266,7 @@ pub async fn import_archive(
         };
 
         emit_import_progress(&app, "identifying", needed, needed);
-        let game = match crate::backends::identify(&dest) {
+        let mut game = match crate::backends::identify(&dest) {
             Ok(game) => game,
             Err(e) => {
                 // Nothing importable came out, so don't leave it behind.
@@ -278,6 +278,7 @@ pub async fn import_archive(
         // (`identify_packed` reads only small files), so a game already in
         // the library is found only now, and the second copy goes.
         let library = Library::load(&library_path(&app)?);
+        crate::backends::keep_known_id(&mut game, library.games());
         if library
             .games()
             .iter()
@@ -626,8 +627,9 @@ pub async fn import_game(app: AppHandle, path: String) -> Result<GameEntry, Stri
         if let Some(why) = crate::backends::refuses(&app, &crate::backends::names_in(Path::new(&path))) {
             return Err(why);
         }
-        let game = crate::backends::identify(Path::new(&path))?;
+        let mut game = crate::backends::identify(Path::new(&path))?;
         Library::edit(&library_path(&app)?, |library| {
+            crate::backends::keep_known_id(&mut game, library.games());
             library.upsert(game.clone());
             Ok(())
         })?;
@@ -643,7 +645,10 @@ pub async fn import_game(app: AppHandle, path: String) -> Result<GameEntry, Stri
 #[tauri::command]
 pub async fn find_game(app: AppHandle, title_id: String, path: String) -> Result<GameEntry, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let game = crate::backends::identify(Path::new(&path))?;
+        let mut game = crate::backends::identify(Path::new(&path))?;
+        if crate::backends::older_id(&game).as_ref() == Some(&title_id) {
+            game.title_id.clone_from(&title_id);
+        }
         if game.title_id != title_id {
             return Err("That's another game. Pick this game's folder or file.".to_string());
         }
