@@ -15,6 +15,7 @@
 //! | webrtc | cuts and swapped fingerprints with a real WebRTC connection on top |
 //! | card | two paths over this PC's own network card |
 //! | server | this PC's outside address and router, by the address server |
+//! | fuzz | changed and made-up input for every reader, for `seed` seconds |
 
 use omoio_lib::coop::path::{self, Found, Heard, Path, Wire};
 use omoio_lib::coop::relay;
@@ -59,7 +60,8 @@ fn main() {
         "webrtc" => webrtc::all(seed),
         "card" => card(),
         "server" => server(),
-        _ => return println!("open, wait, relay, loss, narrow, cuts, moves, webrtc, card or server"),
+        "fuzz" => fuzz(Duration::from_secs(seed)),
+        _ => return println!("open, wait, relay, loss, narrow, cuts, moves, webrtc, card, server or fuzz"),
     }
     println!("PC load while it ran: {}", load.end());
 }
@@ -511,6 +513,114 @@ fn server() {
     }
 }
 
+/// Every reader of what another PC sends, on a thread each. What they are
+/// given is a good one with some of it changed, cut or said again, signed
+/// anew where a signature would only keep the rest from being reached. A
+/// panic stops it.
+fn fuzz(for_how_long: Duration) {
+    use omoio_lib::core::coop::address;
+    use omoio_lib::core::coop::packet::{Body, Signed, What};
+    use omoio_lib::core::coop::repair::{Guard, Mender};
+    use hmac::{Hmac, KeyInit, Mac};
+
+    fn random() -> impl FnMut(usize) -> usize {
+        let mut seed = [0; 8];
+        getrandom::fill(&mut seed).unwrap();
+        let mut state = u64::from_le_bytes(seed) | 1;
+        println!("  started from {state}");
+        move |most| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as usize % most.max(1)
+        }
+    }
+    fn change(good: &[u8], next: &mut dyn FnMut(usize) -> usize) -> Vec<u8> {
+        let mut bad = good.to_vec();
+        for _ in 0..1 + next(4) {
+            let at = next(bad.len());
+            match next(6) {
+                0 => bad.truncate(at),
+                1 => bad.insert(at, next(256) as u8),
+                2 => bad.extend_from_within(at..),
+                3 if !bad.is_empty() => bad[at] = [0, 1, 4, 6, 8, 127, 128, 255][next(8)],
+                _ if !bad.is_empty() => bad[at] ^= 1 << next(8),
+                _ => {}
+            }
+        }
+        bad
+    }
+    let run = |name: &'static str, mut one: Box<dyn FnMut(&mut dyn FnMut(usize) -> usize) + Send>| {
+        std::thread::spawn(move || {
+            let (mut next, until, mut count) = (random(), Instant::now() + for_how_long, 0u64);
+            while Instant::now() < until {
+                for _ in 0..100 {
+                    one(&mut next);
+                }
+                count += 100;
+            }
+            println!("  {name}: {count} times, none stopped it");
+        })
+    };
+    let at: Vec<SocketAddr> = vec!["81.10.20.30:50000".parse().unwrap(), "[2606:4700::1]:50000".parse().unwrap()];
+    let secret = [3; 16];
+    let bytes = |code: String| base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &code[code::PREFIX.len()..]).unwrap();
+    let invite = bytes(code::write_invite(&Invite { place: Place::Elsewhere, router: Router::Keeps, secret, key: Fingerprint([1; 32]), console: omoio_lib::core::console::Console::Wii, title: "Skylanders".into(), name: Name::clean("Zo\u{eb}"), at: at.clone() }));
+    let reply = bytes(code::write_reply(&Reply { router: Router::Keeps, key: Fingerprint([1; 32]), name: Name::clean("Mia"), at }, &secret));
+    let codes = run("codes", Box::new(move |next| {
+        let good = if next(2) == 0 { &invite } else { &reply };
+        let mut body = change(&good[..good.len() - 4], next);
+        let mut crc = flate2::Crc::new();
+        crc.update(&body);
+        body.extend(crc.sum().to_le_bytes());
+        let text = format!("{}{}", code::PREFIX, base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &body));
+        let _ = code::read_invite(&text);
+        let _ = code::read_reply(&text, &secret);
+        let _ = code::read_invite(&String::from_utf8_lossy(&change(text.as_bytes(), next)));
+    }));
+    let good: Vec<Vec<u8>> = [
+        Body::Probe { what: What::Ask, sent: 5, echo: 6 },
+        Body::Report { received: 1, mended: 2, lost: 3, delay_us: -4 },
+        Body::Setup { epoch: 1, ufrag: "abcd".into(), pass: "abcdefghijklmnopqrstuvwx".into() },
+    ].into_iter().map(|body| packet::write(&Signed { side: Side::Host, counter: 1, body }, &KEY)).collect();
+    let packets = run("signed packets", Box::new(move |next| {
+        let good = &good[next(3)];
+        let mut body = change(&good[..good.len() - 16], next);
+        let mut mac = Hmac::<sha2::Sha256>::new_from_slice(&KEY).unwrap();
+        mac.update(&body);
+        body.extend(&mac.finalize().into_bytes()[..16]);
+        if let Some(read) = packet::read(&body, &KEY, Side::Host) {
+            assert!(packet::write(&read, &KEY) == body);
+        }
+        let _ = packet::read(&change(good, next), &KEY, Side::Host);
+    }));
+    let (mut guard, mut mender) = (Guard::default(), Mender::default());
+    let repairs = run("repair packets", Box::new(move |next| {
+        let frame = (0..1 + next(12)).map(|_| vec![next(256) as u8; 1 + next(1_300)]).collect();
+        for packet in guard.frame(frame, next(6)) {
+            let packet = if next(3) == 0 { change(&packet, next) } else { packet };
+            assert!(mender.take(&packet).len() <= 2);
+        }
+        if next(20) == 0 {
+            mender.count();
+        }
+    }));
+    let id = [9; 12];
+    let mut answer = vec![1, 1, 0, 24, 0x21, 0x12, 0xA4, 0x42];
+    answer.extend(id);
+    answer.extend([0x80, 0x22, 0, 5, b'a', b'b', b'c', b'd', b'e', 0, 0, 0, 0, 0x20, 0, 8, 0, 1, 1, 2, 3, 4, 5, 6]);
+    assert!(address::answer(&answer, &id).is_some());
+    let answers = run("server answers", Box::new(move |next| {
+        let mut bad = change(&answer, next);
+        if next(2) == 0 && bad.len() >= 20 {
+            let length = (bad.len() - 20) as u16;
+            bad[2..4].copy_from_slice(&length.to_be_bytes());
+        }
+        let _ = address::answer(&bad, &id);
+    }));
+    [codes, packets, repairs, answers].into_iter().for_each(|one| one.join().unwrap());
+}
+
 /// How busy the PC was, since other things run on it too.
 struct Load {
     stop: Arc<AtomicBool>,
@@ -525,7 +635,7 @@ impl Load {
             let mut system = sysinfo::System::new();
             system.refresh_cpu_usage();
             let mut all = Vec::new();
-            while !stopping.load(Relaxed) {
+            while all.is_empty() || !stopping.load(Relaxed) {
                 std::thread::sleep(Duration::from_millis(500));
                 system.refresh_cpu_usage();
                 all.push(system.global_cpu_usage());
