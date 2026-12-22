@@ -44,7 +44,7 @@ import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { openUpdates } from "./updatesSheet";
-import { openToyGuide, toyGuideDue } from "./toyGuide";
+import { closeToyGuide, openToyGuide, toyGuideDue } from "./toyGuide";
 import { playedText } from "../playTime";
 import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
 import { store } from "../state";
@@ -556,6 +556,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   pressPlay = async () => {
     if (play.disabled) return;
     play.disabled = true;
+    closeToyGuide();
     if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
       play.disabled = false;
       return openToyGuide(game.toy ?? "skylanders", () => void playSelected());

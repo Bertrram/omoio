@@ -57,21 +57,34 @@ export async function toyGuide(toy: Toy): Promise<ToyGuide> {
   return guideFor(toy, place === "Guide" ? "the home button" : nameOf("generic", place));
 }
 
-/// Shown since Omoio opened, so a settings file that can't be written never
+/// Read since Omoio opened, so a settings file that can't be written never
 /// keeps a game from starting.
-const shown = new Set<Toy>();
+const read = new Set<Toy>();
 
-/// Whether this toy's guide has yet to be shown, which counts as showing it.
+/// Whether this toy's guide has yet to be read.
 export async function toyGuideDue(toy: Toy): Promise<boolean> {
-  if (shown.has(toy)) return false;
-  shown.add(toy);
+  if (read.has(toy)) return false;
   try {
-    if ((await getSettings()).toy_guides_seen.includes(toy)) return false;
-    await setToyGuideSeen(toy);
+    return !(await getSettings()).toy_guides_seen.includes(toy);
   } catch (err) {
-    console.warn("Couldn't keep that the guide was shown:", err);
+    console.warn("Couldn't read whether the guide was shown:", err);
+    return true;
   }
-  return true;
+}
+
+/// Keeps that the guide was read, once the player goes on from it. Counted
+/// as it came up, a second start asked for meanwhile would skip it.
+export function toyGuideRead(toy: Toy): void {
+  if (read.has(toy)) return;
+  read.add(toy);
+  setToyGuideSeen(toy).catch((err) => console.warn("Couldn't keep that the guide was shown:", err));
+}
+
+let closeOpen: (() => void) | null = null;
+
+/// Takes the guide off the screen unread, as another start is asked for.
+export function closeToyGuide(): void {
+  closeOpen?.();
 }
 
 /// The guide as a sheet. `play` starts the game from it; without one it is
@@ -95,7 +108,9 @@ export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
     sheet.append(line);
   }
 
+  closeToyGuide();
   const close = () => {
+    if (closeOpen === close) closeOpen = null;
     document.removeEventListener("keydown", onKey);
     scrim.classList.remove("on");
     setTimeout(() => scrim.remove(), 200);
@@ -103,6 +118,7 @@ export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") close();
   };
+  closeOpen = close;
   document.addEventListener("keydown", onKey);
   scrim.onclick = (event) => {
     if (event.target === scrim) close();
@@ -123,6 +139,7 @@ export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
   done.textContent = play ? "Play" : "Done";
   done.onclick = () => {
     close();
+    toyGuideRead(toy);
     play?.();
   };
   actions.append(done);

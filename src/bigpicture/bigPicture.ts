@@ -27,7 +27,7 @@ import {
   type PadFamily,
   type Refused,
 } from "../api";
-import { toyGuide, toyGuideDue } from "../components/toyGuide";
+import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, playedText, whenText, type LibrarySort } from "../playTime";
@@ -386,8 +386,17 @@ async function play(game: Game): Promise<void> {
 /// How a toy game is played without its toys: before the first one of each
 /// toy starts, and again from the game's page.
 async function showToyGuide(game: Game, run: () => void): Promise<void> {
-  const { title, steps } = await toyGuide(game.toy ?? "skylanders");
-  ask({ title, text: steps.join("\n"), confirm: "Play", run });
+  const toy = game.toy ?? "skylanders";
+  const { title, steps } = await toyGuide(toy);
+  ask({
+    title,
+    text: steps.join("\n"),
+    confirm: "Play",
+    run: () => {
+      toyGuideRead(toy);
+      run();
+    },
+  });
 }
 
 /// A game nobody can answer says so first, and starts only if asked to.
