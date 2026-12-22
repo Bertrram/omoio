@@ -20,6 +20,7 @@ import {
   onSessionKept,
   onStartAsked,
   playingGame,
+  setGameFullscreen,
 } from "./api";
 import { playAsked, renderBigPicture } from "./bigpicture/bigPicture";
 import { showButtonsAs } from "./components/padNames";
@@ -226,7 +227,13 @@ async function playAskedGame(): Promise<void> {
     // ended for a shortcut.
     if (playing.title_id === titleId) return;
     const title = games?.find((game) => game.title_id === titleId)?.title ?? "the other one";
-    if (store.get().playing) return showPlayingNote(problem || `Stop ${playing.title} first, then start ${title}.`);
+    if (store.get().playing) {
+      // The bar with the answer and Stop is behind a game that fills the
+      // screen, and whether one started that way isn't told here.
+      await setGameFullscreen(false);
+      store.setGameFullscreen(false);
+      return showPlayingNote(problem || `Stop ${playing.title} first, then start ${title}.`);
+    }
     store.setView("library");
     return noticeStarting(problem || `To play ${title} instead, stop ${playing.title} first.`);
   }
