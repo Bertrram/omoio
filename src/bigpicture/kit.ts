@@ -27,6 +27,8 @@ export interface Question {
   confirm: string;
   /// Left out when there is only something to read, which has no Cancel.
   run?: () => void;
+  /// Whether a game starts from it, so the emulators aren't updated meanwhile.
+  starts?: boolean;
 }
 
 export interface Choice {

@@ -515,6 +515,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     note.textContent = warning;
     const anyway = document.createElement("button");
     anyway.className = "link-btn";
+    anyway.dataset.startWaits = "";
     anyway.textContent = "Start anyway";
     anyway.onclick = () => void start();
     note.append(" ", anyway);
@@ -533,6 +534,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     const choice = (words: string, run: () => void) => {
       const button = document.createElement("button");
       button.className = "link-btn";
+      button.dataset.startWaits = "";
       button.textContent = words;
       button.onclick = () => {
         // Only once answered: a second press on Play asks again.

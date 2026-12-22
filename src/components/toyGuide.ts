@@ -97,6 +97,7 @@ export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
   sheet.className = "sheet";
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-label", title);
+  if (play) sheet.dataset.startWaits = "";
   const heading = document.createElement("div");
   heading.className = "sheet-h";
   heading.textContent = title;

@@ -45,6 +45,13 @@ const STAGE: Record<InstallProgress["stage"], string> = {
   done: "Done",
 };
 
+/// Whether something on screen stands between Play and the game: it is marked
+/// with `data-start-waits`. The game's panel keeps what it held when hidden.
+function startWaits(): boolean {
+  const marked = document.querySelectorAll("[data-start-waits]");
+  return [...marked].some((element) => !element.closest(".detail.hidden"));
+}
+
 /// Updates the emulators without asking, once each time Omoio starts, unless
 /// Settings says not to.
 export async function updateEmulatorsInBackground(): Promise<void> {
@@ -61,6 +68,10 @@ export async function updateEmulatorsInBackground(): Promise<void> {
 export async function updateEmulators(asked: boolean): Promise<number> {
   const behind = await emulatorUpdates(asked);
   for (const update of behind) {
+    // A game asked for as Omoio opened can still wait for its player to read
+    // the guide or answer a question, and would then meet its own emulator
+    // being replaced.
+    while (startWaits()) await new Promise((after) => setTimeout(after, 1000));
     // The store hears of a game only once its window is there.
     if (store.get().playing || (await playingGame())) break;
     // The player can have gone back to an older RPCS3 while the ones before

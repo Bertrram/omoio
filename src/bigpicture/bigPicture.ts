@@ -392,6 +392,7 @@ async function showToyGuide(game: Game, run: () => void): Promise<void> {
     title,
     text: steps.join("\n"),
     confirm: "Play",
+    starts: true,
     run: () => {
       toyGuideRead(toy);
       run();
@@ -410,6 +411,7 @@ async function start(game: Game): Promise<void> {
     title: "No controller for player 1",
     text: warning,
     confirm: "Start anyway",
+    starts: true,
     run: () => void begin(game),
   });
 }
@@ -607,6 +609,7 @@ function ask(next: Question): void {
   const card = h("div", "bp-dialog-card");
   card.setAttribute("role", "alertdialog");
   card.setAttribute("aria-label", next.title);
+  if (next.starts) card.dataset.startWaits = "";
   const actions = h("div", "bp-dialog-actions");
   const yes = navButton("bp-btn primary", "question:yes", () => {
     closeModal();
