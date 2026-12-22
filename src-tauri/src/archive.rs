@@ -4,11 +4,12 @@
 //! stops when asked. Stopping leaves nothing behind: a half-unpacked game is
 //! not something the user should have to clean up.
 
-use crate::core::files::move_folder;
+use crate::core::files::move_folder_while;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -119,6 +120,19 @@ fn read_within(path: &Path, kind: Kind, name: &str, most_ahead: u64) -> Option<V
 #[derive(Debug)]
 pub struct Cancelled;
 
+#[derive(Debug)]
+pub enum Failed {
+    /// The archive couldn't be unpacked.
+    Unpacking(String),
+    /// All of it came out, but its folder couldn't be given its own name.
+    Renaming(String),
+}
+
+/// How long a virus scanner or the search indexer gets to let go of a game
+/// that was only now unpacked. One of its files can be 20 GB, and giving up
+/// throws the whole game away.
+const PATIENCE: Duration = Duration::from_secs(5 * 60);
+
 /// What the folder an archive is unpacked into is called until all of it is
 /// out. A part of a game can hold everything an import looks for, so one left
 /// by Omoio being closed half way must never be taken for a whole game.
@@ -143,22 +157,39 @@ pub fn unpack(
     name: &str,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
-) -> Result<Result<PathBuf, Cancelled>, String> {
+) -> Result<Result<PathBuf, Cancelled>, Failed> {
     let dest = free_folder(parent, name);
     let part = partial(&dest);
-    std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&part).map_err(|e| Failed::Unpacking(e.to_string()))?;
     let in_use = hold(&part);
     let outcome = extract(path, kind, &part, cancel, progress);
     drop(in_use);
     let outcome = match outcome {
-        Ok(Ok(())) => move_folder(&part, &dest).map(|()| Ok(dest)).map_err(|why| why.to_string()),
+        Ok(Ok(())) => give_its_name(&part, &dest, cancel, PATIENCE).map(|named| named.map(|()| dest)),
         Ok(Err(cancelled)) => Ok(Err(cancelled)),
-        Err(why) => Err(why),
+        Err(why) => Err(Failed::Unpacking(why)),
     };
     if !matches!(outcome, Ok(Ok(_))) {
         let _ = std::fs::remove_dir_all(extended_length(&part));
     }
     outcome
+}
+
+/// Renames what was unpacked to `dest`, waiting for any program that has one
+/// of its files open.
+fn give_its_name(
+    part: &Path,
+    dest: &Path,
+    cancel: &AtomicBool,
+    patience: Duration,
+) -> Result<Result<(), Cancelled>, Failed> {
+    let started = Instant::now();
+    let stopped = || cancel.load(Ordering::Relaxed);
+    match move_folder_while(part, dest, || !stopped() && started.elapsed() < patience) {
+        Ok(()) => Ok(Ok(())),
+        Err(_) if stopped() => Ok(Err(Cancelled)),
+        Err(why) => Err(Failed::Renaming(why.to_string())),
+    }
 }
 
 /// Removes what an unpacking that Omoio was closed in the middle of left in
@@ -630,6 +661,46 @@ mod tests {
         cancel.store(true, Ordering::Relaxed);
         assert!(unpack(&path, Kind::Zip, &games, "Game", &cancel, &mut |_| {}).unwrap().is_err());
         assert_eq!(std::fs::read_dir(&games).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Windows renames no folder while anything has a file in it open, and a
+    /// virus scanner can take its time over a large one.
+    #[test]
+    fn a_game_another_program_still_reads_is_waited_for() {
+        use std::io::Write;
+        let dir = scratch("scanned");
+        let path = dir.join("Game.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        zip.start_file("DATA.BIN", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(&[7; 4096]).unwrap();
+        zip.finish().unwrap();
+        let games = dir.join("games");
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        // Longer than `move_folder` tries for.
+        let mut scanner = None;
+        let dest = unpack(&path, Kind::Zip, &games, "Game", &cancel, &mut |_| {
+            scanner.get_or_insert_with(|| {
+                let open = std::fs::File::open(games.join("Game.omoio-part").join("DATA.BIN")).unwrap();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(7));
+                    drop(open);
+                })
+            });
+        });
+        assert!(scanner.is_some());
+        assert_eq!(std::fs::read(dest.unwrap().unwrap().join("DATA.BIN")).unwrap(), [7; 4096]);
+
+        // Given up on, it isn't called a damaged archive, and Cancel ends the wait.
+        let part = games.join("Other.omoio-part");
+        std::fs::create_dir_all(&part).unwrap();
+        let open = std::fs::File::create(part.join("DATA.BIN")).unwrap();
+        let named = |patience| give_its_name(&part, &games.join("Other"), &cancel, patience);
+        assert!(matches!(named(Duration::ZERO), Err(Failed::Renaming(_))));
+        cancel.store(true, Ordering::Relaxed);
+        assert!(matches!(named(PATIENCE), Ok(Err(Cancelled))));
+        drop(open);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

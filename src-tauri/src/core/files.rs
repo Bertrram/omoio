@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Writes a file whole, through one beside it that is renamed over it once
 /// it is all on the disk, so a write cut short by a crash or a power cut
@@ -40,17 +41,21 @@ pub fn replace(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
 /// anything has a file in it open, as a virus scanner has for a moment
 /// after a file is written, so it is tried for five seconds.
 pub fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
+    let started = Instant::now();
+    move_folder_while(from, to, || started.elapsed() < Duration::from_secs(5))
+}
+
+/// `move_folder`, tried for as long as `keep_trying` says.
+pub fn move_folder_while(from: &Path, to: &Path, keep_trying: impl Fn() -> bool) -> io::Result<()> {
     const SHARING_VIOLATION: i32 = 32;
     let held = |error: &io::Error| {
         error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(SHARING_VIOLATION)
     };
-    let mut tries = 0;
     loop {
         match std::fs::rename(from, to) {
-            Err(error) if held(&error) && tries < 50 => tries += 1,
+            Err(error) if held(&error) && keep_trying() => std::thread::sleep(Duration::from_millis(100)),
             done => return done,
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 

@@ -260,7 +260,14 @@ pub async fn import_archive(
                 emit_import_progress(&app, "unpacking", done, needed);
             }
         })
-        .map_err(unreadable_archive)?;
+        .map_err(|failed| match failed {
+            archive::Failed::Unpacking(why) => unreadable_archive(why),
+            archive::Failed::Renaming(why) => {
+                crate::omoio_log::line(&format!("Import: couldn't rename an unpacked game: {why}"));
+                "The archive was unpacked, but another program, such as a virus scanner, kept the game's files open, so it couldn't be added. Wait a few minutes, then import it again."
+                    .to_string()
+            }
+        })?;
         let Ok(dest) = outcome else {
             return Err("cancelled".to_string());
         };
