@@ -34,6 +34,7 @@
 //! 2026, and in the SDL it builds with, SDL 3.4 at commit 829a65d.
 
 use super::keyboard::{self, Layout};
+use crate::core::files::replace;
 use crate::core::keys;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use std::collections::BTreeMap;
@@ -573,8 +574,7 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
     if !players.iter().all(usable) {
         return Err("Couldn't save the controller settings.".to_string());
     }
-    std::fs::create_dir_all(profile_dir(app, title_id)?).map_err(|e| e.to_string())?;
-    std::fs::write(profile_path(app, title_id)?, profile_text(players, &plugged(), &keyboard::layout_now()))
+    replace(&profile_path(app, title_id)?, profile_text(players, &plugged(), &keyboard::layout_now()))
         .map_err(|_| "Couldn't save the controller settings.".to_string())
 }
 
@@ -601,7 +601,7 @@ pub fn leave_ps_button_to_omoio(app: &AppHandle, title_id: &str) {
     };
     let updated = without_ps_button(&text);
     if updated != text {
-        let _ = std::fs::write(path, updated);
+        let _ = replace(&path, updated);
     }
 }
 

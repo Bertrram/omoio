@@ -357,13 +357,10 @@ pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), Str
         return Ok(());
     }
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let database = database(app, title_id)
-        .or_else(|| split(&std::fs::read_to_string(&path).ok()?).1)
-        .unwrap_or_default();
-    std::fs::write(&path, joined(database, chosen)?).map_err(|e| e.to_string())
+    // Read before it is replaced, so one that can't be opened is left alone.
+    let held = crate::core::files::read_text(&path).map_err(|_| "Couldn't read this game's settings.".to_string())?;
+    let database = database(app, title_id).or_else(|| split(&held).1).unwrap_or_default();
+    crate::core::files::replace(&path, joined(database, chosen)?).map_err(|e| e.to_string())
 }
 
 fn render(chosen: &Chosen) -> String {

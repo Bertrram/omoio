@@ -56,12 +56,11 @@ fn merged_list(existing: &str, title_id: &str, root: &Path) -> String {
 
 pub fn register(app: &AppHandle, game: &Game) -> Result<(), String> {
     let config_dir = super::install_dir(app)?.join("config");
-    std::fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
     let list = config_dir.join("games.yml");
 
-    let existing = std::fs::read_to_string(&list).unwrap_or_default();
+    let existing = crate::core::files::read_text(&list).map_err(|_| "Couldn't read RPCS3's list of games.".to_string())?;
     let merged = merged_list(&existing, &game.title_id, &game.path);
-    std::fs::write(&list, merged).map_err(|e| e.to_string())
+    crate::core::files::replace(&list, merged).map_err(|e| e.to_string())
 }
 
 /// RPCS3 greets a fresh install with a window about itself, its funding and
@@ -250,14 +249,14 @@ pub fn lock_mouse(game: isize) -> bool {
 
 fn prepare_gui_settings(app: &AppHandle, keyboard: bool) -> Result<(), String> {
     let dir = super::install_dir(app)?.join("GuiConfigs");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("CurrentSettings.ini");
-    let existing = std::fs::read_to_string(&file).unwrap_or_default();
+    let existing =
+        crate::core::files::read_text(&file).map_err(|_| "Couldn't read RPCS3's window settings.".to_string())?;
     let updated = with_cursor_for(&with_keys_freed(&with_welcome_disabled(&existing)), keyboard);
     if updated == existing {
         return Ok(());
     }
-    std::fs::write(&file, updated).map_err(|e| e.to_string())
+    crate::core::files::replace(&file, updated).map_err(|e| e.to_string())
 }
 
 /// RPCS3 reads the pad even while its window is not the one in front:
@@ -289,7 +288,7 @@ fn switch_off(app: &AppHandle, key: &str) {
     };
     let updated = super::account::replace_setting(&config, key, "false");
     if updated != config {
-        let _ = std::fs::write(&path, updated);
+        let _ = crate::core::files::replace(&path, updated);
     }
 }
 

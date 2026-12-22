@@ -13,11 +13,14 @@ fn path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// What is kept. Until something is, what the emulators already had is read
-/// in, so a layout set up before Omoio kept its own is not lost.
-fn load(app: &AppHandle) -> Layouts {
-    if let Some(kept) = path(app).ok().and_then(|file| Layouts::load(&file)) {
-        return kept;
-    }
+/// in, so a layout set up before Omoio kept its own is not lost. An error when
+/// it can't be opened now, so it is never saved over.
+fn load(app: &AppHandle) -> Result<Layouts, String> {
+    let kept = Layouts::load(&path(app)?).map_err(|_| COULDNT_SAVE.to_string())?;
+    Ok(kept.unwrap_or_else(|| from_emulators(app)))
+}
+
+fn from_emulators(app: &AppHandle) -> Layouts {
     let mut layouts = Layouts::default();
     for backend in crate::backends::all() {
         for (title_id, players) in backend.existing_layouts(app) {
@@ -29,10 +32,12 @@ fn load(app: &AppHandle) -> Layouts {
     layouts
 }
 
+const COULDNT_SAVE: &str = "Couldn't save the controller settings.";
+
 fn store(app: &AppHandle, layouts: &Layouts) -> Result<(), String> {
     layouts
         .save(&path(app)?)
-        .map_err(|_| "Couldn't save the controller settings.".to_string())
+        .map_err(|_| COULDNT_SAVE.to_string())
 }
 
 /// Hands a layout to every emulator. One failing does not stop the others;
@@ -66,7 +71,7 @@ pub struct Current {
 /// looking: a pad seen for a moment while it is switched on or off must not
 /// change the layout.
 pub fn current(app: &AppHandle, title_id: &str, connected: &[Pad]) -> Current {
-    let layouts = load(app);
+    let layouts = load(app).unwrap_or_else(|_| from_emulators(app));
     let own = !title_id.is_empty() && layouts.games.contains_key(title_id);
     let found = layouts.get(if own { title_id } else { "" }).cloned();
     let saved = found.is_some();
@@ -101,12 +106,12 @@ pub fn save_player(
     let at = number
         .checked_sub(1)
         .filter(|at| *at < PLAYERS)
-        .ok_or("Couldn't save the controller settings.")?;
+        .ok_or(COULDNT_SAVE)?;
     let mut players = current(app, title_id, &crate::pads::connected()).players;
     let kept = players.get(at).map_or(crate::core::keys::DEFAULT_MOUSE, |p| p.mouse);
     let player = player.with_mouse(mouse.unwrap_or(kept));
     pad_layout::give(&mut players, at, player);
-    let mut layouts = load(app);
+    let mut layouts = load(app)?;
     layouts.set(title_id, players.clone());
     store(app, &layouts)?;
     hand_over(app, title_id, &players)
@@ -116,7 +121,7 @@ pub fn save_player(
 pub fn restore_defaults(app: &AppHandle, title_id: &str) -> Result<(), String> {
     let connected = crate::pads::connected();
     let players = pad_layout::default_players(&crate::pads::seatable(&connected), &crate::pads::xinput_slots());
-    let mut layouts = load(app);
+    let mut layouts = load(app)?;
     layouts.set(title_id, players.clone());
     store(app, &layouts)?;
     hand_over(app, title_id, &players)
@@ -127,7 +132,7 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
     if title_id.is_empty() {
         return Err("Couldn't remove that.".to_string());
     }
-    let mut layouts = load(app);
+    let mut layouts = load(app)?;
     layouts.games.remove(title_id);
     store(app, &layouts)?;
     for backend in crate::backends::all() {
@@ -187,9 +192,10 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     let moved = pad_layout::seat_from(&mut players, &connected, &crate::pads::seatable(&connected));
     let scope = if own { title_id } else { "" };
     if moved || lone || !saved {
-        let mut layouts = load(app);
-        layouts.set(scope, players.clone());
-        let _ = store(app, &layouts);
+        if let Ok(mut layouts) = load(app) {
+            layouts.set(scope, players.clone());
+            let _ = store(app, &layouts);
+        }
     }
     backend.write_layout_to_start(app, title_id, scope, &players)
 }

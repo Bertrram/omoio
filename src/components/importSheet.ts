@@ -276,17 +276,22 @@ function sheet(dropped?: string[]): void {
   }
 
   /// Unpacking needs somewhere to put 19 GB, so that is settled before an
-  /// archive starts rather than after the wait. False when the user backed out.
-  async function haveGamesFolder(): Promise<boolean> {
-    if (await getGamesFolder()) return true;
+  /// archive starts rather than after the wait. Null once it is, or else why
+  /// not, which is empty when the user backed out.
+  async function noGamesFolder(): Promise<string | null> {
+    if (await getGamesFolder()) return null;
     const chosen = await open({
       directory: true,
       multiple: false,
       title: "Choose where to keep your games",
     });
-    if (typeof chosen !== "string") return false;
-    await setGamesFolder(chosen);
-    return true;
+    if (typeof chosen !== "string") return "";
+    try {
+      await setGamesFolder(chosen);
+      return null;
+    } catch (err) {
+      return typeof err === "string" ? err : "Couldn't save that folder.";
+    }
   }
 
   async function pickArchive() {
@@ -302,7 +307,11 @@ function sheet(dropped?: string[]): void {
       await importOne(picked, "other");
       return;
     }
-    if (!(await haveGamesFolder())) return;
+    const why = await noGamesFolder();
+    if (why !== null) {
+      if (why) showChoices(why);
+      return;
+    }
 
     await importOne(picked, "archive");
   }
@@ -442,8 +451,9 @@ function sheet(dropped?: string[]): void {
 
     if (paths.length === 1) {
       const kind = await kindOf(paths[0]);
-      if (kind === "archive" && !(await haveGamesFolder())) {
-        showChoices();
+      const why = kind === "archive" ? await noGamesFolder() : null;
+      if (why !== null) {
+        showChoices(why);
         return;
       }
       await importOne(paths[0], kind);
@@ -458,7 +468,11 @@ function sheet(dropped?: string[]): void {
 
     for (const [at, path] of paths.entries()) {
       const kind = await kindOf(path);
-      if (kind === "archive" && !(await haveGamesFolder())) break;
+      const why = kind === "archive" ? await noGamesFolder() : null;
+      if (why !== null) {
+        problem ||= why;
+        break;
+      }
 
       showProgress({ stage: kind === "archive" ? "unpacking" : "identifying", bytes: 0, total: 0 }, counter(at));
       const unlisten = await onImportProgress((progress) => showProgress(progress, counter(at)));

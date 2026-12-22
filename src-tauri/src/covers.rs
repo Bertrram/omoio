@@ -18,6 +18,7 @@
 //! no key and nothing from the internet.
 
 use crate::core::console::Console;
+use crate::core::library::is_plain_id;
 use std::path::{Path, PathBuf};
 
 const SEARCH: &str = "https://api.rawg.io/api/games";
@@ -65,14 +66,6 @@ pub fn keep_own(covers: &Path, title_id: &str, picture: impl FnOnce() -> Option<
 /// Marks a title RAWG had nothing for, so it is not asked again.
 fn miss_path(covers: &Path, title_id: &str) -> PathBuf {
     covers.join(format!("{title_id}.rawg.none"))
-}
-
-/// A title id is letters and digits and nothing else. It becomes part of a
-/// file name here, so anything with a separator or a dot is refused before a
-/// path is built from it.
-fn is_plain_id(id: &str) -> bool {
-    // Nine characters on the PS3, sixteen hex digits on the Wii U.
-    !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Downloads an image, or nothing if what comes back is not one.
@@ -254,16 +247,6 @@ mod tests {
         assert_eq!(simplify("LittleBigPlanet™2 (EU)"), "littlebigplanet 2");
         assert_eq!(simplify("LittleBigPlanet™2 (EU)"), simplify("LittleBigPlanet 2"));
         assert_eq!(simplify("Demon's Souls™"), simplify("Demon s Souls"));
-    }
-
-    #[test]
-    fn only_a_plain_id_is_allowed_near_a_file_name() {
-        for id in ["BLES01689", "NPEA00243", "MRTC00002", "0005000010101E00"] {
-            assert!(is_plain_id(id), "{id} should pass");
-        }
-        for bad in ["", "..", "../x", "a/b", "a\\b", "C:", "BLES01689.jpg", "WAYTOOLONGTITLEID"] {
-            assert!(!is_plain_id(bad), "{bad:?} should be refused");
-        }
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 use crate::core::console::Console;
 use crate::core::import_warning::Imported;
-use crate::core::library::Game;
+use crate::core::library::{is_plain_id, Game};
 use crate::core::ps3_image;
 use crate::core::sfo::{Category, Sfo};
 use std::path::{Path, PathBuf};
@@ -49,7 +49,7 @@ impl std::fmt::Display for Error {
                 write!(f, "This is a game update, not a game. Import the game itself first.")
             }
             Self::NoTitleId => {
-                write!(f, "This dump is missing its title ID, so it can't be identified.")
+                write!(f, "This dump has no title ID Omoio can read, so it can't be identified.")
             }
             Self::UnreadableImage => {
                 write!(f, "Couldn't read PARAM.SFO in this disc image. The image may be incomplete.")
@@ -182,7 +182,7 @@ fn find_dump_root(picked: &Path) -> Option<PathBuf> {
     let mut candidate = None;
     for entry in std::fs::read_dir(picked).ok()?.flatten() {
         let path = entry.path();
-        if path.is_dir() && sfo_path(&path).is_some() {
+        if path.is_dir() && !crate::archive::is_partial(&path) && sfo_path(&path).is_some() {
             // Only unambiguous when there is exactly one dump inside.
             if candidate.is_some() {
                 return None;
@@ -210,7 +210,7 @@ fn read_sfo(bytes: &[u8]) -> Result<(String, String, Option<String>), Error> {
         return Err(Error::IsAnUpdate);
     }
 
-    let title_id = sfo.title_id().ok_or(Error::NoTitleId)?.to_string();
+    let title_id = sfo.title_id().map(str::trim).filter(|id| is_plain_id(id)).ok_or(Error::NoTitleId)?.to_string();
     let title = sfo
         .title()
         .map(str::to_string)
@@ -345,7 +345,7 @@ pub(crate) fn directory_size(root: &Path) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     struct TempDir(PathBuf);
@@ -373,7 +373,7 @@ mod tests {
     }
 
     /// A PARAM.SFO with null-terminated text entries, matching real dumps.
-    fn sfo(entries: &[(&str, &str)]) -> Vec<u8> {
+    pub(crate) fn sfo(entries: &[(&str, &str)]) -> Vec<u8> {
         const HEADER: usize = 20;
         let (mut keys, mut data, mut index) = (Vec::new(), Vec::new(), Vec::new());
         for (key, value) in entries {
@@ -534,6 +534,15 @@ mod tests {
         let dir = TempDir::new("no-id");
         dir.write("PARAM.SFO", &sfo(&[("CATEGORY", "HG"), ("TITLE", "Save data")]));
         assert_eq!(identify(&dir.0).unwrap_err(), Error::NoTitleId);
+    }
+
+    #[test]
+    fn rejects_a_dump_whose_title_id_is_a_path_or_markup() {
+        for (n, id) in ["", "C:\\Users\\x", "\\\\host\\x", "..", "<img src=x>", "A\nB: \"C\""].into_iter().enumerate() {
+            let dir = TempDir::new(&format!("made-up-id-{n}"));
+            dir.write("PARAM.SFO", &sfo(&[("CATEGORY", "HG"), ("TITLE", "A game"), ("TITLE_ID", id)]));
+            assert_eq!(identify(&dir.0).unwrap_err(), Error::NoTitleId, "{id:?}");
+        }
     }
 
     #[test]
@@ -764,7 +773,9 @@ pub fn find_dumps(
         };
         for entry in entries.flatten() {
             match entry.file_type() {
-                Ok(kind) if kind.is_dir() => stack.push((entry.path(), depth + 1)),
+                Ok(kind) if kind.is_dir() && !crate::archive::is_partial(&entry.path()) => {
+                    stack.push((entry.path(), depth + 1));
+                }
                 Ok(kind) if kind.is_file() && crate::backends::is_game_file(&entry.file_name().to_string_lossy()) => {
                     found(&entry.path());
                     dumps.push(entry.path());

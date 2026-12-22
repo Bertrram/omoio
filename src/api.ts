@@ -916,6 +916,8 @@ export function addToLibrary(console: Console, titleId: string, title: string): 
 }
 
 export interface InstalledPackage {
+  /// The folder it is installed in, which removing it takes.
+  folder: string;
   title_id: string;
   title: string;
   version: string;
@@ -930,8 +932,8 @@ export function installPackage(path: string): Promise<void> {
   return invoke("install_package", { path });
 }
 
-export function removePackage(titleId: string): Promise<void> {
-  return invoke("remove_package", { titleId });
+export function removePackage(folder: string): Promise<void> {
+  return invoke("remove_package", { folder });
 }
 
 export type DroppedKind = "folder" | "archive" | "unknown";

@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": null,
+      "csp": "script-src 'self'; object-src 'none'; base-uri 'none'",
       "assetProtocol": {
         "enable": true,
         "scope": ["$DATA/Omoio/covers/**", "$DATA/Omoio/figure-pictures/**"]

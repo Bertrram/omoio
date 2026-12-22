@@ -19,6 +19,7 @@ pub mod toypad;
 pub mod wua;
 
 use crate::core::console::{Console, Features};
+use crate::core::files::{change_list, read_list};
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
 use crate::core::settings::Settings;
@@ -211,10 +212,8 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     std::fs::create_dir_all(dir.join("portable")).map_err(|e| e.to_string())?;
     // The choice is kept first, so the version written is never one the next
     // update check would replace.
-    let mut settings = Settings::load(&settings_file);
-    if settings.official_cemu != official {
-        settings.official_cemu = official;
-        settings.save(&settings_file)?;
+    if Settings::load(&settings_file).official_cemu != official {
+        Settings::edit(&settings_file, |settings| settings.official_cemu = official)?;
     }
     std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(|e| e.to_string())?;
 
@@ -359,10 +358,13 @@ fn title_from_file(stem: &str) -> String {
 }
 
 /// An id for a disc image, which cannot be read for its real one without
-/// decrypting it. Made from the file's name so it is the same every time.
-fn disc_id(file: &str) -> String {
+/// decrypting it. Made from the product code on the disc (`product_code`),
+/// so two games in files of the same name, as disc dumpers call every one
+/// game.wud, are two games. Up to 0.4.0 it was made from the file's name, as
+/// it still is for an image with no code (`older_id`).
+fn disc_id(name: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in file.to_lowercase().bytes() {
+    for byte in name.to_lowercase().bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -424,7 +426,7 @@ fn identify_disc(image: &Path) -> Game {
     let title = title_from_file(&stem);
     Game {
         console: Console::WiiU,
-        title_id: disc_id(&file),
+        title_id: disc_id(&product_code(image).map_or(file, |code| format!("WUP-P-{code}"))),
         title: named_by_disc(image, &title).map_or(title, str::to_string),
         version: None,
         update_version: None,
@@ -519,10 +521,8 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
     }
     let data = app.path().data_dir().ok()?.join("Omoio");
     let known_file = data.join("cemu-title-ids.json");
-    let mut known: std::collections::BTreeMap<String, String> = std::fs::read_to_string(&known_file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    type Known = std::collections::BTreeMap<String, String>;
+    let known: Known = read_list(&known_file).unwrap_or_default();
     if let Some(id) = known.get(&game.title_id) {
         return Some(id.clone());
     }
@@ -542,10 +542,10 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
         .iter()
         .rev()
         .find_map(|log| std::fs::read_to_string(log).ok().and_then(|text| title_id_in_log(&text)))?;
-    known.insert(game.title_id.clone(), id.clone());
-    if let Ok(text) = serde_json::to_string_pretty(&known) {
-        let _ = std::fs::write(&known_file, text);
-    }
+    let _ = change_list(&known_file, |known: &mut Known| {
+        known.insert(game.title_id.clone(), id.clone());
+        true
+    });
     Some(id)
 }
 
@@ -837,7 +837,8 @@ fn identify(picked: &Path) -> Result<Game, String> {
 }
 
 /// Which game an archive holds, before anything is unpacked: from its
-/// meta.xml, or from a disc image's file name. The places `find_root` and
+/// meta.xml, or only by name from a disc image's file name, with no id, since
+/// the product code that makes it is read once the image is out. The places `find_root` and
 /// `disc_image` look, the top or one folder down, and only when there is one.
 /// A .wua in there is told only once it is out: its meta.xml is inside it.
 fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
@@ -858,7 +859,7 @@ fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> 
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
     Some(Imported {
         console: Console::WiiU,
-        title_id: disc_id(file),
+        title_id: String::new(),
         title: title_from_file(stem),
     })
 }
@@ -1169,7 +1170,7 @@ fn tune_settings(settings: &Path, toy: Option<Toy>, port: u16, omoio: &mut Setti
         text = set_setting(&text, &["Audio"], "TVVolume", "100");
     }
     if text != before {
-        std::fs::write(settings, text)?;
+        crate::core::files::replace(settings, text)?;
     }
     Ok(())
 }
@@ -1211,7 +1212,7 @@ fn tune_vsync(settings: &Path, chosen: Option<&str>, kept: &mut Option<String>) 
     let before = std::fs::read_to_string(settings)?;
     let text = vsync_in(&before, chosen, kept);
     if text != before {
-        std::fs::write(settings, text)?;
+        crate::core::files::replace(settings, text)?;
     }
     Ok(())
 }
@@ -1239,8 +1240,7 @@ fn write_first_settings(portable: &Path) -> std::io::Result<()> {
     if path.exists() {
         return Ok(());
     }
-    std::fs::create_dir_all(portable)?;
-    std::fs::write(path, FIRST_SETTINGS)
+    crate::core::files::replace(&path, FIRST_SETTINGS)
 }
 
 /// Cemu is a GUI program; without this every start of it from Omoio would
@@ -1337,6 +1337,11 @@ impl super::EmulatorBackend for Cemu {
         identify_packed(names, read)
     }
 
+    fn older_id(&self, game: &Game) -> Option<String> {
+        let file = game.path.file_name()?.to_string_lossy();
+        is_disc_image(&file).then(|| disc_id(&file))
+    }
+
     fn title_from_image(&self, game: &Game) -> Option<String> {
         if !is_disc_image(&game.path.to_string_lossy()) {
             return None;
@@ -1374,7 +1379,10 @@ impl super::EmulatorBackend for Cemu {
         // forgotten that wasn't put back.
         if let (Ok(()), Ok(file)) = (tuned, &omoio_file) {
             if (omoio.language_kept.clone(), omoio.vsync_kept.clone()) != kept {
-                let _ = omoio.save(file);
+                let _ = Settings::edit(file, |settings| {
+                    settings.language_kept = omoio.language_kept;
+                    settings.vsync_kept = omoio.vsync_kept;
+                });
             }
         }
         if toy == Some(Toy::Skylanders) {
@@ -1498,11 +1506,7 @@ impl super::EmulatorBackend for Cemu {
             .remove(GAMEPAD)
             .filter(|player| controllers::GAMEPAD_CHOICES.contains(&player.as_str()));
         let file = settings_file(app)?;
-        let mut settings = Settings::load(&file);
-        if settings.mouse_aims.get(&game.title_id) != aim.as_ref()
-            || settings.vsyncs.get(&game.title_id) != vsync.as_ref()
-            || settings.gamepads.get(&game.title_id) != gamepad.as_ref()
-        {
+        Settings::edit(&file, |settings| {
             match aim {
                 Some(aim) => settings.mouse_aims.insert(game.title_id.clone(), aim),
                 None => settings.mouse_aims.remove(&game.title_id),
@@ -1515,8 +1519,8 @@ impl super::EmulatorBackend for Cemu {
                 Some(player) => settings.gamepads.insert(game.title_id.clone(), player),
                 None => settings.gamepads.remove(&game.title_id),
             };
-            settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())?;
-        }
+        })
+        .map_err(|_| "Couldn't save this game's settings.".to_string())?;
         game_profile::write(&install_dir(app)?, &title_id, &game.title, &chosen)
     }
 
@@ -2094,6 +2098,39 @@ Deluxe");
         let named = Game { path: named.clone(), title: "Skylanders - Trap Team".into(), ..before.clone() };
         assert_eq!(Cemu.title_from_image(&named), None);
         assert_eq!(Cemu.title_from_image(&Game { path: dir.clone(), ..before }), None, "a folder");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_disc_images_of_the_same_name_are_two_games() {
+        use crate::backends::{keep_known_id, older_id};
+        let dir = scratch("same-name");
+        let image = |folder: &str, code: &str| {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            let image = dir.join(folder).join("game.wud");
+            std::fs::write(&image, format!("WUP-P-{code}-00-000EUR-0{}", "\0".repeat(16))).unwrap();
+            identify_disc(&image)
+        };
+        let trap_team = image("Trap Team", "BK7P");
+        let swap_force = image("SWAP Force", "ASFP");
+        assert_ne!(trap_team.title_id, swap_force.title_id);
+        assert!(crate::core::library::is_plain_id(&trap_team.title_id));
+        assert_eq!(image("Moved", "BK7P").title_id, trap_team.title_id, "the same disc, wherever it is");
+
+        // Trap Team as an Omoio up to 0.4.0 imported it.
+        let kept = Game { title_id: older_id(&trap_team).unwrap(), ..trap_team.clone() };
+        let library = [kept.clone()];
+        let mut again = trap_team.clone();
+        keep_known_id(&mut again, &library);
+        assert_eq!(again.title_id, kept.title_id, "imported again, it stays the same game");
+        let mut other = swap_force.clone();
+        keep_known_id(&mut other, &library);
+        assert_eq!(other.title_id, swap_force.title_id, "another game never takes its place");
+        // On a drive that isn't there it can't be told, so its entry stays.
+        std::fs::remove_file(&trap_team.path).unwrap();
+        let mut unsure = swap_force.clone();
+        keep_known_id(&mut unsure, &library);
+        assert_eq!(unsure.title_id, swap_force.title_id);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

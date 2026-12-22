@@ -197,20 +197,16 @@ pub struct Layouts {
 }
 
 impl Layouts {
-    /// `None` when nothing has been kept yet, or the file cannot be read.
-    pub fn load(path: &Path) -> Option<Self> {
-        let text = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&text).ok()
+    /// `None` when nothing has been kept yet, or what was is damaged and has
+    /// been set aside. An error when the file can't be opened now.
+    pub fn load(path: &Path) -> std::io::Result<Option<Self>> {
+        let kept = super::files::read_list(path)?;
+        Ok(path.exists().then_some(kept))
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let temp = path.with_extension("json.writing");
-        std::fs::write(&temp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&temp, path).map_err(|e| e.to_string())
+        super::files::replace(path, text).map_err(|e| e.to_string())
     }
 
     /// A game's own players, or with an empty title id the ones for every
@@ -552,6 +548,31 @@ mod tests {
         let back: Layouts = serde_json::from_str(&text).unwrap();
         assert!(back.every_game[0].pad.is_none());
         assert_eq!(back.every_game[0].pad, Pad::none());
+    }
+
+    #[test]
+    fn kept_layouts_that_cant_be_read_are_never_saved_over() {
+        let dir = std::env::temp_dir().join(format!("omoio-layouts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("controllers.json");
+        assert_eq!(Layouts::load(&path).unwrap(), None);
+        let kept = Layouts { every_game: vec![Player::on(Pad::keyboard())], games: BTreeMap::new() };
+        kept.save(&path).unwrap();
+        assert_eq!(Layouts::load(&path).unwrap().as_ref(), Some(&kept));
+
+        // Locked, it is an error rather than nothing kept.
+        let locked = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 0)
+            .open(&path)
+            .unwrap();
+        assert!(Layouts::load(&path).is_err());
+        drop(locked);
+
+        // Damaged, it is out of the way of the next save.
+        std::fs::write(&path, r#"{"every_game":["#).unwrap();
+        assert_eq!(Layouts::load(&path).unwrap(), None);
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

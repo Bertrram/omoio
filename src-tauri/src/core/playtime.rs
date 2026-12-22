@@ -61,7 +61,7 @@ fn open(data: &Path) -> Result<Totals, String> {
     match std::fs::read(&path) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(totals) => return Ok(totals),
-            Err(_) => std::fs::rename(&path, data.join("playtime.json.unreadable")).map_err(|e| e.to_string())?,
+            Err(_) => std::fs::rename(&path, super::library::aside(&path)).map_err(|e| e.to_string())?,
         },
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e.to_string()),
@@ -83,7 +83,7 @@ fn seed(sessions: &[Session]) -> Totals {
 
 fn save(data: &Path, totals: &Totals) -> Result<(), String> {
     let text = serde_json::to_string_pretty(totals).map_err(|e| e.to_string())?;
-    super::library::write(&data.join("playtime.json"), text.as_bytes())
+    super::files::replace(&data.join("playtime.json"), text).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -146,7 +146,10 @@ mod tests {
         let dir = data("unreadable");
         std::fs::write(dir.join("playtime.json"), "{half").unwrap();
         assert_eq!(read(&dir).unwrap(), Totals::new());
-        assert_eq!(std::fs::read_to_string(dir.join("playtime.json.unreadable")).unwrap(), "{half");
+        let kept = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.path()).find(|path| {
+            path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("playtime.json.unreadable"))
+        });
+        assert_eq!(std::fs::read_to_string(kept.unwrap()).unwrap(), "{half");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -24,7 +24,7 @@ use crate::backends::EmulatorBackend;
 use crate::core::console::{Console, Features};
 use crate::core::figures;
 use crate::core::infinity::InfinityGame;
-use crate::core::library::Game;
+use crate::core::library::{is_plain_id, Game};
 use crate::core::toys::{self, Toy};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -91,11 +91,6 @@ static COPYING: Mutex<Option<&'static str>> = Mutex::new(None);
 
 fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio"))
-}
-
-/// A title id becomes a folder name here, so only letters and digits pass.
-fn is_plain_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Where a game's pictures are kept: one folder per game, so each shows its

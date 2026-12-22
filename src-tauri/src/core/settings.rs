@@ -1,8 +1,11 @@
 //! What the user has told us, kept between runs. Only the games folder for
 //! now: the place archives are unpacked into.
 
+use crate::core::{files, library};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Settings {
@@ -132,11 +135,23 @@ pub struct Settings {
     /// which DS4Windows and Steam make an Xbox one whatever is in the hand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buttons_shown_as: Option<String>,
+    /// The file is there but couldn't be opened, as while something else has
+    /// it locked. These are then the defaults for now, and nothing is saved
+    /// over the file.
+    #[serde(skip)]
+    pub unopened: bool,
 }
 
 fn on() -> bool {
     true
 }
+
+/// One change at a time, from loading the settings to saving them (`edit`).
+static EDITING: Mutex<()> = Mutex::new(());
+
+/// Settings load on several threads at once. Without this two of them could
+/// each set aside the same damaged file.
+static LOADING: Mutex<()> = Mutex::new(());
 
 fn default_keep_sessions() -> usize {
     20
@@ -180,29 +195,61 @@ impl Default for Settings {
             language_kept: Default::default(),
             region: None,
             buttons_shown_as: None,
+            unopened: false,
         }
     }
 }
 
 impl Settings {
-    /// Unreadable settings fall back to defaults rather than stopping the app;
-    /// the worst case is being asked for the games folder again.
+    /// Settings that can't be read never stop the app. A damaged file is
+    /// copied aside, and what can still be read in it is kept.
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        let _turn = LOADING.lock().unwrap_or_else(PoisonError::into_inner);
+        let unopened = || Self { unopened: true, ..Self::default() };
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(_) => return unopened(),
+        };
+        if let Ok(settings) = serde_json::from_slice(&bytes) {
+            return settings;
+        }
+        let settings = readable(&bytes);
+        if std::fs::copy(path, library::aside(path)).is_err() || settings.save(path).is_err() {
+            return unopened();
+        }
+        settings
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    /// Loads the settings at `path`, lets `change` change them and saves
+    /// them, with no other change of Omoio's in between.
+    pub fn edit<T>(path: &Path, change: impl FnOnce(&mut Self) -> T) -> Result<(), String> {
+        let _turn = EDITING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut settings = Self::load(path);
+        change(&mut settings);
+        settings.save(path)
+    }
+
+    fn save(&self, path: &Path) -> Result<(), String> {
+        if self.unopened {
+            return Err("Omoio couldn't open its settings, so it left them as they were. Try again in a moment.".to_string());
         }
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let temp = path.with_extension("json.writing");
-        std::fs::write(&temp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&temp, path).map_err(|e| e.to_string())
+        files::replace(path, text).map_err(|_| "Omoio couldn't save its settings.".to_string())
     }
+}
+
+/// Every setting in a damaged file that reads on its own, the defaults for
+/// the rest.
+fn readable(bytes: &[u8]) -> Settings {
+    let Ok(Value::Object(mut fields)) = serde_json::from_slice(bytes) else {
+        return Settings::default();
+    };
+    fields.retain(|name, value| {
+        let alone = Map::from_iter([(name.clone(), value.clone())]);
+        serde_json::from_value::<Settings>(Value::Object(alone)).is_ok()
+    });
+    serde_json::from_value(Value::Object(fields)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -248,6 +295,7 @@ mod tests {
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
             region: Some("eu-en".to_string()),
             buttons_shown_as: Some("playstation".to_string()),
+            unopened: false,
         };
         settings.save(&path).unwrap();
 
@@ -315,9 +363,72 @@ mod tests {
     fn missing_or_unreadable_settings_fall_back_to_defaults() {
         assert!(Settings::load(Path::new("no-such-settings.json")).games_folder.is_none());
 
-        let path = temp_path("corrupt");
+        let dir = scratch("corrupt");
+        let path = dir.join("settings.json");
         std::fs::write(&path, "not json at all").unwrap();
         assert!(Settings::load(&path).games_folder.is_none());
-        let _ = std::fs::remove_file(&path);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "the damaged file is kept beside it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder of its own for one test, emptied first.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("omoio-settings-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn one_damaged_setting_keeps_the_others() {
+        let dir = scratch("one-damaged");
+        let path = dir.join("settings.json");
+        let damaged = r#"{"games_folder":"D:\\PS3","keep_sessions":"many","applied_fixes":{"BCES01663":["mlaa"]},"set_up":true}"#;
+        std::fs::write(&path, damaged).unwrap();
+        Settings::edit(&path, |settings| settings.covers = true).unwrap();
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
+        assert_eq!(loaded.applied_fixes["BCES01663"], ["mlaa"], "a fix switched off stays off");
+        assert!(loaded.set_up && loaded.covers);
+        assert_eq!(loaded.keep_sessions, 20);
+        let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|entry| entry.file_name() != "settings.json").unwrap();
+        assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), damaged, "the file as it was is kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_that_cant_be_opened_are_not_saved_over() {
+        let dir = scratch("locked");
+        let path = dir.join("settings.json");
+        Settings::edit(&path, |settings| settings.games_folder = Some(PathBuf::from("D:\\PS3"))).unwrap();
+        let locked = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 0)
+            .open(&path)
+            .unwrap();
+        assert!(Settings::load(&path).unopened);
+        assert!(Settings::edit(&path, |settings| settings.covers = true).is_err());
+        drop(locked);
+        assert_eq!(Settings::load(&path).games_folder, Some(PathBuf::from("D:\\PS3")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn changes_made_at_once_are_all_kept() {
+        let dir = scratch("at-once");
+        let path = dir.join("settings.json");
+        Settings::default().save(&path).unwrap();
+        std::thread::scope(|scope| {
+            // Read all the while, as the portal menu's watch does.
+            scope.spawn(|| (0..200).for_each(|_| assert!(!Settings::load(&path).unopened)));
+            for n in 0..8 {
+                let path = &path;
+                scope.spawn(move || {
+                    for m in 0..5 {
+                        Settings::edit(path, |settings| settings.tuned_for.push(format!("{n}-{m}"))).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Settings::load(&path).tuned_for.len(), 40);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

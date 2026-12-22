@@ -239,10 +239,7 @@ pub(super) fn merged(file: &Path, text: &str) -> Result<usize, String> {
         out.extend_from_slice(key.as_bytes());
         out.extend_from_slice(b"\r\n");
     }
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| "Couldn't save the keys.".to_string())?;
-    }
-    std::fs::write(file, out).map_err(|_| "Couldn't save the keys.".to_string())?;
+    crate::core::files::replace(file, out).map_err(|_| "Couldn't save the keys.".to_string())?;
     Ok(fresh.len())
 }
 

@@ -14,6 +14,7 @@
 
 use crate::backends::{EmulatorBackend, SaveFolder};
 use crate::core::console::Console;
+use crate::core::files::move_folder;
 use crate::core::library::Game;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -189,7 +190,7 @@ fn bring_in_from(
     let brought = parts
         .iter()
         .try_for_each(|part| copy_whole(part, &coming.join(part.file_name().unwrap_or_default())))
-        .and_then(|()| std::fs::rename(&coming, backups.join(made.to_string())).map_err(|e| e.to_string()));
+        .and_then(|()| move_folder(&coming, &backups.join(made.to_string())).map_err(|e| e.to_string()));
     if let Err(why) = brought {
         let _ = std::fs::remove_dir_all(&coming);
         crate::omoio_log::line(&format!("couldn't bring saves in: {why}"));
@@ -223,26 +224,35 @@ fn take(folders: &[SaveFolder], backups: &Path) -> Result<Option<Backup>, String
     while backups.join(made.to_string()).exists() {
         made += 1;
     }
-    let into = backups.join(made.to_string());
-    std::fs::create_dir_all(&into).map_err(|e| e.to_string())?;
-
-    let copy_all = || -> Result<u64, String> {
-        let mut bytes = 0;
-        for folder in folders {
-            for save in &folder.saves {
-                let name = save.file_name().unwrap_or_default();
-                bytes += copy(save, &into.join(&folder.kept_as).join(name))?;
-            }
-        }
+    // Under a name `list_in` doesn't list until every save is in it, so a
+    // copy cut short is never offered as a whole one.
+    let part = backups.join(format!("{made}.part"));
+    let _ = std::fs::remove_dir_all(&part);
+    let filled = fill(folders, &part).and_then(|bytes| {
+        move_folder(&part, &backups.join(made.to_string())).map_err(|e| e.to_string())?;
         Ok(bytes)
-    };
-    let copied = copy_all();
-    if copied.is_err() {
-        // Half a copy would be listed as a whole one. Made just now, so
-        // nothing else is in it.
-        let _ = std::fs::remove_dir_all(&into);
+    });
+    match filled {
+        Ok(bytes) => Ok(Some(Backup { made, bytes, saves })),
+        Err(_) => {
+            let _ = std::fs::remove_dir_all(&part);
+            Err(COULDNT_COPY.to_string())
+        }
     }
-    copied.map(|bytes| Some(Backup { made, bytes, saves }))
+}
+
+const COULDNT_COPY: &str =
+    "Couldn't copy the saves. Close the game, check that the drive isn't full, then try again.";
+
+fn fill(folders: &[SaveFolder], into: &Path) -> Result<u64, String> {
+    let mut bytes = 0;
+    for folder in folders {
+        for save in &folder.saves {
+            let name = save.file_name().unwrap_or_default();
+            bytes += copy(save, &into.join(&folder.kept_as).join(name))?;
+        }
+    }
+    Ok(bytes)
 }
 
 fn list_in(backups: &Path) -> Vec<Backup> {
@@ -291,26 +301,92 @@ fn restore_in(
 
     take(now, backups)?;
 
+    let mut swaps = Vec::new();
     for (part, kept_as, folder) in parts {
-        let saved: Vec<&PathBuf> = now
-            .iter()
-            .filter(|place| place.kept_as == kept_as)
-            .flat_map(|place| &place.saves)
-            .collect();
-        for save in std::fs::read_dir(&part).map_err(|e| e.to_string())?.flatten() {
-            let kept = save.path();
+        let saved = now.iter().filter(|place| place.kept_as == kept_as).flat_map(|place| &place.saves);
+        for save in std::fs::read_dir(&part).map_err(|e| e.to_string())? {
+            let kept = save.map_err(|e| e.to_string())?.path();
+            let target = folder.join(kept.file_name().unwrap_or_default());
             // The same save under another name would leave the emulator two
             // of it, and it would go on loading the one it has now.
-            for old in saved.iter().filter(|old| old.exists() && same(&kept, old)) {
-                remove(old)?;
-            }
-            let target = folder.join(save.file_name());
+            let mut replaced: Vec<PathBuf> = saved.clone().filter(|old| same(&kept, old)).cloned().collect();
             // Replaced whole, so a save that shrank does not keep stale files.
-            if target.exists() {
-                remove(&target)?;
-            }
-            copy(&kept, &target)?;
+            replaced.push(target.clone());
+            swaps.push(Swap { fresh: beside(&target, "omoio-part"), kept, target, replaced });
         }
+    }
+    let undone = match swap_in(&swaps) {
+        Ok(()) => return Ok(()),
+        Err(undone) => undone,
+    };
+    Err(if undone {
+        "Couldn't put this backup back, so your saves were left as they were. Close the game, check that the \
+         drive isn't full, then try again."
+    } else {
+        "Couldn't put this backup back. The saves you had are in the newest backup of this game."
+    }
+    .to_string())
+}
+
+/// One save of a backup on its way back.
+struct Swap {
+    kept: PathBuf,
+    /// Where it is copied first, beside `target`.
+    fresh: PathBuf,
+    target: PathBuf,
+    /// What goes as it comes in.
+    replaced: Vec<PathBuf>,
+}
+
+fn beside(save: &Path, ending: &str) -> PathBuf {
+    let mut name = save.file_name().unwrap_or_default().to_os_string();
+    name.push(".");
+    name.push(ending);
+    save.with_file_name(name)
+}
+
+/// Copies every save in beside its place before any the game has is
+/// touched, then moves the old ones out and the new ones in. When something
+/// fails, all of it is moved back; the error says whether that went well.
+fn swap_in(swaps: &[Swap]) -> Result<(), bool> {
+    let drop_copies = || {
+        for swap in swaps {
+            let _ = remove(&swap.fresh);
+        }
+    };
+    drop_copies();
+    if swaps.iter().any(|swap| copy(&swap.kept, &swap.fresh).is_err()) {
+        drop_copies();
+        return Err(true);
+    }
+
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut step = |from: &Path, to: PathBuf| -> std::io::Result<()> {
+        move_folder(from, &to)?;
+        moved.push((from.to_path_buf(), to));
+        Ok(())
+    };
+    let swapped = swaps.iter().try_for_each(|swap| {
+        for old in swap.replaced.iter().filter(|old| old.exists()) {
+            let aside = beside(old, "omoio-old");
+            // From a time Omoio was stopped half way, and in a backup.
+            let _ = remove(&aside);
+            step(old, aside.clone())?;
+            out.push(aside);
+        }
+        step(&swap.fresh, swap.target.clone())
+    });
+    if swapped.is_err() {
+        let mut undone = true;
+        for (from, to) in moved.iter().rev() {
+            undone &= move_folder(to, from).is_ok();
+        }
+        drop_copies();
+        return Err(undone);
+    }
+    for old in out {
+        let _ = remove(&old);
     }
     Ok(())
 }
@@ -331,7 +407,8 @@ fn copy_tree(from: &Path, to: &Path) -> Result<u64, String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
     let mut bytes = 0;
 
-    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
         let target = to.join(entry.file_name());
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => bytes += copy_tree(&entry.path(), &target)?,
@@ -646,6 +723,78 @@ mod tests {
         std::fs::create_dir_all(out.join("00000001/BLES09999")).unwrap();
         assert!(bring(&out, Console::Ps3, "BLES01234").contains("isn't a save of this game"));
         assert!(!into.exists(), "nothing was written");
+    }
+
+    /// Opened with no sharing, as an emulator holds a file it writes, so
+    /// copying and moving it fail.
+    fn hold(path: PathBuf) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap()
+    }
+
+    #[test]
+    fn a_backup_that_fails_part_way_is_not_listed() {
+        let tree = Tree::new("part-way");
+        tree.file("savedata/BLES01234/A.BIN", b"a");
+        tree.file("savedata/BLES01234/B.BIN", b"b");
+        let folders = [tree.folder("00000001", "savedata", &["BLES01234"])];
+        let backups = tree.0.join("backups");
+
+        let held = hold(tree.0.join("savedata/BLES01234/B.BIN"));
+        assert_eq!(take(&folders, &backups).unwrap_err(), COULDNT_COPY);
+        drop(held);
+
+        assert_eq!(list_in(&backups), []);
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 0, "and nothing of it is left");
+        // One left by Omoio being closed half way isn't offered either.
+        tree.file("backups/100.part/00000001/BLES01234/A.BIN", b"a");
+        assert_eq!(list_in(&backups), []);
+        assert_eq!(take(&folders, &backups).unwrap().unwrap().saves, 1);
+    }
+
+    #[test]
+    fn a_backup_that_cant_be_copied_back_leaves_the_saves_as_they_were() {
+        let tree = Tree::new("restore-fails");
+        tree.file("backups/100/00000001/ONE/DATA.BIN", b"old one");
+        tree.file("backups/100/00000001/TWO/DATA.BIN", b"old two");
+        tree.file("savedata/ONE/DATA.BIN", b"now one");
+        tree.file("savedata/TWO/DATA.BIN", b"now two");
+        let now = [tree.folder("00000001", "savedata", &["ONE", "TWO"])];
+        let home = tree.0.join("savedata");
+
+        let held = hold(tree.0.join("backups/100/00000001/TWO/DATA.BIN"));
+        assert!(restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name).is_err());
+        drop(held);
+
+        assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"now one");
+        assert_eq!(tree.read("savedata/TWO/DATA.BIN"), b"now two");
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 2, "nothing is left beside them");
+    }
+
+    #[test]
+    fn a_save_that_cant_be_moved_out_puts_the_others_back() {
+        let tree = Tree::new("restore-held");
+        tree.file("backup/ONE/DATA.BIN", b"old one");
+        tree.file("backup/TWO/DATA.BIN", b"old two");
+        tree.file("savedata/ONE/DATA.BIN", b"now one");
+        tree.file("savedata/TWO/DATA.BIN", b"now two");
+        let swap = |name: &str| {
+            let target = tree.0.join("savedata").join(name);
+            Swap {
+                kept: tree.0.join("backup").join(name),
+                fresh: beside(&target, "omoio-part"),
+                replaced: vec![target.clone()],
+                target,
+            }
+        };
+
+        let held = hold(tree.0.join("savedata/TWO/DATA.BIN"));
+        assert_eq!(swap_in(&[swap("ONE"), swap("TWO")]), Err(true));
+        drop(held);
+
+        assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"now one");
+        assert_eq!(tree.read("savedata/TWO/DATA.BIN"), b"now two");
+        assert_eq!(std::fs::read_dir(tree.0.join("savedata")).unwrap().count(), 2);
     }
 
     #[test]

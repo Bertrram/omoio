@@ -3,11 +3,11 @@
 //! normal and an entry whose path is missing is expected, not an error.
 
 use crate::core::console::Console;
+use crate::core::files::replace;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +36,15 @@ pub struct Game {
     pub update_version: Option<String>,
     pub path: PathBuf,
     pub size_bytes: u64,
+}
+
+/// Whether a title id is one: up to sixteen letters, digits, `-` and `_`.
+/// Nine characters on the PS3, sixteen hex digits on the Wii U, and Dolphin
+/// writes `-` for anything else in a disc's. An id comes out of a file in the
+/// game and becomes part of file names, RPCS3's settings and Omoio's screens,
+/// so a game whose id is anything else is never taken.
+pub fn is_plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 impl Game {
@@ -121,10 +130,6 @@ static LOADING: Mutex<()> = Mutex::new(());
 
 /// One change at a time, from loading the library to saving it (`edit`).
 static EDITING: Mutex<()> = Mutex::new(());
-
-/// Each write's own temporary file, so two writes at once never rename each
-/// other's half-written one.
-static WRITES: AtomicU32 = AtomicU32::new(0);
 
 /// The library as written, with the unknown entries after the rest.
 #[derive(Serialize)]
@@ -249,21 +254,8 @@ impl Library {
         });
         let games = known.chain(self.unknown.iter().map(Entry::Unknown)).collect();
         let text = serde_json::to_string_pretty(&Written { games, rest: &self.rest }).map_err(|e| e.to_string())?;
-        write(path, text.as_bytes())
+        replace(path, text).map_err(|e| e.to_string())
     }
-}
-
-pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let number = WRITES.fetch_add(1, Ordering::Relaxed);
-    let temp = path.with_extension(format!("json.writing-{}-{number}", std::process::id()));
-    let written = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    written.map_err(|e| e.to_string())
 }
 
 /// Read entry by entry, so an entry this build doesn't know costs only that
@@ -280,7 +272,9 @@ fn parse(bytes: &[u8]) -> Option<Library> {
     let mut library = Library { rest, ..Library::default() };
     for entry in entries {
         match serde_json::from_value::<Game>(entry.clone()) {
-            Ok(mut game) => {
+            // One kept with an id no game has, from before that was checked
+            // on import, isn't shown and stays in the file.
+            Ok(mut game) if is_plain_id(&game.title_id) => {
                 // A Wii U Skylanders game imported under a name that doesn't
                 // say so, before Omoio knew it by its title id, takes its
                 // English name, so it gets its portal without being imported
@@ -294,7 +288,7 @@ fn parse(bytes: &[u8]) -> Option<Library> {
                 }
                 library.games.push(game);
             }
-            Err(_) => library.unknown.push(entry),
+            _ => library.unknown.push(entry),
         }
     }
     Some(library)
@@ -327,7 +321,7 @@ fn restore(path: &Path) -> (Library, Option<Kept>) {
     if library.games.is_empty() && library.unknown.is_empty() {
         return (Library::default(), None);
     }
-    if write(path, &bytes).is_ok() {
+    if replace(path, &bytes).is_ok() {
         if let Some(name) = copy.file_name().map(|n| n.to_string_lossy().replacen(".unreadable", ".restored", 1)) {
             let _ = std::fs::rename(&copy, copy.with_file_name(name));
         }
@@ -364,7 +358,7 @@ fn holds(copy: &Path, unknown: &[Value]) -> bool {
 /// A name no earlier copy has, dated so the copies can be told apart:
 /// `library.json.unreadable-2026-10-08`, then `-2` and on for another copy
 /// the same day.
-fn aside(path: &Path) -> PathBuf {
+pub(super) fn aside(path: &Path) -> PathBuf {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -746,6 +740,45 @@ mod tests {
         assert!(copies_in(&folder).is_empty());
 
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn only_a_plain_id_is_a_title_id() {
+        for id in ["BLES01689", "NPEA00243", "MRTC00002", "0005000010101E00", "WUD87E51FD0F7F95", "S--P52D2", "HOME_BREW"] {
+            assert!(is_plain_id(id), "{id} should pass");
+        }
+        for bad in [
+            "",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "C:",
+            "\\\\server\\x",
+            "BLES01689.jpg",
+            "WAYTOOLONGTITLEID",
+            "<img src=x>",
+            "A\nB: C",
+        ] {
+            assert!(!is_plain_id(bad), "{bad:?} should be refused");
+        }
+    }
+
+    #[test]
+    fn a_game_kept_with_a_made_up_id_is_not_loaded_but_stays_in_the_file() {
+        let path = temp_path("made-up-id");
+        let mut library = Library::default();
+        library.upsert(game("BCES00141", "LittleBigPlanet"));
+        library.upsert(game("<img src=x onerror=a>", "Made up"));
+        library.save(&path).unwrap();
+        let (loaded, _) = Library::load_keeping(&path);
+        assert_eq!(loaded.games().iter().map(|game| game.title_id.as_str()).collect::<Vec<_>>(), ["BCES00141"]);
+        loaded.save(&path).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Made up"));
+        for copy in copies(&path) {
+            let _ = std::fs::remove_file(copy);
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

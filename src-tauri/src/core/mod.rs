@@ -6,6 +6,7 @@ pub mod editions;
 pub mod ending;
 pub mod figure_data;
 pub mod figures;
+pub mod files;
 pub mod game_settings;
 pub mod hats;
 pub mod imaginators;

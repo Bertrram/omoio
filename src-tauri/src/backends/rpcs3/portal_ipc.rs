@@ -43,8 +43,7 @@ pub fn get_ready(config: &Path, on: bool) -> std::io::Result<()> {
     let port = if on { free_port(DEFAULT_PORT) } else { DEFAULT_PORT };
     let text = config_text(on, port);
     if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
-        std::fs::create_dir_all(config)?;
-        std::fs::write(&file, text)?;
+        crate::core::files::replace(&file, text)?;
     }
     PORT.store(port, Ordering::Relaxed);
     Ok(())

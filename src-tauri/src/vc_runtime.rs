@@ -28,6 +28,10 @@ const OLDEST: (u32, u32) = (14, 40);
 const DECLINED: &str = "The emulators need Microsoft's Visual C++ runtime, and it wasn't installed. Try again and choose Yes when Windows asks.";
 const OFFLINE: &str = "Couldn't download Microsoft's Visual C++ runtime, which the emulators need. Check the internet connection and try again.";
 
+const COULDNT_KEEP: &str = "Couldn't keep Microsoft's Visual C++ runtime installer.";
+const NOT_MICROSOFTS: &str =
+    "The Visual C++ runtime that was downloaded isn't as Microsoft signed it, so it wasn't run. Try again.";
+
 /// Whether the runtime the emulators need is installed.
 pub fn present() -> bool {
     match installed_version() {
@@ -50,9 +54,10 @@ pub fn ensure() -> Result<(), String> {
     if present() {
         return Ok(());
     }
-    let installer = tauri::async_runtime::block_on(download())?;
-    let ran = run_elevated(&installer);
-    let _ = std::fs::remove_file(&installer);
+    let bytes = tauri::async_runtime::block_on(download())?;
+    let folder = new_folder()?;
+    let ran = run_checked(&folder.join("vc_redist.x64.exe"), &bytes);
+    let _ = std::fs::remove_dir_all(&folder);
     ran?;
     if present() {
         Ok(())
@@ -66,10 +71,115 @@ pub async fn ensure_async() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(ensure).await.map_err(|e| e.to_string())?
 }
 
-/// Downloads Microsoft's installer to the temporary folder. Microsoft's link
-/// goes on to its download servers, and the file is kept only when it came
-/// from one of them.
-async fn download() -> Result<PathBuf, String> {
+/// A folder of its own in the temporary folder, under a name no other
+/// program can have made ready.
+fn new_folder() -> Result<PathBuf, String> {
+    use std::hash::{BuildHasher, RandomState};
+    let folder = std::env::temp_dir().join(format!("omoio-{:016x}", RandomState::new().hash_one(std::process::id())));
+    std::fs::create_dir(&folder).map_err(|_| COULDNT_KEEP.to_string())?;
+    Ok(folder)
+}
+
+/// Runs the installer only as Microsoft signed it.
+fn run_checked(installer: &Path, bytes: &[u8]) -> Result<(), String> {
+    let _held = write_checked(installer, bytes)?;
+    run_elevated(installer)
+}
+
+/// Writes the installer and gives it back held, if it is as Microsoft signed
+/// it. Any program of the user's can write to the temporary folder, and this
+/// one is about to be given administrator rights, so it is held from before
+/// it is checked until it is done: nobody can change, replace or move it
+/// meanwhile.
+fn write_checked(installer: &Path, bytes: &[u8]) -> Result<std::fs::File, String> {
+    std::fs::write(installer, bytes).map_err(|_| COULDNT_KEEP.to_string())?;
+    let held = hold(installer).map_err(|_| COULDNT_KEEP.to_string())?;
+    if !signed_by_microsoft(installer, &held) {
+        return Err(NOT_MICROSOFTS.to_string());
+    }
+    Ok(held)
+}
+
+/// Opens a file so others can read and run it and nothing more.
+#[cfg(windows)]
+fn hold(file: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(file)
+}
+
+#[cfg(not(windows))]
+fn hold(file: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(file)
+}
+
+/// Whether Windows finds the file unchanged since it was signed, trusts who
+/// signed it, and that is Microsoft.
+#[cfg(windows)]
+fn signed_by_microsoft(path: &Path, held: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::core::HSTRING;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HANDLE, HWND};
+    use windows::Win32::Security::Cryptography::{szOID_ORGANIZATION_NAME, CertGetNameStringW, CERT_NAME_ATTR_TYPE};
+    use windows::Win32::Security::WinTrust::{
+        WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2,
+        WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
+        WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+    };
+
+    let name = HSTRING::from(path);
+    let mut file = WINTRUST_FILE_INFO {
+        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: PCWSTR(name.as_ptr()),
+        hFile: HANDLE(held.as_raw_handle()),
+        ..Default::default()
+    };
+    let mut asked = WINTRUST_DATA {
+        cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 { pFile: &mut file },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        ..Default::default()
+    };
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    // Windows keeps what it found until it is told to close it, and the
+    // signer's certificate is read from that, so every pointer followed here
+    // is one it just gave, checked before use.
+    unsafe {
+        let trusted = WinVerifyTrust(HWND::default(), &mut action, (&raw mut asked).cast()) == 0;
+        let mut signer = [0u16; 128];
+        let mut length = 0;
+        let found = WTHelperProvDataFromStateData(asked.hWVTStateData);
+        if trusted && !found.is_null() {
+            let chain = WTHelperGetProvSignerFromChain(found, 0, false, 0);
+            if !chain.is_null() && (*chain).csCertChain > 0 {
+                length = CertGetNameStringW(
+                    (*(*chain).pasCertChain).pCert,
+                    CERT_NAME_ATTR_TYPE,
+                    0,
+                    Some(szOID_ORGANIZATION_NAME.0.cast()),
+                    Some(&mut signer),
+                ) as usize;
+            }
+        }
+        asked.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(HWND::default(), &mut action, (&raw mut asked).cast());
+        // The length counts the zero that ends the name.
+        String::from_utf16_lossy(&signer[..length.saturating_sub(1)]) == "Microsoft Corporation"
+    }
+}
+
+#[cfg(not(windows))]
+fn signed_by_microsoft(_path: &Path, _held: &std::fs::File) -> bool {
+    false
+}
+
+/// Downloads Microsoft's installer. Microsoft's link goes on to its download
+/// servers, and the file is kept only when it came from one of them.
+async fn download() -> Result<Vec<u8>, String> {
     let response = reqwest::Client::new()
         .get(INSTALLER_URL)
         .header("User-Agent", "Omoio")
@@ -80,10 +190,7 @@ async fn download() -> Result<PathBuf, String> {
     if !from_microsoft(response.url()) {
         return Err(OFFLINE.to_string());
     }
-    let bytes = response.bytes().await.map_err(|_| OFFLINE.to_string())?;
-    let path = std::env::temp_dir().join("omoio-vc_redist.x64.exe");
-    std::fs::write(&path, &bytes).map_err(|_| "Couldn't keep Microsoft's Visual C++ runtime installer.".to_string())?;
-    Ok(path)
+    Ok(response.bytes().await.map_err(|_| OFFLINE.to_string())?.to_vec())
 }
 
 fn from_microsoft(url: &reqwest::Url) -> bool {
@@ -211,6 +318,28 @@ mod tests {
         assert!(new_enough((14, 40)));
         assert!(new_enough((14, 44)));
         assert!(new_enough((15, 0)));
+    }
+
+    #[test]
+    fn only_a_file_as_microsoft_signed_it_is_run() {
+        let folder = new_folder().unwrap();
+        assert_ne!(new_folder().map(|other| std::fs::remove_dir(&other).map(|()| other)).unwrap().unwrap(), folder);
+        let file = folder.join("signed.exe");
+        let windows = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+        let mut bytes = std::fs::read(windows.join("explorer.exe")).unwrap();
+        let held = write_checked(&file, &bytes).unwrap();
+        assert!(std::fs::write(&file, b"another program").is_err(), "it can't be changed once checked");
+        assert!(std::fs::rename(&file, folder.join("moved.exe")).is_err());
+        assert!(std::fs::rename(&folder, folder.with_extension("moved")).is_err());
+        drop(held);
+
+        // One changed byte, and one nobody signed. Only checked, so a broken
+        // check never starts them here.
+        let middle = bytes.len() / 2;
+        bytes[middle] ^= 1;
+        assert_eq!(write_checked(&file, &bytes).unwrap_err(), NOT_MICROSOFTS);
+        assert_eq!(write_checked(&file, b"MZ nobody's").unwrap_err(), NOT_MICROSOFTS);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

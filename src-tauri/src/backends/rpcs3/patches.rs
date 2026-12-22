@@ -18,7 +18,7 @@
 
 use crate::core::community::Pack;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 use yaml_rust2::{yaml::Hash, Yaml, YamlEmitter, YamlLoader};
 
@@ -425,29 +425,40 @@ pub fn set_enabled(
     app_version: &str,
     on: bool,
 ) -> Result<(), String> {
-    let path = config_path(app)?;
-    let mut root = match load(&path) {
-        Ok(Yaml::Hash(hash)) => hash,
-        _ => Hash::new(),
+    set_in_file(&config_path(app)?, &entry_keys(patch, title_id, app_version), on)
+}
+
+/// A file that is there but can't be read is an error rather than no
+/// switches, or the one new switch would be written over all the others.
+fn set_in_file(path: &Path, keys: &[String; 5], on: bool) -> Result<(), String> {
+    let cant_read = || {
+        "Couldn't read which patches are on in RPCS3, so nothing was changed. Close RPCS3 and try again.".to_string()
+    };
+    let text = crate::core::files::read_text(path).map_err(|_| cant_read())?;
+    let mut root = if text.trim().is_empty() {
+        Hash::new()
+    } else {
+        match parse(&text) {
+            Ok(Yaml::Hash(hash)) => hash,
+            Ok(Yaml::Null) => Hash::new(),
+            _ => return Err(cant_read()),
+        }
     };
 
-    switch(&mut root, &entry_keys(patch, title_id, app_version), on);
+    switch(&mut root, keys, on);
 
     if root.is_empty() {
         if path.exists() {
-            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+            std::fs::remove_file(path).map_err(|e| e.to_string())?;
         }
         return Ok(());
     }
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
     let mut out = String::new();
     YamlEmitter::new(&mut out)
         .dump(&Yaml::Hash(root))
         .map_err(|e| e.to_string())?;
-    std::fs::write(&path, out).map_err(|e| e.to_string())
+    crate::core::files::replace(path, out).map_err(|e| e.to_string())
 }
 
 /// Puts one patch's switch in under `keys` (`entry_keys`), or takes it out.
@@ -790,6 +801,27 @@ PPU-sf:
         let config = config.as_hash().unwrap();
         assert!(mlaa(config, "01.26").enabled);
         assert!(mlaa(config, "01.30").enabled, "an update keeps it on");
+    }
+
+    #[test]
+    fn a_switch_keeps_the_others_even_when_the_file_cant_be_read() {
+        let folder = std::env::temp_dir().join(format!("omoio-patch-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("patch_config.yml");
+        let keys = |name: &str| ["PPU-abc", name, "A game", "BLES00001", "01.00"].map(str::to_string);
+        let on = |file: &Path| switched_on(load(&file.to_path_buf()).unwrap().as_hash().unwrap()).len();
+        set_in_file(&file, &keys("First"), true).unwrap();
+        set_in_file(&file, &keys("Second"), true).unwrap();
+        assert_eq!(on(&file), 2);
+        // A file RPCS3 was still writing, or one edited by hand.
+        let damaged = "PPU-abc:\n  \"First\": {\n";
+        std::fs::write(&file, damaged).unwrap();
+        for switched in [true, false] {
+            assert!(set_in_file(&file, &keys("Third"), switched).is_err());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), damaged);
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

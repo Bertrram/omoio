@@ -16,13 +16,14 @@ use crate::backends::{self, EmulatorBackend, Listed};
 use crate::core::console::Console;
 use crate::core::figure_data::{self, Trapped};
 use crate::core::figures::{self, Character, Class, Element, Kind, Movement};
+use crate::core::files::{change_list, read_list, replace};
 use crate::core::imaginators::{self, BattleClass, Casing};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
 use crate::core::vehicles::{self, Terrain};
 use crate::core::villains::{variant_name, Villain, VILLAINS};
 use crate::session::Session;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -241,12 +242,10 @@ fn made_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("made-figures.json"))
 }
 
-fn made_list(app: &AppHandle) -> BTreeMap<String, [u16; 2]> {
-    made_file(app)
-        .ok()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+type Made = BTreeMap<String, [u16; 2]>;
+
+fn made_list(app: &AppHandle) -> Made {
+    made_file(app).ok().and_then(|file| read_list(&file).ok()).unwrap_or_default()
 }
 
 /// Remembers which character a new figure is, so the menu files it under
@@ -255,10 +254,12 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
     let (Ok(file), Some(name)) = (made_file(app), figure.file_name()) else {
         return;
     };
-    let mut list = made_list(app);
-    list.insert(name.to_string_lossy().into_owned(), [character.id, character.variant]);
-    if let Ok(text) = serde_json::to_string(&list) {
-        let _ = std::fs::write(file, text);
+    let kept = change_list(&file, |list: &mut Made| {
+        list.insert(name.to_string_lossy().into_owned(), [character.id, character.variant]);
+        true
+    });
+    if let Err(why) = kept {
+        crate::omoio_log::line(&format!("Couldn't note which character {} is: {why}", name.to_string_lossy()));
     }
 }
 
@@ -276,8 +277,7 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     let Some(name) = figure.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return;
     };
-    let mut list = made_list(app);
-    let Some(&[id, variant]) = list.get(&name) else {
+    let Some(&[id, variant]) = made_list(app).get(&name) else {
         return;
     };
     let Some(right) = figures::item_variant(id, variant) else {
@@ -285,9 +285,11 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     };
     match correct_file(figure, id, variant, right) {
         Ok(true) => {
-            list.insert(name.clone(), [id, right]);
-            if let (Ok(file), Ok(text)) = (made_file(app), serde_json::to_string(&list)) {
-                let _ = std::fs::write(file, text);
+            if let Ok(file) = made_file(app) {
+                let _ = change_list(&file, |list: &mut Made| {
+                    list.insert(name.clone(), [id, right]);
+                    true
+                });
             }
             crate::omoio_log::line(&format!("Figure {name}: variant {variant:#06x} put right as {right:#06x}"));
         }
@@ -328,9 +330,9 @@ pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> 
         copy = kept.join(format!("{stem} ({number}){extension}"));
     }
     if !copy.exists() {
-        std::fs::write(&copy, &bytes)?;
+        replace(&copy, &bytes)?;
     }
-    std::fs::write(figure, fixed)?;
+    replace(figure, fixed)?;
     Ok(true)
 }
 
@@ -484,18 +486,14 @@ fn caught_file(app: &AppHandle) -> Result<PathBuf, String> {
 /// trap holds each now. One in several traps is there once for each.
 pub fn villains(app: &AppHandle) -> Vec<VillainState> {
     let traps: Vec<Figure> = list(app).into_iter().filter(|figure| figure.holds.is_some()).collect();
-    let file = caught_file(app).ok();
-    let mut caught: std::collections::BTreeSet<u16> = file
-        .as_ref()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
-    let known = caught.len();
-    caught.extend(traps.iter().filter_map(|trap| trap.holds.map(|holds| holds.villain)));
-    if caught.len() != known {
-        if let (Some(file), Ok(text)) = (file, serde_json::to_string(&caught)) {
-            let _ = std::fs::write(file, text);
-        }
+    let mut caught: BTreeSet<u16> = traps.iter().filter_map(|trap| trap.holds.map(|holds| holds.villain)).collect();
+    if let Ok(file) = caught_file(app) {
+        let _ = change_list(&file, |known: &mut BTreeSet<u16>| {
+            let before = known.len();
+            known.append(&mut caught);
+            caught.clone_from(known);
+            caught.len() != before
+        });
     }
     VILLAINS.iter().flat_map(|&villain| states(villain, caught.contains(&villain.id), &traps)).collect()
 }
@@ -548,17 +546,12 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
     };
-    let mut list = made_list(app);
-    if list.remove(&name).is_some() {
-        if let (Ok(file), Ok(text)) = (made_file(app), serde_json::to_string(&list)) {
-            let _ = std::fs::write(file, text);
-        }
+    if let Ok(file) = made_file(app) {
+        let _ = change_list(&file, |list: &mut Made| list.remove(&name).is_some());
     }
     if let Ok(dir) = data_dir(app) {
         let file = dir.join("settings.json");
-        let mut settings = Settings::load(&file);
-        settings.recent_figures.retain(|used| *used != name);
-        let _ = settings.save(&file);
+        let _ = Settings::edit(&file, |settings| settings.recent_figures.retain(|used| *used != name));
     }
     Ok(())
 }
@@ -681,7 +674,7 @@ fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, take
         second += 1;
         copy = kept.join(second.to_string()).with_extension(extension);
     }
-    std::fs::write(&copy, bytes)?;
+    replace(&copy, bytes)?;
     let copies = copies_in(&kept);
     for old in &copies[..copies.len().saturating_sub(BACKUPS_KEPT)] {
         let _ = std::fs::remove_file(old);
@@ -859,7 +852,7 @@ pub fn characters(
     if let Some(keep) = keep.filter(|keep| !keep.items.is_empty()) {
         let kept = Kept { version, whole: keep.whole, all_answered: keep.whole, characters: keep.items };
         if let Ok(text) = serde_json::to_string(&kept) {
-            let _ = std::fs::write(&file, text);
+            let _ = replace(&file, text);
         }
     }
     if backend.lists_characters() {
@@ -928,11 +921,11 @@ pub fn used(app: &AppHandle, figure: &str) {
     };
     let name = name.to_string_lossy().into_owned();
     let file = dir.join("settings.json");
-    let mut settings = Settings::load(&file);
-    settings.recent_figures.retain(|known| *known != name);
-    settings.recent_figures.insert(0, name);
-    settings.recent_figures.truncate(RECENT);
-    let _ = settings.save(&file);
+    let _ = Settings::edit(&file, |settings| {
+        settings.recent_figures.retain(|known| *known != name);
+        settings.recent_figures.insert(0, name);
+        settings.recent_figures.truncate(RECENT);
+    });
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -1148,9 +1141,26 @@ pub fn set_button(app: &AppHandle, place: &str) -> Result<(), String> {
         return Err("That isn't a button Omoio knows.".to_string());
     }
     let file = data_dir(app)?.join("settings.json");
-    let mut settings = Settings::load(&file);
-    settings.portal_button = place.to_string();
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.portal_button = place.to_string())
+}
+
+/// Whether a page of Omoio's hears the pads. The menu's own hears them only
+/// while it is up, and the main window's only while it isn't, so one press
+/// never works in both.
+pub fn hears(page: &str, menu_up: bool) -> bool {
+    match page {
+        LABEL => menu_up,
+        "main" => !menu_up,
+        _ => true,
+    }
+}
+
+/// Whether the menu's button does anything. It closes a menu that is up from
+/// anywhere. It opens one only over the game: while the game waits behind Big
+/// Picture there is none to put a figure in, and the presses would go to Big
+/// Picture's own page, with Quit game on it, too.
+fn answers(menu_up: bool, waiting: bool, in_front: bool) -> bool {
+    menu_up || (!waiting && in_front)
 }
 
 /// While a game played with a toy runs, a Skylanders game or another, the
@@ -1209,9 +1219,10 @@ pub fn watch(app: AppHandle, pid: u32) {
             // over Omoio or the game, never over a program the player went
             // to. It closes the menu from anywhere, since the menu stays
             // drawn over the screen.
-            let by_pad = now && !was && (showing(&app) || crate::session::front_is_ours(pid));
-            let by_key = (key && !with_shift_or_ctrl() && omoio_or_game_in_front(session.window()))
-                || (second && !key_held(VK_CONTROL) && !switched && game_or_menu_in_front(&app, session.window()));
+            let by_pad = now && !was && answers(showing(&app), session.is_hidden(), crate::session::front_is_ours(pid));
+            let by_key = ((key && !with_shift_or_ctrl() && omoio_or_game_in_front(session.window()))
+                || (second && !key_held(VK_CONTROL) && !switched && game_or_menu_in_front(&app, session.window())))
+                && answers(showing(&app), session.is_hidden(), true);
             if by_pad || by_key {
                 *FAMILY.lock().unwrap() = match pressing.filter(|_| by_pad) {
                     Some(pad) => pad.family,
@@ -1248,6 +1259,18 @@ mod tests {
         assert_eq!(shown, [("Brawl and Chain", "One"), ("Outlaw Brawl and Chain", "Two")]);
         let loose = states(VILLAINS[0], true, &traps);
         assert_eq!((loose.len(), loose[0].trap.is_none(), loose[0].caught), (1, true, true));
+    }
+
+    #[test]
+    fn the_menu_never_opens_over_big_picture_or_shares_its_presses() {
+        assert!(answers(false, false, true), "over the game");
+        assert!(!answers(false, false, false), "not over another program");
+        assert!(!answers(false, true, true), "not while the game waits behind Big Picture");
+        assert!(answers(true, true, false), "one that is up always closes");
+        for up in [true, false] {
+            assert_ne!(hears(LABEL, up), hears("main", up));
+        }
+        assert!(hears(LABEL, true));
     }
 
     #[test]

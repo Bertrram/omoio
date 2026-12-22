@@ -1183,7 +1183,7 @@ fn write_record(data_dir: &std::path::Path, logs: &std::path::Path, record: &Rec
     }
     all.truncate(keep);
     if let Ok(text) = serde_json::to_string_pretty(&all) {
-        let _ = std::fs::write(&index, text);
+        let _ = crate::core::files::replace(&index, text);
     }
 }
 

@@ -31,7 +31,8 @@ sysinfo = "0.39"
 # whose widgets are not windows of their own. See backends/rpcs3/portal.rs.
 # The HID and device-setup pieces read pads the way Cemu's SDL does, to name
 # them in its profiles. See backends/cemu/sdl.rs. The registry and
-# ShellExecuteEx find and install the Visual C++ runtime the emulators need.
+# ShellExecuteEx find and install the Visual C++ runtime the emulators need,
+# and WinTrust checks Microsoft signed it.
 # See vc_runtime.rs. Raw Input reads the keyboard and mouse while Cemu is in
 # front, for the pad Omoio plays it through. See raw_input.rs. The event log
 # says what Windows wrote down about an emulator that ended on its own. See
@@ -44,6 +45,10 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_Multimedia",
     "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_EventLog",

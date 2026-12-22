@@ -184,8 +184,12 @@ export async function renderSettings(): Promise<View> {
         title: "Choose where to keep your games",
       });
       if (typeof picked !== "string") return;
-      await setGamesFolder(picked);
-      folderValue.textContent = picked;
+      try {
+        await setGamesFolder(picked);
+        folderValue.textContent = picked;
+      } catch (err) {
+        folderValue.textContent = typeof err === "string" ? err : "Couldn't save that folder.";
+      }
     })
   );
 

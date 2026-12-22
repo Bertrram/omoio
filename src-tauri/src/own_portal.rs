@@ -114,17 +114,14 @@ pub fn take(chosen: &mut Chosen) -> Option<String> {
 
 /// Keeps the choice, or forgets it when it was put back on default.
 pub fn keep(app: &AppHandle, title_id: &str, choice: Option<String>) -> Result<(), String> {
-    let mut settings = kept(app);
-    if settings.portals.get(title_id) == choice.as_ref() {
+    if kept(app).portals.get(title_id) == choice.as_ref() {
         return Ok(());
     }
-    match choice {
+    Settings::edit(&crate::commands::settings_path(app)?, |settings| match choice {
         Some(choice) => settings.portals.insert(title_id.to_string(), choice),
         None => settings.portals.remove(title_id),
-    };
-    settings
-        .save(&crate::commands::settings_path(app)?)
-        .map_err(|_| "Couldn't save this game's settings.".to_string())
+    })
+    .map_err(|_| "Couldn't save this game's settings.".to_string())
 }
 
 #[cfg(test)]

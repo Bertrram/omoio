@@ -57,8 +57,18 @@ function formatSize(bytes: number): string {
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
-function row(label: string, value: string, tone = ""): string {
-  return `<div class="row"><span class="row-k">${label}</span><span class="row-v ${tone}">${value}</span></div>`;
+/// Both parts come from lists off the internet or from the player, so never
+/// through innerHTML.
+function row(label: string, value: string, tone = ""): HTMLElement {
+  const line = document.createElement("div");
+  line.className = "row";
+  const [name, said] = [document.createElement("span"), document.createElement("span")];
+  name.className = "row-k";
+  name.textContent = label;
+  said.className = `row-v ${tone}`;
+  said.textContent = value;
+  line.append(name, said);
+  return line;
 }
 
 /// Line icons for the panel's rows, on the sidebar's 16-unit grid.
@@ -689,18 +699,17 @@ function fillSkylander(body: HTMLElement, hero: HTMLElement, figure: UsedSkyland
     <div class="d-title"></div>
     <div class="d-sub"></div>
     <div class="note plain"></div>
-    <div class="sec">${skylanderFacts(figure).map(([label]) => row(label, "")).join("")}</div>
+    <div class="sec"></div>
     <div class="sec${upgrades.length > 0 ? "" : " gone"}">
       <div class="sec-h">Upgrades</div>
-      ${upgrades.map(([label]) => row(label, "", "words")).join("")}
     </div>
   `;
+  const [facts, bought] = body.querySelectorAll(".sec");
+  facts.append(...skylanderFacts(figure).map(([label, value]) => row(label, value)));
+  bought.append(...upgrades.map(([label, value]) => row(label, value, "words")));
   body.querySelector(".d-title")!.textContent = figure.name;
   body.querySelector(".d-sub")!.append(skylanderElement(figure));
   body.querySelector(".note")!.textContent = skylanderNote(figure);
-  // Set through textContent, since the player wrote the nickname.
-  const values = [...skylanderFacts(figure), ...upgrades];
-  body.querySelectorAll(".row-v").forEach((value, at) => (value.textContent = values[at][1]));
 }
 
 /// A game from the catalogue: maybe owned, maybe never seen, so everything
@@ -848,7 +857,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   if (listing.releases.length > 0) {
     body.querySelector("#listing-releases")!.classList.remove("gone");
     const rows = body.querySelector<HTMLElement>("#listing-releases-rows")!;
-    rows.innerHTML = listing.releases.map((r) => row(r.region || "Other", r.title_id)).join("");
+    rows.replaceChildren(...listing.releases.map((r) => row(r.region || "Other", r.title_id)));
   }
 }
 

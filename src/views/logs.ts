@@ -76,7 +76,7 @@ function sessionCard(session: PlaySession): HTMLElement {
       <div>
         <div class="session-title"></div>
         <div class="session-meta">
-          <span class="id">${session.title_id}</span>
+          <span class="id"></span>
           <span>· ${formatWhen(session.started)}</span>
           <span>· played ${formatDuration(session.seconds)}</span>
         </div>
@@ -92,6 +92,7 @@ function sessionCard(session: PlaySession): HTMLElement {
     </div>
   `;
   card.querySelector<HTMLElement>(".session-title")!.textContent = session.title;
+  card.querySelector<HTMLElement>(".id")!.textContent = session.title_id;
 
   // Sessions kept before the console was recorded were all PS3 (api.ts).
   const emulator = EMULATOR_OF[session.console ?? "ps3"];

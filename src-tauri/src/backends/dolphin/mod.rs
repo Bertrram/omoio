@@ -544,16 +544,14 @@ impl super::EmulatorBackend for Dolphin {
     fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {
         game_config::write(app, &game.title_id, chosen)?;
         let choice = chosen.get(WII_REMOTE).filter(|choice| controllers::REMOTE_CHOICES.contains(&choice.as_str()));
-        let mut settings = omoio_settings(app);
-        if settings.wii_remotes.get(&game.title_id) == choice {
+        if omoio_settings(app).wii_remotes.get(&game.title_id) == choice {
             return Ok(());
         }
-        match choice {
+        Settings::edit(&crate::commands::settings_path(app)?, |settings| match choice {
             Some(choice) => settings.wii_remotes.insert(game.title_id.clone(), choice.clone()),
             None => settings.wii_remotes.remove(&game.title_id),
-        };
-        let file = crate::commands::settings_path(app)?;
-        settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())
+        })
+        .map_err(|_| "Couldn't save this game's settings.".to_string())
     }
 
     fn save_folders(&self, app: &AppHandle, game: &Game) -> Vec<super::SaveFolder> {

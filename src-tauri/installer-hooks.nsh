@@ -88,8 +88,16 @@ FunctionEnd
 ; The emulators hold the games' own saves (RPCS3's dev_hdd0, Cemu's
 ; portable\mlc01) and the user's Wii U keys, so they go only with the user's
 ; other things, when the checkbox that already exists is ticked. Left unticked,
-; they stay for a reinstall to find. Their games are never touched: those live
-; wherever they put them, and Omoio only ever referenced them.
+; they stay for a reinstall to find.
+;
+; The user's games are never touched. The install folder is one the user can
+; type, and a games folder can be made inside it, so what goes goes by name:
+; each folder and file here is one Omoio makes. The emulators are always in
+; $LOCALAPPDATA\Omoio, wherever Omoio itself was installed. An RMDir without
+; /r removes a folder only once it is empty.
+;
+; RPCS3 finds games by itself in the games folder inside its own, so that one
+; may hold the player's, and only what RPCS3 puts in it goes.
 
 ; The desktop shortcuts to games that Omoio made (src/start_game.rs) run its
 ; main program, so any shortcut there that does goes with it. The template
@@ -126,8 +134,37 @@ FunctionEnd
     ${EndIf}
 
     ${If} $DeleteAppDataCheckboxState = 1
-      RMDir /r "$INSTDIR"
-      RMDir /r "$APPDATA\Omoio"
+      RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\games\shortcuts"
+      Delete "$LOCALAPPDATA\Omoio\rpcs3\games\Disc Games Can Be Put Here For Automatic Detection.txt"
+      FindFirst $0 $1 "$LOCALAPPDATA\Omoio\rpcs3\*"
+      ${DoUntil} $1 == ""
+        ${If} $1 != "."
+        ${AndIf} $1 != ".."
+        ${AndIf} $1 != "games"
+          RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\$1"
+          Delete "$LOCALAPPDATA\Omoio\rpcs3\$1"
+        ${EndIf}
+        FindNext $0 $1
+      ${Loop}
+      FindClose $0
+      RMDir "$LOCALAPPDATA\Omoio\rpcs3\games"
+      RMDir "$LOCALAPPDATA\Omoio\rpcs3"
+      RMDir /r "$LOCALAPPDATA\Omoio\cemu"
+      RMDir /r "$LOCALAPPDATA\Omoio\dolphin"
+      RMDir /r "$LOCALAPPDATA\Omoio\tools"
+      RMDir /r "$LOCALAPPDATA\Omoio\picture-copy"
+      RMDir "$LOCALAPPDATA\Omoio"
+      RMDir "$INSTDIR"
+
+      RMDir /r "$APPDATA\Omoio\covers"
+      RMDir /r "$APPDATA\Omoio\figure-pictures"
+      RMDir /r "$APPDATA\Omoio\figures"
+      RMDir /r "$APPDATA\Omoio\logs"
+      RMDir /r "$APPDATA\Omoio\saves"
+      Delete "$APPDATA\Omoio\*.json"
+      Delete "$APPDATA\Omoio\*.json.*"
+      Delete "$APPDATA\Omoio\picture-copy.txt"
+      RMDir "$APPDATA\Omoio"
     ${EndIf}
   ${EndIf}
 !macroend

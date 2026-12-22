@@ -97,12 +97,10 @@ pub async fn install_rpcs3(app: AppHandle, state: State<'_, InstallState>) -> Re
 /// Whether RPCS3 stays as it is when the emulators are updated by themselves.
 fn hold_rpcs3(app: &AppHandle, hold: bool) -> Result<(), String> {
     let file = settings_path(app)?;
-    let mut settings = Settings::load(&file);
-    if settings.hold_rpcs3 == hold {
+    if Settings::load(&file).hold_rpcs3 == hold {
         return Ok(());
     }
-    settings.hold_rpcs3 = hold;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.hold_rpcs3 = hold)
 }
 
 /// The RPCS3 builds Omoio can go back to, the newest first.
@@ -161,12 +159,23 @@ pub fn get_games_folder(app: AppHandle) -> Result<Option<String>, String> {
         .map(|p| p.to_string_lossy().into_owned()))
 }
 
+/// Not a folder inside Omoio's own, which go with it when it is uninstalled.
 #[tauri::command]
 pub fn set_games_folder(app: AppHandle, path: String) -> Result<(), String> {
-    let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.games_folder = Some(PathBuf::from(path));
-    settings.save(&file)
+    let path = PathBuf::from(path);
+    let local = app.path().local_data_dir().map_err(|e| e.to_string())?;
+    if is_inside(&path, &local.join("Omoio")) || is_inside(&path, &omoio_data_dir(&app)?) {
+        return Err("That's one of Omoio's own folders, which go when it's uninstalled. Choose another one.".to_string());
+    }
+    Settings::edit(&settings_path(&app)?, |settings| settings.games_folder = Some(path))
+}
+
+fn is_inside(folder: &Path, own: &Path) -> bool {
+    // As Windows has them: capitals don't matter, and a folder may be a link
+    // to another.
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let lower = |path: PathBuf| PathBuf::from(path.to_string_lossy().to_lowercase());
+    lower(real(folder)).starts_with(lower(real(own)))
 }
 
 #[tauri::command]
@@ -177,61 +186,49 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
 #[tauri::command]
 pub fn set_start_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.start_fullscreen = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.start_fullscreen = on)
 }
 
 #[tauri::command]
 pub fn set_start_in_big_picture(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.start_in_big_picture = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.start_in_big_picture = on)
 }
 
 #[tauri::command]
 pub fn set_auto_update(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.auto_update = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.auto_update = on)
 }
 
 #[tauri::command]
 pub fn set_auto_update_emulators(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.auto_update_emulators = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.auto_update_emulators = on)
 }
 
 /// Which kind of pad every pad's buttons are named as. Empty goes by the pad.
 #[tauri::command]
 pub fn set_buttons_shown_as(app: AppHandle, kind: String) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.buttons_shown_as = Some(kind).filter(|kind| !kind.is_empty());
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.buttons_shown_as = Some(kind).filter(|kind| !kind.is_empty()))
 }
 
 #[tauri::command]
 pub fn set_hide_menu_from_capture(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.hide_menu_from_capture = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.hide_menu_from_capture = on)
 }
 
 /// Keeps that `toy`'s first-time guide has been shown.
 #[tauri::command]
 pub fn set_toy_guide_seen(app: AppHandle, toy: String) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    if !settings.toy_guides_seen.contains(&toy) {
-        settings.toy_guides_seen.push(toy);
-    }
-    settings.save(&file)
+    Settings::edit(&file, |settings| {
+        if !settings.toy_guides_seen.contains(&toy) {
+            settings.toy_guides_seen.push(toy);
+        }
+    })
 }
 
 /// Whether Big Picture is up, and whether a game is waiting behind it.
@@ -260,9 +257,7 @@ pub fn pads_connected() -> Vec<crate::core::pad_layout::Pad> {
 #[tauri::command]
 pub fn set_keep_sessions(app: AppHandle, keep: usize) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.keep_sessions = keep.clamp(1, 200);
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.keep_sessions = keep.clamp(1, 200))
 }
 
 #[tauri::command]
@@ -297,7 +292,7 @@ pub async fn import_archive(
                 found = crate::backends::identify(&dest);
             }
         }
-        let game = match found {
+        let mut game = match found {
             Ok(game) => game,
             Err(e) => {
                 let e = if archive::archives_inside(&dest).is_empty() { e } else { ARCHIVES_INSIDE.to_string() };
@@ -310,6 +305,7 @@ pub async fn import_archive(
         // (`identify_packed` reads only small files), so a game already in
         // the library is found only now, and the second copy goes.
         let library = Library::load(&library_path(&app)?);
+        crate::backends::keep_known_id(&mut game, library.games());
         if library
             .games()
             .iter()
@@ -366,6 +362,7 @@ fn unpack_archive(
         }
     }
 
+    archive::clear_partial(games_folder);
     // For an archive inside another, the outer one's files are on the drive
     // already, so what is free is what is left for the game.
     let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
@@ -380,10 +377,9 @@ fn unpack_archive(
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .ok_or("That file has no name.")?;
-    let dest = archive::free_folder(games_folder, &name);
 
     let mut last_sent = 0u64;
-    let outcome = archive::extract(source, kind, &dest, cancel, &mut |done| {
+    let outcome = archive::unpack(source, kind, games_folder, &name, cancel, &mut |done| {
         // One event per percent rather than per chunk: 3900 files would
         // otherwise flood the interface with redundant redraws.
         let step = (needed / 100).max(1);
@@ -392,13 +388,17 @@ fn unpack_archive(
             emit_import_progress(app, "unpacking", done, needed);
         }
     })
-    .map_err(|e| {
-        let _ = std::fs::remove_dir_all(&dest);
-        unreadable_archive(e)
+    .map_err(|failed| match failed {
+        archive::Failed::Unpacking(why) => unreadable_archive(why),
+        archive::Failed::Renaming(why) => {
+            crate::omoio_log::line(&format!("Import: couldn't rename an unpacked game: {why}"));
+            "The archive was unpacked, but another program, such as a virus scanner, kept the game's files open, so it couldn't be added. Wait a few minutes, then import it again."
+                .to_string()
+        }
     })?;
-    if outcome.is_err() {
+    let Ok(dest) = outcome else {
         return Err("cancelled".to_string());
-    }
+    };
     emit_import_progress(app, "identifying", needed, needed);
     Ok(dest)
 }
@@ -551,6 +551,9 @@ pub fn add_to_library(
     title_id: String,
     title: String,
 ) -> Result<(), String> {
+    if !crate::core::library::is_plain_id(&title_id) {
+        return Err("Couldn't add that game.".to_string());
+    }
     Library::edit(&library_path(&app)?, |library| {
         if library.games().iter().any(|g| g.title_id == title_id) {
             return Err("That game is already in your library.".into());
@@ -742,8 +745,9 @@ pub async fn import_game(app: AppHandle, path: String) -> Result<GameEntry, Stri
         if let Some(why) = crate::backends::refuses(&app, &crate::backends::names_in(Path::new(&path))) {
             return Err(why);
         }
-        let game = crate::backends::identify(Path::new(&path))?;
+        let mut game = crate::backends::identify(Path::new(&path))?;
         Library::edit(&library_path(&app)?, |library| {
+            crate::backends::keep_known_id(&mut game, library.games());
             library.upsert(game.clone());
             Ok(())
         })?;
@@ -759,7 +763,10 @@ pub async fn import_game(app: AppHandle, path: String) -> Result<GameEntry, Stri
 #[tauri::command]
 pub async fn find_game(app: AppHandle, title_id: String, path: String) -> Result<GameEntry, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let game = crate::backends::identify(Path::new(&path))?;
+        let mut game = crate::backends::identify(Path::new(&path))?;
+        if crate::backends::older_id(&game).as_ref() == Some(&title_id) {
+            game.title_id.clone_from(&title_id);
+        }
         if game.title_id != title_id {
             return Err("That's another game. Pick this game's folder or file.".to_string());
         }
@@ -811,11 +818,26 @@ pub async fn launch_game(app: AppHandle, title_id: String) -> Result<(), String>
         .map_err(|e| e.to_string())?
 }
 
+/// Held while a game is started and while saves are moved. Two starts at once
+/// would each start a game, and only one would be known to stop, and a game
+/// started while its saves are put back would read half of them.
+static STARTING_OR_MOVING_SAVES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Off the window's thread: saves can be large, and moving one waits for a
+/// program that has it open.
+async fn move_saves<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        work()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
-    // One start at a time, as when this ran on the window's thread: two at
-    // once would each start a game, and only one would be known to stop.
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let library = Library::load(&library_path(&app)?);
     let game = library
         .games()
@@ -863,20 +885,17 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;
-    let mut settings = Settings::load(&settings_file);
-    let already = settings
-        .applied_fixes
-        .get(&game.title_id)
-        .cloned()
-        .unwrap_or_default();
-    let applied = backend.apply_fixes(&app, game, &already);
-    if !applied.is_empty() {
-        settings
-            .applied_fixes
-            .entry(game.title_id.clone())
-            .or_default()
-            .extend(applied.iter().map(|id| id.to_string()));
-        let _ = settings.save(&settings_file);
+    let settings = Settings::load(&settings_file);
+    // Without the settings it isn't known which fixes were switched off.
+    if !settings.unopened {
+        let already = settings.applied_fixes.get(&game.title_id).cloned().unwrap_or_default();
+        let applied = backend.apply_fixes(&app, game, &already);
+        if !applied.is_empty() {
+            let _ = Settings::edit(&settings_file, |settings| {
+                let fixes = settings.applied_fixes.entry(game.title_id.clone()).or_default();
+                fixes.extend(applied.iter().map(|id| id.to_string()));
+            });
+        }
     }
     // Ready before the emulator starts: every player has their pad and
     // buttons, a pad plugged in for the first time works, and the picture
@@ -1083,9 +1102,14 @@ pub async fn save_report(app: AppHandle, log_file: Option<String>, to: String) -
 }
 
 /// The whole log for one session, for when the errors alone are not enough.
+/// Only a log in the list of sessions is read, never any other file.
 #[tauri::command]
-pub fn read_session_log(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|_| "That log isn't there any more.".to_string())
+pub fn read_session_log(app: AppHandle, path: String) -> Result<String, String> {
+    list_sessions(app, None)?
+        .iter()
+        .find(|session| session.log_file == path)
+        .and_then(|session| std::fs::read_to_string(&session.log_file).ok())
+        .ok_or_else(|| "That log isn't there any more.".to_string())
 }
 
 /// A question about this session, ready to paste wherever it helps.
@@ -1522,9 +1546,12 @@ pub fn game_saves(app: AppHandle, title_id: String) -> (bool, Vec<crate::saves::
 }
 
 #[tauri::command]
-pub fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
-    let (backend, game) = game_and_emulator(&app, &title_id)?;
-    crate::saves::back_up(&app, backend, &game)
+pub async fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
+    move_saves(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        crate::saves::back_up(&app, backend, &game)
+    })
+    .await
 }
 
 /// Copies a backup into a folder the user picked, and says what the folder
@@ -1546,12 +1573,15 @@ pub async fn bring_in_backup(app: AppHandle, title_id: String, folder: String) -
 /// saves being put back, or hold them in memory and write them over the
 /// backup when it next saves.
 #[tauri::command]
-pub fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Result<(), String> {
-    let (backend, game) = game_and_emulator(&app, &title_id)?;
-    if is_playing_on(&app, backend) {
-        return Err(format!("Close the game first. Saves can't be put back while {} runs one.", backend.name()));
-    }
-    crate::saves::restore(&app, backend, &game, made)
+pub async fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Result<(), String> {
+    move_saves(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        if is_playing_on(&app, backend) {
+            return Err(format!("Close the game first. Saves can't be put back while {} runs one.", backend.name()));
+        }
+        crate::saves::restore(&app, backend, &game, made)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1582,12 +1612,12 @@ pub fn set_username(app: AppHandle, name: String) -> Result<String, String> {
 pub fn set_region(app: AppHandle, id: String) -> Result<(), String> {
     rpcs3::account::set_region(&app, &id)?;
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    if let Some(spoken) = rpcs3::account::language_of_region(&id) {
-        crate::core::language::follow_region(&mut settings, spoken);
-    }
-    settings.region = Some(id);
-    settings.save(&file)
+    Settings::edit(&file, |settings| {
+        if let Some(spoken) = rpcs3::account::language_of_region(&id) {
+            crate::core::language::follow_region(settings, spoken);
+        }
+        settings.region = Some(id);
+    })
 }
 
 #[tauri::command]
@@ -1603,23 +1633,20 @@ pub fn set_game_language(app: AppHandle, id: Option<String>) -> Result<(), Strin
         return Err("That isn't a language Omoio knows.".to_string());
     }
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.game_language = id;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.game_language = id)
 }
 
 /// Whether the first-run questions still need asking.
 #[tauri::command]
 pub fn needs_setup(app: AppHandle) -> Result<bool, String> {
-    Ok(!Settings::load(&settings_path(&app)?).set_up)
+    let settings = Settings::load(&settings_path(&app)?);
+    Ok(!settings.set_up && !settings.unopened)
 }
 
 #[tauri::command]
 pub fn finish_setup(app: AppHandle) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.set_up = true;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.set_up = true)
 }
 
 #[derive(serde::Serialize)]
@@ -1679,8 +1706,8 @@ pub async fn install_package(app: AppHandle, path: String) -> Result<(), String>
 }
 
 #[tauri::command]
-pub fn remove_package(app: AppHandle, title_id: String) -> Result<(), String> {
-    rpcs3::packages::remove(&app, &title_id)
+pub fn remove_package(app: AppHandle, folder: String) -> Result<(), String> {
+    rpcs3::packages::remove(&app, &folder)
 }
 
 /// What a path dropped on the window is, so the interface can send it the right
@@ -1714,10 +1741,10 @@ fn tune_picture(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend)
     let Ok(file) = settings_path(app) else {
         return;
     };
-    let mut settings = Settings::load(&file);
+    let settings = Settings::load(&file);
     let rpcs3 = backend.console() == Console::Ps3;
     let name = backend.name().to_string();
-    if (rpcs3 && settings.tuned) || settings.tuned_for.contains(&name) {
+    if settings.unopened || (rpcs3 && settings.tuned) || settings.tuned_for.contains(&name) {
         return;
     }
     let hw = hardware::detect();
@@ -1725,13 +1752,14 @@ fn tune_picture(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend)
         return;
     };
     if let Ok(scale) = backend.tune_picture(app, display.width, display.height, gpu.dedicated_memory_bytes) {
-        if rpcs3 {
-            settings.tuned = true;
-            settings.tuned_scale = scale;
-        } else {
-            settings.tuned_for.push(name);
-        }
-        let _ = settings.save(&file);
+        let _ = Settings::edit(&file, |settings| {
+            if rpcs3 {
+                settings.tuned = true;
+                settings.tuned_scale = scale;
+            } else {
+                settings.tuned_for.push(name);
+            }
+        });
     }
 }
 
@@ -1902,18 +1930,14 @@ pub fn forget_controller(app: AppHandle, title_id: String) -> Result<(), String>
 #[tauri::command]
 pub fn set_covers(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.covers = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.covers = on)
 }
 
 #[tauri::command]
 pub fn set_rawg_key(app: AppHandle, key: String) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
     let key = key.trim().to_string();
-    settings.rawg_key = (!key.is_empty()).then_some(key);
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.rawg_key = (!key.is_empty()).then_some(key))
 }
 
 /// Looks up a cover for every game in the library. Each is asked about once,
@@ -2013,7 +2037,12 @@ pub struct EmulatorUpdate {
 #[tauri::command]
 pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate> {
     let mut behind: Vec<EmulatorUpdate> = Vec::new();
-    let held = !asked && settings_path(&app).is_ok_and(|file| Settings::load(&file).hold_rpcs3);
+    let settings = settings_path(&app).map(|file| Settings::load(&file)).unwrap_or_default();
+    // Nothing is replaced unasked while the player's word on it can't be read.
+    if !asked && settings.unopened {
+        return behind;
+    }
+    let held = !asked && settings.hold_rpcs3;
     for backend in crate::backends::all() {
         // Dolphin is listed once for each of its consoles.
         if behind.iter().any(|update| update.name == backend.name()) || (held && backend.console() == Console::Ps3) {
@@ -2093,17 +2122,23 @@ pub fn look_at_own_cemu(app: AppHandle, path: String) -> Result<crate::backends:
 /// Copies the user's keys, and the saves of games Omoio's Cemu has none for,
 /// into Omoio's Cemu. Overwrites nothing.
 #[tauri::command]
-pub fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Brought, String> {
-    refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
-    crate::backends::cemu::own_cemu::bring_over(&app, &path)
+pub async fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Brought, String> {
+    move_saves(move || {
+        refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
+        crate::backends::cemu::own_cemu::bring_over(&app, &path)
+    })
+    .await
 }
 
 /// Puts the user's save for one game in place of Omoio's, once they have
 /// said so. Omoio's is moved aside first.
 #[tauri::command]
-pub fn replace_with_own_save(app: AppHandle, path: String, title_id: String) -> Result<(), String> {
-    refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
-    crate::backends::cemu::own_cemu::replace_save(&app, &path, &title_id)
+pub async fn replace_with_own_save(app: AppHandle, path: String, title_id: String) -> Result<(), String> {
+    move_saves(move || {
+        refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
+        crate::backends::cemu::own_cemu::replace_save(&app, &path, &title_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2343,7 +2378,7 @@ pub async fn portal_made_figures(app: AppHandle) -> crate::core::community::Made
 pub fn pads_held(app: AppHandle, window: tauri::Window) -> Vec<&'static str> {
     // The portal menu's page lives on hidden between opens, and one hidden
     // before it heard so would otherwise act on presses made in the game.
-    if window.label() == "portal" && !crate::portal_menu::showing(&app) {
+    if !crate::portal_menu::hears(window.label(), crate::portal_menu::showing(&app)) {
         return Vec::new();
     }
     let mut ours = vec![std::process::id()];
@@ -2681,4 +2716,44 @@ pub fn stop_figure_pictures() {
 #[tauri::command]
 pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
     crate::pads::held(&device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_games_folder_is_never_one_that_goes_with_omoio() {
+        let dir = std::env::temp_dir().join(format!("omoio-own-folder-{}", std::process::id()));
+        let own = dir.join("Omoio");
+        std::fs::create_dir_all(own.join("Games")).unwrap();
+        std::fs::create_dir_all(dir.join("Omoio games")).unwrap();
+        assert!(is_inside(&own, &own));
+        assert!(is_inside(&own.join("Games"), &own));
+        assert!(is_inside(&dir.join("OMOIO").join("games"), &own));
+        assert!(!is_inside(&dir.join("Omoio games"), &own));
+        assert!(!is_inside(&dir, &own));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The install folder is one the user can type, so the uninstaller may
+    /// only empty folders Omoio makes, each by its name. RPCS3's own games
+    /// folder can hold games too, so its folder is emptied around that one.
+    #[test]
+    fn the_uninstaller_never_empties_a_folder_that_may_hold_games() {
+        let hooks = include_str!("../installer-hooks.nsh");
+        let emptied: Vec<&str> = hooks.lines().map(str::trim).filter(|line| line.starts_with("RMDir /r")).collect();
+        assert!(emptied.len() > 5);
+        assert!(hooks.contains("${AndIf} $1 != \"games\""));
+        let in_rpcs3 = [r"rpcs3\$1", r"rpcs3\games\shortcuts"];
+        for line in emptied {
+            let folder = line.trim_start_matches("RMDir /r ").trim_matches('"');
+            let inside = folder.strip_prefix(r"$LOCALAPPDATA\Omoio\").or(folder.strip_prefix(r"$APPDATA\Omoio\"));
+            assert!(
+                inside.is_some_and(|name| in_rpcs3.contains(&name)
+                    || !name.is_empty() && name != "rpcs3" && !name.contains(['\\', '*', '.', '$'])),
+                "{line}"
+            );
+        }
+    }
 }

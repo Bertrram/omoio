@@ -67,6 +67,12 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// The id Omoio gave this game up to 0.4.0, where that was another one.
+    /// A game in the library keeps the id it came in with.
+    fn older_id(&self, _game: &Game) -> Option<String> {
+        None
+    }
+
     /// Which of this console's games an archive holds, from the one small
     /// file in it that says, so it is known before anything is unpacked.
     /// `read` gives a file by its name in `names`, or `None` when getting it
@@ -677,6 +683,25 @@ fn unwrapped(path: &Path) -> std::path::PathBuf {
         }
     }
     at
+}
+
+pub fn older_id(game: &Game) -> Option<String> {
+    for_console(game.console)?.older_id(game)
+}
+
+/// Gives a game being imported the id it has in the library already, when it
+/// is there under its older one (`EmulatorBackend::older_id`), so everything
+/// kept for it stays its own. The older id may be another game's, so the
+/// game it belongs to is looked at. One that isn't there to look at, as on
+/// a drive not plugged in, keeps its entry, and this one gets its own.
+pub fn keep_known_id(game: &mut Game, library: &[Game]) {
+    let Some(older) = older_id(game) else {
+        return;
+    };
+    let same = |had: &&Game| had.title_id == older && identify(&had.path).is_ok_and(|had| had.title_id == game.title_id);
+    if library.iter().any(|had| same(&had)) {
+        game.title_id = older;
+    }
 }
 
 const INSIDE_A_PS3_GAME: &str =
