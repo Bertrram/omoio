@@ -433,11 +433,11 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
             picturesValue.className = "d-row-v ask";
             picturesValue.textContent = "Make a copy";
             sayWithSizes([
-              `Make a temporary copy to read the pictures from? The pictures can't be read from the game as it's stored, so ${copier} copies what holds them. That needs `,
+              `One more step. The pictures are packed inside the disc image, so ${copier} copies out what holds them first. The copy needs `,
               need,
               " for a few minutes, and ",
               free,
-              " is free. Omoio deletes the copy afterwards, and your game stays as it is.",
+              " is free. Omoio deletes it afterwards, and your game stays as it is. Press Make a copy to go on.",
             ]);
           } else {
             sayWithSizes(["Reading the pictures needs ", need, " free for a few minutes, and ", free, " is free. Free some room first."]);
@@ -471,7 +471,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       }
     }
   };
-  play.onclick = async () => {
+  const playNow = async () => {
     play.disabled = true;
     // A game nobody can answer says so first, and starts only if asked to.
     const warning = await launchWarning(game.title_id).catch(() => null);
@@ -483,6 +483,38 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     anyway.onclick = () => void start();
     note.append(" ", anyway);
     play.disabled = false;
+  };
+
+  // Players missed the row below, so a game whose menu would open without
+  // the pictures says so at its first Play, once.
+  const offerPictures = async (): Promise<boolean> => {
+    const offered = `pictures-offered-${game.title_id}`;
+    const row = body.querySelector<HTMLButtonElement>("#detail-pictures")!;
+    if (!game.figure_pictures || localStorage.getItem(offered) || !row.querySelector(".d-row-bar.gone")) return false;
+    const found = await figurePictures(game.title_id).catch(() => null);
+    if (!found?.to_get) return false;
+    localStorage.setItem(offered, "yes");
+    const choice = (words: string, run: () => void) => {
+      const button = document.createElement("button");
+      button.className = "link-btn";
+      button.textContent = words;
+      button.onclick = run;
+      return button;
+    };
+    note.replaceChildren(
+      "Get the figures' pictures first? Omoio reads them from your copy of the game. Without them the menu shows Omoio's own drawings. ",
+      choice("Get pictures", () => {
+        note.textContent = "";
+        row.scrollIntoView({ block: "center" });
+        row.click();
+      }),
+      " ",
+      choice("Start without them", () => void playNow())
+    );
+    return true;
+  };
+  play.onclick = async () => {
+    if (!(await offerPictures())) await playNow();
   };
 
   // The sheet asks Sony when it opens. Opening a game should not quietly

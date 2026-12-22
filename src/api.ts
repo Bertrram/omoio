@@ -1351,6 +1351,8 @@ export interface FigurePictures {
   /// Badges this game lacks that another of the user's games had, by name,
   /// with the file.
   elsewhere: Record<string, string>;
+  /// None yet, and they can be read from this game.
+  to_get: boolean;
 }
 
 /// Without a title id, the running game's, which is how the toys' menus ask.

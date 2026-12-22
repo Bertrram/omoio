@@ -43,6 +43,7 @@ import { image, node, svg } from "./menu/dom";
 import { attachCopies, chooseCopy, choosingCopy, closeCopies, pressCopy } from "./menu/earlier";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
+import { getPicturesLine } from "./menu/pictures";
 import { act, acting, inTurn } from "./menu/turns";
 
 /// The Skylanders menu, drawn by Omoio over the running game and used with
@@ -379,6 +380,7 @@ let pictures: {
   names: Set<string>;
   firstOf: Map<number, string>;
   elsewhere: Record<string, string>;
+  toGet: boolean;
 } | null = null;
 
 /// A figure's picture, or its plain version's when its variant has none of
@@ -2102,7 +2104,7 @@ function render() {
   const panel = node("div", "portal-panel");
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "Portal");
-  panel.append(renderHead(), renderTabs(), renderBody(), renderFoot());
+  panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
   panel.querySelector<HTMLElement>(".portal-tabs")!.scrollLeft = tabsScrolled;
@@ -2837,6 +2839,7 @@ async function show() {
         names: new Set(found.names),
         firstOf: firstPictures(found.names),
         elsewhere: found.elsewhere,
+        toGet: found.to_get,
       }))
       .catch(() => null);
     await refresh();

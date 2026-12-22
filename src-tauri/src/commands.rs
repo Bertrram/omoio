@@ -2442,7 +2442,9 @@ pub fn figure_pictures(app: AppHandle, title_id: Option<String>) -> Result<crate
         Some(id) => id,
         None => app.state::<Session>().playing().ok_or("Start a game first.")?.title_id,
     };
-    crate::figure_pictures::pictures(&app, &title_id)
+    let library = Library::load(&library_path(&app)?);
+    let game = library.games().iter().find(|game| game.title_id == title_id);
+    crate::figure_pictures::pictures(&app, &title_id, game)
 }
 
 /// Reads the figures' pictures out of the user's own copy of the game.

@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { figurePictures } from "../api";
-import { image } from "./dom";
+import { image, node } from "./dom";
 
 /// The pictures of the running game's pieces for the Disney Infinity base
 /// menu and the LEGO Dimensions Toy Pad menu, read out of the player's own
@@ -9,7 +9,7 @@ import { image } from "./dom";
 /// (src-tauri/src/figure_pictures.rs). Omoio's own drawing stands in for a
 /// piece it has no picture of, and for one whose picture won't load.
 
-let pictures: { folder: string; names: Set<string> } | null = null;
+let pictures: { folder: string; names: Set<string>; toGet: boolean } | null = null;
 /// Pictures that wouldn't load, so the menu, drawn again on every press,
 /// goes straight to the drawing for them.
 const broken = new Set<string>();
@@ -18,8 +18,15 @@ const broken = new Set<string>();
 /// the game's page while the game runs.
 export async function readPictures() {
   pictures = await figurePictures()
-    .then((found) => ({ folder: found.folder, names: new Set(found.names) }))
+    .then((found) => ({ folder: found.folder, names: new Set(found.names), toGet: found.to_get }))
     .catch(() => null);
+}
+
+/// The line under a menu's title while the game has no pictures yet, saying
+/// where to get them: reading most games takes the game closed.
+export function getPicturesLine(toGet = pictures?.toGet): HTMLElement | "" {
+  if (!toGet) return "";
+  return node("p", "portal-get-pictures", "These are Omoio's own drawings. To see the game's pictures, close the game and press Get pictures on its page in Omoio.");
 }
 
 /// A piece's own picture by its number, or `null` when Omoio has none.

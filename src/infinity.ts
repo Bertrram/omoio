@@ -22,7 +22,7 @@ import {
 import { node, svg } from "./menu/dom";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
 import { notice, notify, problem, type Notice } from "./menu/notices";
-import { drawPiece, pictureOf, readPictures } from "./menu/pictures";
+import { drawPiece, getPicturesLine, pictureOf, readPictures } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { act, acting, inTurn } from "./menu/turns";
 
@@ -476,7 +476,7 @@ function render() {
   panel.setAttribute("aria-label", "Infinity Base");
   const body = node("div", "toy-body");
   body.append(renderBase(), renderList());
-  panel.append(renderHead(), body, renderFoot());
+  panel.append(renderHead(), getPicturesLine(), body, renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });
