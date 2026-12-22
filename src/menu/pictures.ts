@@ -23,10 +23,11 @@ export async function readPictures() {
 }
 
 /// The line under a menu's title while the game has no pictures yet, saying
-/// where to get them: reading most games takes the game closed.
+/// where to get them: reading most games takes the game closed, and Big
+/// Picture's page for a game has no button for it.
 export function getPicturesLine(toGet = pictures?.toGet): HTMLElement | "" {
   if (!toGet) return "";
-  return node("p", "portal-get-pictures", "These are Omoio's own drawings. To see the game's pictures, close the game and press Get pictures on its page in Omoio.");
+  return node("p", "portal-get-pictures", "These are Omoio's own drawings. To see the game's pictures, close the game and press Get pictures on its page in Omoio, on the desktop.");
 }
 
 /// A piece's own picture by its number, or `null` when Omoio has none.

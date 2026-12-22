@@ -2,6 +2,7 @@ import "../styles/bigpicture.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  figurePictures,
   gameCompatibility,
   getSettings,
   launchGame,
@@ -1117,6 +1118,15 @@ function gamePage(titleId: string, section: Section): Screen {
       const menuNote = game.portal_note ?? game.toy_note;
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
       if (game.figures_note) notes.append(h("p", "bp-page-note", game.figures_note));
+      // Reading them asks questions Big Picture has no place for, so it is
+      // only said here, for a player who never sees the desktop's page.
+      if (game.figure_pictures && game.set_up) {
+        const pictures = h("p", "bp-page-note gone", "The menu shows Omoio's own drawings of the figures. To see the game's pictures, press Get pictures on this game's page on the desktop.");
+        notes.append(pictures);
+        void figurePictures(titleId)
+          .then((found) => pictures.classList.toggle("gone", !found.to_get))
+          .catch(() => {});
+      }
       const when = lastPlayed.get(titleId);
       if (when) notes.append(h("p", "bp-page-quiet", lastPlayedText(when)));
       const runs = h("div", "bp-page-runs");
