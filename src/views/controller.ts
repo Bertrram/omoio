@@ -90,11 +90,11 @@ function used(view: ControllerView, place: string): boolean {
   return view.consoles.some((each) => each.buttons[place]);
 }
 
-/// What pressing a stick does, a button of its own on some consoles, the
-/// Wii's 2 among them.
+/// What a button does, or pressing a stick, which is a button of its own on
+/// some consoles, the Wii's 2 among them.
 function pressWords(view: ControllerView, place: string): HTMLElement {
   const words = consoleWords(view.consoles, place);
-  if (view.consoles.length > 1) words.prepend(`${DIRECTION[place]} `);
+  if (DIRECTION[place] && view.consoles.length > 1) words.prepend(`${DIRECTION[place]} `);
   return words;
 }
 

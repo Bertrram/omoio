@@ -1805,6 +1805,7 @@ body {
 
 .portal-sensei .portal-car-name {
   font-size: 15px;
+  -webkit-line-clamp: 3;
 }
 
 .portal-sensei.on .portal-car-art::after {
