@@ -3,6 +3,7 @@
 //! folder, where it keeps everything of its own beside itself.
 
 use super::release;
+use crate::backends::processes;
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
 use futures_util::StreamExt;
@@ -70,26 +71,7 @@ pub fn running(app: &AppHandle) -> bool {
     [exe_path(app), tool_path(app)]
         .into_iter()
         .flatten()
-        .any(|exe| !copies(&exe).1.is_empty())
-}
-
-/// The processes running Omoio's Dolphin, by the file they were started
-/// from, the same way backends/rpcs3 finds RPCS3's.
-pub fn copies(exe: &Path) -> (sysinfo::System, Vec<sysinfo::Pid>) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
-    let ours = system
-        .processes()
-        .iter()
-        .filter(|(_, process)| process.exe().is_some_and(|own| own.as_os_str().eq_ignore_ascii_case(exe.as_os_str())))
-        .map(|(&pid, _)| pid)
-        .collect();
-    (system, ours)
+        .any(|exe| processes::running(&exe))
 }
 
 /// Downloads the release Omoio was checked against, checks it is that file,
@@ -199,7 +181,7 @@ pub fn command(exe: &Path) -> std::process::Command {
 /// close first, as Omoio's Stop asks, so it writes out what it holds
 /// (`backends::close`), and ended if it doesn't.
 pub fn end_running(exe: &Path) {
-    let (system, ours) = copies(exe);
+    let (system, ours) = processes::copies(exe);
     for pid in &ours {
         if crate::backends::close(&super::WII, pid.as_u32()) {
             continue;
@@ -209,7 +191,7 @@ pub fn end_running(exe: &Path) {
         }
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ours.is_empty() && !copies(exe).1.is_empty() && std::time::Instant::now() < until {
+    while !ours.is_empty() && processes::running(exe) && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }

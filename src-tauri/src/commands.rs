@@ -1864,6 +1864,10 @@ pub async fn emulator_updates(app: AppHandle) -> Vec<EmulatorUpdate> {
 pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
     refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
     let _installing = state.begin_install(&crate::backends::cemu::Cemu)?;
+    // Asked once marked as installing, as for Dolphin below.
+    if crate::figure_pictures::copying() == Some(crate::backends::cemu::Cemu.name()) {
+        return Err("Cemu is busy getting figure pictures. Try again when that is done, or stop it.".to_string());
+    }
     state.cancel_cemu.store(false, Ordering::Relaxed);
     let cancel = state.cancel_cemu.clone();
     crate::backends::cemu::install(app, cancel).await

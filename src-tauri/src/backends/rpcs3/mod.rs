@@ -110,42 +110,12 @@ pub fn detect_version(app: &AppHandle) -> Option<String> {
     Some(version)
 }
 
-/// The processes running Omoio's RPCS3. It allows one copy of itself at a
+/// Whether Omoio's RPCS3 is running. It allows one copy of itself at a
 /// time: a second, even one asked only for `--version`, puts up a "Fatal
 /// Error" window over the game and waits there until someone presses OK, and
 /// whatever started it waits with it.
-fn copies(exe: &Path) -> (sysinfo::System, Vec<sysinfo::Pid>) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
-    // Compared with every link followed: Windows reports a running program
-    // by the path it found it at, and a folder on the way may be a link, as
-    // Omoio's own data folder is on one PC (seen 20 October 2026: Omoio took
-    // a running game's RPCS3 for none, started `rpcs3 --version` beside it to
-    // learn its version, and RPCS3 0.0.43-20351 met it with "Another instance
-    // of RPCS3 is running", which held the portal menu up).
-    let wanted = std::fs::canonicalize(exe).ok();
-    let same = |own: &Path| {
-        own.as_os_str().eq_ignore_ascii_case(exe.as_os_str())
-            || (own.file_name().zip(exe.file_name()).is_some_and(|(own, exe)| own.eq_ignore_ascii_case(exe))
-                && wanted.is_some()
-                && std::fs::canonicalize(own).ok() == wanted)
-    };
-    let ours = system
-        .processes()
-        .iter()
-        .filter(|(_, process)| process.exe().is_some_and(same))
-        .map(|(&pid, _)| pid)
-        .collect();
-    (system, ours)
-}
-
 fn running(exe: &Path) -> bool {
-    !copies(exe).1.is_empty()
+    super::processes::running(exe)
 }
 
 /// For anything that starts RPCS3 to do one job and waits for it, such as
@@ -162,7 +132,7 @@ pub fn refuse_while_running(app: &AppHandle) -> Result<(), String> {
 /// nothing to close it by. The new game would otherwise meet RPCS3's "Fatal
 /// Error" window. Starting a game ends the one before it anyway.
 fn end_running(exe: &Path) {
-    let (system, ours) = copies(exe);
+    let (system, ours) = super::processes::copies(exe);
     for pid in &ours {
         if let Some(process) = system.process(*pid) {
             process.kill();

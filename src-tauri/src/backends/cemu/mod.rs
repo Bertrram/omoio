@@ -179,6 +179,13 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
 
+    // Its files are held open while it runs, one opened on its own or left
+    // making a copy included, and an update that met one part way through
+    // would leave Cemu half old, half new.
+    if super::processes::running(&exe_path(&app)?) {
+        let _ = std::fs::remove_file(&zip_path);
+        return Err("Close Cemu first. It can't be replaced while it runs.".to_string());
+    }
     emit(&app, "extracting", 0, 1);
     let (from, into) = (zip_path.clone(), dir.clone());
     tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
