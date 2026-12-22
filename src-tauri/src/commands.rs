@@ -89,7 +89,36 @@ pub async fn install_rpcs3(app: AppHandle, state: State<'_, InstallState>) -> Re
     let _installing = state.begin_install(&rpcs3::Rpcs3)?;
     state.cancel.store(false, Ordering::Relaxed);
     let cancel = state.cancel.clone();
-    rpcs3::install(app, cancel).await
+    let version = rpcs3::install(app.clone(), cancel).await?;
+    hold_rpcs3(&app, false)?;
+    Ok(version)
+}
+
+/// Whether RPCS3 stays as it is when the emulators are updated by themselves.
+fn hold_rpcs3(app: &AppHandle, hold: bool) -> Result<(), String> {
+    let file = settings_path(app)?;
+    let mut settings = Settings::load(&file);
+    if settings.hold_rpcs3 == hold {
+        return Ok(());
+    }
+    settings.hold_rpcs3 = hold;
+    settings.save(&file)
+}
+
+/// The RPCS3 the last update replaced, when Omoio can go back to it.
+#[tauri::command]
+pub fn previous_rpcs3(app: AppHandle) -> Option<String> {
+    rpcs3::previous_version(&app)
+}
+
+/// Goes back to it, and leaves RPCS3 there until the player asks for the
+/// newest one. Held first, so an update never undoes a way back that worked.
+#[tauri::command]
+pub async fn go_back_rpcs3(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+    refuse_while_playing(&app, &rpcs3::Rpcs3)?;
+    let _installing = state.begin_install(&rpcs3::Rpcs3)?;
+    hold_rpcs3(&app, true)?;
+    tauri::async_runtime::spawn_blocking(move || rpcs3::go_back(&app)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1839,15 +1868,17 @@ pub struct EmulatorUpdate {
     pub newest: String,
 }
 
-/// Every installed emulator that has a newer official release. Asked once at
-/// start. One whose release page could not be read is left out rather than
+/// Every installed emulator that has a newer official release. Looked for at
+/// start, when an RPCS3 the player went back to is left out, and when `asked`
+/// for. One whose release page could not be read is left out rather than
 /// holding up the rest.
 #[tauri::command]
-pub async fn emulator_updates(app: AppHandle) -> Vec<EmulatorUpdate> {
+pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate> {
     let mut behind: Vec<EmulatorUpdate> = Vec::new();
+    let held = !asked && settings_path(&app).is_ok_and(|file| Settings::load(&file).hold_rpcs3);
     for backend in crate::backends::all() {
         // Dolphin is listed once for each of its consoles.
-        if behind.iter().any(|update| update.name == backend.name()) {
+        if behind.iter().any(|update| update.name == backend.name()) || (held && backend.console() == Console::Ps3) {
             continue;
         }
         let Some(installed) = backend.detect_version(&app) else {

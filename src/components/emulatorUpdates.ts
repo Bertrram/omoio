@@ -48,16 +48,17 @@ const STAGE: Record<InstallProgress["stage"], string> = {
 /// Settings says not to.
 export async function updateEmulatorsInBackground(): Promise<void> {
   try {
-    if ((await getSettings()).auto_update_emulators) await updateEmulators();
+    if ((await getSettings()).auto_update_emulators) await updateEmulators(false);
   } catch (err) {
     console.warn("Couldn't check for emulator updates:", err);
   }
 }
 
 /// Brings every installed emulator up to its newest official release and
-/// says how many were behind. It never begins one while a game runs.
-export async function updateEmulators(): Promise<number> {
-  const behind = await emulatorUpdates();
+/// says how many were behind. It never begins one while a game runs. An
+/// RPCS3 the player went back to is updated only when they `asked`.
+export async function updateEmulators(asked: boolean): Promise<number> {
+  const behind = await emulatorUpdates(asked);
   for (const update of behind) {
     if (store.get().playing) break;
     await updateOne(update);

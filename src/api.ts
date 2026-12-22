@@ -380,6 +380,8 @@ export interface Settings {
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
   auto_update_emulators: boolean;
+  /// The player went back to an earlier RPCS3, which stays until they ask.
+  hold_rpcs3: boolean;
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -1475,6 +1477,17 @@ export interface EmulatorUpdate {
   newest: string;
 }
 
-export function emulatorUpdates(): Promise<EmulatorUpdate[]> {
-  return invoke("emulator_updates");
+/// An RPCS3 the player went back to is left out unless they `asked`.
+export function emulatorUpdates(asked: boolean): Promise<EmulatorUpdate[]> {
+  return invoke("emulator_updates", { asked });
+}
+
+/// The RPCS3 the last update replaced, when Omoio can go back to it.
+export function previousRpcs3(): Promise<string | null> {
+  return invoke("previous_rpcs3");
+}
+
+/// Resolves to the version RPCS3 is at afterwards.
+export function goBackRpcs3(): Promise<string> {
+  return invoke("go_back_rpcs3");
 }

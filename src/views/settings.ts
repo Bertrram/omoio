@@ -10,11 +10,13 @@ import {
   getPlaces,
   getSettings,
   installFirmware,
+  goBackRpcs3,
   installRpcs3,
   listGames,
   listLanguages,
   listRegions,
   onRpcs3InstallProgress,
+  previousRpcs3,
   revealFolder,
   setAutoUpdate,
   setAutoUpdateEmulators,
@@ -130,10 +132,11 @@ function section(title: string, ...children: HTMLElement[]): HTMLElement {
 }
 
 export async function renderSettings(): Promise<View> {
-  const [places, settings, version]: [Places, Settings, string] = await Promise.all([
+  const [places, settings, version, previous]: [Places, Settings, string, string | null] = await Promise.all([
     getPlaces(),
     getSettings(),
     getVersion(),
+    previousRpcs3(),
   ]);
   const { rpcs3Version, firmwareVersion } = store.get();
 
@@ -305,7 +308,12 @@ export async function renderSettings(): Promise<View> {
   content.appendChild(section("Cover art", rawgRow.row, keyRow.row));
 
   // ---- emulator, and putting it right when it breaks ----
-  const rpcs3Row = row("RPCS3", "Reinstalling replaces the emulator. Your games and saves are untouched.");
+  const rpcs3Row = row(
+    "RPCS3",
+    settings.hold_rpcs3
+      ? "You went back to this version. It stays until you press Update."
+      : "Reinstalling replaces the emulator. Your games and saves are untouched."
+  );
   const rpcs3Value = value(rpcs3Version ?? "Not installed");
   const rpcs3Progress = document.createElement("span");
   rpcs3Progress.className = "cfg-v";
@@ -314,7 +322,7 @@ export async function renderSettings(): Promise<View> {
   const cancel = button("Cancel", () => cancelRpcs3Install());
   cancel.hidden = true;
 
-  const reinstall = button(rpcs3Version ? "Reinstall" : "Install", async (b) => {
+  const reinstall = button(!rpcs3Version ? "Install" : settings.hold_rpcs3 ? "Update" : "Reinstall", async (b) => {
     b.disabled = true;
     cancel.hidden = false;
     const unlisten = await onRpcs3InstallProgress((p: InstallProgress) => {
@@ -331,6 +339,8 @@ export async function renderSettings(): Promise<View> {
       rpcs3Value.textContent = installed;
       rpcs3Progress.textContent = "";
       b.textContent = "Reinstall";
+      // The line under it, and the version to go back to, are others now.
+      store.redraw();
     } catch (err) {
       rpcs3Progress.textContent = err === "cancelled" ? "" : "Couldn't install RPCS3.";
     } finally {
@@ -370,7 +380,25 @@ export async function renderSettings(): Promise<View> {
     })
   );
 
-  content.appendChild(section("Emulator", rpcs3Row.row, firmwareRow.row));
+  const backRow = row(
+    "Previous RPCS3",
+    "For when a game got worse after an update. RPCS3 then stays at this version until you press Update."
+  );
+  const backSaid = value(previous ?? "");
+  backRow.right.append(
+    backSaid,
+    button("Go back", async (b) => {
+      b.disabled = true;
+      backSaid.textContent = "Going back…";
+      try {
+        store.setRpcs3Version(await goBackRpcs3());
+      } catch (err) {
+        backSaid.textContent = typeof err === "string" ? err : "Couldn't go back.";
+        b.disabled = false;
+      }
+    })
+  );
+  content.appendChild(section("Emulator", rpcs3Row.row, ...(previous ? [backRow.row] : []), firmwareRow.row));
 
   // ---- toy figures, for the portal menu over a game ----
   const counted = (n: number) => (n === 1 ? "1 figure" : `${n} figures`);
@@ -444,7 +472,7 @@ export async function renderSettings(): Promise<View> {
       b.disabled = true;
       emulatorsSaid.textContent = "Checking…";
       try {
-        emulatorsSaid.textContent = (await updateEmulators()) ? "" : "No newer versions found";
+        emulatorsSaid.textContent = (await updateEmulators(true)) ? "" : "No newer versions found";
       } catch {
         emulatorsSaid.textContent = "Couldn't check for updates. Try again.";
       }

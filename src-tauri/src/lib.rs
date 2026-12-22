@@ -90,6 +90,8 @@ pub fn run() {
             commands::get_rpcs3_version,
             commands::install_rpcs3,
             commands::cancel_rpcs3_install,
+            commands::previous_rpcs3,
+            commands::go_back_rpcs3,
             commands::get_firmware_version,
             commands::install_firmware,
             commands::list_games,

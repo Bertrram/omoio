@@ -319,7 +319,7 @@ pub fn free_folder(parent: &Path, name: &str) -> PathBuf {
 
 /// Keeps an archive from writing outside the folder we chose for it, however
 /// its entries are named.
-fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
     let mut out = dest.to_path_buf();
     for part in name.split(['/', '\\']) {
         match part {
