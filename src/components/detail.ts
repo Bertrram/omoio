@@ -674,8 +674,6 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   };
 }
 
-/// A game from the catalogue: maybe owned, maybe never seen, so everything
-/// here is about whether it is worth getting and what is known about it.
 /// A Skylander's own page: how far it has come and what it has bought.
 function fillSkylander(body: HTMLElement, hero: HTMLElement, figure: UsedSkylander): void {
   hero.replaceChildren(skylanderPicture(figure));
@@ -698,6 +696,8 @@ function fillSkylander(body: HTMLElement, hero: HTMLElement, figure: UsedSkyland
   body.querySelectorAll(".row-v").forEach((value, at) => (value.textContent = values[at][1]));
 }
 
+/// A game from the catalogue: maybe owned, maybe never seen, so everything
+/// here is about whether it is worth getting and what is known about it.
 function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: CatalogueSelection): void {
   const cover = knownCover(listing.key);
   if (cover) {

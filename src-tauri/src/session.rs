@@ -96,9 +96,6 @@ impl Session {
         });
     }
 
-    /// Writes down something Omoio did on its own, with how far into the
-    /// game it was, so the log a player sends shows it beside the
-    /// emulator's own lines.
     /// Keeps why the emulator wouldn't start the game, so the log kept of it
     /// says it was refused rather than stopped from Omoio.
     fn refused(&self, why: &str) {
@@ -107,6 +104,9 @@ impl Session {
         }
     }
 
+    /// Writes down something Omoio did on its own, with how far into the
+    /// game it was, so the log a player sends shows it beside the
+    /// emulator's own lines.
     pub fn note(&self, what: &str) {
         if let Some(running) = self.inner.lock().unwrap().as_mut() {
             let at = running.started.elapsed().as_secs();
