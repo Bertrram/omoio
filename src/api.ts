@@ -784,7 +784,8 @@ export interface Listing {
   /// For a Skylanders game, whether Omoio's portal menu works in it. Null
   /// for any other game.
   portal_menu: boolean | null;
-  /// For a Skylanders game the menu doesn't work in, where it does.
+  /// For a Skylanders game the menu doesn't work in, where it does. Where
+  /// the menu is offered untested, that it is.
   portal_note: string | null;
   /// For Imaginators, what works of the figures an emulator makes.
   figures_note: string | null;
