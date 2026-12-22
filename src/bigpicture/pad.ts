@@ -189,14 +189,14 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
           kit.open(directionsScreen(kit, known, shown, group, change))
         );
         line.dataset.hint = "Open";
-        if (group.key !== "Dpad") line.dataset.part = group.key;
+        line.dataset.part = group.key;
         line.innerHTML = `<span class="cap">${capFace(family, group.key === "Dpad" ? "Dpad" : buttons[group.key])}</span>`;
         const words = h("span", "pad-words");
         words.append(h("span", "pad-word", group.title), h("span", "pad-console", "Directions"));
         line.append(words);
         callouts.push({ key: group.key, at: group.key, side: group.side, rows: [line] });
       }
-      const { stage, art } = padStage(family, callouts);
+      const { stage, press } = padStage(family, callouts);
       page.append(stage);
       page.append(
         h(
@@ -220,9 +220,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         busy = true;
         try {
           const held = new Set((await padInput(player.pad.device).catch(() => null)) ?? []);
-          for (const el of art.querySelectorAll("[data-part]")) {
-            el.classList.toggle("down", [...held].some((input) => partOf(input) === el.getAttribute("data-part")));
-          }
+          press(held);
           for (const line of rows) line.classList.toggle("flash", held.has(buttons[line.dataset.place!]));
         } finally {
           busy = false;

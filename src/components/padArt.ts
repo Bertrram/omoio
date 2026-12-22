@@ -8,7 +8,7 @@ export type Spot = [number, number];
 /// the middle of the pad and the top of its body, so every size below is
 /// about the size of the real thing. Anything placed beside it, such as the
 /// labels on the Controllers screen, works in these units.
-export const PAD_BOX = { x: -82, y: -14, width: 164, height: 116 };
+export const PAD_BOX = { x: -82, y: -8.5, width: 164, height: 109 };
 
 /// Outlines as numbers: a start, then three points for each curve. Only the
 /// right half is written down, and the left is the same curves mirrored, so
@@ -36,11 +36,8 @@ interface Layout {
   start: Spot;
   guide: Spot;
   guideSize: number;
-  /// Between the middle buttons, where the one line to all three ends.
-  middle: Spot;
-  /// Where the right shoulders' names are printed.
-  triggerName: Spot;
-  bumperName: Spot;
+  /// Where the right shoulders' names are printed, on a pad with the room.
+  names?: { trigger: Spot; bumper: Spot };
   /// Where a line to a right shoulder ends, clear of its name.
   trigger: Spot;
   bumper: Spot;
@@ -49,28 +46,28 @@ interface Layout {
 const XBOX: Layout = {
   curves: {
     body: [
-      0, 0, 9.68, 0, 19.35, -1.15, 29, -0.4, 35.05, 0.07, 41.06, 1.29,
-      46.5, 4, 50.8, 6.14, 54.61, 9.16, 57.5, 13, 61.26, 17.99, 63.21, 24.02,
-      65, 30, 67.28, 37.63, 69.37, 45.32, 71.5, 53, 73.61, 60.57, 75.77, 68.16,
-      76.4, 76, 76.78, 80.69, 76.55, 85.55, 74, 89.5, 71.79, 92.93, 68.06, 95.15,
-      64, 95, 59.31, 94.83, 55.51, 91.63, 52.5, 88, 49.23, 84.07, 46.65, 79.58,
+      0, 0, 9.68, 0, 19.35, -1.17, 29, -0.4, 35.05, 0.08, 41.05, 1.33,
+      46.5, 4, 50.88, 6.15, 54.78, 9.17, 57.8, 13, 61.73, 17.98, 63.93, 24.01,
+      66, 30, 68.62, 37.58, 71.1, 45.21, 73, 53, 74.76, 60.23, 76.01, 67.58,
+      76.5, 75, 76.83, 80.03, 76.75, 85.27, 74, 89.5, 71.78, 92.92, 68.06, 95.15,
+      64, 95, 59.31, 94.83, 55.51, 91.63, 52.5, 88, 49.24, 84.07, 46.65, 79.58,
       43, 76, 39.63, 72.69, 35.49, 70.28, 31, 68.8, 21.06, 65.53, 10.43, 67,
       0, 67,
     ],
     bumper: [
-      29, -0.4, 35.05, 0.07, 41.06, 1.29, 46.5, 4, 50.8, 6.14, 54.61, 9.16,
-      57.5, 13, 61.26, 17.99, 63.21, 24.02, 65, 30, 63.48, 26.25, 61.38, 22.75,
-      58.6, 19.8, 55.62, 16.63, 51.96, 14.2, 48, 12.4, 44.17, 10.66, 40.11, 9.51,
-      36, 8.6, 34.03, 8.16, 31.95, 7.71, 30.6, 6.2, 29.04, 4.45, 29, 1.95,
-      29, -0.4,
+      29, -0.4, 35.05, 0.08, 41.05, 1.33, 46.5, 4, 50.88, 6.15, 54.78, 9.17,
+      57.8, 13, 60.63, 16.59, 62.56, 20.72, 64.19, 24.98, 58.72, 21.69, 54.53, 16.61,
+      49, 13.4, 45.29, 11.24, 41.14, 10.03, 37, 8.9, 34.81, 8.3, 32.54, 7.68,
+      31, 6, 29.44, 4.29, 29, 1.92, 29, -0.4,
     ],
     trigger: [
-      28.6, 3, 29.2, 0.16, 30.23, -2.67, 32.4, -4.6, 34.34, -6.32, 36.91, -7.07,
-      39.5, -7.2, 42.68, -7.36, 45.85, -6.61, 48.6, -5, 51.5, -3.3, 53.79, -0.75,
-      55.4, 2.2, 58.82, 8.47, 58.96, 15.91, 61.4, 22.6,
+      29, -0.4, 29.07, -2.42, 30.64, -3.95, 32.4, -5, 34.56, -6.29, 36.99, -7.04,
+      39.5, -7.2, 42.69, -7.41, 45.87, -6.66, 48.6, -5, 51.41, -3.28, 53.54, -0.71,
+      55.4, 2, 57.19, 4.62, 58.78, 7.45, 59.2, 10.6, 59.46, 12.51, 59.24, 14.53,
+      58, 16,
     ],
     seam: [
-      65, 30, 63.81, 39.68, 63.74, 49.52, 61.4, 59, 59.17, 68.02, 54.96, 76.41,
+      64.19, 24.98, 63.11, 35.31, 63.25, 45.75, 61.6, 56, 59.95, 66.23, 56.45, 76.28,
       49.25, 83.73,
     ],
   },
@@ -82,12 +79,10 @@ const XBOX: Layout = {
   back: [-9.6, 27],
   start: [9.6, 27],
   guide: [0, 12],
-  guideSize: 5.8,
-  middle: [0, 27],
-  triggerName: [40.6, -1],
-  bumperName: [41, 7.4],
-  trigger: [51.6, -0.4],
-  bumper: [55.4, 14.4],
+  guideSize: 5.2,
+  names: { trigger: [40.6, -1.2], bumper: [40.6, 7.4] },
+  trigger: [51.6, -0.6],
+  bumper: [55.2, 13.6],
 };
 
 const PLAYSTATION: Layout = {
@@ -103,19 +98,21 @@ const PLAYSTATION: Layout = {
       0, 62.6,
     ],
     bumper: [
-      33.4, 4, 34.07, 1.67, 35.37, -0.47, 37.4, -1.8, 40.05, -3.53, 43.34, -3.55,
-      46.5, -3.4, 50.61, -3.2, 54.78, -2.77, 58.4, -0.8, 61.75, 1.02, 64.29, 3.99,
-      66, 7.4, 68.15, 11.67, 68.92, 16.46, 70.4, 21,
+      31, 2.4, 33.34, 1.55, 35.6, 0.46, 38, -0.2, 41.25, -1.09, 44.65, -1.16,
+      48, -0.8, 51.65, -0.41, 55.27, 0.48, 58.4, 2.4, 61.44, 4.26, 63.82, 6.96,
+      66.2, 9.6, 68.51, 12.16, 70.89, 15.02, 70.4, 18.4, 70.21, 19.72, 69.56, 20.91,
+      68.8, 22,
     ],
     trigger: [
-      38.2, 0, 38.72, -2.93, 39.44, -5.95, 41.6, -8, 43.41, -9.72, 45.9, -10.42,
-      48.4, -10.5, 51.22, -10.59, 54.01, -9.9, 56.4, -8.4, 59.18, -6.65, 61.18, -3.96,
-      62.6, -1, 64.59, 3.13, 65.43, 7.69, 67, 12,
+      28, 2.4, 31.16, 1.12, 33.9, -1, 37, -2.4, 40.29, -3.89, 43.89, -4.53,
+      47.5, -4.4, 51.23, -4.26, 54.91, -3.29, 58, -1.2, 60.59, 0.56, 62.6, 3,
+      64.6, 5.4, 66.32, 7.47, 68.08, 9.78, 67.6, 12.4, 67.38, 13.59, 66.69, 14.61,
+      66, 15.6,
     ],
     seam: [
-      26.2, 30, 30.08, 30.68, 33.88, 31.98, 37, 34.4, 40.78, 37.33, 43.17, 41.59,
-      45, 46, 47.4, 51.8, 48.9, 57.91, 50.4, 64, 52.88, 74.08, 55.4, 84.2,
-      59.62, 93.69,
+      27, 24.4, 31.05, 27.13, 34.84, 30.27, 38, 34, 41.02, 37.56, 43.42, 41.61,
+      45, 46, 46.39, 49.86, 47.13, 53.91, 47.4, 58, 47.65, 61.85, 47.48, 65.75,
+      46.29, 69.42,
     ],
   },
   ls: [-25.5, 48],
@@ -127,11 +124,8 @@ const PLAYSTATION: Layout = {
   start: [33, 11],
   guide: [0, 48],
   guideSize: 3.6,
-  middle: [0, 48],
-  triggerName: [49.2, -5],
-  bumperName: [48.4, 0.8],
-  trigger: [57.6, -4],
-  bumper: [61, 4.4],
+  trigger: [54, -2.1],
+  bumper: [61, 5.6],
 };
 
 const NINTENDO: Layout = {
@@ -146,18 +140,20 @@ const NINTENDO: Layout = {
       0, 68.4,
     ],
     bumper: [
-      27, 4, 27.79, 1.23, 29.22, -1.38, 31.6, -3, 34.74, -5.13, 38.71, -5.03,
-      42.5, -4.8, 46.92, -4.53, 51.42, -4.15, 55.4, -2.2, 58.86, -0.5, 61.67, 2.26,
-      63.6, 5.6, 66.16, 10.02, 67.02, 15.15, 68.6, 20,
+      25, 2, 27.81, 0.98, 30.22, -0.91, 33, -2, 36.16, -3.25, 39.61, -3.41,
+      43, -3.2, 47.16, -2.94, 51.29, -2.1, 55, -0.2, 58.28, 1.48, 61.07, 3.93,
+      63.6, 6.6, 65.96, 9.09, 68.14, 11.99, 68, 15.4, 67.95, 16.69, 67.54, 17.94,
+      66.8, 19,
     ],
     trigger: [
-      32.8, 0, 33.38, -3.3, 34.13, -6.73, 36.6, -9, 38.59, -10.83, 41.3, -11.53,
-      44, -11.6, 47.15, -11.69, 50.27, -10.97, 53, -9.4, 56, -7.68, 58.34, -5.03,
-      60, -2, 62.39, 2.36, 63.3, 7.33, 65, 12,
+      23, 2, 26.45, 0.61, 28.83, -2.49, 32, -4.4, 35, -6.2, 38.51, -6.84,
+      42, -6.9, 46.05, -6.97, 50.12, -6.26, 53.6, -4.2, 56.46, -2.51, 58.71, -0.01,
+      61, 2.4, 62.97, 4.48, 65.04, 6.77, 64.8, 9.6, 64.69, 10.84, 64.12, 11.98,
+      63.4, 13,
     ],
     seam: [
-      70.38, 25.53, 67.23, 31.44, 64.96, 37.77, 62.5, 44, 60.37, 49.41, 58.1, 54.75,
-      55.6, 60, 52.39, 66.75, 48.8, 73.31, 45.29, 79.9,
+      70.65, 27.09, 68.75, 34.73, 67.57, 42.56, 65, 50, 61.05, 61.44, 54, 71.5,
+      45.29, 79.9,
     ],
   },
   ls: [-40, 28],
@@ -169,11 +165,8 @@ const NINTENDO: Layout = {
   start: [16.5, 15],
   guide: [9.5, 27],
   guideSize: 3.2,
-  middle: [0, 27],
-  triggerName: [45, -6.2],
-  bumperName: [44, -0.4],
-  trigger: [55, -5],
-  bumper: [59, 3],
+  trigger: [51, -4],
+  bumper: [58, 2.6],
 };
 
 /// A pad of no known kind gets the Xbox shape, the more common one.
@@ -189,8 +182,7 @@ const mirrored = ([x, y]: Spot): Spot => [-x, y];
 
 /// The middle of every place on the drawing, so a label can point at it.
 /// A stick's directions all point at the stick, the d-pad's at their arm,
-/// and `Dpad`, `Face` and `Middle` are the middles of the d-pad, the face
-/// buttons and the middle buttons.
+/// and `Dpad` and `Face` are the middles of the d-pad and the face buttons.
 export function padSpots(family: PadFamily): Record<string, Spot> {
   const l = layoutOf(family);
   const [dx, dy] = l.dpad;
@@ -204,7 +196,6 @@ export function padSpots(family: PadFamily): Record<string, Spot> {
     Back: l.back,
     Start: l.start,
     Guide: l.guide,
-    Middle: l.middle,
     Dpad: l.dpad,
     Face: l.face,
     LS: l.ls,
@@ -277,13 +268,13 @@ function crossKey(at: Spot): string {
     const lit: Spot[] = [[0, 0], ...arm, [w, -w]];
     return `<path data-part="${way}" class="pad-arm" d="${rounded(turned(lit, q, at), 1.1)}"/>`;
   });
-  return `<path class="pad-key" d="${key}"/>${arms.join("")}`;
+  return `<path class="pad-key pad-dpad" d="${key}"/>${arms.join("")}`;
 }
 
 /// Four keys on their own, each coming to a point at the middle.
 function fourKeys(at: Spot): string {
   const key: Spot[] = [[0, -2.2], [-4, -6.2], [-4, -12.8], [4, -12.8], [4, -6.2]];
-  return WAYS.map((way, q) => `<path data-part="${way}" class="pad-key" d="${rounded(turned(key, q, at), 1.4)}"/>`).join("");
+  return WAYS.map((way, q) => `<path data-part="${way}" class="pad-key pad-dpad" d="${rounded(turned(key, q, at), 1.4)}"/>`).join("");
 }
 
 function stick(part: string, [x, y]: Spot): string {
@@ -301,12 +292,13 @@ const SHAPE: Record<string, (x: number, y: number) => string> = {
 };
 
 /// What is printed on a face button: a letter, or on a PlayStation pad a
-/// shape. A pad of no known kind gets nothing rather than a guess.
+/// shape. A pad of no known kind gets the same diamonds as its labels, which
+/// say where the button is rather than guess its name.
 function faceMark(family: PadFamily, place: string, x: number, y: number): string {
   if (family === "playstation") {
     return `<g class="pad-glyph" transform="translate(${x} ${y}) scale(.46)">${SHAPE[place](0, 0)}</g>`;
   }
-  if (family === "generic") return "";
+  if (family === "generic") return `<g class="pad-diamond" transform="translate(${x - 3.6} ${y - 3.6}) scale(.45)">${diamond(place)}</g>`;
   return `<text class="pad-face" x="${x}" y="${round(y + 1.95)}">${FAMILY_NAMES[family][place]}</text>`;
 }
 
@@ -317,6 +309,10 @@ function middleMark(family: PadFamily, place: "Back" | "Start", [x, y]: Spot): s
   if (family !== "xbox") return "";
   return mark(place === "Start" ? "M-1.4 -1.1H1.4M-1.4 0H1.4M-1.4 1.1H1.4" : "M-1.5 -.4H.5V1.3H-1.5ZM-.5 -1.3H1.5V.4");
 }
+
+/// The button that takes a picture sits across from Home. No game hears it,
+/// so it is drawn but can't be lit or labelled.
+const CAPTURE = '<rect class="pad-key" x="-12.3" y="24.2" width="5.6" height="5.6" rx="1.2"/>';
 
 let drawn = 0;
 
@@ -330,16 +326,17 @@ export function padArt(family: PadFamily): string {
   // Each drawing gets its own gradient name, so one taken off the page never
   // leaves another without its shading.
   const shade = `pad-shade-${++drawn}`;
-  const pair = (parts: [string, string], half: number[], at: Spot): string => {
+  const pair = (left: string, right: string, half: number[], at?: Spot): string => {
     // A pad of no known kind spells its shoulders out, which is too long to fit.
-    const [left, right] = family === "generic" ? parts : parts.map((part) => nameOf(family, part));
+    const name = (part: string) => (family === "generic" ? part : nameOf(family, part));
+    const names = at
+      ? `<text class="pad-label" x="${-at[0]}" y="${at[1]}">${name(left)}</text><text class="pad-label" x="${at[0]}" y="${at[1]}">${name(right)}</text>`
+      : "";
     return `
-      <path data-part="${parts[0]}" class="pad-key" d="${line(flipped(half))}Z"/>
-      <path data-part="${parts[1]}" class="pad-key" d="${line(half)}Z"/>
-      <text class="pad-label" x="${-at[0]}" y="${at[1]}">${left}</text>
-      <text class="pad-label" x="${at[0]}" y="${at[1]}">${right}</text>`;
+      <path data-part="${left}" class="pad-key" d="${line(flipped(half))}Z"/>
+      <path data-part="${right}" class="pad-key" d="${line(half)}Z"/>${names}`;
   };
-  const bumpers = pair(["LB", "RB"], bumper, l.bumperName);
+  const bumpers = pair("LB", "RB", bumper, l.names?.bumper);
   const middle = (place: "Back" | "Start"): string => {
     const [x, y] = spots[place];
     // A PlayStation pad's slim middle buttons lean with the touchpad's sides.
@@ -355,14 +352,14 @@ export function padArt(family: PadFamily): string {
           <stop offset="1" class="pad-shade-foot"/>
         </linearGradient>
       </defs>
-      ${pair(["LT", "RT"], trigger, l.triggerName)}
+      ${pair("LT", "RT", trigger, l.names?.trigger)}
       ${l === XBOX ? "" : bumpers}
       <path class="pad-body" fill="url(#${shade})" d="${whole(body)}"/>
       <path class="pad-seam" d="${line(seam)}${line(flipped(seam))}"/>
       ${l === XBOX ? bumpers : ""}
       ${sony ? `<path class="pad-plate" d="M-28.4 .7L-26.8 26.4Q-26.5 30.6 -22.3 30.9Q0 32 22.3 30.9Q26.5 30.6 26.8 26.4L28.4 .7"/>` : ""}
       <circle data-part="Guide" class="pad-key" cx="${l.guide[0]}" cy="${l.guide[1]}" r="${l.guideSize}"/>
-      ${l === XBOX ? `<circle class="pad-ring" cx="${l.guide[0]}" cy="${l.guide[1]}" r="3.4"/>` : ""}
+      ${family === "nintendo" ? CAPTURE : ""}
       ${middle("Back")}
       ${middle("Start")}
       ${stick("LS", l.ls)}
@@ -394,14 +391,13 @@ function diamond(place: string): string {
     ["South", 8, 12.8],
     ["West", 3.2, 8],
   ];
-  const dots = spots
+  return spots
     .map(([at, x, y]) =>
       at === place
         ? `<circle cx="${x}" cy="${y}" r="2.4" fill="currentColor"/>`
         : `<circle cx="${x}" cy="${y}" r="2" fill="none" stroke="currentColor" stroke-width="1.1"/>`
     )
     .join("");
-  return `<svg viewBox="0 0 16 16">${dots}</svg>`;
 }
 
 /// What goes on a key standing for one input of the pad in hand: what is
@@ -415,7 +411,7 @@ export function capFace(family: PadFamily, input: string): string {
   if (family === "playstation" && SHAPE[input]) {
     return `<svg viewBox="0 0 16 16" class="cap-shape">${SHAPE[input](8, 8.4)}</svg>`;
   }
-  if (family === "generic" && SHAPE[input]) return diamond(input);
+  if (family === "generic" && SHAPE[input]) return `<svg viewBox="0 0 16 16">${diamond(input)}</svg>`;
   // Spelled out, a pad of no known kind's shoulders are too long for a key.
   if (family === "generic" && ["LB", "RB", "LT", "RT"].includes(input)) return input;
   if (input === "Dpad") return DPAD;

@@ -2810,22 +2810,37 @@ body:has(.emu-updating) .omoio-update {
   justify-self: center;
   width: 100%;
   max-width: 660px;
+  container-type: inline-size;
 }
+/* padStage moves each label here under what it is for, and has the box go
+   under the label where both don't fit in a row. */
 .pad-below {
   position: relative;
   z-index: 1;
   grid-area: below;
-  align-self: start;
-  justify-self: center;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.pad-below > * {
+  flex: none;
+}
+.pad-below.stacked {
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+.pad-below.stacked > * {
+  max-width: 100%;
 }
 @media (max-width: 1159px) {
   .pad-stage {
     grid-template-columns: 150px minmax(0, 1fr) 150px;
     column-gap: 22px;
   }
-  /* Clear of the lines that run down past it. */
-  .pad-below {
-    max-width: calc(100% - 28px);
+  /* The labels are taller here and reach further down than the pad, so the
+     pad sits lower to keep their lines short. */
+  .pad-art-holder {
+    margin-top: 40px;
   }
 }
 .pad-lines {
@@ -2838,12 +2853,13 @@ body:has(.emu-updating) .omoio-update {
 }
 .pad-lead {
   fill: none;
-  stroke: var(--line2);
+  /* Light enough to follow across the pad as well as beside it. */
+  stroke: color-mix(in srgb, var(--mute) 46%, var(--panel));
   stroke-width: 1;
   transition: stroke var(--t-fast) ease;
 }
 .pad-lead-dot {
-  fill: var(--edge);
+  fill: var(--mute);
   transition: fill var(--t-fast) ease;
 }
 .pad-lead.lit {
@@ -2851,6 +2867,13 @@ body:has(.emu-updating) .omoio-update {
 }
 .pad-lead-dot.lit {
   fill: var(--brand);
+}
+/* On a pressed button, which is blue. */
+.pad-lead.down {
+  stroke: var(--brand-text);
+}
+.pad-lead-dot.down {
+  fill: var(--on-brand);
 }
 
 .pad-callout {
@@ -2904,6 +2927,7 @@ body:has(.emu-updating) .omoio-update {
 .pad-words {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 1px 10px;
   min-width: 0;
 }
@@ -3144,7 +3168,7 @@ body:has(.emu-updating) .omoio-update {
     fill 0.08s ease,
     stroke 0.08s ease;
 }
-.pad-art [data-part].hot {
+.pad-art .hot {
   fill: color-mix(in srgb, var(--brand) 30%, var(--raise2));
   stroke: var(--brand-lit);
 }
@@ -3163,6 +3187,10 @@ body:has(.emu-updating) .omoio-update {
 .pad-art .pad-glyph {
   stroke-width: 1.4;
 }
+.pad-art .pad-diamond {
+  color: var(--ink);
+  pointer-events: none;
+}
 .pad-art .pad-mark {
   stroke: var(--mute);
   stroke-width: 0.45;
@@ -3179,7 +3207,14 @@ body:has(.emu-updating) .omoio-update {
   font-weight: 650;
 }
 .pad-art .pad-label {
-  font-size: 3.6px;
+  font-size: 4.2px;
+}
+/* Too small to read on a small drawing, where the labels beside it say the
+   same. */
+@container (max-width: 379px) {
+  .pad-art .pad-label {
+    display: none;
+  }
 }
 .pad-art .pad-face {
   font-size: 5.4px;

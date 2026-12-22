@@ -1460,8 +1460,9 @@ body.bp-on .bp {
   max-width: 92em;
   margin: 1.2em 0 0;
 }
+/* No wider, so that the line of help under it all still fits on a screen. */
 .bp-padpage .pad-art-holder {
-  max-width: 34em;
+  max-width: 31em;
 }
 .bp-padpage .pad-col {
   gap: 0.5em;
@@ -1529,10 +1530,10 @@ body.bp-on .bp {
 /* The highlight in Big Picture is light rather than blue, and the line to
    what it points at goes light with it. */
 .bp-padpage .pad-lead {
-  stroke: color-mix(in srgb, var(--ink) 22%, transparent);
+  stroke: color-mix(in srgb, var(--ink) 38%, var(--void));
 }
 .bp-padpage .pad-lead-dot {
-  fill: color-mix(in srgb, var(--ink) 35%, transparent);
+  fill: color-mix(in srgb, var(--ink) 60%, transparent);
 }
 .bp-padpage .pad-lead.lit {
   stroke: var(--ink);
@@ -1540,7 +1541,13 @@ body.bp-on .bp {
 .bp-padpage .pad-lead-dot.lit {
   fill: var(--ink);
 }
-.bp-padpage .pad-art [data-part].hot:not(.down) {
+.bp-padpage .pad-lead.down {
+  stroke: var(--brand-text);
+}
+.bp-padpage .pad-lead-dot.down {
+  fill: var(--on-brand);
+}
+.bp-padpage .pad-art .hot:not(.down) {
   fill: color-mix(in srgb, var(--ink) 24%, var(--raise2));
   stroke: var(--ink);
 }

@@ -761,7 +761,7 @@ export async function renderController(): Promise<View> {
     const el = document.createElement("button");
     el.className = "pad-group";
     el.dataset.key = `group:${group.key}`;
-    if (group.key !== "Dpad") el.dataset.part = group.key;
+    el.dataset.part = group.key;
     el.innerHTML = `<span class="cap">${capFace(family, group.key === "Dpad" ? "Dpad" : buttons[group.key])}</span>`;
     const words = document.createElement("span");
     words.className = "pad-words";
@@ -771,7 +771,7 @@ export async function renderController(): Promise<View> {
     el.onclick = () => openDirections(group.key);
     callouts.push({ key: group.key, at: group.key, side: group.side, rows: [el] });
   }
-  const { stage, art } = padStage(family, callouts);
+  const { stage, press } = padStage(family, callouts);
 
   const foot = document.createElement("div");
   foot.className = "pad-board-foot";
@@ -842,9 +842,7 @@ export async function renderController(): Promise<View> {
       }
       if (answer === null) return;
       const now = new Set(answer);
-      for (const el of art.querySelectorAll("[data-part]")) {
-        el.classList.toggle("down", [...now].some((input) => partOf(input) === el.getAttribute("data-part")));
-      }
+      press(now);
       for (const [place, entry] of targets) entry.el.classList.toggle("flash", now.has(buttons[place]));
       if (listening) {
         const pressed = [...now].find((input) => !held.has(input));
