@@ -23,7 +23,7 @@ import {
 } from "./api";
 import { playAsked, renderBigPicture } from "./bigpicture/bigPicture";
 import { showButtonsAs } from "./components/padNames";
-import { dropFirstStart, renderPlayingBar, showPlayingNote } from "./components/playingBar";
+import { dropFirstStart, noticeStarting, renderPlayingBar, showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
@@ -226,10 +226,9 @@ async function playAskedGame(): Promise<void> {
     // ended for a shortcut.
     if (playing.title_id === titleId) return;
     const title = games?.find((game) => game.title_id === titleId)?.title ?? "the other one";
-    const message = problem || `Stop ${playing.title} first, then start ${title}.`;
-    if (store.get().playing) showPlayingNote(message);
-    else store.setNotice(message);
-    return;
+    if (store.get().playing) return showPlayingNote(problem || `Stop ${playing.title} first, then start ${title}.`);
+    store.setView("library");
+    return noticeStarting(problem || `To play ${title} instead, stop ${playing.title} first.`);
   }
   store.setView("library");
   if (!titleId) return store.setNotice(problem);

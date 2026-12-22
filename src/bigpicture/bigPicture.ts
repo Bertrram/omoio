@@ -1290,7 +1290,10 @@ async function readPads(): Promise<void> {
 /// Opens the page of the game a desktop shortcut asked for and starts it, or
 /// says why it can't be.
 export async function playAsked(titleId: string | null, problem: string): Promise<void> {
-  if (starting) return;
+  if (starting && titleId === starting.title_id) return;
+  if (starting && !problem) {
+    return say(`Cancel ${starting.title} first, then start ${gameById(titleId ?? undefined)?.title ?? "the other one"}.`);
+  }
   if (!titleId) return say(problem);
   const { playing, suspended } = store.get();
   if (playing && !suspended) {

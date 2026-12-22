@@ -59,6 +59,9 @@ interface AppState {
   notice: string | null;
   /// The game the notice offers to try again on OpenGL.
   noticeOpenGl: string | null;
+  /// The name of the game the notice offers to stop, while it is starting
+  /// and the bar with Stop isn't there yet.
+  noticeStop: string | null;
   playing: Playing | null;
   gameFullscreen: boolean;
   selected: string | null;
@@ -100,6 +103,7 @@ class Store {
     catalogueSelected: null,
     notice: null,
     noticeOpenGl: null,
+    noticeStop: null,
     playing: null,
     gameFullscreen: false,
     selected: null,
@@ -193,7 +197,13 @@ class Store {
   }
 
   setNotice(notice: string | null, noticeOpenGl: string | null = null): void {
-    this.state = { ...this.state, notice, noticeOpenGl };
+    this.state = { ...this.state, notice, noticeOpenGl, noticeStop: null };
+    this.notify();
+  }
+
+  /// Says something of a game that is starting, and offers to stop it.
+  setStartingNotice(notice: string, noticeStop: string): void {
+    this.state = { ...this.state, notice, noticeOpenGl: null, noticeStop };
     this.notify();
   }
 

@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { CONSOLE_SHORT, launchGame, useOpenGl, type Console, type Game } from "../api";
+import { CONSOLE_SHORT, launchGame, stopGame, useOpenGl, type Console, type Game } from "../api";
 import { fitCovers, placeholderArt } from "../components/art";
 import { rawgCredit } from "../components/rawgCredit";
 import { openImportSheet } from "../components/importSheet";
@@ -27,6 +27,19 @@ function openGlButton(titleId: string): HTMLButtonElement {
     } catch (err) {
       store.setNotice(typeof err === "string" ? err : "Couldn't start this game.");
     }
+  };
+  return button;
+}
+
+/// Stops a game that is starting. The notice goes once it has stopped.
+function stopButton(title: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.className = "link-btn";
+  button.textContent = `Stop ${title}`;
+  button.onclick = () => {
+    button.disabled = true;
+    button.textContent = "Stopping…";
+    void stopGame();
   };
   return button;
 }
@@ -84,7 +97,7 @@ function gameCard(game: Game, mixed: boolean, selected: boolean): HTMLElement {
 }
 
 export function renderLibrary(): View {
-  const { games, search, notice, noticeOpenGl, selected, libraryConsole, librarySort } = store.get();
+  const { games, search, notice, noticeOpenGl, noticeStop, selected, libraryConsole, librarySort } = store.get();
 
   // The library has not been read yet. Showing "No games yet" here would tell
   // someone with a shelf full of games that they have none, for a moment, every
@@ -118,6 +131,7 @@ export function renderLibrary(): View {
     banner.className = "notice";
     banner.textContent = notice;
     if (noticeOpenGl) banner.append(" ", openGlButton(noticeOpenGl));
+    if (noticeStop) banner.append(" ", stopButton(noticeStop));
     content.appendChild(banner);
   }
 

@@ -1,4 +1,13 @@
-import { firstStart, listGames, openPortalMenu, setGameFullscreen, stopGame, type Playing, type Toy } from "../api";
+import {
+  firstStart,
+  listGames,
+  openPortalMenu,
+  playingGame,
+  setGameFullscreen,
+  stopGame,
+  type Playing,
+  type Toy,
+} from "../api";
 import { store } from "../state";
 
 /// The button over a game whose toy's menu works, by the toy, and what it
@@ -95,14 +104,18 @@ async function sayFirstStart(note: HTMLElement): Promise<void> {
   if (note.textContent === said) note.textContent = "";
 }
 
-/// What the library says while a game's first start hasn't opened its window.
+/// What the library says while a starting game hasn't opened its window.
 let waiting: string | null = null;
 
-export async function noticeFirstStart(): Promise<void> {
-  const said = await firstStart().catch(() => null);
-  if (!said || store.get().playing) return;
-  waiting = said;
-  store.setNotice(said);
+/// Says that a game is being prepared for its first start, and why another
+/// game asked for meanwhile isn't started, when one was.
+export async function noticeStarting(asked = ""): Promise<void> {
+  const [first, starting] = await Promise.all([firstStart().catch(() => null), playingGame().catch(() => null)]);
+  if (store.get().playing) return asked ? showPlayingNote(asked) : undefined;
+  if (!starting) return asked ? store.setNotice(asked) : undefined;
+  if (!first && !asked) return;
+  waiting = [first, asked].filter(Boolean).join(" ");
+  store.setStartingNotice(waiting, starting.title);
 }
 
 /// Takes it away again when the game stopped before it opened.
