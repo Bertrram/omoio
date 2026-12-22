@@ -17,8 +17,8 @@ systems, the kind that sits on a few drives in a home lab.
 
 Omoio is in very early development. PS3 games run through RPCS3, Wii U games
 through Cemu, Wii and GameCube games through Dolphin, and 3DS games through
-Azahar. More systems are planned. Things will break, and feedback is really appreciated, so open an
-issue.
+Azahar. More systems are planned. Things will break, and feedback is really
+appreciated, so open an issue.
 
 ## What you get
 
@@ -70,8 +70,8 @@ issue.
   version that runs better, when there is one.
 - Real covers from RAWG if you add a free key. Without one, Omoio shows the
   game's own picture (ICON0 for PS3, the boot picture or icon for Wii U, the
-  banner for GameCube, the save's banner for Wii and the icon for 3DS), and draws a tile when
-  there is none.
+  banner for GameCube, the save's banner for Wii and the icon for 3DS), and
+  draws a tile when there is none.
 
 ## Big Picture
 
@@ -386,9 +386,10 @@ stays in the game, and a pad plugged in goes to the next player.
 <br>
 
 In Omoio's own copy of the emulator: PS3 saves in RPCS3, Wii U saves in Cemu,
-Wii and GameCube saves in Dolphin, and 3DS saves in Azahar. The game's panel can back them up or put
-an older copy back, and reinstalling the emulator leaves the copies alone. For
-PS3 games, Omoio also backs up the saves before every game update.
+Wii and GameCube saves in Dolphin, and 3DS saves in Azahar. The game's panel can
+back them up or put an older copy back, and reinstalling the emulator leaves the
+copies alone. For PS3 games, Omoio also backs up the saves before every game
+update.
 
 </details>
 
@@ -408,8 +409,8 @@ window is in front, so presses in Big Picture and the portal menu don't reach
 it. For 3DS games it does the same with Azahar's questions, update check and
 most of its shortcuts, lays the two screens out for a wide display and sizes the
 picture, unless you've chosen those yourself, and pauses the game while Big
-Picture is over it. Everything else stays at the emulator's defaults, and for PS3 and Wii U
-games you can change any setting for each game.
+Picture is over it. Everything else stays at the emulator's defaults, and for PS3
+and Wii U games you can change any setting for each game.
 
 </details>
 
@@ -442,8 +443,8 @@ Bloom.
 
 Without a RAWG key, Omoio shows the game's own picture from your dump: ICON0
 for PS3 games, the boot picture for Wii U games, the banner for GameCube games
-and the icon for 3DS games. A Wii U disc image's files are encrypted, so it gets the game's icon from
-its save once you've played it. A Wii game's banner is in the encrypted part of
+and the icon for 3DS games. A Wii U disc image's files are encrypted, so it gets
+the game's icon from its save once you've played it. A Wii game's banner is in the encrypted part of
 the disc, so Omoio shows the one its save carries, once you've played and saved.
 Until then, or when a game has no picture, Omoio draws a tile. Turn covers on
 in Settings and add a free RAWG key, and Omoio shows RAWG's pictures with a
@@ -478,9 +479,9 @@ an encrypted PS3 disc image with the .dkey that came with it. PS3 firmware comes
 downloaded by you. Covers come only from RAWG or your own games and saves, and the
 Skylanders, Disney Infinity and LEGO Dimensions pictures only from your own copy of the game. Omoio has
 no connection with Activision, who publish Skylanders, Disney, or the LEGO Group and Warner Bros.,
-who make Disney Infinity and LEGO Dimensions. RPCS3, Cemu and Dolphin are separate projects, and all
-credit for the emulation goes to them. RPCS3 and Dolphin run as their official
-builds. Cemu runs as Omoio's build of Cemu 2.6, which only adds a portal server,
+who make Disney Infinity and LEGO Dimensions. RPCS3, Cemu, Dolphin and Azahar are separate projects, and all
+credit for the emulation goes to them. RPCS3, Dolphin and Azahar run as their
+official builds. Cemu runs as Omoio's build of Cemu 2.6, which only adds a portal server,
 Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker;
 it is under Cemu's licence, the MPL 2.0, with its source on
 [GitHub](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). The

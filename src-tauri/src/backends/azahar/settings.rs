@@ -60,13 +60,17 @@ const OFF: [&str; 29] = [
 /// emulation thread to have stopped, which `OnPauseGame` doesn't do
 /// (citra_qt.cpp lines 1067 to 1084 and 2786; seen on 22 December 2026). So
 /// that is off, and Omoio pauses the game itself.
-const EVERY_START: [(&str, &str, &str); 6] = [
+///
+/// F10 goes through Azahar's layouts without the one that puts the lower
+/// screen in a window of its own, 4, which has no place in Omoio's.
+const EVERY_START: [(&str, &str, &str); 7] = [
     ("Miscellaneous", "check_for_update_on_start", "false"),
     ("UI", "enable_discord_presence", "false"),
     ("UI", "confirmClose", "false"),
     ("UI", "pauseWhenInBackground", "false"),
     ("UI", "singleWindowMode", "true"),
     ("UI", "firstStart", "false"),
+    ("Layout", "layouts_to_cycle", "0, 1, 2, 3, 5, 6"),
 ];
 
 pub fn path(user: &Path) -> PathBuf {
@@ -93,6 +97,9 @@ pub fn prepare(user: &Path) -> std::io::Result<()> {
         EVERY_START.iter().map(|(section, key, value)| (*section, key.to_string(), value.to_string())).collect();
     values.push(("UI", shortcut(PAUSE), "F24".to_string()));
     values.extend(OFF.iter().map(|name| ("UI", shortcut(name), String::new())));
+    if ini::get(&ini::read(&path(user))?, "Layout", "layout_option").as_deref() == Some("4") {
+        values.push(("Layout", "layout_option".to_string(), "2".to_string()));
+    }
     set(user, &values)
 }
 
@@ -196,9 +203,13 @@ mod tests {
         assert_eq!(key("Continue\\Pause%20Emulation").as_deref(), Some("F24"));
         assert_eq!(key("Exit%20Fullscreen").as_deref(), Some(""));
         assert_eq!(key("Swap%20Screens"), None, "Azahar's own key stays");
+        assert_eq!(user.get("Layout", "layout_option"), None, "sized by the display, or the user's own");
         let before = std::fs::read(path(&user.0)).unwrap();
         prepare(&user.0).unwrap();
         assert_eq!(std::fs::read(path(&user.0)).unwrap(), before, "nothing piles up");
+        set(&user.0, &[("Layout", "layout_option".to_string(), "4".to_string())]).unwrap();
+        prepare(&user.0).unwrap();
+        assert_eq!(user.get("Layout", "layout_option").as_deref(), Some("2"), "no window for the lower screen alone");
     }
 
     #[test]

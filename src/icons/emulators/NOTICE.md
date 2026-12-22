@@ -2,8 +2,7 @@
 
 These are the emulators' own icons. Each was taken unchanged from its
 project's repository on 3 October 2026, Azahar's on 22 December 2026, and
-each belongs to that project and
-stays under its licence. Omoio's MIT licence doesn't cover them. Omoio shows
+each belongs to that project and stays under its licence. Omoio's MIT licence doesn't cover them. Omoio shows
 them only on the Emulators screen, next to the emulator's name.
 
 | File | Project | Taken from | Licence |

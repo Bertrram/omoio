@@ -56,9 +56,9 @@ const NINTENDO_HANDHELD = 268;
 /// taken over from the 3DS emulators that were shut down, and stands last as
 /// its stars weren't counted. Switch emulators are absent on purpose. The big
 /// ones were shut down after legal action, and they cannot run anything
-/// without decryption keys, which Omoio never handles. shadPS4, the PS4's, is left out too: it runs only
-/// games already decrypted, and a PS4 game someone bought is locked to Sony's
-/// keys (Bertram dropped it, 2 October 2026).
+/// without decryption keys, which Omoio never handles. shadPS4, the PS4's, is
+/// left out too: it runs only games already decrypted, and a PS4 game someone
+/// bought is locked to Sony's keys (Bertram dropped it, 2 October 2026).
 const EMULATORS: Emulator[] = [
   { name: "RPCS3", console: "PlayStation 3", icon: rpcs3Icon, hue: SONY_HOME, runs: "ps3" },
   { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, hue: SONY_HOME, needs: "Your own BIOS" },

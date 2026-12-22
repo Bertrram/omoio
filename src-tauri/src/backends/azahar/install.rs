@@ -174,6 +174,19 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    /// Unpacks the release at `AZAHAR_ZIP` into `AZAHAR_INTO`, as an install
+    /// does once it has it.
+    #[test]
+    #[ignore = "needs the release's archive"]
+    fn the_real_release_is_the_file_expected_and_unpacks() {
+        let var = |name: &str| PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} isn't set")));
+        let (archive, into) = (var("AZAHAR_ZIP"), var("AZAHAR_INTO"));
+        let got: String = Sha256::digest(std::fs::read(&archive).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(got, release::SHA256);
+        unpack(&archive, &into).unwrap();
+        assert!(into.join("azahar.exe").is_file());
+    }
+
     #[test]
     fn the_top_folder_is_dropped_and_nothing_climbs_out() {
         let dir = std::env::temp_dir().join(format!("omoio-azahar-unpack-{}", std::process::id()));

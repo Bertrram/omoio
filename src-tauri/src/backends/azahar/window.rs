@@ -47,8 +47,16 @@ pub fn is_game_title(title: &str) -> bool {
     is_main_title(title) && title.contains(" | ")
 }
 
+/// The main one of Azahar's windows. A second, for the lower screen by
+/// itself, is there hidden all along, and is called what the main one is and
+/// then "| Secondary Window" in Azahar's language (`UpdateWindowTitle`), so
+/// the main one is the one with less in its title. A key or a close given to
+/// the other does nothing (seen 22 December 2026).
 fn main_window(pid: u32) -> Option<HWND> {
-    all_windows(pid).into_iter().find(|&window| !owned_by(pid, window) && is_main_title(&title(window)))
+    all_windows(pid)
+        .into_iter()
+        .filter(|&window| !owned_by(pid, window) && is_main_title(&title(window)))
+        .min_by_key(|&window| title(window).len())
 }
 
 /// Watches a game start. Azahar shows its list of games for the seconds it
@@ -153,6 +161,8 @@ pub fn tidy(pid: u32, game: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::archive;
+    use crate::backends::EmulatorBackend;
 
     #[test]
     fn the_games_window_is_told_from_azahars_list_and_its_messages() {
@@ -162,17 +172,27 @@ mod tests {
         assert!(!is_game_title("Some | program"));
     }
 
-    /// Starts `AZAHAR_GAME` in the copy of Azahar at `AZAHAR_EXE`, pauses it,
-    /// lets it carry on, pauses it again and closes it while it stands still.
-    /// Its log then says whether it did each.
+    /// Reads `AZAHAR_GAME` as an import does, unpacking a .cia first, starts
+    /// it in the copy of Azahar at `AZAHAR_EXE`, pauses it, lets it carry on,
+    /// pauses it again and closes it while it stands still. Azahar's log then
+    /// says whether it did each. Says which saves it left, too.
     #[test]
     #[ignore = "starts a copy of Azahar"]
     fn a_real_azahar_starts_out_of_sight_pauses_and_closes() {
         let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} isn't set"));
-        let mut azahar = std::process::Command::new(var("AZAHAR_EXE")).arg("-f").arg(var("AZAHAR_GAME")).spawn().unwrap();
+        let exe = std::path::PathBuf::from(var("AZAHAR_EXE"));
+        let mut file = std::path::PathBuf::from(var("AZAHAR_GAME"));
+        let unpacked = std::env::temp_dir().join(format!("omoio-azahar-real-{}", std::process::id()));
+        if archive::detect_kind(&file) == Some(archive::Kind::Package) {
+            archive::extract(&file, archive::Kind::Package, &unpacked, &Default::default(), &mut |_| {}).unwrap().unwrap();
+            file = unpacked.clone();
+        }
+        let read = super::super::Azahar.identify(&file).unwrap();
+        println!("{} {} {}", read.title_id, read.title, read.path.display());
+        let mut azahar = std::process::Command::new(&exe).arg("-f").arg(&read.path).spawn().unwrap();
         let pid = azahar.id();
         let started = Instant::now();
-        prepare(pid, "Its name".to_string());
+        prepare(pid, read.title.clone());
         let game = loop {
             assert!(started.elapsed() < START_WAIT, "no game window");
             let found = main_window(pid).filter(|&window| is_game_title(&title(window)));
@@ -182,6 +202,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         };
         println!("{} after {:?}", title(game), started.elapsed());
+        assert_eq!(title(game).matches(" | ").count(), 1, "the main window, not the second one");
         let wait = || std::thread::sleep(Duration::from_secs(3));
         wait();
         for paused in [true, true, false, true] {
@@ -192,6 +213,8 @@ mod tests {
         assert!(ask_to_close(pid) && ask_to_close(pid), "asked once, and said so again");
         let ended = azahar.wait().unwrap();
         println!("{ended} {:?} after it was asked", asked.elapsed());
+        println!("{:?}", super::super::saves::folders(&exe.with_file_name("user"), &read.title_id, &read.path));
+        let _ = std::fs::remove_dir_all(&unpacked);
         assert!(ended.success());
     }
 }
