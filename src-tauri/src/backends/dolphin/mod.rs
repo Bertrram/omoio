@@ -10,6 +10,7 @@
 //! only the plain header at the front of a disc image, which names the game,
 //! and never decrypts anything itself.
 
+pub mod achievements;
 pub mod compat;
 pub mod controllers;
 pub mod copy;

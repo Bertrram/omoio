@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   figurePictures,
   gameCompatibility,
+  gameTrophies,
   getSettings,
   firstStart,
   launchGame,
@@ -26,9 +27,11 @@ import {
   type Pad,
   type PadFamily,
   type Refused,
+  type Trophies,
 } from "../api";
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
+import { hasTrophies, trophyProgress } from "../components/trophiesSheet";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, playedText, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
@@ -38,8 +41,8 @@ import { listen, untilLetGo, type Action, type Source } from "./input";
 import { keycap } from "./keys";
 import { showButtonsAs } from "../components/padNames";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
+import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, trophiesScreen, type Category } from "./settings";
 import { skylandersScreen } from "./skylanders";
-import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, type Category } from "./settings";
 
 /// Big Picture: Omoio for the sofa. The whole screen, big type, and every
 /// part of it reachable with the d-pad or left stick: the bottom face button
@@ -1125,7 +1128,8 @@ function libraryGames(): Game[] {
 // ---- a game's page ----
 
 function gamePage(titleId: string, section: Section): Screen {
-  return {
+  let trophies: Trophies = { sets: [], waiting: false, missing: false };
+  const screen: Screen = {
     section,
     first: () => "game:primary",
     draw() {
@@ -1188,6 +1192,23 @@ function gamePage(titleId: string, section: Section): Screen {
         guide.textContent = "How to play without the toys";
         extras.append(guide);
       }
+      // Read again each time the page is drawn, since coming back from the
+      // game can bring a new one, and drawn again only when that changes it.
+      if (game.set_up) {
+        void gameTrophies(titleId).then((found) => {
+          if (JSON.stringify(found) === JSON.stringify(trophies)) return;
+          trophies = found;
+          kit.redraw(screen);
+        });
+      }
+      if (hasTrophies(trophies)) {
+        const shown = trophies;
+        const button = navButton("bp-btn", "game:trophies", () => open(trophiesScreen(kit, game, section, shown)));
+        button.dataset.game = titleId;
+        button.append("Trophies");
+        if (shown.sets.length > 0) button.append(h("span", "bp-btn-count", trophyProgress(shown).text));
+        extras.append(button);
+      }
 
       const notes = h("div", "bp-page-notes");
       const note = !game.set_up
@@ -1236,6 +1257,7 @@ function gamePage(titleId: string, section: Section): Screen {
       return page;
     },
   };
+  return screen;
 }
 
 // ---- drawing ----

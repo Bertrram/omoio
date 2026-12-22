@@ -9,11 +9,15 @@ import {
   installDolphin,
   onCemuInstallProgress,
   onDolphinInstallProgress,
+  openRetroAchievements,
+  retroAchievements,
+  setRetroAchievements,
   type Console,
   type InstallProgress,
 } from "../api";
 import { openOwnCemu } from "../components/ownCemuSheet";
 import { store } from "../state";
+import { toggle } from "./settings";
 import type { View } from "./view";
 import rpcs3Icon from "../icons/emulators/rpcs3.svg";
 import pcsx2Icon from "../icons/emulators/pcsx2.png";
@@ -290,6 +294,57 @@ function whichCemuBlock(emulator: Emulator, official: boolean, chosen: boolean):
   return box;
 }
 
+/// Achievements for Wii and GameCube games are Dolphin's own, and so is the
+/// log in: Omoio opens Dolphin for it and never sees the password.
+async function achievementsBlock(): Promise<HTMLElement> {
+  const box = document.createElement("div");
+  box.className = "emu-keys";
+  const { on, logged_in } = await retroAchievements();
+  const said = document.createElement("span");
+  said.className = "cfg-v";
+  said.textContent = on ? `RetroAchievements · ${logged_in ? "logged in" : "not logged in"}` : "RetroAchievements";
+  const failed = (err: unknown) => {
+    said.textContent = typeof err === "string" ? err : "Couldn't reach Dolphin.";
+  };
+
+  const flip = toggle(on, async (next) => {
+    try {
+      await setRetroAchievements(next);
+      store.redraw();
+    } catch (err) {
+      flip.remove();
+      failed(err);
+    }
+  });
+  flip.setAttribute("aria-label", "RetroAchievements");
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+  actions.append(said, flip);
+  box.append(actions);
+  if (!on) return box;
+
+  const logIn = document.createElement("button");
+  logIn.className = "small-btn";
+  logIn.textContent = logged_in ? "Open in Dolphin" : "Log in with Dolphin";
+  logIn.onclick = async () => {
+    logIn.disabled = true;
+    try {
+      await openRetroAchievements();
+      store.redraw();
+    } catch (err) {
+      failed(err);
+      logIn.disabled = false;
+    }
+  };
+  actions.append(logIn);
+  const note = document.createElement("div");
+  note.className = "note plain";
+  note.textContent =
+    "The log in is in Dolphin's own window, so Omoio never sees your password. Hardcore mode is on until you turn it off there, and with it most community packs do nothing.";
+  box.append(note);
+  return box;
+}
+
 export async function renderEmulators(): Promise<View> {
   const versions = await emulatorVersions();
   const versionOf = (runs?: string) => versions.find((v) => v.console === runs)?.version ?? null;
@@ -317,6 +372,7 @@ export async function renderEmulators(): Promise<View> {
       const cemu = versions.find((v) => v.console === "wiiu");
       words.append(await keysBlock(), ownCemuBlock(), whichCemuBlock(emulator, cemu?.official ?? false, cemu?.chosen ?? false));
     }
+    if (emulator.runs === "wii") words.append(await achievementsBlock());
     // RPCS3's is in Settings, beside its firmware.
     const how = emulator.runs && INSTALLERS[emulator.runs];
     if (how) {

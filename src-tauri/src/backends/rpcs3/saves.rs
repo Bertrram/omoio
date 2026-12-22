@@ -6,9 +6,8 @@
 //! real install rather than assumed. A backup keeps each user's part under
 //! the user's folder name.
 //!
-//! Only saves. Trophies sit under `trophy/NPWR00160_00`, keyed by a trophy
-//! identifier with no obvious link back to a title, and guessing at that
-//! mapping would either miss trophies or claim the wrong ones.
+//! Only saves. Trophies are kept apart, in `trophy/`, and are read in
+//! trophies.rs.
 
 use crate::backends::SaveFolder;
 use std::path::{Path, PathBuf};

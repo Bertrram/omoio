@@ -770,6 +770,31 @@ export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[]]> {
   return invoke("game_saves", { titleId });
 }
 
+export interface Trophy {
+  id: number;
+  name: string;
+  detail: string;
+  grade: "platinum" | "gold" | "silver" | "bronze" | null;
+  /// Kept secret until it is unlocked.
+  hidden: boolean;
+  unlocked: boolean;
+  /// Seconds since the epoch.
+  unlocked_at: number | null;
+}
+
+export interface Trophies {
+  /// Nearly always one; empty for a game without trophies.
+  sets: { id: string; title: string; trophies: Trophy[] }[];
+  /// The game has trophies Omoio can't list until it has run once.
+  waiting: boolean;
+  /// Its files can't be found, so Omoio can't tell which trophies it has.
+  missing: boolean;
+}
+
+export function gameTrophies(titleId: string): Promise<Trophies> {
+  return invoke("game_trophies", { titleId });
+}
+
 export function backUpSaves(titleId: string): Promise<SaveBackup | null> {
   return invoke("back_up_saves", { titleId });
 }
@@ -1655,6 +1680,21 @@ export function installDolphin(): Promise<string> {
 
 export function cancelDolphinInstall(): Promise<void> {
   return invoke("cancel_dolphin_install");
+}
+
+/// Whether Dolphin's RetroAchievements are on, and whether the player has
+/// logged in to them in Dolphin.
+export function retroAchievements(): Promise<{ on: boolean; logged_in: boolean }> {
+  return invoke("retro_achievements");
+}
+
+export function setRetroAchievements(on: boolean): Promise<void> {
+  return invoke("set_retro_achievements", { on });
+}
+
+/// Opens Dolphin's own Achievements window, where the player logs in.
+export function openRetroAchievements(): Promise<void> {
+  return invoke("open_retro_achievements");
 }
 
 export function onDolphinInstallProgress(handler: (progress: InstallProgress) => void): Promise<UnlistenFn> {

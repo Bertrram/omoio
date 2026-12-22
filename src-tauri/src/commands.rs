@@ -1772,6 +1772,23 @@ pub fn game_saves(app: AppHandle, title_id: String) -> (bool, Vec<crate::saves::
     (has_saves, crate::saves::list(&app, &title_id))
 }
 
+/// The game's trophies, for its page. Off the window's thread, since a disc
+/// image may be on a slow drive.
+#[tauri::command]
+pub async fn game_trophies(app: AppHandle, title_id: String) -> Result<crate::core::trophies::Trophies, String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    tauri::async_runtime::spawn_blocking(move || backend.trophies(&app, &game)).await.map_err(|e| e.to_string())
+}
+
+/// The picture a `trophy:` address names: "BLES01689.NPWR03657_00.12", the
+/// game, the set and the trophy.
+pub fn trophy_picture(app: &AppHandle, address: &str) -> Option<Vec<u8>> {
+    let mut parts = address.split('.');
+    let (title_id, set, trophy) = (parts.next()?, parts.next()?, parts.next()?.parse().ok()?);
+    let (backend, game) = game_and_emulator(app, title_id).ok()?;
+    backend.trophy_picture(app, &game, set, trophy)
+}
+
 #[tauri::command]
 pub async fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
     move_saves(move || {
@@ -2384,6 +2401,24 @@ pub async fn install_dolphin(app: AppHandle, state: State<'_, InstallState>) -> 
     state.cancel_dolphin.store(false, Ordering::Relaxed);
     let cancel = state.cancel_dolphin.clone();
     crate::backends::dolphin::install(app, cancel).await
+}
+
+#[tauri::command]
+pub fn retro_achievements(app: AppHandle) -> Result<crate::backends::dolphin::achievements::State, String> {
+    crate::backends::dolphin::achievements::state(&app)
+}
+
+#[tauri::command]
+pub fn set_retro_achievements(app: AppHandle, on: bool) -> Result<(), String> {
+    crate::backends::dolphin::achievements::set(&app, on)
+}
+
+/// Off the window's thread, since it lasts until Dolphin is closed.
+#[tauri::command]
+pub async fn open_retro_achievements(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::backends::dolphin::achievements::open(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

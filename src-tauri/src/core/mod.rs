@@ -27,6 +27,7 @@ pub mod sfo;
 pub mod tested;
 pub mod tga;
 pub mod toys;
+pub mod trophies;
 pub mod types;
 pub mod vehicles;
 pub mod versions;

@@ -378,6 +378,7 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     keep_pad_to_the_game(app);
     leave_fullscreen_to_omoio(app);
     super::account::start_in_game_language(app);
+    super::trophies::remember(app, game);
 
     // Spawned rather than waited on, so Omoio stays usable while the game runs.
     let toy = toys::plugged_in(Console::Ps3, &game.title_id, &game.title);
