@@ -964,9 +964,14 @@ fn keep_session_log(
     let early = ended.process.as_ref().is_some_and(|process| {
         ended_at.duration_since(process.started()).is_ok_and(|ran| ran < ending::EARLY)
     });
-    if early && !ours && fresh {
-        if let Some(line) = ending::early_end(console, &emulator_log, evidence.crash_line.is_some(), !crate::backends::cemu::on_official(app)) {
-            say_refused(app, &ended.playing, line, ending::vulkan_failed(&emulator_log));
+    if early && !ours {
+        // Cemu can crash without a word in its log, or before it starts one,
+        // so a crash counts by the same evidence the Logs page goes by, and
+        // only what the log says needs a log of this session.
+        let said = if fresh { emulator_log.as_str() } else { "" };
+        let crashed = ending::decide(&evidence) == crate::core::playlog::Ending::Crashed;
+        if let Some(line) = ending::early_end(console, said, crashed, !crate::backends::cemu::on_official(app)) {
+            say_refused(app, &ended.playing, line, ending::vulkan_failed(said));
         }
     }
 

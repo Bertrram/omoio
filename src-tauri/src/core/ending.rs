@@ -627,10 +627,11 @@ pub fn vulkan_failed(log: &str) -> bool {
 }
 
 /// One line for the player when a game ended within `EARLY` of starting and
-/// the emulator's log says why. Players whose game closed at once couldn't
-/// tell what was wrong (Discord, Koveo, 8 December 2026; four PS3 players
-/// whose game closed right after Play, December 2026). The log itself,
-/// Cemu's crash report with its stack included, is kept on the Logs page.
+/// it crashed (`decide`), or the emulator's log says why. Players whose game
+/// closed at once couldn't tell what was wrong (Discord, Koveo, 8 December
+/// 2026; four PS3 players whose game closed right after Play, December 2026).
+/// The log itself, Cemu's crash report with its stack included, is kept on
+/// the Logs page.
 /// `other_cemu` is whether there is another Cemu to switch to: Omoio's own
 /// build crashes this way on some PCs where a player ran the same game in
 /// the official one (issue 43), so that is offered until it is the one used.
@@ -997,6 +998,10 @@ mod tests {
         assert!(!cemu(false).contains("official"), "nothing to switch to");
         assert!(cemu(true).contains("switch to the official Cemu"));
         assert_eq!(early_end(Console::WiiU, "", false, true), None);
+        // A fail-fast skips Cemu's crash handler, so its log says nothing.
+        let fail_fast = Evidence { exit_code: Some(0xC000_0409), ..Evidence::default() };
+        let crashed = decide(&fail_fast) == Ending::Crashed;
+        assert!(early_end(Console::WiiU, "", crashed, true).is_some_and(|line| line.contains("official Cemu")));
         let vulkan = "[20:31:39.880] Unrecoverable error in Vulkan swapchain\n[20:31:39.880] Msg: x";
         assert_eq!(early_end(Console::WiiU, vulkan, true, true), Some(VULKAN_FAILED), "not a reason to change Cemu");
         let ps3 = |log: &str| early_end(Console::Ps3, log, false, false);
