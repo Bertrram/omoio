@@ -26,7 +26,7 @@ import {
   type Trophies,
 } from "../api";
 import { fitCovers, placeholderArt, tint } from "../components/art";
-import { hasTrophies, trophyProgress } from "../components/trophiesSheet";
+import { hasTrophies, trophyProgress } from "../trophies";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, LIBRARY_SORTS, playedText, whenText, type LibrarySort } from "../playTime";
 import { store } from "../state";

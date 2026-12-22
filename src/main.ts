@@ -1,6 +1,7 @@
 import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/app.css";
+import "./styles/collection.css";
 
 import {
   bigPicture,
@@ -30,7 +31,8 @@ import { renderSidebar } from "./components/sidebar";
 import { gameOnPage, renderDetail, renderGamePage } from "./components/detail";
 import { renderLibraryRail } from "./components/libraryRail";
 import { renderLibrary } from "./views/library";
-import { renderSkylanders } from "./views/skylanders";
+import { skylandersPlace } from "./views/skylanders";
+import { trophiesPlace } from "./views/trophies";
 import { renderCatalogue } from "./views/catalogue";
 import { renderHomebrew } from "./views/homebrew";
 import { renderController } from "./views/controller";
@@ -41,9 +43,10 @@ import { renderLogs } from "./views/logs";
 import { renderSettings } from "./views/settings";
 import type { View } from "./views/view";
 
-const VIEWS: Record<ViewId, () => View | Promise<View>> = {
+/// Every view drawn afresh when something changes. Skylanders and trophies
+/// are places of their own, which keep themselves up to date.
+const VIEWS: Partial<Record<ViewId, () => View | Promise<View>>> = {
   library: renderLibrary,
-  skylanders: renderSkylanders,
   catalogue: renderCatalogue,
   homebrew: renderHomebrew,
   controller: renderController,
@@ -89,7 +92,7 @@ main.append(stageHead, content, renderGamePage());
 
 const shell = document.createElement("div");
 shell.className = "shell";
-shell.append(renderSidebar(), renderLibraryRail(), main, renderDetail());
+shell.append(renderSidebar(), renderLibraryRail(), main, skylandersPlace, trophiesPlace, renderDetail());
 
 app.append(renderTitlebar(), shell, renderBigPicture());
 
@@ -107,8 +110,10 @@ store.subscribe((state) => {
 
   // While a game runs, its picture covers everything below the bar at the
   // top, which holds the controls for it.
-  main.classList.toggle("gone", state.playing !== null);
-  if (state.playing) {
+  const draw = VIEWS[state.view];
+  main.classList.toggle("gone", state.playing !== null || !draw);
+  if (state.playing || !draw) {
+    renderToken++;
     content.replaceChildren();
     return;
   }
@@ -121,7 +126,7 @@ store.subscribe((state) => {
   content.classList.toggle("gone", gameOnPage(state) !== undefined);
 
   const token = ++renderToken;
-  Promise.resolve(VIEWS[state.view]()).then((view) => {
+  Promise.resolve(draw()).then((view) => {
     if (token !== renderToken || store.get().playing) return;
     viewTitle.textContent = view.title;
     viewSub.textContent = view.subtitle;

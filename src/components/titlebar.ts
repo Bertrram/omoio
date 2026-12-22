@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { padsConnected, setBigPicture } from "../api";
+import { figures, padsConnected, setBigPicture } from "../api";
 import { icon, MARK } from "./icons";
 import { openImportSheet } from "./importSheet";
 import { renderPlayingBar } from "./playingBar";
@@ -9,6 +9,7 @@ import { store, type ViewId } from "../state";
 const PLACES: [ViewId, string][] = [
   ["library", "Library"],
   ["skylanders", "Skylanders"],
+  ["trophies", "Trophies"],
   ["catalogue", "Catalogue"],
   ["settings", "Settings"],
 ];
@@ -76,6 +77,7 @@ export function renderTitlebar(): HTMLElement {
   // the time played aren't lost to the next change of anything else.
   let playingBar: HTMLElement | null = null;
   let playingId: string | null = null;
+  let hasFigures = false;
   store.subscribe(({ view, playing, games }) => {
     if ((playing?.title_id ?? null) !== playingId) {
       playingId = playing?.title_id ?? null;
@@ -84,15 +86,27 @@ export function renderTitlebar(): HTMLElement {
       if (playingBar) normal.after(playingBar);
       normal.classList.toggle("gone", playing !== null);
     }
+    // A place that would be empty is left out.
+    const empty: Partial<Record<ViewId, boolean>> = {
+      skylanders: !hasFigures && !games?.some((game) => game.toy === "skylanders"),
+      trophies: !games?.some((game) => game.console === "ps3"),
+    };
     for (const button of buttons) {
       const place = button.dataset.view as ViewId;
+      button.classList.toggle("gone", empty[place] === true && view !== place);
       const here = place === "settings" ? isSettings(view) : place === view;
-      // Only for someone with a Skylanders game.
-      if (place === "skylanders") button.classList.toggle("gone", !games?.some((game) => game.toy === "skylanders"));
       if (here) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
   });
+
+  // Figures kept from a game that has left the library are still shown.
+  void figures()
+    .then((saved) => {
+      hasFigures = saved.length > 0;
+      store.redraw();
+    })
+    .catch(() => {});
 
   return bar;
 }

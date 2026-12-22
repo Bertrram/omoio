@@ -122,7 +122,7 @@ pub struct Pictures {
 /// A badge for a kind of figure, which every game shows the same way.
 const BADGE: &str = "class-";
 
-fn png_names(folder: &Path) -> Vec<String> {
+pub(crate) fn png_names(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder)
         .map(|entries| {
             entries

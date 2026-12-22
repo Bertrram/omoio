@@ -1,4 +1,4 @@
-import type { BigPictureState, Console, Game, Listing, Playing, UsedSkylander } from "./api";
+import type { BigPictureState, Console, Game, Listing, Playing } from "./api";
 import { LIBRARY_SORTS, type LibrarySort } from "./playTime";
 
 /// A catalogue title opened in the side panel.
@@ -23,6 +23,7 @@ export interface CatalogueChoice {
 export type ViewId =
   | "library"
   | "skylanders"
+  | "trophies"
   | "catalogue"
   | "homebrew"
   | "controller"
@@ -52,8 +53,6 @@ export interface AppState {
   /// The one console the library shows, or every console.
   libraryConsole: Console | null;
   librarySort: LibrarySort;
-  /// The Skylander open in the side panel, if any.
-  skylander: UsedSkylander | null;
   /// The catalogue has its own, over every PS3 game rather than yours.
   catalogueQuery: string;
   /// What the catalogue is narrowed to and sorted by.
@@ -88,7 +87,6 @@ class Store {
     search: "",
     libraryConsole: null,
     librarySort: LIBRARY_SORTS.find(({ value }) => value === localStorage.getItem("library-sort"))?.value ?? "last",
-    skylander: null,
     catalogueQuery: "",
     catalogueFilter: {
       console: null,
@@ -155,11 +153,6 @@ class Store {
   setLibrarySort(librarySort: LibrarySort): void {
     localStorage.setItem("library-sort", librarySort);
     this.state = { ...this.state, librarySort };
-    this.notify();
-  }
-
-  setSkylander(skylander: UsedSkylander | null): void {
-    this.state = { ...this.state, skylander };
     this.notify();
   }
 

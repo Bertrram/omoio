@@ -1399,6 +1399,31 @@ export function usedSkylanders(): Promise<UsedSkylander[]> {
   return invoke("used_skylanders");
 }
 
+/// A Skylanders figure on the Skylanders page, saved or not.
+export interface CollectedFigure extends Offer {
+  /// The games that read it, the oldest first.
+  games: SkylandersGame[];
+  /// Only the Wii U versions of those read it.
+  nintendo_only: boolean;
+  picture: string | null;
+  /// Its saved files by name, the last written first, each with when that
+  /// was, in seconds since the epoch.
+  saved: { name: string; at: number }[];
+}
+
+export interface SkylandersCollection {
+  /// The Skylanders games in the library, the oldest first.
+  games: SkylandersGame[];
+  figures: CollectedFigure[];
+  /// The pictures that are of no figure, by name: "element-air",
+  /// "class-giant", "villain-1001".
+  pictures: Record<string, string>;
+}
+
+export function skylandersCollection(): Promise<SkylandersCollection> {
+  return invoke("skylanders_collection");
+}
+
 /// What asking for the pictures came to: how many were kept, or, for a game
 /// whose own files can't be read, the room in bytes that a temporary copy
 /// of it needs, and the room free, to ask the user about first.

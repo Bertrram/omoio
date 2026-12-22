@@ -2473,6 +2473,13 @@ pub fn stop_figure_pictures() {
     crate::figure_pictures::stop();
 }
 
+/// Every Skylanders figure and which of them are saved, for the Skylanders
+/// page.
+#[tauri::command]
+pub async fn skylanders_collection(app: AppHandle) -> Result<crate::collection::Collection, String> {
+    Ok(crate::collection::collect(&omoio_data_dir(&app)?))
+}
+
 /// What is held on a pad right now, for lighting the drawing and recording a
 /// button. `None` when the pad does not answer, which is how it being
 /// switched on or off shows.

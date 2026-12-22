@@ -45,7 +45,7 @@ import {
   trophyGroups,
   trophyNote,
   trophyPicture,
-} from "../components/trophiesSheet";
+} from "../trophies";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
