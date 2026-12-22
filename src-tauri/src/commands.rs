@@ -369,8 +369,10 @@ pub async fn import_archive(
             }
         });
         let whole = match outcome {
-            Ok(Ok(())) => name_whole(&part, &games_folder, &name)
-                .map_err(|e| not_written(&e, free_space(&games_folder))),
+            Ok(Ok(())) => {
+                emit_import_progress(&app, "identifying", needed, needed);
+                name_whole(&part, &games_folder, &name, NAMING_WAIT, &cancelled)
+            }
             Ok(Err(archive::Cancelled)) => Err("cancelled".to_string()),
             Err(archive::Failure::Archive(why)) => Err(unreadable_archive(why)),
             Err(archive::Failure::Drive(e)) => Err(not_written(&e, free_space(&games_folder))),
@@ -378,7 +380,6 @@ pub async fn import_archive(
         crate::leftovers::remove(&note, &part);
         let dest = whole?;
 
-        emit_import_progress(&app, "identifying", needed, needed);
         let game = match crate::backends::identify(&dest) {
             Ok(game) => game,
             Err(e) => {
@@ -414,17 +415,41 @@ pub async fn import_archive(
     .map_err(|e| e.to_string())?
 }
 
+/// How long another program may hold a game just unpacked. A virus scanner
+/// reads a disc image of 25 GB from a slow drive in some minutes, and giving
+/// up throws the whole game away.
+const NAMING_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+const FILES_IN_USE: &str = "Another program, most likely a virus scanner, kept using the files Omoio unpacked, so the import couldn't finish. Import the game again when it is done.";
+
 /// Gives a game unpacked whole its own name. Another program, a virus
 /// scanner most likely, may still be reading the files just written, and
 /// Windows won't rename their folder until it is done.
-fn name_whole(part: &Path, games_folder: &Path, name: &str) -> std::io::Result<PathBuf> {
-    let dest = archive::free_folder(games_folder, name);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+fn name_whole(
+    part: &Path,
+    games_folder: &Path,
+    name: &str,
+    wait: std::time::Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PathBuf, String> {
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+    let in_use = |e: &std::io::Error| {
+        e.raw_os_error().is_some_and(|code| [ERROR_ACCESS_DENIED.0, ERROR_SHARING_VIOLATION.0].contains(&(code as u32)))
+    };
+    let until = std::time::Instant::now() + wait;
     loop {
+        if cancelled() {
+            return Err("cancelled".to_string());
+        }
+        let dest = archive::free_folder(games_folder, name);
         match std::fs::rename(part, &dest) {
             Ok(()) => return Ok(dest),
+            Err(e) if !in_use(&e) => return Err(not_written(&e, free_space(games_folder))),
             Err(_) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(250)),
-            Err(e) => return Err(e),
+            Err(e) => {
+                crate::omoio_log::line(&format!("Import: couldn't name the unpacked folder: {e}"));
+                return Err(FILES_IN_USE.to_string());
+            }
         }
     }
 }
@@ -2728,6 +2753,31 @@ mod tests {
         let library = [game("BLES00001", Path::new("Q:\\gone"))];
         let found = [game("BLES00001", &there)];
         assert_eq!(known(found.iter().chain(&library), &game("BLES00001", &there)), Known::Here);
+    }
+
+    #[test]
+    fn a_game_another_program_reads_is_waited_for() {
+        use std::time::Duration;
+        let dir = std::env::temp_dir().join(format!("omoio-naming-{}", std::process::id()));
+        let part = dir.join(format!("{}Game", import::UNPACKING));
+        std::fs::create_dir_all(&part).unwrap();
+        std::fs::write(part.join("game.wux"), b"whole").unwrap();
+        let scanner = std::fs::File::open(part.join("game.wux")).unwrap();
+        let name = |wait, cancelled: &dyn Fn() -> bool| name_whole(&part, &dir, "Game", wait, cancelled);
+
+        assert_eq!(name(Duration::ZERO, &|| false), Err(FILES_IN_USE.to_string()));
+        let asked = std::cell::Cell::new(0);
+        let pressed_while_waiting = || asked.replace(asked.get() + 1) > 0;
+        assert_eq!(name(NAMING_WAIT, &pressed_while_waiting), Err("cancelled".to_string()));
+        assert!(part.join("game.wux").exists());
+
+        let done = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            drop(scanner);
+        });
+        assert_eq!(name(NAMING_WAIT, &|| false), Ok(dir.join("Game")));
+        done.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The second Omoio here is this test's own program, started once more to
