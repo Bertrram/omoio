@@ -149,7 +149,6 @@ fn the_checksums_and_signatures_are_the_ones_the_crates_make() {
 }
 
 #[test]
-#[ignore = "code.rs has no body yet"]
 fn codes_are_written_as_the_examples_are() {
     let all = all();
     for one in list(&all, "invites") {
@@ -161,7 +160,6 @@ fn codes_are_written_as_the_examples_are() {
 }
 
 #[test]
-#[ignore = "code.rs has no body yet"]
 fn codes_are_read_wherever_they_sit_in_what_was_pasted() {
     let all = all();
     for around in list(&all, "around") {
@@ -177,7 +175,6 @@ fn codes_are_read_wherever_they_sit_in_what_was_pasted() {
 }
 
 #[test]
-#[ignore = "code.rs has no body yet"]
 fn a_code_that_cant_be_used_says_why() {
     let why = |from: &Value| match text(from, "why") {
         "NotACode" => Unreadable::NotACode,
@@ -200,7 +197,6 @@ fn a_code_that_cant_be_used_says_why() {
 }
 
 #[test]
-#[ignore = "code.rs has no body yet"]
 fn names_are_cleaned() {
     for one in list(&all(), "names") {
         assert_eq!(Name::clean(text(one, "name")).as_str(), text(one, "clean"), "{one}");
@@ -208,7 +204,6 @@ fn names_are_cleaned() {
 }
 
 #[test]
-#[ignore = "packet.rs has no body yet"]
 fn signed_packets_are_written_and_read_as_the_examples_are() {
     let all = all();
     let path = &all["path"];
@@ -233,7 +228,6 @@ fn signed_packets_are_written_and_read_as_the_examples_are() {
 }
 
 #[test]
-#[ignore = "repair.rs has no body yet"]
 fn frames_are_guarded_as_the_examples_are_and_any_one_packet_is_mended() {
     let hexed = |from: &Value, name: &str| -> Vec<Vec<u8>> { list(from, name).iter().map(|one| bytes(one.as_str().unwrap())).collect() };
     let mut guard = Guard::default();

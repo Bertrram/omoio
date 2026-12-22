@@ -18,10 +18,9 @@
 //! C0 and C1 are written and read by repair.rs. The three signed ones are
 //! written and read here.
 
-#![expect(unused_variables, reason = "the bodies marked todo")]
-
 use super::code::Fingerprint;
 use super::Side;
+use hmac::Mac;
 
 pub const DATA: u8 = 0xC0;
 pub const REPAIR: u8 = 0xC1;
@@ -70,18 +69,167 @@ pub struct Signed {
     pub body: Body,
 }
 
+const SIGNATURE: usize = 16;
+
 /// The key both sides sign with: HMAC-SHA256, keyed by the invite's secret,
 /// of `omoio-path-1`, the host's fingerprint and the friend's.
 pub fn key(secret: &[u8; 16], host: &Fingerprint, friend: &Fingerprint) -> [u8; 32] {
-    todo!()
+    let named = [b"omoio-path-1".as_slice(), &host.0, &friend.0].concat();
+    super::signed(secret, &named).finalize().into_bytes().into()
 }
 
+/// Whether both parts can go in a set-up: of the right length and only of
+/// the characters WebRTC allows, so they can stand in a session description
+/// as they are.
+pub fn fits(ufrag: &str, pass: &str) -> bool {
+    let plain = |text: &str| text.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'));
+    UFRAG.contains(&ufrag.len()) && PASS.contains(&pass.len()) && plain(ufrag) && plain(pass)
+}
+
+/// `packet` signed. A set-up in it must be one that `fits`.
 pub fn write(packet: &Signed, key: &[u8; 32]) -> Vec<u8> {
-    todo!()
+    let side = packet.side as u8;
+    let counter = packet.counter.to_le_bytes();
+    let mut out = Vec::with_capacity(160);
+    match &packet.body {
+        Body::Probe { what, sent, echo } => {
+            out.extend([PROBE, *what as u8, side, 0]);
+            out.extend(counter);
+            out.extend(sent.to_le_bytes());
+            out.extend(echo.to_le_bytes());
+        }
+        Body::Report { received, mended, lost, delay_us } => {
+            out.extend([REPORT, side, 0, 0]);
+            out.extend(counter);
+            for count in [received, mended, lost] {
+                out.extend(count.to_le_bytes());
+            }
+            out.extend(delay_us.to_le_bytes());
+        }
+        Body::Setup { epoch, ufrag, pass } => {
+            out.extend([SETUP, side]);
+            out.extend(epoch.to_le_bytes());
+            out.extend(counter);
+            for text in [ufrag, pass] {
+                out.push(text.len() as u8);
+                out.extend(text.as_bytes());
+            }
+        }
+    }
+    let signature = super::signed(key, &out).finalize().into_bytes();
+    out.extend(signature.iter().take(SIGNATURE));
+    out
 }
 
 /// `packet` read, when it is whole and `from` signed it. Whether its counter
 /// has risen is for the caller, who knows the last one.
 pub fn read(packet: &[u8], key: &[u8; 32], from: Side) -> Option<Signed> {
-    todo!()
+    let (body, signature) = packet.split_last_chunk::<SIGNATURE>()?;
+    // The longest is a set-up, and hashing a longer one would be work a
+    // stranger could ask for.
+    if body.len() > 14 + UFRAG.end() + PASS.end() {
+        return None;
+    }
+    super::signed(key, body).verify_truncated_left(signature).ok()?;
+    let mut rest = Rest(body);
+    let kind = rest.byte()?;
+    let what = if kind == PROBE { Some(rest.byte()?) } else { None };
+    if rest.byte()? != from as u8 {
+        return None;
+    }
+    let epoch = if kind == PROBE { u16::from(rest.byte()?) } else { u16::from_le_bytes(rest.bytes()?) };
+    if kind != SETUP && epoch != 0 {
+        return None;
+    }
+    let counter = rest.long()?;
+    let body = match kind {
+        PROBE => {
+            let what = match what? {
+                1 => What::Ask,
+                2 => What::Answer,
+                3 => What::Chosen,
+                4 => What::Bye,
+                _ => return None,
+            };
+            Body::Probe { what, sent: rest.long()?, echo: rest.long()? }
+        }
+        REPORT => {
+            let [received, mended, lost] = [rest.bytes()?, rest.bytes()?, rest.bytes()?].map(u16::from_le_bytes);
+            Body::Report { received, mended, lost, delay_us: i32::from_le_bytes(rest.bytes()?) }
+        }
+        SETUP => {
+            let (ufrag, pass) = (rest.text()?, rest.text()?);
+            if !fits(&ufrag, &pass) {
+                return None;
+            }
+            Body::Setup { epoch, ufrag, pass }
+        }
+        _ => return None,
+    };
+    rest.0.is_empty().then_some(Signed { side: from, counter, body })
+}
+
+struct Rest<'a>(&'a [u8]);
+
+impl Rest<'_> {
+    fn bytes<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (bytes, rest) = self.0.split_first_chunk::<N>()?;
+        self.0 = rest;
+        Some(*bytes)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        self.bytes::<1>().map(|[byte]| byte)
+    }
+
+    fn long(&mut self) -> Option<u64> {
+        self.bytes().map(u64::from_le_bytes)
+    }
+
+    fn text(&mut self) -> Option<String> {
+        let length = usize::from(self.byte()?);
+        let (text, rest) = self.0.split_at_checked(length)?;
+        self.0 = rest;
+        std::str::from_utf8(text).ok().map(str::to_string)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use super::super::Chance;
+    use super::*;
+
+    /// Signed with the right key, so the parts behind the signature are
+    /// reached too: a friend's own Omoio could send these.
+    #[test]
+    fn no_packet_however_made_stops_the_reader() {
+        let mut random = Chance(3);
+        let key = [5; 32];
+        for _ in 0..300_000 {
+            let mut body: Vec<u8> = (0..random.next() % 140).map(|_| random.next() as u8).collect();
+            if let Some(kind) = body.first_mut() {
+                *kind = PROBE + (random.next() % 3) as u8;
+            }
+            let _ = read(&body, &key, Side::Host);
+            let signature = super::super::signed(&key, &body).finalize().into_bytes();
+            body.extend(&signature[..SIGNATURE]);
+            for from in [Side::Host, Side::Friend] {
+                if let Some(read) = read(&body, &key, from) {
+                    assert!(write(&read, &key) == body, "read as something it isn't");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_set_up_that_could_write_into_a_session_description_is_refused() {
+        let good = "abcdefghijklmnopqrstuvwx";
+        assert!(fits("aB3+", good));
+        for (ufrag, pass) in [("abc", good), ("ab\r\n", good), ("ab d", good), ("abcd", "short"), ("abcd", "abcdefghijklmnopqrstuv\n=")] {
+            assert!(!fits(ufrag, pass), "{ufrag:?} {pass:?}");
+            let packet = Signed { side: Side::Host, counter: 1, body: Body::Setup { epoch: 1, ufrag: ufrag.into(), pass: pass.into() } };
+            assert!(read(&write(&packet, &[1; 32]), &[1; 32], Side::Host).is_none());
+        }
+    }
 }
