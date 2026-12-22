@@ -530,12 +530,15 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     if (!game.toy_menu || !game.figure_pictures || localStorage.getItem(offered) || !row.querySelector(".d-row-bar.gone")) return false;
     const found = await figurePictures(game.title_id).catch(() => null);
     if (!found?.to_get) return false;
-    localStorage.setItem(offered, "yes");
     const choice = (words: string, run: () => void) => {
       const button = document.createElement("button");
       button.className = "link-btn";
       button.textContent = words;
-      button.onclick = run;
+      button.onclick = () => {
+        // Only once answered: a second press on Play asks again.
+        localStorage.setItem(offered, "yes");
+        run();
+      };
       return button;
     };
     note.replaceChildren(
