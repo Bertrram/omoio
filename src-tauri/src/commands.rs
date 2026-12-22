@@ -1768,14 +1768,12 @@ pub async fn fetch_covers(app: AppHandle) -> Result<usize, String> {
         .map(|game| (game.title_id.clone(), game.title.clone(), game.console))
         .collect();
 
-    let client = reqwest::Client::new();
-    let mut found = 0;
-    for (title_id, title, console) in games {
-        if crate::covers::fetch(&client, &key, &covers, &title_id, &title, console).await? {
-            found += 1;
-        }
-    }
-    Ok(found)
+    let client = crate::net::client();
+    let (client, key, covers) = (&client, &key, &covers);
+    crate::covers::each(games, |(title_id, title, console)| async move {
+        crate::covers::fetch(client, key, covers, &title_id, &title, console).await
+    })
+    .await
 }
 
 /// A cover for one catalogue game, fetched if it has not been asked about
