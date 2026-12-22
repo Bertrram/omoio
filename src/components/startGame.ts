@@ -13,9 +13,9 @@ let starting: string | null = null;
 let plays: WeakRef<HTMLButtonElement>[] = [];
 
 function showStarting(play: HTMLButtonElement): void {
-  const now = starting !== null && play.dataset.starts === starting;
-  play.disabled = now || play.dataset.ready !== "true";
-  play.querySelector("span")!.textContent = now ? "Starting…" : "Play";
+  // One game at a time, so the others wait too.
+  play.disabled = starting !== null || play.dataset.ready !== "true";
+  play.querySelector("span")!.textContent = starting === play.dataset.starts ? "Starting…" : "Play";
 }
 
 function setStarting(titleId: string | null): void {

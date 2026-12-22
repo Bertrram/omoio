@@ -1100,7 +1100,7 @@ function gamePage(titleId: string, section: Section): Screen {
           if (JSON.stringify(found) === JSON.stringify(trophies)) return;
           trophies = found;
           kit.redraw(screen);
-        });
+        }).catch((err: unknown) => console.warn("Couldn't read a game's trophies:", err));
       }
       if (hasTrophies(trophies)) {
         const shown = trophies;

@@ -378,8 +378,10 @@ function show(entry: Entry | null): void {
   if (entry?.key !== open) file = null;
   const was = open;
   open = entry?.key ?? null;
-  // Its button is about to go with the drawer.
-  const had = drawer.contains(document.activeElement);
+  // Its button is about to go with the drawer. Past the drawer's last one the
+  // focus is on the page itself.
+  const at = document.activeElement;
+  const had = drawer.contains(at) || (!entry && was !== null && at === document.body);
   if (entry) {
     fillDrawer(entry);
     drawer.scrollTop = 0;
@@ -391,8 +393,9 @@ function show(entry: Entry | null): void {
   }
   // The tiles are laid out anew beside the drawer, which can take the one
   // picked, or the one just closed, off the screen.
-  stage.querySelector(`.fig[data-key="${CSS.escape(entry?.key ?? was ?? "")}"]`)?.scrollIntoView({ block: "nearest" });
-  if (had) (entry ? drawer.querySelector<HTMLElement>(".fig-close") : stage.querySelector<HTMLElement>('.fig[tabindex="0"]'))?.focus();
+  const tile = stage.querySelector<HTMLElement>(`.fig[data-key="${CSS.escape(entry?.key ?? was ?? "")}"]`);
+  tile?.scrollIntoView({ block: "nearest" });
+  if (had) (entry ? drawer.querySelector<HTMLElement>(".fig-close") : (tile ?? stage.querySelector<HTMLElement>('.fig[tabindex="0"]')))?.focus();
 }
 
 function drawRail(): void {
