@@ -16,6 +16,8 @@ import {
   listRegions,
   onRpcs3InstallProgress,
   revealFolder,
+  setAutoUpdate,
+  setAutoUpdateEmulators,
   setGameLanguage,
   setGamesFolder,
   setKeepSessions,
@@ -31,6 +33,7 @@ import {
   type Places,
   type Settings,
 } from "../api";
+import { updateEmulators } from "../components/emulatorUpdates";
 import { updateControls } from "../components/omoioUpdate";
 import { store } from "../state";
 import type { View } from "./view";
@@ -422,10 +425,34 @@ export async function renderSettings(): Promise<View> {
   content.appendChild(section("Session logs", keep.row, logsRow.row));
 
   // ---- Omoio itself ----
-  const versionRow = row("Omoio", "Looks for a new version when it starts and every few hours after.");
+  const versionRow = row("Omoio", "Checking downloads a newer version if there is one. It installs when you restart.");
   const [updateSaid, updateButton] = updateControls();
   versionRow.right.append(updateSaid, value(version), updateButton);
-  content.appendChild(section("Updates", versionRow.row));
+  const autoRow = row(
+    "Update Omoio automatically",
+    "Looks for a new version when it starts and every few hours after. When off, Omoio only looks when you press the button above."
+  );
+  autoRow.right.appendChild(toggle(settings.auto_update, setAutoUpdate));
+  const autoEmulatorsRow = row(
+    "Update emulators automatically",
+    "Installs new versions when Omoio starts. When off, they stay as they are until you press Update now."
+  );
+  const emulatorsSaid = value("");
+  autoEmulatorsRow.right.append(
+    emulatorsSaid,
+    button("Update now", async (b) => {
+      b.disabled = true;
+      emulatorsSaid.textContent = "Checking…";
+      try {
+        emulatorsSaid.textContent = (await updateEmulators()) ? "" : "No newer versions found";
+      } catch {
+        emulatorsSaid.textContent = "Couldn't check for updates. Try again.";
+      }
+      b.disabled = false;
+    }),
+    toggle(settings.auto_update_emulators, setAutoUpdateEmulators)
+  );
+  content.appendChild(section("Updates", versionRow.row, autoRow.row, autoEmulatorsRow.row));
 
   // ---- library ----
   const count = store.get().games?.length ?? 0;

@@ -1,9 +1,9 @@
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { playingGame } from "../api";
+import { getSettings, playingGame } from "../api";
 import { store } from "../state";
 
 /// Omoio's own updates. GitHub is asked a little after the library loads and
-/// every few hours while Omoio stays open. A newer release is downloaded in
+/// every few hours while Omoio stays open, unless Settings says not to. A newer release is downloaded in
 /// the background and checked against the public key in tauri.conf.json
 /// before it is offered. Installing it closes Omoio, so it is only ever
 /// offered, and never while a game is running.
@@ -150,8 +150,14 @@ function renderPrompt(): HTMLElement {
 /// something to tell anyone about.
 export function startUpdateChecks(): void {
   document.body.appendChild(renderPrompt());
-  const quietly = () => {
-    lookForUpdate().catch((err) => console.warn("Couldn't check for an Omoio update:", err));
+  // Read each time, so switching it off counts from the next look. Settings
+  // that can't be read mean no look.
+  const quietly = async () => {
+    try {
+      if ((await getSettings()).auto_update) await lookForUpdate();
+    } catch (err) {
+      console.warn("Couldn't check for an Omoio update:", err);
+    }
   };
   window.setTimeout(quietly, FIRST_LOOK_MS);
   window.setInterval(quietly, LOOK_EVERY_MS);

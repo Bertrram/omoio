@@ -14,6 +14,12 @@ pub struct Settings {
     /// Open Omoio in Big Picture, for a machine that lives under a TV.
     #[serde(default)]
     pub start_in_big_picture: bool,
+    /// Look for and download new versions of Omoio without being asked.
+    #[serde(default = "on")]
+    pub auto_update: bool,
+    /// The same for the emulators, which are also installed without asking.
+    #[serde(default = "on")]
+    pub auto_update_emulators: bool,
     /// How many played sessions to keep logs for.
     #[serde(default = "default_keep_sessions")]
     pub keep_sessions: usize,
@@ -95,6 +101,10 @@ pub struct Settings {
     pub region: Option<String>,
 }
 
+fn on() -> bool {
+    true
+}
+
 fn default_keep_sessions() -> usize {
     20
 }
@@ -109,6 +119,8 @@ impl Default for Settings {
             games_folder: None,
             start_fullscreen: false,
             start_in_big_picture: false,
+            auto_update: true,
+            auto_update_emulators: true,
             keep_sessions: default_keep_sessions(),
             set_up: false,
             tuned: false,
@@ -167,6 +179,8 @@ mod tests {
             games_folder: Some(PathBuf::from("D:\\PS3")),
             start_fullscreen: true,
             start_in_big_picture: true,
+            auto_update: false,
+            auto_update_emulators: false,
             keep_sessions: 5,
             set_up: true,
             tuned: true,
@@ -192,6 +206,8 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
+        assert!(!loaded.auto_update);
+        assert!(!loaded.auto_update_emulators);
         assert_eq!(loaded.keep_sessions, 5);
         assert!(loaded.tuned);
         assert_eq!(loaded.tuned_scale, Some(200));
@@ -227,6 +243,7 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
+        assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");
         let _ = std::fs::remove_file(&path);
     }

@@ -368,6 +368,10 @@ export interface Settings {
   start_fullscreen: boolean;
   /// Open Omoio in Big Picture, for a PC under a TV.
   start_in_big_picture: boolean;
+  /// Look for and download new versions of Omoio without being asked.
+  auto_update: boolean;
+  /// Install new versions of the emulators without being asked.
+  auto_update_emulators: boolean;
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -390,6 +394,14 @@ export function setStartFullscreen(on: boolean): Promise<void> {
 
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
+}
+
+export function setAutoUpdate(on: boolean): Promise<void> {
+  return invoke("set_auto_update", { on });
+}
+
+export function setAutoUpdateEmulators(on: boolean): Promise<void> {
+  return invoke("set_auto_update_emulators", { on });
 }
 
 export interface BigPictureState {

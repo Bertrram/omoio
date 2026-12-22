@@ -3,6 +3,7 @@ import {
   cancelDolphinInstall,
   cancelRpcs3Install,
   emulatorUpdates,
+  getSettings,
   installCemu,
   installDolphin,
   installRpcs3,
@@ -43,19 +44,25 @@ const STAGE: Record<InstallProgress["stage"], string> = {
   done: "Done",
 };
 
-/// Brings every installed emulator up to its newest official release without
-/// asking, once each time Omoio starts. It never begins while a game runs.
+/// Updates the emulators without asking, once each time Omoio starts, unless
+/// Settings says not to.
 export async function updateEmulatorsInBackground(): Promise<void> {
-  let behind: EmulatorUpdate[];
   try {
-    behind = await emulatorUpdates();
-  } catch {
-    return;
+    if ((await getSettings()).auto_update_emulators) await updateEmulators();
+  } catch (err) {
+    console.warn("Couldn't check for emulator updates:", err);
   }
+}
+
+/// Brings every installed emulator up to its newest official release and
+/// says how many were behind. It never begins one while a game runs.
+export async function updateEmulators(): Promise<number> {
+  const behind = await emulatorUpdates();
   for (const update of behind) {
-    if (store.get().playing) return;
+    if (store.get().playing) break;
     await updateOne(update);
   }
+  return behind.length;
 }
 
 async function updateOne(update: EmulatorUpdate): Promise<void> {

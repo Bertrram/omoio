@@ -151,6 +151,22 @@ pub fn set_start_in_big_picture(app: AppHandle, on: bool) -> Result<(), String> 
     settings.save(&file)
 }
 
+#[tauri::command]
+pub fn set_auto_update(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    settings.auto_update = on;
+    settings.save(&file)
+}
+
+#[tauri::command]
+pub fn set_auto_update_emulators(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    settings.auto_update_emulators = on;
+    settings.save(&file)
+}
+
 /// Whether Big Picture is up, and whether a game is waiting behind it.
 #[tauri::command]
 pub fn big_picture(app: AppHandle) -> crate::big_picture::State {
