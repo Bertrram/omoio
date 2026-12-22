@@ -1974,6 +1974,25 @@ pub async fn portal_figures(app: AppHandle) -> Result<Vec<String>, String> {
     names
 }
 
+/// When a figure last came off the portal.
+static CAME_OFF: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// How long the portal is left alone after a figure came off. The game asks
+/// what is on about every 22 ms, and hears of a figure leaving over two
+/// answers. The emulators mark a slot filled again at once, so a write the
+/// game had begun for the figure that left would land in the next one's file
+/// (Cemu's `SkylanderUSB::LoadSkylander`, `WriteBlock` and `GetStatus`;
+/// RPCS3's portal is the same). A trap or a vehicle swapped by the menu is
+/// only milliseconds behind the one before it.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(200);
+
+fn let_the_portal_settle() {
+    let left = *CAME_OFF.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(wait) = left.and_then(|left| SETTLE.checked_sub(left.elapsed())) {
+        std::thread::sleep(wait);
+    }
+}
+
 /// How long a read of the portal may take before the session's log says so.
 const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -1987,8 +2006,11 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     crate::portal_menu::correct(&app, Path::new(&figure));
     let path = figure.clone();
     let asked = std::time::Instant::now();
-    let names = tauri::async_runtime::spawn_blocking(move || backend.portal_load(pid, slot, Path::new(&path)))
-        .await;
+    let names = tauri::async_runtime::spawn_blocking(move || {
+        let_the_portal_settle();
+        backend.portal_load(pid, slot, Path::new(&path))
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
@@ -2037,6 +2059,18 @@ pub fn add_figures(app: AppHandle, paths: Vec<String>) -> Result<usize, String> 
 #[tauri::command]
 pub fn delete_figure(app: AppHandle, path: String) -> Result<(), String> {
     crate::portal_menu::delete(&app, &path)
+}
+
+/// The earlier copies of one of the user's saved figures, the newest first.
+#[tauri::command]
+pub fn figure_copies(app: AppHandle, path: String) -> Result<Vec<crate::portal_menu::FigureCopy>, String> {
+    crate::portal_menu::copies(&app, &path)
+}
+
+/// Puts an earlier copy of a saved figure back in its place.
+#[tauri::command]
+pub fn restore_figure(app: AppHandle, path: String, copy: String) -> Result<(), String> {
+    crate::portal_menu::restore(&app, &path, &copy)
 }
 
 #[tauri::command]
@@ -2174,8 +2208,11 @@ pub async fn portal_create(
     let path = file.clone();
     let made = character.clone();
     let asked = std::time::Instant::now();
-    let names = tauri::async_runtime::spawn_blocking(move || backend.portal_create(pid, slot, &character, &path))
-        .await;
+    let names = tauri::async_runtime::spawn_blocking(move || {
+        let_the_portal_settle();
+        backend.portal_create(pid, slot, &character, &path)
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
@@ -2209,6 +2246,7 @@ pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, St
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || backend.portal_clear(pid, slot))
         .await;
+    *CAME_OFF.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;

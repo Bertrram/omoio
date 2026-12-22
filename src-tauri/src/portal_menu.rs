@@ -21,6 +21,7 @@ use crate::core::vehicles::{self, Terrain};
 use crate::core::villains::{variant_name, Villain, VILLAINS};
 use crate::session::Session;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -463,18 +464,24 @@ fn states(villain: Villain, caught: bool, traps: &[Figure]) -> Vec<VillainState>
     found
 }
 
-/// Moves one of the user's saved figures to the Recycle Bin, and forgets
-/// which character it was and that it was used. Only a figure file in the
-/// figures folder is taken. The Recycle Bin rather than gone for good, so a
-/// figure deleted by mistake, with everything its game saved on it, can be
-/// put back.
-pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
+/// `figure` as a path, when it is a figure file in the figures folder.
+fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, String> {
     let dir = folder(app)?;
     let path = Path::new(figure);
     let in_folder = path.parent().is_some_and(|parent| parent == dir);
     if !in_folder || !is_figure(path) || !path.is_file() {
         return Err("That isn't one of your saved figures.".to_string());
     }
+    Ok(path)
+}
+
+/// Moves one of the user's saved figures to the Recycle Bin, and forgets
+/// which character it was and that it was used. Only a figure file in the
+/// figures folder is taken. The Recycle Bin rather than gone for good, so a
+/// figure deleted by mistake, with everything its game saved on it, can be
+/// put back.
+pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
+    let path = saved(app, figure)?;
     to_recycle_bin(path)?;
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
@@ -592,6 +599,11 @@ pub(crate) fn back_up_into(figure: &Path, backups: &Path, taken: u64) -> std::io
         return Ok(None);
     };
     let bytes = std::fs::read(figure)?;
+    keep_copy(name, extension, &bytes, backups, taken)
+}
+
+/// The second half of `back_up_into`, for bytes already read.
+fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, taken: u64) -> std::io::Result<Option<PathBuf>> {
     let kept = backups.join(name);
     let copies = copies_in(&kept);
     if copies.last().is_some_and(|newest| std::fs::read(newest).is_ok_and(|held| held == bytes)) {
@@ -607,12 +619,99 @@ pub(crate) fn back_up_into(figure: &Path, backups: &Path, taken: u64) -> std::io
         second += 1;
         copy = kept.join(second.to_string()).with_extension(extension);
     }
-    std::fs::write(&copy, &bytes)?;
+    std::fs::write(&copy, bytes)?;
     let copies = copies_in(&kept);
     for old in &copies[..copies.len().saturating_sub(BACKUPS_KEPT)] {
         let _ = std::fs::remove_file(old);
     }
     Ok(Some(copy))
+}
+
+/// A copy of a figure that can be put back, and the second it was taken.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct FigureCopy {
+    pub path: PathBuf,
+    pub taken: u64,
+}
+
+/// The kept copies of one of the user's figures that differ from it as it is
+/// now, the newest first.
+pub fn copies(app: &AppHandle, figure: &str) -> Result<Vec<FigureCopy>, String> {
+    let path = saved(app, figure)?;
+    let now = std::fs::read(path).map_err(|_| "Couldn't read that figure's file.".to_string())?;
+    Ok(copies_of(path, &now, &backups(app)?))
+}
+
+fn copies_of(figure: &Path, now: &[u8], backups: &Path) -> Vec<FigureCopy> {
+    let Some(name) = figure.file_name() else {
+        return Vec::new();
+    };
+    copies_in(&backups.join(name))
+        .into_iter()
+        .rev()
+        .filter(|copy| std::fs::read(copy).is_ok_and(|bytes| bytes != now && can_replace(&bytes, now)))
+        .filter_map(|path| Some(FigureCopy { taken: path.file_stem()?.to_str()?.parse().ok()?, path }))
+        .collect()
+}
+
+/// Whether a copy is the same figure as the file it would replace: a whole
+/// figure with the same two first blocks, its serial, number and variant,
+/// which no game changes. A figure deleted and made again under the same
+/// name has another serial. A file too broken to say takes any whole copy.
+fn can_replace(copy: &[u8], now: &[u8]) -> bool {
+    let whole = |bytes: &[u8]| <[u8; figure_data::SIZE]>::try_from(bytes).is_ok_and(|figure| figure_data::number_ok(&figure));
+    whole(copy) && (!whole(now) || copy[..0x20] == now[..0x20])
+}
+
+/// Puts a kept copy of one of the user's figures back in its place, whole
+/// and as it was. The figure as it is now becomes a copy first, so this can
+/// be undone the same way.
+pub fn restore(app: &AppHandle, figure: &str, copy: &str) -> Result<(), String> {
+    let path = saved(app, figure)?;
+    let taken = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    restore_from(path, Path::new(copy), &backups(app)?, taken)?;
+    crate::omoio_log::line(&format!(
+        "Figure {}: put back the copy {}",
+        path.file_name().unwrap_or_default().to_string_lossy(),
+        Path::new(copy).file_name().unwrap_or_default().to_string_lossy()
+    ));
+    Ok(())
+}
+
+/// Windows' error for a file another program has open (ERROR_SHARING_VIOLATION).
+const IN_USE: i32 = 32;
+
+/// The figure's file is opened for Omoio alone. Every emulator keeps the file
+/// open for as long as the figure is on its portal (Cemu's `skyFile`, RPCS3's
+/// `skylander::sky_file`, Dolphin's `m_sky_file`), so while one has it this
+/// fails and nothing is written, whatever the menu believes is on.
+fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Result<(), String> {
+    use std::io::{Read, Seek, Write};
+    use std::os::windows::fs::OpenOptionsExt;
+    let failed = |_| "Couldn't put that copy back. The figure is as it was.".to_string();
+    let (Some(name), Some(extension)) = (figure.file_name(), figure.extension()) else {
+        return Err("That isn't one of your saved figures.".to_string());
+    };
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(figure).map_err(|e| {
+        if e.raw_os_error() == Some(IN_USE) {
+            "That figure is on the portal. Take it off first, then put the copy back.".to_string()
+        } else {
+            failed(e)
+        }
+    })?;
+    let mut now = Vec::new();
+    file.read_to_end(&mut now).map_err(failed)?;
+    if !copies_of(figure, &now, backups).iter().any(|kept| kept.path == copy) {
+        return Err("That copy isn't of this figure, or isn't there anymore.".to_string());
+    }
+    // Read before the figure is kept, which can let the oldest copy go.
+    let bytes = std::fs::read(copy).map_err(failed)?;
+    keep_copy(name, extension, &now, backups, taken).map_err(failed)?;
+    file.rewind().map_err(failed)?;
+    let written = file.write_all(&bytes).and_then(|()| file.set_len(bytes.len() as u64)).and_then(|()| file.sync_all());
+    written.map_err(|_| "Couldn't write the figure's file. The figure as it was is among its earlier copies.".to_string())
 }
 
 /// The copies kept of one figure, oldest first, by the second in each name.
@@ -1240,6 +1339,69 @@ mod tests {
         assert_eq!(copies.len(), BACKUPS_KEPT);
         assert_eq!(copies[0], backups.join("King Pen.sky").join("93.sky"));
         assert_eq!(std::fs::read(&copies[BACKUPS_KEPT - 1]).unwrap(), played(made as u8 - 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_earlier_copy_goes_back_whole_and_can_be_undone() {
+        let root = scratch("put-back");
+        let figure = root.join("King Pen.sky");
+        let backups = root.join("Backups");
+        std::fs::write(&figure, played(9)).unwrap();
+        let rich = back_up_into(&figure, &backups, 100).unwrap().unwrap();
+        std::fs::write(&figure, played(1)).unwrap();
+        back_up_into(&figure, &backups, 200).unwrap();
+        // The one it already is isn't offered.
+        assert_eq!(copies_of(&figure, &played(1), &backups), [FigureCopy { path: rich.clone(), taken: 100 }]);
+
+        // As it is while the figure is on the portal: refused, and unchanged.
+        let on = std::fs::OpenOptions::new().read(true).write(true).open(&figure).unwrap();
+        assert!(restore_from(&figure, &rich, &backups, 300).unwrap_err().contains("on the portal"));
+        drop(on);
+        assert_eq!(std::fs::read(&figure).unwrap(), played(1));
+
+        std::fs::write(&figure, played(2)).unwrap();
+        restore_from(&figure, &rich, &backups, 300).unwrap();
+        assert_eq!(std::fs::read(&figure).unwrap(), played(9));
+        let undo = backups.join("King Pen.sky").join("300.sky");
+        assert_eq!(std::fs::read(&undo).unwrap(), played(2), "what it was is kept");
+        restore_from(&figure, &undo, &backups, 400).unwrap();
+        assert_eq!(std::fs::read(&figure).unwrap(), played(2));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_oldest_copy_can_go_back_when_keeping_the_figure_lets_it_go() {
+        let root = scratch("put-back-oldest");
+        let figure = root.join("King Pen.sky");
+        let backups = root.join("Backups");
+        for n in 0..BACKUPS_KEPT as u8 {
+            std::fs::write(&figure, played(n)).unwrap();
+            back_up_into(&figure, &backups, 100 + u64::from(n)).unwrap();
+        }
+        std::fs::write(&figure, played(77)).unwrap();
+        restore_from(&figure, &backups.join("King Pen.sky").join("100.sky"), &backups, 900).unwrap();
+        assert_eq!(std::fs::read(&figure).unwrap(), played(0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_a_copy_of_the_same_figure_goes_back() {
+        assert!(can_replace(&played(1), &played(2)));
+        let mut another = played(1);
+        another[0] ^= 1;
+        assert!(!can_replace(&another, &played(2)), "another figure that had the name before");
+        assert!(!can_replace(&made_figure(601, 0x5001), &played(2)));
+        assert!(!can_replace(&played(1)[..512], &played(2)), "a copy cut short");
+        assert!(can_replace(&played(1), &played(2)[..512]), "a broken figure takes a whole copy");
+
+        let root = scratch("put-back-elsewhere");
+        let figure = root.join("King Pen.sky");
+        let outside = root.join("100.sky");
+        std::fs::write(&figure, played(1)).unwrap();
+        std::fs::write(&outside, played(2)).unwrap();
+        assert!(restore_from(&figure, &outside, &root.join("Backups"), 100).is_err());
+        assert_eq!(std::fs::read(&figure).unwrap(), played(1));
         let _ = std::fs::remove_dir_all(&root);
     }
 

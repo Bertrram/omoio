@@ -170,6 +170,8 @@ pub fn run() {
             commands::villains,
             commands::add_figures,
             commands::delete_figure,
+            commands::figure_copies,
+            commands::restore_figure,
             commands::close_portal_menu,
             commands::open_portal_menu,
             commands::portal_menu_family,

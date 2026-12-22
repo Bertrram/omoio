@@ -6,6 +6,7 @@ import {
   closePortalMenu,
   deleteFigure,
   figureCharacters,
+  figureCopies,
   figurePictures,
   figures as listFigures,
   latePadNote,
@@ -20,6 +21,7 @@ import {
   portalMenuFamily,
   portalMenuNote,
   refreshCommunity,
+  restoreFigure,
   villains as listVillains,
   type BattleClass,
   type Casing,
@@ -38,6 +40,7 @@ import adventureIcon from "./icons/adventures.svg";
 import itemIcon from "./icons/items.svg";
 import swapperIcon from "./icons/swappers.svg";
 import { image, node, svg } from "./menu/dom";
+import { attachCopies, chooseCopy, choosingCopy, closeCopies, pressCopy } from "./menu/earlier";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { act, acting, inTurn } from "./menu/turns";
@@ -2062,7 +2065,7 @@ function renderFoot(): HTMLElement {
     hints.push(["South", southWords(entry)]);
     if (entry && isOn(entry)) hints.push(["West", "Take off"]);
     const pair = pairOf(entry);
-    if (deletable(entry)) hints.push([HOLD, "Hold to delete"]);
+    if (deletable(entry)) hints.push([HOLD, "Hold to delete"], ["Start", "Earlier copies"]);
     else if (entry && pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
   const closing = !gettingPacks && !pickedTop;
@@ -2111,6 +2114,7 @@ function render() {
     ?.scrollIntoView({ block: "nearest" });
   panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   drawHold();
+  attachCopies(root);
 }
 
 /// The picture of a figure on the portal, by the name the portal gives it.
@@ -2647,6 +2651,7 @@ function press(input: string) {
     if (input === "East") void closePortalMenu();
     return;
   }
+  if (choosingCopy()) return pressCopy(input);
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
   const move = MOVES[input];
@@ -2670,6 +2675,7 @@ function press(input: string) {
   }
   if (input === "South") void act(choose);
   else if (input === "West") void act(takeOff);
+  else if (input === "Start") void act(earlierCopies);
   else if (input === "North") {
     if (deletable(tabs[tab]?.entries[at])) startHold("pad");
     else void act(pairUp);
@@ -2750,6 +2756,41 @@ async function finishHold() {
   });
 }
 
+// ---- putting back an earlier copy ----
+
+/// Lists the copies Omoio kept of the selected saved figure, to put one back
+/// when the figure has lost what it earned.
+async function earlierCopies() {
+  const entry = tabs[tab]?.entries[at];
+  if (!deletable(entry)) return;
+  const { name, figure } = entry;
+  if (isOn(entry)) {
+    return notify({ kind: "info", title: `Take ${name} off the portal first`, detail: "Then an earlier copy can be put back." });
+  }
+  try {
+    const copies = await figureCopies(figure.path);
+    if (copies.length === 0) {
+      return notify({ kind: "info", title: `No earlier copies of ${name}`, detail: "Omoio keeps one each time a changed figure goes on the portal." });
+    }
+    chooseCopy(name, copies, (copy) => void act(() => putBack(name, figure.path, copy.path)));
+  } catch (err) {
+    notify(problem(err, "Couldn't find that figure's copies."));
+  }
+}
+
+async function putBack(name: string, path: string, copy: string) {
+  try {
+    await restoreFigure(path, copy);
+    notify({ kind: "done", title: `The earlier copy of ${name} is back`, detail: "Put it on the portal to use it." });
+    // A trap's earlier copy can hold another villain.
+    [mine, villainList] = await Promise.all([listFigures(true), listVillains()]);
+    buildTabs();
+    render();
+  } catch (err) {
+    notify(problem(err, "Couldn't put that copy back."));
+  }
+}
+
 drive({
   press,
   render,
@@ -2815,6 +2856,7 @@ void onPortalMenu((state) => {
   else {
     shown = false;
     holding = null;
+    closeCopies();
   }
 });
 void show();

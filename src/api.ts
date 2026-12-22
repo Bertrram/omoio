@@ -1057,6 +1057,23 @@ export function deleteFigure(path: string): Promise<void> {
   return invoke("delete_figure", { path });
 }
 
+/// A kept copy of a figure's file, and when it was taken, in seconds.
+export interface FigureCopy {
+  path: string;
+  taken: number;
+}
+
+/// The earlier copies of a saved figure that differ from it, newest first.
+export function figureCopies(path: string): Promise<FigureCopy[]> {
+  return invoke("figure_copies", { path });
+}
+
+/// Puts an earlier copy of a saved figure back in its place. The figure as it
+/// is now is kept as a copy.
+export function restoreFigure(path: string, copy: string): Promise<void> {
+  return invoke("restore_figure", { path, copy });
+}
+
 /// The figures on the running game's portal, by slot, empty where none is.
 export function portalFigures(): Promise<string[]> {
   return invoke("portal_figures");
