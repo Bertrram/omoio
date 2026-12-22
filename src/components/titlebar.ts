@@ -9,6 +9,7 @@ import { store, type ViewId } from "../state";
 const PLACES: [ViewId, string][] = [
   ["library", "Library"],
   ["skylanders", "Skylanders"],
+  ["trophies", "Trophies"],
   ["catalogue", "Catalogue"],
   ["settings", "Settings"],
 ];
@@ -76,7 +77,7 @@ export function renderTitlebar(): HTMLElement {
   // the time played aren't lost to the next change of anything else.
   let playingBar: HTMLElement | null = null;
   let playingId: string | null = null;
-  store.subscribe(({ view, playing, showsSkylanders }) => {
+  store.subscribe(({ view, playing, games, showsSkylanders }) => {
     if ((playing?.title_id ?? null) !== playingId) {
       playingId = playing?.title_id ?? null;
       playingBar?.remove();
@@ -84,10 +85,15 @@ export function renderTitlebar(): HTMLElement {
       if (playingBar) normal.after(playingBar);
       normal.classList.toggle("gone", playing !== null);
     }
+    // A place that would be empty is left out.
+    const empty: Partial<Record<ViewId, boolean>> = {
+      skylanders: !showsSkylanders,
+      trophies: !games?.some((game) => game.console === "ps3"),
+    };
     for (const button of buttons) {
       const place = button.dataset.view as ViewId;
+      button.classList.toggle("gone", empty[place] === true && view !== place);
       const here = place === "settings" ? isSettings(view) : place === view;
-      if (place === "skylanders") button.classList.toggle("gone", !showsSkylanders);
       if (here) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }

@@ -697,6 +697,8 @@ export interface Trophies {
   sets: { id: string; title: string; trophies: Trophy[] }[];
   /// The game has trophies Omoio can't list until it has run once.
   waiting: boolean;
+  /// Its files can't be found, so Omoio can't tell which trophies it has.
+  missing: boolean;
 }
 
 export function gameTrophies(titleId: string): Promise<Trophies> {
@@ -1407,6 +1409,31 @@ export interface UsedSkylander {
 
 export function usedSkylanders(): Promise<UsedSkylander[]> {
   return invoke("used_skylanders");
+}
+
+/// A Skylanders figure on the Skylanders page, saved or not.
+export interface CollectedFigure extends Offer {
+  /// The games that read it, the oldest first.
+  games: SkylandersGame[];
+  /// Only the Wii U versions of those read it.
+  nintendo_only: boolean;
+  picture: string | null;
+  /// Its saved files by name, the last written first, each with when that
+  /// was, in seconds since the epoch.
+  saved: { name: string; at: number }[];
+}
+
+export interface SkylandersCollection {
+  /// The Skylanders games in the library, the oldest first.
+  games: SkylandersGame[];
+  figures: CollectedFigure[];
+  /// The pictures that are of no figure, by name: "element-air",
+  /// "class-giant", "villain-1001".
+  pictures: Record<string, string>;
+}
+
+export function skylandersCollection(): Promise<SkylandersCollection> {
+  return invoke("skylanders_collection");
 }
 
 /// What asking for the pictures came to: how many were kept, or, for a game

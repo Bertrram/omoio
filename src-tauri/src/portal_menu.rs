@@ -168,7 +168,7 @@ pub fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("figures"))
 }
 
-fn is_figure(path: &Path) -> bool {
+pub(crate) fn is_figure(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(e)))
@@ -748,7 +748,7 @@ pub fn characters(
     // Dolphin's does (backends/dolphin/portal.rs, `characters`): those, and
     // the ones read from the other emulators' makers beside them.
     let listed = listed.unwrap_or_default();
-    match from_the_others(app, &own) {
+    match from_the_others(&data_dir(app)?, &own) {
         Ok(others) => Ok(merge([listed, others].into_iter())),
         Err(_) if !listed.is_empty() => Ok(listed),
         Err(why) => Err(why),
@@ -757,8 +757,8 @@ pub fn characters(
 
 /// The characters kept from every other emulator's maker, each once by its
 /// number, in the order of the files' names.
-fn from_the_others(app: &AppHandle, own: &str) -> Result<Vec<Character>, String> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(data_dir(app)?)
+pub(crate) fn from_the_others(data: &Path, own: &str) -> Result<Vec<Character>, String> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(data)
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default();
     files.retain(|file| {

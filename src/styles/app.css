@@ -1375,60 +1375,6 @@ button {
 }
 
 /* ---------- trophies ---------- */
-.trophy-progress {
-  flex: none;
-  margin: 12px 0 4px;
-}
-.trophy-h {
-  margin-top: 16px;
-}
-.trophy {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 9px 4px;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink);
-  text-align: left;
-}
-.trophy-art {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 5px;
-  background: var(--raise);
-}
-.trophy.locked .trophy-art {
-  filter: grayscale(1);
-  opacity: 0.5;
-}
-.trophy.locked .setting-k {
-  color: var(--mute);
-}
-.trophy-words {
-  flex: 1;
-  min-width: 0;
-}
-.trophy-words > span {
-  display: block;
-}
-.trophy-facts {
-  flex: none;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--mute);
-}
-button.trophy:hover {
-  background: var(--raise);
-}
-button.trophy:active {
-  background: var(--raise2);
-}
-button.trophy:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: -2px;
-}
 
 /* ---------- playing ---------- */
 .playing-bar {
@@ -3428,50 +3374,6 @@ body:has(.emu-updating) .omoio-update {
 }
 
 /* ---------- Skylanders ---------- */
-.sky-list {
-  display: grid;
-  gap: 4px;
-}
-.sky-row {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 96px 72px 112px;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  padding: 6px 14px 6px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r);
-  text-align: left;
-  transition: background-color 0.12s;
-}
-.sky-row:hover {
-  background: var(--raise);
-}
-.sky-row:active {
-  background: var(--raise2);
-  transition: none;
-}
-.sky-row.on {
-  background: var(--brand-soft);
-  border-color: var(--brand);
-}
-.sky-name {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sky-fact {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--mute);
-  text-align: right;
-}
-.shell.with-detail .sky-row {
-  grid-template-columns: 46px minmax(0, 1fr) 84px 60px 104px;
-  gap: 8px;
-}
-
 /* A Skylander's picture on its element's colour, and its element with the
    symbol in that colour, sized by whatever they are put in. */
 .sky-art {
@@ -3511,14 +3413,4 @@ body:has(.emu-updating) .omoio-update {
 .sky-symbol {
   background: var(--tint);
   mask: center / contain no-repeat;
-}
-.d-art .sky-art {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: auto;
-  border-radius: 0;
-}
-.d-art .sky-art svg {
-  width: auto;
-  height: 56%;
 }

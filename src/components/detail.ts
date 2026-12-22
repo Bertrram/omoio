@@ -22,7 +22,6 @@ import {
   type Game,
   type Played,
   type Toy,
-  type UsedSkylander,
 } from "../api";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
 import { icon as barIcon } from "./icons";
@@ -35,11 +34,11 @@ import { menuButtonName, pickMenuButton } from "./menuButton";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { PLAY, startsWith } from "./startGame";
-import { openTrophies, TROPHIES_WAITING, trophyPicture, trophyProgress } from "./trophiesSheet";
+import { hasTrophies, trophyNote, trophyPicture, trophyProgress } from "../trophies";
 import { openUpdates } from "./updatesSheet";
 import { playTimeText, whenLabel } from "../playTime";
-import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
 import { store, type AppState } from "../state";
+import { openTrophies } from "../views/trophies";
 
 function formatSize(bytes: number): string {
   if (bytes <= 0) return "unknown";
@@ -570,15 +569,15 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const trophyCard = body.querySelector<HTMLElement>("#detail-trophies")!;
   const showTrophies = async () => {
     const trophies = await gameTrophies(game.title_id);
-    if (trophies.sets.length === 0 && !trophies.waiting) return;
+    if (!hasTrophies(trophies)) return;
     trophyCard.classList.remove("gone");
     const inside = trophyCard.querySelector<HTMLElement>(".card-b")!;
     const all = trophyCard.querySelector<HTMLButtonElement>("#detail-trophies-all")!;
-    all.onclick = () => openTrophies(game, trophies);
+    all.onclick = () => openTrophies(game.title_id);
     if (trophies.sets.length === 0) {
       all.classList.add("gone");
       inside.innerHTML = `<div class="note plain"></div>`;
-      inside.querySelector(".note")!.textContent = TROPHIES_WAITING;
+      inside.querySelector(".note")!.textContent = trophyNote(trophies);
       return;
     }
     const { text, percent } = trophyProgress(trophies);
@@ -684,28 +683,6 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     store.setSelected(null);
     store.setGames(await listGames());
   };
-}
-
-/// A Skylander's own page: how far it has come and what it has bought.
-function fillSkylander(body: HTMLElement, hero: HTMLElement, figure: UsedSkylander): void {
-  hero.replaceChildren(skylanderPicture(figure));
-  const upgrades = skylanderUpgrades(figure);
-  body.innerHTML = `
-    <div class="d-title"></div>
-    <div class="d-sub"></div>
-    <div class="note plain"></div>
-    <div class="sec">${skylanderFacts(figure).map(([label]) => row(label, "")).join("")}</div>
-    <div class="sec${upgrades.length > 0 ? "" : " gone"}">
-      <div class="sec-h">Upgrades</div>
-      ${upgrades.map(([label]) => row(label, "", "words")).join("")}
-    </div>
-  `;
-  body.querySelector(".d-title")!.textContent = figure.name;
-  body.querySelector(".d-sub")!.append(skylanderElement(figure));
-  body.querySelector(".note")!.textContent = skylanderNote(figure);
-  // Set through textContent, since the player wrote the nickname.
-  const values = [...skylanderFacts(figure), ...upgrades];
-  body.querySelectorAll(".row-v").forEach((value, at) => (value.textContent = values[at][1]));
 }
 
 /// A game from the catalogue: maybe owned, maybe never seen, so everything
@@ -857,7 +834,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   }
 }
 
-/// The panel on the right for a catalogue title and for a Skylander.
+/// The panel on the right for a catalogue title.
 export function renderDetail(): HTMLElement {
   const detail = document.createElement("aside");
   detail.className = "detail hidden";
@@ -873,10 +850,7 @@ export function renderDetail(): HTMLElement {
   const hero = detail.querySelector<HTMLElement>(".d-art")!;
   const body = detail.querySelector<HTMLElement>(".d-body")!;
 
-  detail.querySelector<HTMLButtonElement>(".d-close")!.onclick = () => {
-    store.setCatalogueSelected(null);
-    store.setSkylander(null);
-  };
+  detail.querySelector<HTMLButtonElement>(".d-close")!.onclick = () => store.setCatalogueSelected(null);
 
   let shownListing: string | null = null;
 
@@ -900,12 +874,6 @@ export function renderDetail(): HTMLElement {
       return;
     }
     shownListing = null;
-
-    if (!state.playing && state.view === "skylanders" && state.skylander) {
-      show(true);
-      fillSkylander(body, hero, state.skylander);
-      return;
-    }
 
     show(false);
   });

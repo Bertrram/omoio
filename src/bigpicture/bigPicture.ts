@@ -26,7 +26,7 @@ import {
   type Trophies,
 } from "../api";
 import { fitCovers, placeholderArt, tint } from "../components/art";
-import { trophyProgress } from "../components/trophiesSheet";
+import { hasTrophies, trophyProgress } from "../trophies";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, LIBRARY_SORTS, playedText, whenText, type LibrarySort } from "../playTime";
 import { store } from "../state";
@@ -1042,7 +1042,7 @@ function libraryGames(): Game[] {
 // ---- a game's page ----
 
 function gamePage(titleId: string, section: Section): Screen {
-  let trophies: Trophies = { sets: [], waiting: false };
+  let trophies: Trophies = { sets: [], waiting: false, missing: false };
   const screen: Screen = {
     section,
     first: () => "game:primary",
@@ -1109,7 +1109,7 @@ function gamePage(titleId: string, section: Section): Screen {
           kit.redraw(screen);
         });
       }
-      if (trophies.sets.length > 0 || trophies.waiting) {
+      if (hasTrophies(trophies)) {
         const shown = trophies;
         const button = navButton("bp-btn", "game:trophies", () => open(trophiesScreen(kit, game, section, shown)));
         button.dataset.game = titleId;

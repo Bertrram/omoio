@@ -2,6 +2,7 @@ pub mod archive;
 pub mod covers;
 mod backends;
 mod big_picture;
+mod collection;
 mod commands;
 mod controllers;
 mod cursor;
@@ -183,6 +184,7 @@ pub fn run() {
             commands::portal_figures,
             commands::portal_load,
             commands::portal_clear,
+            commands::skylanders_collection,
             commands::figure_pictures,
             commands::get_figure_pictures,
             commands::stop_figure_pictures,
