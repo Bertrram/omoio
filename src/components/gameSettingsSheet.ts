@@ -1,6 +1,7 @@
 import {
   gameSettings,
   setGameSettings,
+  settingsToCome,
   type ChosenSettings,
   type GameOption,
 } from "../api";
@@ -180,7 +181,8 @@ export async function openGameSettings(
   title: string,
   onSaved: () => void
 ): Promise<void> {
-  const { emulator, options, chosen: saved, reasons, common_groups, lighter } = await gameSettings(titleId);
+  const settings = await gameSettings(titleId);
+  const { emulator, options, chosen: saved, reasons, common_groups, lighter } = settings;
   defaultLabel = `${emulator} default`;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
@@ -283,7 +285,7 @@ export async function openGameSettings(
   function fillPanes() {
     commonPane.replaceChildren();
     advancedPane.replaceChildren();
-    if (options.length === 0) {
+    if (settingsToCome(settings)) {
       const empty = document.createElement("div");
       empty.className = "sheet-p";
       empty.textContent = "Start a game once and the full list of settings appears here.";

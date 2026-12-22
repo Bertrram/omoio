@@ -29,6 +29,7 @@ use crate::core::settings::Settings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::AppHandle;
 
+/// `OWN_PORTAL` in api.ts is the same key.
 const KEY: &str = "Controls\nPortal";
 const OWN: &str = "My own portal";
 const CHOICES: [&str; 2] = ["Omoio's portal", OWN];

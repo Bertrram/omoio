@@ -27,6 +27,7 @@ import {
   setPortalButton,
   setRegion,
   setStartInBigPicture,
+  settingsToCome,
   EMULATOR_OF,
   type Account,
   type ControllerView,
@@ -468,6 +469,9 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       if (options.length === 0) {
         list.append(row("opt:none", "Nothing to change yet", "", undefined, "Start the game once and its settings appear here."));
         return page;
+      }
+      if (settingsToCome(known)) {
+        list.append(h("p", "bp-list-note", "Start the game once and the rest of its settings appear here."));
       }
       const fallback = `${known.emulator} default`;
       if (store.get().playing?.title_id === game.title_id) {

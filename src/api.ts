@@ -395,6 +395,15 @@ export interface GameSettings {
   lighter: { key: string; value: string; hint: string } | null;
 }
 
+/// The one setting that is Omoio's own rather than the emulator's.
+const OWN_PORTAL = "Controls\nPortal";
+
+/// Whether the emulator's own settings are still to come. RPCS3 has none to
+/// offer until it has run once.
+export function settingsToCome(settings: GameSettings): boolean {
+  return settings.options.every((option) => option.key === OWN_PORTAL);
+}
+
 export function gameSettings(titleId: string): Promise<GameSettings> {
   return invoke("game_settings", { titleId });
 }
