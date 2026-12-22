@@ -6,7 +6,7 @@
 
 use crate::backends::rpcs3::overlay;
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 /// Where the game picture sits inside our window: right of the sidebar, and
@@ -27,6 +27,11 @@ pub struct Playing {
 pub struct Session {
     inner: Mutex<Option<Running>>,
 }
+
+/// Held while a session is closed off or its play time is added, so its
+/// watcher and whoever ends it for the next game never count a minute twice,
+/// and whoever comes second finds the interface told already.
+static CLOSING_OFF: Mutex<()> = Mutex::new(());
 
 /// A session as it ended, for the log kept of it.
 struct Ended {
@@ -79,6 +84,8 @@ struct Running {
 }
 
 impl Session {
+    /// Takes the place of whatever session is there, so the game before is
+    /// ended with `end_game` first.
     pub fn begin(&self, launched: crate::process_watch::Launched, playing: Playing) {
         *self.inner.lock().unwrap() = Some(Running {
             pid: launched.pid,
@@ -230,11 +237,17 @@ impl Session {
         })
     }
 
-    /// Adds what has been played since the last time to the game's lasting
-    /// total, while it runs.
-    fn count_play(&self, app: &AppHandle) {
-        let Some((title_id, seconds, counted)) =
-            self.inner.lock().unwrap().as_ref().map(|r| (r.playing.title_id.clone(), r.started.elapsed().as_secs(), r.counted))
+    /// Adds what has been played of the game started as `pid` since the last
+    /// time to its lasting total, while it runs.
+    fn count_play(&self, app: &AppHandle, pid: u32) {
+        let _turn = CLOSING_OFF.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((title_id, seconds, counted)) = self
+            .inner
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|r| r.pid == pid)
+            .map(|r| (r.playing.title_id.clone(), r.started.elapsed().as_secs(), r.counted))
         else {
             return;
         };
@@ -285,6 +298,66 @@ impl Session {
             .and_then(|playing| crate::backends::for_console(playing.console))
             .is_some_and(|backend| backend.closes_when_asked())
     }
+
+    /// Stops the emulator started as `pid` and waits for it to be gone. One
+    /// that has ended by itself is left alone, so a crash isn't kept as a
+    /// stop from Omoio.
+    fn stop_and_wait(&self, pid: u32) {
+        if self.has_ended(pid) {
+            return;
+        }
+        self.stop();
+        let give_up = std::time::Instant::now() + GONE_WITHIN;
+        while !self.has_ended(pid) && std::time::Instant::now() < give_up {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+/// How long a killed emulator is waited for. Windows ends it in a moment;
+/// the rest is room for a slow PC.
+const GONE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Ends the running game, if there is one, and closes its session off before
+/// returning. Its watcher only looks now and then, and the next game's
+/// session would come before it and lose the play time and the log. Never on
+/// the window's thread, as `stop` can wait.
+pub fn end_game(app: &AppHandle) {
+    let session = app.state::<Session>();
+    if let Some(pid) = session.pid() {
+        session.stop_and_wait(pid);
+        close_off(app, pid);
+    }
+}
+
+/// Takes down the session of the game started as `pid`, once, and tells the
+/// interface it is over. By the time this returns that is done, whoever did it.
+fn close_off(app: &AppHandle, pid: u32) {
+    let _turn = CLOSING_OFF.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(mut ended) = app.state::<Session>().end(pid) else {
+        return;
+    };
+    let ended_at = std::time::SystemTime::now();
+    // Cemu says why it won't start a game only in a message, which Omoio read
+    // and closed (backends::cemu::start_errors).
+    let refused = crate::backends::cemu::start_errors::take(pid);
+    ended.notes.extend(
+        crate::backends::for_console(ended.playing.console)
+            .map(|backend| backend.session_notes(pid))
+            .unwrap_or_default(),
+    );
+    // Read the log before anything else can overwrite it: a game started
+    // again at once starts the same emulator, which writes its log afresh.
+    let log = read_emulator_log(app, &ended, refused.as_ref());
+    if let Some(refused) = &refused {
+        say_refused(app, &ended.playing, &refused.shown, refused.is_vulkan());
+    }
+    let _ = app.emit("game-stopped", ended.playing.clone());
+    // Windows' report of a crash can take a few seconds to be written, so it
+    // is waited for on a thread of its own, and the window and the next game
+    // never wait on it.
+    let app = app.clone();
+    std::thread::spawn(move || keep_session_log(&app, ended, refused, log, ended_at));
 }
 
 #[cfg(windows)]
@@ -370,30 +443,7 @@ pub fn watch(app: AppHandle, pid: u32) {
             }
 
             if session.has_ended(pid) {
-                if let Some(mut ended) = session.end(pid) {
-                    let ended_at = std::time::SystemTime::now();
-                    // Cemu says why it won't start a game only in a message,
-                    // which Omoio read and closed (backends::cemu::start_errors).
-                    let refused = crate::backends::cemu::start_errors::take(pid);
-                    ended.notes.extend(
-                        crate::backends::for_console(ended.playing.console)
-                            .map(|backend| backend.session_notes(pid))
-                            .unwrap_or_default(),
-                    );
-                    // Read the log before anything else can overwrite it: a
-                    // game started again at once starts the same emulator,
-                    // which writes its log afresh.
-                    let log = read_emulator_log(&app, &ended, refused.as_ref());
-                    if let Some(refused) = &refused {
-                        say_refused(&app, &ended.playing, &refused.shown, refused.is_vulkan());
-                    }
-                    let _ = app.emit("game-stopped", ended.playing.clone());
-                    // Windows' report of a crash can take a few seconds to be
-                    // written, so it is waited for on a thread of its own,
-                    // and the window and the next game never wait on it.
-                    let app = app.clone();
-                    std::thread::spawn(move || keep_session_log(&app, ended, refused, log, ended_at));
-                }
+                close_off(&app, pid);
                 return;
             }
 
@@ -449,7 +499,7 @@ pub fn watch(app: AppHandle, pid: u32) {
             // that it won't start the game.
             if attached && counted_at.elapsed() >= COUNT_EVERY {
                 counted_at = std::time::Instant::now();
-                session.count_play(&app);
+                session.count_play(&app, pid);
             }
 
             if attached {
@@ -1087,7 +1137,7 @@ fn write_record(data_dir: &std::path::Path, logs: &std::path::Path, record: &Rec
         log.push_str(&format!("\n{note}\n"));
     }
 
-    let _one_writer = SESSIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _one_writer = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let _ = std::fs::write(record.log_file, &log);
 
     let session = LoggedSession {
@@ -1187,6 +1237,44 @@ mod tests {
         session.adopt_window(7);
         let ended = Ended { seconds: 2400, counted: 2340, ..session.end(1).unwrap() };
         assert_eq!(ended.uncounted(), Some(60));
+    }
+
+    fn ping(count: &str) -> std::process::Child {
+        std::process::Command::new("ping")
+            .args(["-n", count, "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    fn a_ps3_game() -> Playing {
+        Playing { title_id: "BLES01234".into(), title: "A game".into(), console: crate::core::console::Console::Ps3 }
+    }
+
+    #[test]
+    fn a_game_ended_for_the_next_one_is_gone_and_closed_off_once() {
+        let session = Session::default();
+        let child = ping("30");
+        let pid = child.id();
+        session.begin(crate::process_watch::Launched::from_child(&child), a_ps3_game());
+
+        session.stop_and_wait(pid);
+        let ended = session.end(pid).expect("still there to be closed off");
+        assert!(ended.stopped_by_us);
+        assert_eq!(ended.process.and_then(|process| process.exit_code()), Some(1), "gone before the next one starts");
+        assert!(session.end(pid).is_none(), "its watcher finds nothing left to close off");
+    }
+
+    #[test]
+    fn a_game_that_ended_by_itself_isnt_kept_as_stopped_by_omoio() {
+        let session = Session::default();
+        let mut child = ping("1");
+        let pid = child.id();
+        session.begin(crate::process_watch::Launched::from_child(&child), a_ps3_game());
+        child.wait().unwrap();
+
+        session.stop_and_wait(pid);
+        assert!(!session.end(pid).unwrap().stopped_by_us);
     }
 
     #[test]
