@@ -450,6 +450,16 @@ fn upgrade_language(picked: Option<&str>) -> &'static str {
     }
 }
 
+/// What to tell the player when the reader didn't finish. It ends with 1
+/// when it says why, in words for them. Any other ending is a crash, and
+/// what it wrote then is only for the log.
+fn why_it_failed(code: Option<i32>, said: &str) -> String {
+    match said.trim() {
+        said if code == Some(1) && !said.is_empty() => said.to_string(),
+        _ => "Couldn't read the pictures out of the game.".to_string(),
+    }
+}
+
 fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
@@ -486,13 +496,13 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         let _ = std::fs::remove_dir_all(&fresh);
         return Err("Stopped. The pictures from before are kept.".to_string());
     };
-    let finished = child.wait().is_ok_and(|status| status.success());
-    if !finished {
+    let ended = child.wait().ok();
+    if !ended.is_some_and(|status| status.success()) {
         let mut said = String::new();
         let _ = err.map(|mut err| err.read_to_string(&mut said));
         let _ = std::fs::remove_dir_all(&fresh);
-        let said = said.trim();
-        return Err(if said.is_empty() { "Couldn't read the pictures out of the game." } else { said }.to_string());
+        crate::omoio_log::line(&format!("The picture reader failed: {}", said.trim().replace(['\r', '\n'], " ")));
+        return Err(why_it_failed(ended.and_then(|status| status.code()), &said));
     }
     if READS_UPGRADES {
         crate::upgrades::note_none(game, &fresh);
@@ -520,6 +530,15 @@ mod tests {
         assert!(is_plain_id("0005000010140400"));
         assert!(!is_plain_id("..\\..\\Windows"));
         assert!(!is_plain_id(""));
+    }
+
+    #[test]
+    fn a_crash_of_the_reader_is_not_shown() {
+        let plain = "Couldn't read the pictures out of the game.";
+        assert_eq!(why_it_failed(Some(1), "Couldn't find a game's files in this folder.\n"), "Couldn't find a game's files in this folder.");
+        assert_eq!(why_it_failed(Some(1), "\n"), plain);
+        assert_eq!(why_it_failed(Some(101), "thread 'main' panicked at src\\main.rs:1:1:\nindex out of bounds"), plain);
+        assert_eq!(why_it_failed(None, "words"), plain);
     }
 
     #[test]
