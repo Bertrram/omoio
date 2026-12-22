@@ -207,7 +207,7 @@ async function keysBlock(): Promise<HTMLElement> {
       multiple: false,
       directory: false,
       title: "Choose your keys file",
-      filters: [{ name: "Keys file", extensions: ["txt"] }],
+      filters: [{ name: "Keys file", extensions: ["txt", "key", "keys"] }],
     });
     if (typeof picked !== "string") return;
     try {
