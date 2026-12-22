@@ -113,8 +113,9 @@ On PS3 and Wii U the menu talks to the emulator's own portal server, so a
 figure goes on in a moment and no emulator window opens for it. On PS3 that's
 RPCS3's server, in RPCS3 builds from 10 October 2026 on. On Wii U it's the
 server in Omoio's build of Cemu. Before a figure goes on, Omoio keeps a copy of
-its file in a Backups folder inside your figures folder, so a figure a game
-later calls broken can be put back as it was.
+its file in a Backups folder inside your figures folder. If a figure loses its
+level or a game calls it broken, pick it under Saved, press F2, or Menu on the
+pad, and choose an earlier copy to put back.
 
 In Spyro's Adventure on Wii, the menu works Dolphin's own Skylanders Manager out
 of sight: it puts figures on, takes them off and makes new ones. A figure made
@@ -124,8 +125,9 @@ in Cemu or RPCS3 works in Dolphin too.
 
 In Trap Team, traps go on one at a time, as on a real portal. The Villains tab
 shows all 46 villains, which ones you've caught and which of your traps holds
-each, and picking a villain puts its trap on. Omoio reads the villain from what
-the game saved in the trap. It only reads, and never writes to your figures.
+each, and picking a villain puts its trap on. A variant, such as Outlaw Brawl
+and Chain, shows under its own name. Omoio reads the villain from what the game
+saved in the trap. It only reads, and never changes what a game saved.
 
 <!-- A screenshot of the garage in SuperChargers goes here, once it has been
      played: design/screenshots/portal-garage.jpg -->
