@@ -96,6 +96,10 @@
   --kind-crystal: #ff9ad5;
   --kind-villain-sensei: #ff6b81;
 
+  /* The frame of a Soul Gem's upgrade and a Wow Pow, which stand apart from
+     the ones on the way to a path. 3:1 on the background. */
+  --upgrade-rare: #9a6be0;
+
   /* Each console's tag on a library tile, colours far apart, so the same
      game owned on more than one console tells apart at a glance: silver for
      the PS3, the light blue of the Wii U's boxes, the GameCube's indigo,

@@ -1411,6 +1411,40 @@ export function usedSkylanders(): Promise<UsedSkylander[]> {
   return invoke("used_skylanders");
 }
 
+/// A name and what it is about, in the game's own words. A button in it is
+/// `{attack1}`, `{attack2}`, `{attack3}` or `{jump}`.
+export interface UpgradeWords {
+  name: string;
+  description: string;
+}
+
+export interface SkylanderUpgrade extends UpgradeWords {
+  kind: "basic" | "path" | "soul_gem" | "wow_pow";
+  path: "left" | "right" | null;
+  /// Its place among its kind, on its own path, from 1.
+  order: number;
+  /// In gold, and the file its icon is in. Null where the game has none.
+  price: number | null;
+  icon: string | null;
+  bought: boolean;
+}
+
+export interface SkylanderUpgrades {
+  /// The left path and the right.
+  paths: UpgradeWords[];
+  /// Empty when none of the games Omoio has read knows them.
+  upgrades: SkylanderUpgrade[];
+  /// While there are none: a game in the library to get them from. `again`
+  /// is one whose pictures were got before Omoio read the upgrades.
+  read_from: { title_id: string; title: string; again: boolean } | null;
+}
+
+/// What a saved Skylander's upgrades are, by its file's name. Null for one
+/// that has none to show.
+export function skylanderUpgrades(name: string): Promise<SkylanderUpgrades | null> {
+  return invoke("skylander_upgrades", { name });
+}
+
 /// A Skylanders figure on the Skylanders page, saved or not.
 export interface CollectedFigure extends Offer {
   /// The games that read it, the oldest first.
