@@ -1024,6 +1024,7 @@ export function figures(playable = false): Promise<Figure[]> {
 }
 
 /// A Trap Team villain: caught or not, and the saved trap that holds it now.
+/// One in several traps is listed once for each, a variant by its own name.
 export interface Villain {
   id: number;
   name: string;

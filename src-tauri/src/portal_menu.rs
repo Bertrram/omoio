@@ -18,7 +18,7 @@ use crate::core::imaginators::{self, BattleClass, Casing};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
 use crate::core::vehicles::{self, Terrain};
-use crate::core::villains::{Villain, VILLAINS};
+use crate::core::villains::{variant_name, Villain, VILLAINS};
 use crate::session::Session;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -328,6 +328,29 @@ pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> 
     Ok(true)
 }
 
+/// A figure's file as the menu shows it: which character it is, when Omoio
+/// knows, and what a trap holds.
+fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
+    let id = character.map(|[id, _]| id);
+    Figure {
+        name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        path: path.to_string_lossy().into_owned(),
+        id,
+        variant: character.map(|[_, variant]| variant),
+        plain: character.is_some_and(|[id, variant]| figures::is_plain(id, variant)),
+        element: id.and_then(figures::element),
+        kind: id.map(figures::kind),
+        series: character.and_then(|[_, variant]| figures::series(variant)),
+        movement: id.and_then(figures::movement),
+        class: id.and_then(figures::class),
+        terrain: id.and_then(vehicles::terrain),
+        partner: id.and_then(vehicles::partner),
+        battle_class: id.and_then(imaginators::battle_class),
+        casing: character.and_then(|[id, variant]| imaginators::crystal(id, variant)).map(|crystal| crystal.casing),
+        holds: held(path, id),
+    }
+}
+
 /// The user's figure files, the ones used lately first, the rest by name.
 pub fn list(app: &AppHandle) -> Vec<Figure> {
     let Ok(dir) = folder(app) else {
@@ -346,26 +369,7 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
                 .map(|path| {
                     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let character = made.get(&file).copied().or_else(|| brought_crystal(&path));
-                    let holds = held(&path, character.map(|[id, _]| id));
-                    Figure {
-                        name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-                        path: path.to_string_lossy().into_owned(),
-                        id: character.map(|[id, _]| id),
-                        variant: character.map(|[_, variant]| variant),
-                        plain: character.is_some_and(|[id, variant]| figures::is_plain(id, variant)),
-                        element: character.and_then(|[id, _]| figures::element(id)),
-                        kind: character.map(|[id, _]| figures::kind(id)),
-                        series: character.and_then(|[_, variant]| figures::series(variant)),
-                        movement: character.and_then(|[id, _]| figures::movement(id)),
-                        class: character.and_then(|[id, _]| figures::class(id)),
-                        terrain: character.and_then(|[id, _]| vehicles::terrain(id)),
-                        partner: character.and_then(|[id, _]| vehicles::partner(id)),
-                        battle_class: character.and_then(|[id, _]| imaginators::battle_class(id)),
-                        casing: character
-                            .and_then(|[id, variant]| imaginators::crystal(id, variant))
-                            .map(|crystal| crystal.casing),
-                        holds,
-                    }
+                    described(&path, character)
                 })
                 .collect()
         })
@@ -414,7 +418,7 @@ fn caught_file(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Every Trap Team villain: which ones the user has caught and which saved
-/// trap holds each now.
+/// trap holds each now. One in several traps is there once for each.
 pub fn villains(app: &AppHandle) -> Vec<VillainState> {
     let traps: Vec<Figure> = list(app).into_iter().filter(|figure| figure.holds.is_some()).collect();
     let file = caught_file(app).ok();
@@ -430,24 +434,33 @@ pub fn villains(app: &AppHandle) -> Vec<VillainState> {
             let _ = std::fs::write(file, text);
         }
     }
-    VILLAINS
+    VILLAINS.iter().flat_map(|&villain| states(villain, caught.contains(&villain.id), &traps)).collect()
+}
+
+/// A villain in each trap that holds it, its variant form under its own
+/// name, or once in no trap.
+fn states(villain: Villain, caught: bool, traps: &[Figure]) -> Vec<VillainState> {
+    let mut found: Vec<VillainState> = traps
         .iter()
-        .map(|&villain| {
-            let trap = traps.iter().find_map(|trap| {
-                let holds = trap.holds.filter(|holds| holds.villain == villain.id)?;
-                Some(HeldIn {
-                    name: trap.name.clone(),
-                    path: trap.path.clone(),
-                    id: trap.id?,
-                    variant: trap.variant?,
-                    element: trap.element,
-                    variant_form: holds.variant,
-                    evolved: holds.evolved,
-                })
-            });
-            VillainState { villain, caught: caught.contains(&villain.id), trap }
+        .filter_map(|trap| {
+            let holds = trap.holds.filter(|holds| holds.villain == villain.id)?;
+            let name = holds.variant.then(|| variant_name(villain.id)).flatten().unwrap_or(villain.name);
+            let held = HeldIn {
+                name: trap.name.clone(),
+                path: trap.path.clone(),
+                id: trap.id?,
+                variant: trap.variant?,
+                element: trap.element,
+                variant_form: holds.variant,
+                evolved: holds.evolved,
+            };
+            Some(VillainState { villain: Villain { name, ..villain }, caught, trap: Some(held) })
         })
-        .collect()
+        .collect();
+    if found.is_empty() {
+        found.push(VillainState { villain, caught, trap: None });
+    }
+    found
 }
 
 /// Moves one of the user's saved figures to the Recycle Bin, and forgets
@@ -1048,6 +1061,20 @@ pub fn watch(app: AppHandle, pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_villain_in_two_traps_is_shown_in_each_and_a_variant_by_its_name() {
+        let trap = |file: &str, villain, variant| Figure {
+            holds: Some(Trapped { villain, variant, evolved: false }),
+            ..described(Path::new(file), Some([211, 0x3002]))
+        };
+        let traps = [trap("One.sky", 1016, false), trap("Two.sky", 1016, true), trap("Three.sky", 1009, false)];
+        let brawl = states(VILLAINS[15], true, &traps);
+        let shown: Vec<_> = brawl.iter().map(|s| (s.villain.name, s.trap.as_ref().unwrap().name.as_str())).collect();
+        assert_eq!(shown, [("Brawl and Chain", "One"), ("Outlaw Brawl and Chain", "Two")]);
+        let loose = states(VILLAINS[0], true, &traps);
+        assert_eq!((loose.len(), loose[0].trap.is_none(), loose[0].caught), (1, true, true));
+    }
 
     #[test]
     fn a_dolphin_list_kept_before_every_answer_counted_is_read_again() {

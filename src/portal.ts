@@ -1046,7 +1046,7 @@ function doesInSuperChargers(entry: Entry): string[] {
     ];
   }
   if (kind === "trap") {
-    const held = villainList.find((villain) => villain.id === entry.figure?.holds?.villain);
+    const held = villainList.find((villain) => villain.trap?.path === entry.figure?.path);
     if (held) return [`Opens ${held.name}'s Skystones card, and gives a special attack`];
   }
   const words = kind ? OLDER_PIECES[kind] : undefined;
@@ -1303,12 +1303,17 @@ function catchWith(villain: Villain): string {
   return `Catch it with ${/^[AEIOU]/.test(words) ? "an" : "a"} ${words} trap.`;
 }
 
+/// How many different villains these are: one in two traps counts once.
+function countVillains(villains: Villain[]): number {
+  return new Set(villains.map((villain) => villain.id)).size;
+}
+
 /// How many villains are caught, how many of those sit in a trap, and a bar
 /// that fills as the collection does.
 function renderTally(): HTMLElement {
-  const total = villainList.length;
-  const trapped = villainList.filter((villain) => villain.trap).length;
-  const caught = villainList.filter((villain) => villain.caught).length;
+  const total = countVillains(villainList);
+  const trapped = countVillains(villainList.filter((villain) => villain.trap));
+  const caught = countVillains(villainList.filter((villain) => villain.caught));
   const tally = node("div", "portal-tally");
   const said = node("div", "portal-count");
   said.append(node("b", "", String(caught)), node("span", "", `of ${total} villains caught`));
@@ -1355,6 +1360,7 @@ function villainTile(villain: Villain, index: number): HTMLElement {
     art.appendChild(badge);
   }
   if (fresh) art.appendChild(node("span", "portal-villain-new", "New"));
+  else if (villain.trap?.variant_form) art.appendChild(node("span", "portal-villain-new", "Variant"));
   tile.append(art, node("span", "portal-villain-name", villain.name));
   tile.onclick = () => {
     zone = "grid";
@@ -1376,6 +1382,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
   const line = node("div", "portal-kind");
   if (villain.element) emblem(line, villain.element, null);
   line.append(villain.element ? `${elementWords(villain.element)} villain` : "Kaos");
+  if (villain.trap?.variant_form) line.append(", variant");
   card.append(art, node("div", "portal-villain-card-name", villain.name), line);
   if (villain.trap) {
     card.appendChild(node("div", "portal-label", "In this trap"));
@@ -1403,7 +1410,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
     card.appendChild(node("div", "portal-label", `${elementWords(villain.element)} villains`));
     const row = node("div", "portal-kin");
     for (const other of kin) {
-      const spot = node("span", other.id === villain.id ? "portal-kin-villain me" : "portal-kin-villain");
+      const spot = node("span", other === villain ? "portal-kin-villain me" : "portal-kin-villain");
       const face = villainPicture(other);
       if (face) spot.appendChild(image(face));
       else spot.insertAdjacentHTML("beforeend", SLOT);
@@ -1427,8 +1434,8 @@ function renderTray(): HTMLElement {
     const name = node("div", "portal-tray-column-name");
     if (column.element) emblem(name, column.element, null);
     name.append(column.label);
-    const got = column.villains.filter((villain) => villain.caught).length;
-    const all = column.villains.length;
+    const got = countVillains(column.villains.filter((villain) => villain.caught));
+    const all = countVillains(column.villains);
     shown.append(name, node("div", got === all ? "portal-tray-column-n full" : "portal-tray-column-n", `${got} of ${all}`));
     for (const villain of column.villains) shown.appendChild(villainTile(villain, order.indexOf(villain)));
     columns.appendChild(shown);

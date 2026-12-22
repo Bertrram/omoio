@@ -70,6 +70,21 @@ pub const VILLAINS: [Villain; 46] = [
     villain(1046, "Eye Scream", Some(Dark)),
 ];
 
+/// The villain's variant form, for the six that have one. The first word is
+/// the game's own, from its table of figures (the English text in
+/// `init_setup.bld`: "16,Outlaw"), put before the name as the game does.
+pub fn variant_name(id: u16) -> Option<&'static str> {
+    Some(match id {
+        1013 => "Riot Shield Shredder",
+        1016 => "Outlaw Brawl and Chain",
+        1021 => "Steampunk Shrednaught",
+        1023 => "Steamed Broccoli Guy",
+        1025 => "Rebel Lob Goblin",
+        1032 => "Red Hot Tussle Sprout",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +94,15 @@ mod tests {
     fn every_villain_is_numbered_in_order() {
         for (at, each) in VILLAINS.iter().enumerate() {
             assert_eq!(each.id, 1001 + at as u16, "{}", each.name);
+        }
+    }
+
+    #[test]
+    fn a_variants_name_ends_in_its_villains() {
+        let variants: Vec<_> = VILLAINS.iter().filter_map(|v| Some((v.name, variant_name(v.id)?))).collect();
+        assert_eq!(variants.len(), 6);
+        for (name, variant) in variants {
+            assert!(variant.ends_with(name), "{variant}");
         }
     }
 
