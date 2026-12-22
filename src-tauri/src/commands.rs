@@ -2023,9 +2023,9 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
 /// The user's figure files, the ones used lately first. With `playable`, only
 /// those the running game reads, for the portal menu: a figure from a later
 /// game does nothing in an earlier one, and Nintendo's SuperChargers figures
-/// do nothing away from the Wii U. A file the user brought is kept, since
-/// Omoio can't tell which character it is, except a Creation Crystal, which
-/// it tells by the plain id in its first blocks.
+/// do nothing away from the Wii U. A file the user brought is kept whatever
+/// it is, so none of their own go missing, except a Creation Crystal, which
+/// only Imaginators has a place for.
 #[tauri::command]
 pub fn figures(app: AppHandle, playable: Option<bool>) -> Vec<crate::portal_menu::Figure> {
     use crate::core::figures::{game_from_title, reads};
@@ -2036,6 +2036,9 @@ pub fn figures(app: AppHandle, playable: Option<bool>) -> Vec<crate::portal_menu
     crate::portal_menu::list(&app)
         .into_iter()
         .filter(|figure| {
+            if figure.brought && figure.kind != Some(crate::core::figures::Kind::Crystal) {
+                return true;
+            }
             let character = figure.id.zip(figure.variant);
             game.is_none_or(|game| character.is_none_or(|(id, variant)| reads(game, id, variant)))
                 && console.is_none_or(|console| figure.id.is_none_or(|id| plays_on(console, id)))

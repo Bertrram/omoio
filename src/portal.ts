@@ -2511,7 +2511,9 @@ async function choose() {
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
   // game turns it away the same, so the menu says why.
-  const words = done && signed(entry) ? patchWords() : null;
+  // A Sensei the user brought can carry a factory signature.
+  const theirs = entry.figure?.brought && entry.figure.kind !== "crystal";
+  const words = done && signed(entry) && !theirs ? patchWords() : null;
   if (words) notify({ kind: "hint", ...words });
 }
 

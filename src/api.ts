@@ -986,9 +986,11 @@ export type Casing = "angel" | "pyramid" | "lantern" | "rune" | "reactor" | "aco
 export interface Figure {
   name: string;
   path: string;
-  /// Known for figures Omoio had the emulator make, null for the user's own files.
+  /// Null for a file that isn't a figure Omoio knows.
   id: number | null;
   variant: number | null;
+  /// A file the user brought, rather than one the emulator made.
+  brought: boolean;
   /// The character's plain figure, whichever number its emulator gave it.
   plain: boolean;
   element: FigureElement | null;

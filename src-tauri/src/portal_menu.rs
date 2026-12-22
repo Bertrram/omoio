@@ -7,7 +7,7 @@
 //! Settings, or new ones of any character, which the emulator's own figure
 //! maker makes into the same folder. Omoio never writes figure data itself;
 //! a Trap Team trap is read, for the villain it holds, and a file the user
-//! brought only as far as its plain first blocks, to tell a Creation Crystal.
+//! brought only as far as its plain first blocks, to tell which figure it is.
 //! Before a figure goes on, a copy of its file is kept aside (`back_up`).
 
 use crate::backends::{self, EmulatorBackend, Listed};
@@ -178,12 +178,14 @@ pub struct Figure {
     /// The file's name without its extension.
     pub name: String,
     pub path: String,
-    /// The character, for a figure Omoio had the emulator make, or for a
-    /// Creation Crystal the user brought, told from its file so the menu can
-    /// keep it with the crystals. Any other file the user brought has none,
-    /// and is listed in every game as before.
+    /// The character: noted when Omoio had the emulator make the figure, told
+    /// from the file for one the user brought. `None` for a file that isn't a
+    /// figure Omoio knows.
     pub id: Option<u16>,
     pub variant: Option<u16>,
+    /// A file the user brought. Listed in every game, but for a Creation
+    /// Crystal, whether or not the game reads it.
+    pub brought: bool,
     /// The character's plain figure (`figures::is_plain`).
     pub plain: bool,
     pub element: Option<Element>,
@@ -213,22 +215,23 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
     figure_data::trapped(&<[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).ok()?)
 }
 
-/// The id and variant of a Creation Crystal in a file the user brought. A
-/// file that isn't a figure's size isn't opened.
-fn brought_crystal(path: &Path) -> Option<[u16; 2]> {
+/// The id and variant of the figure in a file the user brought. A file that
+/// isn't a figure's size isn't opened.
+fn brought(path: &Path) -> Option<[u16; 2]> {
     if path.metadata().ok()?.len() != figure_data::SIZE as u64 {
         return None;
     }
-    crystal_in(&std::fs::read(path).ok()?)
+    figure_in(&std::fs::read(path).ok()?)
 }
 
-/// A crystal's id and variant, read from the figure's first two blocks,
-/// which no game encrypts. Nothing is decrypted, and a file whose own number
-/// doesn't check out isn't taken for a figure.
-fn crystal_in(bytes: &[u8]) -> Option<[u16; 2]> {
+/// A figure's id and variant, read from its first two blocks, which no game
+/// encrypts. Nothing is decrypted. A file whose own number doesn't check
+/// out isn't taken for a figure, nor is a character Omoio has no element for.
+fn figure_in(bytes: &[u8]) -> Option<[u16; 2]> {
     let figure = <[u8; figure_data::SIZE]>::try_from(bytes).ok()?;
     let id = figure_data::id(&figure);
-    (imaginators::is_crystal(id) && figure_data::number_ok(&figure)).then(|| [id, figure_data::variant(&figure)])
+    let known = figures::kind(id) != Kind::Character || figures::element(id).is_some();
+    (known && figure_data::number_ok(&figure)).then(|| [id, figure_data::variant(&figure)])
 }
 
 /// Which character each figure Omoio had made is, by file name.
@@ -338,6 +341,7 @@ fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
         path: path.to_string_lossy().into_owned(),
         id,
         variant: character.map(|[_, variant]| variant),
+        brought: false,
         plain: character.is_some_and(|[id, variant]| figures::is_plain(id, variant)),
         element: id.and_then(figures::element),
         kind: id.map(figures::kind),
@@ -369,8 +373,10 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
                 .filter(|path| path.is_file() && is_figure(path))
                 .map(|path| {
                     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let character = made.get(&file).copied().or_else(|| brought_crystal(&path));
-                    described(&path, character)
+                    match made.get(&file) {
+                        Some(&character) => described(&path, Some(character)),
+                        None => Figure { brought: true, ..described(&path, brought(&path)) },
+                    }
                 })
                 .collect()
         })
@@ -1224,20 +1230,21 @@ mod tests {
     }
 
     #[test]
-    fn a_crystal_the_user_brought_is_told_by_its_plain_first_blocks() {
-        assert_eq!(crystal_in(&made_figure(680, 0x5208)), Some([680, 0x5208]));
+    fn a_figure_the_user_brought_is_told_by_its_plain_first_blocks() {
+        assert_eq!(figure_in(&made_figure(680, 0x5208)), Some([680, 0x5208]));
         // One whose design Omoio has no name for is still a crystal.
-        assert_eq!(crystal_in(&made_figure(682, 0x5212)), Some([682, 0x5212]));
-        // Every other figure stays unknown, as it was.
-        assert_eq!(crystal_in(&made_figure(217, 0x3003)), None); // a trap
-        assert_eq!(crystal_in(&made_figure(601, 0x5000)), None); // King Pen
-        assert_eq!(crystal_in(&made_figure(16, 0x0000)), None); // Spyro
+        assert_eq!(figure_in(&made_figure(682, 0x5212)), Some([682, 0x5212]));
+        assert_eq!(figure_in(&made_figure(217, 0x3003)), Some([217, 0x3003])); // a trap
+        assert_eq!(figure_in(&made_figure(601, 0x5000)), Some([601, 0x5000])); // King Pen
+        assert_eq!(figure_in(&made_figure(16, 0x0000)), Some([16, 0x0000])); // Spyro
+        // A number no Skylander has.
+        assert_eq!(figure_in(&made_figure(9999, 0x0000)), None);
         // A file whose number doesn't check out, or isn't a figure's size.
         let mut broken = made_figure(680, 0x5208);
         broken[0x1E] ^= 0xFF;
-        assert_eq!(crystal_in(&broken), None);
-        assert_eq!(crystal_in(&made_figure(680, 0x5208)[..512]), None);
-        assert_eq!(crystal_in(&[made_figure(680, 0x5208), vec![0]].concat()), None);
+        assert_eq!(figure_in(&broken), None);
+        assert_eq!(figure_in(&made_figure(680, 0x5208)[..512]), None);
+        assert_eq!(figure_in(&[made_figure(680, 0x5208), vec![0]].concat()), None);
     }
 
     /// A folder of its own for one test, emptied first.
