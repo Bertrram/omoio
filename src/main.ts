@@ -19,7 +19,7 @@ import {
   playingGame,
 } from "./api";
 import { renderBigPicture } from "./bigpicture/bigPicture";
-import { renderPlayingBar, showPlayingNote } from "./components/playingBar";
+import { dropFirstStart, renderPlayingBar, showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
@@ -218,6 +218,7 @@ onPadNotFound(showPlayingNote);
 onGameRefused(({ message, opengl }) => store.setNotice(message, opengl));
 onGameStopped(() => {
   store.setGameFullscreen(false);
+  dropFirstStart();
   store.setPlaying(null);
   // A game quit from behind Big Picture is no longer waiting there.
   store.setBigPicture({ on: store.get().bigPicture, suspended: false });

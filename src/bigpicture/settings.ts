@@ -37,7 +37,7 @@ import {
   type Settings,
   type Toy,
 } from "../api";
-import { GROUP_TITLES } from "../components/gameSettingsSheet";
+import { GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
@@ -393,6 +393,29 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       if (store.get().playing?.title_id === game.title_id) {
         list.append(h("p", "bp-list-note", "Changes take effect the next time the game starts."));
       }
+      const lighter = known.lighter;
+      if (lighter) {
+        const now = known.chosen[lighter.key];
+        list.append(
+          row(
+            "opt:lighter",
+            "Picture size",
+            pictureSize(lighter.value, now),
+            async () => {
+              const picked = await kit.pick(
+                "Picture size",
+                [
+                  { value: "", label: "Standard" },
+                  { value: lighter.value, label: "Lighter" },
+                ],
+                now ?? ""
+              );
+              if (picked !== null && picked !== (now ?? "")) await save(known, lighter.key, picked);
+            },
+            lighter.hint
+          )
+        );
+      }
       let group = "";
       for (const option of options) {
         if (option.group !== group) {
@@ -452,11 +475,15 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
     const current = settings.chosen[option.key] ?? "";
     const picked = await kit.pick(option.label, choices, current);
     if (picked === null || picked === current) return;
+    await save(settings, option.key, picked);
+  }
+
+  async function save(settings: GameSettings, key: string, picked: string): Promise<void> {
     // Choosing the default removes the setting rather than writing a value,
     // so Omoio never states a preference the user did not express.
     const next = { ...settings.chosen };
-    if (picked === "") delete next[option.key];
-    else next[option.key] = picked;
+    if (picked === "") delete next[key];
+    else next[key] = picked;
     try {
       await setGameSettings(game.title_id, next);
       settings.chosen = next;

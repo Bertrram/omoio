@@ -89,7 +89,46 @@ pub async fn install_rpcs3(app: AppHandle, state: State<'_, InstallState>) -> Re
     let _installing = state.begin_install(&rpcs3::Rpcs3)?;
     state.cancel.store(false, Ordering::Relaxed);
     let cancel = state.cancel.clone();
-    rpcs3::install(app, cancel).await
+    let version = rpcs3::install(app.clone(), cancel).await?;
+    hold_rpcs3(&app, false)?;
+    Ok(version)
+}
+
+/// Whether RPCS3 stays as it is when the emulators are updated by themselves.
+fn hold_rpcs3(app: &AppHandle, hold: bool) -> Result<(), String> {
+    let file = settings_path(app)?;
+    let mut settings = Settings::load(&file);
+    if settings.hold_rpcs3 == hold {
+        return Ok(());
+    }
+    settings.hold_rpcs3 = hold;
+    settings.save(&file)
+}
+
+/// The RPCS3 builds Omoio can go back to, the newest first.
+#[tauri::command]
+pub fn previous_rpcs3(app: AppHandle) -> Vec<String> {
+    rpcs3::previous_versions(&app)
+}
+
+/// Goes back to one of them, and leaves RPCS3 there until the player asks for
+/// the newest one. Held first, so an update never undoes a way back that
+/// worked, and let go again when it didn't.
+#[tauri::command]
+pub async fn go_back_rpcs3(app: AppHandle, state: State<'_, InstallState>, version: String) -> Result<String, String> {
+    refuse_while_playing(&app, &rpcs3::Rpcs3)?;
+    let _installing = state.begin_install(&rpcs3::Rpcs3)?;
+    let held = Settings::load(&settings_path(&app)?).hold_rpcs3;
+    hold_rpcs3(&app, true)?;
+    let going = app.clone();
+    let back = tauri::async_runtime::spawn_blocking(move || rpcs3::go_back(&going, &version))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|back| back);
+    if back.is_err() {
+        hold_rpcs3(&app, held)?;
+    }
+    back
 }
 
 #[tauri::command]
@@ -218,71 +257,22 @@ pub async fn import_archive(
         .ok_or("Choose a games folder first.")?;
 
     tauri::async_runtime::spawn_blocking(move || {
-        let source = PathBuf::from(&path);
-        // A .zipx starts as a zip does, but holds methods Omoio's zip
-        // reader may not know, and a .rar given a .zip's name is still a
-        // .rar (core/picked.rs).
-        let name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let head = crate::backends::first_bytes(&source, crate::core::picked::HEAD).unwrap_or_default();
-        if crate::core::picked::other_archive(&name, &head) {
-            return Err(crate::backends::OTHER_ARCHIVE.to_string());
-        }
-        let kind = archive::detect_kind(&source)
-            .ok_or("That file isn't a .7z or .zip archive.")?;
-
-        // Answered from the names inside, before anything is unpacked: a dump
-        // that needs a key is refused in seconds rather than after the wait.
-        let names = archive::names(&source, kind).map_err(unreadable_archive)?;
-        if let Some(why) = crate::backends::refuses(&app, &names) {
-            return Err(why);
-        }
-
-        // Unpacking the same archive again would leave a second copy of the
-        // whole game behind the replaced library entry.
-        if let Some(game) = crate::backends::identify_packed(&names, &|name| archive::read_small(&source, kind, name)) {
-            let library = Library::load(&library_path(&app)?);
-            if library.games().iter().any(|had| had.title_id == game.title_id && had.path.exists()) {
-                return Err("That game is already in your library.".to_string());
+        let mut dest = unpack_archive(&app, Path::new(&path), &games_folder, &cancel)?;
+        let mut found = crate::backends::identify(&dest);
+        // An archive made of an archive, as sharing a folder twice leaves.
+        // One level is opened; the copy in between goes as soon as it is done.
+        if found.is_err() {
+            if let [inner] = archive::archives_inside(&dest).as_slice() {
+                let unpacked = unpack_archive(&app, inner, &games_folder, &cancel);
+                let _ = std::fs::remove_dir_all(&dest);
+                dest = unpacked?;
+                found = crate::backends::identify(&dest);
             }
         }
-
-        let needed = archive::unpacked_size(&source, kind).map_err(unreadable_archive)?;
-        let free = free_space(&games_folder);
-        if free.is_some_and(|free| free < needed) {
-            return Err(format!(
-                "This game needs {} GB unpacked and the drive has less than that free.",
-                needed / 1024u64.pow(3)
-            ));
-        }
-
-        let name = source
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .ok_or("That file has no name.")?;
-        let dest = archive::free_folder(&games_folder, &name);
-
-        let mut last_sent = 0u64;
-        let outcome = archive::extract(&source, kind, &dest, &cancel, &mut |done| {
-            // One event per percent rather than per chunk: 3900 files would
-            // otherwise flood the interface with redundant redraws.
-            let step = (needed / 100).max(1);
-            if done - last_sent >= step || done >= needed {
-                last_sent = done;
-                emit_import_progress(&app, "unpacking", done, needed);
-            }
-        })
-        .map_err(|e| {
-            let _ = std::fs::remove_dir_all(&dest);
-            unreadable_archive(e)
-        })?;
-        if outcome.is_err() {
-            return Err("cancelled".to_string());
-        }
-
-        emit_import_progress(&app, "identifying", needed, needed);
-        let game = match crate::backends::identify(&dest) {
+        let game = match found {
             Ok(game) => game,
             Err(e) => {
+                let e = if archive::archives_inside(&dest).is_empty() { e } else { ARCHIVES_INSIDE.to_string() };
                 // Nothing importable came out, so don't leave it behind.
                 let _ = std::fs::remove_dir_all(&dest);
                 return Err(for_an_archive(&e));
@@ -309,6 +299,80 @@ pub async fn import_archive(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+const ARCHIVES_INSIDE: &str =
+    "This archive holds other archives, not a game. Unpack it with another program, then import the game inside.";
+
+/// Unpacks one archive into a folder of its own in the games folder, once
+/// nothing says it can't be imported, and gives that folder.
+fn unpack_archive(
+    app: &AppHandle,
+    source: &Path,
+    games_folder: &Path,
+    cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<PathBuf, String> {
+    // A .zipx starts as a zip does, but holds methods Omoio's zip reader may
+    // not know, and a .rar given a .zip's name is still a .rar
+    // (core/picked.rs).
+    let name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let head = crate::backends::first_bytes(source, crate::core::picked::HEAD).unwrap_or_default();
+    if crate::core::picked::other_archive(&name, &head) {
+        return Err(crate::backends::OTHER_ARCHIVE.to_string());
+    }
+    let kind = archive::detect_kind(source).ok_or("That file isn't a .7z or .zip archive.")?;
+
+    // Answered from the names inside, before anything is unpacked: a dump
+    // that needs a key is refused in seconds rather than after the wait.
+    let names = archive::names(source, kind).map_err(unreadable_archive)?;
+    if let Some(why) = crate::backends::refuses(app, &names) {
+        return Err(why);
+    }
+
+    // Unpacking the same archive again would leave a second copy of the
+    // whole game behind the replaced library entry.
+    if let Some(game) = crate::backends::identify_packed(&names, &|name| archive::read_small(source, kind, name)) {
+        let library = Library::load(&library_path(app)?);
+        if library.games().iter().any(|had| had.title_id == game.title_id && had.path.exists()) {
+            return Err("That game is already in your library.".to_string());
+        }
+    }
+
+    // For an archive inside another, the outer one's files are on the drive
+    // already, so what is free is what is left for the game.
+    let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
+    if free_space(games_folder).is_some_and(|free| free < needed) {
+        return Err(format!(
+            "This game needs {} GB unpacked and the drive has less than that free.",
+            needed / 1024u64.pow(3)
+        ));
+    }
+
+    let name = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .ok_or("That file has no name.")?;
+    let dest = archive::free_folder(games_folder, &name);
+
+    let mut last_sent = 0u64;
+    let outcome = archive::extract(source, kind, &dest, cancel, &mut |done| {
+        // One event per percent rather than per chunk: 3900 files would
+        // otherwise flood the interface with redundant redraws.
+        let step = (needed / 100).max(1);
+        if done - last_sent >= step || done >= needed {
+            last_sent = done;
+            emit_import_progress(app, "unpacking", done, needed);
+        }
+    })
+    .map_err(|e| {
+        let _ = std::fs::remove_dir_all(&dest);
+        unreadable_archive(e)
+    })?;
+    if outcome.is_err() {
+        return Err("cancelled".to_string());
+    }
+    emit_import_progress(app, "identifying", needed, needed);
+    Ok(dest)
 }
 
 /// What an archive the zip or 7z reader couldn't read is told. The reader's
@@ -987,6 +1051,14 @@ pub fn session_prompt(app: AppHandle, log_file: String) -> Result<String, String
 #[tauri::command]
 pub fn playing_game(app: AppHandle) -> Option<Playing> {
     app.state::<Session>().playing()
+}
+
+/// What to say while the running game is prepared for its first start, and
+/// `None` once it has been.
+#[tauri::command]
+pub fn first_start(app: AppHandle) -> Option<String> {
+    let playing = app.state::<Session>().playing()?;
+    crate::backends::for_console(playing.console)?.first_start(&app, &playing.title_id)
 }
 
 #[tauri::command]
@@ -1855,15 +1927,17 @@ pub struct EmulatorUpdate {
     pub newest: String,
 }
 
-/// Every installed emulator that has a newer official release. Asked once at
-/// start. One whose release page could not be read is left out rather than
+/// Every installed emulator that has a newer official release. Looked for at
+/// start, when an RPCS3 the player went back to is left out, and when `asked`
+/// for. One whose release page could not be read is left out rather than
 /// holding up the rest.
 #[tauri::command]
-pub async fn emulator_updates(app: AppHandle) -> Vec<EmulatorUpdate> {
+pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate> {
     let mut behind: Vec<EmulatorUpdate> = Vec::new();
+    let held = !asked && settings_path(&app).is_ok_and(|file| Settings::load(&file).hold_rpcs3);
     for backend in crate::backends::all() {
         // Dolphin is listed once for each of its consoles.
-        if behind.iter().any(|update| update.name == backend.name()) {
+        if behind.iter().any(|update| update.name == backend.name()) || (held && backend.console() == Console::Ps3) {
             continue;
         }
         if backend.stays_as_it_is(&app) {

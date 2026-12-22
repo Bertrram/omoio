@@ -38,4 +38,15 @@ pub struct GameSettings {
     pub reasons: BTreeMap<String, String>,
     /// The groups the Common tab shows, in order.
     pub common_groups: Vec<String>,
+    /// The one choice above the settings, where the emulator has it.
+    pub lighter: Option<Lighter>,
+}
+
+/// A smaller picture for a PC the game is slow on: `key` set to `value`.
+/// Left alone, the picture is as Omoio sized it for the machine.
+#[derive(Serialize)]
+pub struct Lighter {
+    pub key: String,
+    pub value: String,
+    pub hint: String,
 }

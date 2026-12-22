@@ -42,13 +42,32 @@ fn parse_version(contents: &str) -> Option<String> {
     Some(trimmed[..len].to_string())
 }
 
-fn looks_like_pup(path: &Path) -> bool {
+const NOT_FIRMWARE: &str = "That file isn't PS3 firmware. Look for one named PS3UPDAT.PUP.";
+const EMPTY: &str = "That file is empty. Download it again.";
+const CUT_SHORT: &str = "That file is cut short, so its download didn't finish. Download it again.";
+
+/// Why this file can't be installed, if it can't. A PUP's header gives its
+/// own length and its data's, two big-endian numbers from byte 32, and RPCS3
+/// refuses a file shorter than the two together (Loader/PUP.h and PUP.cpp,
+/// `pup_error::expected_size`, RPCS3/rpcs3 7172747, read 22 December 2026).
+fn problem(path: &Path) -> Option<&'static str> {
     use std::io::Read;
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return false;
+    let Ok(file) = std::fs::File::open(path) else {
+        return Some(NOT_FIRMWARE);
     };
-    let mut magic = [0u8; 8];
-    file.read_exact(&mut magic).is_ok() && magic == PUP_MAGIC
+    let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    if size == 0 {
+        return Some(EMPTY);
+    }
+    let mut header = Vec::new();
+    if file.take(48).read_to_end(&mut header).is_err() || !header.starts_with(PUP_MAGIC) {
+        return Some(NOT_FIRMWARE);
+    }
+    let number = |at: usize| header.get(at..at + 8).map(|bytes| u64::from_be_bytes(bytes.try_into().unwrap()));
+    match number(32).zip(number(40)) {
+        Some((head, data)) if size >= head.saturating_add(data) => None,
+        _ => Some(CUT_SHORT),
+    }
 }
 
 // RPCS3 does the actual work: we hand it the file the user picked and let it
@@ -60,8 +79,8 @@ pub fn install(app: &AppHandle, pup: &Path) -> Result<String, String> {
     if !exe.exists() {
         return Err("Install RPCS3 first, then add the firmware.".to_string());
     }
-    if !looks_like_pup(pup) {
-        return Err("That file isn't PS3 firmware. Look for one named PS3UPDAT.PUP.".to_string());
+    if let Some(problem) = problem(pup) {
+        return Err(problem.to_string());
     }
     super::refuse_while_running(app)?;
 
@@ -87,7 +106,7 @@ pub fn install(app: &AppHandle, pup: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_like_pup, parse_version};
+    use super::{parse_version, problem, CUT_SHORT, EMPTY, NOT_FIRMWARE};
 
     struct TempFile(std::path::PathBuf);
 
@@ -105,21 +124,33 @@ mod tests {
         }
     }
 
-    #[test]
-    fn recognises_a_pup_by_its_magic() {
-        let good = TempFile::with("good.pup", b"SCEUF\0\0\0rest of the file");
-        assert!(looks_like_pup(&good.0));
+    /// A PUP whose header says it is 48 bytes long with `data` after it.
+    fn pup(data: u64) -> Vec<u8> {
+        let mut bytes = b"SCEUF\0\0\0".to_vec();
+        for number in [1, 0, 1, 48, data] {
+            bytes.extend_from_slice(&u64::to_be_bytes(number));
+        }
+        bytes
     }
 
     #[test]
-    fn rejects_files_that_are_not_pups() {
-        let wrong = TempFile::with("wrong.pup", b"PK\x03\x04not a pup at all");
-        let truncated = TempFile::with("short.pup", b"SCEUF");
-        let empty = TempFile::with("empty.pup", b"");
-        assert!(!looks_like_pup(&wrong.0));
-        assert!(!looks_like_pup(&truncated.0));
-        assert!(!looks_like_pup(&empty.0));
-        assert!(!looks_like_pup(std::path::Path::new("no-such-file.pup")));
+    fn takes_a_whole_pup() {
+        let mut bytes = pup(100);
+        bytes.extend_from_slice(&[7; 100]);
+        assert_eq!(problem(&TempFile::with("good.pup", &bytes).0), None);
+    }
+
+    #[test]
+    fn says_what_is_wrong_with_a_file_that_cannot_be_installed() {
+        assert_eq!(problem(&TempFile::with("empty.pup", b"").0), Some(EMPTY));
+        let mut cut = pup(100);
+        cut.extend_from_slice(&[7; 99]);
+        assert_eq!(problem(&TempFile::with("cut.pup", &cut).0), Some(CUT_SHORT));
+        assert_eq!(problem(&TempFile::with("header.pup", &cut[..20]).0), Some(CUT_SHORT));
+        assert_eq!(problem(&TempFile::with("odd.pup", &pup(u64::MAX)).0), Some(CUT_SHORT));
+        assert_eq!(problem(&TempFile::with("wrong.pup", b"PK\x03\x04not a pup").0), Some(NOT_FIRMWARE));
+        assert_eq!(problem(&TempFile::with("short.pup", b"SCEUF").0), Some(NOT_FIRMWARE));
+        assert_eq!(problem(std::path::Path::new("no-such-file.pup")), Some(NOT_FIRMWARE));
     }
 
     #[test]

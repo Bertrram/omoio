@@ -106,7 +106,7 @@ const WII_U_DISCS: [(&str, InfinityGame); 11] = [
 /// (the manifests Omoio's update check reads, backends/rpcs3/updates.rs),
 /// whose TITLE for each says Disney Infinity, and most in GameTDB too, read
 /// 4 November 2026. So a release missing here is still known by its name.
-const PS3: [(&str, InfinityGame); 16] = [
+pub(crate) const PS3: [(&str, InfinityGame); 16] = [
     ("BLUS30977", InfinityGame::One),
     ("BLES01842", InfinityGame::One),
     ("BLES01843", InfinityGame::One),

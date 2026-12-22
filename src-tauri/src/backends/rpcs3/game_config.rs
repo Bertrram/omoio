@@ -9,6 +9,14 @@
 //! nothing is defaulted on their behalf: guessing at these makes games
 //! slower, and only a setting someone asked for has a source behind it.
 //!
+//! The exception is what RPCS3's own settings database has for the game. RPCS3
+//! runs a game with those settings only while it has no file of its own
+//! ("Found custom config. Ignoring database config", Emu/System.cpp lines
+//! 1812 to 1852, RPCS3/rpcs3 7172747, read 22 December 2026), so the file
+//! Omoio writes has to carry them, or changing one setting would undo them.
+//! A note at the top of the file says which came from there, so they are never
+//! taken for the player's choices and follow the database when it changes.
+//!
 //! The list of settings is not ours either. It is read out of RPCS3's own
 //! `config.yml`, so every setting the installed build has is one Omoio can set,
 //! and a build that gains a setting next week gains it here too. A handful get
@@ -24,7 +32,13 @@ use tauri::AppHandle;
 /// one rather than on any kind of punctuation.
 const SEP: &str = "\n";
 
-pub use crate::core::game_settings::{Chosen, Setting};
+pub use crate::core::game_settings::{Chosen, Lighter, Setting};
+
+/// Starts the line that says what a file has from RPCS3's database, as JSON.
+/// A comment, which RPCS3's reader (yaml-cpp) passes over.
+const FROM_DATABASE: &str = "# From RPCS3's settings database: ";
+
+const RESOLUTION: &str = "Video\nResolution Scale";
 
 struct Curated {
     section: &'static str,
@@ -88,6 +102,10 @@ const CURATED: &[Curated] = &[
     choice("Core", "SPU Decoder", "SPU decoder", "As above, for the PS3's other processors.", &["Recompiler (LLVM)", "Recompiler (ASMJIT)", "Interpreter (dynamic)", "Interpreter (static)"]),
     choice("Core", "SPU Block Size", "SPU block size", "Larger blocks can be faster and can break games.", &["Safe", "Mega", "Giga"]),
     choice("Core", "SPU XFloat Accuracy", "SPU float accuracy", "Lower accuracy is faster and can corrupt graphics or physics.", &["Accurate", "Approximate", "Relaxed", "Inaccurate"]),
+    // RPCS3 reads it as it prepares the game, after the game's own file
+    // (Emu/Cell/PPUThread.cpp `jit_core_allocator` line 3879, Emu/System.cpp
+    // lines 1828 and 2077, RPCS3/rpcs3 7172747, read 22 December 2026).
+    number("Core", "Max LLVM Compile Threads", "Threads for preparing the game", "0 uses the whole processor, which makes a first start as short as it gets. If the PC gets too hot, try half its threads. A PC that switches itself off has a cooling or power problem of its own.", 0, 32),
     number("Core", "Preferred SPU Threads", "Preferred SPU threads", "0 lets RPCS3 decide, which is usually right.", 0, 6),
     switch("Core", "SPU loop detection", "SPU loop detection", "Occasionally helps games that stutter."),
     choice("Audio", "Renderer", "Audio backend", "Try another if sound crackles or is silent.", &["Cubeb", "XAudio2", "FAudio", "Null"]),
@@ -160,11 +178,128 @@ pub fn catalogue(app: &AppHandle) -> Vec<Setting> {
         .collect()
 }
 
-pub fn read(app: &AppHandle, title_id: &str) -> Chosen {
-    let Ok(text) = std::fs::read_to_string(config_path(app, title_id).unwrap_or_default()) else {
-        return Chosen::new();
+/// The smaller picture for this game: the PS3's own size where the picture is
+/// drawn larger, half of it where it isn't. `None` before RPCS3 has written
+/// its settings, and for a game whose size Omoio sets to fix it.
+pub fn lighter(app: &AppHandle, title_id: &str) -> Option<Lighter> {
+    if super::fixes::setting_reasons(title_id).iter().any(|(key, _)| *key == RESOLUTION) {
+        return None;
+    }
+    let text = std::fs::read_to_string(defaults_path(app).ok()?).ok()?;
+    let standard: u32 = entries(&text).into_iter().find(|(key, _)| key == RESOLUTION)?.1.parse().ok()?;
+    lighter_than(standard)
+}
+
+fn lighter_than(standard: u32) -> Option<Lighter> {
+    let value = match standard {
+        101.. => 100,
+        51..=100 => 50,
+        _ => return None,
     };
-    entries(&text).into_iter().collect()
+    let size = |scale: u32| format!("{} x {}", 1280 * scale / 100, 720 * scale / 100);
+    Some(Lighter {
+        key: RESOLUTION.to_string(),
+        value: value.to_string(),
+        hint: format!(
+            "Lighter draws the picture at {} instead of {}, which is less work for the graphics card. If the game is as slow after, the processor is what holds it back.",
+            size(value),
+            size(standard)
+        ),
+    })
+}
+
+/// What was chosen for this game. A setting that is only there because
+/// RPCS3's database has it for the game is RPCS3's default for it, not a
+/// choice. Lists are left out, as they can't be changed in Omoio.
+pub fn read(app: &AppHandle, title_id: &str) -> Chosen {
+    let text = std::fs::read_to_string(config_path(app, title_id).unwrap_or_default()).unwrap_or_default();
+    let mut chosen = split(&text).0;
+    chosen.retain(|_, value| !value.starts_with('\n'));
+    chosen
+}
+
+/// A game's file as what was chosen and what came from RPCS3's database. The
+/// second is `None` for a file without the note, one RPCS3 or an Omoio before
+/// 0.5.0 wrote, where everything counts as chosen.
+fn split(text: &str) -> (Chosen, Option<Chosen>) {
+    let copied: Option<Chosen> =
+        text.lines().find_map(|line| line.strip_prefix(FROM_DATABASE)).and_then(|note| serde_json::from_str(note).ok());
+    let mut chosen: Chosen = entries(text).into_iter().chain(lists(text)).collect();
+    if let Some(copied) = &copied {
+        chosen.retain(|key, value| copied.get(key) != Some(value));
+    }
+    (chosen, copied)
+}
+
+/// The file for what was chosen, over what RPCS3's database has.
+fn joined(mut database: Chosen, chosen: &Chosen) -> Result<String, String> {
+    database.retain(|key, _| !chosen.contains_key(key));
+    let note = serde_json::to_string(&database).map_err(|e| e.to_string())?;
+    database.extend(chosen.clone());
+    Ok(format!("{FROM_DATABASE}{note}\n{}", render(&database)))
+}
+
+/// Brings what a game's file has from RPCS3's database up to date before the
+/// game starts, since RPCS3 leaves its database out for a game with a file.
+pub fn refresh(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(config_path(app, title_id)?) else {
+        return Ok(());
+    };
+    match split(&text) {
+        (chosen, Some(_)) => write(app, title_id, &chosen),
+        _ => Ok(()),
+    }
+}
+
+/// The settings RPCS3 runs this game with.
+pub fn in_use(app: &AppHandle, title_id: &str) -> Chosen {
+    let read = |path: Result<PathBuf, String>| std::fs::read_to_string(path.ok()?).ok();
+    let mut all: Chosen = entries(&read(defaults_path(app)).unwrap_or_default()).into_iter().collect();
+    all.extend(match read(config_path(app, title_id)) {
+        Some(own) => entries(&own).into_iter().collect(),
+        None => database(app, title_id).unwrap_or_default(),
+    });
+    all
+}
+
+/// What RPCS3's own settings database has for this game, from the copy RPCS3
+/// keeps (rpcs3qt/config_database.cpp, `{ "games": { "<title id>": {
+/// "config": "<yaml>" } } }`). Empty when it has nothing for the game, `None`
+/// when there is no copy to read.
+fn database(app: &AppHandle, title_id: &str) -> Option<Chosen> {
+    let dir = super::install_dir(app).ok()?.join("GuiConfigs");
+    in_database(&std::fs::read_to_string(dir.join("config_database.dat")).ok()?, title_id)
+}
+
+fn in_database(text: &str, title_id: &str) -> Option<Chosen> {
+    let database: serde_json::Value = serde_json::from_str(text).ok()?;
+    let config = database.get("games")?.get(title_id).and_then(|game| game.get("config")?.as_str()).unwrap_or_default();
+    Some(entries(config).into_iter().chain(lists(config)).collect())
+}
+
+/// The lists `entries` leaves out, such as the libraries a game needs loaded
+/// from the firmware, each as the lines below its key, starting with a line
+/// break, which `emit` writes back as they are.
+fn lists(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut stack: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        let body = line.trim();
+        if body.starts_with('#') {
+            continue;
+        }
+        if !body.starts_with("- ") {
+            stack.truncate((line.len() - line.trim_start().len()) / 2);
+            stack.push(body.trim_end_matches(':'));
+            continue;
+        }
+        let key = stack.join(SEP);
+        match out.last_mut() {
+            Some((last, items)) if *last == key => items.push_str(&format!("\n{line}")),
+            _ => out.push((key, format!("\n{line}"))),
+        }
+    }
+    out
 }
 
 /// Reads the subset of YAML that RPCS3 writes: nested maps of scalars, two
@@ -176,7 +311,7 @@ fn entries(text: &str) -> Vec<(String, String)> {
 
     for line in text.lines() {
         let body = line.trim();
-        if body.is_empty() {
+        if body.is_empty() || body.starts_with('#') {
             continue;
         }
         let depth = (line.len() - line.trim_start().len()) / 2;
@@ -208,8 +343,10 @@ fn unquote(value: &str) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
-/// Writes only what was chosen. An empty set removes the file entirely, so the
-/// game goes back to being run exactly as RPCS3 would run it.
+/// Writes what was chosen, over what RPCS3's database has for the game, or
+/// had when the file was last written if the database can't be read. An empty
+/// set removes the file entirely, so the game goes back to being run
+/// exactly as RPCS3 would run it.
 pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
     let path = config_path(app, title_id)?;
 
@@ -223,7 +360,10 @@ pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), Str
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, render(chosen)).map_err(|e| e.to_string())
+    let database = database(app, title_id)
+        .or_else(|| split(&std::fs::read_to_string(&path).ok()?).1)
+        .unwrap_or_default();
+    std::fs::write(&path, joined(database, chosen)?).map_err(|e| e.to_string())
 }
 
 fn render(chosen: &Chosen) -> String {
@@ -246,7 +386,10 @@ fn emit(out: &mut String, entries: &[(Vec<&str>, &String)], depth: usize) {
         }
         let pad = "  ".repeat(depth);
         if entries[i].0.len() == depth + 1 {
-            out.push_str(&format!("{pad}{head}: {}\n", quote_if_needed(entries[i].1)));
+            match entries[i].1 {
+                list if list.starts_with('\n') => out.push_str(&format!("{pad}{head}:{list}\n")),
+                value => out.push_str(&format!("{pad}{head}: {}\n", quote_if_needed(value))),
+            }
         } else {
             out.push_str(&format!("{pad}{head}:\n"));
             emit(out, &entries[i..end], depth + 1);
@@ -340,6 +483,59 @@ mod tests {
             ("Video\nVulkan\nAdapter", "NVIDIA"),
         ]));
         assert_eq!(out, "Video:\n  Renderer: \"OpenGL\"\n  Vulkan:\n    Adapter: \"NVIDIA\"\n");
+    }
+
+    #[test]
+    fn what_rpcs3s_database_has_for_a_game_is_kept_under_what_was_chosen() {
+        let text = r#"{ "return_code": 0, "games": { "BLES00012": { "config":
+            "Core:\n  Libraries Control:\n    - libvdec.sprx:lle\n    - libdmux.sprx:lle\nVideo:\n  Frame limit: PS3 Native\n  Write Color Buffers: true" } } }"#;
+        assert_eq!(in_database(text, "BLES01689"), Some(Chosen::new()));
+        assert_eq!(in_database("not a database", "BLES00012"), None);
+
+        let mut all = in_database(text, "BLES00012").unwrap();
+        all.extend(chosen(&[("Video\nResolution Scale", "100"), ("Video\nWrite Color Buffers", "false")]));
+        assert_eq!(
+            render(&all),
+            "Core:\n  Libraries Control:\n    - libvdec.sprx:lle\n    - libdmux.sprx:lle\n\
+             Video:\n  Frame limit: \"PS3 Native\"\n  Resolution Scale: 100\n  Write Color Buffers: false\n"
+        );
+    }
+
+    #[test]
+    fn what_came_from_rpcs3s_database_never_becomes_the_players_choice() {
+        let then = chosen(&[
+            ("Core\nLibraries Control", "\n    - libvdec.sprx:lle"),
+            ("Video\nFrame limit", "PS3 Native"),
+            ("Video\nWrite Color Buffers", "true"),
+        ]);
+        // Frame limit is picked by the player too, the same as RPCS3 has it.
+        let picked = chosen(&[("Video\nFrame limit", "PS3 Native"), ("Video\nResolution Scale", "100")]);
+        let file = joined(then.clone(), &picked).unwrap();
+        let (read, copied) = split(&file);
+        assert_eq!(read, picked);
+        assert_eq!(copied.unwrap().len(), 2);
+
+        // RPCS3 dropped the entry: only what the player picked is left.
+        let after = joined(Chosen::new(), &read).unwrap();
+        assert_eq!(entries(&after).into_iter().collect::<Chosen>(), picked);
+        assert_eq!(split(&after), (picked, Some(Chosen::new())));
+
+        // Changed by hand below the note, a setting is the player's.
+        let by_hand = file.replace("Write Color Buffers: true", "Write Color Buffers: false");
+        assert_eq!(split(&by_hand).0["Video\nWrite Color Buffers"], "false");
+
+        // A file from before the note is all the player's.
+        assert_eq!(split(&render(&then)), (then, None));
+    }
+
+    #[test]
+    fn lighter_is_a_step_below_what_the_machine_draws() {
+        let to = |standard| lighter_than(standard).map(|lighter| lighter.value);
+        assert_eq!(to(300).as_deref(), Some("100"));
+        assert_eq!(to(150).as_deref(), Some("100"));
+        assert_eq!(to(100).as_deref(), Some("50"));
+        assert_eq!(to(50), None);
+        assert!(lighter_than(200).unwrap().hint.contains("1280 x 720 instead of 2560 x 1440"));
     }
 
     #[test]

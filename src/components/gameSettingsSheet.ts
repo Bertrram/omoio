@@ -21,6 +21,13 @@ const DEFAULT = "";
 /// "RPCS3 default", "Cemu default": named for the emulator of the open sheet.
 let defaultLabel = "Default";
 
+/// What the choice above the settings stands on. A size picked further down
+/// is neither of its two.
+export function pictureSize(lighter: string, chosen: string | undefined): string {
+  if (chosen === undefined) return "Standard";
+  return chosen === lighter ? "Lighter" : `${chosen}%`;
+}
+
 function control(
   option: GameOption,
   current: string,
@@ -173,7 +180,7 @@ export async function openGameSettings(
   title: string,
   onSaved: () => void
 ): Promise<void> {
-  const { emulator, options, chosen: saved, reasons, common_groups } = await gameSettings(titleId);
+  const { emulator, options, chosen: saved, reasons, common_groups, lighter } = await gameSettings(titleId);
   defaultLabel = `${emulator} default`;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
@@ -208,6 +215,34 @@ export async function openGameSettings(
   function refreshCount() {
     const n = Object.keys(chosen).length;
     changedCount.textContent = n === 0 ? "Nothing changed" : `${n} changed`;
+    showSize();
+  }
+
+  const size = document.createElement("select");
+  size.className = "select";
+  size.setAttribute("aria-label", "Picture size");
+  /// Follows the resolution when it is changed further down.
+  function showSize() {
+    if (!lighter) return;
+    const now = pictureSize(lighter.value, chosen[lighter.key]);
+    const names = ["Standard", "Lighter"];
+    if (!names.includes(now)) names.push(now);
+    size.replaceChildren(...names.map((name) => new Option(name, name, false, name === now)));
+  }
+  if (lighter) {
+    const row = document.createElement("div");
+    row.className = "setting";
+    const said = document.createElement("div");
+    said.innerHTML = `<div class="setting-k">Picture size</div><div class="setting-hint"></div>`;
+    said.querySelector<HTMLElement>(".setting-hint")!.textContent = lighter.hint;
+    row.append(said, size);
+    sheet.appendChild(row);
+    size.onchange = () => {
+      if (size.value === "Standard") delete chosen[lighter.key];
+      else chosen[lighter.key] = lighter.value;
+      fillPanes();
+      refreshCount();
+    };
   }
 
   const tabs = document.createElement("div");
@@ -236,26 +271,31 @@ export async function openGameSettings(
   searchWrap.appendChild(search);
   sheet.append(searchWrap, commonPane, advancedPane);
 
-  if (options.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "sheet-p";
-    empty.textContent =
-      "Start a game once and the full list of settings appears here.";
-    commonPane.appendChild(empty);
-  }
-
   // Emulators list the processor first. Picture is what people come here to
   // change, so each emulator names its groups for Common starting with it.
   const common = common_groups.flatMap((group) => options.filter((o) => o.common && o.group === group));
-  groupInto(commonPane, common, chosen, refreshCount, false, reasons);
-  const advanced = groupInto(advancedPane, options, chosen, refreshCount, true, reasons);
-
   const noMatch = document.createElement("div");
   noMatch.className = "sheet-p gone";
   noMatch.textContent = "No setting by that name.";
-  advancedPane.appendChild(noMatch);
+  let advanced: ReturnType<typeof groupInto> = [];
+  /// Built again when the picture size is picked above, so the resolution in
+  /// them says the same.
+  function fillPanes() {
+    commonPane.replaceChildren();
+    advancedPane.replaceChildren();
+    if (options.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "sheet-p";
+      empty.textContent = "Start a game once and the full list of settings appears here.";
+      commonPane.appendChild(empty);
+    }
+    groupInto(commonPane, common, chosen, refreshCount, false, reasons);
+    advanced = groupInto(advancedPane, options, chosen, refreshCount, true, reasons);
+    advancedPane.appendChild(noMatch);
+    filter();
+  }
 
-  search.oninput = () => {
+  function filter() {
     const q = search.value.trim().toLowerCase();
     let hits = 0;
     for (const { group, rows } of advanced) {
@@ -269,7 +309,9 @@ export async function openGameSettings(
       hits += shown;
     }
     noMatch.classList.toggle("gone", hits > 0);
-  };
+  }
+  search.oninput = filter;
+  fillPanes();
 
   function showTab(advancedOn: boolean) {
     commonTab.classList.toggle("on", !advancedOn);

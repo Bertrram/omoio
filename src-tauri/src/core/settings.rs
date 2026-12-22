@@ -24,6 +24,10 @@ pub struct Settings {
     /// (backends/cemu/release.rs).
     #[serde(default)]
     pub official_cemu: bool,
+    /// The player went back to an earlier RPCS3, which stays until they ask
+    /// for the newest one.
+    #[serde(default)]
+    pub hold_rpcs3: bool,
     /// How many played sessions to keep logs for.
     #[serde(default = "default_keep_sessions")]
     pub keep_sessions: usize,
@@ -138,6 +142,7 @@ impl Default for Settings {
             auto_update: true,
             auto_update_emulators: true,
             official_cemu: false,
+            hold_rpcs3: false,
             keep_sessions: default_keep_sessions(),
             set_up: false,
             tuned: false,
@@ -202,6 +207,7 @@ mod tests {
             auto_update: false,
             auto_update_emulators: false,
             official_cemu: true,
+            hold_rpcs3: true,
             keep_sessions: 5,
             set_up: true,
             tuned: true,
@@ -233,6 +239,7 @@ mod tests {
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
         assert!(loaded.official_cemu);
+        assert!(loaded.hold_rpcs3);
         assert_eq!(loaded.keep_sessions, 5);
         assert!(loaded.tuned);
         assert_eq!(loaded.tuned_scale, Some(200));
@@ -273,6 +280,7 @@ mod tests {
         assert!(!loaded.start_in_big_picture);
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
         assert!(!loaded.official_cemu, "Omoio's own build unless chosen otherwise");
+        assert!(!loaded.hold_rpcs3);
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");
         let _ = std::fs::remove_file(&path);
     }

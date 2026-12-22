@@ -305,6 +305,46 @@ fn with_main_window(toy: Option<Toy>) -> bool {
     matches!(toy, Some(Toy::Skylanders | Toy::Infinity | Toy::ToyPad))
 }
 
+/// What to say of a game RPCS3 has never drawn, since it first translates
+/// the whole game for this PC. Players took the wait for a hang and stopped it
+/// (Discord, October to December 2026).
+///
+/// Left out for a game whose settings leave no sign that it has drawn, since
+/// it would then be said at every start, for as long as the game is played.
+pub fn first_start(app: &AppHandle, title_id: &str) -> Option<&'static str> {
+    let cache = super::install_dir(app).ok()?.join("cache").join(title_id);
+    (!has_drawn(&cache) && stores_shaders(&super::game_config::in_use(app, title_id))).then_some(
+        "RPCS3 is preparing this game for its first start. It can take many minutes and happens once, so leave it running.",
+    )
+}
+
+/// Whether RPCS3 stores a shader as a game with these settings draws. It
+/// stores one as it builds it, which "Shader Interpreter only" never does, on
+/// Vulkan or OpenGL (VKGSRender.cpp lines 610 and 1974, GLGSRender.cpp lines
+/// 438 and 852), nor with the cache on disk switched off (rsx_cache.h line
+/// 239) or nothing drawn at all (RPCS3/rpcs3 7172747, read 22 December 2026).
+fn stores_shaders(settings: &super::game_config::Chosen) -> bool {
+    let is = |key: &str, value: &str| settings.get(key).is_some_and(|set| set == value);
+    !is("Video\nShader Mode", "Shader Interpreter only")
+        && !is("Video\nDisable On-Disk Shader Cache", "true")
+        && !is("Video\nRenderer", "Null")
+}
+
+/// Whether a game's cache holds a shader, which RPCS3 writes as the game
+/// draws, after the game's code is ready: `ppu-<hash>-<program>/shaders_cache/
+/// pipelines/<renderer>/<version>/<shader>.bin` (Emu/RSX/rsx_cache.h lines 243
+/// and 257, RPCS3/rpcs3 7172747, and Giants' own cache, read 22 December
+/// 2026). A first start stopped half way leaves code and no shaders.
+fn has_drawn(cache: &Path) -> bool {
+    let inside = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    inside(cache.to_path_buf())
+        .flat_map(|program| inside(program.join("shaders_cache").join("pipelines")))
+        .flat_map(inside)
+        .flat_map(inside)
+        .next()
+        .is_some()
+}
+
 pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     let exe = super::exe_path(app)?;
     if !exe.exists() {
@@ -332,6 +372,9 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     // its own over them.
     super::end_running(&exe);
     register(app, game)?;
+    if let Err(why) = super::game_config::refresh(app, &game.title_id) {
+        crate::omoio_log::line(&format!("RPCS3: couldn't bring {}'s settings up to date: {why}", game.title_id));
+    }
     prepare_gui_settings(app, super::controllers::keyboard_plays(app, &game.title_id))?;
     keep_pad_to_the_game(app);
     leave_fullscreen_to_omoio(app);
@@ -404,6 +447,32 @@ mod tests {
         assert_eq!(target_version(nothing_installed).as_deref(), Some("01.32"));
 
         assert_eq!(target_version("\u{b7}! nothing of the sort\n"), None);
+    }
+
+    #[test]
+    fn a_game_is_on_its_first_start_until_it_has_drawn() {
+        let cache = std::env::temp_dir().join(format!("omoio-first-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        assert!(!has_drawn(&cache));
+        let program = cache.join("ppu-2LKRfJ51PMCLf-EBOOT.BIN");
+        let shaders = program.join("shaders_cache").join("pipelines").join("vulkan").join("v1.95");
+        std::fs::create_dir_all(&shaders).unwrap();
+        std::fs::write(program.join("v8-kusa-8KoQcdp-znver3.obj.gz"), b"code").unwrap();
+        assert!(!has_drawn(&cache), "stopped while its code was being translated");
+        std::fs::write(shaders.join("1941A3676017517.bin"), b"shader").unwrap();
+        assert!(has_drawn(&cache));
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn a_first_start_is_only_told_where_rpcs3_stores_what_it_draws() {
+        let with = |key: &str, value: &str| {
+            stores_shaders(&[(format!("Video\n{key}"), value.to_string())].into_iter().collect())
+        };
+        assert!(with("Shader Mode", "Async Recompiler with Shader Interpreter"));
+        assert!(!with("Shader Mode", "Shader Interpreter only"));
+        assert!(!with("Disable On-Disk Shader Cache", "true"));
+        assert!(!with("Renderer", "Null"));
     }
 
     #[test]

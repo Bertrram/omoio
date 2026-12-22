@@ -34,6 +34,7 @@ import { firmwareActions } from "./firmware";
 import { nameOf } from "./padNames";
 import type { CatalogueSelection } from "../state";
 import { openGameSettings } from "./gameSettingsSheet";
+import { noticeFirstStart } from "./playingBar";
 import { openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
@@ -464,6 +465,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     try {
       await launchGame(game.title_id);
       store.setSelected(null);
+      void noticeFirstStart();
     } catch (err) {
       note.textContent = typeof err === "string" ? err : "Couldn't start this game.";
       play.disabled = false;

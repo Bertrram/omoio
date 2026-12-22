@@ -235,6 +235,12 @@ export function playingGame(): Promise<Playing | null> {
   return invoke("playing_game");
 }
 
+/// What to say while the running game is prepared for its first start, and
+/// null once it has been.
+export function firstStart(): Promise<string | null> {
+  return invoke("first_start");
+}
+
 export function setGameFullscreen(fullscreen: boolean): Promise<void> {
   return invoke("set_game_fullscreen", { fullscreen });
 }
@@ -369,6 +375,8 @@ export interface GameSettings {
   reasons: Record<string, string>;
   /// The groups the Common tab shows, in order.
   common_groups: string[];
+  /// A smaller picture for a PC the game is slow on: `key` set to `value`.
+  lighter: { key: string; value: string; hint: string } | null;
 }
 
 export function gameSettings(titleId: string): Promise<GameSettings> {
@@ -388,6 +396,8 @@ export interface Settings {
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
   auto_update_emulators: boolean;
+  /// The player went back to an earlier RPCS3, which stays until they ask.
+  hold_rpcs3: boolean;
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -1533,6 +1543,17 @@ export interface EmulatorUpdate {
   newest: string;
 }
 
-export function emulatorUpdates(): Promise<EmulatorUpdate[]> {
-  return invoke("emulator_updates");
+/// An RPCS3 the player went back to is left out unless they `asked`.
+export function emulatorUpdates(asked: boolean): Promise<EmulatorUpdate[]> {
+  return invoke("emulator_updates", { asked });
+}
+
+/// The RPCS3 builds Omoio can go back to, the newest first.
+export function previousRpcs3(): Promise<string[]> {
+  return invoke("previous_rpcs3");
+}
+
+/// Resolves to the version RPCS3 is at afterwards.
+export function goBackRpcs3(version: string): Promise<string> {
+  return invoke("go_back_rpcs3", { version });
 }

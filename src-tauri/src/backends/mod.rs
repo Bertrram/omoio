@@ -343,6 +343,13 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// What to say while the emulator prepares a game it has never drawn
+    /// anything of, when that takes minutes. `None` once it has drawn, so it
+    /// is asked again to know when to stop saying it.
+    fn first_start(&self, _app: &AppHandle, _title_id: &str) -> Option<String> {
+        None
+    }
+
     /// Why the emulator won't start the game it was started with `since`,
     /// worded for the person playing, when it has said so somewhere Omoio can
     /// read and will never open the game's window. Asked while waiting for
@@ -620,6 +627,7 @@ impl Drop for Process {
 /// When none takes it, says what Omoio saw where it can be sure (players got
 /// only "doesn't look like a game" with no idea why, October 2026).
 pub fn identify(path: &Path) -> Result<Game, String> {
+    let path = &unwrapped(path);
     match all().iter().find(|backend| backend.recognises(path)) {
         Some(backend) => backend.identify(path),
         None if games_inside(path) > 1 => Err(SEVERAL_GAMES.to_string()),
@@ -633,6 +641,22 @@ pub fn identify(path: &Path) -> Result<Game, String> {
         }
         None => Err(seen(path).unwrap_or_else(|| unknown_dump(all().iter().map(|backend| backend.console().short())))),
     }
+}
+
+/// The game's folder inside folders that each hold one folder and no game, as
+/// an archive made of a folder that was already packed once unpacks to. The
+/// folder itself when that leads to no game.
+fn unwrapped(path: &Path) -> std::path::PathBuf {
+    let mut at = path.to_path_buf();
+    while !all().iter().any(|backend| backend.recognises(&at)) {
+        let mut folders =
+            std::fs::read_dir(&at).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|inside| inside.is_dir());
+        match (folders.next(), folders.next()) {
+            (Some(only), None) => at = only,
+            _ => return path.to_path_buf(),
+        }
+    }
+    at
 }
 
 const INSIDE_A_PS3_GAME: &str =
@@ -743,6 +767,7 @@ pub fn refuses(app: &AppHandle, names: &[String]) -> Option<String> {
 /// and one level below, which is where a dump sits inside the folder an
 /// archive unpacked into.
 pub fn names_in(path: &Path) -> Vec<String> {
+    let path = &unwrapped(path);
     let list = |dir: &Path| -> Vec<std::path::PathBuf> {
         std::fs::read_dir(dir)
             .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
@@ -837,6 +862,23 @@ mod tests {
         assert!(identify(&root).is_err_and(|why| why != SEVERAL_GAMES), "the one dump's own PARAM.SFO is fake");
         std::fs::remove_dir_all(root.join("Spyro")).unwrap();
         assert!(identify(&root).unwrap_err().starts_with("This doesn't look like a game Omoio can play."));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_game_is_found_inside_folders_that_hold_only_it() {
+        let root = std::env::temp_dir().join(format!("omoio-wrapped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("Giants").join("Giants").join("BLES01689");
+        std::fs::create_dir_all(game.join("PS3_GAME")).unwrap();
+        std::fs::write(game.join("PS3_GAME").join("PARAM.SFO"), b"\0PSF").unwrap();
+        // The folder the game is in is enough: each emulator looks one down.
+        assert_eq!(unwrapped(&root), root.join("Giants").join("Giants"));
+        assert_eq!(unwrapped(&game), game);
+        assert!(names_in(&root).iter().any(|name| name.ends_with("PS3_GAME")));
+        // Two folders at a level is a choice Omoio doesn't make.
+        std::fs::create_dir_all(root.join("Other")).unwrap();
+        assert_eq!(unwrapped(&root), root);
         let _ = std::fs::remove_dir_all(&root);
     }
 

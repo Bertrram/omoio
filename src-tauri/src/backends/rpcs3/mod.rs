@@ -20,6 +20,7 @@ pub mod patches;
 #[cfg(windows)]
 pub mod portal;
 pub mod portal_ipc;
+mod previous;
 pub mod saves;
 pub mod updates;
 
@@ -308,11 +309,21 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     // Its files are held open while it runs, and an update that met one part
     // way through would leave RPCS3 half old, half new.
     refuse_while_running(&app)?;
+    // The build to go back to, unless this one is only being put in again.
+    let before = detect_version(&app).filter(|now| version_from_archive(&archive.name) != Some(now));
     INSTALLING.store(true, Ordering::Relaxed);
     let _installing = Installing;
     let extract_dir = dest_dir.clone();
     let archive_path_clone = archive_path.clone();
     let unpacked = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(before) = before {
+            // An update goes on without a way back rather than not at all.
+            let kept = crate::archive::names(&archive_path_clone, crate::archive::Kind::SevenZip)
+                .and_then(|names| previous::keep(&extract_dir, &before, &names).map_err(|e| e.to_string()));
+            if let Err(why) = kept {
+                crate::omoio_log::line(&format!("RPCS3: couldn't keep {before} to go back to: {why}"));
+            }
+        }
         sevenz_rust2::decompress_file(&archive_path_clone, &extract_dir)
     })
     .await
@@ -324,6 +335,30 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     let version = read_version(&exe).ok_or("RPCS3 installed but did not report a version")?;
     emit(&app, "done", 1, 1);
     Ok(version)
+}
+
+/// The builds from before the one installed that can be put back, the newest
+/// first.
+pub fn previous_versions(app: &AppHandle) -> Vec<String> {
+    match (install_dir(app), detect_version(app)) {
+        (Ok(dir), Some(installed)) => previous::before(&dir, &installed),
+        _ => Vec::new(),
+    }
+}
+
+/// Puts one of `previous_versions` back, and gives the version RPCS3 is at.
+pub fn go_back(app: &AppHandle, version: &str) -> Result<String, String> {
+    refuse_while_running(app)?;
+    if !previous_versions(app).iter().any(|kept| kept == version) {
+        return Err("That RPCS3 isn't kept any more. Open Settings again to see which ones are.".to_string());
+    }
+    INSTALLING.store(true, Ordering::Relaxed);
+    let _installing = Installing;
+    previous::restore(&install_dir(app)?, version).map_err(|e| {
+        crate::omoio_log::line(&format!("RPCS3: couldn't go back: {e}"));
+        "Couldn't put the previous RPCS3 back. Try again, or reinstall RPCS3 to get the newest one.".to_string()
+    })?;
+    read_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
 }
 
 async fn download(
@@ -565,6 +600,10 @@ impl super::EmulatorBackend for Rpcs3 {
         portal::close_after_game(pid)
     }
 
+    fn first_start(&self, app: &AppHandle, title_id: &str) -> Option<String> {
+        launch::first_start(app, title_id).map(str::to_string)
+    }
+
     fn refused_start(&self, app: &AppHandle, since: std::time::SystemTime) -> Option<String> {
         launch::refused_image(app, since).map(str::to_string)
     }
@@ -640,6 +679,7 @@ impl super::EmulatorBackend for Rpcs3 {
                 .map(|(key, reason)| (key.to_string(), reason.to_string()))
                 .collect(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
+            lighter: game_config::lighter(app, &game.title_id),
         })
     }
 
