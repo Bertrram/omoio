@@ -14,13 +14,14 @@ use crate::backends::{self, EmulatorBackend, Listed};
 use crate::core::console::Console;
 use crate::core::figure_data::{self, Trapped};
 use crate::core::figures::{self, Character, Class, Element, Kind, Movement};
+use crate::core::files::{change_list, read_list, replace};
 use crate::core::imaginators::{self, BattleClass, Casing};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
 use crate::core::vehicles::{self, Terrain};
 use crate::core::villains::{Villain, VILLAINS};
 use crate::session::Session;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -233,12 +234,10 @@ fn made_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("made-figures.json"))
 }
 
-fn made_list(app: &AppHandle) -> BTreeMap<String, [u16; 2]> {
-    made_file(app)
-        .ok()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+type Made = BTreeMap<String, [u16; 2]>;
+
+fn made_list(app: &AppHandle) -> Made {
+    made_file(app).ok().and_then(|file| read_list(&file).ok()).unwrap_or_default()
 }
 
 /// Remembers which character a new figure is, so the menu files it under
@@ -247,10 +246,12 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
     let (Ok(file), Some(name)) = (made_file(app), figure.file_name()) else {
         return;
     };
-    let mut list = made_list(app);
-    list.insert(name.to_string_lossy().into_owned(), [character.id, character.variant]);
-    if let Ok(text) = serde_json::to_string(&list) {
-        let _ = std::fs::write(file, text);
+    let kept = change_list(&file, |list: &mut Made| {
+        list.insert(name.to_string_lossy().into_owned(), [character.id, character.variant]);
+        true
+    });
+    if let Err(why) = kept {
+        crate::omoio_log::line(&format!("Couldn't note which character {} is: {why}", name.to_string_lossy()));
     }
 }
 
@@ -268,8 +269,7 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     let Some(name) = figure.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return;
     };
-    let mut list = made_list(app);
-    let Some(&[id, variant]) = list.get(&name) else {
+    let Some(&[id, variant]) = made_list(app).get(&name) else {
         return;
     };
     let Some(right) = figures::item_variant(id, variant) else {
@@ -277,9 +277,11 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     };
     match correct_file(figure, id, variant, right) {
         Ok(true) => {
-            list.insert(name.clone(), [id, right]);
-            if let (Ok(file), Ok(text)) = (made_file(app), serde_json::to_string(&list)) {
-                let _ = std::fs::write(file, text);
+            if let Ok(file) = made_file(app) {
+                let _ = change_list(&file, |list: &mut Made| {
+                    list.insert(name.clone(), [id, right]);
+                    true
+                });
             }
             crate::omoio_log::line(&format!("Figure {name}: variant {variant:#06x} put right as {right:#06x}"));
         }
@@ -322,7 +324,7 @@ pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> 
     if !copy.exists() {
         std::fs::write(&copy, &bytes)?;
     }
-    std::fs::write(figure, fixed)?;
+    replace(figure, fixed)?;
     Ok(true)
 }
 
@@ -414,18 +416,14 @@ fn caught_file(app: &AppHandle) -> Result<PathBuf, String> {
 /// trap holds each now.
 pub fn villains(app: &AppHandle) -> Vec<VillainState> {
     let traps: Vec<Figure> = list(app).into_iter().filter(|figure| figure.holds.is_some()).collect();
-    let file = caught_file(app).ok();
-    let mut caught: std::collections::BTreeSet<u16> = file
-        .as_ref()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
-    let known = caught.len();
-    caught.extend(traps.iter().filter_map(|trap| trap.holds.map(|holds| holds.villain)));
-    if caught.len() != known {
-        if let (Some(file), Ok(text)) = (file, serde_json::to_string(&caught)) {
-            let _ = std::fs::write(file, text);
-        }
+    let mut caught: BTreeSet<u16> = traps.iter().filter_map(|trap| trap.holds.map(|holds| holds.villain)).collect();
+    if let Ok(file) = caught_file(app) {
+        let _ = change_list(&file, |known: &mut BTreeSet<u16>| {
+            let before = known.len();
+            known.append(&mut caught);
+            caught.clone_from(known);
+            caught.len() != before
+        });
     }
     VILLAINS
         .iter()
@@ -463,11 +461,8 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
     };
-    let mut list = made_list(app);
-    if list.remove(&name).is_some() {
-        if let (Ok(file), Ok(text)) = (made_file(app), serde_json::to_string(&list)) {
-            let _ = std::fs::write(file, text);
-        }
+    if let Ok(file) = made_file(app) {
+        let _ = change_list(&file, |list: &mut Made| list.remove(&name).is_some());
     }
     if let Ok(dir) = data_dir(app) {
         let file = dir.join("settings.json");
