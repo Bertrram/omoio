@@ -540,6 +540,33 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
     Some(id)
 }
 
+fn library_game(app: &AppHandle, title_id: &str) -> Option<Game> {
+    let file = app.path().data_dir().ok()?.join("Omoio").join("library.json");
+    let library = crate::core::library::Library::load(&file);
+    let game = library.games().iter().find(|game| game.title_id == title_id).cloned();
+    game
+}
+
+/// Whether `use_opengl` can set this game: Cemu's own id for it has to be
+/// known, which for a disc image it is not before a first run that got as
+/// far as Cemu's log.
+pub fn can_use_opengl(app: &AppHandle, title_id: &str) -> bool {
+    library_game(app, title_id).is_some_and(|game| title_id_for(app, &game).is_some())
+}
+
+/// Puts one game on OpenGL, as its settings sheet does, and leaves what else
+/// was chosen for it.
+pub fn use_opengl(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    let game = library_game(app, title_id).ok_or("That game isn't in your library.")?;
+    let id = title_id_for(app, &game).ok_or(NOT_PLAYED_YET)?;
+    let install = install_dir(app)?;
+    let mut chosen = game_profile::read(&install, &id);
+    chosen.insert(game_profile::GRAPHICS_API.to_string(), "OpenGL".to_string());
+    game_profile::write(&install, &id, &game.title, &chosen)?;
+    crate::omoio_log::line(&format!("Cemu: {} put on OpenGL after Vulkan failed", game.title));
+    Ok(())
+}
+
 /// The title id Cemu knows a game by: the library game's, or a catalogue
 /// entry's own id, which is already Cemu's.
 fn cemu_title(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Option<String> {

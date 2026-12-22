@@ -22,6 +22,9 @@ use std::path::{Path, PathBuf};
 /// A section and key, joined as the settings sheet keys every setting.
 const SEP: char = '\n';
 
+/// The graphics API's key in the settings sheet.
+pub const GRAPHICS_API: &str = "Graphics\ngraphics_api";
+
 struct Offered {
     section: &'static str,
     key: &'static str,
@@ -326,7 +329,7 @@ mod tests {
         let text = std::fs::read_to_string(own_path(&install, ID)).unwrap();
         assert!(text.contains("cpuMode = Singlecore-Recompiler"), "{text}");
         assert!(text.contains("[Graphics]\ngraphics_api = 0"), "{text}");
-        assert_eq!(read(&install, ID), chosen(&[("Graphics\ngraphics_api", "OpenGL")]), "the shipped fix is no choice of ours");
+        assert_eq!(read(&install, ID), chosen(&[(GRAPHICS_API, "OpenGL")]), "the shipped fix is no choice of ours");
 
         write(&install, ID, "LEGO City Undercover", &chosen(&[("CPU\ncpuMode", "Auto")])).unwrap();
         let text = std::fs::read_to_string(own_path(&install, ID)).unwrap();

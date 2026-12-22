@@ -616,6 +616,16 @@ const DOLPHIN_NOISE: &[&str] = &[
 /// leaves room for a shader cache to load first, and is Omoio's own choice.
 pub const EARLY: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// What a player is told when Vulkan failed under Cemu. The button that goes
+/// with it, where Omoio can offer one, is `cemu::use_opengl`.
+pub const VULKAN_FAILED: &str =
+    "Cemu couldn't draw the game with Vulkan. A newer graphics driver can fix that. The Logs page has the details.";
+
+/// Whether Cemu gave up on Vulkan in this log (`CEMU_BEFORE_MSG`).
+pub fn vulkan_failed(log: &str) -> bool {
+    log.contains("Unrecoverable error in Vulkan ")
+}
+
 /// One line for the player when a game ended within `EARLY` of starting and
 /// the emulator's log says why. Players whose game closed at once couldn't
 /// tell what was wrong (Discord, Koveo, 8 December 2026; four PS3 players
@@ -626,6 +636,7 @@ pub const EARLY: std::time::Duration = std::time::Duration::from_secs(30);
 /// the official one (issue 43), so that is offered until it is the one used.
 pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -> Option<&'static str> {
     match console {
+        Console::WiiU if vulkan_failed(log) => Some(VULKAN_FAILED),
         Console::WiiU if crashed && other_cemu => Some(
             "Cemu crashed as the game started. If it happens every time, switch to the official Cemu on the Emulators screen. Your saves stay. The Logs page has the details.",
         ),
@@ -986,6 +997,8 @@ mod tests {
         assert!(!cemu(false).contains("official"), "nothing to switch to");
         assert!(cemu(true).contains("switch to the official Cemu"));
         assert_eq!(early_end(Console::WiiU, "", false, true), None);
+        let vulkan = "[20:31:39.880] Unrecoverable error in Vulkan swapchain\n[20:31:39.880] Msg: x";
+        assert_eq!(early_end(Console::WiiU, vulkan, true, true), Some(VULKAN_FAILED), "not a reason to change Cemu");
         let ps3 = |log: &str| early_end(Console::Ps3, log, false, false);
         assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
         assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")

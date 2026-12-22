@@ -260,9 +260,21 @@ export function onPadNotFound(handler: (message: string) => void): Promise<Unlis
 }
 
 /// When the emulator wouldn't start the game and said why, right before
-/// "game-stopped". The message is worded for the person playing.
-export function onGameRefused(handler: (message: string) => void): Promise<UnlistenFn> {
-  return listen<string>("game-refused", (event) => handler(event.payload));
+/// "game-stopped", or right after it when only the emulator's log told. The
+/// message is worded for the person playing. `opengl` is the game to try
+/// again with `useOpenGl`, when Vulkan failed for it.
+export interface Refused {
+  message: string;
+  opengl: string | null;
+}
+
+export function onGameRefused(handler: (refused: Refused) => void): Promise<UnlistenFn> {
+  return listen<Refused>("game-refused", (event) => handler(event.payload));
+}
+
+/// Puts one Wii U game on OpenGL. Its settings can put it back.
+export function useOpenGl(titleId: string): Promise<void> {
+  return invoke("use_opengl", { titleId });
 }
 
 export interface Machine {

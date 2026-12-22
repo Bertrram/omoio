@@ -55,6 +55,13 @@ const NO_KEY: &str = "Cemu couldn't read this disc image because its key isn't a
                       Add this disc's key under Emulators, Cemu, then start the game again.";
 const UNREAD: &str = "Cemu couldn't start the game.";
 
+/// Vulkan wouldn't start on this PC, and Cemu ends once it has said so
+/// (`VulkanCanvas.cpp` lines 38 to 45, v2.6-2), in English, as Omoio starts
+/// it. A PC with no Vulkan at all never gets here: Cemu then uses OpenGL by
+/// itself (`ActiveSettings::GetGraphicsAPI`, ActiveSettings.cpp lines 113 to
+/// 121).
+const NO_VULKAN: &str = "Error when initializing Vulkan renderer";
+
 /// Cemu's one question while a game starts, asked when the game has a
 /// shader cache only from before Cemu 1.25.0 and none newer
 /// (`LatteShaderCache_handleDeprecatedCacheFiles`, `LatteShaderCache.cpp`
@@ -90,6 +97,13 @@ pub struct Refusal {
     pub shown: String,
     /// All Cemu said, path and all, for the session's log.
     pub said: String,
+}
+
+impl Refusal {
+    /// Whether it was Vulkan that failed, which OpenGL may get round.
+    pub fn is_vulkan(&self) -> bool {
+        self.said.contains(NO_VULKAN)
+    }
 }
 
 /// A message Cemu put up, and whether it said the game won't start.
@@ -318,6 +332,8 @@ fn understand(said: &str, game: &str) -> Understood {
     let words = plain_words(said, game);
     let shown = if names_game && said.contains(KEYS_FILE) {
         NO_KEY.to_string()
+    } else if said.contains(NO_VULKAN) {
+        crate::core::ending::VULKAN_FAILED.to_string()
     } else if words.is_empty() {
         UNREAD.to_string()
     } else {
@@ -488,6 +504,17 @@ mod tests {
         let bad_line = understand("Error in keys.txt at line 3", GAME);
         assert!(!bad_line.ends_game, "names no game, so not a missing key");
         assert_eq!(bad_line.shown, "Cemu couldn't start the game: Error in keys.txt at line 3.");
+    }
+
+    #[test]
+    fn a_vulkan_error_is_told_from_any_other() {
+        let said = "Error when initializing Vulkan renderer:\nFailed to find a GPU with Vulkan support.";
+        let understood = understand(said, GAME);
+        assert_eq!(understood.shown, crate::core::ending::VULKAN_FAILED);
+        assert!(!understood.ends_game, "Cemu ends by itself, which is what makes it the reason");
+        let refusal = |said: &str| Refusal { shown: String::new(), said: said.to_string() };
+        assert!(refusal(said).is_vulkan());
+        assert!(!refusal("Failed to apply patches for graphic pack 'Vulkan fixes'").is_vulkan());
     }
 
     #[test]

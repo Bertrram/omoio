@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { CONSOLE_SHORT, type Console, type Game } from "../api";
+import { CONSOLE_SHORT, launchGame, useOpenGl, type Console, type Game } from "../api";
 import { fitCovers, placeholderArt } from "../components/art";
 import { rawgCredit } from "../components/rawgCredit";
 import { openImportSheet } from "../components/importSheet";
@@ -10,6 +10,23 @@ function formatSize(bytes: number): string {
   if (bytes <= 0) return "";
   const gb = bytes / 1024 ** 3;
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+/// Vulkan failed for this game, so it is put on OpenGL and started again.
+function openGlButton(titleId: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.className = "link-btn";
+  button.textContent = "Try OpenGL";
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await useOpenGl(titleId);
+      await launchGame(titleId);
+    } catch (err) {
+      store.setNotice(typeof err === "string" ? err : "Couldn't start this game.");
+    }
+  };
+  return button;
 }
 
 function gameCard(game: Game, mixed: boolean, selected: boolean): HTMLElement {
@@ -65,7 +82,7 @@ function gameCard(game: Game, mixed: boolean, selected: boolean): HTMLElement {
 }
 
 export function renderLibrary(): View {
-  const { games, search, notice, selected, libraryConsole } = store.get();
+  const { games, search, notice, noticeOpenGl, selected, libraryConsole } = store.get();
 
   // The library has not been read yet. Showing "No games yet" here would tell
   // someone with a shelf full of games that they have none, for a moment, every
@@ -97,6 +114,7 @@ export function renderLibrary(): View {
     const banner = document.createElement("div");
     banner.className = "notice";
     banner.textContent = notice;
+    if (noticeOpenGl) banner.append(" ", openGlButton(noticeOpenGl));
     content.appendChild(banner);
   }
 

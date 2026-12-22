@@ -1880,6 +1880,12 @@ pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>, offici
     crate::backends::cemu::install(app, official, cancel).await
 }
 
+/// Puts a Wii U game on OpenGL, offered after Vulkan failed for it.
+#[tauri::command]
+pub fn use_opengl(app: AppHandle, title_id: String) -> Result<(), String> {
+    crate::backends::cemu::use_opengl(&app, &title_id)
+}
+
 /// How many of the user's own keys Cemu has for disc images.
 #[tauri::command]
 pub fn cemu_keys(app: AppHandle) -> usize {
