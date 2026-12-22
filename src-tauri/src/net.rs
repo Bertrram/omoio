@@ -43,10 +43,13 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
-            use std::io::Write;
+            use std::io::{Read, Write};
             let mut held = Vec::new();
             for stream in listener.incoming().flatten() {
                 let mut stream = stream;
+                // Asked first: an answer that comes before the question is
+                // an error to the client.
+                let _ = stream.read(&mut [0; 1024]);
                 let _ = stream.write_all(says);
                 held.push(stream);
             }
