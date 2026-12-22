@@ -1,8 +1,11 @@
-import { CONSOLE_SHORT, type Game } from "../api";
+import { CONSOLE_SHORT, EMULATOR_OF, type Game } from "../api";
 import { fitCovers, pictureOf, showBehind } from "../components/art";
 import { openGame } from "../components/detail";
+import { EMULATORS, installer } from "../components/emulatorInstall";
+import { firmwareActions } from "../components/firmware";
 import { openImportSheet } from "../components/importSheet";
 import { libraryGames } from "../components/libraryRail";
+import { button, row, section } from "../components/settingRow";
 import { PLAY, startsWith } from "../components/startGame";
 import { playTimeText, whenLabel, whenText } from "../playTime";
 import { store } from "../state";
@@ -70,9 +73,9 @@ function gameCard(game: Game, mixed: boolean): HTMLElement {
 /// game, so what it says of a start that failed isn't lost to a new list.
 let carryOn: { key: string; element: HTMLElement } | null = null;
 
-function hero(game: Game): HTMLElement {
+function hero(game: Game, setUp: boolean): HTMLElement {
   const { rpcs3Version, firmwareVersion } = store.get();
-  const key = JSON.stringify([game, rpcs3Version, firmwareVersion, new Date().toDateString()]);
+  const key = JSON.stringify([game, setUp, rpcs3Version, firmwareVersion, new Date().toDateString()]);
   if (carryOn?.key === key) return carryOn.element;
 
   const element = document.createElement("div");
@@ -99,15 +102,58 @@ function hero(game: Game): HTMLElement {
   element.querySelector(".hero-name")!.textContent = game.title;
   showBehind(element.querySelector<HTMLElement>(".hero-behind")!, game);
   fitCovers(element.querySelector(".hero-art")!);
-  startsWith(element.querySelector<HTMLButtonElement>(".play")!, element.querySelector<HTMLElement>(".note")!, game);
+  startsWith(element.querySelector<HTMLButtonElement>(".play")!, element.querySelector<HTMLElement>(".note")!, game, setUp);
   element.querySelector<HTMLButtonElement>(".hero-open")!.onclick = (event) => openGame(game.title_id, event);
   carryOn = { key, element };
   return element;
 }
 
+/// What still has to be there before a game can be played, or null when
+/// nothing is missing. The emulators are asked about at start, and until they
+/// answer there is nothing to say.
+function setUpCard(games: Game[]): HTMLElement | null {
+  const { emulators, firmwareVersion } = store.get();
+  if (!emulators) return null;
+  const installed = (runs: string) => emulators.some((one) => EMULATOR_OF[one.console] === runs && one.version);
+  const rows: HTMLElement[] = [];
+
+  for (const { console: kind, games: what } of EMULATORS) {
+    const name = EMULATOR_OF[kind];
+    if (installed(name) || !games.some((game) => EMULATOR_OF[game.console] === name)) continue;
+    const get = row(name, `Your ${what} need it.`);
+    get.right.append(installer(kind, "Install"));
+    rows.push(get.row);
+  }
+  if (games.length === 0 && !EMULATORS.some((one) => installed(EMULATOR_OF[one.console]))) {
+    const choose = row("An emulator", "Pick the consoles you want to play, and Omoio gets the emulator for each.");
+    choose.right.append(button("Choose emulators", () => store.setView("emulators")));
+    rows.push(choose.row);
+  }
+  if (
+    installed("RPCS3") &&
+    firmwareVersion === null &&
+    (games.length === 0 || games.some((game) => game.console === "ps3"))
+  ) {
+    const firmware = row("PS3 firmware", "PS3 games need it. Download it free from Sony, then choose the file here.");
+    firmware.right.append(firmwareActions());
+    rows.push(firmware.row);
+  }
+  // With only a game missing, the page itself says so.
+  if (rows.length === 0) return null;
+  if (games.length === 0) {
+    const first = row("Your first game", "A folder, a disc image, or a .7z or .zip archive.");
+    first.right.append(button("Import game", openImportSheet));
+    rows.push(first.row);
+  }
+  const card = section("Finish setting up", ...rows);
+  card.classList.add("set-up");
+  return card;
+}
+
 /// What the page was drawn from, and the page. Handed back as it is while
 /// nothing in it changed, so opening a game and coming back finds the same
-/// tiles, scrolled and focused where they were.
+/// tiles, scrolled and focused where they were. Not with something left to set
+/// up: how far an install has come is only followed while it is on screen.
 let drawn: { from: unknown[]; view: View } | null = null;
 
 export function renderLibrary(): View {
@@ -120,9 +166,11 @@ export function renderLibrary(): View {
     state.librarySort,
     state.rpcs3Version,
     state.firmwareVersion,
+    state.emulators,
     new Date().toDateString(),
   ];
-  if (!drawn || from.some((value, at) => value !== drawn!.from[at])) drawn = { from, view: draw() };
+  const stale = drawn && !drawn.view.content.isConnected && drawn.view.content.querySelector(".set-up");
+  if (!drawn || stale || from.some((value, at) => value !== drawn!.from[at])) drawn = { from, view: draw() };
   return drawn.view;
 }
 
@@ -148,18 +196,22 @@ function draw(): View {
     content.appendChild(banner);
   }
 
+  const setUp = query || only ? null : setUpCard(games);
+  if (setUp) content.append(setUp);
+
   const last = games
     .filter((game) => game.last_played && game.available)
     .reduce<Game | null>((best, game) => (best && best.last_played >= game.last_played ? best : game), null);
-  if (last && !query && !only) content.append(hero(last));
+  if (last && !query && !only) content.append(hero(last, setUp !== null));
 
   if (games.length === 0) {
+    if (setUp) return view;
     const empty = emptyState("No games yet", "Import a game to add it to your library.");
-    const button = document.createElement("button");
-    button.className = "btn solid";
-    button.textContent = "Import game";
-    button.onclick = openImportSheet;
-    empty.appendChild(button);
+    const first = document.createElement("button");
+    first.className = "btn solid";
+    first.textContent = "Import game";
+    first.onclick = openImportSheet;
+    empty.appendChild(first);
     page.append(empty);
   } else if (shown.length === 0) {
     page.append(emptyState(`No games match "${query}"`, "Try a different name or title ID."));

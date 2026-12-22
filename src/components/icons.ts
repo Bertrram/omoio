@@ -14,6 +14,7 @@ const ICONS = {
   home: '<rect x="2" y="2.5" width="5" height="5" rx="1"/><rect x="9" y="2.5" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
   search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
   plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  check: '<path d="M3 8.5l3.2 3L13 4.5"/>',
   chevron: '<path d="M6 3.5L10.5 8 6 12.5"/>',
   screen: '<rect x="1.5" y="2.5" width="13" height="8.5" rx="1.5"/><path d="M5.5 13.5h5"/>',
 };

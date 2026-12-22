@@ -9,8 +9,9 @@ export const PLAY =
 /// Makes `play` start a game, with everything that can come before it: a
 /// warning when nobody can answer the game, the firmware a PS3 game needs,
 /// and what went wrong. All of it is said in `note`. The library and a game's
-/// page both start games through here.
-export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Game): void {
+/// page both start games through here. With `askedAbove` the page asks for the
+/// firmware already, so the note does only once a start has failed.
+export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Game, askedAbove = false): void {
   const label = play.querySelector("span")!;
   play.disabled = !game.available;
 
@@ -26,7 +27,7 @@ export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Gam
     note.after(firmwareActions());
   };
   const { rpcs3Version, firmwareVersion } = store.get();
-  if (game.console === "ps3" && game.set_up && game.available && rpcs3Version && firmwareVersion === null) {
+  if (!askedAbove && game.console === "ps3" && game.set_up && game.available && rpcs3Version && firmwareVersion === null) {
     askForFirmware();
   }
 

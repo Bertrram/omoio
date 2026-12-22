@@ -679,6 +679,174 @@ button {
   flex: 1;
 }
 
+/* ---------- first set-up ---------- */
+.sheet.setup {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: 760px;
+  /* As tall as its tallest step, so it stays still from one to the next. */
+  min-height: 436px;
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  overflow: hidden;
+}
+.setup-steps {
+  display: grid;
+  align-content: start;
+  gap: var(--s1);
+  padding: var(--s5) var(--s4);
+  background: var(--void);
+  border-right: 1px solid var(--line);
+  list-style: none;
+}
+.setup-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.setup-steps .now {
+  color: var(--ink);
+  font-weight: 650;
+}
+.setup-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  font: 650 11px/1 var(--mono);
+}
+.setup-n .ico {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.2;
+}
+.now .setup-n {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+}
+.done .setup-n {
+  background: var(--go);
+  border-color: var(--go);
+  color: var(--on-console);
+}
+.setup-skipped {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: var(--fs-small);
+}
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s5);
+  overflow-y: auto;
+}
+.setup-h {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+/* It takes the focus to be read out, not to be used. */
+.setup-h:focus {
+  outline: none;
+}
+.setup-mid {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+.setup-mid .setting {
+  padding: var(--s3) 0;
+}
+.setup-mid .setting:last-child {
+  border-bottom: none;
+}
+.setup-mid .setting > .row-actions {
+  flex: none;
+  padding: 0;
+}
+.setup-mid .text-in,
+.setup-mid .select {
+  width: 200px;
+}
+.setup-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: auto;
+  padding-top: var(--s5);
+}
+.setup-foot .btn {
+  min-width: 120px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  background: var(--raise);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.pick:has(:checked) {
+  background: var(--brand-soft);
+  border-color: var(--brand-lit);
+}
+.pick:active {
+  background: var(--raise2);
+}
+.pick:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.pick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--brand);
+  color-scheme: dark;
+  outline: none;
+}
+.pick span {
+  display: block;
+}
+.setup-tasks {
+  display: grid;
+  gap: var(--s2);
+  counter-reset: task;
+  list-style: none;
+}
+.setup-tasks li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  counter-increment: task;
+  font-size: 13px;
+}
+.setup-tasks li::before {
+  content: counter(task);
+  color: var(--mute);
+  font-family: var(--mono);
+}
+.setup-tasks li > span {
+  flex: 1;
+}
+.setup-tasks .small-btn {
+  min-width: 150px;
+}
+
 /* Said before a game that may not run well is imported, and listed after a
    scan. The better version is marked in the colour of Playable. */
 .warn-kicker {
@@ -1691,6 +1859,16 @@ button.trophy:focus-visible {
   font-size: var(--fs-head);
   font-weight: 650;
   letter-spacing: -0.01em;
+}
+/* What is left to set up, over everything else in the library. */
+.set.set-up {
+  max-width: 760px;
+  margin: 0;
+  padding: var(--s5) var(--s5) var(--s2);
+}
+/* Below the card the picture has no edge of the page to begin at. */
+.set-up + div .hero-behind {
+  mask-image: linear-gradient(to bottom, transparent, var(--void) 45%);
 }
 .content.bare > div > .notice {
   margin: var(--s5) var(--s5) 0;
