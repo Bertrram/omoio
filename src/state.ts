@@ -66,6 +66,9 @@ interface AppState {
   bigPicture: boolean;
   /// The running game is off the screen, waiting behind Big Picture.
   suspended: boolean;
+  /// How many times a redraw was asked for, so what is drawn only when it
+  /// changed is drawn again too.
+  redraws: number;
 }
 
 type Listener = (state: AppState) => void;
@@ -102,6 +105,7 @@ class Store {
     selected: null,
     bigPicture: false,
     suspended: false,
+    redraws: 0,
   };
   private listeners = new Set<Listener>();
 
@@ -155,6 +159,7 @@ class Store {
   /// Redraw without anything having changed. The catalogue needs it after
   /// fetching the list, where the state is the same but the answer is not.
   redraw(): void {
+    this.state = { ...this.state, redraws: this.state.redraws + 1 };
     this.notify();
   }
 

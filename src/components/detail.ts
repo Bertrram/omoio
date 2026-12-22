@@ -47,7 +47,7 @@ import { openUpdates } from "./updatesSheet";
 import { closeToyGuide, openToyGuide, toyGuideDue } from "./toyGuide";
 import { playedText } from "../playTime";
 import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
-import { whileStarting } from "../starts";
+import { isStarting, whileStarting } from "../starts";
 import { store } from "../state";
 import { openGameLanguage } from "../views/settings";
 
@@ -138,13 +138,15 @@ export function playSelected(): Promise<void> {
   return whileStarting(() => pressPlay());
 }
 
-function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
+function fillCover(hero: HTMLElement, game: Game): void {
   hero.innerHTML = game.cover
     ? `<img class="cover" src="${convertFileSrc(game.cover)}" alt="">`
     : placeholderArt(game.title_id, game.title);
   fitCovers(hero);
   if (game.cover_source === "rawg") hero.appendChild(rawgCredit());
+}
 
+function fill(body: HTMLElement, game: Game): void {
   body.innerHTML = `
     <div class="d-head">
       <div class="d-name"><div class="d-title"></div><div class="d-sub"></div><div class="d-played"></div></div>
@@ -205,8 +207,6 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   ]
     .filter(Boolean)
     .join(" · ");
-
-  body.querySelector<HTMLElement>(".d-played")!.textContent = playedText(game) ?? "";
 
   const note = body.querySelector<HTMLElement>("#detail-note")!;
   const play = body.querySelector<HTMLButtonElement>("#detail-play")!;
@@ -874,6 +874,28 @@ export function renderDetail(): HTMLElement {
   };
 
   let shownListing: string | null = null;
+  let shownGame: { title_id: string; cover: string; from: string } | null = null;
+
+  /// Fills the panel only when what it shows has changed, and never while
+  /// the game is being started: a question or an error between Play and the
+  /// game would be gone, and Play could be pressed again. What changes by
+  /// itself, the cover as it is found and the play time seconds after a game
+  /// ended, is written in on its own.
+  const showGame = (game: Game) => {
+    const { rpcs3Version, firmwareVersion, redraws } = store.get();
+    const { cover, cover_source, played_seconds, last_played, ...rest } = game;
+    const next = {
+      title_id: game.title_id,
+      cover: JSON.stringify([cover, cover_source, game.title]),
+      from: JSON.stringify([rest, rpcs3Version, firmwareVersion, redraws]),
+    };
+    const same = shownGame?.title_id === next.title_id ? shownGame : null;
+    if (same?.cover !== next.cover) fillCover(hero, game);
+    if (same && (same.from === next.from || isStarting())) next.from = same.from;
+    else fill(body, game);
+    body.querySelector<HTMLElement>(".d-played")!.textContent = playedText(game) ?? "";
+    shownGame = next;
+  };
 
   // The content makes room for the panel at once, and the panel slides over
   // the gap, so the grid is laid out once rather than on every frame.
@@ -885,6 +907,7 @@ export function renderDetail(): HTMLElement {
   store.subscribe((state) => {
     if (!state.playing && state.view === "catalogue" && state.catalogueSelected) {
       show(true);
+      shownGame = null;
       // Filled once per pick. Typing in the search box notifies too, and
       // refilling would ask for the same answers again on every letter.
       const picked = state.catalogueSelected.listing.key;
@@ -898,6 +921,7 @@ export function renderDetail(): HTMLElement {
 
     if (!state.playing && state.view === "skylanders" && state.skylander) {
       show(true);
+      shownGame = null;
       fillSkylander(body, hero, state.skylander);
       return;
     }
@@ -911,7 +935,8 @@ export function renderDetail(): HTMLElement {
         ? undefined
         : state.games?.find((g) => g.title_id === state.selected);
     show(Boolean(game));
-    if (game) fill(body, hero, game);
+    if (game) showGame(game);
+    else shownGame = null;
   });
 
   return detail;

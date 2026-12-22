@@ -7,9 +7,9 @@ import { store } from "../state";
 // the PUP from here themselves and points us at it.
 const SONY_FIRMWARE_PAGE = "https://www.playstation.com/en-us/support/hardware/ps3/system-software/";
 
-// Kept outside any one prompt: the game's panel is drawn afresh whenever the
-// store changes, and a prompt drawn mid-install has to show the install, not
-// offer to start a second one.
+// Kept outside any one prompt: the game's panel is drawn afresh each time it
+// opens, and a prompt drawn mid-install has to show the install, not offer to
+// start a second one.
 let installing = false;
 let failed: string | undefined;
 

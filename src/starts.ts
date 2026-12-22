@@ -13,11 +13,15 @@ export async function whileStarting<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+export function isStarting(): boolean {
+  return underWay > 0;
+}
+
 /// Whether a start is under way, or waits for its player's answer to
 /// something on screen, which is marked with `data-start-waits`. The game's
 /// panel keeps what it held when hidden.
 export function startWaits(): boolean {
-  if (underWay > 0) return true;
+  if (isStarting()) return true;
   const marked = document.querySelectorAll("[data-start-waits]");
   return [...marked].some((element) => !element.closest(".detail.hidden"));
 }
