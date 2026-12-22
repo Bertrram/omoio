@@ -127,72 +127,17 @@ struct PinnedKey {
 
 impl PinnedKey {
     fn matches(cert: &rustls::pki_types::CertificateDer<'_>) -> bool {
+        Self::pin_of(cert).is_some_and(|pin| pin == PINNED_KEY)
+    }
+
+    /// Read by rustls itself, so this is the very key it then checks the
+    /// server's signature with. A certificate can hold Sony's key elsewhere,
+    /// as in its name, and be signed for with another.
+    fn pin_of(cert: &rustls::pki_types::CertificateDer<'_>) -> Option<String> {
         use sha2::{Digest, Sha256};
-        let Ok((_, parsed)) = x509_public_key(cert) else {
-            return false;
-        };
-        let digest = Sha256::digest(parsed);
-        base64_encode(&digest) == PINNED_KEY
+        let key = rustls::server::ParsedCertificate::try_from(cert).ok()?.subject_public_key_info();
+        Some(base64_encode(&Sha256::digest(&key)))
     }
-}
-
-/// Pulls the SubjectPublicKeyInfo out of a DER certificate.
-///
-/// A certificate is a SEQUENCE whose first element is the TBSCertificate, and
-/// SubjectPublicKeyInfo is the last SEQUENCE inside it before the extensions.
-/// Rather than carry an X.509 parser for one field, this walks the DER far
-/// enough to find it, and refuses anything it does not recognise.
-fn x509_public_key(cert: &[u8]) -> Result<((), &[u8]), ()> {
-    // SubjectPublicKeyInfo always begins with a SEQUENCE holding the algorithm
-    // identifier, and for these certificates that is rsaEncryption. Finding
-    // that OID locates the field without decoding everything before it.
-    const RSA_OID: &[u8] = &[
-        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
-    ];
-    let start = cert
-        .windows(RSA_OID.len())
-        .position(|window| window == RSA_OID)
-        .ok_or(())?;
-
-    // Step back to the SEQUENCE header that opens SubjectPublicKeyInfo.
-    let (header, length) = der_header_before(cert, start)?;
-    Ok(((), &cert[header..header + length]))
-}
-
-/// Finds the SEQUENCE header immediately preceding `inner`, and returns where
-/// it starts and how long the whole element is.
-fn der_header_before(der: &[u8], inner: usize) -> Result<(usize, usize), ()> {
-    for start in (0..inner).rev() {
-        if der[start] != 0x30 {
-            continue;
-        }
-        let Some((length, header_len)) = der_length(&der[start + 1..]) else {
-            continue;
-        };
-        let total = 1 + header_len + length;
-        // The element has to begin just before the algorithm identifier and
-        // cover it, which pins down the right SEQUENCE.
-        if start + 1 + header_len == inner && start + total <= der.len() {
-            return Ok((start, total));
-        }
-    }
-    Err(())
-}
-
-fn der_length(bytes: &[u8]) -> Option<(usize, usize)> {
-    let first = *bytes.first()?;
-    if first < 0x80 {
-        return Some((first as usize, 1));
-    }
-    let count = (first & 0x7f) as usize;
-    if count == 0 || count > 4 || bytes.len() < count + 1 {
-        return None;
-    }
-    let mut length = 0usize;
-    for byte in &bytes[1..=count] {
-        length = (length << 8) | *byte as usize;
-    }
-    Some((length, count + 1))
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
@@ -413,6 +358,12 @@ fn update_in(sfo: Option<&[u8]>, has_eboot: bool, title_id: &str) -> Option<Stri
     boots.then(|| sfo.app_version().map(str::to_string)).flatten()
 }
 
+fn from_sony(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|host| host.ends_with(".playstation.net"))
+    })
+}
+
 fn downloads_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(super::install_dir(app)?.join("omoio-updates"))
 }
@@ -437,7 +388,7 @@ pub async fn install(
         .url
         .rsplit('/')
         .next()
-        .filter(|name| name.ends_with(".pkg"))
+        .filter(|name| name.ends_with(".pkg") && from_sony(&update.url))
         .ok_or("That update's address doesn't look right.")?;
     let path = dir.join(file_name);
 
@@ -759,14 +710,50 @@ mod tests {
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
     }
 
+    /// One DER element. Every length here fits two bytes.
+    fn der(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
+        let inside = parts.concat();
+        let mut out = vec![tag];
+        match inside.len() {
+            len @ 0..=127 => out.push(len as u8),
+            len => out.extend([0x82, (len >> 8) as u8, len as u8]),
+        }
+        out.extend(inside);
+        out
+    }
+
+    /// An RSA public key as a certificate holds it.
+    fn rsa_key(fill: u8) -> Vec<u8> {
+        let algorithm = der(0x30, &[&[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00]]);
+        der(0x30, &[&algorithm, &der(0x03, &[&[0; 1], &[fill; 256]])])
+    }
+
     #[test]
-    fn der_lengths_are_read_the_way_der_writes_them() {
-        assert_eq!(der_length(&[0x05]), Some((5, 1)));
-        assert_eq!(der_length(&[0x81, 0x80]), Some((128, 2)));
-        assert_eq!(der_length(&[0x82, 0x01, 0x22]), Some((290, 3)));
-        // Indefinite and oversized lengths are not something we accept.
-        assert_eq!(der_length(&[0x80]), None);
-        assert_eq!(der_length(&[0x88, 1, 2, 3, 4, 5, 6, 7, 8]), None);
+    fn a_key_written_into_a_certificates_name_is_not_its_key() {
+        let (sonys, attackers) = (rsa_key(1), rsa_key(2));
+        let certificate = |subject: &[u8], key: &[u8]| {
+            let signed_with = der(0x30, &[&[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00]]);
+            let version = der(0xa0, &[&[0x02, 0x01, 0x02]]);
+            let serial = der(0x02, &[&[1]]);
+            let empty = der(0x30, &[]);
+            let body = der(0x30, &[&version, &serial, &signed_with, &empty, &empty, &der(0x30, &[subject]), key]);
+            let whole = der(0x30, &[&body, &signed_with, &der(0x03, &[&[0; 257]])]);
+            rustls::pki_types::CertificateDer::from(whole)
+        };
+        let pin = PinnedKey::pin_of(&certificate(&[], &sonys));
+        assert!(pin.is_some());
+        assert_eq!(PinnedKey::pin_of(&certificate(&attackers, &sonys)), pin);
+        assert_ne!(PinnedKey::pin_of(&certificate(&sonys, &attackers)), pin);
+        assert_eq!(PinnedKey::pin_of(&rustls::pki_types::CertificateDer::from(sonys)), None);
+    }
+
+    #[test]
+    fn packages_come_from_sony_only() {
+        assert!(from_sony("http://b0.ww.np.dl.playstation.net/tppkg/np/BCES00850/x/a.pkg"));
+        assert!(!from_sony("http://playstation.net.example.org/a.pkg"));
+        assert!(!from_sony("http://notplaystation.net/a.pkg"));
+        assert!(!from_sony("http://b0.ww.np.dl.playstation.net@example.org/a.pkg"));
+        assert!(!from_sony("file:///C:/a.pkg"));
     }
 
     /// Reads the key out of the certificate Sony actually serves. Point
