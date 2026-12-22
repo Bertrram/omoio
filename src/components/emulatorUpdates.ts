@@ -63,6 +63,9 @@ export async function updateEmulators(asked: boolean): Promise<number> {
   for (const update of behind) {
     // The store hears of a game only once its window is there.
     if (store.get().playing || (await playingGame())) break;
+    // The player can have gone back to an older RPCS3 while the ones before
+    // it were downloading.
+    if (!asked && update.console === "ps3" && (await getSettings()).hold_rpcs3) continue;
     await updateOne(update);
   }
   return behind.length;
