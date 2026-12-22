@@ -39,7 +39,7 @@ import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
-import { openTrophies, trophyProgress } from "./trophiesSheet";
+import { hasTrophies, openTrophies, trophyProgress } from "./trophiesSheet";
 import { openUpdates } from "./updatesSheet";
 import { store } from "../state";
 
@@ -522,11 +522,11 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   trophiesRow.classList.add("gone");
   const showTrophies = async () => {
     const trophies = await gameTrophies(game.title_id);
-    if (trophies.sets.length === 0 && !trophies.waiting) return;
+    if (!hasTrophies(trophies)) return;
     trophiesRow.classList.remove("gone");
     trophiesRow.onclick = () => openTrophies(game, trophies);
     if (trophies.sets.length === 0) {
-      valueOf("trophies").textContent = "After first run";
+      valueOf("trophies").textContent = trophies.missing ? "Files not found" : "After first run";
       return;
     }
     const { text, percent } = trophyProgress(trophies);

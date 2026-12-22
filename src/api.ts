@@ -681,6 +681,8 @@ export interface Trophies {
   sets: { id: string; title: string; trophies: Trophy[] }[];
   /// The game has trophies Omoio can't list until it has run once.
   waiting: boolean;
+  /// Its files can't be found, so Omoio can't tell which trophies it has.
+  missing: boolean;
 }
 
 export function gameTrophies(titleId: string): Promise<Trophies> {

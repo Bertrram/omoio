@@ -15,18 +15,23 @@
 //! names come out of TROPHY.TRP, which isn't encrypted (core/trophies.rs)
 //! unless the disc image around it is. An encrypted image's folders can
 //! still be listed, so its set is known, and shows once RPCS3 has unpacked it.
+//!
+//! Which sets are a game's is remembered in Omoio's folder, so its trophies
+//! still show while the drive the game is on is unplugged.
 
 use crate::core::trophies::{self, Trophies};
 use crate::core::{iso9660, library::Game};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use tauri::AppHandle;
+use std::sync::{Mutex, PoisonError};
+use tauri::{AppHandle, Manager};
 
 /// One of a game's sets: its NPWR id, and the file its TROPHY.TRP is, or is
-/// in, with where it starts there.
+/// in, with where it starts there. No file for a set only remembered.
 struct Set {
     id: String,
-    file: PathBuf,
+    file: Option<PathBuf>,
     at: u64,
 }
 
@@ -69,7 +74,7 @@ fn sets(update: &Path, game: &Path) -> Vec<Set> {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let file = entry.path().join("TROPHY.TRP");
             if file.is_file() {
-                add(Set { id: entry.file_name().to_string_lossy().into_owned(), file, at: 0 });
+                add(Set { id: entry.file_name().to_string_lossy().into_owned(), file: Some(file), at: 0 });
             }
         }
     }
@@ -78,12 +83,41 @@ fn sets(update: &Path, game: &Path) -> Vec<Set> {
             for id in iso9660::names(&mut image, &["PS3_GAME", "TROPDIR"]) {
                 let trp = iso9660::locate(&mut image, &["PS3_GAME", "TROPDIR", &id, "TROPHY.TRP"]);
                 if let Some(trp) = trp.filter(|trp| !trp.directory) {
-                    add(Set { id, file: game.to_path_buf(), at: trp.offset });
+                    add(Set { id, file: Some(game.to_path_buf()), at: trp.offset });
                 }
             }
         }
     }
     found.sort_by(|a, b| a.id.cmp(&b.id));
+    found
+}
+
+/// The file of remembered sets is read and written by one at a time.
+static REMEMBERING: Mutex<()> = Mutex::new(());
+
+/// `found` as it is, remembered in `file`, or with the sets remembered from
+/// before when the game's own files can't be read.
+fn remembered(file: &Path, game: &Game, mut found: Vec<Set>) -> Vec<Set> {
+    let _turn = REMEMBERING.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut known: BTreeMap<String, Vec<String>> =
+        std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let before = known.get(&game.title_id).cloned().unwrap_or_default();
+    if found.is_empty() || !game.path.exists() {
+        for id in before {
+            if !found.iter().any(|set| set.id == id) {
+                found.push(Set { id, file: None, at: 0 });
+            }
+        }
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        return found;
+    }
+    let now: Vec<String> = found.iter().map(|set| set.id.clone()).collect();
+    if now != before {
+        known.insert(game.title_id.clone(), now);
+        if let Ok(text) = serde_json::to_string_pretty(&known) {
+            let _ = std::fs::write(file, text);
+        }
+    }
     found
 }
 
@@ -96,7 +130,7 @@ fn words(language: Option<&str>) -> Vec<String> {
 
 fn packed(set: &Set, names: &[String]) -> Option<Vec<u8>> {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    trophies::packed(&mut File::open(&set.file).ok()?, set.at, &names)
+    trophies::packed(&mut File::open(set.file.as_ref()?).ok()?, set.at, &names)
 }
 
 /// `unpacked` is the player's trophy folder in RPCS3.
@@ -107,7 +141,10 @@ fn read_in(unpacked: &Path, sets: &[Set], language: Option<&str>) -> Trophies {
         let parse = |bytes: Vec<u8>| trophies::read_set(&set.id, &bytes);
         let installed = std::fs::read(folder.join("TROPCONF.SFM")).ok().and_then(parse);
         let Some(mut found) = installed.or_else(|| packed(set, &words(language)).and_then(parse)) else {
-            read.waiting = true;
+            match set.file {
+                Some(_) => read.waiting = true,
+                None => read.missing = true,
+            }
             continue;
         };
         let unlocked = trophies::unlocked(&std::fs::read(folder.join("TROPUSR.DAT")).unwrap_or_default());
@@ -132,14 +169,24 @@ fn picture_in(unpacked: &Path, sets: &[Set], id: &str, trophy: u32) -> Option<Ve
 fn places(app: &AppHandle, game: &Game) -> Option<(PathBuf, Vec<Set>)> {
     let hdd = super::install_dir(app).ok()?.join("dev_hdd0");
     let unpacked = hdd.join("home").join(super::account::USER).join("trophy");
-    Some((unpacked, sets(&hdd.join("game").join(&game.title_id), &game.path)))
+    let known = app.path().data_dir().ok()?.join("Omoio").join("trophy-sets.json");
+    let found = sets(&hdd.join("game").join(&game.title_id), &game.path);
+    Some((unpacked, remembered(&known, game, found)))
+}
+
+/// Remembers the game's sets as it starts, while its files are surely there,
+/// so a trophy unlocked in it can always be shown.
+pub fn remember(app: &AppHandle, game: &Game) {
+    let _ = places(app, game);
 }
 
 pub fn read(app: &AppHandle, game: &Game) -> Trophies {
     let Some((unpacked, sets)) = places(app, game) else {
         return Trophies::default();
     };
-    read_in(&unpacked, &sets, super::account::game_language(app).as_deref())
+    let mut read = read_in(&unpacked, &sets, super::account::game_language(app).as_deref());
+    read.missing |= sets.is_empty() && !game.path.exists();
+    read
 }
 
 /// A trophy's own picture, as the bytes of a PNG file.
@@ -216,10 +263,40 @@ mod tests {
         assert_eq!(read_in(&unpacked, &clear, None).sets[0].trophies.len(), 2);
 
         let encrypted = sets(&root.join("none"), &image("encrypted.iso", &[0x5A; 4096]));
-        assert_eq!(read_in(&unpacked, &encrypted, None), Trophies { sets: Vec::new(), waiting: true });
+        assert_eq!(read_in(&unpacked, &encrypted, None), Trophies { waiting: true, ..Trophies::default() });
         write(unpacked.join(ID).join("TROPCONF.SFM"), SFM.as_bytes());
         let played = read_in(&unpacked, &encrypted, None);
         assert!(!played.waiting && played.sets.len() == 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_games_sets_are_remembered_while_its_drive_is_away() {
+        let root = temp("remembered");
+        let (known, unpacked, update) = (root.join("sets.json"), root.join("trophy"), root.join("update"));
+        let mut game = Game::not_set_up(crate::core::console::Console::Ps3, "BLES00001".into(), "Bits".into());
+        game.path = root.join("drive");
+        let ask = |game: &Game| remembered(&known, game, sets(&update, &game.path));
+        assert!(ask(&game).is_empty() && !known.exists());
+
+        write(game.path.join("PS3_GAME/TROPDIR").join(ID).join("TROPHY.TRP"), &trp(&[("TROP.SFM", SFM.as_bytes())]));
+        assert_eq!(read_in(&unpacked, &ask(&game), None).sets.len(), 1);
+
+        // Unplugged: nothing to read until RPCS3's own copy is there.
+        std::fs::rename(&game.path, root.join("unplugged")).unwrap();
+        assert_eq!(read_in(&unpacked, &ask(&game), None), Trophies { missing: true, ..Trophies::default() });
+        write(unpacked.join(ID).join("TROPCONF.SFM"), SFM.as_bytes());
+        write(unpacked.join(ID).join("TROPUSR.DAT"), &tropusr(&[(0, None), (1, Some(1_791_378_980))]));
+        write(unpacked.join(ID).join("TROP001.PNG"), b"unpacked");
+        let away = read_in(&unpacked, &ask(&game), None);
+        assert!(!away.missing && !away.waiting && away.sets[0].trophies[1].unlocked);
+        assert_eq!(picture_in(&unpacked, &ask(&game), ID, 1).unwrap(), b"unpacked");
+
+        // An update with a set of its own doesn't hide the disc's.
+        write(update.join("TROPDIR/NPWR00002_00/TROPHY.TRP"), &trp(&[("TROP.SFM", SFM.as_bytes())]));
+        assert_eq!(read_in(&unpacked, &ask(&game), None).sets.len(), 2);
+        let other = Game { title_id: "BLES00002".into(), ..game.clone() };
+        assert!(remembered(&known, &other, Vec::new()).is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

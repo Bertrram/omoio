@@ -3,7 +3,19 @@ import type { Game, Trophies, Trophy } from "../api";
 
 /// A set the game holds in an encrypted disc image, before RPCS3 has
 /// unpacked it.
-export const TROPHIES_WAITING = "This disc image is encrypted, so its trophies show once the game has run.";
+const WAITING = "This disc image is encrypted, so its trophies show once the game has run.";
+const MISSING = "Omoio can't find this game's files, so it can't list its trophies. Any you've unlocked are kept.";
+
+/// "3 of 46 unlocked.", or why there is no list.
+export function trophyNote(trophies: Trophies): string {
+  if (trophies.sets.length > 0) return `${trophyProgress(trophies).text} unlocked.`;
+  return trophies.missing ? MISSING : WAITING;
+}
+
+/// Whether the game's page has anything to say of trophies.
+export function hasTrophies(trophies: Trophies): boolean {
+  return trophies.sets.length > 0 || trophies.waiting || trophies.missing;
+}
 
 /// "3 of 46", and how far that is out of 100.
 export function trophyProgress(trophies: Trophies): { text: string; percent: number } {
@@ -97,7 +109,7 @@ export function openTrophies(game: Game, trophies: Trophies): void {
     if (e.target === scrim) close();
   };
 
-  const { text, percent } = trophyProgress(trophies);
+  const { percent } = trophyProgress(trophies);
   sheet.innerHTML = `
     <div class="sheet-h">Trophies</div>
     <div class="sheet-p"></div>
@@ -105,8 +117,7 @@ export function openTrophies(game: Game, trophies: Trophies): void {
     <div class="settings-scroll"></div>
     <div class="sheet-foot"><div class="sheet-actions"><button class="btn solid">Done</button></div></div>
   `;
-  sheet.querySelector<HTMLElement>(".sheet-p")!.textContent =
-    trophies.sets.length > 0 ? `${game.title}. ${text} unlocked.` : `${game.title}. ${TROPHIES_WAITING}`;
+  sheet.querySelector<HTMLElement>(".sheet-p")!.textContent = `${game.title}. ${trophyNote(trophies)}`;
   sheet.querySelector(".trophy-progress")!.classList.toggle("gone", trophies.sets.length === 0);
   sheet.querySelector<HTMLButtonElement>(".btn")!.onclick = close;
   const list = sheet.querySelector<HTMLElement>(".settings-scroll")!;
