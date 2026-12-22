@@ -49,7 +49,8 @@ const GAMES: [Game; 6] =
 /// How well a game's pictures show a figure large. SWAP Force and Spyro's
 /// Adventure draw the whole figure on nothing, 256 pixels wide or more. The
 /// others have its face in a frame, from Giants' 256 down to SuperChargers'
-/// 88 (measured on the pictures read from Bertram's copies).
+/// 88 (measured on the pictures read from Bertram's copies). Spyro's magic
+/// items and adventure packs are the exception, see `is_icon`.
 fn size_of(game: Option<Game>) -> u8 {
     match game {
         Some(Game::SwapForce) => 6,
@@ -60,6 +61,14 @@ fn size_of(game: Option<Game>) -> u8 {
         Some(Game::SuperChargers) => 1,
         None => 0,
     }
+}
+
+/// Whether a game's picture is only an icon. Spyro's Adventure draws its
+/// magic items (200 up) and adventure packs (300 up) 64 pixels wide, where
+/// every later game that has them draws them larger.
+fn is_icon(game: Option<Game>, name: &str) -> bool {
+    let id = name.split('-').next().and_then(|id| id.parse::<u16>().ok());
+    game == Some(Game::Spyro) && id.is_some_and(|id| (200..400).contains(&id))
 }
 
 /// Every picture read out of any of the games, by name: a figure's from the
@@ -82,8 +91,11 @@ pub(crate) fn pictures(
     let (mut of_figures, mut others) = (BTreeMap::new(), BTreeMap::new());
     let figure = |name: &str| name.starts_with(|first: char| first.is_ascii_digit());
     folders.sort_by_key(|(game, _)| size_of(*game));
-    for (_, folder) in &folders {
+    for (game, folder) in &folders {
         for name in png_names(folder).into_iter().filter(|name| figure(name)) {
+            if is_icon(*game, &name) && of_figures.contains_key(&name) {
+                continue;
+            }
             let file = folder.join(format!("{name}.png"));
             of_figures.insert(name, file);
         }
@@ -180,6 +192,14 @@ mod tests {
         let crc = figure_data::crc16(&figure[..0x1E]);
         figure[0x1E..0x20].copy_from_slice(&crc.to_le_bytes());
         figure
+    }
+
+    #[test]
+    fn spyros_icons_stand_aside_for_a_larger_picture() {
+        assert!(is_icon(Some(Game::Spyro), "205-0000"));
+        assert!(is_icon(Some(Game::Spyro), "302-0000"));
+        assert!(!is_icon(Some(Game::Spyro), "16-0000"));
+        assert!(!is_icon(Some(Game::Giants), "205-0000"));
     }
 
     #[test]
