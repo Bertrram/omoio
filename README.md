@@ -89,8 +89,8 @@ game instead, and these games have it so far:
 
 - Skylanders Spyro's Adventure on PS3 and Wii, through RPCS3 and Dolphin, and
   on Wii U, through Cemu (sold in Japan only, and not tested there yet)
-- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin, and on Wii U,
-  through Cemu (not tested there yet)
+- Skylanders Giants on PS3, through RPCS3, and on Wii and Wii U, through
+  Dolphin and Cemu (not tested on those two yet)
 - Skylanders SWAP Force on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders Trap Team on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders SuperChargers on Wii U, through Cemu

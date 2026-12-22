@@ -70,7 +70,8 @@ pub struct GameEntry {
     pub portal_menu: bool,
     /// For a Skylanders game the menu doesn't work in, the line its page
     /// shows: "The portal menu doesn't work in this version yet. It works in
-    /// the Wii U version." For Giants on the Wii U, that it is untested.
+    /// the Wii U version." Where the menu is
+    /// offered untested, that it is.
     pub portal_note: Option<String>,
     /// For Imaginators, what works of the figures an emulator makes
     /// (`figures::made_figures_note`).

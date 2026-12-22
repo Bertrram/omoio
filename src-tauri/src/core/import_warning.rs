@@ -559,7 +559,7 @@ mod tests {
         let european = lists_line(&ps3_game("BLES01272", "Skylanders Spyro's Adventure"), &lists());
         assert_eq!(european, "");
         let japanese = lists_line(&ps3_game("BLJM61044", "Skylanders Spyro's Adventure"), &lists());
-        assert_eq!(japanese, "The Wii U version is rated Perfect in Cemu, and the portal menu works in it.");
+        assert_eq!(japanese, "The Wii U version is rated Perfect in Cemu.");
 
         // A PS3 release found in one region doesn't mean the game came out
         // only there: RPCS3's list holds the releases somebody tested.
@@ -576,7 +576,7 @@ mod tests {
             List::new(Console::WiiU, "Cemu", vec![wii_u("Skylanders: Spyro's Adventure", "Perfect", &[])]),
         ];
         let unknown = lists_line(&ps3_game("BLES01272", "Skylanders Spyro's Adventure"), &lists);
-        assert_eq!(unknown, "The Wii U version is rated Perfect in Cemu, and the portal menu works in it.");
+        assert_eq!(unknown, "The Wii U version is rated Perfect in Cemu.");
     }
 
     /// The Dolphin wiki lists a release per id, as RPCS3's list does. It

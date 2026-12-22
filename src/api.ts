@@ -112,8 +112,8 @@ export interface Game {
   /// interface never guesses it from the title.
   portal_menu: boolean;
   /// For a Skylanders game the menu doesn't work in: "The portal menu
-  /// doesn't work in this version yet. It works in the Wii U version." For
-  /// Giants on the Wii U, that it is untested.
+  /// doesn't work in this version yet. It works in the Wii U version." Where
+  /// the menu is offered untested, that it is.
   portal_note: string | null;
   /// For Imaginators, what works of the Senseis and Creation Crystals an
   /// emulator makes.
