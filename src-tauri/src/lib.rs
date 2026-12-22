@@ -60,7 +60,12 @@ pub fn run() {
                 // the window, since an emulator asked to close takes seconds.
                 // Both are out of sight meanwhile, as the user asked for
                 // them to go.
-                WindowEvent::CloseRequested { api, .. } if window.label() == "main" && session.playing().is_some() => {
+                // Saves on their way are waited for in the same way, so none
+                // is left half in its place.
+                WindowEvent::CloseRequested { api, .. }
+                    if window.label() == "main"
+                        && (session.playing().is_some() || app.state::<commands::InstallState>().is_moving_saves()) =>
+                {
                     api.prevent_close();
                     let _ = window.hide();
                     start_game::closing();
@@ -72,6 +77,7 @@ pub fn run() {
                         std::thread::spawn(move || game.state::<session::Session>().hide_game());
                         session::end_game(&handle);
                         session::finish_keeping();
+                        commands::wait_for_saves(&handle);
                         // Started again before it was gone: it stays.
                         if start_game::wanted_back() {
                             let _ = ours.show();
@@ -127,6 +133,7 @@ pub fn run() {
             big_picture::start(app.handle());
             figure_pictures::tidy(app.handle());
             commands::tidy_unpacking(app.handle());
+            commands::finish_moving_saves(app.handle());
             duel_loans::tidy_left(app.handle());
             Ok(())
         })

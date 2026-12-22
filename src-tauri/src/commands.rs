@@ -36,6 +36,8 @@ pub struct InstallState {
     /// installed.
     importing: AtomicBool,
     updating: AtomicBool,
+    /// Whether saves are being copied or put back.
+    moving_saves: AtomicBool,
 }
 
 /// Holds one of `InstallState`'s marks until it is dropped.
@@ -91,7 +93,14 @@ impl InstallState {
         if self.importing.load(Ordering::Relaxed) {
             return Some("importing a game".to_string());
         }
+        if self.is_moving_saves() {
+            return Some("copying saves".to_string());
+        }
         self.updating.load(Ordering::Relaxed).then(|| "updating a game".to_string())
+    }
+
+    pub fn is_moving_saves(&self) -> bool {
+        self.moving_saves.load(Ordering::Relaxed)
     }
 
     pub(crate) fn is_installing(&self, emulator: &dyn crate::backends::EmulatorBackend) -> bool {
@@ -1000,18 +1009,41 @@ static STARTING_OR_MOVING_SAVES: std::sync::Mutex<()> = std::sync::Mutex::new(()
 /// Off the window's thread: saves can be large, and moving one waits for a
 /// program that has it open.
 async fn move_saves<T: Send + 'static>(
+    app: AppHandle,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = app.state::<InstallState>();
+        let _moving = Marked::begin(&state.moving_saves);
+        crate::saves::finish(&app)?;
         work()
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
+/// Finishes a backup's way back that Omoio ended in the middle of, on a
+/// thread of its own, since what it replaces can be large.
+pub fn finish_moving_saves(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Why not is in Omoio's log, and it is tried again before a game
+        // starts.
+        let _ = move_saves(app, || Ok(())).await;
+    });
+}
+
+/// Waits until no saves are being moved, for closing Omoio.
+pub fn wait_for_saves(app: &AppHandle) {
+    while app.state::<InstallState>().is_moving_saves() {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::saves::finish(&app)?;
     let session = app.state::<Session>();
     let starting = session.start();
     let library = Library::load(&library_path(&app)?);
@@ -1834,7 +1866,7 @@ pub fn trophy_picture(app: &AppHandle, address: &str) -> Option<Vec<u8>> {
 
 #[tauri::command]
 pub async fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
-    move_saves(move || {
+    move_saves(app.clone(), move || {
         let (backend, game) = game_and_emulator(&app, &title_id)?;
         crate::saves::back_up(&app, backend, &game)
     })
@@ -1861,7 +1893,7 @@ pub async fn bring_in_backup(app: AppHandle, title_id: String, folder: String) -
 /// backup when it next saves.
 #[tauri::command]
 pub async fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Result<(), String> {
-    move_saves(move || {
+    move_saves(app.clone(), move || {
         let (backend, game) = game_and_emulator(&app, &title_id)?;
         if is_playing_on(&app, backend) {
             return Err(format!("Close the game first. Saves can't be put back while {} runs one.", backend.name()));
@@ -2409,7 +2441,7 @@ pub fn look_at_own_cemu(app: AppHandle, path: String) -> Result<crate::backends:
 /// into Omoio's Cemu. Overwrites nothing.
 #[tauri::command]
 pub async fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Brought, String> {
-    move_saves(move || {
+    move_saves(app.clone(), move || {
         refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
         crate::backends::cemu::own_cemu::bring_over(&app, &path)
     })
@@ -2420,7 +2452,7 @@ pub async fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backe
 /// said so. Omoio's is moved aside first.
 #[tauri::command]
 pub async fn replace_with_own_save(app: AppHandle, path: String, title_id: String) -> Result<(), String> {
-    move_saves(move || {
+    move_saves(app.clone(), move || {
         refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
         crate::backends::cemu::own_cemu::replace_save(&app, &path, &title_id)
     })
@@ -3188,6 +3220,9 @@ mod tests {
         let installing = state.begin_install(&rpcs3::Rpcs3).unwrap();
         assert_eq!(state.busy(None).as_deref(), Some("updating RPCS3"));
         drop((importing, installing));
+        let moving = Marked::begin(&state.moving_saves).unwrap();
+        assert_eq!(state.busy(None).as_deref(), Some("copying saves"));
+        drop(moving);
         assert_eq!(state.busy(None), None);
     }
 

@@ -67,6 +67,7 @@ pub fn list(app: &AppHandle, title_id: &str) -> Vec<Backup> {
 /// mis-click unrecoverable.
 pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made: u64) -> Result<(), String> {
     restore_in(
+        &moving_note(app)?,
         &backups_dir(app, &game.title_id)?,
         made,
         &backend.save_folders(app, game),
@@ -74,6 +75,23 @@ pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made
         &|kept, saved| backend.is_same_save(kept, saved),
         &|part, save| backend.is_save_of(game, part, save),
     )
+}
+
+/// Where a backup on its way back is noted (`Moving`).
+fn moving_note(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio").join("moving-saves.json"))
+}
+
+/// Finishes putting a backup back when Omoio ended in the middle of it.
+/// Asked before a game starts or a save is moved, so neither meets a save
+/// that is half in its place.
+pub fn finish(app: &AppHandle) -> Result<(), String> {
+    finish_in(&moving_note(app)?).map_err(|why| {
+        crate::omoio_log::line(&format!("couldn't finish putting saves back: {why}"));
+        "Omoio was closed while it put saves back, and another program keeps it from finishing. Close that program, \
+         then try again."
+            .to_string()
+    })
 }
 
 pub fn forget(app: &AppHandle, title_id: &str, made: u64) -> Result<(), String> {
@@ -278,6 +296,7 @@ fn list_in(backups: &Path) -> Vec<Backup> {
 /// backup's part goes back, and `same` and `belongs` the emulator's
 /// `is_same_save` and `is_save_of`.
 fn restore_in(
+    note: &Path,
     backups: &Path,
     made: u64,
     now: &[SaveFolder],
@@ -326,7 +345,7 @@ fn restore_in(
         }
     }
     take(now, backups)?;
-    let undone = match swap_in(&swaps) {
+    let undone = match swap_in(note, swaps) {
         Ok(()) => return Ok(()),
         Err(undone) => undone,
     };
@@ -340,6 +359,7 @@ fn restore_in(
 }
 
 /// One save of a backup on its way back.
+#[derive(Serialize, Deserialize)]
 struct Swap {
     kept: PathBuf,
     /// Where it is copied first, beside `target`.
@@ -356,50 +376,114 @@ fn beside(save: &Path, ending: &str) -> PathBuf {
     save.with_file_name(name)
 }
 
+/// A backup on its way back, noted on disk until it is there, so one that
+/// Omoio ended in the middle of is finished later (`finish`).
+#[derive(Serialize, Deserialize)]
+struct Moving {
+    /// Whether every save is copied in beside its place. Until then nothing
+    /// the game has was touched, and from then on nothing is missing for all
+    /// of them to go in.
+    copied: bool,
+    swaps: Vec<Swap>,
+}
+
+impl Moving {
+    fn note(&mut self, note: &Path, copied: bool) -> Result<(), String> {
+        self.copied = copied;
+        let text = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        crate::core::files::replace(note, text).map_err(|e| e.to_string())
+    }
+
+    fn copy_in(&self) -> Result<(), String> {
+        self.swaps.iter().try_for_each(|swap| copy(&swap.kept, &swap.fresh).map(|_| ()))
+    }
+
+    fn drop_copies(&self) {
+        for swap in &self.swaps {
+            let _ = remove(&swap.fresh);
+        }
+    }
+
+    /// Moves the old saves out and the new ones in, giving each move to
+    /// `moved`. A save whose copy is gone is in its place already.
+    fn swap(&self, mut moved: impl FnMut(&Path, &Path)) -> std::io::Result<()> {
+        let mut step = |from: &Path, to: &Path| -> std::io::Result<()> {
+            move_folder(from, to)?;
+            moved(from, to);
+            Ok(())
+        };
+        for swap in self.swaps.iter().filter(|swap| swap.fresh.exists()) {
+            for old in swap.replaced.iter().filter(|old| old.exists()) {
+                let aside = beside(old, ASIDE);
+                // From an earlier time, and in a backup.
+                let _ = remove(&aside);
+                step(old, &aside)?;
+            }
+            step(&swap.fresh, &swap.target)?;
+        }
+        Ok(())
+    }
+
+    fn drop_old(&self) {
+        for old in self.swaps.iter().flat_map(|swap| &swap.replaced) {
+            let _ = remove(&beside(old, ASIDE));
+        }
+    }
+}
+
+/// What a save on its way out is called until the new one is in.
+const ASIDE: &str = "omoio-old";
+
 /// Copies every save in beside its place before any the game has is
 /// touched, then moves the old ones out and the new ones in. When something
 /// fails, all of it is moved back; the error says whether that went well.
-fn swap_in(swaps: &[Swap]) -> Result<(), bool> {
-    let drop_copies = || {
-        for swap in swaps {
-            let _ = remove(&swap.fresh);
-        }
-    };
-    drop_copies();
-    if swaps.iter().any(|swap| copy(&swap.kept, &swap.fresh).is_err()) {
-        drop_copies();
+fn swap_in(note: &Path, swaps: Vec<Swap>) -> Result<(), bool> {
+    let mut moving = Moving { copied: false, swaps };
+    if moving.note(note, false).is_err() {
         return Err(true);
     }
-
-    let mut out: Vec<PathBuf> = Vec::new();
+    moving.drop_copies();
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let mut step = |from: &Path, to: PathBuf| -> std::io::Result<()> {
-        move_folder(from, &to)?;
-        moved.push((from.to_path_buf(), to));
-        Ok(())
-    };
-    let swapped = swaps.iter().try_for_each(|swap| {
-        for old in swap.replaced.iter().filter(|old| old.exists()) {
-            let aside = beside(old, "omoio-old");
-            // From a time Omoio was stopped half way, and in a backup.
-            let _ = remove(&aside);
-            step(old, aside.clone())?;
-            out.push(aside);
-        }
-        step(&swap.fresh, swap.target.clone())
+    let copied = moving.copy_in().and_then(|()| moving.note(note, true));
+    let swapped = copied.and_then(|()| {
+        moving.swap(|from, to| moved.push((from.to_path_buf(), to.to_path_buf()))).map_err(|e| e.to_string())
     });
-    if swapped.is_err() {
-        let mut undone = true;
-        for (from, to) in moved.iter().rev() {
-            undone &= move_folder(to, from).is_ok();
+    let done = match swapped {
+        Ok(()) => {
+            moving.drop_old();
+            Ok(())
         }
-        drop_copies();
-        return Err(undone);
+        Err(_) => {
+            let mut undone = true;
+            for (from, to) in moved.iter().rev() {
+                undone &= move_folder(to, from).is_ok();
+            }
+            // Before the copies go, or the ones still there would be taken
+            // for the rest of a backup to put in.
+            let _ = moving.note(note, false);
+            moving.drop_copies();
+            Err(undone)
+        }
+    };
+    let _ = std::fs::remove_file(note);
+    done
+}
+
+fn finish_in(note: &Path) -> Result<(), String> {
+    let bytes = match std::fs::read(note) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    if let Ok(moving) = serde_json::from_slice::<Moving>(&bytes) {
+        if moving.copied {
+            moving.swap(|_, _| {}).map_err(|e| e.to_string())?;
+            moving.drop_old();
+        } else {
+            moving.drop_copies();
+        }
     }
-    for old in out {
-        let _ = remove(&old);
-    }
-    Ok(())
+    std::fs::remove_file(note).map_err(|e| e.to_string())
 }
 
 /// Copies a save, a file or a folder with everything under it, returning
@@ -632,7 +716,7 @@ mod tests {
         let now = [tree.folder("00000001", savedata, &["BLES01234", "BLES01234-AUTO"])];
         let home = tree.0.join(savedata);
 
-        restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name, &any).unwrap();
+        restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name, &any).unwrap();
 
         assert_eq!(tree.read(&format!("{savedata}/BLES01234/DATA.BIN")), b"old");
         assert!(!tree.has(&format!("{savedata}/BLES01234/EXTRA.BIN")), "replaced whole");
@@ -655,7 +739,7 @@ mod tests {
             kept.ends_with("zelda.gci") && saved.ends_with("01-GZLP-zelda.gci")
         };
 
-        restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(card.clone()), &same, &any).unwrap();
+        restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &now, &|_| Some(card.clone()), &same, &any).unwrap();
 
         assert_eq!(tree.read("card/zelda.gci"), b"kept");
         assert!(!tree.has("card/01-GZLP-zelda.gci"));
@@ -672,7 +756,7 @@ mod tests {
         let now = [tree.folder("EUR", "card", &["a.gci"])];
         let card = tree.0.join("card");
         let mine = |_: &str, save: &Path| std::fs::read(save).unwrap().starts_with(b"mine");
-        let restore = || restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(card.clone()), &by_name, &mine);
+        let restore = || restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &now, &|_| Some(card.clone()), &by_name, &mine);
 
         assert!(restore().unwrap_err().contains("save.gci"));
         assert_eq!(tree.read("card/save.gci"), b"another game's");
@@ -690,7 +774,7 @@ mod tests {
         tree.file("backups/100/00010000/data/banner.bin", b"banner");
         let title = tree.0.join("nand/title/00010000/53535050");
 
-        restore_in(&tree.0.join("backups"), 100, &[], &|_| Some(title.clone()), &by_name, &any).unwrap();
+        restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &[], &|_| Some(title.clone()), &by_name, &any).unwrap();
 
         assert_eq!(tree.read("nand/title/00010000/53535050/data/banner.bin"), b"banner");
         assert_eq!(list_in(&tree.0.join("backups")).len(), 1, "nothing to copy aside");
@@ -706,7 +790,7 @@ mod tests {
         let card = tree.0.join("card");
         let folder_for = |kept_as: &str| (kept_as == "EUR").then(|| card.clone());
 
-        assert!(restore_in(&tree.0.join("backups"), 100, &now, &folder_for, &by_name, &any).is_err());
+        assert!(restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &now, &folder_for, &by_name, &any).is_err());
         assert_eq!(tree.read("card/a.gci"), b"now");
     }
 
@@ -800,7 +884,7 @@ mod tests {
         let home = tree.0.join("savedata");
 
         let held = hold(tree.0.join("backups/100/00000001/TWO/DATA.BIN"));
-        assert!(restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name, &any).is_err());
+        assert!(restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name, &any).is_err());
         drop(held);
 
         assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"now one");
@@ -826,18 +910,89 @@ mod tests {
         };
 
         let held = hold(tree.0.join("savedata/TWO/DATA.BIN"));
-        assert_eq!(swap_in(&[swap("ONE"), swap("TWO")]), Err(true));
+        assert_eq!(swap_in(&tree.0.join("note.json"), vec![swap("ONE"), swap("TWO")]), Err(true));
         drop(held);
 
+        assert!(!tree.has("note.json"), "nothing is left to finish");
         assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"now one");
         assert_eq!(tree.read("savedata/TWO/DATA.BIN"), b"now two");
         assert_eq!(std::fs::read_dir(tree.0.join("savedata")).unwrap().count(), 2);
     }
 
+    /// Omoio ended after each step in turn, as an update or a power cut can
+    /// end it: whatever was done by then, the next start ends with the
+    /// backup's saves in place, or the game's own before any was touched.
+    #[test]
+    fn a_backup_omoio_ended_in_the_middle_of_is_finished_later() {
+        for steps in 0..=5 {
+            let tree = Tree::new(&format!("restore-ended-{steps}"));
+            let note = tree.0.join("note.json");
+            tree.file("backup/ONE/DATA.BIN", b"old one");
+            tree.file("backup/TWO/DATA.BIN", b"old two");
+            tree.file("savedata/ONE/DATA.BIN", b"now one");
+            tree.file("savedata/TWO/DATA.BIN", b"now two");
+            let home = tree.0.join("savedata");
+            let swaps = ["ONE", "TWO"].map(|name| {
+                let target = home.join(name);
+                Swap {
+                    kept: tree.0.join("backup").join(name),
+                    fresh: beside(&target, "omoio-part"),
+                    replaced: vec![target.clone()],
+                    target,
+                }
+            });
+            let mut moving = Moving { copied: false, swaps: swaps.into() };
+            moving.note(&note, false).unwrap();
+            moving.copy_in().unwrap();
+            if steps > 0 {
+                moving.note(&note, true).unwrap();
+            }
+            let moves = ["ONE", "TWO"].iter().flat_map(|name| {
+                let save = home.join(name);
+                [(save.clone(), beside(&save, ASIDE)), (beside(&save, "omoio-part"), save)]
+            });
+            for (from, to) in moves.take(steps.max(1) - 1) {
+                std::fs::rename(from, to).unwrap();
+            }
+
+            finish_in(&note).unwrap();
+
+            let expected: [&[u8]; 2] = if steps > 0 { [b"old one", b"old two"] } else { [b"now one", b"now two"] };
+            assert_eq!(tree.read("savedata/ONE/DATA.BIN"), expected[0], "{steps}");
+            assert_eq!(tree.read("savedata/TWO/DATA.BIN"), expected[1], "{steps}");
+            assert_eq!(std::fs::read_dir(&home).unwrap().count(), 2, "nothing is left beside them");
+            assert!(!note.exists());
+            finish_in(&note).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_backup_that_cant_be_finished_yet_is_tried_again() {
+        let tree = Tree::new("restore-ended-held");
+        let note = tree.0.join("note.json");
+        tree.file("savedata/ONE/DATA.BIN", b"now one");
+        tree.file("savedata/ONE.omoio-part/DATA.BIN", b"old one");
+        let target = tree.0.join("savedata").join("ONE");
+        let swap = Swap {
+            kept: tree.0.join("backup").join("ONE"),
+            fresh: beside(&target, "omoio-part"),
+            replaced: vec![target.clone()],
+            target,
+        };
+        Moving { copied: false, swaps: vec![swap] }.note(&note, true).unwrap();
+
+        let held = hold(tree.0.join("savedata/ONE/DATA.BIN"));
+        assert!(finish_in(&note).is_err());
+        assert_eq!(tree.read("savedata/ONE.omoio-part/DATA.BIN"), b"old one");
+        drop(held);
+        finish_in(&note).unwrap();
+        assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"old one");
+    }
+
     #[test]
     fn a_backup_that_is_gone_is_said_so() {
         let tree = Tree::new("restore-gone");
-        let err = restore_in(&tree.0.join("backups"), 100, &[], &|_| None, &by_name, &any).unwrap_err();
+        let err = restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &[], &|_| None, &by_name, &any).unwrap_err();
         assert_eq!(err, "That backup isn't there any more.");
     }
 }
