@@ -258,12 +258,13 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
 /// the figures folder, which lists files only.
 const BEFORE_FIX: &str = "Before the variant fix";
 
-/// Puts the game's own variant on an item, adventure or location piece or
-/// trophy Omoio made before with an emulator's 0x0000, as it goes on the
-/// portal: SWAP Force left such pieces locked (GitHub issue #40, 7 December
-/// 2026). The file is copied into `BEFORE_FIX` first. Characters are never
-/// touched, and neither is a figure a game has written to
-/// (`figure_data::with_variant`).
+/// Puts the game's own variant on a figure Omoio made before with a wrong
+/// one from an emulator's list, as it goes on the portal: SWAP Force left
+/// location pieces locked (GitHub issue #40, 7 December 2026), and Trap Team
+/// takes some traps for others. The file is copied into `BEFORE_FIX` first.
+/// A figure a game has written to is never touched
+/// (`figure_data::with_variant`): it keeps its wrong variant and all it has
+/// done.
 pub fn correct(app: &AppHandle, figure: &Path) {
     let Some(name) = figure.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return;
@@ -272,7 +273,7 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     let Some(&[id, variant]) = list.get(&name) else {
         return;
     };
-    let Some(right) = figures::item_variant(id, variant) else {
+    let Some(right) = figures::right_variant(id, variant) else {
         return;
     };
     match correct_file(figure, id, variant, right) {

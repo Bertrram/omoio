@@ -667,6 +667,19 @@ pub fn game_variant(name: &str, id: u16, variant: u16) -> u16 {
         .map_or(variant, |&(.., right)| right)
 }
 
+/// The game's own variant for a figure kept with an emulator's wrong one:
+/// an item (`item_variant`), or one of `WRONG_VARIANTS`, made by a version
+/// before 0.3.0 or whose name isn't at hand. No other figure has any of
+/// those ids with the listed variant.
+pub fn right_variant(id: u16, variant: u16) -> Option<u16> {
+    item_variant(id, variant).or_else(|| {
+        WRONG_VARIANTS
+            .iter()
+            .find(|&&(_, figure, listed, _)| figure == id && listed == variant)
+            .map(|&(.., right)| right)
+    })
+}
+
 /// Which of those figures a figure is, from its id and the game's own
 /// variant, which an emulator's list can't name. A Sensei made with the
 /// variant real ones carry is one too.
@@ -1052,6 +1065,12 @@ mod tests {
         assert_eq!(fixed_name(14, 0x3809), Some("Tidal Wave Gill Grunt"));
         assert_eq!(fixed_name(3004, 0x3801), Some("Hog Wild Fryno"));
         assert_eq!(fixed_name(14, 0x3805), None);
+        // A figure kept from before, and one that was right all along.
+        assert_eq!(right_variant(14, 0x3805), Some(0x3809));
+        assert_eq!(right_variant(216, 0x3013), Some(0x3012));
+        assert_eq!(right_variant(3302, 0x0000), Some(0x2206));
+        assert_eq!(right_variant(14, 0x3809), None);
+        assert_eq!(right_variant(212, 0x3003), None);
     }
 
     #[test]

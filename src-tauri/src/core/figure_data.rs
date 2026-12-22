@@ -5,7 +5,7 @@
 //! figure's first two blocks, the block's number and a fixed sentence of
 //! Activision's. Omoio decrypts only a copy, and the app reads traps only,
 //! for the villain each one holds. The one write is `with_variant`, which
-//! puts the game's own variant on an item no game has written to yet.
+//! puts the game's own variant on a figure no game has written to yet.
 //!
 //! The game keeps its data twice, in two areas it writes in turn, so a
 //! figure is never left half written. An area is the 21 data blocks of seven
