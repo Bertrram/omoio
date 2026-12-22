@@ -507,8 +507,10 @@ function fill(body: HTMLElement, game: Game): void {
       store.setSelected(null);
       void noticeStarting();
     } catch (err) {
-      note.textContent = typeof err === "string" ? err : "Couldn't start this game.";
       play.disabled = false;
+      // Stop was pressed on the game before it, which stops this one too.
+      note.textContent = err === "cancelled" ? "" : typeof err === "string" ? err : "Couldn't start this game.";
+      if (err === "cancelled") return;
       // The firmware can go missing or be removed outside Omoio, which leaves
       // the version read at startup behind. Asking again after a failed start
       // still shows the way to add it.

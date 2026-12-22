@@ -4,7 +4,7 @@
 //! stops when asked. Stopping leaves nothing behind: a half-unpacked game is
 //! not something the user should have to clean up.
 
-use crate::core::files::move_folder_while;
+use crate::core::files::{in_use, move_folder, move_folder_while};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -120,18 +120,22 @@ fn read_within(path: &Path, kind: Kind, name: &str, most_ahead: u64) -> Option<V
 #[derive(Debug)]
 pub struct Cancelled;
 
+/// Why an archive didn't unpack. They are told apart because they ask
+/// different things of the player: another copy of the archive, a look at
+/// the drive it unpacks to, or some patience.
 #[derive(Debug)]
-pub enum Failed {
-    /// The archive couldn't be unpacked.
-    Unpacking(String),
-    /// All of it came out, but its folder couldn't be given its own name.
-    Renaming(String),
+pub enum Failure {
+    Archive(String),
+    Drive(std::io::Error),
+    /// All of it came out, but another program kept its files open, so its
+    /// folder couldn't be given its own name.
+    InUse(String),
 }
 
 /// How long a virus scanner or the search indexer gets to let go of a game
-/// that was only now unpacked. One of its files can be 20 GB, and giving up
-/// throws the whole game away.
-const PATIENCE: Duration = Duration::from_secs(5 * 60);
+/// that was only now unpacked. A disc image of 25 GB on a slow drive takes
+/// one some minutes to read, and giving up throws the whole game away.
+const PATIENCE: Duration = Duration::from_secs(15 * 60);
 
 /// What the folder an archive is unpacked into is called until all of it is
 /// out. A part of a game can hold everything an import looks for, so one left
@@ -149,61 +153,92 @@ fn partial(folder: &Path) -> PathBuf {
 }
 
 /// Unpacks into a folder of its own in `parent`, named after the archive,
-/// and gives that folder once everything is in it.
+/// and gives that folder once everything is in it. The folder is in `note`
+/// while it is a part (leftovers.rs), so one that Omoio was closed in the
+/// middle of goes at a later start.
 pub fn unpack(
     path: &Path,
     kind: Kind,
     parent: &Path,
     name: &str,
+    note: &Path,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
-) -> Result<Result<PathBuf, Cancelled>, Failed> {
+) -> Result<Result<PathBuf, Cancelled>, Failure> {
     let dest = free_folder(parent, name);
     let part = partial(&dest);
-    std::fs::create_dir_all(&part).map_err(|e| Failed::Unpacking(e.to_string()))?;
+    std::fs::create_dir_all(&part).map_err(Failure::Drive)?;
+    crate::leftovers::add(note, &part);
     let in_use = hold(&part);
     let outcome = extract(path, kind, &part, cancel, progress);
     drop(in_use);
     let outcome = match outcome {
-        Ok(Ok(())) => give_its_name(&part, &dest, cancel, PATIENCE).map(|named| named.map(|()| dest)),
+        Ok(Ok(())) => give_its_name(&part, dest, name, cancel, PATIENCE),
         Ok(Err(cancelled)) => Ok(Err(cancelled)),
-        Err(why) => Err(Failed::Unpacking(why)),
+        Err(why) => Err(why),
     };
-    if !matches!(outcome, Ok(Ok(_))) {
-        let _ = std::fs::remove_dir_all(extended_length(&part));
-    }
+    // Renamed, it is only forgotten.
+    crate::leftovers::remove(note, &part);
     outcome
 }
 
 /// Renames what was unpacked to `dest`, waiting for any program that has one
-/// of its files open.
+/// of its files open. Should something else have taken that name meanwhile,
+/// the next free one is given.
 fn give_its_name(
     part: &Path,
-    dest: &Path,
+    mut dest: PathBuf,
+    name: &str,
     cancel: &AtomicBool,
     patience: Duration,
-) -> Result<Result<(), Cancelled>, Failed> {
+) -> Result<Result<PathBuf, Cancelled>, Failure> {
     let started = Instant::now();
     let stopped = || cancel.load(Ordering::Relaxed);
-    match move_folder_while(part, dest, || !stopped() && started.elapsed() < patience) {
-        Ok(()) => Ok(Ok(())),
-        Err(_) if stopped() => Ok(Err(Cancelled)),
-        Err(why) => Err(Failed::Renaming(why.to_string())),
+    let patient = || started.elapsed() < patience;
+    loop {
+        if stopped() {
+            return Ok(Err(Cancelled));
+        }
+        if dest.exists() {
+            dest = free_folder(part.parent().unwrap_or(part), name);
+        }
+        match move_folder_while(part, &dest, || !stopped() && !dest.exists() && patient()) {
+            Ok(()) => return Ok(Ok(dest)),
+            Err(_) if stopped() || (dest.exists() && patient()) => {}
+            Err(why) if in_use(&why) => return Err(Failure::InUse(why.to_string())),
+            Err(why) => return Err(Failure::Drive(why)),
+        }
     }
 }
 
-/// Removes what an unpacking that Omoio was closed in the middle of left in
-/// `parent`. One another Omoio is still filling can't be renamed (`hold`),
-/// and is left.
+/// Makes a whole folder a part again, for one that is only on the way to a
+/// game, and gives its new place. It keeps its name when another program has
+/// it open.
+pub fn as_part(folder: &Path) -> PathBuf {
+    let part = partial(folder);
+    match move_folder(folder, &part) {
+        Ok(()) => part,
+        Err(_) => folder.to_path_buf(),
+    }
+}
+
+/// Removes a part an unpacking that Omoio was closed in the middle of left.
+/// One another Omoio is still filling can't be renamed (`hold`), and is
+/// left. Says whether it was free to go.
+pub fn clear(left: &Path) -> bool {
+    let going = partial(left);
+    let free = std::fs::rename(left, &going).is_ok();
+    if free {
+        let _ = std::fs::remove_dir_all(extended_length(&going));
+    }
+    free
+}
+
+/// `clear` for every part in `parent`.
 pub fn clear_partial(parent: &Path) {
     for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
-        let left = entry.path();
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || !is_partial(&left) {
-            continue;
-        }
-        let going = partial(&left);
-        if std::fs::rename(&left, &going).is_ok() {
-            let _ = std::fs::remove_dir_all(extended_length(&going));
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) && is_partial(&entry.path()) {
+            clear(&entry.path());
         }
     }
 }
@@ -227,8 +262,8 @@ fn extract(
     dest: &Path,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
-) -> Result<Result<(), Cancelled>, String> {
-    std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+) -> Result<Result<(), Cancelled>, Failure> {
+    std::fs::create_dir_all(dest).map_err(Failure::Drive)?;
 
     // Game dumps nest deeply enough to pass Windows' 260-character path limit:
     // one real archive reaches 283. Writing through the extended-length form of
@@ -267,21 +302,30 @@ fn extract_7z(
     dest: &Path,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
-) -> Result<Result<(), Cancelled>, String> {
-    let mut reader = open_7z(path)?;
+) -> Result<Result<(), Cancelled>, Failure> {
+    let mut reader = open_7z(path).map_err(Failure::Archive)?;
 
     let mut written: u64 = 0;
     let mut stopped = false;
     // Reported after the walk rather than raised inside it, so we never have to
     // build one of the archive crate's own error values just to stop.
-    let mut failure: Option<String> = None;
+    let mut failure: Option<Failure> = None;
 
     let walked = reader.for_each_entries(|entry, data| {
+        // `Ok(false)` ends only the block being read, and a large archive has
+        // several (sevenz-rust2 0.22.2, `ArchiveReader::for_each_entries`).
+        if failure.is_some() {
+            return Ok(false);
+        }
         if cancel.load(Ordering::Relaxed) {
             stopped = true;
             return Ok(false);
         }
         let Some(target) = safe_join(dest, entry.name()) else {
+            skipped(entry.name());
+            // Read past: the next file in the block starts where this one's
+            // bytes end, and would otherwise get them.
+            std::io::copy(data, &mut std::io::sink())?;
             return Ok(true);
         };
         if entry.is_directory() {
@@ -290,7 +334,7 @@ fn extract_7z(
         }
         if let Some(parent) = target.parent() {
             if let Err(e) = std::fs::create_dir_all(parent) {
-                failure = Some(e.to_string());
+                failure = Some(Failure::Drive(e));
                 return Ok(false);
             }
         }
@@ -298,7 +342,7 @@ fn extract_7z(
         let mut file = match std::fs::File::create(&target) {
             Ok(file) => file,
             Err(e) => {
-                failure = Some(e.to_string());
+                failure = Some(Failure::Drive(e));
                 return Ok(false);
             }
         };
@@ -309,7 +353,7 @@ fn extract_7z(
                 Ok(false)
             }
             Err(e) => {
-                failure = Some(e.to_string());
+                failure = Some(e);
                 Ok(false)
             }
         }
@@ -319,10 +363,10 @@ fn extract_7z(
     if stopped {
         return Ok(Err(Cancelled));
     }
-    if let Some(message) = failure {
-        return Err(message);
+    if let Some(failure) = failure {
+        return Err(failure);
     }
-    walked.map_err(|e| e.to_string())?;
+    walked.map_err(|e| Failure::Archive(e.to_string()))?;
     Ok(Ok(()))
 }
 
@@ -331,39 +375,40 @@ fn extract_zip(
     dest: &Path,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
-) -> Result<Result<(), Cancelled>, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+) -> Result<Result<(), Cancelled>, Failure> {
+    let file = std::fs::File::open(path).map_err(|e| Failure::Archive(e.to_string()))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| Failure::Archive(e.to_string()))?;
     let mut written: u64 = 0;
 
     for i in 0..archive.len() {
         if cancel.load(Ordering::Relaxed) {
             return Ok(Err(Cancelled));
         }
-        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        // enclosed_name already refuses anything that climbs out of the folder.
-        let Some(name) = entry.enclosed_name() else {
-            continue;
-        };
-        let Some(target) = safe_join(dest, &name.to_string_lossy()) else {
+        let mut entry = archive.by_index(i).map_err(|e| Failure::Archive(e.to_string()))?;
+        let Some(target) = safe_join(dest, entry.name()) else {
+            skipped(entry.name());
             continue;
         };
         if entry.is_dir() {
-            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&target).map_err(Failure::Drive)?;
             continue;
         }
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(Failure::Drive)?;
         }
-        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
+        let mut out = std::fs::File::create(&target).map_err(Failure::Drive)?;
         match copy_watching_cancel(&mut entry, &mut out, cancel, &mut written, progress) {
             Ok(Completed::Whole) => {}
             Ok(Completed::Stopped) => return Ok(Err(Cancelled)),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(e),
         }
     }
 
     Ok(Ok(()))
+}
+
+fn skipped(name: &str) {
+    crate::omoio_log::line(&format!("Import: left {name:?} out of an archive: its name leads outside the game's folder"));
 }
 
 enum Completed {
@@ -379,17 +424,17 @@ fn copy_watching_cancel(
     cancel: &Arc<AtomicBool>,
     written: &mut u64,
     progress: &mut dyn FnMut(u64),
-) -> std::io::Result<Completed> {
+) -> Result<Completed, Failure> {
     let mut buffer = vec![0u8; 256 * 1024];
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Ok(Completed::Stopped);
         }
-        let read = from.read(&mut buffer)?;
+        let read = from.read(&mut buffer).map_err(|e| Failure::Archive(e.to_string()))?;
         if read == 0 {
             return Ok(Completed::Whole);
         }
-        to.write_all(&buffer[..read])?;
+        to.write_all(&buffer[..read]).map_err(Failure::Drive)?;
         *written += read as u64;
         progress(*written);
     }
@@ -410,7 +455,8 @@ pub fn extended_length(path: &Path) -> PathBuf {
 /// game's versions for two consoles often come in archives named alike.
 fn free_folder(parent: &Path, name: &str) -> PathBuf {
     let free = |folder: &PathBuf| !folder.exists() && !partial(folder).exists();
-    let first = parent.join(name);
+    let name = windows_name(name);
+    let first = parent.join(&name);
     if free(&first) {
         return first;
     }
@@ -447,6 +493,21 @@ pub fn archives_inside(folder: &Path) -> Vec<PathBuf> {
     if packed > rest { archives } else { Vec::new() }
 }
 
+/// A file or folder name as Windows can hold it. An archive made on a Mac or
+/// Linux may carry a colon or a question mark, as in "Skylanders: Trap Team",
+/// which Windows refuses. A dot or a space at the end is kept when written
+/// through a `\\?\` path and then can't be opened by an ordinary one.
+fn windows_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .collect();
+    match name.trim_end_matches(['.', ' ']) {
+        "" => "_".to_string(),
+        name => name.to_string(),
+    }
+}
+
 /// Keeps an archive from writing outside the folder we chose for it, however
 /// its entries are named.
 pub(crate) fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
@@ -455,8 +516,7 @@ pub(crate) fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
         match part {
             "" | "." => continue,
             ".." => return None,
-            _ if part.contains(':') => return None,
-            _ => out.push(part),
+            _ => out.push(windows_name(part)),
         }
     }
     (out != dest).then_some(out)
@@ -677,17 +737,20 @@ mod tests {
         let games = dir.join("games");
         let found = || crate::import::find_dumps(&games, &AtomicBool::new(false), &mut |_| {});
         let cancel = Arc::new(AtomicBool::new(false));
+        let note = dir.join("unpacking.txt");
 
         // What is on disk while it unpacks is what a power cut would leave.
         let mut looked = 0;
-        let dest = unpack(&path, Kind::Zip, &games, "Game", &cancel, &mut |_| {
+        let dest = unpack(&path, Kind::Zip, &games, "Game", &note, &cancel, &mut |_| {
             looked += 1;
             assert_eq!(found(), Vec::<PathBuf>::new());
+            assert_eq!(crate::leftovers::noted(&note), [games.join("Game.omoio-part")]);
             clear_partial(&games);
         });
         assert!(looked > 0);
         let dest = dest.unwrap().unwrap();
         assert_eq!(dest, games.join("Game"));
+        assert!(crate::leftovers::noted(&note).is_empty());
         assert!(dest.join("PS3_GAME").join("USRDIR").join("DATA.BIN").is_file());
         assert_eq!(found(), [dest.clone()]);
 
@@ -704,9 +767,9 @@ mod tests {
         damaged[40..60].fill(0xff);
         let broken = dir.join("Broken.zip");
         std::fs::write(&broken, damaged).unwrap();
-        assert!(unpack(&broken, Kind::Zip, &games, "Broken", &cancel, &mut |_| {}).is_err());
+        assert!(unpack(&broken, Kind::Zip, &games, "Broken", &note, &cancel, &mut |_| {}).is_err());
         cancel.store(true, Ordering::Relaxed);
-        assert!(unpack(&path, Kind::Zip, &games, "Game", &cancel, &mut |_| {}).unwrap().is_err());
+        assert!(unpack(&path, Kind::Zip, &games, "Game", &note, &cancel, &mut |_| {}).unwrap().is_err());
         assert_eq!(std::fs::read_dir(&games).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -724,10 +787,11 @@ mod tests {
         zip.finish().unwrap();
         let games = dir.join("games");
         let cancel = Arc::new(AtomicBool::new(false));
+        let note = dir.join("unpacking.txt");
 
         // Longer than `move_folder` tries for.
         let mut scanner = None;
-        let dest = unpack(&path, Kind::Zip, &games, "Game", &cancel, &mut |_| {
+        let dest = unpack(&path, Kind::Zip, &games, "Game", &note, &cancel, &mut |_| {
             scanner.get_or_insert_with(|| {
                 let open = std::fs::File::open(games.join("Game.omoio-part").join("DATA.BIN")).unwrap();
                 std::thread::spawn(move || {
@@ -743,11 +807,15 @@ mod tests {
         let part = games.join("Other.omoio-part");
         std::fs::create_dir_all(&part).unwrap();
         let open = std::fs::File::create(part.join("DATA.BIN")).unwrap();
-        let named = |patience| give_its_name(&part, &games.join("Other"), &cancel, patience);
-        assert!(matches!(named(Duration::ZERO), Err(Failed::Renaming(_))));
+        let named = |patience| give_its_name(&part, games.join("Other"), "Other", &cancel, patience);
+        assert!(matches!(named(Duration::ZERO), Err(Failure::InUse(_))));
         cancel.store(true, Ordering::Relaxed);
         assert!(matches!(named(PATIENCE), Ok(Err(Cancelled))));
         drop(open);
+        // A name something else took meanwhile isn't waited for.
+        cancel.store(false, Ordering::Relaxed);
+        std::fs::create_dir_all(games.join("Other").join("theirs")).unwrap();
+        assert_eq!(named(Duration::ZERO).unwrap().unwrap(), games.join("Other (2)"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -786,7 +854,8 @@ mod tests {
         let dest = Path::new("C:\\games\\out");
         assert_eq!(safe_join(dest, "..\\..\\evil.exe"), None);
         assert_eq!(safe_join(dest, "a/../../evil.exe"), None);
-        assert_eq!(safe_join(dest, "C:\\Windows\\evil.exe"), None);
+        assert_eq!(safe_join(dest, "C:\\Windows\\evil.exe"), Some(dest.join("C_\\Windows\\evil.exe")), "kept inside");
+        assert_eq!(safe_join(dest, "a/.. /b"), Some(dest.join("a\\_\\b")), "Windows would read '.. ' as '..'");
         assert_eq!(safe_join(dest, ""), None);
     }
 
@@ -802,5 +871,77 @@ mod tests {
             Some(dest.join("PS3_GAME").join("PARAM.SFO"))
         );
         assert_eq!(safe_join(dest, "./PS3_DISC.SFB"), Some(dest.join("PS3_DISC.SFB")));
+    }
+
+    #[test]
+    fn names_windows_cannot_hold_are_changed_to_ones_it_can() {
+        let dest = Path::new("C:\\games\\out");
+        assert_eq!(
+            safe_join(dest, "Skylanders: Trap Team/PS3_GAME/PARAM.SFO"),
+            Some(dest.join("Skylanders_ Trap Team").join("PS3_GAME").join("PARAM.SFO"))
+        );
+        assert_eq!(safe_join(dest, "Game Inc./what?.bin"), Some(dest.join("Game Inc").join("what_.bin")));
+        assert_eq!(windows_name("..."), "_");
+        let free = std::env::temp_dir().join(format!("omoio-free-name-{}", std::process::id()));
+        assert_eq!(free_folder(&free, "Trap Team "), free.join("Trap Team"));
+    }
+
+    fn seven_zip(path: &Path, files: &[(&str, &[u8])], solid: bool) {
+        let mut writer = sevenz_rust2::ArchiveWriter::create(path).unwrap();
+        if solid {
+            let entries = files.iter().map(|(name, _)| sevenz_rust2::ArchiveEntry::new_file(name)).collect();
+            let bytes = files.iter().map(|(_, bytes)| sevenz_rust2::SourceReader::new(*bytes)).collect();
+            writer.push_archive_entries(entries, bytes).unwrap();
+        } else {
+            for (name, bytes) in files {
+                writer.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(*bytes)).unwrap();
+            }
+        }
+        writer.finish().unwrap();
+    }
+
+    fn out_of(path: &Path, dest: &Path) -> Result<Result<(), Cancelled>, Failure> {
+        extract(path, detect_kind(path).unwrap(), dest, &Arc::new(AtomicBool::new(false)), &mut |_| {})
+    }
+
+    #[test]
+    fn a_game_packed_on_a_mac_comes_out_whole_and_can_be_opened() {
+        let dir = scratch("mac");
+        let files: [(&str, &[u8]); 2] = [("Game: One Inc./a.bin", b"first"), ("Game: One Inc./b?.bin", b"second")];
+        seven_zip(&dir.join("game.7z"), &files, true);
+        out_of(&dir.join("game.7z"), &dir.join("out")).unwrap().unwrap();
+        let game = dir.join("out").join("Game_ One Inc");
+        assert_eq!(std::fs::read(game.join("a.bin")).unwrap(), b"first");
+        assert_eq!(std::fs::read(game.join("b_.bin")).unwrap(), b"second");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One left out on purpose sits in the same block as the file after it,
+    /// which once got its bytes and was called damaged.
+    #[test]
+    fn a_file_left_out_of_a_solid_7z_doesnt_break_the_next_one() {
+        let dir = scratch("left-out");
+        seven_zip(&dir.join("game.7z"), &[("../evil.exe", b"not this"), ("good.bin", b"this")], true);
+        out_of(&dir.join("game.7z"), &dir.join("out")).unwrap().unwrap();
+        assert_eq!(std::fs::read(dir.join("out").join("good.bin")).unwrap(), b"this");
+        assert!(!dir.join("evil.exe").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_cant_be_written_stops_the_rest_and_blames_the_drive() {
+        let dir = scratch("unwritable");
+        // "a" is a file, so nothing can be written under it.
+        let files: [(&str, &[u8]); 3] = [("a", b"file"), ("a/b.bin", b"no room"), ("c.bin", &[7; 4096])];
+        seven_zip(&dir.join("game.7z"), &files, false);
+        let mut written = 0;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let failed = extract(&dir.join("game.7z"), Kind::SevenZip, &dir.join("out"), &cancel, &mut |done| written = done);
+        assert!(matches!(failed, Err(Failure::Drive(_))), "{failed:?}");
+        assert_eq!(written, 4, "nothing after the failure is unpacked");
+        assert!(!dir.join("out").exists());
+        std::fs::write(dir.join("cut.7z"), &std::fs::read(dir.join("game.7z")).unwrap()[..64]).unwrap();
+        assert!(matches!(out_of(&dir.join("cut.7z"), &dir.join("out")), Err(Failure::Archive(_))));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

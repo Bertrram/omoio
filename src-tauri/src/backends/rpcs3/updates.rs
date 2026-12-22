@@ -21,7 +21,7 @@ use crate::core::library::Game;
 use crate::core::sfo::{Category, Sfo};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use tauri::AppHandle;
 
 const MANIFEST_HOST: &str = "a0.ww.np.dl.playstation.net";
@@ -378,6 +378,7 @@ pub async fn install(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
+    use crate::net::or_cancelled;
     use futures_util::StreamExt;
     use sha1::{Digest, Sha1};
     use tokio::io::AsyncWriteExt;
@@ -392,11 +393,10 @@ pub async fn install(
         .ok_or("That update's address doesn't look right.")?;
     let path = dir.join(file_name);
 
-    let response = reqwest::Client::new()
-        .get(&update.url)
-        .header("User-Agent", super::USER_AGENT)
-        .send()
+    let request = crate::net::client().get(&update.url).header("User-Agent", super::USER_AGENT).send();
+    let response = or_cancelled(cancel, request)
         .await
+        .ok_or("cancelled")?
         .map_err(|_| "Couldn't download the update.".to_string())?;
     if !response.status().is_success() {
         return Err("Couldn't download the update.".into());
@@ -413,12 +413,15 @@ pub async fn install(
     let mut done = 0u64;
     let mut stream = response.bytes_stream();
 
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
+    loop {
+        let Some(next) = or_cancelled(cancel, stream.next()).await else {
             drop(file);
             let _ = std::fs::remove_file(&path);
             return Err("cancelled".into());
-        }
+        };
+        let Some(chunk) = next else {
+            break;
+        };
         let chunk = chunk.map_err(|_| "The download stopped early.".to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         done += chunk.len() as u64;

@@ -370,7 +370,7 @@ async fn fetch(console: Console, cancel: &AtomicBool, report: impl Fn(u64, u64))
     // end cannot spin forever.
     const MOST_REQUESTS: usize = 100;
 
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
     let category = category(console);
     let total = category_size(&client, category).await.unwrap_or(0);
     let ratings = RATINGS.join("|");

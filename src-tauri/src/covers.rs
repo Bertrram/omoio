@@ -137,6 +137,35 @@ fn pick(results: &[serde_json::Value], name: &str, platform: &str) -> Option<Str
         .and_then(|game| image(game))
 }
 
+const UNREACHABLE: &str = "Couldn't reach RAWG.";
+const KEY_REFUSED: &str = "RAWG didn't accept that key.";
+
+/// Asks about each game in turn and counts the covers there are. One game's
+/// failure is passed over, so a picture that won't download never keeps the
+/// games after it without theirs, and is said only when nothing came of the
+/// rest. Without RAWG or a key it takes, every game would fail alike.
+pub async fn each<T, F>(games: Vec<T>, ask: impl Fn(T) -> F) -> Result<usize, String>
+where
+    F: std::future::Future<Output = Result<bool, String>>,
+{
+    let mut found = 0;
+    let mut failed = None;
+    for game in games {
+        match ask(game).await {
+            Ok(there) => found += usize::from(there),
+            Err(why) if why == UNREACHABLE || why == KEY_REFUSED => return Err(why),
+            Err(why) => {
+                crate::omoio_log::line(&format!("Covers: passed over a game: {why}"));
+                failed.get_or_insert(why);
+            }
+        }
+    }
+    match failed {
+        Some(why) if found == 0 => Err(why),
+        _ => Ok(found),
+    }
+}
+
 /// Fetches and keeps the cover for one title. Returns whether there is one
 /// now. A title already asked about is not asked again.
 pub async fn fetch(
@@ -172,10 +201,10 @@ pub async fn fetch(
         .header("User-Agent", "Omoio")
         .send()
         .await
-        .map_err(|_| "Couldn't reach RAWG.".to_string())?;
+        .map_err(|_| UNREACHABLE.to_string())?;
     match response.status().as_u16() {
         200 => {}
-        401 | 403 => return Err("RAWG didn't accept that key.".to_string()),
+        401 | 403 => return Err(KEY_REFUSED.to_string()),
         _ => return Err("RAWG isn't answering right now.".to_string()),
     }
     let body: serde_json::Value = response
@@ -240,6 +269,21 @@ mod tests {
 
         assert_eq!(keep_own(&covers, "../outside", || Some(b"x".to_vec())), None);
         let _ = std::fs::remove_dir_all(&covers);
+    }
+
+    #[test]
+    fn one_cover_that_fails_leaves_the_rest_theirs() {
+        let ask = |answers: Vec<Result<bool, &str>>| {
+            let asked = std::cell::Cell::new(0);
+            let done = tauri::async_runtime::block_on(each(answers, |answer| {
+                asked.set(asked.get() + 1);
+                async move { answer.map_err(str::to_string) }
+            }));
+            (done, asked.get())
+        };
+        assert_eq!(ask(vec![Ok(true), Err("no picture"), Ok(false), Ok(true)]), (Ok(2), 4));
+        assert_eq!(ask(vec![Err("no picture"), Ok(false)]), (Err("no picture".to_string()), 2));
+        assert_eq!(ask(vec![Ok(true), Err(KEY_REFUSED), Ok(true)]), (Err(KEY_REFUSED.to_string()), 2));
     }
 
     #[test]

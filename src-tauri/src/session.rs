@@ -6,8 +6,10 @@
 
 use crate::backends::rpcs3::overlay;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 
 /// Where the game picture sits inside our window: right of the sidebar, and
 /// below the title bar and the top bar, which keeps showing what is running
@@ -26,6 +28,49 @@ pub struct Playing {
 #[derive(Default)]
 pub struct Session {
     inner: Mutex<Option<Running>>,
+    /// Whether a game is being started, before there is one to stop, and
+    /// whether the player has called that off.
+    starting: AtomicBool,
+    called_off: AtomicBool,
+}
+
+/// A game being started, until this is dropped (`Session::start`).
+pub struct Starting<'a>(&'a Session);
+
+impl Starting<'_> {
+    /// `Err("cancelled")` once the player has called the start off.
+    pub fn go_on(&self) -> Result<(), String> {
+        if self.0.called_off.load(Ordering::Relaxed) {
+            return Err("cancelled".to_string());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        self.0.starting.store(false, Ordering::Relaxed);
+    }
+}
+
+/// A moment by a clock that stands still while the PC sleeps, which
+/// `Instant` doesn't on Windows: a game left running overnight was played
+/// for the evening, not the night ("QueryUnbiasedInterruptTime function",
+/// Microsoft Learn: the count leaves out time the system spends asleep or
+/// in hibernation).
+struct Awake(u64);
+
+impl Awake {
+    fn now() -> Self {
+        let mut hundred_nanoseconds = 0;
+        // Fails only without somewhere to put the time.
+        let _ = unsafe { QueryUnbiasedInterruptTime(&mut hundred_nanoseconds) };
+        Self(hundred_nanoseconds)
+    }
+
+    fn seconds_since(&self) -> u64 {
+        Self::now().0.saturating_sub(self.0) / 10_000_000
+    }
 }
 
 /// Held while a session is closed off or its play time is added, so its
@@ -71,7 +116,7 @@ struct Running {
     fullscreen: bool,
     /// Taken off the screen for Big Picture while the game carries on.
     hidden: bool,
-    started: std::time::Instant,
+    started: Awake,
     /// The same moment by the clock, to tell the emulator's log of this
     /// session from one an earlier session left.
     began: std::time::SystemTime,
@@ -98,13 +143,28 @@ impl Session {
             window: None,
             fullscreen: false,
             hidden: false,
-            started: std::time::Instant::now(),
+            started: Awake::now(),
             began: std::time::SystemTime::now(),
             counted: 0,
             stopped_by_us: false,
             notes: Vec::new(),
             refused: None,
         });
+    }
+
+    /// Marks a game as being started, for `call_off` to reach.
+    pub fn start(&self) -> Starting<'_> {
+        self.called_off.store(false, Ordering::Relaxed);
+        self.starting.store(true, Ordering::Relaxed);
+        Starting(self)
+    }
+
+    /// Calls off a game being started, if one is. Between Play and the
+    /// emulator running there is no process for `stop` to end.
+    pub fn call_off(&self) {
+        if self.starting.load(Ordering::Relaxed) {
+            self.called_off.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Keeps why the emulator wouldn't start the game, so the log kept of it
@@ -120,7 +180,7 @@ impl Session {
     /// emulator's own lines.
     pub fn note(&self, what: &str) {
         if let Some(running) = self.inner.lock().unwrap().as_mut() {
-            let at = running.started.elapsed().as_secs();
+            let at = running.started.seconds_since();
             running.notes.push(format!("Omoio, {}:{:02} into the game: {what}", at / 60, at % 60));
         }
     }
@@ -229,7 +289,7 @@ impl Session {
             return None;
         }
         inner.take().map(|r| Ended {
-            seconds: r.started.elapsed().as_secs(),
+            seconds: r.started.seconds_since(),
             counted: r.counted,
             opened: r.window.is_some(),
             stopped_by_us: r.stopped_by_us,
@@ -251,7 +311,7 @@ impl Session {
             .unwrap()
             .as_ref()
             .filter(|r| r.pid == pid)
-            .map(|r| (r.playing.title_id.clone(), r.started.elapsed().as_secs(), r.counted))
+            .map(|r| (r.playing.title_id.clone(), r.started.seconds_since(), r.counted))
         else {
             return;
         };
@@ -1272,7 +1332,6 @@ mod tests {
 
     #[test]
     fn omoio_closes_only_once_the_last_log_is_kept() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         static KEPT: AtomicBool = AtomicBool::new(false);
         *KEEPING.lock().unwrap() = Some(std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -1293,6 +1352,26 @@ mod tests {
 
         session.stop_and_wait(pid);
         assert!(!session.end(pid).unwrap().stopped_by_us);
+    }
+
+    #[test]
+    fn a_start_called_off_before_the_emulator_runs_stays_off() {
+        let session = Session::default();
+        let first = session.start();
+        assert_eq!(first.go_on(), Ok(()));
+        session.call_off();
+        assert_eq!(first.go_on(), Err("cancelled".to_string()));
+        drop(first);
+        assert_eq!(session.start().go_on(), Ok(()), "the next start is its own");
+        // Stop pressed with nothing starting is no word on the next start.
+        session.call_off();
+        assert_eq!(session.start().go_on(), Ok(()));
+    }
+
+    #[test]
+    fn time_played_is_counted_in_seconds() {
+        let began = Awake(Awake::now().0 - 90 * 10_000_000);
+        assert!((90..92).contains(&began.seconds_since()));
     }
 
     #[test]

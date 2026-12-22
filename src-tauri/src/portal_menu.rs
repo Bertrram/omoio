@@ -28,7 +28,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
 };
@@ -267,12 +267,13 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
 /// the figures folder, which lists files only.
 const BEFORE_FIX: &str = "Before the variant fix";
 
-/// Puts the game's own variant on an item, adventure or location piece or
-/// trophy Omoio made before with an emulator's 0x0000, as it goes on the
-/// portal: SWAP Force left such pieces locked (GitHub issue #40, 7 December
-/// 2026). The file is copied into `BEFORE_FIX` first. Characters are never
-/// touched, and neither is a figure a game has written to
-/// (`figure_data::with_variant`).
+/// Puts the game's own variant on a figure Omoio made before with a wrong
+/// one from an emulator's list, as it goes on the portal: SWAP Force left
+/// location pieces locked (GitHub issue #40, 7 December 2026), and Trap Team
+/// takes some traps for others. The file is copied into `BEFORE_FIX` first.
+/// A figure a game has written to is never touched
+/// (`figure_data::with_variant`): it keeps its wrong variant and all it has
+/// done.
 pub fn correct(app: &AppHandle, figure: &Path) {
     let Some(name) = figure.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return;
@@ -280,7 +281,7 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     let Some(&[id, variant]) = made_list(app).get(&name) else {
         return;
     };
-    let Some(right) = figures::item_variant(id, variant) else {
+    let Some(right) = figures::right_variant(id, variant) else {
         return;
     };
     match correct_file(figure, id, variant, right) {
@@ -970,6 +971,23 @@ pub fn showing(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+/// Puts the menu over the whole screen Omoio is on now, which may have
+/// changed, or changed size, since the menu was last up. In the screen's own
+/// pixels: a place given in scaled ones is read by the scale of whichever
+/// screen tao tries first, and with two scales that can be the wrong screen
+/// (`WindowBuilder`'s position, platform_impl/windows/window.rs, `init`, tao
+/// 0.35.3).
+fn cover_screen(app: &AppHandle, menu: &WebviewWindow) -> Result<(), String> {
+    let main = app.get_webview_window("main").ok_or("Omoio's window isn't there.")?;
+    let monitor = main
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("No screen found for the menu.")?;
+    // Moved first: arriving on a screen of another scale changes its size.
+    menu.set_position(*monitor.position()).map_err(|e| e.to_string())?;
+    menu.set_size(*monitor.size()).map_err(|e| e.to_string())
+}
+
 /// Shows the menu over the whole screen Omoio is on, with the page of the
 /// running game's toy: the portal's, the base's or the Toy Pad's. Made the
 /// first time and kept, hidden, after that, so opening it again is instant.
@@ -996,20 +1014,14 @@ fn open(app: &AppHandle) -> Result<(), String> {
         }
         drop(built);
         let _ = window.set_content_protected(hidden_from_capture(app));
+        cover_screen(app, &window)?;
         window.show().map_err(|e| e.to_string())?;
         let _ = window.set_focus();
         tell(app, true);
         crate::session::quiet_game(app);
         return Ok(());
     }
-    let main = app.get_webview_window("main").ok_or("Omoio's window isn't there.")?;
-    let monitor = main
-        .current_monitor()
-        .map_err(|e| e.to_string())?
-        .ok_or("No screen found for the menu.")?;
-    let scale = monitor.scale_factor();
-    let (position, size) = (monitor.position(), monitor.size());
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(toy.page())))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(toy.page())))
         .title(toy.title())
         .decorations(false)
         .transparent(true)
@@ -1017,13 +1029,14 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
-        .focused(true)
         .content_protected(hidden_from_capture(app))
-        .position(position.x as f64 / scale, position.y as f64 / scale)
-        .inner_size(size.width as f64 / scale, size.height as f64 / scale)
+        .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
     *BUILT_FOR.lock().unwrap() = Some(toy);
+    cover_screen(app, &window)?;
+    window.show().map_err(|e| e.to_string())?;
+    let _ = window.set_focus();
     crate::session::quiet_game(app);
     Ok(())
 }

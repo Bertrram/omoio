@@ -6,10 +6,8 @@
 //! What counts is the time the emulator had the game open, by the clock. A
 //! game paused in its own menu counts, since no emulator says when one is,
 //! and so does the time it waits behind Big Picture, where it runs on. A
-//! start the emulator refused, or whose window never came, counts as nothing.
-//!
-//! shortcut: a PC put to sleep with a game open counts the sleep too, take
-//! it off if a player reports a total that can't be right.
+//! start the emulator refused, or whose window never came, counts as nothing,
+//! and neither does the time the PC sleeps (session.rs, `Awake`).
 
 use super::playlog::{Ending, Session};
 use serde::{Deserialize, Serialize};

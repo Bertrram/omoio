@@ -7,6 +7,7 @@
 pub mod cemu;
 pub mod dolphin;
 pub mod portal_ipc;
+pub mod processes;
 pub mod qt;
 pub mod rpcs3;
 
@@ -71,6 +72,16 @@ pub trait EmulatorBackend: Sync {
     /// A game in the library keeps the id it came in with.
     fn older_id(&self, _game: &Game) -> Option<String> {
         None
+    }
+
+    /// Whether this very folder is one of this console's games, unpacked, and
+    /// not a folder one lies in. A scan asks it of every folder it meets.
+    fn is_game_folder(&self, folder: &Path) -> bool;
+
+    /// Whether `found`, which the player picked, is the library's game `had`,
+    /// to play from its new place.
+    fn is_same_game(&self, had: &Game, found: &Game) -> bool {
+        had.title_id == found.title_id
     }
 
     /// Which of this console's games an archive holds, from the one small
@@ -689,17 +700,19 @@ pub fn older_id(game: &Game) -> Option<String> {
     for_console(game.console)?.older_id(game)
 }
 
-/// Gives a game being imported the id it has in the library already, when it
-/// is there under its older one (`EmulatorBackend::older_id`), so everything
-/// kept for it stays its own. The older id may be another game's, so the
-/// game it belongs to is looked at. One that isn't there to look at, as on
-/// a drive not plugged in, keeps its entry, and this one gets its own.
+/// Gives a game being imported, or found again, the id it has in the library
+/// already, when it is there under its older one
+/// (`EmulatorBackend::older_id`), so everything kept for it stays its own.
+/// The older id may be another game's, so `EmulatorBackend::is_same_game`
+/// says whether it is this one, moved or not.
 pub fn keep_known_id(game: &mut Game, library: &[Game]) {
-    let Some(older) = older_id(game) else {
+    let (Some(older), Some(backend)) = (older_id(game), for_console(game.console)) else {
         return;
     };
-    let same = |had: &&Game| had.title_id == older && identify(&had.path).is_ok_and(|had| had.title_id == game.title_id);
-    if library.iter().any(|had| same(&had)) {
+    if library.iter().any(|had| had.title_id == game.title_id) {
+        return;
+    }
+    if library.iter().any(|had| had.title_id == older && had.console == game.console && backend.is_same_game(had, game)) {
         game.title_id = older;
     }
 }
@@ -795,6 +808,11 @@ pub fn games_inside(folder: &Path) -> usize {
 /// Whether any emulator takes this one file as a whole game.
 pub fn is_game_file(name: &str) -> bool {
     all().iter().any(|backend| backend.is_game_file(name))
+}
+
+/// Whether any emulator takes this very folder as a game.
+pub fn is_game_folder(folder: &Path) -> bool {
+    all().iter().any(|backend| backend.is_game_folder(folder))
 }
 
 /// Which game an archive holds, by whichever emulator can tell, before it is

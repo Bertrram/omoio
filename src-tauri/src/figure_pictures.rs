@@ -26,6 +26,7 @@ use crate::core::figures;
 use crate::core::infinity::InfinityGame;
 use crate::core::library::{is_plain_id, Game};
 use crate::core::toys::{self, Toy};
+use crate::leftovers;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
@@ -74,7 +75,7 @@ const SPARE: u64 = 2 << 30;
 /// The folder a copy is made in: in Omoio's own data, or when that drive has
 /// no room, beside the game.
 const COPY_FOLDER: &str = "picture-copy";
-const COPY_BESIDE: &str = ".omoio-picture-copy";
+pub(crate) const COPY_BESIDE: &str = ".omoio-picture-copy";
 /// Where a copy beside a game is noted while it is made, for tidying away
 /// one that a run left behind.
 const COPY_NOTE: &str = "picture-copy.txt";
@@ -196,7 +197,7 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(path);
     }
     let offline = |_| "Couldn't download the picture reader. Check the internet connection and try again.".to_string();
-    let bytes = reqwest::Client::new()
+    let bytes = crate::net::client()
         .get(READER_URL)
         .header("User-Agent", "Omoio")
         .send()
@@ -356,7 +357,7 @@ fn make_copy(
     let _ = std::fs::remove_dir_all(place);
     std::fs::create_dir_all(place).map_err(|_| "Couldn't make room for a copy of the game.".to_string())?;
     if let Ok(dir) = data_dir(app) {
-        let _ = std::fs::write(dir.join(COPY_NOTE), place.to_string_lossy().as_bytes());
+        leftovers::add(&dir.join(COPY_NOTE), place);
     }
     CANCEL.store(false, Ordering::Relaxed);
     let progress = |percent: u32| {
@@ -375,21 +376,24 @@ fn make_copy(
 }
 
 fn remove_copy(app: &AppHandle, place: &Path) {
-    let _ = std::fs::remove_dir_all(place);
     if let Ok(dir) = data_dir(app) {
-        let _ = std::fs::remove_file(dir.join(COPY_NOTE));
+        leftovers::remove(&dir.join(COPY_NOTE), place);
     }
 }
 
 /// Deletes a copy a run left behind, when Omoio was closed or stopped while
 /// one was being made or read.
 pub fn tidy(app: &AppHandle) {
-    let noted = data_dir(app).ok().and_then(|dir| std::fs::read_to_string(dir.join(COPY_NOTE)).ok());
-    if let Some(place) = noted.map(PathBuf::from).filter(|place| place.ends_with(COPY_BESIDE) || place.ends_with(COPY_FOLDER)) {
-        remove_copy(app, &place);
+    let noted = data_dir(app).map(|dir| leftovers::noted(&dir.join(COPY_NOTE))).unwrap_or_default();
+    let own = local_dir(app).map(|dir| dir.join(COPY_FOLDER)).ok().filter(|own| own.exists());
+    if (noted.is_empty() && own.is_none()) || !crate::backends::processes::only_omoio() {
+        return;
     }
-    if let Ok(dir) = local_dir(app) {
-        let _ = std::fs::remove_dir_all(dir.join(COPY_FOLDER));
+    for place in noted.iter().filter(|place| place.ends_with(COPY_BESIDE) || place.ends_with(COPY_FOLDER)) {
+        remove_copy(app, place);
+    }
+    if let Some(own) = own {
+        let _ = std::fs::remove_dir_all(own);
     }
 }
 

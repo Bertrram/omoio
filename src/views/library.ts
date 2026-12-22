@@ -25,7 +25,7 @@ function openGlButton(titleId: string): HTMLButtonElement {
       await useOpenGl(titleId);
       await whileStarting(() => launchGame(titleId));
     } catch (err) {
-      store.setNotice(typeof err === "string" ? err : "Couldn't start this game.");
+      if (err !== "cancelled") store.setNotice(typeof err === "string" ? err : "Couldn't start this game.");
     }
   };
   return button;

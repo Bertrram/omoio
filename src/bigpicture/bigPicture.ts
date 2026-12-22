@@ -442,7 +442,9 @@ async function begin(game: Game): Promise<void> {
     }
   } catch (err) {
     starting = null;
+    stopping = false;
     drawStarting();
+    if (err === "cancelled") return;
     say(typeof err === "string" ? err : "Couldn't start this game.");
   }
 }
@@ -504,7 +506,8 @@ async function updateOmoio(): Promise<void> {
   closeMenu();
   say("Restarting to update…");
   try {
-    await restartToUpdate();
+    const blocked = await restartToUpdate();
+    if (blocked) say(blocked);
   } catch {
     say("Couldn't start the update. Try again, or download it from omoio.app.");
   }

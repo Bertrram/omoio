@@ -1,5 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  beginImport,
   cancelImport,
   droppedKind,
   gameWarning,
@@ -25,6 +26,14 @@ import { store } from "../state";
 /// and GameCube's, which Dolphin reads (backends/dolphin/disc.rs). A .bin
 /// picked here is one only when its header says so.
 const DISC_IMAGES = ["wud", "wux", "iso", "gcm", "wbfs", "rvz", "wia", "gcz", "ciso", "tgc", "bin"];
+
+/// Set while an import or a scan runs, which shares one progress and one
+/// Cancel with the next, so nothing else is taken on until it is done.
+let busy = false;
+
+export function importing(): boolean {
+  return busy;
+}
 
 function formatGB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -52,7 +61,6 @@ function sheet(dropped?: string[]): void {
   document.body.appendChild(scrim);
   requestAnimationFrame(() => scrim.classList.add("on"));
 
-  let busy = false;
   /// Set while the warning waits for an answer, so closing the sheet any
   /// way, Escape or a click outside, answers it as Cancel.
   let answer: ((importIt: boolean) => void) | null = null;
@@ -253,6 +261,8 @@ function sheet(dropped?: string[]): void {
   async function importOne(path: string, kind: "archive" | "other") {
     busy = true;
     showProgress({ stage: "identifying", bytes: 0, total: 0 });
+    // From here on Cancel is for this import, the check below included.
+    await beginImport();
     let check: ImportCheck = { checked: true, warning: null };
     try {
       check = await importCheck(path);
@@ -359,10 +369,23 @@ function sheet(dropped?: string[]): void {
         : result.added === 1
           ? "1 game added."
           : `${result.added} games added.`,
+      result.found_again === 0
+        ? ""
+        : result.found_again === 1
+          ? "1 game found again."
+          : `${result.found_again} games found again.`,
       result.already_there > 0 ? `${result.already_there} already in your library.` : "",
       result.encrypted === 0
         ? ""
         : `${result.encrypted === 1 ? "1 disc image was" : `${result.encrypted} disc images were`} left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.`,
+      result.without_keys === 0
+        ? ""
+        : `${result.without_keys === 1 ? "1 Wii U disc image was" : `${result.without_keys} Wii U disc images were`} left out: Cemu needs your keys file for them, which you choose on the Emulators screen.`,
+      result.same_name === 0
+        ? ""
+        : result.same_name === 1
+          ? "1 Wii U disc image was left out: another game's file has the same name. Rename it after its game, then scan again."
+          : `${result.same_name} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.`,
       result.cancelled ? "Stopped early." : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {
@@ -370,11 +393,9 @@ function sheet(dropped?: string[]): void {
       return;
     }
     sheet.innerHTML = `
-      <div class="sheet-h">${result.added > 0 ? "Games added" : "Nothing new"}</div>
+      <div class="sheet-h">${result.added > 0 ? "Games added" : result.found_again > 0 ? "Games found again" : "Nothing new"}</div>
       <div class="sheet-p">${
-        result.added === 0 && result.already_there === 0 && result.encrypted === 0 && !result.cancelled
-          ? "No games were found in that folder."
-          : lines.join(" ")
+        lines.join(" ") || "No games were found in that folder."
       }</div>
       <div class="sheet-actions">
         <button class="btn solid" id="scan-done">Done</button>
@@ -461,6 +482,7 @@ function sheet(dropped?: string[]): void {
     }
 
     busy = true;
+    await beginImport();
     const counter = (at: number) => `${at + 1} of ${paths.length}`;
     let added = 0;
     let problem = "";

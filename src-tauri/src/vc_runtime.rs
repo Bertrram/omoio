@@ -180,7 +180,7 @@ fn signed_by_microsoft(_path: &Path, _held: &std::fs::File) -> bool {
 /// Downloads Microsoft's installer. Microsoft's link goes on to its download
 /// servers, and the file is kept only when it came from one of them.
 async fn download() -> Result<Vec<u8>, String> {
-    let response = reqwest::Client::new()
+    let response = crate::net::client()
         .get(INSTALLER_URL)
         .header("User-Agent", "Omoio")
         .send()

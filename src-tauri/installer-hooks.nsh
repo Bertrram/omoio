@@ -78,7 +78,9 @@ FunctionEnd
 ;
 ; First, it deletes the executable and then calls RMDir without /r, which only
 ; removes an empty folder. Omoio keeps the emulators it downloaded inside its
-; own install folder, so that call fails quietly and leaves them behind.
+; own install folder, so that call fails quietly and leaves them behind. With
+; Omoio installed in another folder they still sit in $LOCALAPPDATA\Omoio,
+; which is where every one of them goes, so its folders there go by name.
 ;
 ; Second, the "delete application data" checkbox removes $APPDATA\<bundle id>,
 ; and this app stores nothing there. Its library, save backups, logs and cover
@@ -164,6 +166,7 @@ FunctionEnd
       Delete "$APPDATA\Omoio\*.json"
       Delete "$APPDATA\Omoio\*.json.*"
       Delete "$APPDATA\Omoio\picture-copy.txt"
+      Delete "$APPDATA\Omoio\unpacking.txt"
       RMDir "$APPDATA\Omoio"
     ${EndIf}
   ${EndIf}

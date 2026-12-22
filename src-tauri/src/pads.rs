@@ -661,6 +661,15 @@ pub fn connected() -> Vec<Pad> {
     shown(&slots, seen.as_deref().unwrap_or_default())
 }
 
+/// Waits until no pad holds any of `buttons`, for up to a second. A game
+/// given the pad while a button is still down takes that button as a press.
+pub fn until_let_go(buttons: &[&str]) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    while std::time::Instant::now() < until && held_anywhere().iter().any(|held| buttons.contains(held)) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// The pads in XInput slots `slots`, then those in `seen`, but for the ones
 /// XInput answers for, which were listed through it already.
 fn shown(slots: &[usize], seen: &[Seen]) -> Vec<Pad> {

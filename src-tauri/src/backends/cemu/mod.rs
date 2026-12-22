@@ -25,10 +25,11 @@ use crate::core::library::Game;
 use crate::core::settings::Settings;
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
@@ -149,7 +150,7 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     let settings_file = settings_file(&app)?;
     let official = official.unwrap_or_else(|| Settings::load(&settings_file).official_cemu);
     let release = if official { release::OFFICIAL } else { release::OMOIO };
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
     if !crate::vc_runtime::present() {
@@ -160,11 +161,9 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let zip_path = dir.join(release.file);
 
-    let download = client
-        .get(release.download)
-        .header("User-Agent", USER_AGENT)
-        .send()
+    let download = or_cancelled(&cancel, client.get(release.download).header("User-Agent", USER_AGENT).send())
         .await
+        .ok_or("cancelled")?
         .map_err(|_| "Couldn't download Cemu. Check your internet connection and try again.".to_string())?;
     if !download.status().is_success() {
         return Err("GitHub isn't handing out Cemu right now. Try again in a while.".to_string());
@@ -174,12 +173,15 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     let mut stream = download.bytes_stream();
     let mut done: u64 = 0;
     let mut hasher = Sha256::new();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
+    loop {
+        let Some(next) = or_cancelled(&cancel, stream.next()).await else {
             drop(file);
             let _ = std::fs::remove_file(&zip_path);
             return Err("cancelled".to_string());
-        }
+        };
+        let Some(chunk) = next else {
+            break;
+        };
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         hasher.update(&chunk);
@@ -194,8 +196,10 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
         return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
 
-    // Windows won't replace a program that runs, and part of it would be new.
-    if !super::dolphin::install::copies(&exe_path(&app)?).1.is_empty() {
+    // Its files are held open while it runs, one opened on its own or left
+    // making a copy included, and an update that met one part way through
+    // would leave Cemu half old, half new.
+    if super::processes::running(&exe_path(&app)?) {
         let _ = std::fs::remove_file(&zip_path);
         return Err("Close Cemu first. It can't be replaced while it runs.".to_string());
     }
@@ -293,13 +297,28 @@ fn refusal(names: &[String], have_keys: bool) -> Option<String> {
                 .to_string(),
         );
     }
+    if names.iter().any(|name| is_split_part(name)) {
+        return Some(SPLIT.to_string());
+    }
     if !have_keys && names.iter().any(|name| is_disc_image(name)) {
-        return Some(
-            "This Wii U disc image needs your keys to read. Add them under Emulators, Cemu, then import it again."
-                .to_string(),
-        );
+        return Some(NEEDS_KEYS.to_string());
     }
     None
+}
+
+pub const NEEDS_KEYS: &str =
+    "This Wii U disc image needs your keys to read. Add them under Emulators, Cemu, then import it again.";
+
+const SPLIT: &str = "This Wii U disc image is split into parts, which Cemu can't play. Join the parts into one \
+                     .wud file, then import that.";
+
+/// One part of a disc dumped to a card that holds no file over 4 GB, named
+/// game_part1.wud, game_part2.wud and on. Cemu opens one file and knows no
+/// parts (`wud_open`, src/Cafe/Filesystem/WUD/wud.cpp, v2.6).
+fn is_split_part(name: &str) -> bool {
+    let file = file_name(name);
+    let part = file.strip_suffix(".wud").and_then(|stem| stem.rsplit_once("_part"));
+    part.is_some_and(|(_, number)| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The one disc image picked, or the one inside the folder picked, at the top
@@ -371,6 +390,10 @@ fn disc_id(name: &str) -> String {
     format!("WUD{:013X}", hash >> 12)
 }
 
+fn code_id(code: &str) -> String {
+    disc_id(&format!("WUP-P-{code}"))
+}
+
 /// The product code at the start of a Wii U disc, "WUP-P-AS7J-00-...", as
 /// the four letters after "WUP-P-". It is in the clear: Cemu reads it as it
 /// lies, with no key (`DiscHeaderA`, src/Cafe/Filesystem/FST/FST.cpp lines
@@ -390,7 +413,7 @@ fn product_code(image: &Path) -> Option<String> {
     let mut header = [0u8; 32];
     file.read_exact(&mut header).ok()?;
     let mut code = [0u8; 10];
-    if header[..8] == [b'W', b'U', b'X', b'0', 0x2E, 0xD0, 0x99, 0x10] {
+    if header[..8] == WUX {
         let sector = u64::from(u32::from_le_bytes(header[8..12].try_into().ok()?));
         let size = u64::from_le_bytes(header[16..24].try_into().ok()?);
         // Cemu's own bounds for a sector (wud.cpp line 33).
@@ -409,6 +432,45 @@ fn product_code(image: &Path) -> Option<String> {
     game.bytes().all(|b| b.is_ascii_alphanumeric()).then(|| game.to_ascii_uppercase())
 }
 
+const NOT_WHOLE: &str = "This isn't a whole Wii U disc image. The file may be damaged or cut short.";
+
+/// Whether a file is a disc image Cemu can play as far as its plain parts
+/// tell: a .wud begins with "WUP-", and a .wux has its header and every
+/// sector its index table names (`product_code` says where both are from).
+/// One cut short would otherwise fail only once it is played.
+fn is_whole(image: &Path) -> bool {
+    use std::io::Read;
+    let read = || -> Option<bool> {
+        let mut file = std::fs::File::open(image).ok()?;
+        let length = file.metadata().ok()?.len();
+        let mut header = [0u8; 32];
+        file.read_exact(&mut header).ok()?;
+        if header[..8] != WUX {
+            return Some(header.starts_with(b"WUP-"));
+        }
+        let sector = u64::from(u32::from_le_bytes(header[8..12].try_into().ok()?));
+        let size = u64::from_le_bytes(header[16..24].try_into().ok()?);
+        if !(0x100..0x1000_0000).contains(&sector) {
+            return Some(false);
+        }
+        let table = size.div_ceil(sector).checked_mul(4)?;
+        if table == 0 || table >= length {
+            return Some(false);
+        }
+        let mut index = Vec::new();
+        file.take(table).read_to_end(&mut index).ok()?;
+        let highest = index.chunks_exact(4).map(|at| u32::from_le_bytes([at[0], at[1], at[2], at[3]])).max()?;
+        let sectors = (32 + table).div_ceil(sector) * sector;
+        // The last sector isn't held to its full length: nothing read says a
+        // .wux always has it.
+        Some(length > sectors + u64::from(highest) * sector)
+    };
+    read().unwrap_or(false)
+}
+
+/// How a .wux begins.
+const WUX: [u8; 8] = [b'W', b'U', b'X', b'0', 0x2E, 0xD0, 0x99, 0x10];
+
 /// The game's English name, where the disc's product code says which
 /// Skylanders, Disney Infinity or LEGO Dimensions game it is and the name
 /// it was given doesn't (`figures::disc_english_name`,
@@ -426,7 +488,7 @@ fn identify_disc(image: &Path) -> Game {
     let title = title_from_file(&stem);
     Game {
         console: Console::WiiU,
-        title_id: disc_id(&product_code(image).map_or(file, |code| format!("WUP-P-{code}"))),
+        title_id: product_code(image).map_or_else(|| disc_id(&file), |code| code_id(&code)),
         title: named_by_disc(image, &title).map_or(title, str::to_string),
         version: None,
         update_version: None,
@@ -1315,7 +1377,45 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn is_game_file(&self, name: &str) -> bool {
-        is_archive(name)
+        is_archive(name) || is_disc_image(name)
+    }
+
+    fn is_game_folder(&self, folder: &Path) -> bool {
+        is_game_folder(folder)
+    }
+
+    /// A disc image goes by its file's name, which may have been changed as
+    /// it was moved, and which another disc can have too. So the id says
+    /// nothing: another product code is another game, or another of the
+    /// Skylanders games Omoio knows by name. Where the library's name says
+    /// nothing either, a file of the same name is the same game when it is
+    /// the same size too, since an image that moved has the size it had. A
+    /// .wud is as long as any other, and dumpers call each one game.wud, so
+    /// there the folder it is in has to have kept its name as well.
+    fn is_same_game(&self, had: &Game, found: &Game) -> bool {
+        let image = |game: &Game| is_disc_image(&game.path.to_string_lossy());
+        if !image(had) || !image(found) {
+            return had.title_id == found.title_id;
+        }
+        match (product_code(&had.path), product_code(&found.path)) {
+            (Some(had), Some(found)) => had == found,
+            // The old file is gone from where it was. Its id was made from
+            // its code, or, up to 0.4.0, from its name, and then its name is
+            // all that is left.
+            (_, Some(code)) if had.title_id == code_id(&code) => true,
+            _ => {
+                let known = |game: &Game| crate::core::figures::game_from_title(&game.title);
+                match known(had) {
+                    None if had.title_id == found.title_id || self.older_id(found).as_ref() == Some(&had.title_id) => {
+                        let file = found.path.file_name().unwrap_or_default();
+                        let folder = |game: &Game| Some(game.path.parent()?.file_name()?.to_ascii_lowercase());
+                        had.size_bytes == found.size_bytes
+                            && (!file.eq_ignore_ascii_case("game.wud") || folder(had) == folder(found))
+                    }
+                    known_had => known_had == known(found),
+                }
+            }
+        }
     }
 
     /// A readable copy first: an unpacked folder, then a .wua, and a disc
@@ -1328,7 +1428,7 @@ impl super::EmulatorBackend for Cemu {
             return identify_wua(&file);
         }
         match disc_image(path) {
-            Some(image) => Ok(identify_disc(&image)),
+            Some(image) => is_whole(&image).then(|| identify_disc(&image)).ok_or_else(|| NOT_WHOLE.to_string()),
             None => identify(path),
         }
     }
@@ -2037,6 +2137,9 @@ Deluxe");
         assert!(refusal(&disc, true).is_none(), "with keys, Cemu reads it");
         let download = names(&["Game/title.tmd", "Game/00000000.app"]);
         assert!(refusal(&download, true).is_some(), "a download needs its ticket too");
+        let split = names(&["Game/game_part1.wud", "Game/game_part2.wud"]);
+        assert_eq!(refusal(&split, true).as_deref(), Some(SPLIT));
+        assert!(refusal(&names(&["Game/apart2.wud"]), true).is_none());
     }
 
     #[test]
@@ -2053,6 +2156,7 @@ Deluxe");
     /// first one it keeps.
     #[test]
     fn a_disc_image_says_which_skylanders_game_it_is_by_its_product_code() {
+        use crate::backends::EmulatorBackend;
         let dir = scratch("product-code");
         let japanese = dir.join("スカイランダーズ　スパイロの大冒険.wud");
         std::fs::write(&japanese, b"WUP-P-AS7J-00-000JPN-0\0\0\0\0\0\0\0\0\0\0").unwrap();
@@ -2074,11 +2178,12 @@ Deluxe");
         wux.extend_from_slice(b"WUP-P-ZZZZ");
         wux.resize(0x200, 0);
         wux.extend_from_slice(b"WUP-P-BK7P-00-410EUR-0");
-        wux.resize(0x300, 0);
+        wux.resize(0x500, 0);
         let unnamed = dir.join("Skylanders_Trap_Team.wux");
         std::fs::write(&unnamed, &wux).unwrap();
         assert_eq!(product_code(&unnamed).as_deref(), Some("BK7P"));
         assert_eq!(identify_disc(&unnamed).title, "Skylanders Trap Team");
+        assert!(is_whole(&unnamed) && is_whole(&japanese));
 
         // A name that says the game is kept, and a file that isn't a disc
         // keeps its file's name.
@@ -2088,10 +2193,32 @@ Deluxe");
         let other = dir.join("Other Game.wud");
         std::fs::write(&other, b"x").unwrap();
         assert_eq!(product_code(&other), None);
+        assert_eq!(Cemu.identify(&other), Err(NOT_WHOLE.to_string()));
+        // The table names a fourth sector, which a cut-off download lacks.
+        let cut = dir.join("Cut.wux");
+        std::fs::write(&cut, &wux[..0x300]).unwrap();
+        assert_eq!(Cemu.identify(&cut), Err(NOT_WHOLE.to_string()));
         assert_eq!(identify_disc(&other).title, "Other Game");
 
+        // Moved and renamed, it is the same game. Another disc isn't.
+        let had = identify_disc(&dir.join("Skylanders Trap Team (Europe).wux"));
+        assert!(Cemu.is_same_game(&had, &identify_disc(&unnamed)), "the old file is gone");
+        assert!(!Cemu.is_same_game(&had, &identify_disc(&japanese)));
+        assert!(Cemu.is_same_game(&identify_disc(&named), &identify_disc(&unnamed)));
+        assert!(!Cemu.is_same_game(&had, &Game { path: dir.clone(), ..identify_disc(&unnamed) }), "a folder");
+
+        // Imported before Omoio read product codes, it goes by its file's
+        // name, and a scan or Find game reads its real one off the disc.
+        let short = dir.join("TT.wux");
+        std::fs::write(&short, &wux).unwrap();
+        let found = identify_disc(&short);
+        let gone = dir.join("gone").join("TT.wux");
+        let had = Game { title: "TT".into(), title_id: disc_id("TT.wux"), path: gone, ..found.clone() };
+        assert_eq!(found.title, "Skylanders Trap Team");
+        assert!(Cemu.is_same_game(&had, &found));
+        assert!(!Cemu.is_same_game(&Game { size_bytes: 1, ..had }, &found), "another file of that name");
+
         // One imported before keeps its id and takes the name as it starts.
-        use crate::backends::EmulatorBackend;
         let before = Game { title: "Skylanders_Trap_Team".into(), ..identify_disc(&dir.join("missing.wux")) };
         let renamed = Cemu.title_from_image(&Game { path: unnamed.clone(), ..before.clone() });
         assert_eq!(renamed.as_deref(), Some("Skylanders Trap Team"));
@@ -2126,8 +2253,14 @@ Deluxe");
         let mut other = swap_force.clone();
         keep_known_id(&mut other, &library);
         assert_eq!(other.title_id, swap_force.title_id, "another game never takes its place");
-        // On a drive that isn't there it can't be told, so its entry stays.
+        // Its drive has another letter now, and the file was given a name of
+        // its own: still the game it was, known by its title.
         std::fs::remove_file(&trap_team.path).unwrap();
+        let moved = image("Moved", "BK7P");
+        let mut found = moved.clone();
+        keep_known_id(&mut found, &library);
+        assert_eq!(found.title_id, kept.title_id, "a moved image isn't added a second time");
+        // Another game in a file of that name isn't it.
         let mut unsure = swap_force.clone();
         keep_known_id(&mut unsure, &library);
         assert_eq!(unsure.title_id, swap_force.title_id);

@@ -45,15 +45,18 @@ pub fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
     move_folder_while(from, to, || started.elapsed() < Duration::from_secs(5))
 }
 
+/// What Windows says of a folder that can't be renamed because a program has
+/// a file in it open.
+pub fn in_use(error: &io::Error) -> bool {
+    const SHARING_VIOLATION: i32 = 32;
+    error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(SHARING_VIOLATION)
+}
+
 /// `move_folder`, tried for as long as `keep_trying` says.
 pub fn move_folder_while(from: &Path, to: &Path, keep_trying: impl Fn() -> bool) -> io::Result<()> {
-    const SHARING_VIOLATION: i32 = 32;
-    let held = |error: &io::Error| {
-        error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(SHARING_VIOLATION)
-    };
     loop {
         match std::fs::rename(from, to) {
-            Err(error) if held(&error) && keep_trying() => std::thread::sleep(Duration::from_millis(100)),
+            Err(error) if in_use(&error) && keep_trying() => std::thread::sleep(Duration::from_millis(100)),
             done => return done,
         }
     }

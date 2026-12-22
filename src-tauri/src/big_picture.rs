@@ -115,10 +115,20 @@ fn pressed(app: &AppHandle) {
     let session = app.state::<Session>();
     let playing = session.playing().is_some();
     if playing && session.is_hidden() {
+        crate::pads::until_let_go(&CHORD);
         resume(app);
     } else if playing || !is_on() {
         let _ = set(app, true);
     }
+}
+
+/// Whether a look at the pads is a new press of the two buttons, and whether
+/// they count as held at the next look. Once held they are held until let go,
+/// whatever is in front meanwhile: the press itself changes that, and Windows
+/// has no window in front for a moment on the way.
+fn look(was: bool, in_front: bool, chord: impl FnOnce() -> bool) -> (bool, bool) {
+    let held = (was || in_front) && chord();
+    (held && !was && in_front, held)
 }
 
 /// Reads every pad twenty times a second, since a press lasts about a tenth
@@ -132,14 +142,16 @@ fn watch(app: AppHandle) {
             std::thread::sleep(Duration::from_millis(50));
             let mut ours = vec![std::process::id()];
             ours.extend(app.state::<Session>().pid());
-            let now = overlay::front_belongs_to(&ours)
-                && crate::pads::connected()
+            let chord = || {
+                crate::pads::connected()
                     .iter()
-                    .any(|pad| crate::pads::held(&pad.device).is_some_and(|held| is_chord(&held)));
-            if now && !was {
+                    .any(|pad| crate::pads::held(&pad.device).is_some_and(|held| is_chord(&held)))
+            };
+            let (new, held) = look(was, overlay::front_belongs_to(&ours), chord);
+            if new {
                 pressed(&app);
             }
-            was = now;
+            was = held;
         }
     });
 }
@@ -147,6 +159,17 @@ fn watch(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_press_counts_once_though_the_front_changes_under_it() {
+        assert_eq!(look(false, true, || true), (true, true));
+        // Nobody in front for a look while Big Picture comes up.
+        assert_eq!(look(true, false, || true), (false, true));
+        assert_eq!(look(true, true, || true), (false, true));
+        assert_eq!(look(true, true, || false), (false, false));
+        // In another program the pads aren't read at all.
+        assert_eq!(look(false, false, || panic!("read")), (false, false));
+    }
 
     #[test]
     fn both_buttons_have_to_be_held() {

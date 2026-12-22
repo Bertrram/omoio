@@ -25,12 +25,13 @@
 
 use crate::core::community::{Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -96,7 +97,7 @@ pub async fn download(app: &AppHandle, cancel: &AtomicBool) -> Result<usize, Str
 }
 
 async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64, u64)) -> Result<usize, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
     emit("checking", 0, 0);
     let release: Release = client
         .get(RELEASES_API)
@@ -119,19 +120,15 @@ async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64
         .ok_or("GitHub gave no checksum for the graphic packs, so Omoio won't use them.")?
         .to_ascii_lowercase();
 
-    let response = client
-        .get(&asset.browser_download_url)
-        .header("User-Agent", super::USER_AGENT)
-        .send()
+    let request = client.get(&asset.browser_download_url).header("User-Agent", super::USER_AGENT).send();
+    let response = or_cancelled(cancel, request)
         .await
+        .ok_or("cancelled")?
         .map_err(|_| "Couldn't download the graphic packs. Check your internet connection and try again.".to_string())?;
     let total = response.content_length().unwrap_or(0);
     let mut zip = Vec::with_capacity(total as usize);
     let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".to_string());
-        }
+    while let Some(chunk) = or_cancelled(cancel, stream.next()).await.ok_or("cancelled")? {
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
         zip.extend_from_slice(&chunk);
         emit("downloading", zip.len() as u64, total);

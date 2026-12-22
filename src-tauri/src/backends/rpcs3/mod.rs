@@ -25,6 +25,7 @@ pub mod saves;
 pub mod updates;
 
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -110,42 +111,12 @@ pub fn detect_version(app: &AppHandle) -> Option<String> {
     Some(version)
 }
 
-/// The processes running Omoio's RPCS3. It allows one copy of itself at a
+/// Whether Omoio's RPCS3 is running. It allows one copy of itself at a
 /// time: a second, even one asked only for `--version`, puts up a "Fatal
 /// Error" window over the game and waits there until someone presses OK, and
 /// whatever started it waits with it.
-fn copies(exe: &Path) -> (sysinfo::System, Vec<sysinfo::Pid>) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
-    // Compared with every link followed: Windows reports a running program
-    // by the path it found it at, and a folder on the way may be a link, as
-    // Omoio's own data folder is on one PC (seen 20 October 2026: Omoio took
-    // a running game's RPCS3 for none, started `rpcs3 --version` beside it to
-    // learn its version, and RPCS3 0.0.43-20351 met it with "Another instance
-    // of RPCS3 is running", which held the portal menu up).
-    let wanted = std::fs::canonicalize(exe).ok();
-    let same = |own: &Path| {
-        own.as_os_str().eq_ignore_ascii_case(exe.as_os_str())
-            || (own.file_name().zip(exe.file_name()).is_some_and(|(own, exe)| own.eq_ignore_ascii_case(exe))
-                && wanted.is_some()
-                && std::fs::canonicalize(own).ok() == wanted)
-    };
-    let ours = system
-        .processes()
-        .iter()
-        .filter(|(_, process)| process.exe().is_some_and(same))
-        .map(|(&pid, _)| pid)
-        .collect();
-    (system, ours)
-}
-
 fn running(exe: &Path) -> bool {
-    !copies(exe).1.is_empty()
+    super::processes::running(exe)
 }
 
 /// For anything that starts RPCS3 to do one job and waits for it, such as
@@ -162,7 +133,7 @@ pub fn refuse_while_running(app: &AppHandle) -> Result<(), String> {
 /// nothing to close it by. The new game would otherwise meet RPCS3's "Fatal
 /// Error" window. Starting a game ends the one before it anyway.
 fn end_running(exe: &Path) {
-    let (system, ours) = copies(exe);
+    let (system, ours) = super::processes::copies(exe);
     for pid in &ours {
         if let Some(process) = system.process(*pid) {
             process.kill();
@@ -243,7 +214,7 @@ fn version_from_archive(name: &str) -> Option<&str> {
 }
 
 pub async fn newest_version() -> Result<String, String> {
-    let release = latest_release(&reqwest::Client::new()).await?;
+    let release = latest_release(&crate::net::client()).await?;
     release
         .assets
         .iter()
@@ -253,7 +224,7 @@ pub async fn newest_version() -> Result<String, String> {
 }
 
 pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
     let release = latest_release(&client).await?;
@@ -368,21 +339,17 @@ async fn download(
     app: &AppHandle,
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let response = client
-        .get(url)
-        .header("User-Agent", USER_AGENT)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    // Stopping isn't told apart here: the caller looks at `cancel` after.
+    let Some(response) = or_cancelled(cancel, client.get(url).header("User-Agent", USER_AGENT).send()).await else {
+        return Ok(());
+    };
+    let response = response.map_err(|e| e.to_string())?;
     let total = response.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(dest).await.map_err(|e| e.to_string())?;
     let mut downloaded: u64 = 0;
     let mut stream = response.bytes_stream();
 
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
-        }
+    while let Some(chunk) = or_cancelled(cancel, stream.next()).await.flatten() {
         let chunk = chunk.map_err(|e| e.to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         downloaded += chunk.len() as u64;
@@ -702,6 +669,10 @@ impl super::EmulatorBackend for Rpcs3 {
 
     fn is_save_of(&self, game: &crate::core::library::Game, save: &Path) -> bool {
         saves::is_save_of(&game.title_id, save)
+    }
+
+    fn is_game_folder(&self, folder: &Path) -> bool {
+        crate::import::is_dump(folder)
     }
 
     fn recognises(&self, path: &Path) -> bool {

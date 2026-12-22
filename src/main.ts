@@ -278,7 +278,10 @@ onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,
 // until the next game starts.
 onGameRefused(({ message, opengl }) => store.setNotice(message, opengl));
-onGameStopped(() => {
+onGameStopped((ended) => {
+  // The game before this one, stopped to make room for it.
+  const { playing } = store.get();
+  if (playing && playing.title_id !== ended.title_id) return;
   store.setGameFullscreen(false);
   dropFirstStart();
   store.setPlaying(null);

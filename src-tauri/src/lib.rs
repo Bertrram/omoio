@@ -10,9 +10,11 @@ pub mod core;
 mod event_log;
 mod hardware;
 mod keyboard_pad;
+mod leftovers;
 mod omoio_log;
 mod own_portal;
 pub mod import;
+mod net;
 mod pads;
 mod figure_pictures;
 mod portal_menu;
@@ -59,11 +61,14 @@ pub fn run() {
                 // them to go.
                 WindowEvent::CloseRequested { api, .. } if window.label() == "main" && session.playing().is_some() => {
                     api.prevent_close();
-                    session.hide_game();
                     let _ = window.hide();
                     start_game::closing();
                     let (handle, ours) = (app.clone(), window.clone());
                     std::thread::spawn(move || {
+                        // Off this thread too: the call waits on the
+                        // emulator's window, which may have hung.
+                        let game = handle.clone();
+                        std::thread::spawn(move || game.state::<session::Session>().hide_game());
                         session::end_game(&handle);
                         session::finish_keeping();
                         // Started again before it was gone: it stays.
@@ -78,8 +83,11 @@ pub fn run() {
                 }
                 // Only for our main window: the portal menu's window closes
                 // as a game ends, and then the next game may already run.
+                // Its session is written here and now: Omoio ends right
+                // after. A close asked for over a game was seen to above.
                 WindowEvent::Destroyed if window.label() == "main" => {
-                    session.stop();
+                    session::end_game(app);
+                    session::finish_keeping();
                 }
                 // Omoio's window came to the front, as Alt+Tab back to Omoio
                 // brings it. Over a game that fills the screen the game gets
@@ -101,6 +109,7 @@ pub fn run() {
             app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
             big_picture::start(app.handle());
             figure_pictures::tidy(app.handle());
+            commands::tidy_unpacking(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -235,6 +244,8 @@ pub fn run() {
             commands::set_games_folder,
             commands::import_archive,
             commands::cancel_import,
+            commands::begin_import,
+            commands::restart_blocked,
             commands::big_picture,
             commands::set_big_picture,
             commands::resume_game,

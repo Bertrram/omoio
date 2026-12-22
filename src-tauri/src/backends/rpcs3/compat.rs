@@ -360,7 +360,8 @@ fn progress(app: &AppHandle, done: u64, total: u64) {
     );
 }
 
-/// Every title's name, read from the paged API a page at a time.
+/// Every title's name, read from the paged API a page at a time, and whether
+/// every page answered.
 ///
 /// Stops on the first page that answers with nothing, since the API has no
 /// count to work from. A page that fails is skipped rather than failing the
@@ -369,12 +370,13 @@ async fn fetch_names(
     app: &AppHandle,
     client: &reqwest::Client,
     cancel: &std::sync::atomic::AtomicBool,
-) -> BTreeMap<String, String> {
+) -> (BTreeMap<String, String>, bool) {
     // From the 168 pages the list needed when this was written, with room to
     // grow. The loop stops at the end of the data, not at this number; it is
     // here so a change at their end cannot spin forever.
     const MOST_PAGES: u32 = 400;
     let mut names = BTreeMap::new();
+    let mut whole = true;
 
     for page in 1..=MOST_PAGES {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
@@ -388,9 +390,11 @@ async fn fetch_names(
             .send()
             .await
         else {
+            whole = false;
             continue;
         };
         let Ok(body) = response.json::<serde_json::Value>().await else {
+            whole = false;
             continue;
         };
         let Some(results) = body.get("results").and_then(|r| r.as_object()) else {
@@ -407,7 +411,19 @@ async fn fetch_names(
         }
     }
 
-    names
+    (names, whole)
+}
+
+/// The name for a title: the one just read, or, when its page didn't answer,
+/// the one the list had before, since a game's name never changes. The
+/// export's own is the last resort: most titles have none there.
+fn name_for(title_id: &str, fresh: &BTreeMap<String, String>, before: Option<&Cache>, entry: &serde_json::Value) -> String {
+    fresh
+        .get(title_id)
+        .or_else(|| before.and_then(|cache| cache.titles.get(title_id)).map(|entry| &entry.name))
+        .filter(|name| !name.is_empty())
+        .cloned()
+        .unwrap_or_else(|| name_of(entry))
 }
 
 /// Downloads the list and keeps the parts worth keeping. Returns how many
@@ -416,7 +432,7 @@ pub async fn refresh(
     app: &AppHandle,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<usize, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
     let response = client
         .get(EXPORT_URL)
         .header("User-Agent", super::USER_AGENT)
@@ -446,8 +462,12 @@ pub async fn refresh(
 
     // The names come from a second, paged endpoint. The status list is what
     // matters, so this runs after it and a failure here costs names, not the
-    // list. The export's own name is the fallback for anything it misses.
-    let names = fetch_names(app, &client, cancel).await;
+    // list. Stopped, nothing is kept: the list from before has its names.
+    let (names, whole) = fetch_names(app, &client, cancel).await;
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
+    let before = read_cache(app);
 
     let mut titles = BTreeMap::new();
     for (title_id, entry) in results {
@@ -468,11 +488,7 @@ pub async fn refresh(
                 status,
                 date: text("date"),
                 update: text("update"),
-                name: names
-                    .get(title_id)
-                    .cloned()
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| name_of(entry)),
+                name: name_for(title_id, &names, before.as_ref(), entry),
             },
         );
     }
@@ -482,7 +498,9 @@ pub async fn refresh(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let cache = Cache { version: CACHE_VERSION, fetched: now(), titles };
+    // With names missing the list is kept as an old one, so it is fetched
+    // again rather than taken for whole for a week.
+    let cache = Cache { version: CACHE_VERSION, fetched: if whole { now() } else { 0 }, titles };
     std::fs::write(
         &path,
         serde_json::to_string(&cache).map_err(|e| e.to_string())?,
@@ -495,6 +513,19 @@ pub async fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_that_didnt_come_this_time_is_kept_from_the_last() {
+        let entry = |name: &str| Entry { status: "Playable".into(), date: String::new(), update: String::new(), name: name.into() };
+        let titles = [("BLES00001".to_string(), entry("Kept")), ("BLES00002".to_string(), entry(""))].into();
+        let before = Cache { version: CACHE_VERSION, fetched: 1, titles };
+        let fresh = [("BLES00003".to_string(), "Fresh".to_string())].into();
+        let name = |id| name_for(id, &fresh, Some(&before), &serde_json::Value::Null);
+        assert_eq!(name("BLES00001"), "Kept");
+        assert_eq!(name("BLES00002"), "");
+        assert_eq!(name("BLES00003"), "Fresh");
+        assert_eq!(name_for("BLES00001", &fresh, None, &serde_json::Value::Null), "");
+    }
 
     #[test]
     fn every_status_rpcs3_publishes_has_words_of_our_own() {

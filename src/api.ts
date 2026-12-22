@@ -243,8 +243,16 @@ export interface Playing {
   console: Console;
 }
 
+/// Stops the game, or calls off one that is starting: its `launchGame` then
+/// fails with "cancelled", or the game closes again.
 export function stopGame(): Promise<void> {
   return invoke("stop_game");
+}
+
+/// What Omoio is in the middle of that a restart would cut off, said for the
+/// player. Null when nothing is.
+export function restartBlocked(): Promise<string | null> {
+  return invoke("restart_blocked");
 }
 
 export function playingGame(): Promise<Playing | null> {
@@ -265,7 +273,9 @@ export function onGameStarted(handler: (playing: Playing) => void): Promise<Unli
   return listen<Playing>("game-started", (event) => handler(event.payload));
 }
 
-export function onGameStopped(handler: (stopped: Playing) => void): Promise<UnlistenFn> {
+/// The game that ended, which isn't always the last one started: one stopped
+/// for the next says so while that starts.
+export function onGameStopped(handler: (ended: Playing) => void): Promise<UnlistenFn> {
   return listen<Playing>("game-stopped", (event) => handler(event.payload));
 }
 
@@ -541,6 +551,11 @@ export function importArchive(path: string): Promise<Game> {
   return invoke("import_archive", { path });
 }
 
+/// Before the first of a new import's calls: a Cancel from then on counts.
+export function beginImport(): Promise<void> {
+  return invoke("begin_import");
+}
+
 export function cancelImport(): Promise<void> {
   return invoke("cancel_import");
 }
@@ -676,10 +691,16 @@ export interface ScanProgress {
 
 export interface ScanResult {
   added: number;
+  /// Games the library had without their files, which play again now.
+  found_again: number;
   already_there: number;
   not_games: number;
   /// PS3 disc images left out because their key file isn't beside them.
   encrypted: number;
+  /// Wii U disc images left out for want of the user's keys.
+  without_keys: number;
+  /// Wii U disc images left out because another game's file has their name.
+  same_name: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];

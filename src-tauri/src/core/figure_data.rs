@@ -7,7 +7,7 @@
 //! villain it holds, and a Skylander or Creation Crystal, for how far it has
 //! come (`progress`; Bertram allowed reading every figure on 22 December
 //! 2026). Figure data is never written. The one write is `with_variant`,
-//! which puts the game's own variant on an item no game has written to yet.
+//! which puts the game's own variant on a figure no game has written to yet.
 //!
 //! The game keeps its data twice, in two areas it writes in turn, so a
 //! figure is never left half written. An area is the 21 data blocks of seven

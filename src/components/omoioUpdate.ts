@@ -1,5 +1,5 @@
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { getSettings, playingGame } from "../api";
+import { getSettings, playingGame, restartBlocked } from "../api";
 import { store } from "../state";
 
 /// Omoio's own updates. GitHub is asked a little after the library loads and
@@ -79,14 +79,17 @@ async function look(): Promise<Update | null> {
 
 /// Closes Omoio and runs the downloaded installer, which shows its progress
 /// and starts Omoio again when it is done. On Windows the promise never
-/// settles when it works, because Omoio has exited. False means a game is
-/// running and nothing was done.
-export async function restartToUpdate(): Promise<boolean> {
-  if (!ready) return false;
+/// settles when it works, because Omoio has exited. When it can't be done now
+/// nothing is, and the reason comes back, worded for the player.
+export async function restartToUpdate(): Promise<string> {
+  if (!ready) return "";
   // The store can be a moment behind a game that is only now starting.
-  if (store.get().playing || (await playingGame())) return false;
+  if (store.get().playing || (await playingGame())) return "A game is running. Restart when it has closed.";
+  // The installer ends Omoio at once, whatever it is in the middle of.
+  const blocked = await restartBlocked();
+  if (blocked) return blocked;
   await ready.install();
-  return true;
+  return "";
 }
 
 const COULD_NOT_INSTALL = "Couldn't start the update. Try again, or download it from omoio.app.";
@@ -126,7 +129,7 @@ function renderPrompt(): HTMLElement {
     restart.disabled = dismiss.disabled = true;
     restart.textContent = "Restarting…";
     try {
-      await restartToUpdate();
+      notes.textContent = (await restartToUpdate()) || (ready?.body ?? "");
     } catch (err) {
       console.warn("Couldn't install the update:", err);
       notes.textContent = COULD_NOT_INSTALL;
@@ -199,7 +202,8 @@ export function updateControls(): HTMLElement[] {
       button.disabled = true;
       said.textContent = "Restarting…";
       try {
-        await restartToUpdate();
+        answer = await restartToUpdate();
+        failed = answer !== "";
       } catch (err) {
         console.warn("Couldn't install the update:", err);
         answer = COULD_NOT_INSTALL;

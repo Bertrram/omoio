@@ -494,7 +494,7 @@ fn remove(map: &mut Hash, path: &[&str]) {
 /// Downloads the catalogue into RPCS3's own patches folder, where RPCS3 reads
 /// it from. Returns how many patch entries it holds.
 pub async fn refresh(app: &AppHandle) -> Result<usize, String> {
-    let response = reqwest::Client::new()
+    let response = crate::net::client()
         .get(patch_url())
         .header("User-Agent", super::USER_AGENT)
         .send()
