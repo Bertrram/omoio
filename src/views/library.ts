@@ -4,6 +4,7 @@ import { fitCovers, placeholderArt } from "../components/art";
 import { rawgCredit } from "../components/rawgCredit";
 import { openImportSheet } from "../components/importSheet";
 import { byPlay, type LibrarySort } from "../playTime";
+import { whileStarting } from "../starts";
 import { store } from "../state";
 import { chips, emptyState, type View } from "./view";
 
@@ -22,7 +23,7 @@ function openGlButton(titleId: string): HTMLButtonElement {
     button.disabled = true;
     try {
       await useOpenGl(titleId);
-      await launchGame(titleId);
+      await whileStarting(() => launchGame(titleId));
     } catch (err) {
       store.setNotice(typeof err === "string" ? err : "Couldn't start this game.");
     }

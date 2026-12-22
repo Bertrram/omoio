@@ -28,6 +28,7 @@ import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
 import { watchForDroppedGames } from "./components/dropZone";
+import { whileStarting } from "./starts";
 import { store, type ViewId } from "./state";
 import { renderTitlebar } from "./components/titlebar";
 import { renderSidebar } from "./components/sidebar";
@@ -245,8 +246,9 @@ void openSetupIfNeeded()
   .then(() => Promise.allSettled([versionsRead, gamesRead, stateRead]))
   .then(() => {
     // One after another, so a shortcut pressed twice finds its game starting.
-    let turn = playAskedGame();
-    void onStartAsked(() => (turn = turn.then(playAskedGame, playAskedGame)));
+    const play = () => whileStarting(playAskedGame);
+    let turn = play();
+    void onStartAsked(() => (turn = turn.then(play, play)));
     return turn;
   })
   .catch((err) => console.warn("Couldn't start the game asked for:", err))

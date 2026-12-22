@@ -31,6 +31,7 @@ import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, playedText, whenText, type LibrarySort } from "../playTime";
+import { whileStarting } from "../starts";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
@@ -400,8 +401,12 @@ async function showToyGuide(game: Game, run: () => void): Promise<void> {
   });
 }
 
+function start(game: Game): Promise<void> {
+  return whileStarting(() => askThenBegin(game));
+}
+
 /// A game nobody can answer says so first, and starts only if asked to.
-async function start(game: Game): Promise<void> {
+async function askThenBegin(game: Game): Promise<void> {
   if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
     return showToyGuide(game, () => void start(game));
   }
@@ -423,7 +428,7 @@ async function begin(game: Game): Promise<void> {
   refused = null;
   drawStarting();
   try {
-    await launchGame(game.title_id);
+    await whileStarting(() => launchGame(game.title_id));
     // Starting a game ends the one before it, and the new one is on screen.
     if (store.get().playing) store.setPlaying(null);
     store.setBigPicture({ on: true, suspended: false });
@@ -1279,9 +1284,6 @@ async function readPads(): Promise<void> {
   if (changed && showing) drawPadBadge();
 }
 
-/// A game asked for before Big Picture had come up.
-let askedFor: string | null = null;
-
 /// Opens the page of the game a desktop shortcut asked for and starts it, or
 /// says why it can't be.
 export async function playAsked(titleId: string | null, problem: string): Promise<void> {
@@ -1294,10 +1296,9 @@ export async function playAsked(titleId: string | null, problem: string): Promis
     await setBigPicture(true);
     store.setBigPicture({ on: true, suspended: true });
   }
-  if (!showing) {
-    askedFor = titleId;
-    return;
-  }
+  // Waited for, so nothing takes the start for over before it has begun.
+  await arriving;
+  if (!showing) return;
   const game = gameById(titleId);
   if (!game) return;
   if (modal) modal.cancel();
@@ -1306,15 +1307,13 @@ export async function playAsked(titleId: string | null, problem: string): Promis
   await play(game);
 }
 
-let arriving = false;
+/// Set while Big Picture is coming up.
+let arriving: Promise<void> | null = null;
 
 /// Big Picture coming up: over a game waiting behind it, on that game's page
 /// with Resume ready, otherwise on Home.
 async function arrive(): Promise<void> {
-  if (arriving) return;
-  arriving = true;
   const [settings] = await Promise.all([getSettings().catch(() => null), readPads()]);
-  arriving = false;
   const { bigPicture: on, playing, suspended } = store.get();
   if (!on) return;
   startInBigPicture = settings?.start_in_big_picture ?? false;
@@ -1324,11 +1323,6 @@ async function arrive(): Promise<void> {
   if (playing && suspended) stack.push(gamePage(playing.title_id, "home"));
   showing = true;
   render(true);
-  if (askedFor) {
-    const titleId = askedFor;
-    askedFor = null;
-    void playAsked(titleId, "");
-  }
 }
 
 export function renderBigPicture(): HTMLElement {
@@ -1370,7 +1364,7 @@ export function renderBigPicture(): HTMLElement {
     }
     if (!showing) {
       wasSuspended = state.suspended;
-      void arrive();
+      arriving ??= arrive().finally(() => (arriving = null));
       return;
     }
     if (starting && state.playing?.title_id === starting.title_id) {

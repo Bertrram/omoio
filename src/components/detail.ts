@@ -47,6 +47,7 @@ import { openUpdates } from "./updatesSheet";
 import { closeToyGuide, openToyGuide, toyGuideDue } from "./toyGuide";
 import { playedText } from "../playTime";
 import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
+import { whileStarting } from "../starts";
 import { store } from "../state";
 import { openGameLanguage } from "../views/settings";
 
@@ -134,7 +135,7 @@ let pressPlay: () => Promise<void> = async () => {};
 /// Presses Play on the game the panel shows, for one started from its
 /// desktop shortcut, so it goes through the same questions.
 export function playSelected(): Promise<void> {
-  return pressPlay();
+  return whileStarting(() => pressPlay());
 }
 
 function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
@@ -517,7 +518,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     anyway.className = "link-btn";
     anyway.dataset.startWaits = "";
     anyway.textContent = "Start anyway";
-    anyway.onclick = () => void start();
+    anyway.onclick = () => void whileStarting(start);
     note.append(" ", anyway);
     play.disabled = false;
   };
@@ -551,7 +552,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
         row.click();
       }),
       " ",
-      choice("Start without them", () => void playNow())
+      choice("Start without them", () => void whileStarting(playNow))
     );
     return true;
   };
@@ -566,7 +567,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     if (!(await offerPictures())) return playNow();
     play.disabled = false;
   };
-  play.onclick = () => void pressPlay();
+  play.onclick = () => void playSelected();
 
   // The sheet asks Sony when it opens. Opening a game should not quietly
   // make that request, so the row only shows the version it runs.
