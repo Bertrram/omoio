@@ -38,13 +38,17 @@ import {
   type Toy,
   type Trophies,
 } from "../api";
+import { icon } from "../components/icons";
 import { GROUP_TITLES } from "../components/gameSettingsSheet";
 import {
   HIDDEN_TROPHY,
+  trophyBar,
   trophyGrade,
+  trophyGrades,
   trophyGroups,
   trophyNote,
   trophyPicture,
+  trophyProgress,
   trophyWhen,
 } from "../trophies";
 import { momentText } from "../playTime";
@@ -729,6 +733,9 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
     draw() {
       const { page, list } = listPage(game.title, "Trophies");
       list.append(h("p", "bp-list-note", trophyNote(trophies)));
+      if (groups.length > 0) {
+        list.append(trophyBar(trophyProgress(trophies).percent), trophyGrades(trophies.sets.flatMap((set) => set.trophies)));
+      }
       for (const group of groups) {
         list.append(heading(group.heading));
         for (const trophy of group.trophies) {
@@ -741,8 +748,15 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
             kit.redraw(screen);
           };
           const line = row(key, name, trophyWhen(trophy), secret ? press : undefined, detail);
-          const art = shown ? trophyPicture(game.title_id, group.set, trophy) : h("span");
-          art.className = "bp-row-art";
+          const art = h("span", "bp-row-art");
+          const drawn = () => (art.innerHTML = icon(shown ? "trophy" : "lock"));
+          if (shown) {
+            const own = trophyPicture(game.title_id, group.set, trophy);
+            own.onerror = drawn;
+            art.append(own);
+          } else {
+            drawn();
+          }
           line.classList.toggle("locked", !trophy.unlocked);
           line.prepend(art);
           if (trophy.grade) line.lastElementChild!.before(trophyGrade(trophy.grade));

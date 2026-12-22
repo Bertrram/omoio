@@ -1,3 +1,4 @@
+import { sizeText } from "../sizeText";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   installPackage,
@@ -9,16 +10,10 @@ import { button, factRow, section } from "../components/settingRow";
 import { store } from "../state";
 import { emptyState, type View } from "./view";
 
-function formatSize(bytes: number): string {
-  if (bytes <= 0) return "";
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
-
 function packageRow(installed: InstalledPackage): HTMLElement {
   const line = factRow(
     installed.title,
-    [installed.title_id, installed.version ? `version ${installed.version}` : "", formatSize(installed.size_bytes)]
+    [installed.title_id, installed.version ? `version ${installed.version}` : "", sizeText(installed.size_bytes)]
       .filter(Boolean)
       .join(" · ")
   );
@@ -90,6 +85,6 @@ export async function renderHomebrew(): Promise<View> {
   content.append(section(null, ...packages.map(packageRow)), bar);
 
   const total = packages.reduce((sum, one) => sum + one.size_bytes, 0);
-  const subtitle = `${packages.length} installed${total > 0 ? ` · ${formatSize(total)}` : ""}`;
+  const subtitle = `${packages.length} installed${total > 0 ? ` · ${sizeText(total)}` : ""}`;
   return { title: "Homebrew", subtitle, content };
 }

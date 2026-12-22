@@ -1,11 +1,14 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Trophies, Trophy } from "./api";
 import { icon } from "./components/icons";
+import { whenLabel } from "./playTime";
 
 /// A set the game holds in an encrypted disc image, before RPCS3 has
 /// unpacked it.
 const WAITING = "This disc image is encrypted, so its trophies show once the game has run.";
 const MISSING = "Omoio can't find this game's files, so it can't list its trophies. Any you've earned are kept.";
+
+export const TROPHIES_UNREAD = "Couldn't read this game's trophies. Start the game once and look again.";
 
 /// "3 of 46 earned.", or why there is no list.
 export function trophyNote(trophies: Trophies): string {
@@ -49,11 +52,37 @@ export function trophyGrade(grade: NonNullable<Trophy["grade"]>): HTMLElement {
   return made;
 }
 
+/// How far a game is, out of 100.
+export function trophyBar(share: number): HTMLElement {
+  const track = document.createElement("span");
+  track.className = "tro-bar";
+  const fill = document.createElement("span");
+  fill.style.width = `${share}%`;
+  track.append(fill);
+  return track;
+}
+
+/// How many of each grade, out of how many there are.
+export function trophyGrades(all: Trophy[]): HTMLElement {
+  const line = document.createElement("div");
+  line.className = "tro-grades";
+  for (const grade of ["platinum", "gold", "silver", "bronze"] as const) {
+    const each = all.filter((trophy) => trophy.grade === grade);
+    if (each.length === 0) continue;
+    const one = trophyGrade(grade);
+    const done = document.createElement("b");
+    done.textContent = `${each.filter((trophy) => trophy.unlocked).length}/${each.length}`;
+    one.append(done);
+    line.append(one);
+  }
+  return line;
+}
+
 /// The day it was earned, or that it hasn't been.
 export function trophyWhen(trophy: Trophy): string {
   if (!trophy.unlocked) return "Not earned";
   if (!trophy.unlocked_at) return "Earned";
-  return new Date(trophy.unlocked_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return whenLabel(trophy.unlocked_at);
 }
 
 /// The trophy's own picture, fetched as it comes into view.

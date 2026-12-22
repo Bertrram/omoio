@@ -3394,6 +3394,14 @@ body:has(.emu-updating) .omoio-update {
   height: 100%;
   object-fit: contain;
 }
+/* Half a swapper is drawn where it sits on the whole one, so on its own it
+   is brought to the middle. */
+.sky-art.top img {
+  transform: scale(1.2) translateY(17%);
+}
+.sky-art.bottom img {
+  transform: scale(1.2) translateY(-17%);
+}
 .sky-art svg {
   width: 56%;
   height: 56%;

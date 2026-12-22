@@ -1,3 +1,4 @@
+import { sizeText } from "../sizeText";
 import { CONSOLE_SHORT, EMULATOR_OF, type Game } from "../api";
 import { fitCovers, pictureOf, showBehind } from "../components/art";
 import { openGame } from "../components/detail";
@@ -10,12 +11,6 @@ import { PLAY, startsWith } from "../components/startGame";
 import { playTimeText, whenLabel, whenText } from "../playTime";
 import { store } from "../state";
 import { emptyState, type View } from "./view";
-
-function formatSize(bytes: number): string {
-  if (bytes <= 0) return "";
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
 
 /// Under a minute is no play time worth a figure.
 function playedFor(game: Game): string {
@@ -220,7 +215,7 @@ function draw(): View {
     head.className = "library-h";
     head.innerHTML = `<h1></h1><span class="view-sub"></span>`;
     head.querySelector("h1")!.textContent = only ? `${CONSOLE_SHORT[only]} games` : "All games";
-    const size = formatSize(shown.reduce((sum, game) => sum + game.size_bytes, 0));
+    const size = sizeText(shown.reduce((sum, game) => sum + game.size_bytes, 0));
     head.querySelector(".view-sub")!.textContent = [
       `${shown.length} ${shown.length === 1 ? "game" : "games"}`,
       size,

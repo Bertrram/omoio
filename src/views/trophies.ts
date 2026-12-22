@@ -2,7 +2,18 @@ import { gameTrophies, type Game, type Trophies, type Trophy } from "../api";
 import { fitCovers, pictureOf } from "../components/art";
 import { icon } from "../components/icons";
 import { place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
-import { hasTrophies, HIDDEN_TROPHY, trophyGrade, trophyNote, trophyPicture, trophyProgress, trophyWhen } from "../trophies";
+import {
+  hasTrophies,
+  HIDDEN_TROPHY,
+  TROPHIES_UNREAD,
+  trophyBar,
+  trophyGrade,
+  trophyGrades,
+  trophyNote,
+  trophyPicture,
+  trophyProgress,
+  trophyWhen,
+} from "../trophies";
 import { node } from "../menu/dom";
 import { whenText } from "../playTime";
 import { store } from "../state";
@@ -11,7 +22,6 @@ import { emptyState } from "./view";
 /// The trophies of every PS3 game in the library, with each trophy's own
 /// picture out of the player's copy of the game.
 
-type Grade = NonNullable<Trophy["grade"]>;
 type Show = "all" | "earned" | "not";
 type Sort = "last" | "closest" | "name";
 
@@ -28,8 +38,6 @@ interface Won {
   trophy: Trophy;
 }
 
-const GRADES: Grade[] = ["platinum", "gold", "silver", "bronze"];
-const UNREAD = "Couldn't read this game's trophies. Start the game once and look again.";
 
 let rows: Row[] = [];
 let read = false;
@@ -76,27 +84,6 @@ function cover(game: Game, className: string): HTMLElement {
   spot.innerHTML = pictureOf(game);
   fitCovers(spot);
   return spot;
-}
-
-function bar(share: number): HTMLElement {
-  const track = node("span", "tro-bar");
-  const fill = node("span", "");
-  fill.style.width = `${share}%`;
-  track.append(fill);
-  return track;
-}
-
-/// How many of each grade, out of how many there are.
-function grades(won: Won[]): HTMLElement {
-  const line = node("div", "tro-grades");
-  for (const grade of GRADES) {
-    const each = won.filter(({ trophy }) => trophy.grade === grade);
-    if (each.length === 0) continue;
-    const one = trophyGrade(grade);
-    one.append(node("b", "", `${each.filter(({ trophy }) => trophy.unlocked).length}/${each.length}`));
-    line.append(one);
-  }
-  return line;
 }
 
 function trophyRow({ game, set, trophy }: Won, named = false): HTMLElement {
@@ -149,11 +136,11 @@ function gameStage(row: Row): HTMLElement[] {
   card.append(cover(game, "tro-cover"), words);
   words.append(title);
   if (!trophies || trophies.sets.length === 0) {
-    words.append(node("p", "", trophies ? trophyNote(trophies) : UNREAD));
+    words.append(node("p", "", trophies ? trophyNote(trophies) : TROPHIES_UNREAD));
     return [card];
   }
   title.append(node("span", "tro-count", trophyProgress(trophies).text));
-  words.append(bar(percent(row)), grades(won));
+  words.append(trophyBar(percent(row)), trophyGrades(won.map(({ trophy }) => trophy)));
 
   const head = node("div", "tro-h");
   head.append(
@@ -196,7 +183,7 @@ function everyGame(): HTMLElement[] {
   const won = rows.flatMap(all);
   const earned = won.filter(({ trophy }) => trophy.unlocked).sort(newestFirst);
   const head = stageHead("Trophies", won.length > 0 ? `${earned.length} of ${won.length} earned` : "");
-  const parts: HTMLElement[] = [head, grades(won)];
+  const parts: HTMLElement[] = [head, trophyGrades(won.map(({ trophy }) => trophy))];
   if (earned.length > 0) parts.push(node("h2", "tro-h2", "Latest"), trophyList(earned.slice(0, 5), true));
   const list = node("div", "tro-list");
   for (const row of [...rows].sort(inOrder)) {
@@ -204,7 +191,7 @@ function everyGame(): HTMLElement[] {
     const words = node("span", "tro-words");
     const last = lastEarned(row);
     const said = !row.trophies
-      ? UNREAD
+      ? TROPHIES_UNREAD
       : row.trophies.sets.length === 0
         ? trophyNote(row.trophies)
         : last
@@ -212,7 +199,7 @@ function everyGame(): HTMLElement[] {
           : "None earned yet";
     words.append(node("b", "", row.game.title), node("span", "", said));
     line.append(cover(row.game, "tro-thumb"), words);
-    if (row.trophies?.sets.length) line.append(bar(percent(row)), node("span", "tro-when", trophyProgress(row.trophies).text));
+    if (row.trophies?.sets.length) line.append(trophyBar(percent(row)), node("span", "tro-when", trophyProgress(row.trophies).text));
     line.insertAdjacentHTML("beforeend", icon("chevron-right"));
     line.onclick = () => openGame(row.game.title_id);
     list.append(line);

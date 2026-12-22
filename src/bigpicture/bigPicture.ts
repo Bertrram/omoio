@@ -1,3 +1,4 @@
+import { sizeText } from "../sizeText";
 import "../styles/bigpicture.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -29,7 +30,7 @@ import { fitCovers, placeholderArt, tint } from "../components/art";
 import { icon, type IconName } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
-import { byPlay, LIBRARY_SORTS, playedText, whenText, type LibrarySort } from "../playTime";
+import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
@@ -72,12 +73,6 @@ function fillArt(box: HTMLElement, game: Game): void {
     ? `<img class="cover" src="${convertFileSrc(game.cover)}" alt="" decoding="async">`
     : placeholderArt(game.title_id, game.title);
   fitCovers(box);
-}
-
-function formatSize(bytes: number): string {
-  if (bytes <= 0) return "";
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
 function reducedMotion(): boolean {
@@ -798,16 +793,18 @@ function tile(game: Game, group: string, withMeta: boolean): HTMLButtonElement {
   if (mixed) art.append(h("span", `console-tag ${game.console}`, CONSOLE_SHORT[game.console]));
   card.append(art, h("span", "bp-tile-name", game.title));
   if (withMeta) {
-    const meta = [mixed ? "" : CONSOLE_SHORT[game.console], game.set_up ? formatSize(game.size_bytes) : ""]
-      .filter(Boolean)
-      .join(" · ");
+    const played = game.last_played
+      ? [whenLabel(game.last_played), playTimeText(game.played_seconds)]
+      : [game.set_up ? "Not played yet" : ""];
+    const meta = [mixed ? "" : CONSOLE_SHORT[game.console], ...played].filter(Boolean).join(" · ");
     card.append(h("span", "bp-tile-meta", meta));
   }
   return card;
 }
 
 function consoles(): Console[] {
-  return [...new Set(games().map((game) => game.console))];
+  const have = new Set(games().map((game) => game.console));
+  return (Object.keys(CONSOLE_SHORT) as Console[]).filter((each) => have.has(each));
 }
 
 /// A row that slides along by itself rather than scrolling, with the wheel
@@ -840,9 +837,14 @@ function spotlight(titleId: string): void {
   const game = gameById(titleId);
   if (!spot || !game || spot.dataset.game === titleId) return;
   spot.dataset.game = titleId;
+  // Its name is large under the row now, so its tile leaves it out.
+  for (const each of screenHost.querySelectorAll<HTMLElement>(".bp-tile")) {
+    each.classList.toggle("told", each.dataset.game === titleId);
+  }
   const meta = h("div", "bp-spot-meta");
   meta.append(h("span", "", CONSOLE_SHORT[game.console]));
   if (game.last_played) meta.append(h("span", "", `Played ${whenText(new Date(game.last_played * 1000))}`));
+  if (game.played_seconds >= 60) meta.append(h("span", "", `${playTimeText(game.played_seconds)} in all`));
   // Room for a word or two here, so a game played in Omoio says only that;
   // its page gives the reason.
   const played = game.tested ? h("span", "bp-status go", game.tested.label) : null;
@@ -880,13 +882,10 @@ function nowPlaying(): HTMLElement | null {
   return banner;
 }
 
-/// The row of everything that isn't a game: the whole library, settings,
-/// controllers and this computer, as a console keeps them beside its games.
+/// The row of everything that isn't a game and has no place in the bar at
+/// the top.
 function moreRow(): HTMLElement {
-  const count = games().length;
   const cards: [string, string, string, IconName, () => void][] = [
-    ["library", "Library", `${count} ${count === 1 ? "game" : "games"}`, "library", () => go("library")],
-    ["settings", "Settings", "Big Picture, covers, region", "settings", () => openSettings("general")],
     [
       "controllers",
       "Controllers",
@@ -897,7 +896,7 @@ function moreRow(): HTMLElement {
     ["system", "System", "Computer and emulators", "cpu", () => openSettings("system")],
   ];
   if (store.get().showsSkylanders) {
-    cards.splice(1, 0, ["skylanders", "Skylanders", "Levels, gold and time played", "person-standing", () => open(skylandersScreen(kit, cap))]);
+    cards.unshift(["skylanders", "Skylanders", "Levels, gold and time played", "person-standing", () => open(skylandersScreen(kit, cap))]);
   }
   const items = cards.map(([id, title, sub, mark, run]) => {
     const card = navButton("bp-card", `more:${id}`, run, "more");
@@ -1057,7 +1056,7 @@ function gamePage(titleId: string, section: Section): Screen {
       meta.append(h("span", "", CONSOLE_SHORT[game.console]), h("span", "bp-mono", game.title_id));
       const version = game.running_version;
       if (version) meta.append(h("span", "bp-mono", `v${version}`));
-      if (game.set_up && game.size_bytes > 0) meta.append(h("span", "bp-mono", formatSize(game.size_bytes)));
+      if (game.set_up && game.size_bytes > 0) meta.append(h("span", "bp-mono", sizeText(game.size_bytes)));
 
       const actions = h("div", "bp-page-actions");
       const primary = navButton("bp-btn primary big", "game:primary", () =>

@@ -15,6 +15,7 @@ import {
 import { icon } from "../components/icons";
 import { place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
+import { openUpgrades } from "../components/upgrades";
 import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
@@ -314,7 +315,11 @@ function details(entry: Entry): HTMLElement[] {
     if (stats.childElementCount > 0) body.append(stats);
     body.append(node("p", "fig-note", skylanderNote(used) ?? "Read from its saved figure. Omoio never changes it."));
     const path = upgradePath(used);
-    if (path) body.append(node("h3", "", "Upgrade path"), path);
+    if (path) {
+      const see = node("button", "small-btn wide", "Show upgrades");
+      see.onclick = () => void openUpgrades(root, used);
+      body.append(node("h3", "", "Upgrade path"), path, see);
+    }
     const shown = new Set(["Level", "Gold", "Time played", "Last used"]);
     const rest = skylanderFacts(used).filter(([label]) => !shown.has(label));
     if (used.upgrades?.wow_pow) rest.push([figure!.class?.endsWith("sensei") ? "Sky-Chi" : "Wow Pow", "Bought"]);

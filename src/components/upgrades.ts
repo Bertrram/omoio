@@ -289,7 +289,7 @@ export async function openUpgrades(over: HTMLElement, figure: UsedSkylander): Pr
   const behind = [...over.children] as HTMLElement[];
   const sheet = node("div", "up-over");
   const back = node("button", "up-back");
-  back.innerHTML = icon("arrow-left");
+  back.innerHTML = icon("x");
   back.setAttribute("aria-label", "Close the upgrades");
 
   const draw = (next: Found) => {

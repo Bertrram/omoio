@@ -37,14 +37,9 @@ import { PLAY, startsWith } from "./startGame";
 import { hasTrophies, trophyNote, trophyPicture, trophyProgress } from "../trophies";
 import { openUpdates } from "./updatesSheet";
 import { playTimeText, whenLabel } from "../playTime";
+import { sizeText } from "../sizeText";
 import { store, type AppState } from "../state";
 import { openTrophies } from "../views/trophies";
-
-function formatSize(bytes: number): string {
-  if (bytes <= 0) return "unknown";
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
 
 function row(label: string, value: string, tone = ""): string {
   return `<div class="row"><span class="row-k">${label}</span><span class="row-v ${tone}">${value}</span></div>`;
@@ -191,7 +186,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     <div class="hero-meta">
       <span>${CONSOLE_SHORT[game.console]}</span>
       <span class="mono">${game.title_id}</span>
-      <span class="mono">${game.size_bytes > 0 ? formatSize(game.size_bytes) : ""}</span>
+      <span class="mono">${sizeText(game.size_bytes)}</span>
       <span class="mono" id="detail-version"></span>
       <span class="status gone" id="detail-compat-badge"></span>
     </div>

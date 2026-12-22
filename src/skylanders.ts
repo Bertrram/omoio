@@ -38,7 +38,7 @@ function dayOf([year, month, day]: [number, number, number]): Date {
 /// Its own picture from the player's game, or else the icon of its
 /// element, in the element's colour.
 export function skylanderPicture(figure: UsedSkylander): HTMLElement {
-  const spot = node("span", `sky-art tint-${figure.element ?? "none"}`);
+  const spot = node("span", `sky-art tint-${figure.element ?? "none"} ${figure.half ?? ""}`);
   const drawing = svg(ELEMENT_MARKS[figure.kind === "crystal" ? "crystal" : (figure.element ?? "figure")]);
   if (!figure.picture) {
     spot.innerHTML = drawing;
@@ -80,34 +80,14 @@ export function skylanderFacts(figure: UsedSkylander): [string, string][] {
   return facts.filter((fact): fact is [string, string] => fact[1] !== null);
 }
 
-/// The upgrades it can buy and whether each is bought, by the order the
-/// game's own list has them in: the figure keeps no names.
-export function skylanderUpgrades(figure: UsedSkylander): [string, string][] {
-  const { upgrades, path } = figure;
-  if (!upgrades) return [];
-  const list = (label: string, bought: boolean[]): [string, string][] =>
-    bought.map((has, at) => [`${label} ${at + 1}`, has ? "Bought" : "Not bought"]);
-  const side = { left: "Left path", right: "Right path" };
-  const wowPow = figure.class === "sensei" || figure.class === "villain_sensei" ? "Sky-Chi" : "Wow Pow";
-  return [
-    ["Upgrade path", path ? side[path] : "Not chosen yet"],
-    ...list("Upgrade", upgrades.basic),
-    ...(path ? list(`${side[path]} upgrade`, upgrades.path) : []),
-    ...(path && upgrades.other_path.includes(true)
-      ? list(`${side[path === "left" ? "right" : "left"]} upgrade`, upgrades.other_path)
-      : []),
-    ["Soul Gem", upgrades.soul_gem ? "Bought" : "Not bought"],
-    // Only the later games sell it, so not having one says nothing.
-    ...(upgrades.wow_pow ? [[wowPow, "Bought"] as [string, string]] : []),
-  ];
-}
-
 /// Why something a player would look for isn't there.
 export function skylanderNote(figure: UsedSkylander): string | null {
   if (figure.half === "bottom") return "A SWAP Force Skylander's level, gold and time are kept in its top half.";
   if (figure.kind === "crystal") return "Omoio can't read an Imaginator's level or upgrades yet.";
   return null;
 }
+
+export const SKYLANDERS_UNREAD = "Couldn't read your Skylanders.";
 
 export const NO_SKYLANDERS = [
   "No Skylanders used yet",
