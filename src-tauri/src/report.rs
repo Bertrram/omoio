@@ -222,9 +222,10 @@ fn within(path: &str, folder: &str) -> Option<usize> {
 /// The ending of a file's name, for the kinds a report is about. Any other
 /// may be part of a name, as in a folder called after `first.last`.
 fn kind_of_file(path: &str) -> &'static str {
-    const KINDS: [&str; 24] = [
-        ".iso", ".wua", ".wux", ".wud", ".rvz", ".wbfs", ".gcz", ".ciso", ".wia", ".gcm", ".tgc", ".rpx", ".elf", ".dol",
-        ".bin", ".pkg", ".pup", ".sky", ".zip", ".7z", ".exe", ".dll", ".yml", ".ini",
+    const KINDS: [&str; 29] = [
+        ".iso", ".wua", ".wux", ".wud", ".rvz", ".wbfs", ".gcz", ".ciso", ".wia", ".gcm", ".tgc", ".3ds", ".cci",
+        ".cxi", ".3dsx", ".cia", ".rpx", ".elf", ".dol", ".bin", ".pkg", ".pup", ".sky", ".zip", ".7z", ".exe", ".dll",
+        ".yml", ".ini",
     ];
     let path = path.trim_end().to_ascii_lowercase();
     KINDS.into_iter().find(|kind| path.ends_with(kind)).unwrap_or("")
@@ -339,6 +340,7 @@ mod tests {
             ("SYS: Disc: C:/Users/Bob Smith/My games/Trap Team (Europe) (En,Fr)/x.iso", "SYS: Disc: <path>.iso"),
             ("open('D:\\Bob's games\\a.wux', 3) failed", "open('<path>.wux', 3) failed"),
             ("path=\"E:\\Smith, Bob\\a b.rvz\" size=3", "path=\"<path>.rvz\" size=3"),
+            ("Failed to obtain loader for D:\\Games\\Game.3ds", "Failed to obtain loader for <path>.3ds"),
             ("file:///C:/Users/Bob%20Smith/x", "file:///<path>"),
             ("\\\\?\\C:\\Users\\bob.smith", "\\\\?\\<path>"),
             ("from \\\\bobs-nas\\games\\a.iso", "from <path>.iso"),
