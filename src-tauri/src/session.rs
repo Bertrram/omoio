@@ -33,6 +33,8 @@ struct Ended {
     playing: Playing,
     notes: Vec<String>,
     seconds: u64,
+    /// How many of those are in the game's lasting total already.
+    counted: u64,
     stopped_by_us: bool,
     refused: Option<String>,
     process: Option<crate::process_watch::Watched>,
@@ -53,6 +55,8 @@ struct Running {
     /// The same moment by the clock, to tell the emulator's log of this
     /// session from one an earlier session left.
     began: std::time::SystemTime,
+    /// How many seconds of it are in the game's lasting total already.
+    counted: u64,
     /// Set by Stop, so a session we ended is never reported as a crash.
     stopped_by_us: bool,
     /// What Omoio did to the game's emulator or its windows on its own, with
@@ -74,6 +78,7 @@ impl Session {
             hidden: false,
             started: std::time::Instant::now(),
             began: std::time::SystemTime::now(),
+            counted: 0,
             stopped_by_us: false,
             notes: Vec::new(),
             refused: None,
@@ -203,6 +208,7 @@ impl Session {
         }
         inner.take().map(|r| Ended {
             seconds: r.started.elapsed().as_secs(),
+            counted: r.counted,
             stopped_by_us: r.stopped_by_us,
             playing: r.playing,
             notes: r.notes,
@@ -210,6 +216,21 @@ impl Session {
             process: r.process,
             began: r.began,
         })
+    }
+
+    /// Adds what has been played since the last time to the game's lasting
+    /// total, while it runs.
+    fn count_play(&self, app: &AppHandle) {
+        let Some((title_id, seconds, counted)) =
+            self.inner.lock().unwrap().as_ref().map(|r| (r.playing.title_id.clone(), r.started.elapsed().as_secs(), r.counted))
+        else {
+            return;
+        };
+        if add_play(app, &title_id, seconds.saturating_sub(counted), std::time::SystemTime::now()) {
+            if let Some(running) = self.inner.lock().unwrap().as_mut() {
+                running.counted = seconds;
+            }
+        }
     }
 
     /// Whether the emulator started as `pid` has ended. Asked of the handle
@@ -288,6 +309,24 @@ fn still_running(pid: u32) -> bool {
     }
 }
 
+/// How often a running game's play time is added to its total, so closing
+/// Omoio over a game, or losing power, costs a minute of it at most.
+const COUNT_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Says whether it was added, so what wasn't is added the next time.
+fn add_play(app: &AppHandle, title_id: &str, seconds: u64, at: std::time::SystemTime) -> bool {
+    let at = at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let added = app
+        .path()
+        .data_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|dir| crate::core::playtime::add(&dir.join("Omoio"), title_id, seconds, at));
+    if let Err(why) = &added {
+        crate::omoio_log::line(&format!("couldn't keep the play time of {title_id}: {why}"));
+    }
+    added.is_ok()
+}
+
 /// Keeps the game picture lined up with our window, and notices when the game
 /// ends. Runs until the game is gone, then tells the interface.
 pub fn watch(app: AppHandle, pid: u32) {
@@ -303,6 +342,7 @@ pub fn watch(app: AppHandle, pid: u32) {
         // When the game's window appeared, until its pads have been asked
         // about.
         let mut pads_unasked: Option<std::time::Instant> = None;
+        let mut counted_at = std::time::Instant::now();
         // The key state is remembered until read, so clear anything left over
         // from before the game started. Otherwise an F11 pressed elsewhere
         // minutes ago throws the game to fullscreen the moment it appears.
@@ -389,6 +429,13 @@ pub fn watch(app: AppHandle, pid: u32) {
                         session.stop();
                     }
                 }
+            }
+
+            // Only once its window has come: an emulator can sit on a message
+            // that it won't start the game.
+            if attached && counted_at.elapsed() >= COUNT_EVERY {
+                counted_at = std::time::Instant::now();
+                session.count_play(&app);
             }
 
             if attached {
@@ -905,6 +952,11 @@ fn keep_session_log(
     }
 
     let refusal = refused.as_ref().map(|refused| refused.shown.clone()).or(ended.refused.clone());
+    // Before the session goes in sessions.json, which the totals start from
+    // when they have no file yet, so it can't be counted from there as well.
+    if refusal.is_none() {
+        add_play(app, &ended.playing.title_id, ended.seconds.saturating_sub(ended.counted), ended_at);
+    }
     let ours = refusal.is_some() || ended.stopped_by_us;
     // A refused game's log is still worth reading: RPCS3 logs why it
     // refused a disc image as an error, which the PS3 prompt passes on.

@@ -68,6 +68,10 @@ export interface Game {
   /// The version the emulator runs, read from its own files, so an update
   /// put in outside Omoio counts. The one patches are matched against.
   running_version: string | null;
+  /// How long it has been played in Omoio, and when it was last, in Unix
+  /// seconds. 0 for never.
+  played_seconds: number;
+  last_played: number;
   path: string;
   size_bytes: number;
   /// False when the folder isn't reachable right now, e.g. an external drive.
@@ -1331,6 +1335,43 @@ export interface FigurePictures {
 /// Without a title id, the running game's, which is how the toys' menus ask.
 export function figurePictures(titleId?: string): Promise<FigurePictures> {
   return invoke("figure_pictures", { titleId: titleId ?? null });
+}
+
+/// A Skylander the player has used, and how far it has come, read from its
+/// own file. Whatever isn't known for certain is null.
+export interface UsedSkylander {
+  name: string;
+  id: number;
+  variant: number;
+  element: FigureElement | null;
+  kind: FigureKind;
+  class: FigureClass | null;
+  half: "top" | "bottom" | null;
+  /// Files with its picture and its element's symbol, from the player's games.
+  picture: string | null;
+  symbol: string | null;
+  /// Seconds, as the games count them.
+  seconds: number | null;
+  level: number | null;
+  experience: number | null;
+  gold: number | null;
+  path: "left" | "right" | null;
+  upgrades: {
+    basic: boolean[];
+    path: boolean[];
+    soul_gem: boolean;
+    other_path: boolean[];
+    wow_pow: boolean;
+  } | null;
+  nickname: string | null;
+  hat: string | null;
+  hero_points: number | null;
+  /// Year, month and day.
+  last_used: [number, number, number] | null;
+}
+
+export function usedSkylanders(): Promise<UsedSkylander[]> {
+  return invoke("used_skylanders");
 }
 
 /// What asking for the pictures came to: how many were kept, or, for a game

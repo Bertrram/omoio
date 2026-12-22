@@ -27,6 +27,7 @@ import {
   type Game,
   type Played,
   type Toy,
+  type UsedSkylander,
 } from "../api";
 import { fitCovers, placeholderArt } from "./art";
 import { firmwareActions } from "./firmware";
@@ -39,6 +40,8 @@ import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { openUpdates } from "./updatesSheet";
+import { playedText } from "../playTime";
+import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
 import { store } from "../state";
 
 function formatSize(bytes: number): string {
@@ -128,7 +131,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
 
   body.innerHTML = `
     <div class="d-head">
-      <div class="d-name"><div class="d-title"></div><div class="d-sub"></div></div>
+      <div class="d-name"><div class="d-title"></div><div class="d-sub"></div><div class="d-played"></div></div>
       <span class="status gone" id="detail-compat-badge"></span>
     </div>
     <button class="play" id="detail-play">
@@ -183,6 +186,8 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   ]
     .filter(Boolean)
     .join(" · ");
+
+  body.querySelector<HTMLElement>(".d-played")!.textContent = playedText(game) ?? "";
 
   const note = body.querySelector<HTMLElement>("#detail-note")!;
   const play = body.querySelector<HTMLButtonElement>("#detail-play")!;
@@ -587,6 +592,28 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
 
 /// A game from the catalogue: maybe owned, maybe never seen, so everything
 /// here is about whether it is worth getting and what is known about it.
+/// A Skylander's own page: how far it has come and what it has bought.
+function fillSkylander(body: HTMLElement, hero: HTMLElement, figure: UsedSkylander): void {
+  hero.replaceChildren(skylanderPicture(figure));
+  const upgrades = skylanderUpgrades(figure);
+  body.innerHTML = `
+    <div class="d-title"></div>
+    <div class="d-sub"></div>
+    <div class="note plain"></div>
+    <div class="sec">${skylanderFacts(figure).map(([label]) => row(label, "")).join("")}</div>
+    <div class="sec${upgrades.length > 0 ? "" : " gone"}">
+      <div class="sec-h">Upgrades</div>
+      ${upgrades.map(([label]) => row(label, "", "words")).join("")}
+    </div>
+  `;
+  body.querySelector(".d-title")!.textContent = figure.name;
+  body.querySelector(".d-sub")!.append(skylanderElement(figure));
+  body.querySelector(".note")!.textContent = skylanderNote(figure);
+  // Set through textContent, since the player wrote the nickname.
+  const values = [...skylanderFacts(figure), ...upgrades];
+  body.querySelectorAll(".row-v").forEach((value, at) => (value.textContent = values[at][1]));
+}
+
 function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: CatalogueSelection): void {
   const cover = knownCover(listing.key);
   if (cover) {
@@ -752,6 +779,7 @@ export function renderDetail(): HTMLElement {
   detail.querySelector<HTMLButtonElement>(".d-close")!.onclick = () => {
     store.setSelected(null);
     store.setCatalogueSelected(null);
+    store.setSkylander(null);
   };
 
   let shownListing: string | null = null;
@@ -776,6 +804,12 @@ export function renderDetail(): HTMLElement {
       return;
     }
     shownListing = null;
+
+    if (!state.playing && state.view === "skylanders" && state.skylander) {
+      show(true);
+      fillSkylander(body, hero, state.skylander);
+      return;
+    }
 
     // This panel belongs to the library. It stays out of the way while a game
     // runs, since the picture covers this side of the window, and while any
