@@ -390,6 +390,20 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// The id this game's saves are filed under, the same on every PC, which
+    /// a copy taken out of Omoio is marked with. `None` while the emulator
+    /// hasn't told it yet.
+    fn save_id(&self, _app: &AppHandle, game: &Game) -> Option<String> {
+        Some(game.title_id.clone())
+    }
+
+    /// Whether `save`, from a copy brought into Omoio, can be one of this
+    /// game's. An emulator that keeps every game's saves in one folder tells
+    /// by the save itself, so no copy ever writes over another game's.
+    fn is_save_of(&self, _game: &Game, _save: &Path) -> bool {
+        true
+    }
+
     /// Whether `saved`, one of the game's saves in the emulator's storage
     /// now, is the save `kept`, from a backup, under another name, so that
     /// putting the backup back takes it out. A save of the same name is

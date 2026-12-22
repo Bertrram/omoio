@@ -687,6 +687,16 @@ export function restoreSaves(titleId: string, made: number): Promise<void> {
   return invoke("restore_saves", { titleId, made });
 }
 
+/// Copies a backup into a folder made in `folder`, and says what it is called.
+export function takeOutBackup(titleId: string, made: number, folder: string): Promise<string> {
+  return invoke("take_out_backup", { titleId, made, folder });
+}
+
+/// Brings in a folder takeOutBackup made, as one more backup.
+export function bringInBackup(titleId: string, folder: string): Promise<SaveBackup> {
+  return invoke("bring_in_backup", { titleId, folder });
+}
+
 export function forgetBackup(titleId: string, made: number): Promise<void> {
   return invoke("forget_backup", { titleId, made });
 }

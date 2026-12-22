@@ -104,17 +104,19 @@ pub fn make_shortcut(desktop: &Path, game: &Game) -> Result<(), String> {
 /// shortcut of that name is there already and `ours` says it isn't this
 /// one, such as the one an emulator of the user's own made.
 fn free_link(desktop: &Path, game: &Game, ours: &dyn Fn(&Path) -> bool) -> PathBuf {
-    let name: String = game
-        .title
-        .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c })
-        .collect();
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = file_name(&game.title);
     let named = desktop.join(format!("{name}.lnk"));
     if !name.is_empty() && (!named.exists() || ours(&named)) {
         return named;
     }
     desktop.join(format!("{name} ({}).lnk", game.title_id).trim_start())
+}
+
+/// A game's name without what Windows doesn't allow in a file's.
+pub fn file_name(title: &str) -> String {
+    let allowed: String =
+        title.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
+    allowed.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_string()
 }
 
 /// Windows' own shortcut files, through the shell's IShellLink.

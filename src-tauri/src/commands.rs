@@ -1388,6 +1388,21 @@ pub fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::s
     crate::saves::back_up(&app, backend, &game)
 }
 
+/// Copies a backup into a folder the user picked, and says what the folder
+/// made there is called.
+#[tauri::command]
+pub async fn take_out_backup(app: AppHandle, title_id: String, made: u64, folder: String) -> Result<String, String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    crate::saves::take_out(&app, backend, &game, made, Path::new(&folder))
+}
+
+/// Brings in a folder `take_out_backup` made, as one more backup.
+#[tauri::command]
+pub async fn bring_in_backup(app: AppHandle, title_id: String, folder: String) -> Result<crate::saves::Backup, String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    crate::saves::bring_in(&app, backend, &game, Path::new(&folder))
+}
+
 /// Refused while the emulator runs a game, which may be writing the very
 /// saves being put back, or hold them in memory and write them over the
 /// backup when it next saves.

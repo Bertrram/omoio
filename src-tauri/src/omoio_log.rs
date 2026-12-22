@@ -94,7 +94,7 @@ pub fn line(what: &str) {
 /// date is Howard Hinnant's `civil_from_days`
 /// (howardhinnant.github.io/date_algorithms.html), as no crate in the build
 /// formats a date.
-fn stamp(millis: u64) -> String {
+pub fn stamp(millis: u64) -> String {
     let secs = millis / 1000;
     let days = (secs / 86_400) as i64;
     let z = days + 719_468;

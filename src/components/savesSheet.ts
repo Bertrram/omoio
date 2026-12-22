@@ -1,9 +1,12 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   backUpSaves,
+  bringInBackup,
   EMULATOR_OF,
   forgetBackup,
   gameSaves,
   restoreSaves,
+  takeOutBackup,
   type Game,
   type SaveBackup,
 } from "../api";
@@ -69,11 +72,14 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
   const backUp = document.createElement("button");
   backUp.className = "btn ghost";
   backUp.textContent = "Back up now";
+  const bringIn = document.createElement("button");
+  bringIn.className = "btn ghost";
+  bringIn.textContent = "Bring in a copy";
   const done = document.createElement("button");
   done.className = "btn solid";
   done.textContent = "Done";
   done.onclick = close;
-  actions.append(backUp, done);
+  actions.append(bringIn, backUp, done);
   foot.append(note, actions);
   sheet.appendChild(foot);
 
@@ -160,6 +166,22 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       }
     };
 
+    const takeOut = document.createElement("button");
+    takeOut.className = "small-btn";
+    takeOut.textContent = "Copy to a folder";
+    takeOut.onclick = async () => {
+      const folder = await open({ directory: true, multiple: false, title: "Choose where to put the copy" });
+      if (typeof folder !== "string") return;
+      takeOut.disabled = true;
+      takeOut.textContent = "Copying…";
+      try {
+        const name = await takeOutBackup(titleId, backup.made, folder);
+        await show(`Copied to a folder called "${name}". Bring in a copy takes it back, here or on another PC.`);
+      } catch (err) {
+        await show(typeof err === "string" ? err : "Couldn't copy the saves there.");
+      }
+    };
+
     const forget = document.createElement("button");
     forget.className = "link-btn";
     forget.textContent = "Delete";
@@ -173,10 +195,25 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       await show();
     };
 
-    right.append(restore, forget);
+    right.append(restore, takeOut, forget);
     row.append(left, right);
     return row;
   }
+
+  bringIn.onclick = async () => {
+    const folder = await open({ directory: true, multiple: false, title: "Choose a folder Copy to a folder made" });
+    if (typeof folder !== "string") return;
+    bringIn.disabled = true;
+    try {
+      await bringInBackup(titleId, folder);
+      onChanged();
+      await show("The copy is in the list. Restore puts it in the game.");
+    } catch (err) {
+      await show(typeof err === "string" ? err : "Couldn't bring that copy in.");
+    } finally {
+      bringIn.disabled = false;
+    }
+  };
 
   backUp.onclick = async () => {
     backUp.disabled = true;

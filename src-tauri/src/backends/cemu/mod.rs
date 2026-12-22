@@ -1408,6 +1408,10 @@ impl super::EmulatorBackend for Cemu {
         save_folder_in(&mlc_folder(&install_dir(app).ok()?.join("portable")), &title_id, kept_as)
     }
 
+    fn save_id(&self, app: &AppHandle, game: &Game) -> Option<String> {
+        title_id_for(app, game)
+    }
+
     fn portal_figures(&self, pid: u32) -> Result<Vec<String>, String> {
         portal::figures(pid)
     }

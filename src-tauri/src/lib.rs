@@ -138,6 +138,8 @@ pub fn run() {
             commands::back_up_saves,
             commands::restore_saves,
             commands::forget_backup,
+            commands::take_out_backup,
+            commands::bring_in_backup,
             commands::get_account,
             commands::list_regions,
             commands::set_username,
