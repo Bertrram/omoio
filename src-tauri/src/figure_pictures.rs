@@ -117,6 +117,9 @@ pub struct Pictures {
     /// with the file: Giants keeps the Giant badge, and a Giant goes on
     /// Trap Team's portal too.
     elsewhere: BTreeMap<String, String>,
+    /// Whether there are none yet and the reader can get them from this game,
+    /// so the menu and the page say where to.
+    to_get: bool,
 }
 
 /// A badge for a kind of figure, which every game shows the same way.
@@ -133,8 +136,8 @@ fn png_names(folder: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The pictures a game has so far.
-pub fn pictures(app: &AppHandle, title_id: &str) -> Result<Pictures, String> {
+/// The pictures a game has so far. `game` is the one in the library.
+pub fn pictures(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Result<Pictures, String> {
     let folder = folder(app, title_id)?;
     let names = png_names(&folder);
     let mut elsewhere = BTreeMap::new();
@@ -147,6 +150,7 @@ pub fn pictures(app: &AppHandle, title_id: &str) -> Result<Pictures, String> {
     }
     Ok(Pictures {
         folder: folder.to_string_lossy().into_owned(),
+        to_get: names.is_empty() && game.is_some_and(|game| copies_for(game) && !locked(game)),
         names,
         elsewhere,
     })
@@ -281,6 +285,14 @@ pub fn offered(features: Features, console: Console, title_id: &str, title: &str
     }
 }
 
+/// An encrypted PS3 disc image, which the pictures can't be read from.
+fn locked(game: &Game) -> bool {
+    game.console == Console::Ps3
+        && crate::import::is_image(&game.path)
+        && crate::backends::rpcs3::image_encrypted(&game.path)
+}
+
+/// Whether the reader knows this game's pictures.
 fn copies_for(game: &Game) -> bool {
     figures::game_from_title(&game.title).is_some_and(|which| COPIES_FOR.contains(&(game.console, which)))
         || reads_toy(game.console, &game.title_id, &game.title)
@@ -420,10 +432,7 @@ pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Ga
     // The reader takes a PS3 game's folder only. A plain disc image is
     // copied from (backends/rpcs3/image_copy.rs); an encrypted one can't be
     // read without its key, so the reader isn't fetched for nothing.
-    if game.console == crate::core::console::Console::Ps3
-        && crate::import::is_image(&game.path)
-        && crate::backends::rpcs3::image_encrypted(&game.path)
-    {
+    if locked(&game) {
         return Err(crate::backends::rpcs3::ENCRYPTED_IMAGE.to_string());
     }
     // Nor is it fetched for a Disney Infinity or LEGO Dimensions release it

@@ -13,7 +13,7 @@
 
 use crate::core::catalogue::{fold, same_game, tone_rank, Entry, Status};
 use crate::core::console::Console;
-use crate::core::figures::{self, has_portal_menu, portal_menu_elsewhere, versions};
+use crate::core::figures::{self, has_portal_menu, portal_menu_elsewhere, portal_menu_note, versions};
 use crate::core::library::Game;
 use crate::core::problems;
 use crate::core::tested::tested;
@@ -125,8 +125,9 @@ fn sold_alike(sold: &[&str], regions: &[&str]) -> bool {
     }
 }
 
+/// Left out for a version whose own page says nobody has tested the menu.
 fn portal_note(console: Console, title: &str) -> &'static str {
-    if has_portal_menu(console, title) {
+    if has_portal_menu(console, title) && portal_menu_note(console, title).is_none() {
         ", and the portal menu works in it"
     } else {
         ""
@@ -606,8 +607,8 @@ mod tests {
 
     #[test]
     fn the_portal_menu_is_only_mentioned_where_it_works() {
-        // The Wii U's Giants plays, but the menu has only been played with
-        // the PS3's.
+        // The menu is offered untested in the Wii U's Giants, and not at all
+        // in the Wii's SWAP Force.
         let lists = vec![
             List::new(Console::Ps3, "RPCS3", vec![entry(Console::Ps3, "BLES01689", "Skylanders Giants", "Nothing")]),
             List::new(Console::WiiU, "Cemu", vec![entry(Console::WiiU, "", "Skylanders: Giants", "Playable")]),
@@ -615,5 +616,6 @@ mod tests {
         let warning = warning(&ps3_game("BLES01689", "Skylanders Giants"), &lists).unwrap();
         assert_eq!(warning.rating, "RPCS3 rates it Nothing: it doesn't start.");
         assert_eq!(warning.better, "The Wii U version is rated Playable in Cemu.");
+        assert_eq!(portal_note(Console::Wii, "Skylanders SWAP Force"), "");
     }
 }

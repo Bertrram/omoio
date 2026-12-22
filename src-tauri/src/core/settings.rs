@@ -119,6 +119,11 @@ pub struct Settings {
     /// name it, so it is remembered here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    /// The kind of pad every pad's buttons are named and drawn as: "xbox",
+    /// "playstation" or "nintendo". None goes by the pad Windows reports,
+    /// which DS4Windows and Steam make an Xbox one whatever is in the hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buttons_shown_as: Option<String>,
 }
 
 fn on() -> bool {
@@ -164,6 +169,7 @@ impl Default for Settings {
             game_language: None,
             language_kept: Default::default(),
             region: None,
+            buttons_shown_as: None,
         }
     }
 }
@@ -229,6 +235,7 @@ mod tests {
             game_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
             region: Some("eu-en".to_string()),
+            buttons_shown_as: Some("playstation".to_string()),
         };
         settings.save(&path).unwrap();
 
@@ -236,6 +243,7 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
+        assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
         assert!(loaded.official_cemu);
@@ -265,6 +273,7 @@ mod tests {
         assert!(!text.contains("\"game_language\""));
         assert!(!text.contains("\"language_kept\""));
         assert!(!text.contains("\"region\""));
+        assert!(!text.contains("\"buttons_shown_as\""));
         let _ = std::fs::remove_file(&path);
     }
 
@@ -282,6 +291,7 @@ mod tests {
         assert!(!loaded.official_cemu, "Omoio's own build unless chosen otherwise");
         assert!(!loaded.hold_rpcs3);
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");
+        assert_eq!(loaded.buttons_shown_as, None);
         let _ = std::fs::remove_file(&path);
     }
 

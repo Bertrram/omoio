@@ -17,6 +17,7 @@ import {
   onCommunityProgress,
   refreshCommunity,
   restoreSaves,
+  setButtonsShownAs,
   setCovers,
   setGameSettings,
   setCommunityPack,
@@ -38,6 +39,7 @@ import {
   type Toy,
 } from "../api";
 import { GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
+import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
@@ -86,6 +88,8 @@ interface General {
 interface Controllers {
   view: ControllerView;
   portal: string;
+  /// A value of BUTTONS_AS.
+  shownAs: string;
 }
 
 interface System {
@@ -221,8 +225,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
   function drawControllers(): HTMLElement[] {
     if (!controllers) {
       return load("controllers", async () => {
-        const [view, portal] = await Promise.all([controllerView(""), portalButton()]);
-        controllers = { view, portal };
+        const [view, portal, settings] = await Promise.all([controllerView(""), portalButton(), getSettings()]);
+        controllers = { view, portal, shownAs: settings.buttons_shown_as ?? "" };
       });
     }
     const { view } = controllers;
@@ -246,6 +250,27 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     });
 
     rows.push(heading("Buttons"));
+    const buttons = controllers;
+    rows.push(
+      row(
+        "pad:shown",
+        "Buttons shown as",
+        BUTTONS_AS.find((each) => each.value === buttons.shownAs)?.label ?? BUTTONS_AS[0].label,
+        async () => {
+          const picked = await kit.pick("Buttons shown as", BUTTONS_AS, buttons.shownAs);
+          if (picked === null || picked === buttons.shownAs) return;
+          try {
+            await setButtonsShownAs(picked);
+            buttons.shownAs = picked;
+            showButtonsAs(picked);
+          } catch (err) {
+            kit.say(problem(err, "Couldn't save that setting."));
+          }
+          kit.redraw(screen);
+        },
+        BUTTONS_AS_HELP
+      )
+    );
     const chord = h("span", "bp-row-value bp-caps");
     chord.innerHTML = `${cap("Back")}<span>+</span>${cap("Start")}`;
     rows.push(row("pad:chord", "Back to Big Picture from a game", chord, undefined, "Press both together while playing."));

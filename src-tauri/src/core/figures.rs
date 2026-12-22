@@ -192,7 +192,10 @@ pub fn game_from_title(title: &str) -> Option<Game> {
 /// once each has been played there. Spyro's
 /// Adventure on the Wii U, sold in Japan only, has it untested: nobody has
 /// played it with the menu yet, and it is offered so players can say how it
-/// goes (GitHub issue 27, October 2026).
+/// goes (GitHub issue 27, October 2026). Giants came out on the Wii U too, in
+/// America and Europe (`WII_U`; Cemu's list rates it Playable), and is
+/// offered untested the same way (December 2026): its page says so
+/// (`portal_menu_note`).
 pub fn has_portal_menu(console: Console, title: &str) -> bool {
     is_skylanders(title)
         && matches!(
@@ -200,7 +203,14 @@ pub fn has_portal_menu(console: Console, title: &str) -> bool {
             (Console::Ps3, Some(Game::Spyro | Game::Giants | Game::SwapForce | Game::TrapTeam))
                 | (
                     Console::WiiU,
-                    Some(Game::Spyro | Game::SwapForce | Game::TrapTeam | Game::SuperChargers | Game::Imaginators)
+                    Some(
+                        Game::Spyro
+                            | Game::Giants
+                            | Game::SwapForce
+                            | Game::TrapTeam
+                            | Game::SuperChargers
+                            | Game::Imaginators
+                    )
                 )
                 | (Console::Wii, Some(Game::Spyro | Game::Giants))
         )
@@ -237,8 +247,12 @@ pub fn versions(consoles: &[Console]) -> String {
 
 /// The line a Skylanders game's page shows when the portal menu doesn't
 /// work in it: "The portal menu doesn't work in this version yet. It works
-/// in the Wii U version." `None` when the menu works, or there is no portal.
+/// in the Wii U version." `None` when the menu works, or there is no portal,
+/// but for Giants on the Wii U, whose page says nobody has tried it there.
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
+    if console == Console::WiiU && is_skylanders(title) && game_from_title(title) == Some(Game::Giants) {
+        return Some("Nobody has tested the portal menu in this version yet. Tell us how it goes.".to_string());
+    }
     let elsewhere = portal_menu_elsewhere(console, title)?;
     Some(if elsewhere.is_empty() {
         "The portal menu doesn't work in this game yet.".to_string()
@@ -668,6 +682,38 @@ pub fn game_variant(name: &str, id: u16, variant: u16) -> u16 {
         .map_or(variant, |&(.., right)| right)
 }
 
+/// The variant the toy of a character, a swapper's half or a vehicle carries
+/// when it is the plain one. Cemu's and RPCS3's lists give most of them
+/// 0x0000 instead, where Dolphin's has the toy's own (`list_skylanders`,
+/// Skylander.cpp, 2609a, read 22 December 2026, checked against every
+/// 0x0000 in the other two). `None` for a piece, whose variant is put right
+/// (`item_variant`), and for Imaginators' figures, which Omoio makes with
+/// their own (`game_variant`).
+fn plain_variant(id: u16) -> Option<u16> {
+    match (kind(id), id_game(id)) {
+        (Kind::Vehicle, _) => Some(0x4000),
+        (Kind::Character, Game::Spyro) => Some(0x0000),
+        // Four of the sidekicks were given out with 0x0000.
+        (Kind::Character, Game::Giants) if matches!(id, 505 | 514 | 519 | 526) => Some(0x0000),
+        (Kind::Character, Game::Giants) if class(id) == Some(Class::Giant) => Some(0x1206),
+        (Kind::Character, Game::Giants) => Some(0x1000),
+        (Kind::Character, Game::SwapForce) => Some(0x2000),
+        (Kind::Character, Game::TrapTeam) => Some(0x3000),
+        (Kind::Character, Game::SuperChargers) => Some(0x4100),
+        _ => None,
+    }
+}
+
+/// Whether a figure is its character's plain one, whichever of the two
+/// numbers it carries, so a figure made in one emulator is known as the
+/// same character in another. The eight sidekicks came back as Trap Team's
+/// Minis under the same ids with 0x3000.
+pub fn is_plain(id: u16, variant: u16) -> bool {
+    plain_variant(id).is_some_and(|plain| {
+        variant == 0x0000 || variant == plain || (variant == 0x3000 && id_game(id) == Game::Giants && class(id) == Some(Class::Mini))
+    })
+}
+
 /// Which of those figures a figure is, from its id and the game's own
 /// variant, which an emulator's list can't name. A Sensei made with the
 /// variant real ones carry is one too.
@@ -705,6 +751,9 @@ pub fn unlisted_name(id: u16, variant: u16) -> Option<String> {
 pub struct Offer {
     #[serde(flatten)]
     pub character: Character,
+    /// The character's plain figure (`is_plain`), which a saved one with the
+    /// other number is too.
+    pub plain: bool,
     pub element: Option<Element>,
     pub kind: Kind,
     pub half: Option<Half>,
@@ -730,6 +779,7 @@ pub struct Offer {
 fn offer(character: Character) -> Offer {
     let (id, variant) = (character.id, character.variant);
     Offer {
+        plain: is_plain(id, variant),
         element: element(id),
         kind: kind(id),
         half: half(id),
@@ -755,6 +805,11 @@ fn offer(character: Character) -> Offer {
 /// Imaginators also gets every Creation Crystal, which no emulator's list
 /// has (Cemu 2.6). One a later list has is offered once, under the list's
 /// name, which is the one its slot will show.
+///
+/// A character is offered once. Dolphin's own list has Tree Rex as 0x1206
+/// where the lists beside it have 0x0000, and an item's variant put right
+/// can be one another list has already, so Giants on the Wii showed them
+/// twice (reported December 2026).
 pub fn offers(characters: Vec<Character>, game: Option<Game>, console: Console) -> Vec<Offer> {
     let mut offered: Vec<Offer> = characters
         .into_iter()
@@ -766,6 +821,12 @@ pub fn offers(characters: Vec<Character>, game: Option<Game>, console: Console) 
             offer(Character { name, id: character.id, variant })
         })
         .collect();
+    let mut listed = std::collections::HashSet::new();
+    offered.retain(|o| listed.insert((o.character.id, o.character.variant)));
+    offered.retain(|o| {
+        let id = o.character.id;
+        o.character.variant != 0x0000 || !plain_variant(id).is_some_and(|plain| plain != 0x0000 && listed.contains(&(id, plain)))
+    });
     if game == Some(Game::Imaginators) {
         let crystals: Vec<Offer> = imaginators::CRYSTALS
             .iter()
@@ -857,6 +918,45 @@ mod tests {
         assert_eq!(kind(3220), Kind::Vehicle); // Jet Stream
         assert_eq!(kind(3500), Kind::Trophy); // Sky Trophy
         assert_eq!(kind(16), Kind::Character); // Spyro
+    }
+
+    #[test]
+    fn a_character_two_lists_number_differently_is_offered_once() {
+        let named = |name: &str, id, variant| Character { name: name.into(), id, variant };
+        // Dolphin's own first, then Cemu's and RPCS3's, as Giants on the Wii
+        // gets them.
+        let lists = vec![
+            named("Tree Rex", 112, 0x1206),
+            named("Tree Rex (Gnarly)", 112, 0x1602),
+            named("Jet-Vac", 100, 0x1000),
+            named("Dragonfire Cannon", 208, 0x1206),
+            named("Terrabite (Sidekick)", 505, 0x0000),
+            named("Tree Rex", 112, 0x0000),
+            named("Jet Vac", 100, 0x0000),
+            named("Hot Dog", 105, 0x0000),
+            named("Dragonfire Cannon", 208, 0x0000),
+            named("Whirlwind", 0, 0x0000),
+        ];
+        let offered: Vec<(u16, u16)> = offers(lists, Some(Game::Giants), Console::Wii)
+            .iter()
+            .map(|o| (o.character.id, o.character.variant))
+            .collect();
+        // Hot Dog, which Dolphin gave no answer for, is still there.
+        assert_eq!(
+            offered,
+            [(112, 0x1206), (112, 0x1602), (100, 0x1000), (208, 0x1206), (505, 0), (105, 0), (0, 0)]
+        );
+    }
+
+    #[test]
+    fn a_figure_is_plain_under_either_number() {
+        for (id, variant) in [(112, 0x1206), (100, 0x1000), (16, 0), (2004, 0x2000), (450, 0x3000), (3220, 0x4000), (3400, 0x4100), (540, 0x3000)] {
+            assert!(is_plain(id, variant) && is_plain(id, 0), "{id}");
+        }
+        assert!(!is_plain(112, 0x1602), "Gnarly Tree Rex");
+        assert!(!is_plain(100, 0x1206), "LightCore Jet-Vac");
+        assert!(!is_plain(208, 0), "an item made with 0x0000 stays locked, so it isn't the right one");
+        assert!(!is_plain(601, 0), "a Sensei");
     }
 
     #[test]
@@ -1093,7 +1193,7 @@ mod tests {
         assert!(has_portal_menu(Console::Wii, "Skylanders Spyro's Adventure"));
         assert!(has_portal_menu(Console::WiiU, "Skylanders Spyro's Adventure"), "untested, sold in Japan only");
 
-        assert!(!has_portal_menu(Console::WiiU, "Skylanders: Giants"));
+        assert!(has_portal_menu(Console::WiiU, "Skylanders: Giants"), "untested");
         assert!(!has_portal_menu(Console::GameCube, "Skylanders Spyro's Adventure"), "no such release");
         assert!(!has_portal_menu(Console::Ps3, "Giants: Citizen Kabuto"), "not a Skylanders game");
     }
@@ -1136,6 +1236,7 @@ mod tests {
         assert_eq!(elsewhere(Ps3, "Skylanders SuperChargers™"), Some(vec![WiiU]));
         assert_eq!(elsewhere(Ps3, "Skylanders Imaginators"), Some(vec![WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders Giants"), None);
+        assert_eq!(elsewhere(WiiU, "Skylanders Giants"), None);
         assert_eq!(elsewhere(Wii, "Skylanders SWAP Force"), Some(vec![Ps3, WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders Trap Team"), Some(vec![Ps3, WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders SuperChargers Racing"), Some(vec![WiiU]));
@@ -1207,6 +1308,10 @@ mod tests {
             Some("The portal menu doesn't work in this game yet.")
         );
         assert_eq!(portal_menu_note(Console::WiiU, "Skylanders SuperChargers"), None);
+        assert_eq!(
+            portal_menu_note(Console::WiiU, "Skylanders: Giants").as_deref(),
+            Some("Nobody has tested the portal menu in this version yet. Tell us how it goes.")
+        );
         assert_eq!(portal_menu_note(Console::WiiU, "Mario Kart 8"), None);
         assert_eq!(
             versions(&[Console::Ps3, Console::WiiU, Console::Wii]),
@@ -1234,6 +1339,7 @@ mod tests {
         // key does nothing.
         assert_eq!(menu_note(portal, Console::Wii, "Skylanders Spyro's Adventure"), None);
         assert_eq!(menu_note(portal, Console::WiiU, "Skylanders SWAP Force"), None);
+        assert_eq!(menu_note(portal, Console::WiiU, "Skylanders Giants"), None);
         assert_eq!(menu_note(portal, Console::WiiU, "Mario Kart 8"), None);
         // A name that doesn't say which game keeps the menu with every figure.
         assert_eq!(menu_note(portal, Console::WiiU, "Skylanders_Trap_Team"), None);

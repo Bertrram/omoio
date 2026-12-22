@@ -22,9 +22,9 @@ import {
   type ToyOffer,
 } from "./api";
 import { node, svg } from "./menu/dom";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Move } from "./menu/input";
 import { notice, notify, problem, type Notice } from "./menu/notices";
-import { drawPiece, pictureOf, readPictures } from "./menu/pictures";
+import { drawPiece, getPicturesLine, pictureOf, readPictures } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { act, acting, inTurn } from "./menu/turns";
 
@@ -60,6 +60,13 @@ type Piece = "minifigure" | "vehicle" | "blank_tag";
 /// 2024; players' reports of the game's "Write to tag" when the tag is in the
 /// middle), read 4 November 2026.
 const BLANK_LINE = "The game writes a vehicle or gadget to a Blank Tag on the centre pad when you build it.";
+
+/// Said over the list's vehicle tiles: players looked for a car by its name.
+const VEHICLES_LINE =
+  "No vehicle is listed by name. Put a Blank Tag on the centre pad and build the vehicle or gadget in the game. The game writes it to the tag, which is then under Yours.";
+
+/// The centre pad's one place.
+const CENTRE = 1;
 
 /// Omoio's own drawing of each kind of tag until it has pictures: a
 /// minifigure, a car for the vehicles and gadgets, and a Blank Tag as an
@@ -154,6 +161,9 @@ interface Entry {
   holds?: string;
   file?: ToyFile;
   offer?: ToyOffer;
+  /// The tile that puts a Blank Tag on the centre pad, whichever place is
+  /// picked.
+  vehicles?: true;
 }
 
 /// A group in the list, under its heading.
@@ -191,7 +201,8 @@ let asking = false;
 /// The place picked, which the list offers for. The centre pad first, the
 /// one in the middle of the Toy Pad.
 let place = 1;
-let at = 0;
+/// The tile picked, or -1 until the list is there to pick from.
+let at = -1;
 let groups: Group[] = [];
 /// What the change under way says, said again if the menu opens again
 /// before it is done.
@@ -249,10 +260,10 @@ function holds(file: ToyFile): string | undefined {
   return name && !file.name.toLowerCase().includes(name.trim().toLowerCase()) ? name : undefined;
 }
 
-/// What the list offers for the place picked: the player's tags, in the
-/// order the backend gives them, used lately first; then the Blank Tag, one
-/// tile ahead of the eighty-odd minifigures, so a player after a vehicle
-/// finds it at once; then the minifigures by name. A minifigure the player
+/// What the list offers for the place picked: how to get a vehicle, above
+/// everything, since under the player's own tags it was missed; the player's
+/// tags, in the order the backend gives them, used lately first; then the
+/// minifigures by name. A minifigure the player
 /// has a tag of is offered as that tag only. A Blank Tag is always offered,
 /// since each becomes the vehicle or gadget built on it. A vehicle is never
 /// made from its number: both emulators' makers would encrypt its number as
@@ -262,23 +273,26 @@ function holds(file: ToyFile): string | undefined {
 function buildGroups() {
   const fits = (spots: number[]) => spots.includes(place);
   const yours = files.filter((file) => fits(file.places));
-  groups = [
-    {
-      title: "Yours",
-      entries: yours.map(yourEntry),
-      quiet: yours.length > 0 ? undefined : files.length > 0 ? "None of yours go here." : "Nothing saved yet. A tag made here is kept for next time.",
-    },
-  ];
+  groups = [];
   const kept = files.flatMap((file) => (file.figure && filePiece(file) === "minifigure" ? [file.figure.number] : []));
   const offered = (piece: Piece) => offers.filter((offer) => fits(offer.places) && offerPiece(offer) === piece);
-  const blanks = offered("blank_tag");
+  const blanks = offers.filter((offer) => offerPiece(offer) === "blank_tag");
+  const entry = (offer: ToyOffer): Entry => ({ name: offer.name, piece: "blank_tag", offer });
   if (blanks.length > 0) {
     groups.push({
       title: "Vehicles and gadgets",
-      note: BLANK_LINE,
-      entries: blanks.map((offer) => ({ name: offer.name, piece: "blank_tag", offer })),
+      note: VEHICLES_LINE,
+      entries: [
+        { ...entry(blanks[0]), name: "New vehicle or gadget", vehicles: true },
+        ...(place === CENTRE ? [] : offered("blank_tag").map(entry)),
+      ],
     });
   }
+  groups.push({
+    title: "Yours",
+    entries: yours.map(yourEntry),
+    quiet: yours.length > 0 ? undefined : files.length > 0 ? "None of yours go here." : "Nothing saved yet. A tag made here is kept for next time.",
+  });
   const minifigures = offered("minifigure")
     .filter((offer) => !kept.includes(offer.number))
     .sort((one, other) => one.name.localeCompare(other.name));
@@ -317,8 +331,10 @@ function rowSizes(): number[] {
   });
 }
 
-/// Keeps the selection on something that is there.
+/// Keeps the selection on something that is there. It starts on the player's
+/// own tags, so a press puts on the one used last, as before.
 function settle() {
+  if (at < 0) at = entries().findIndex((entry) => entry.file);
   at = Math.max(0, Math.min(at, entries().length - 1));
 }
 
@@ -735,7 +751,7 @@ function renderTile(entry: Entry, index: number): HTMLElement {
   }
   const kind = node("span", `portal-kind ${tint(entry.piece)}`);
   kind.innerHTML = shapeOf(entry.piece);
-  kind.append(entry.piece ? PIECES[entry.piece].words : "Your own tag");
+  kind.append(entry.vehicles ? "Blank Tag, centre pad" : entry.piece ? PIECES[entry.piece].words : "Your own tag");
   tile.append(art, node("span", "portal-name", entry.name), kind);
   if (entry.holds) tile.appendChild(node("span", "portal-note", entry.holds));
   tile.onclick = () => {
@@ -815,7 +831,7 @@ function render() {
   panel.setAttribute("aria-label", "Toy Pad");
   const body = node("div", "toy-body");
   body.append(renderToyPad(), renderList());
-  panel.append(renderHead(), body, renderFoot());
+  panel.append(renderHead(), getPicturesLine(), body, renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   if (!lifted) panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });
@@ -828,7 +844,7 @@ function render() {
 
 function showPlace(spot: number) {
   place = spot;
-  at = 0;
+  at = -1;
   render();
 }
 
@@ -991,6 +1007,12 @@ async function choose() {
   settle();
   const entry = selected();
   if (!entry || lifted) return;
+  if (entry.vehicles) {
+    if (pieceOn(CENTRE) === "blank_tag") {
+      return notify({ kind: "info", title: "A Blank Tag is already on the centre pad", detail: "Build a vehicle or gadget in the game, and the game writes it to the tag." });
+    }
+    showPlace(CENTRE);
+  }
   const target = place;
   const before = places[target] ?? "";
   const now = placeOf(entry);
@@ -1265,6 +1287,7 @@ async function show() {
   notify(working);
   try {
     openedBy(await portalMenuFamily());
+    await readButtonsAs();
     // Nothing is asked of the Toy Pad over a game the menu isn't offered in.
     unavailable = await portalMenuNote().catch(() => null);
     if (unavailable) {

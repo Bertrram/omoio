@@ -7,6 +7,7 @@ import {
   closePortalMenu,
   deleteFigure,
   figureCharacters,
+  figureCopies,
   figurePictures,
   figures as listFigures,
   latePadNote,
@@ -21,6 +22,7 @@ import {
   portalMenuFamily,
   portalMenuNote,
   refreshCommunity,
+  restoreFigure,
   villains as listVillains,
   type BattleClass,
   type Casing,
@@ -40,9 +42,11 @@ import adventureIcon from "./icons/adventures.svg";
 import itemIcon from "./icons/items.svg";
 import swapperIcon from "./icons/swappers.svg";
 import { image, node, svg } from "./menu/dom";
+import { attachCopies, chooseCopy, choosingCopy, closeCopies, pressCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
+import { getPicturesLine } from "./menu/pictures";
 import { matches } from "./menu/search";
 import { act, acting, inTurn } from "./menu/turns";
 
@@ -58,8 +62,8 @@ import { act, acting, inTurn } from "./menu/turns";
 /// figure on the portal, the left one takes it off, the right one closes, and
 /// in SuperChargers the top one puts a SuperCharger and its vehicle on
 /// together. Mouse and keyboard work as well, and the menu names the keys
-/// when it was opened with one or one was pressed last. F2 or the pad's Start
-/// opens a box to find a figure in by typing.
+/// when it was opened with one or one was pressed last. F3 or the pad's
+/// right trigger opens a box to find a figure in by typing.
 ///
 /// A character is made by the emulator's own figure maker the first time it
 /// is chosen, and saved. After that the saved figure goes on, so it keeps
@@ -378,6 +382,7 @@ let pictures: {
   names: Set<string>;
   firstOf: Map<number, string>;
   elsewhere: Record<string, string>;
+  toGet: boolean;
 } | null = null;
 
 /// A figure's picture, or its plain version's when its variant has none of
@@ -444,8 +449,7 @@ function slotOfFile(path: string | undefined): number {
 /// The name the portal shows for a tile's figure, which is the emulator's
 /// name for the character rather than the file's.
 function portalName(entry: Entry): string {
-  const figure = entry.figure;
-  const madeAs = figure && offers.find((offer) => offer.id === figure.id && offer.variant === figure.variant);
+  const madeAs = entry.figure && offerOf(entry.figure);
   return entry.offer?.name ?? madeAs?.name ?? entry.name;
 }
 
@@ -455,8 +459,18 @@ function baseName(name: string): string {
   return name.replace(/\s*\((Top|Bottom)\)\s*$/i, "").trim();
 }
 
+/// The saved figure of a character. One emulator's list numbers a plain
+/// figure otherwise than another's, so failing the same number, a plain
+/// figure saved under the other one is it.
 function savedFor(offer: Offer): Figure | undefined {
-  return mine.find((figure) => figure.id === offer.id && figure.variant === offer.variant);
+  const same = mine.filter((figure) => figure.id === offer.id);
+  return same.find((figure) => figure.variant === offer.variant) ?? (offer.plain ? same.find((figure) => figure.plain) : undefined);
+}
+
+/// The character a saved figure is, the same way.
+function offerOf(figure: Figure): Offer | undefined {
+  const same = offers.filter((offer) => offer.id === figure.id);
+  return same.find((offer) => offer.variant === figure.variant) ?? (figure.plain ? same.find((offer) => offer.plain) : undefined);
 }
 
 /// The slot holding what a tile stands for, or -1: its saved figure's file
@@ -724,7 +738,7 @@ function buildTabs() {
   if (searching) {
     // Everything the menu can put on, once each, and the user's own files
     // that no character stands for.
-    const own = mine.filter((figure) => figure.id == null || figure.kind === "crystal");
+    const own = mine.filter((figure) => figure.kind === "crystal" || !offerOf(figure));
     const all: Entry[] = [
       ...saved.entries.filter((each) => own.includes(each.figure!)),
       ...offers
@@ -1095,7 +1109,7 @@ function doesInSuperChargers(entry: Entry): string[] {
     ];
   }
   if (kind === "trap") {
-    const held = villainList.find((villain) => villain.id === entry.figure?.holds?.villain);
+    const held = entry.figure && villainList.find((villain) => villain.trap?.path === entry.figure!.path);
     if (held) return [`Opens ${held.name}'s Skystones card, and gives a special attack`];
   }
   const words = kind ? OLDER_PIECES[kind] : undefined;
@@ -1258,7 +1272,7 @@ function renderTabs(): HTMLElement {
   const search = node("button", "portal-bumper portal-search-open");
   search.tabIndex = -1;
   search.innerHTML = svg(MARKS.search);
-  search.append("Search", node("kbd", "", named("Start")));
+  search.append("Search", node("kbd", "", named("RT")));
   search.onclick = openSearch;
   nav.append(bumper("LB", "Previous tab"), bar, bumper("RB", "Next tab"), search);
   return nav;
@@ -1378,12 +1392,17 @@ function catchWith(villain: Villain): string {
   return `Catch it with ${/^[AEIOU]/.test(words) ? "an" : "a"} ${words} trap.`;
 }
 
+/// How many different villains these are: one in two traps counts once.
+function countVillains(villains: Villain[]): number {
+  return new Set(villains.map((villain) => villain.id)).size;
+}
+
 /// How many villains are caught, how many of those sit in a trap, and a bar
 /// that fills as the collection does.
 function renderTally(): HTMLElement {
-  const total = villainList.length;
-  const trapped = villainList.filter((villain) => villain.trap).length;
-  const caught = villainList.filter((villain) => villain.caught).length;
+  const total = countVillains(villainList);
+  const trapped = countVillains(villainList.filter((villain) => villain.trap));
+  const caught = countVillains(villainList.filter((villain) => villain.caught));
   const tally = node("div", "portal-tally");
   const said = node("div", "portal-count");
   said.append(node("b", "", String(caught)), node("span", "", `of ${total} villains caught`));
@@ -1430,6 +1449,7 @@ function villainTile(villain: Villain, index: number): HTMLElement {
     art.appendChild(badge);
   }
   if (fresh) art.appendChild(node("span", "portal-villain-new", "New"));
+  else if (villain.trap?.variant_form) art.appendChild(node("span", "portal-villain-new", "Variant"));
   tile.append(art, node("span", "portal-villain-name", villain.name));
   tile.onclick = () => {
     zone = "grid";
@@ -1451,6 +1471,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
   const line = node("div", "portal-kind");
   if (villain.element) emblem(line, villain.element, null);
   line.append(villain.element ? `${elementWords(villain.element)} villain` : "Kaos");
+  if (villain.trap?.variant_form) line.append(", variant");
   card.append(art, node("div", "portal-villain-card-name", villain.name), line);
   if (villain.trap) {
     card.appendChild(node("div", "portal-label", "In this trap"));
@@ -1478,7 +1499,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
     card.appendChild(node("div", "portal-label", `${elementWords(villain.element)} villains`));
     const row = node("div", "portal-kin");
     for (const other of kin) {
-      const spot = node("span", other.id === villain.id ? "portal-kin-villain me" : "portal-kin-villain");
+      const spot = node("span", other === villain ? "portal-kin-villain me" : "portal-kin-villain");
       const face = villainPicture(other);
       if (face) spot.appendChild(image(face));
       else spot.insertAdjacentHTML("beforeend", SLOT);
@@ -1502,8 +1523,8 @@ function renderTray(): HTMLElement {
     const name = node("div", "portal-tray-column-name");
     if (column.element) emblem(name, column.element, null);
     name.append(column.label);
-    const got = column.villains.filter((villain) => villain.caught).length;
-    const all = column.villains.length;
+    const got = countVillains(column.villains.filter((villain) => villain.caught));
+    const all = countVillains(column.villains);
     shown.append(name, node("div", got === all ? "portal-tray-column-n full" : "portal-tray-column-n", `${got} of ${all}`));
     for (const villain of column.villains) shown.appendChild(villainTile(villain, order.indexOf(villain)));
     columns.appendChild(shown);
@@ -2068,7 +2089,7 @@ interface Pick {
 function pickFor(id: number): Pick | null {
   const figure = mine.find((each) => each.id === id);
   if (figure) {
-    const offer = offers.find((each) => each.id === id && each.variant === figure.variant);
+    const offer = offerOf(figure);
     return { id, name: offer?.name ?? figure.name, figure, offer };
   }
   const offer = offers.filter((each) => each.id === id).sort((a, b) => a.variant - b.variant)[0];
@@ -2130,7 +2151,7 @@ function renderFoot(): HTMLElement {
     hints.push(["South", southWords(entry)]);
     if (entry && isOn(entry)) hints.push(["West", "Take off"]);
     const pair = pairOf(entry);
-    if (deletable(entry)) hints.push([HOLD, "Hold to delete"]);
+    if (deletable(entry)) hints.push([HOLD, "Hold to delete"], ["Start", "Earlier copies"]);
     else if (entry && pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
   const closing = !gettingPacks && !pickedTop && !searching;
@@ -2168,7 +2189,7 @@ function render() {
   const panel = node("div", "portal-panel");
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "Portal");
-  panel.append(renderHead(), renderTabs(), renderBody(), renderFoot());
+  panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
   panel.querySelector(".portal-tabs")?.scrollTo({ left: tabsScrolled });
@@ -2181,6 +2202,7 @@ function render() {
     ?.scrollIntoView({ block: "nearest" });
   panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   drawHold();
+  attachCopies(root);
 }
 
 /// The picture of a figure on the portal, by the name the portal gives it.
@@ -2217,6 +2239,9 @@ field.addEventListener("keydown", (event) => {
   } else if (event.key === "Enter") {
     event.preventDefault();
     if (!event.repeat) press("South");
+  } else if (event.key === "F3") {
+    // The box is open already, and the browser would open its own.
+    event.preventDefault();
   }
 });
 
@@ -2634,7 +2659,9 @@ async function choose() {
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
   // game turns it away the same, so the menu says why.
-  const words = done && signed(entry) ? patchWords() : null;
+  // A Sensei the user brought can carry a factory signature.
+  const theirs = entry.figure?.brought && entry.figure.kind !== "crystal";
+  const words = done && signed(entry) && !theirs ? patchWords() : null;
   if (words) notify({ kind: "hint", ...words });
 }
 
@@ -2776,9 +2803,10 @@ function press(input: string) {
     if (input === "East") void closePortalMenu();
     return;
   }
+  if (choosingCopy()) return pressCopy(input);
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
-  if (input === "Start") return openSearch();
+  if (input === "RT") return openSearch();
   // A pad moves through what was found while the box still has the keyboard.
   if (typing) stopTyping();
   const move = MOVES[input];
@@ -2803,6 +2831,7 @@ function press(input: string) {
   }
   if (input === "South") void act(choose);
   else if (input === "West") void act(takeOff);
+  else if (input === "Start") void act(earlierCopies);
   else if (input === "North") {
     if (deletable(tabs[tab]?.entries[at])) startHold("pad");
     else void act(pairUp);
@@ -2883,6 +2912,41 @@ async function finishHold() {
   });
 }
 
+// ---- putting back an earlier copy ----
+
+/// Lists the copies Omoio kept of the selected saved figure, to put one back
+/// when the figure has lost what it earned.
+async function earlierCopies() {
+  const entry = tabs[tab]?.entries[at];
+  if (!deletable(entry)) return;
+  const { name, figure } = entry;
+  if (isOn(entry)) {
+    return notify({ kind: "info", title: `Take ${name} off the portal first`, detail: "Then an earlier copy can be put back." });
+  }
+  try {
+    const copies = await figureCopies(figure.path);
+    if (copies.length === 0) {
+      return notify({ kind: "info", title: `No earlier copies of ${name}`, detail: "Omoio keeps one each time a changed figure goes on the portal." });
+    }
+    chooseCopy(name, copies, (copy) => void act(() => putBack(name, figure.path, copy.path)));
+  } catch (err) {
+    notify(problem(err, "Couldn't find that figure's copies."));
+  }
+}
+
+async function putBack(name: string, path: string, copy: string) {
+  try {
+    await restoreFigure(path, copy);
+    notify({ kind: "done", title: `The earlier copy of ${name} is back`, detail: "Put it on the portal to use it." });
+    // A trap's earlier copy can hold another villain.
+    [mine, villainList] = await Promise.all([listFigures(true), listVillains()]);
+    buildTabs();
+    render();
+  } catch (err) {
+    notify(problem(err, "Couldn't put that copy back."));
+  }
+}
+
 drive({
   press,
   render,
@@ -2896,7 +2960,7 @@ drive({
     }
   },
   hold() {
-    if (deletable(tabs[tab]?.entries[at])) startHold("key");
+    if (!choosingCopy() && deletable(tabs[tab]?.entries[at])) startHold("key");
   },
 });
 
@@ -2906,6 +2970,7 @@ async function show() {
   notify(working);
   try {
     openedBy(await portalMenuFamily());
+    await readButtonsAs();
     // Nothing is asked of the portal over a game the menu isn't offered in.
     unavailable = await portalMenuNote().catch(() => null);
     if (unavailable) {
@@ -2927,6 +2992,7 @@ async function show() {
         names: new Set(found.names),
         firstOf: firstPictures(found.names),
         elsewhere: found.elsewhere,
+        toGet: found.to_get,
       }))
       .catch(() => null);
     await refresh();
@@ -2948,6 +3014,7 @@ void onPortalMenu((state) => {
   else {
     shown = false;
     holding = null;
+    closeCopies();
     if (searching) closeSearch();
   }
 });

@@ -112,7 +112,8 @@ export interface Game {
   /// interface never guesses it from the title.
   portal_menu: boolean;
   /// For a Skylanders game the menu doesn't work in: "The portal menu
-  /// doesn't work in this version yet. It works in the Wii U version."
+  /// doesn't work in this version yet. It works in the Wii U version." For
+  /// Giants on the Wii U, that it is untested.
   portal_note: string | null;
   /// For Imaginators, what works of the Senseis and Creation Crystals an
   /// emulator makes.
@@ -408,6 +409,9 @@ export interface Settings {
   /// The language games start in, by LanguageChoice id. Absent while each
   /// emulator keeps its own.
   game_language?: string;
+  /// The kind of pad every pad's buttons are named as. Absent while they go
+  /// by the pad.
+  buttons_shown_as?: string;
 }
 
 export function getSettings(): Promise<Settings> {
@@ -424,6 +428,11 @@ export function setStartInBigPicture(on: boolean): Promise<void> {
 
 export function setAutoUpdate(on: boolean): Promise<void> {
   return invoke("set_auto_update", { on });
+}
+
+/// `kind` is a value of BUTTONS_AS (components/padNames.ts).
+export function setButtonsShownAs(kind: string): Promise<void> {
+  return invoke("set_buttons_shown_as", { kind });
 }
 
 export function setAutoUpdateEmulators(on: boolean): Promise<void> {
@@ -801,7 +810,8 @@ export interface Listing {
   /// For a Skylanders game, whether Omoio's portal menu works in it. Null
   /// for any other game.
   portal_menu: boolean | null;
-  /// For a Skylanders game the menu doesn't work in, where it does.
+  /// For a Skylanders game the menu doesn't work in, where it does. Where
+  /// the menu is offered untested, that it is.
   portal_note: string | null;
   /// For Imaginators, what works of the figures an emulator makes.
   figures_note: string | null;
@@ -1011,9 +1021,13 @@ export type Casing = "angel" | "pyramid" | "lantern" | "rune" | "reactor" | "aco
 export interface Figure {
   name: string;
   path: string;
-  /// Known for figures Omoio had the emulator make, null for the user's own files.
+  /// Null for a file that isn't a figure Omoio knows.
   id: number | null;
   variant: number | null;
+  /// A file the user brought, rather than one the emulator made.
+  brought: boolean;
+  /// The character's plain figure, whichever number its emulator gave it.
+  plain: boolean;
   element: FigureElement | null;
   kind: FigureKind | null;
   /// Set where the figure's name doesn't say its series, as with SWAP
@@ -1047,6 +1061,7 @@ export function figures(playable = false): Promise<Figure[]> {
 }
 
 /// A Trap Team villain: caught or not, and the saved trap that holds it now.
+/// One in several traps is listed once for each, a variant by its own name.
 export interface Villain {
   id: number;
   name: string;
@@ -1077,6 +1092,23 @@ export function addFigures(paths: string[]): Promise<number> {
 /// Moves one of the user's saved figures to the Recycle Bin.
 export function deleteFigure(path: string): Promise<void> {
   return invoke("delete_figure", { path });
+}
+
+/// A kept copy of a figure's file, and when it was taken, in seconds.
+export interface FigureCopy {
+  path: string;
+  taken: number;
+}
+
+/// The earlier copies of a saved figure that differ from it, newest first.
+export function figureCopies(path: string): Promise<FigureCopy[]> {
+  return invoke("figure_copies", { path });
+}
+
+/// Puts an earlier copy of a saved figure back in its place. The figure as it
+/// is now is kept as a copy.
+export function restoreFigure(path: string, copy: string): Promise<void> {
+  return invoke("restore_figure", { path, copy });
 }
 
 /// The figures on the running game's portal, by slot, empty where none is.
@@ -1118,6 +1150,8 @@ export interface Character {
 /// A character as the portal menu lists it: what the game reads, with the
 /// element and kind that decide its tab.
 export interface Offer extends Character {
+  /// The character's plain figure, whichever number its emulator gives it.
+  plain: boolean;
   element: FigureElement | null;
   kind: FigureKind;
   /// A Swap Force swapper is two figures, a top and a bottom.
@@ -1361,6 +1395,8 @@ export interface FigurePictures {
   /// Badges this game lacks that another of the user's games had, by name,
   /// with the file.
   elsewhere: Record<string, string>;
+  /// None yet, and they can be read from this game.
+  to_get: boolean;
 }
 
 /// Without a title id, the running game's, which is how the toys' menus ask.

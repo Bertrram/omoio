@@ -7,8 +7,8 @@
 //! Settings, or new ones of any character, which the emulator's own figure
 //! maker makes into the same folder. Omoio never writes figure data itself.
 //! The menu reads a Trap Team trap, for the villain it holds, and a file the
-//! user brought only as far as its plain first blocks, to tell a Creation
-//! Crystal. The Skylanders page reads how far each Skylander has come
+//! user brought only as far as its plain first blocks, to tell which figure
+//! it is. The Skylanders page reads how far each Skylander has come
 //! (`used_skylanders`).
 //! Before a figure goes on, a copy of its file is kept aside (`back_up`).
 
@@ -20,9 +20,10 @@ use crate::core::imaginators::{self, BattleClass, Casing};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
 use crate::core::vehicles::{self, Terrain};
-use crate::core::villains::{Villain, VILLAINS};
+use crate::core::villains::{variant_name, Villain, VILLAINS};
 use crate::session::Session;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -77,8 +78,8 @@ const BY_KEYBOARD: &str = "keyboard";
 ///   its GameCube pad X Z C S D, Return, T F G H, I J K L, 1 2 3, Q W, Ctrl,
 ///   Shift and the arrows (`Core/HW/GCPadEmu.cpp`, `GCPad::LoadDefaults`,
 ///   lines 190 to 262; tag 2609a).
-/// - The menu itself uses the arrows, Page Up and Down, Enter, Delete,
-///   Backspace, Escape, P and Y (`src/portal.ts`).
+/// - The menu itself uses the arrows, Page Up and Down, Q, E, Enter, Delete,
+///   Backspace, Escape, F2, F3, P and Y (`src/menu/input.ts`).
 /// With Shift or Ctrl held it is left alone, since text boxes paste and copy
 /// with those. All read 14 October 2026. The menu and the Portal button's
 /// setting name it.
@@ -179,12 +180,16 @@ pub struct Figure {
     /// The file's name without its extension.
     pub name: String,
     pub path: String,
-    /// The character, for a figure Omoio had the emulator make, or for a
-    /// Creation Crystal the user brought, told from its file so the menu can
-    /// keep it with the crystals. Any other file the user brought has none,
-    /// and is listed in every game as before.
+    /// The character: noted when Omoio had the emulator make the figure, told
+    /// from the file for one the user brought. `None` for a file that isn't a
+    /// figure Omoio knows.
     pub id: Option<u16>,
     pub variant: Option<u16>,
+    /// A file the user brought. Listed in every game, but for a Creation
+    /// Crystal, whether or not the game reads it.
+    pub brought: bool,
+    /// The character's plain figure (`figures::is_plain`).
+    pub plain: bool,
     pub element: Option<Element>,
     pub kind: Option<Kind>,
     pub series: Option<u8>,
@@ -212,22 +217,23 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
     figure_data::trapped(&<[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).ok()?)
 }
 
-/// The id and variant of a Creation Crystal in a file the user brought. A
-/// file that isn't a figure's size isn't opened.
-fn brought_crystal(path: &Path) -> Option<[u16; 2]> {
+/// The id and variant of the figure in a file the user brought. A file that
+/// isn't a figure's size isn't opened.
+fn brought(path: &Path) -> Option<[u16; 2]> {
     if path.metadata().ok()?.len() != figure_data::SIZE as u64 {
         return None;
     }
-    crystal_in(&std::fs::read(path).ok()?)
+    figure_in(&std::fs::read(path).ok()?)
 }
 
-/// A crystal's id and variant, read from the figure's first two blocks,
-/// which no game encrypts. Nothing is decrypted, and a file whose own number
-/// doesn't check out isn't taken for a figure.
-fn crystal_in(bytes: &[u8]) -> Option<[u16; 2]> {
+/// A figure's id and variant, read from its first two blocks, which no game
+/// encrypts. Nothing is decrypted. A file whose own number doesn't check
+/// out isn't taken for a figure, nor is a character Omoio has no element for.
+fn figure_in(bytes: &[u8]) -> Option<[u16; 2]> {
     let figure = <[u8; figure_data::SIZE]>::try_from(bytes).ok()?;
     let id = figure_data::id(&figure);
-    (imaginators::is_crystal(id) && figure_data::number_ok(&figure)).then(|| [id, figure_data::variant(&figure)])
+    let known = figures::kind(id) != Kind::Character || figures::element(id).is_some();
+    (known && figure_data::number_ok(&figure)).then(|| [id, figure_data::variant(&figure)])
 }
 
 /// Which character each figure Omoio had made is, by file name.
@@ -328,6 +334,30 @@ pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> 
     Ok(true)
 }
 
+/// A figure's file as the menu shows it: which character it is, when Omoio
+/// knows, and what a trap holds.
+fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
+    let id = character.map(|[id, _]| id);
+    Figure {
+        name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        path: path.to_string_lossy().into_owned(),
+        id,
+        variant: character.map(|[_, variant]| variant),
+        brought: false,
+        plain: character.is_some_and(|[id, variant]| figures::is_plain(id, variant)),
+        element: id.and_then(figures::element),
+        kind: id.map(figures::kind),
+        series: character.and_then(|[_, variant]| figures::series(variant)),
+        movement: id.and_then(figures::movement),
+        class: id.and_then(figures::class),
+        terrain: id.and_then(vehicles::terrain),
+        partner: id.and_then(vehicles::partner),
+        battle_class: id.and_then(imaginators::battle_class),
+        casing: character.and_then(|[id, variant]| imaginators::crystal(id, variant)).map(|crystal| crystal.casing),
+        holds: held(path, id),
+    }
+}
+
 /// The user's figure files, the ones used lately first, the rest by name.
 pub fn list(app: &AppHandle) -> Vec<Figure> {
     let Ok(dir) = folder(app) else {
@@ -345,25 +375,9 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
                 .filter(|path| path.is_file() && is_figure(path))
                 .map(|path| {
                     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let character = made.get(&file).copied().or_else(|| brought_crystal(&path));
-                    let holds = held(&path, character.map(|[id, _]| id));
-                    Figure {
-                        name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-                        path: path.to_string_lossy().into_owned(),
-                        id: character.map(|[id, _]| id),
-                        variant: character.map(|[_, variant]| variant),
-                        element: character.and_then(|[id, _]| figures::element(id)),
-                        kind: character.map(|[id, _]| figures::kind(id)),
-                        series: character.and_then(|[_, variant]| figures::series(variant)),
-                        movement: character.and_then(|[id, _]| figures::movement(id)),
-                        class: character.and_then(|[id, _]| figures::class(id)),
-                        terrain: character.and_then(|[id, _]| vehicles::terrain(id)),
-                        partner: character.and_then(|[id, _]| vehicles::partner(id)),
-                        battle_class: character.and_then(|[id, _]| imaginators::battle_class(id)),
-                        casing: character
-                            .and_then(|[id, variant]| imaginators::crystal(id, variant))
-                            .map(|crystal| crystal.casing),
-                        holds,
+                    match made.get(&file) {
+                        Some(&character) => described(&path, Some(character)),
+                        None => Figure { brought: true, ..described(&path, brought(&path)) },
                     }
                 })
                 .collect()
@@ -467,7 +481,7 @@ fn caught_file(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Every Trap Team villain: which ones the user has caught and which saved
-/// trap holds each now.
+/// trap holds each now. One in several traps is there once for each.
 pub fn villains(app: &AppHandle) -> Vec<VillainState> {
     let traps: Vec<Figure> = list(app).into_iter().filter(|figure| figure.holds.is_some()).collect();
     let file = caught_file(app).ok();
@@ -483,24 +497,44 @@ pub fn villains(app: &AppHandle) -> Vec<VillainState> {
             let _ = std::fs::write(file, text);
         }
     }
-    VILLAINS
+    VILLAINS.iter().flat_map(|&villain| states(villain, caught.contains(&villain.id), &traps)).collect()
+}
+
+/// A villain in each trap that holds it, its variant form under its own
+/// name, or once in no trap.
+fn states(villain: Villain, caught: bool, traps: &[Figure]) -> Vec<VillainState> {
+    let mut found: Vec<VillainState> = traps
         .iter()
-        .map(|&villain| {
-            let trap = traps.iter().find_map(|trap| {
-                let holds = trap.holds.filter(|holds| holds.villain == villain.id)?;
-                Some(HeldIn {
-                    name: trap.name.clone(),
-                    path: trap.path.clone(),
-                    id: trap.id?,
-                    variant: trap.variant?,
-                    element: trap.element,
-                    variant_form: holds.variant,
-                    evolved: holds.evolved,
-                })
-            });
-            VillainState { villain, caught: caught.contains(&villain.id), trap }
+        .filter_map(|trap| {
+            let holds = trap.holds.filter(|holds| holds.villain == villain.id)?;
+            let name = holds.variant.then(|| variant_name(villain.id)).flatten().unwrap_or(villain.name);
+            let held = HeldIn {
+                name: trap.name.clone(),
+                path: trap.path.clone(),
+                id: trap.id?,
+                variant: trap.variant?,
+                element: trap.element,
+                variant_form: holds.variant,
+                evolved: holds.evolved,
+            };
+            Some(VillainState { villain: Villain { name, ..villain }, caught, trap: Some(held) })
         })
-        .collect()
+        .collect();
+    if found.is_empty() {
+        found.push(VillainState { villain, caught, trap: None });
+    }
+    found
+}
+
+/// `figure` as a path, when it is a figure file in the figures folder.
+fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, String> {
+    let dir = folder(app)?;
+    let path = Path::new(figure);
+    let in_folder = path.parent().is_some_and(|parent| parent == dir);
+    if !in_folder || !is_figure(path) || !path.is_file() {
+        return Err("That isn't one of your saved figures.".to_string());
+    }
+    Ok(path)
 }
 
 /// Moves one of the user's saved figures to the Recycle Bin, and forgets
@@ -509,12 +543,7 @@ pub fn villains(app: &AppHandle) -> Vec<VillainState> {
 /// figure deleted by mistake, with everything its game saved on it, can be
 /// put back.
 pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
-    let dir = folder(app)?;
-    let path = Path::new(figure);
-    let in_folder = path.parent().is_some_and(|parent| parent == dir);
-    if !in_folder || !is_figure(path) || !path.is_file() {
-        return Err("That isn't one of your saved figures.".to_string());
-    }
+    let path = saved(app, figure)?;
     to_recycle_bin(path)?;
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
@@ -632,6 +661,11 @@ pub(crate) fn back_up_into(figure: &Path, backups: &Path, taken: u64) -> std::io
         return Ok(None);
     };
     let bytes = std::fs::read(figure)?;
+    keep_copy(name, extension, &bytes, backups, taken)
+}
+
+/// The second half of `back_up_into`, for bytes already read.
+fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, taken: u64) -> std::io::Result<Option<PathBuf>> {
     let kept = backups.join(name);
     let copies = copies_in(&kept);
     if copies.last().is_some_and(|newest| std::fs::read(newest).is_ok_and(|held| held == bytes)) {
@@ -647,12 +681,99 @@ pub(crate) fn back_up_into(figure: &Path, backups: &Path, taken: u64) -> std::io
         second += 1;
         copy = kept.join(second.to_string()).with_extension(extension);
     }
-    std::fs::write(&copy, &bytes)?;
+    std::fs::write(&copy, bytes)?;
     let copies = copies_in(&kept);
     for old in &copies[..copies.len().saturating_sub(BACKUPS_KEPT)] {
         let _ = std::fs::remove_file(old);
     }
     Ok(Some(copy))
+}
+
+/// A copy of a figure that can be put back, and the second it was taken.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct FigureCopy {
+    pub path: PathBuf,
+    pub taken: u64,
+}
+
+/// The kept copies of one of the user's figures that differ from it as it is
+/// now, the newest first.
+pub fn copies(app: &AppHandle, figure: &str) -> Result<Vec<FigureCopy>, String> {
+    let path = saved(app, figure)?;
+    let now = std::fs::read(path).map_err(|_| "Couldn't read that figure's file.".to_string())?;
+    Ok(copies_of(path, &now, &backups(app)?))
+}
+
+fn copies_of(figure: &Path, now: &[u8], backups: &Path) -> Vec<FigureCopy> {
+    let Some(name) = figure.file_name() else {
+        return Vec::new();
+    };
+    copies_in(&backups.join(name))
+        .into_iter()
+        .rev()
+        .filter(|copy| std::fs::read(copy).is_ok_and(|bytes| bytes != now && can_replace(&bytes, now)))
+        .filter_map(|path| Some(FigureCopy { taken: path.file_stem()?.to_str()?.parse().ok()?, path }))
+        .collect()
+}
+
+/// Whether a copy is the same figure as the file it would replace: a whole
+/// figure with the same two first blocks, its serial, number and variant,
+/// which no game changes. A figure deleted and made again under the same
+/// name has another serial. A file too broken to say takes any whole copy.
+fn can_replace(copy: &[u8], now: &[u8]) -> bool {
+    let whole = |bytes: &[u8]| <[u8; figure_data::SIZE]>::try_from(bytes).is_ok_and(|figure| figure_data::number_ok(&figure));
+    whole(copy) && (!whole(now) || copy[..0x20] == now[..0x20])
+}
+
+/// Puts a kept copy of one of the user's figures back in its place, whole
+/// and as it was. The figure as it is now becomes a copy first, so this can
+/// be undone the same way.
+pub fn restore(app: &AppHandle, figure: &str, copy: &str) -> Result<(), String> {
+    let path = saved(app, figure)?;
+    let taken = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    restore_from(path, Path::new(copy), &backups(app)?, taken)?;
+    crate::omoio_log::line(&format!(
+        "Figure {}: put back the copy {}",
+        path.file_name().unwrap_or_default().to_string_lossy(),
+        Path::new(copy).file_name().unwrap_or_default().to_string_lossy()
+    ));
+    Ok(())
+}
+
+/// Windows' error for a file another program has open (ERROR_SHARING_VIOLATION).
+const IN_USE: i32 = 32;
+
+/// The figure's file is opened for Omoio alone. Every emulator keeps the file
+/// open for as long as the figure is on its portal (Cemu's `skyFile`, RPCS3's
+/// `skylander::sky_file`, Dolphin's `m_sky_file`), so while one has it this
+/// fails and nothing is written, whatever the menu believes is on.
+fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Result<(), String> {
+    use std::io::{Read, Seek, Write};
+    use std::os::windows::fs::OpenOptionsExt;
+    let failed = |_| "Couldn't put that copy back. The figure is as it was.".to_string();
+    let (Some(name), Some(extension)) = (figure.file_name(), figure.extension()) else {
+        return Err("That isn't one of your saved figures.".to_string());
+    };
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(figure).map_err(|e| {
+        if e.raw_os_error() == Some(IN_USE) {
+            "That figure is on the portal. Take it off first, then put the copy back.".to_string()
+        } else {
+            failed(e)
+        }
+    })?;
+    let mut now = Vec::new();
+    file.read_to_end(&mut now).map_err(failed)?;
+    if !copies_of(figure, &now, backups).iter().any(|kept| kept.path == copy) {
+        return Err("That copy isn't of this figure, or isn't there anymore.".to_string());
+    }
+    // Read before the figure is kept, which can let the oldest copy go.
+    let bytes = std::fs::read(copy).map_err(failed)?;
+    keep_copy(name, extension, &now, backups, taken).map_err(failed)?;
+    file.rewind().map_err(failed)?;
+    let written = file.write_all(&bytes).and_then(|()| file.set_len(bytes.len() as u64)).and_then(|()| file.sync_all());
+    written.map_err(|_| "Couldn't write the figure's file. The figure as it was is among its earlier copies.".to_string())
 }
 
 /// The copies kept of one figure, oldest first, by the second in each name.
@@ -749,19 +870,10 @@ pub fn characters(
     // the ones read from the other emulators' makers beside them.
     let listed = listed.unwrap_or_default();
     match from_the_others(app, &own) {
-        Ok(others) => Ok(beside(listed, others)),
+        Ok(others) => Ok(merge([listed, others].into_iter())),
         Err(_) if !listed.is_empty() => Ok(listed),
         Err(why) => Err(why),
     }
-}
-
-/// Dolphin's figures, and the others' it has none of. Cemu and RPCS3 list a
-/// figure of Giants with variant 0x0000 where Dolphin has the game's own, so
-/// by the numbers alone Giants on the Wii showed Jet-Vac, each Giant and the
-/// sidekicks twice, and a figure made from the second showed as unknown.
-fn beside(own: Vec<Character>, mut others: Vec<Character>) -> Vec<Character> {
-    others.retain(|other| other.variant != 0x0000 || !own.iter().any(|known| known.id == other.id));
-    merge([own, others].into_iter())
 }
 
 /// The characters kept from every other emulator's maker, each once by its
@@ -1115,6 +1227,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_villain_in_two_traps_is_shown_in_each_and_a_variant_by_its_name() {
+        let trap = |file: &str, villain, variant| Figure {
+            holds: Some(Trapped { villain, variant, evolved: false }),
+            ..described(Path::new(file), Some([211, 0x3002]))
+        };
+        let traps = [trap("One.sky", 1016, false), trap("Two.sky", 1016, true), trap("Three.sky", 1009, false)];
+        let brawl = states(VILLAINS[15], true, &traps);
+        let shown: Vec<_> = brawl.iter().map(|s| (s.villain.name, s.trap.as_ref().unwrap().name.as_str())).collect();
+        assert_eq!(shown, [("Brawl and Chain", "One"), ("Outlaw Brawl and Chain", "Two")]);
+        let loose = states(VILLAINS[0], true, &traps);
+        assert_eq!((loose.len(), loose[0].trap.is_none(), loose[0].caught), (1, true, true));
+    }
+
+    #[test]
     fn a_dolphin_list_kept_before_every_answer_counted_is_read_again() {
         let kept = |text: &str| serde_json::from_str::<Kept>(text).unwrap();
         let old = kept(r#"{"version":"2609a","whole":true,"characters":[]}"#);
@@ -1124,21 +1250,6 @@ mod tests {
         assert!(new.whole(false));
         let gaps = kept(r#"{"version":"2609a","whole":false,"all_answered":false,"characters":[]}"#);
         assert!(!gaps.whole(false) && !gaps.whole(true));
-    }
-
-    #[test]
-    fn a_figure_dolphin_lists_is_not_listed_again_under_the_plain_variant() {
-        let figure = |name: &str, id, variant| Character { name: name.to_string(), id, variant };
-        let own = vec![figure("Jet-Vac", 100, 0x1000), figure("Swarm", 101, 0x1206), figure("Spyro", 16, 0x0000)];
-        let others = vec![
-            figure("Jet Vac", 100, 0x0000),
-            figure("Swarm", 101, 0x0000),
-            figure("Spyro", 16, 0x0000),
-            figure("LightCore Jet Vac", 100, 0x1206),
-            figure("Bouncer", 110, 0x0000),
-        ];
-        let listed: Vec<_> = beside(own, others).iter().map(|c| (c.id, c.variant)).collect();
-        assert_eq!(listed, [(100, 0x1000), (101, 0x1206), (16, 0x0000), (100, 0x1206), (110, 0x0000)]);
     }
 
     #[test]
@@ -1178,20 +1289,21 @@ mod tests {
     }
 
     #[test]
-    fn a_crystal_the_user_brought_is_told_by_its_plain_first_blocks() {
-        assert_eq!(crystal_in(&made_figure(680, 0x5208)), Some([680, 0x5208]));
+    fn a_figure_the_user_brought_is_told_by_its_plain_first_blocks() {
+        assert_eq!(figure_in(&made_figure(680, 0x5208)), Some([680, 0x5208]));
         // One whose design Omoio has no name for is still a crystal.
-        assert_eq!(crystal_in(&made_figure(682, 0x5212)), Some([682, 0x5212]));
-        // Every other figure stays unknown, as it was.
-        assert_eq!(crystal_in(&made_figure(217, 0x3003)), None); // a trap
-        assert_eq!(crystal_in(&made_figure(601, 0x5000)), None); // King Pen
-        assert_eq!(crystal_in(&made_figure(16, 0x0000)), None); // Spyro
+        assert_eq!(figure_in(&made_figure(682, 0x5212)), Some([682, 0x5212]));
+        assert_eq!(figure_in(&made_figure(217, 0x3003)), Some([217, 0x3003])); // a trap
+        assert_eq!(figure_in(&made_figure(601, 0x5000)), Some([601, 0x5000])); // King Pen
+        assert_eq!(figure_in(&made_figure(16, 0x0000)), Some([16, 0x0000])); // Spyro
+        // A number no Skylander has.
+        assert_eq!(figure_in(&made_figure(9999, 0x0000)), None);
         // A file whose number doesn't check out, or isn't a figure's size.
         let mut broken = made_figure(680, 0x5208);
         broken[0x1E] ^= 0xFF;
-        assert_eq!(crystal_in(&broken), None);
-        assert_eq!(crystal_in(&made_figure(680, 0x5208)[..512]), None);
-        assert_eq!(crystal_in(&[made_figure(680, 0x5208), vec![0]].concat()), None);
+        assert_eq!(figure_in(&broken), None);
+        assert_eq!(figure_in(&made_figure(680, 0x5208)[..512]), None);
+        assert_eq!(figure_in(&[made_figure(680, 0x5208), vec![0]].concat()), None);
     }
 
     /// A folder of its own for one test, emptied first.
@@ -1293,6 +1405,69 @@ mod tests {
         assert_eq!(copies.len(), BACKUPS_KEPT);
         assert_eq!(copies[0], backups.join("King Pen.sky").join("93.sky"));
         assert_eq!(std::fs::read(&copies[BACKUPS_KEPT - 1]).unwrap(), played(made as u8 - 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_earlier_copy_goes_back_whole_and_can_be_undone() {
+        let root = scratch("put-back");
+        let figure = root.join("King Pen.sky");
+        let backups = root.join("Backups");
+        std::fs::write(&figure, played(9)).unwrap();
+        let rich = back_up_into(&figure, &backups, 100).unwrap().unwrap();
+        std::fs::write(&figure, played(1)).unwrap();
+        back_up_into(&figure, &backups, 200).unwrap();
+        // The one it already is isn't offered.
+        assert_eq!(copies_of(&figure, &played(1), &backups), [FigureCopy { path: rich.clone(), taken: 100 }]);
+
+        // As it is while the figure is on the portal: refused, and unchanged.
+        let on = std::fs::OpenOptions::new().read(true).write(true).open(&figure).unwrap();
+        assert!(restore_from(&figure, &rich, &backups, 300).unwrap_err().contains("on the portal"));
+        drop(on);
+        assert_eq!(std::fs::read(&figure).unwrap(), played(1));
+
+        std::fs::write(&figure, played(2)).unwrap();
+        restore_from(&figure, &rich, &backups, 300).unwrap();
+        assert_eq!(std::fs::read(&figure).unwrap(), played(9));
+        let undo = backups.join("King Pen.sky").join("300.sky");
+        assert_eq!(std::fs::read(&undo).unwrap(), played(2), "what it was is kept");
+        restore_from(&figure, &undo, &backups, 400).unwrap();
+        assert_eq!(std::fs::read(&figure).unwrap(), played(2));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_oldest_copy_can_go_back_when_keeping_the_figure_lets_it_go() {
+        let root = scratch("put-back-oldest");
+        let figure = root.join("King Pen.sky");
+        let backups = root.join("Backups");
+        for n in 0..BACKUPS_KEPT as u8 {
+            std::fs::write(&figure, played(n)).unwrap();
+            back_up_into(&figure, &backups, 100 + u64::from(n)).unwrap();
+        }
+        std::fs::write(&figure, played(77)).unwrap();
+        restore_from(&figure, &backups.join("King Pen.sky").join("100.sky"), &backups, 900).unwrap();
+        assert_eq!(std::fs::read(&figure).unwrap(), played(0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_a_copy_of_the_same_figure_goes_back() {
+        assert!(can_replace(&played(1), &played(2)));
+        let mut another = played(1);
+        another[0] ^= 1;
+        assert!(!can_replace(&another, &played(2)), "another figure that had the name before");
+        assert!(!can_replace(&made_figure(601, 0x5001), &played(2)));
+        assert!(!can_replace(&played(1)[..512], &played(2)), "a copy cut short");
+        assert!(can_replace(&played(1), &played(2)[..512]), "a broken figure takes a whole copy");
+
+        let root = scratch("put-back-elsewhere");
+        let figure = root.join("King Pen.sky");
+        let outside = root.join("100.sky");
+        std::fs::write(&figure, played(1)).unwrap();
+        std::fs::write(&outside, played(2)).unwrap();
+        assert!(restore_from(&figure, &outside, &root.join("Backups"), 100).is_err());
+        assert_eq!(std::fs::read(&figure).unwrap(), played(1));
         let _ = std::fs::remove_dir_all(&root);
     }
 

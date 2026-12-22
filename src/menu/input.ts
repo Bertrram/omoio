@@ -1,5 +1,5 @@
-import { padsConnected, padsHeld, type Pad, type PadFamily } from "../api";
-import { nameOf } from "../components/padNames";
+import { getSettings, padsConnected, padsHeld, type Pad, type PadFamily } from "../api";
+import { nameOf, showButtonsAs } from "../components/padNames";
 import { node } from "./dom";
 
 /// The keys and the pad in a menu over a game, the same in every menu: what
@@ -22,16 +22,18 @@ export const HOLD = "North held";
 /// them (the keydown listener in `drive`, below), named as Big Picture
 /// names the same keys (src/bigpicture/keys.ts). Backspace and Delete both
 /// take a figure off; Backspace is the one named, since "Delete" beside
-/// "Take off" would read as deleting the figure.
+/// "Take off" would read as deleting the figure. Page Up and Page Down change
+/// tabs as Q and E do, but on some keyboards they are only on the number pad.
 const KEYS: Record<string, string> = {
   South: "Enter",
   East: "Esc",
   West: "Backspace",
   North: "P",
   [HOLD]: "Y",
-  LB: "PgUp",
-  RB: "PgDn",
+  LB: "Q",
+  RB: "E",
   Start: "F2",
+  RT: "F3",
   Dpad: "Arrows",
 };
 
@@ -92,6 +94,12 @@ export function named(place: string): string {
 export function openedBy(opener: string) {
   keysNamed = opener === "keyboard";
   if (!keysNamed) family = opener as PadFamily;
+}
+
+/// Reads how the player wants buttons named, each time the menu opens, since
+/// the menu's window is kept from one opening to the next.
+export async function readButtonsAs() {
+  showButtonsAs((await getSettings().catch(() => null))?.buttons_shown_as);
 }
 
 /// The names follow what was pressed last, as Big Picture's hints do (`act`
@@ -224,12 +232,18 @@ export function drive(menu: Page) {
       ArrowRight: () => page.press("Right"),
       PageUp: () => page.press("LB"),
       PageDown: () => page.press("RB"),
+      q: () => page.press("LB"),
+      Q: () => page.press("LB"),
+      e: () => page.press("RB"),
+      E: () => page.press("RB"),
       Enter: () => page.press("South"),
       Delete: () => page.press("West"),
       Backspace: () => page.press("West"),
       Escape: () => page.press("East"),
       // F2 renames, as it does a file in Windows.
       F2: () => page.press("Start"),
+      // F3 searches, as it does there too.
+      F3: () => page.press("RT"),
       // P for pair: a SuperCharger and its vehicle together.
       p: () => page.press("North"),
       P: () => page.press("North"),
@@ -238,8 +252,8 @@ export function drive(menu: Page) {
     if (act) {
       event.preventDefault();
       // A key held down repeats; only moving through the menu should, the
-      // arrows and the page keys, so a held Enter never makes a second figure.
-      if (event.repeat && !event.key.startsWith("Arrow") && !event.key.startsWith("Page")) return;
+      // arrows and the tab keys, so a held Enter never makes a second figure.
+      if (event.repeat && !/^(Arrow|Page|[qe]$)/i.test(event.key)) return;
       pressedKey();
       act();
     }

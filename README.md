@@ -89,7 +89,8 @@ game instead, and these games have it so far:
 
 - Skylanders Spyro's Adventure on PS3 and Wii, through RPCS3 and Dolphin, and
   on Wii U, through Cemu (sold in Japan only, and not tested there yet)
-- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin
+- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin, and on Wii U,
+  through Cemu (not tested there yet)
 - Skylanders SWAP Force on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders Trap Team on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders SuperChargers on Wii U, through Cemu
@@ -112,14 +113,16 @@ The Special editions tab has the Christmas, Halloween, Easter and other holiday
 figures first, then the Legendary ones, the alternate looks and the chase
 variants, such as Snow Flocked Eruptor. A chase variant looks like the ordinary
 Skylander in the game, and its tile says so. To find any figure by typing, press
-F2 or click Search: a name, an element or a word such as Christmas will do.
+F3, or the right trigger on the pad, or click Search: a name, an element or a
+word such as Christmas will do.
 
 On PS3 and Wii U the menu talks to the emulator's own portal server, so a
 figure goes on in a moment and no emulator window opens for it. On PS3 that's
 RPCS3's server, in RPCS3 builds from 10 October 2026 on. On Wii U it's the
 server in Omoio's build of Cemu. Before a figure goes on, Omoio keeps a copy of
-its file in a Backups folder inside your figures folder, so a figure a game
-later calls broken can be put back as it was.
+its file in a Backups folder inside your figures folder. If a figure loses its
+level or a game calls it broken, pick it under Saved, press F2, or Menu on the
+pad, and choose an earlier copy to put back.
 
 In Spyro's Adventure on Wii, the menu works Dolphin's own Skylanders Manager out
 of sight: it puts figures on, takes them off and makes new ones. A figure made
@@ -129,8 +132,9 @@ in Cemu or RPCS3 works in Dolphin too.
 
 In Trap Team, traps go on one at a time, as on a real portal. The Villains tab
 shows all 46 villains, which ones you've caught and which of your traps holds
-each, and picking a villain puts its trap on. Omoio reads the villain from what
-the game saved in the trap. It only reads, and never writes to your figures.
+each, and picking a villain puts its trap on. A variant, such as Outlaw Brawl
+and Chain, shows under its own name. Omoio reads the villain from what the game
+saved in the trap. It only reads, and never changes what a game saved.
 
 <!-- A screenshot of the garage in SuperChargers goes here, once it has been
      played: design/screenshots/portal-garage.jpg -->
@@ -176,8 +180,8 @@ Omoio downloads it only when you ask and checks it before it runs. The pictures
 stay on your computer, and the screenshots above show them as they look once
 read.
 
-In Giants on Wii the menu shows Omoio's own drawings, as its pictures can't be
-read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
+In Giants on Wii and Wii U the menu shows Omoio's own drawings, as its pictures
+can't be read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
 Team and SuperChargers on Wii yet, and the other Skylanders games aren't
 supported. In the catalogue, Skylanders games show whether the portal menu works
 in them, and importing one where it doesn't warns you and names the version

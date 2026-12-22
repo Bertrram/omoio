@@ -7,6 +7,7 @@ import {
   fetchCovers,
   getFirmwareVersion,
   getRpcs3Version,
+  getSettings,
   libraryNotice,
   listGames,
   onBigPicture,
@@ -19,6 +20,7 @@ import {
   playingGame,
 } from "./api";
 import { renderBigPicture } from "./bigpicture/bigPicture";
+import { showButtonsAs } from "./components/padNames";
 import { dropFirstStart, renderPlayingBar, showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
@@ -178,6 +180,9 @@ store.subscribe(({ games }) => {
 playingGame().then((playing) => store.setPlaying(playing));
 bigPicture().then((state) => store.setBigPicture(state));
 void onBigPicture((state) => store.setBigPicture(state));
+
+// A game's page names the menu's button.
+void getSettings().then((settings) => showButtonsAs(settings.buttons_shown_as));
 
 // Covers for games that appeared since the last look, however they came in.
 // RAWG is asked about each game once, so looking again costs nothing for the

@@ -176,6 +176,8 @@ pub fn run() {
             commands::villains,
             commands::add_figures,
             commands::delete_figure,
+            commands::figure_copies,
+            commands::restore_figure,
             commands::close_portal_menu,
             commands::open_portal_menu,
             commands::portal_menu_family,
@@ -216,6 +218,7 @@ pub fn run() {
             commands::set_start_in_big_picture,
             commands::set_auto_update,
             commands::set_auto_update_emulators,
+            commands::set_buttons_shown_as,
             commands::pads_connected,
         ])
         .run(tauri::generate_context!())
