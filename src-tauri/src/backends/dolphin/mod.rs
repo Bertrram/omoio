@@ -14,6 +14,7 @@ pub mod compat;
 pub mod controllers;
 pub mod copy;
 pub mod disc;
+pub mod game_config;
 pub mod infinity;
 pub mod ini;
 pub mod install;
@@ -30,6 +31,7 @@ pub use install::install;
 use crate::core::community::{PackChange, Packs};
 use crate::core::console::{Console, Features};
 use crate::core::figures::{self, Character};
+use crate::core::game_settings::{Chosen, GameSettings};
 use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
 use crate::core::toys::{self, Toy, ToyFigure};
@@ -270,6 +272,7 @@ impl super::EmulatorBackend for Dolphin {
             infinity: self.console == Console::Wii,
             // Dolphin has no Toy Pad (`toy`).
             toypad: false,
+            settings: true,
             saves: true,
             quiet_behind: true,
             // The mouse moves the Wii Remote's pointer and a GameCube stick
@@ -456,6 +459,20 @@ impl super::EmulatorBackend for Dolphin {
         }
         let files = copy::files_for(figures::game_from_title(&game.title));
         copy::extract(&tool, &game.path, &into.join("game"), files, progress, cancel)
+    }
+
+    fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<GameSettings, String> {
+        Ok(GameSettings {
+            emulator: "Dolphin".to_string(),
+            options: game_config::options(),
+            chosen: game_config::read(app, &game.title_id)?,
+            reasons: Default::default(),
+            common_groups: vec![game_config::GROUP.to_string()],
+        })
+    }
+
+    fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {
+        game_config::write(app, &game.title_id, chosen)
     }
 
     fn save_folders(&self, app: &AppHandle, game: &Game) -> Vec<super::SaveFolder> {
