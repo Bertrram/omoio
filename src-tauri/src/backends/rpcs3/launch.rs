@@ -357,6 +357,9 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     // its own over them.
     super::end_running(&exe);
     register(app, game)?;
+    if let Err(why) = super::game_config::refresh(app, &game.title_id) {
+        crate::omoio_log::line(&format!("RPCS3: couldn't bring {}'s settings up to date: {why}", game.title_id));
+    }
     prepare_gui_settings(app, super::controllers::keyboard_plays(app, &game.title_id))?;
     keep_pad_to_the_game(app);
     leave_fullscreen_to_omoio(app);

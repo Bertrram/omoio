@@ -14,6 +14,8 @@
 //! ("Found custom config. Ignoring database config", Emu/System.cpp lines
 //! 1812 to 1852, RPCS3/rpcs3 7172747, read 22 December 2026), so the file
 //! Omoio writes has to carry them, or changing one setting would undo them.
+//! A note at the top of the file says which came from there, so they are never
+//! taken for the player's choices and follow the database when it changes.
 //!
 //! The list of settings is not ours either. It is read out of RPCS3's own
 //! `config.yml`, so every setting the installed build has is one Omoio can set,
@@ -31,6 +33,10 @@ use tauri::AppHandle;
 const SEP: &str = "\n";
 
 pub use crate::core::game_settings::{Chosen, Lighter, Setting};
+
+/// Starts the line that says what a file has from RPCS3's database, as JSON.
+/// A comment, which RPCS3's reader (yaml-cpp) passes over.
+const FROM_DATABASE: &str = "# From RPCS3's settings database: ";
 
 const RESOLUTION: &str = "Video\nResolution Scale";
 
@@ -204,32 +210,70 @@ fn lighter_than(standard: u32) -> Option<Lighter> {
 
 /// What was chosen for this game. A setting that is only there because
 /// RPCS3's database has it for the game is RPCS3's default for it, not a
-/// choice, unless Omoio sets it itself and says why.
+/// choice. Lists are left out, as they can't be changed in Omoio.
 pub fn read(app: &AppHandle, title_id: &str) -> Chosen {
-    let Ok(text) = std::fs::read_to_string(config_path(app, title_id).unwrap_or_default()) else {
-        return Chosen::new();
-    };
-    let mut chosen: Chosen = entries(&text).into_iter().collect();
-    let ours = super::fixes::setting_reasons(title_id);
-    let database = database(app, title_id);
-    chosen.retain(|key, value| database.get(key) != Some(value) || ours.iter().any(|(set, _)| set == key));
+    let text = std::fs::read_to_string(config_path(app, title_id).unwrap_or_default()).unwrap_or_default();
+    let mut chosen = split(&text).0;
+    chosen.retain(|_, value| !value.starts_with('\n'));
     chosen
+}
+
+/// A game's file as what was chosen and what came from RPCS3's database. The
+/// second is `None` for a file without the note, one RPCS3 or an Omoio before
+/// 0.5.0 wrote, where everything counts as chosen.
+fn split(text: &str) -> (Chosen, Option<Chosen>) {
+    let copied: Option<Chosen> =
+        text.lines().find_map(|line| line.strip_prefix(FROM_DATABASE)).and_then(|note| serde_json::from_str(note).ok());
+    let mut chosen: Chosen = entries(text).into_iter().chain(lists(text)).collect();
+    if let Some(copied) = &copied {
+        chosen.retain(|key, value| copied.get(key) != Some(value));
+    }
+    (chosen, copied)
+}
+
+/// The file for what was chosen, over what RPCS3's database has.
+fn joined(mut database: Chosen, chosen: &Chosen) -> Result<String, String> {
+    database.retain(|key, _| !chosen.contains_key(key));
+    let note = serde_json::to_string(&database).map_err(|e| e.to_string())?;
+    database.extend(chosen.clone());
+    Ok(format!("{FROM_DATABASE}{note}\n{}", render(&database)))
+}
+
+/// Brings what a game's file has from RPCS3's database up to date before the
+/// game starts, since RPCS3 leaves its database out for a game with a file.
+pub fn refresh(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(config_path(app, title_id)?) else {
+        return Ok(());
+    };
+    match split(&text) {
+        (chosen, Some(_)) => write(app, title_id, &chosen),
+        _ => Ok(()),
+    }
+}
+
+/// The settings RPCS3 runs this game with.
+pub fn in_use(app: &AppHandle, title_id: &str) -> Chosen {
+    let read = |path: Result<PathBuf, String>| std::fs::read_to_string(path.ok()?).ok();
+    let mut all: Chosen = entries(&read(defaults_path(app)).unwrap_or_default()).into_iter().collect();
+    all.extend(match read(config_path(app, title_id)) {
+        Some(own) => entries(&own).into_iter().collect(),
+        None => database(app, title_id).unwrap_or_default(),
+    });
+    all
 }
 
 /// What RPCS3's own settings database has for this game, from the copy RPCS3
 /// keeps (rpcs3qt/config_database.cpp, `{ "games": { "<title id>": {
-/// "config": "<yaml>" } } }`). Empty when there is no copy or no entry.
-fn database(app: &AppHandle, title_id: &str) -> Chosen {
-    super::install_dir(app)
-        .ok()
-        .and_then(|dir| std::fs::read_to_string(dir.join("GuiConfigs").join("config_database.dat")).ok())
-        .and_then(|text| in_database(&text, title_id))
-        .unwrap_or_default()
+/// "config": "<yaml>" } } }`). Empty when it has nothing for the game, `None`
+/// when there is no copy to read.
+fn database(app: &AppHandle, title_id: &str) -> Option<Chosen> {
+    let dir = super::install_dir(app).ok()?.join("GuiConfigs");
+    in_database(&std::fs::read_to_string(dir.join("config_database.dat")).ok()?, title_id)
 }
 
 fn in_database(text: &str, title_id: &str) -> Option<Chosen> {
     let database: serde_json::Value = serde_json::from_str(text).ok()?;
-    let config = database.get("games")?.get(title_id)?.get("config")?.as_str()?;
+    let config = database.get("games")?.get(title_id).and_then(|game| game.get("config")?.as_str()).unwrap_or_default();
     Some(entries(config).into_iter().chain(lists(config)).collect())
 }
 
@@ -241,6 +285,9 @@ fn lists(text: &str) -> Vec<(String, String)> {
     let mut stack: Vec<&str> = Vec::new();
     for line in text.lines() {
         let body = line.trim();
+        if body.starts_with('#') {
+            continue;
+        }
         if !body.starts_with("- ") {
             stack.truncate((line.len() - line.trim_start().len()) / 2);
             stack.push(body.trim_end_matches(':'));
@@ -264,7 +311,7 @@ fn entries(text: &str) -> Vec<(String, String)> {
 
     for line in text.lines() {
         let body = line.trim();
-        if body.is_empty() {
+        if body.is_empty() || body.starts_with('#') {
             continue;
         }
         let depth = (line.len() - line.trim_start().len()) / 2;
@@ -296,8 +343,9 @@ fn unquote(value: &str) -> String {
         .unwrap_or_else(|| value.to_string())
 }
 
-/// Writes what was chosen, over what RPCS3's database has for the game. An
-/// empty set removes the file entirely, so the game goes back to being run
+/// Writes what was chosen, over what RPCS3's database has for the game, or
+/// had when the file was last written if the database can't be read. An empty
+/// set removes the file entirely, so the game goes back to being run
 /// exactly as RPCS3 would run it.
 pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
     let path = config_path(app, title_id)?;
@@ -312,9 +360,10 @@ pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), Str
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut all = database(app, title_id);
-    all.extend(chosen.clone());
-    std::fs::write(&path, render(&all)).map_err(|e| e.to_string())
+    let database = database(app, title_id)
+        .or_else(|| split(&std::fs::read_to_string(&path).ok()?).1)
+        .unwrap_or_default();
+    std::fs::write(&path, joined(database, chosen)?).map_err(|e| e.to_string())
 }
 
 fn render(chosen: &Chosen) -> String {
@@ -440,7 +489,7 @@ mod tests {
     fn what_rpcs3s_database_has_for_a_game_is_kept_under_what_was_chosen() {
         let text = r#"{ "return_code": 0, "games": { "BLES00012": { "config":
             "Core:\n  Libraries Control:\n    - libvdec.sprx:lle\n    - libdmux.sprx:lle\nVideo:\n  Frame limit: PS3 Native\n  Write Color Buffers: true" } } }"#;
-        assert_eq!(in_database(text, "BLES01689"), None);
+        assert_eq!(in_database(text, "BLES01689"), Some(Chosen::new()));
         assert_eq!(in_database("not a database", "BLES00012"), None);
 
         let mut all = in_database(text, "BLES00012").unwrap();
@@ -450,8 +499,33 @@ mod tests {
             "Core:\n  Libraries Control:\n    - libvdec.sprx:lle\n    - libdmux.sprx:lle\n\
              Video:\n  Frame limit: \"PS3 Native\"\n  Resolution Scale: 100\n  Write Color Buffers: false\n"
         );
-        // Read back, the list is left out, as it can't be changed in Omoio.
-        assert_eq!(entries(&render(&all)).len(), 3);
+    }
+
+    #[test]
+    fn what_came_from_rpcs3s_database_never_becomes_the_players_choice() {
+        let then = chosen(&[
+            ("Core\nLibraries Control", "\n    - libvdec.sprx:lle"),
+            ("Video\nFrame limit", "PS3 Native"),
+            ("Video\nWrite Color Buffers", "true"),
+        ]);
+        // Frame limit is picked by the player too, the same as RPCS3 has it.
+        let picked = chosen(&[("Video\nFrame limit", "PS3 Native"), ("Video\nResolution Scale", "100")]);
+        let file = joined(then.clone(), &picked).unwrap();
+        let (read, copied) = split(&file);
+        assert_eq!(read, picked);
+        assert_eq!(copied.unwrap().len(), 2);
+
+        // RPCS3 dropped the entry: only what the player picked is left.
+        let after = joined(Chosen::new(), &read).unwrap();
+        assert_eq!(entries(&after).into_iter().collect::<Chosen>(), picked);
+        assert_eq!(split(&after), (picked, Some(Chosen::new())));
+
+        // Changed by hand below the note, a setting is the player's.
+        let by_hand = file.replace("Write Color Buffers: true", "Write Color Buffers: false");
+        assert_eq!(split(&by_hand).0["Video\nWrite Color Buffers"], "false");
+
+        // A file from before the note is all the player's.
+        assert_eq!(split(&render(&then)), (then, None));
     }
 
     #[test]
