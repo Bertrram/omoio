@@ -52,11 +52,12 @@ import { act, acting, inTurn } from "./menu/turns";
 /// next to Saved instead, and the older pieces last. Imaginators puts its
 /// Creation Crystals and its Senseis there, the Senseis by battle class, and
 /// SWAP Force its swappers. The special editions sit right before the
-/// elements. The d-pad or left stick moves, the bottom face button puts a figure on the portal, the left one takes it off, the right
-/// one closes, and in SuperChargers the top one puts a SuperCharger and its
-/// vehicle on together. Mouse and keyboard work as well, and the menu names
-/// the keys when it was opened with one or one was pressed last. F2 or the
-/// pad's Start opens a box to find a figure in by typing.
+/// elements. The d-pad or left stick moves, the bottom face button puts a
+/// figure on the portal, the left one takes it off, the right one closes, and
+/// in SuperChargers the top one puts a SuperCharger and its vehicle on
+/// together. Mouse and keyboard work as well, and the menu names the keys
+/// when it was opened with one or one was pressed last. F2 or the pad's Start
+/// opens a box to find a figure in by typing.
 ///
 /// A character is made by the emulator's own figure maker the first time it
 /// is chosen, and saved. After that the saved figure goes on, so it keeps
@@ -762,10 +763,10 @@ function buildTabs() {
       ...swappers,
     ];
     // One whose own name has it comes before one found by its other words.
-    const named = (each: Entry) => Number(!matches(field.value, [each.name]));
+    const byOtherWords = (each: Entry) => Number(!matches(field.value, [each.name]));
     const found = all
       .filter((each) => matches(field.value, wordsOf(each)))
-      .sort((a, b) => named(a) - named(b) || a.name.localeCompare(b.name));
+      .sort((a, b) => byOtherWords(a) - byOtherWords(b) || a.name.localeCompare(b.name));
     tabs.push({ label: SEARCH, entries: found });
   }
   const again = tabs.findIndex((each) => each.label === kept);
@@ -1311,7 +1312,7 @@ function renderBody(): HTMLElement {
             ? field.value.trim()
               ? "No figure found. Try fewer letters."
               : "Type a name, an element or an occasion, such as Christmas."
-          : "No saved figures yet. Choose a character under its element and it is saved here."
+            : "No saved figures yet. Choose a character under its element and it is saved here."
       )
     );
     return body;

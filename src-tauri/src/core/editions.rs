@@ -147,7 +147,7 @@ const OCCASIONS: [(u16, u16, Edition); 20] = [
     (3428, 0x450D, Edition::Easter),    // Eggcited Thrillipede
     (108, 0x3C02, Edition::Valentines), // Love Potion Pop Fizz
     (3420, 0x450E, Edition::Birthday),  // Birthday Bash Big Bubble Pop Fizz
-    ];
+];
 
 /// The name of a figure above, which an emulator calls unknown in its slot.
 pub fn name(id: u16, variant: u16) -> Option<&'static str> {
@@ -191,7 +191,16 @@ pub fn edition(id: u16, variant: u16) -> Option<Edition> {
     if same_look(id, variant) {
         return Some(Edition::Chase);
     }
-    (variant & OWN_LOOK != 0).then_some(Edition::Alternate)
+    (variant & OWN_LOOK != 0 || own_picture(id, variant)).then_some(Edition::Alternate)
+}
+
+/// The special editions with a look of their own and no `OWN_LOOK` bit: Dark
+/// Spyro, with an id of his own in the first game, Eon's Elite, whose
+/// variants end in 0x10, and the Hot Streak given out at E3. The games' toy
+/// data has a picture of its own for each (read from Bertram's copies of
+/// Trap Team, SuperChargers and Imaginators, 22 December 2026).
+fn own_picture(id: u16, variant: u16) -> bool {
+    id == 28 || variant & 0x00FF == 0x0010 || (id, variant) == (3224, 0x4004)
 }
 
 /// Whether a special edition looks like the ordinary figure in the game.
@@ -262,11 +271,15 @@ mod tests {
     fn an_edition_goes_by_its_occasion_then_its_look() {
         assert_eq!(edition(3006, 0x2402), Some(Edition::Christmas));
         assert_eq!(edition(404, 0x0000), Some(Edition::Legendary));
+        for (id, variant) in [(28, 0x0000), (16, 0x3810), (15, 0x4810), (3224, 0x4004)] {
+            assert_eq!(edition(id, variant), Some(Edition::Alternate), "{id} {variant:#06X}");
+            assert!(!same_look(id, variant));
+        }
         assert_eq!(edition(100, 0x1403), Some(Edition::Legendary));
         assert_eq!(edition(601, 0x5402), Some(Edition::Alternate));
         assert_eq!(edition(617, 0x5021), Some(Edition::Chase));
         assert_eq!(edition(3224, 0x441E), Some(Edition::Alternate));
-        for (id, variant) in [(0, 0x0000), (0, 0x1801), (112, 0x1206), (601, 0x5000), (213, 0x3404), (540, 0x1000)] {
+        for (id, variant) in [(0, 0x0000), (0, 0x1801), (112, 0x1206), (601, 0x5000), (213, 0x3404), (213, 0x3010), (540, 0x1000)] {
             assert_eq!(edition(id, variant), None, "{id} {variant:#06X}");
         }
         assert!(same_look(3005, 0x2219) && same_look(3011, GEAR_HEAD) && same_look(608, 0x5004));
