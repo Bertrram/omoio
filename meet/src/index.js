@@ -1,6 +1,6 @@
 // The server behind short codes. It brings two PCs together and passes five
-// messages between them that it can't read. It keeps nothing but what rooms.js holds in
-// memory, writes nothing down and calls nobody.
+// messages between them that it can't read. It keeps nothing but what rooms.js
+// holds in memory, writes nothing down and calls nobody.
 
 import { DurableObject } from "cloudflare:workers";
 import { Rooms } from "./rooms.js";
