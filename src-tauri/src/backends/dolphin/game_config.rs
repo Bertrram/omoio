@@ -110,10 +110,24 @@ impl Offered {
         let at = self.values.iter().position(|values| {
             values.iter().zip(&found).all(|(value, found)| {
                 // Left out, SSAA is off, as Dolphin ships.
-                found.as_deref().unwrap_or("False").eq_ignore_ascii_case(value)
+                same(found.as_deref().unwrap_or("False"), value)
             })
         })?;
         Some(self.choices[at])
+    }
+}
+
+/// Whether the file's value is the one on offer. Dolphin writes some numbers
+/// in hex, such as `MSAA = 0x00000004`, when a setting is changed in its own
+/// window (`ValueToString(u32)`, Common/StringUtil.cpp), and reads both.
+fn same(found: &str, offered: &str) -> bool {
+    let number = |text: &str| match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
+    };
+    match (number(found), number(offered)) {
+        (Some(found), Some(offered)) => found == offered,
+        _ => found.eq_ignore_ascii_case(offered),
     }
 }
 
@@ -223,6 +237,15 @@ mod tests {
         assert_eq!(ini::get(&after, "Video_Settings", "SSAA").as_deref(), Some("True"));
         assert_eq!(chosen_in(&after), picked);
         assert_eq!(with(&after, &Chosen::new()), before, "back on default, the file is as it was");
+    }
+
+    #[test]
+    fn a_number_dolphin_wrote_in_hex_is_read() {
+        let read = |text: &str| chosen_in(&format!("[Video_Settings]\n{text}\n"));
+        assert_eq!(read("MSAA = 0x00000004"), chosen(&[("Video_Settings\nMSAA", "4x MSAA")]));
+        assert_eq!(read("MSAA = 0x00000002\nSSAA = True"), chosen(&[("Video_Settings\nMSAA", "2x SSAA")]));
+        assert!(read("MSAA = 0x00000010").is_empty(), "16 samples isn't on offer");
+        assert_eq!(with("[Video_Settings]\nMSAA = 0x00000004\n", &Chosen::new()).contains("MSAA"), false);
     }
 
     #[test]
