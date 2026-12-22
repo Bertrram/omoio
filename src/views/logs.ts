@@ -6,6 +6,7 @@ import {
   sessionPrompt,
   type PlaySession,
 } from "../api";
+import { button, row, section } from "../components/settingRow";
 import { logSettings } from "./settings";
 import { emptyState, type View } from "./view";
 
@@ -141,50 +142,35 @@ function sessionCard(session: PlaySession): HTMLElement {
 /// Omoio's own log, omoio.log beside the sessions' logs: what Omoio saw of
 /// pads and portals, which no emulator's log holds.
 function omoioLogRow(): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "notice plain";
-  row.textContent = "Omoio's own log says which controllers it found and what it did on a portal. ";
-  const button = document.createElement("button");
-  button.className = "small-btn";
-  button.textContent = "Copy Omoio's log";
-  button.onclick = async () => {
-    await copy(await readOmoioLog().catch((why: string) => why), button, "Copied");
-  };
-  row.appendChild(button);
-  return row;
+  const { row: line, right } = row("Omoio's own log", "Which controllers it found and what it did on a portal.");
+  right.append(
+    button("Copy Omoio's log", async (b) => {
+      await copy(await readOmoioLog().catch((why: string) => why), b, "Copied");
+    })
+  );
+  return line;
 }
 
 export async function renderLogs(): Promise<View> {
   const sessions = await listSessions();
 
   const content = document.createElement("div");
-  content.appendChild(omoioLogRow());
+  content.className = "hw";
+  content.append(section(null, ...(await logSettings()), omoioLogRow()));
   if (sessions.length === 0) {
-    content.appendChild(
+    content.append(
       emptyState(
         "Nothing recorded yet",
         "Play a game and Omoio keeps what the emulator said about it, so you can look into it afterwards."
       )
     );
   } else {
-    // The list can hold sessions from every emulator, so the note names none.
-    // RPCS3 starts its log afresh when it starts (it opens it with
-    // fs::rewrite, logs::file_writer in rpcs3/util/logs.cpp, v0.0.43-20267,
-    // commit ff91404b) and Cemu once a game loads (cemuLog_createLogFile in
-    // src/Cemu/Logging/CemuLogging.cpp opens log.txt with std::ios::out, and
-    // until something calls it the lines wait in memory; for a game that is
-    // InfoLog_TitleLoaded in src/Cafe/CafeSystem.cpp, Omoio's Cemu build
-    // v2.6-2, read 4 November 2026). Dolphin only adds to its log, so Omoio
-    // empties it before each game (backends/dolphin/log.rs).
-    const note = document.createElement("div");
-    note.className = "notice plain";
-    note.textContent =
-      "Each emulator's log starts afresh with every game. Omoio keeps a copy of every session so a crash is still there afterwards.";
-    content.appendChild(note);
-    sessions.forEach((session) => content.appendChild(sessionCard(session)));
+    const list = document.createElement("section");
+    list.className = "set";
+    list.innerHTML = "<h2>Sessions</h2>";
+    list.append(...sessions.map(sessionCard));
+    content.append(list);
   }
-
-  content.appendChild(await logSettings());
 
   const crashes = sessions.filter((s) => s.ending === "crashed").length;
   const subtitle =

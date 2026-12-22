@@ -287,7 +287,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         }, "The button that opens it while playing. Insert or Tab on the keyboard does too.")
       );
     }
-    rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set on the Controller screen, under Layout for."));
+    rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set under Settings, Controllers, with Layout for."));
     return rows;
   }
 

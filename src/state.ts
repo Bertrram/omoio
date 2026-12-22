@@ -1,4 +1,4 @@
-import type { BigPictureState, Console, Game, Listing, Playing, UsedSkylander } from "./api";
+import type { BigPictureState, Console, EmulatorVersion, Game, Listing, Playing, UsedSkylander } from "./api";
 import { LIBRARY_SORTS, type LibrarySort } from "./playTime";
 
 /// A catalogue title opened in the side panel.
@@ -40,6 +40,11 @@ export interface AppState {
   view: ViewId;
   /// The page shown while `view` is "settings".
   settingsPage: SettingsPage;
+  /// The search over every page under Settings.
+  settingsSearch: string;
+  /// Which emulators are installed. `undefined` until they have been looked
+  /// for.
+  emulators: EmulatorVersion[] | undefined;
   /// `undefined` until the first check comes back. `null` means it came back
   /// and there is nothing installed, which reads very differently.
   rpcs3Version: string | null | undefined;
@@ -82,6 +87,8 @@ class Store {
   private state: AppState = {
     view: "library",
     settingsPage: "general",
+    settingsSearch: "",
+    emulators: undefined,
     rpcs3Version: undefined,
     firmwareVersion: undefined,
     games: undefined,
@@ -114,14 +121,25 @@ class Store {
   }
 
   setView(view: ViewId): void {
-    if (view === this.state.view) return;
-    this.state = { ...this.state, view };
+    if (view === this.state.view && !this.state.settingsSearch) return;
+    this.state = { ...this.state, view, settingsSearch: "" };
     this.notify();
   }
 
   openSettings(settingsPage: SettingsPage): void {
-    if (this.state.view === "settings" && settingsPage === this.state.settingsPage) return;
-    this.state = { ...this.state, view: "settings", settingsPage };
+    const { view, settingsPage: shown, settingsSearch } = this.state;
+    if (view === "settings" && settingsPage === shown && !settingsSearch) return;
+    this.state = { ...this.state, view: "settings", settingsPage, settingsSearch: "" };
+    this.notify();
+  }
+
+  setSettingsSearch(settingsSearch: string): void {
+    this.state = { ...this.state, settingsSearch };
+    this.notify();
+  }
+
+  setEmulators(emulators: EmulatorVersion[]): void {
+    this.state = { ...this.state, emulators };
     this.notify();
   }
 

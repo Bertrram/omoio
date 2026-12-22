@@ -1,35 +1,19 @@
 import { pendingUpdates, refreshCompatibility, type PendingUpdate } from "../api";
+import { button, factRow, section } from "../components/settingRow";
 import { store } from "../state";
 import { emptyState, type View } from "./view";
 
 function updateRow(update: PendingUpdate): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "setting";
-
-  const left = document.createElement("div");
-  const name = document.createElement("div");
-  name.className = "setting-k";
-  name.textContent = update.title;
-  const detail = document.createElement("div");
-  detail.className = "setting-path";
-  detail.textContent = `${update.title_id} · ${update.installed} to ${update.newest}`;
-  left.append(name, detail);
-
-  const right = document.createElement("div");
-  right.className = "row-actions";
-  const open = document.createElement("button");
-  open.className = "small-btn";
-  open.textContent = "Open the game";
-  // Installing happens in the game's own panel, where its saves and settings
+  const { row: line, right } = factRow(update.title, `${update.title_id} · ${update.installed} to ${update.newest}`);
+  // Installing happens on the game's own page, where its saves and settings
   // are, rather than in a second place that does the same thing differently.
-  open.onclick = () => {
-    store.setView("library");
-    store.setSelected(update.title_id);
-  };
-  right.appendChild(open);
-
-  row.append(left, right);
-  return row;
+  right.append(
+    button("Open the game", () => {
+      store.setView("library");
+      store.setSelected(update.title_id);
+    })
+  );
+  return line;
 }
 
 export async function renderUpdates(): Promise<View> {
@@ -71,9 +55,7 @@ export async function renderUpdates(): Promise<View> {
 
   const content = document.createElement("div");
   content.className = "hw";
-  for (const update of waiting) {
-    content.appendChild(updateRow(update));
-  }
+  content.append(section(null, ...waiting.map(updateRow)));
 
   return {
     title: "Game updates",

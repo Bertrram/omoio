@@ -11,14 +11,11 @@ import {
   gameTrophies,
   gameUpdates,
   listGames,
-  padsHeld,
-  portalButton,
   refreshCompatibility,
   getFigurePictures,
   onFigurePictures,
   removeGame,
   revealFolder,
-  setPortalButton,
   stopFigurePictures,
   CONSOLE_SHORT,
   EMULATOR_OF,
@@ -29,12 +26,12 @@ import {
 } from "../api";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
 import { icon as barIcon } from "./icons";
-import { nameOf } from "./padNames";
 import type { CatalogueSelection } from "../state";
 import { openGameSettings } from "./gameSettingsSheet";
 import { openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
+import { menuButtonName, pickMenuButton } from "./menuButton";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { PLAY, startsWith } from "./startGame";
@@ -429,39 +426,15 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     // Only for a game whose figures' pictures Omoio can read.
     if (!game.figure_pictures) body.querySelector("#detail-pictures")!.classList.add("gone");
 
-    const label = (place: string) => (place === "Guide" ? "Home" : nameOf("generic", place));
     const showKey = async () => {
-      const name = label(await portalButton());
+      const name = await menuButtonName();
       for (const shown of body.querySelectorAll(".menu-key")) shown.textContent = name;
     };
     void showKey();
 
-    // Waits a few seconds for a press on any pad. A stick pushed a little
-    // is not a press, so a pad resting off centre never records.
-    let recording = false;
     keyRow.onclick = async () => {
-      if (recording) return;
-      recording = true;
-      key.classList.add("on");
-      key.textContent = "Press a button…";
-      const down = new Set(await padsHeld());
-      const until = Date.now() + 6000;
-      let pressed: string | undefined;
-      while (!pressed && Date.now() < until) {
-        await new Promise((resolve) => setTimeout(resolve, 60));
-        const now = await padsHeld();
-        pressed = now.find((input) => !down.has(input) && !/^(LS|RS) [XY][+-]$/.test(input));
-        for (const input of [...down]) if (!now.includes(input)) down.delete(input);
-      }
-      if (pressed) {
-        try {
-          await setPortalButton(pressed);
-        } catch (err) {
-          picturesNote.textContent = typeof err === "string" ? err : "Couldn't save that button.";
-        }
-      }
-      recording = false;
-      key.classList.remove("on");
+      const failed = await pickMenuButton(key);
+      if (failed) picturesNote.textContent = failed;
       await showKey();
     };
   }

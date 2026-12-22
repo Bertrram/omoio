@@ -1,39 +1,114 @@
 import { icon, type IconName } from "./icons";
 import { store, type SettingsPage, type ViewId } from "../state";
 
-interface Entry {
+export interface Entry {
   view: ViewId;
   /// Which page, for the ones views/settings.ts draws.
   page?: SettingsPage;
   label: string;
   icon: IconName;
+  /// What is on the page, said where a search finds it.
+  hint: string;
+  /// Other words people look for it by.
+  words: string;
 }
 
-const RAIL: [string, Entry[]][] = [
+export const RAIL: [string, Entry[]][] = [
   [
     "Setup",
     [
-      { view: "settings", page: "general", label: "General", icon: "person" },
-      { view: "controller", label: "Controllers", icon: "pad" },
-      { view: "emulators", label: "Emulators", icon: "layers" },
-      { view: "settings", page: "toys", label: "Toys and figures", icon: "portal" },
-      { view: "settings", page: "covers", label: "Covers", icon: "pictures" },
+      {
+        view: "settings",
+        page: "general",
+        label: "General",
+        icon: "person",
+        hint: "Fullscreen, games folder, name, region and language",
+        words: "start window account country nickname",
+      },
+      {
+        view: "controller",
+        label: "Controllers",
+        icon: "pad",
+        hint: "Who plays with what, and what each button does",
+        words: "pad gamepad joystick buttons vibration layout mapping keyboard mouse player xbox playstation",
+      },
+      {
+        view: "emulators",
+        label: "Emulators",
+        icon: "layers",
+        hint: "Install and update them, PS3 firmware, Wii U disc keys",
+        words: "rpcs3 cemu dolphin ps3 wii gamecube download pup",
+      },
+      {
+        view: "settings",
+        page: "toys",
+        label: "Toys and figures",
+        icon: "portal",
+        hint: "The button that opens the menus, and your figure files",
+        words: "portal base toy pad skylanders disney infinity lego dimensions guide home",
+      },
+      {
+        view: "settings",
+        page: "covers",
+        label: "Covers",
+        icon: "pictures",
+        hint: "Box art for your games",
+        words: "pictures images artwork rawg",
+      },
     ],
   ],
   [
     "Games",
     [
-      { view: "updates", label: "Game updates", icon: "version" },
-      { view: "homebrew", label: "Homebrew", icon: "down" },
-      { view: "settings", page: "files", label: "Files", icon: "folder" },
+      {
+        view: "updates",
+        label: "Game updates",
+        icon: "version",
+        hint: "Official updates waiting for your PS3 games",
+        words: "patch version new",
+      },
+      {
+        view: "homebrew",
+        label: "Homebrew",
+        icon: "down",
+        hint: "Packages installed on the emulated PS3",
+        words: "pkg demo add-on dlc",
+      },
+      {
+        view: "settings",
+        page: "files",
+        label: "Files",
+        icon: "folder",
+        hint: "Where Omoio keeps things on this computer",
+        words: "folder location path delete forget library",
+      },
     ],
   ],
   [
     "Help",
     [
-      { view: "logs", label: "Logs", icon: "logs" },
-      { view: "system", label: "This computer", icon: "chip" },
-      { view: "settings", page: "about", label: "About and updates", icon: "settings" },
+      {
+        view: "logs",
+        label: "Logs",
+        icon: "logs",
+        hint: "What happened each time you played",
+        words: "crash error problem bug report session help",
+      },
+      {
+        view: "system",
+        label: "This computer",
+        icon: "chip",
+        hint: "Processor, graphics card, memory and display",
+        words: "hardware cpu gpu ram screen system resolution scale picture",
+      },
+      {
+        view: "settings",
+        page: "about",
+        label: "About and updates",
+        icon: "settings",
+        hint: "Which Omoio this is, and newer ones",
+        words: "version release",
+      },
     ],
   ],
 ];
@@ -43,6 +118,11 @@ const SETTINGS_VIEWS = new Set(RAIL.flatMap(([, entries]) => entries.map((entry)
 /// Whether a view is one of the pages under Settings.
 export function isSettings(view: ViewId): boolean {
   return SETTINGS_VIEWS.has(view);
+}
+
+export function openPage({ view, page }: Entry): void {
+  if (page) store.openSettings(page);
+  else store.setView(view);
 }
 
 /// One Tab stop for a whole rail list, with the arrows moving inside it. The
@@ -58,14 +138,21 @@ export function moveWithArrows(list: HTMLElement): void {
   };
 }
 
-/// The rail down the left of every page under Settings.
+/// The rail down the left of every page under Settings. Built once, since
+/// rebuilding it would take the focus out of the search box.
 export function renderSidebar(): HTMLElement {
   const rail = document.createElement("nav");
   rail.className = "rail";
   rail.setAttribute("aria-label", "Settings");
-  const list = document.createElement("div");
-  list.className = "rail-list";
-  rail.appendChild(list);
+  rail.innerHTML = `
+    <div class="rail-head">
+      <div class="search">${icon("search")}<input type="text" placeholder="Search every setting" aria-label="Search every setting" /></div>
+    </div>
+    <div class="rail-list"></div>
+  `;
+  const list = rail.querySelector<HTMLElement>(".rail-list")!;
+  const search = rail.querySelector<HTMLInputElement>("input")!;
+  search.oninput = () => store.setSettingsSearch(search.value);
 
   const items: [Entry, HTMLButtonElement][] = [];
   for (const [heading, entries] of RAIL) {
@@ -78,7 +165,7 @@ export function renderSidebar(): HTMLElement {
       button.className = "rail-item";
       button.innerHTML = `${icon(entry.icon)}<span></span>`;
       button.querySelector("span")!.textContent = entry.label;
-      button.onclick = () => (entry.page ? store.openSettings(entry.page) : store.setView(entry.view));
+      button.onclick = () => openPage(entry);
       list.appendChild(button);
       items.push([entry, button]);
     }
@@ -86,12 +173,15 @@ export function renderSidebar(): HTMLElement {
 
   moveWithArrows(list);
 
-  store.subscribe(({ view, settingsPage, playing }) => {
+  store.subscribe(({ view, settingsPage, settingsSearch, playing }) => {
     rail.classList.toggle("gone", playing !== null || !isSettings(view));
+    // Going to a page ends the search.
+    if (search.value !== settingsSearch) search.value = settingsSearch;
+    const searching = settingsSearch.trim() !== "";
     for (const [entry, button] of items) {
       const here = entry.view === view && (!entry.page || entry.page === settingsPage);
       button.tabIndex = here ? 0 : -1;
-      if (here) button.setAttribute("aria-current", "page");
+      if (here && !searching) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
   });
