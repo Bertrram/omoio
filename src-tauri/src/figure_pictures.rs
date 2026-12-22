@@ -272,14 +272,18 @@ fn reads_toy(console: Console, title_id: &str, title: &str) -> bool {
     TOYS_READ.contains(&(console, toy, release))
 }
 
-/// Whether a game's page offers to get its figures' pictures: a Skylanders
-/// game wherever its portal menu works, as it always has, and a Disney
-/// Infinity or LEGO Dimensions game where its menu works and the reader
-/// knows it. The pictures are only for the menu, and a reader that doesn't
-/// know the game would be fetched for nothing.
+/// Whether the reader knows a Skylanders game's pictures.
+fn reads_skylanders(console: Console, title: &str) -> bool {
+    figures::game_from_title(title).is_some_and(|which| COPIES_FOR.contains(&(console, which)))
+}
+
+/// Whether a game's page offers to get its figures' pictures: where its
+/// toy's menu works and the reader knows the game. The pictures are only for
+/// the menu, and a reader that doesn't know the game would be fetched, and
+/// the game looked through, for nothing.
 pub fn offered(features: Features, console: Console, title_id: &str, title: &str) -> bool {
     match toys::toy_of(console, title_id, title) {
-        Some(Toy::Skylanders) => figures::offers_portal_menu(features, console, title),
+        Some(Toy::Skylanders) => figures::offers_portal_menu(features, console, title) && reads_skylanders(console, title),
         Some(_) => toys::offers_menu(features, console, title_id, title) && reads_toy(console, title_id, title),
         None => false,
     }
@@ -294,7 +298,7 @@ fn locked(game: &Game) -> bool {
 
 /// Whether the reader knows this game's pictures.
 fn copies_for(game: &Game) -> bool {
-    figures::game_from_title(&game.title).is_some_and(|which| COPIES_FOR.contains(&(game.console, which)))
+    reads_skylanders(game.console, &game.title)
         || reads_toy(game.console, &game.title_id, &game.title)
 }
 
@@ -624,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn every_other_games_page_offers_its_pictures_exactly_where_it_always_did() {
+    fn a_skylanders_page_offers_its_pictures_where_its_menu_works_and_the_reader_knows_it() {
         let titles = [
             "Skylanders: Spyro's Adventure",
             "Skylanders Giants",
@@ -643,8 +647,10 @@ mod tests {
             for console in Console::ALL {
                 for id in ["BLES02055", "0005000010142D00", "WUD0123456789ABC", "SX7P52", ""] {
                     for title in titles {
-                        let before = figures::offers_portal_menu(features, console, title);
-                        assert_eq!(offered(features, console, id, title), before, "{title} {id}");
+                        let known = figures::offers_portal_menu(features, console, title)
+                            && !(console == WiiU && ["Skylanders: Spyro's Adventure", "Skylanders Giants"].contains(&title))
+                            && !(console == Wii && title == "Skylanders Giants");
+                        assert_eq!(offered(features, console, id, title), known, "{console:?} {title} {id}");
                     }
                 }
             }
