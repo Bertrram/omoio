@@ -448,10 +448,13 @@ function keyboardBoard(
   const how = document.createElement("div");
   how.className = "note plain";
   how.textContent =
-    `${startKeys.length > 0 ? `Start is ${startKeys.join(" or ")}. ` : ""}The mouse aims on PS3, Wii and Wii U. On Wii U, what it turns can be changed in a game's emulator settings. Insert or Tab opens the portal menu, and changes take effect the next time a game starts.`;
+    `${startKeys.length > 0 ? `Start is ${startKeys.join(" or ")}. ` : ""}The mouse aims on PS3, Wii and Wii U. On Wii U, what it turns can be changed in a game's emulator settings. Insert or Tab opens the portal menu, and changes take effect the next time a game starts. ${TWO_PLAYERS}`;
 
   return { parts: [speed, live, groups], how };
 }
+
+const TWO_PLAYERS =
+  "For two players, have both controllers in before you press Play. In a Skylanders game, player 2 joins once a second figure is on the portal.";
 
 const STEAM = "Steam is open and can keep a controller to itself. Close Steam, then try again.";
 
@@ -625,7 +628,8 @@ export async function renderController(): Promise<View> {
   const how = document.createElement("div");
   how.className = "note plain";
   how.textContent =
-    "One layout works in every emulator. A pad plugged in that no player has takes the place of the first player whose pad is missing when you press Play. A player set to No controller keeps none. A virtual joystick such as vJoy only plays once you pick it. Changes take effect the next time a game starts.";
+    "One layout works in every emulator. A pad plugged in that no player has takes the place of the first player whose pad is missing when you press Play. A player set to No controller keeps none. A virtual joystick such as vJoy only plays once you pick it. Changes take effect the next time a game starts. " +
+    TWO_PLAYERS;
 
   if (isKeyboard(pad)) {
     const layout = await keyboardLayout();
