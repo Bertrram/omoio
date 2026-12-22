@@ -8,6 +8,8 @@
 //! - Player 1 is the Wii U GamePad, which most games expect to be there, but a
 //!   Pro Controller in the few games that need one (`PRO_FIRST`).
 //! - Players 2 to 4 are Wii U Pro Controllers, which multiplayer games take.
+//! - A game can be told in its settings who has the GamePad instead, which
+//!   leaves everyone else on Pro Controllers (`GAMEPAD_CHOICES`).
 //!
 //! An Xbox-style pad is an XInput one, named by its slot. Cemu's XInput pad is
 //! known by the slot number alone, so a file can name a slot before a pad is
@@ -77,10 +79,23 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// GamePad's screen is lost.
 pub const PRO_FIRST: [&str; 2] = ["0005000010181f00", "000500001017c600"];
 
-/// Player 1's file as each kind of controller, kept beside the others so the
-/// one a game needs can become `controller0.xml` as the game starts.
-const FIRST_AS_GAMEPAD: &str = "Player 1 GamePad.xml";
-const FIRST_AS_PRO: &str = "Player 1 Pro Controller.xml";
+/// Who has the GamePad in a game, as its settings sheet shows it: a player
+/// by their place, and nobody last. One GamePad at most, as on a Wii U.
+pub const GAMEPAD_CHOICES: [&str; PLAYERS + 1] = ["Player 1", "Player 2", "Player 3", "Player 4", "Nobody"];
+
+/// Player 1 as the Pro Controller of a game in `PRO_FIRST`, with its d-pad
+/// taken from the stick. Kept beside the others like the files `kept_as`
+/// names, so the one a game needs can become `controller0.xml` as it starts.
+const FIRST_AS_PRO: &str = "Player 1 Pro Controller, stick as d-pad.xml";
+
+/// Where a player's file as this kind of controller is kept.
+fn kept_as(player: usize, kind: Kind) -> String {
+    let kind = match kind {
+        Kind::GamePad => "GamePad",
+        Kind::Pro => "Pro Controller",
+    };
+    format!("Player {} {kind}.xml", player + 1)
+}
 
 /// The Wii U's buttons with the place each sits, in the order of the
 /// GamePad's `ButtonId`, which counts from 1. They sit where Nintendo's pads
@@ -612,34 +627,55 @@ fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bo
     ))
 }
 
-/// One file per player, counted from 0 as Cemu names them, and player 1's
-/// again as both kinds of controller. `readers` goes with `players`.
+/// One file per player, counted from 0 as Cemu names them, and each again as
+/// both kinds of controller. `readers` goes with `players`.
 fn write_all(dir: &Path, players: &[Player], readers: &[Option<Reader>]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let reader = |index: usize| readers.get(index).and_then(Option::as_ref);
     for (index, player) in players.iter().enumerate().take(PLAYERS) {
         let text = profile(Kind::for_player(index), player, reader(index), false);
         std::fs::write(dir.join(format!("controller{index}.xml")), text)?;
+        for kind in [Kind::GamePad, Kind::Pro] {
+            std::fs::write(dir.join(kept_as(index, kind)), profile(kind, player, reader(index), false))?;
+        }
     }
     if let Some(first) = players.first() {
-        std::fs::write(dir.join(FIRST_AS_GAMEPAD), profile(Kind::GamePad, first, reader(0), false))?;
         std::fs::write(dir.join(FIRST_AS_PRO), profile(Kind::Pro, first, reader(0), true))?;
     }
     Ok(())
 }
 
-/// Makes player 1 the kind of controller the game about to start needs: a
-/// Pro Controller for one in `PRO_FIRST`, the GamePad for any other. Cemu
-/// reads `controller0.xml` as the game starts, and each start sets it again.
-pub fn first_player(app: &AppHandle, pro: bool) -> Result<(), String> {
-    let dir = profile_dir(app)?;
-    let from = dir.join(if pro { FIRST_AS_PRO } else { FIRST_AS_GAMEPAD });
-    if !from.is_file() {
-        return Ok(());
+/// The player with the GamePad, counted from 0, or none: who was chosen for
+/// the game, or else nobody in one that needs player 1 on a Pro Controller
+/// (`pro_first`) and player 1 in any other.
+pub fn gamepad_player(chosen: Option<&str>, pro_first: bool) -> Option<usize> {
+    match chosen.and_then(|chosen| GAMEPAD_CHOICES.iter().position(|&choice| choice == chosen)) {
+        Some(player) => (player < PLAYERS).then_some(player),
+        None => (!pro_first).then_some(0),
     }
-    std::fs::copy(from, dir.join("controller0.xml"))
-        .map(|_| ())
-        .map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())
+}
+
+/// Makes each player the kind of controller they are in the game about to
+/// start: the GamePad for `gamepad`, a Pro Controller for the others. Cemu
+/// reads the files as the game starts, and each start sets them again.
+pub fn seat(app: &AppHandle, gamepad: Option<usize>, pro_first: bool) -> Result<(), String> {
+    seat_in(&profile_dir(app)?, gamepad, pro_first).map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())
+}
+
+fn seat_in(dir: &Path, gamepad: Option<usize>, pro_first: bool) -> std::io::Result<()> {
+    for player in 0..PLAYERS {
+        let from = dir.join(if gamepad == Some(player) {
+            kept_as(player, Kind::GamePad)
+        } else if player == 0 && pro_first {
+            FIRST_AS_PRO.to_string()
+        } else {
+            kept_as(player, Kind::Pro)
+        });
+        if from.is_file() {
+            std::fs::copy(from, dir.join(format!("controller{player}.xml")))?;
+        }
+    }
+    Ok(())
 }
 
 fn profile_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -826,8 +862,45 @@ mod tests {
         assert!(pro.contains("<mapping>12</mapping>\n\t\t\t\t<button>39</button>"), "d-pad up from the stick: {pro}");
         assert!(pro.contains("<mapping>18</mapping>\n\t\t\t\t<button>39</button>"), "stick up: {pro}");
         assert!(!pro.contains("<button>0</button>"), "the pad's own d-pad has no button: {pro}");
-        let gamepad = std::fs::read_to_string(dir.join(FIRST_AS_GAMEPAD)).unwrap();
+        let gamepad = std::fs::read_to_string(dir.join(kept_as(0, Kind::GamePad))).unwrap();
         assert_eq!(gamepad, std::fs::read_to_string(dir.join("controller0.xml")).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_gamepad_goes_to_who_was_chosen_and_the_rest_are_pro_controllers() {
+        assert_eq!(gamepad_player(None, false), Some(0), "as before in most games");
+        assert_eq!(gamepad_player(None, true), None, "as before in Trap Team");
+        assert_eq!(gamepad_player(Some("Player 1"), true), Some(0));
+        assert_eq!(gamepad_player(Some("Player 2"), false), Some(1));
+        assert_eq!(gamepad_player(Some("Nobody"), false), None);
+        assert_eq!(gamepad_player(Some("Player 9"), false), Some(0), "not a choice");
+
+        let dir = scratch("gamepad");
+        let players: Vec<Player> = (1..=4).map(|slot| Player::on(xinput(slot))).collect();
+        let readers: Vec<Option<Reader>> = players.iter().map(|p| xinput_slot(&p.pad).map(Reader::XInput)).collect();
+        write_all(&dir, &players, &readers).unwrap();
+        let seated = |gamepad, pro_first| {
+            seat_in(&dir, gamepad, pro_first).unwrap();
+            (0..PLAYERS)
+                .map(|player| std::fs::read_to_string(dir.join(format!("controller{player}.xml"))).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let before: Vec<String> = (0..PLAYERS)
+            .map(|player| std::fs::read_to_string(dir.join(format!("controller{player}.xml"))).unwrap())
+            .collect();
+        assert_eq!(seated(Some(0), false), before, "nothing chosen changes nothing");
+        let trap_team = seated(None, true);
+        assert_eq!(trap_team[0], std::fs::read_to_string(dir.join(FIRST_AS_PRO)).unwrap());
+        assert_eq!(trap_team[1..], before[1..]);
+
+        let second = seated(Some(1), false);
+        assert!(second[1].contains("<type>Wii U GamePad</type>"));
+        assert!(second[1].contains("<uuid>1</uuid>"), "still player 2's own pad");
+        for player in [0, 2, 3] {
+            assert!(second[player].contains("<type>Wii U Pro Controller</type>"));
+        }
+        assert!(second[0].contains("<button>0</button>"), "the pad's own d-pad outside Trap Team");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -909,7 +982,7 @@ mod tests {
         assert!(pro.contains(&entry(18, 45)), "stick up: {pro}");
         assert!(pro.contains(&entry(13, 39)), "d-pad down from the stick: {pro}");
         assert!(!pro.contains("<button>11</button>"), "the pad's own d-pad has no button: {pro}");
-        let gamepad = std::fs::read_to_string(dir.join(FIRST_AS_GAMEPAD)).unwrap();
+        let gamepad = std::fs::read_to_string(dir.join(kept_as(0, Kind::GamePad))).unwrap();
         assert!(gamepad.contains(&entry(11, 11)), "as the GamePad the d-pad is the d-pad: {gamepad}");
         let two = std::fs::read_to_string(dir.join("controller1.xml")).unwrap();
         assert!(two.contains("<api>XInput</api>"), "an Xbox pad beside it stays XInput: {two}");
@@ -1154,7 +1227,7 @@ mod tests {
         let readers: Vec<Option<Reader>> = players.iter().map(|p| reader_for(p, &[dualsense_hid()], &no_ids)).collect();
         write_all(&dir, &players, &readers).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("controller0.xml")).unwrap(), gamepad);
-        assert_eq!(std::fs::read_to_string(dir.join(FIRST_AS_GAMEPAD)).unwrap(), gamepad);
+        assert_eq!(std::fs::read_to_string(dir.join(kept_as(0, Kind::GamePad))).unwrap(), gamepad);
         assert_eq!(std::fs::read_to_string(dir.join("controller1.xml")).unwrap(), pro);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1289,7 +1362,7 @@ mod tests {
         assert!(pro.contains(&entry(18, u64::from(b'W'))), "stick up: {pro}");
         assert!(pro.contains(&entry(22, 0x26)), "right stick up on the up arrow: {pro}");
         assert!(!pro.contains(&format!("<button>{}</button>", b'1')), "1 to 4 have no button here: {pro}");
-        let gamepad = std::fs::read_to_string(dir.join(FIRST_AS_GAMEPAD)).unwrap();
+        let gamepad = std::fs::read_to_string(dir.join(kept_as(0, Kind::GamePad))).unwrap();
         assert!(gamepad.contains(&entry(11, u64::from(b'1'))), "as the GamePad the d-pad is 1 to 4: {gamepad}");
         assert_eq!(gamepad, std::fs::read_to_string(dir.join("controller0.xml")).unwrap());
 

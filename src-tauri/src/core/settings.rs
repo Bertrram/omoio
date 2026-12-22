@@ -82,6 +82,10 @@ pub struct Settings {
     /// settings sheet shows. Only games someone chose for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub vsyncs: std::collections::BTreeMap<String, String>,
+    /// Who has the GamePad in a Wii U game, by title id, in the words the
+    /// game settings sheet shows. Only games someone chose for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub gamepads: std::collections::BTreeMap<String, String>,
     /// Cemu's own VSync from before Omoio changed it for a game, put back
     /// for the next game that has none chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,6 +144,7 @@ impl Default for Settings {
             portal_button: default_portal_button(),
             mouse_aims: Default::default(),
             vsyncs: Default::default(),
+            gamepads: Default::default(),
             vsync_kept: None,
             game_language: None,
             language_kept: Default::default(),
@@ -201,6 +206,7 @@ mod tests {
             portal_button: "Back".to_string(),
             mouse_aims: [("0005000010181f00".to_string(), "Right stick".to_string())].into(),
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
+            gamepads: [("0005000010181f00".to_string(), "Player 2".to_string())].into(),
             vsync_kept: Some("0".to_string()),
             game_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
@@ -219,6 +225,7 @@ mod tests {
         assert!(loaded.tuned);
         assert_eq!(loaded.tuned_scale, Some(200));
         assert_eq!(loaded.mouse_aims["0005000010181f00"], "Right stick");
+        assert_eq!(loaded.gamepads["0005000010181f00"], "Player 2");
         assert_eq!(loaded.recent_figures, ["Whirlwind.sky"]);
         assert_eq!(loaded.recent_infinity, ["Mr. Incredible.bin"], "each menu's own");
         assert_eq!(loaded.game_language.as_deref(), Some("de"));

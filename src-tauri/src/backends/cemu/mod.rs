@@ -59,22 +59,27 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     // Cemu has run it, and a game's first start is when it needs this.
     let pro = crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
         || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()));
-    let _ = controllers::first_player(app, pro);
+    let chosen = gamepad_choice(app, game);
+    let gamepad = controllers::gamepad_player(chosen.as_deref(), pro);
+    let _ = controllers::seat(app, gamepad, pro);
     // Cemu gives each Pro Controller the first WPAD channel free, in the
     // order of its files (`InputManager::set_controller`,
     // src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
-    // player 1 is a Pro Controller and on channel 0 otherwise. Trap Team is
-    // the one game where it is 1, and the one where a second player's
-    // buttons were reported dead (Discord, Zero and Spruceee); written down
-    // so a report says which way the game started.
+    // player 1 is a Pro Controller and on channel 0 when they have the
+    // GamePad. Unless told otherwise Trap Team is the one game where it is
+    // 1, and the one where a second player's buttons were reported dead
+    // (Discord, Zero and Spruceee); written down so a report says which way
+    // the game started.
     crate::omoio_log::line(&format!(
-        "Cemu: {} starts with player 1 as {}",
+        "Cemu: {} starts with {}{}",
         game.title,
-        if pro {
-            "a Pro Controller on WPAD channel 0, player 2 on channel 1"
-        } else {
-            "the GamePad, player 2 on WPAD channel 0"
-        }
+        match gamepad {
+            Some(0) => "player 1 on the GamePad, player 2 on WPAD channel 0".to_string(),
+            Some(1) => "player 1 on WPAD channel 0, player 2 on the GamePad".to_string(),
+            Some(other) => format!("players 1 and 2 on WPAD channels 0 and 1, player {} on the GamePad", other + 1),
+            None => "players 1 and 2 on WPAD channels 0 and 1, nobody on the GamePad".to_string(),
+        },
+        if chosen.is_some() { ", as chosen for this game" } else { "" }
     ));
     // The game's own folder or .wua, so Cemu reads its meta and starts it
     // as a proper title rather than in the standalone mode it keeps for
@@ -453,6 +458,35 @@ fn mouse_aim_option() -> crate::core::game_settings::Setting {
         max: 0,
         common: true,
     }
+}
+
+/// The game settings sheet's key for who has the GamePad, kept in Omoio's
+/// settings as what the mouse turns is.
+const GAMEPAD: &str = "Controls\nGamePad";
+
+fn gamepad_option() -> crate::core::game_settings::Setting {
+    crate::core::game_settings::Setting {
+        key: GAMEPAD.to_string(),
+        group: "Controls".to_string(),
+        name: "GamePad".to_string(),
+        label: "Who has the GamePad".to_string(),
+        hint: "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, \
+               except in Skylanders Trap Team, where nobody does because its language screen doesn't \
+               answer the GamePad's buttons. If a game doesn't answer a player, try another."
+            .to_string(),
+        kind: "choice".to_string(),
+        choices: &controllers::GAMEPAD_CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+/// Who was chosen to have the GamePad in this game, if anyone was.
+fn gamepad_choice(app: &AppHandle, game: &Game) -> Option<String> {
+    let file = settings_file(app).ok()?;
+    Settings::load(&file).gamepads.remove(&game.title_id)
 }
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1376,6 +1410,7 @@ impl super::EmulatorBackend for Cemu {
     fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<crate::core::game_settings::GameSettings, String> {
         let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
         let mut options = game_profile::options();
+        options.push(gamepad_option());
         options.push(mouse_aim_option());
         options.push(vsync_option());
         let mut chosen = game_profile::read(&install_dir(app)?, &title_id);
@@ -1385,6 +1420,9 @@ impl super::EmulatorBackend for Cemu {
         let own = settings_file(app).map(|file| Settings::load(&file)).unwrap_or_default();
         if let Some(vsync) = own.vsyncs.get(&game.title_id) {
             chosen.insert(VSYNC.to_string(), vsync.clone());
+        }
+        if let Some(player) = own.gamepads.get(&game.title_id) {
+            chosen.insert(GAMEPAD.to_string(), player.clone());
         }
         Ok(crate::core::game_settings::GameSettings {
             emulator: "Cemu".to_string(),
@@ -1407,9 +1445,15 @@ impl super::EmulatorBackend for Cemu {
             .remove(MOUSE_AIM)
             .filter(|aim| crate::keyboard_pad::AIM_CHOICES.contains(&aim.as_str()));
         let vsync = chosen.remove(VSYNC).filter(|vsync| VSYNC_CHOICES.contains(&vsync.as_str()));
+        let gamepad = chosen
+            .remove(GAMEPAD)
+            .filter(|player| controllers::GAMEPAD_CHOICES.contains(&player.as_str()));
         let file = settings_file(app)?;
         let mut settings = Settings::load(&file);
-        if settings.mouse_aims.get(&game.title_id) != aim.as_ref() || settings.vsyncs.get(&game.title_id) != vsync.as_ref() {
+        if settings.mouse_aims.get(&game.title_id) != aim.as_ref()
+            || settings.vsyncs.get(&game.title_id) != vsync.as_ref()
+            || settings.gamepads.get(&game.title_id) != gamepad.as_ref()
+        {
             match aim {
                 Some(aim) => settings.mouse_aims.insert(game.title_id.clone(), aim),
                 None => settings.mouse_aims.remove(&game.title_id),
@@ -1417,6 +1461,10 @@ impl super::EmulatorBackend for Cemu {
             match vsync {
                 Some(vsync) => settings.vsyncs.insert(game.title_id.clone(), vsync),
                 None => settings.vsyncs.remove(&game.title_id),
+            };
+            match gamepad {
+                Some(player) => settings.gamepads.insert(game.title_id.clone(), player),
+                None => settings.gamepads.remove(&game.title_id),
             };
             settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())?;
         }
