@@ -6,8 +6,10 @@
 //! Activision's. Omoio decrypts only a copy in memory: a trap, for the
 //! villain it holds, and a Skylander or Creation Crystal, for how far it has
 //! come (`progress`; Bertram allowed reading every figure on 22 December
-//! 2026). Figure data is never written. The one write is `with_variant`,
-//! which puts the game's own variant on a figure no game has written to yet.
+//! 2026). No figure a player has is ever written data to. The one write is
+//! `with_variant`, which puts the game's own variant on a figure no game has
+//! written to yet. A duel's loan figures, files of Omoio's own, are made in
+//! core/loan.rs.
 //!
 //! The game keeps its data twice, in two areas it writes in turn, so a
 //! figure is never left half written. An area is the 21 data blocks of seven
@@ -44,14 +46,14 @@ use md5::{Digest, Md5};
 use serde::Serialize;
 
 pub const SIZE: usize = 1024;
-const BLOCK: usize = 16;
+pub(super) const BLOCK: usize = 16;
 const AREA: usize = 21 * BLOCK;
 
 /// The sentence every key is made with, with a space before and after.
 const SENTENCE: &[u8; 0x35] = b" Copyright (C) 2010 Activision. All Rights Reserved. ";
 
 /// The block each area starts at.
-const AREA_STARTS: [usize; 2] = [8, 36];
+pub(super) const AREA_STARTS: [usize; 2] = [8, 36];
 
 /// The figure's id, which says what it is, and its variant.
 pub fn id(figure: &[u8; SIZE]) -> u16 {
@@ -63,25 +65,30 @@ pub fn variant(figure: &[u8; SIZE]) -> u16 {
 }
 
 /// Whether block `index` is a sector's last, which holds the tag's keys.
-fn sector_end(index: usize) -> bool {
+pub(super) fn sector_end(index: usize) -> bool {
     index % 4 == 3
+}
+
+/// The cipher of block `index`, under the key its figure's first two blocks
+/// make.
+pub(super) fn cipher(figure: &[u8; SIZE], index: usize) -> Aes128 {
+    let mut seed = [0u8; 0x56];
+    seed[..0x20].copy_from_slice(&figure[..0x20]);
+    seed[0x20] = index as u8;
+    seed[0x21..].copy_from_slice(SENTENCE);
+    Aes128::new(&Md5::digest(seed))
 }
 
 /// A copy of the figure with every encrypted block decrypted. Blocks no game
 /// has written are all zero and stay so.
 pub fn decrypted(figure: &[u8; SIZE]) -> [u8; SIZE] {
-    let mut seed = [0u8; 0x56];
-    seed[..0x20].copy_from_slice(&figure[..0x20]);
-    seed[0x21..].copy_from_slice(SENTENCE);
     let mut out = *figure;
     for (index, block) in out.chunks_exact_mut(BLOCK).enumerate() {
         if index < 8 || sector_end(index) || block.iter().all(|&byte| byte == 0) {
             continue;
         }
-        seed[0x20] = index as u8;
-        let cipher = Aes128::new(&Md5::digest(seed));
         let block: &mut aes::Block = block.try_into().expect("a block is 16 bytes");
-        cipher.decrypt_block(block);
+        cipher(figure, index).decrypt_block(block);
     }
     out
 }
@@ -393,7 +400,7 @@ mod tests {
     use aes::cipher::BlockCipherEncrypt;
 
     /// The game's side, for the tests only: encrypts what the game would
-    /// have written. Omoio itself never encrypts or writes a figure.
+    /// have written. Omoio itself encrypts a duel's loan figures only.
     fn encrypted(plain: &[u8; SIZE]) -> [u8; SIZE] {
         let mut seed = [0u8; 0x56];
         seed[..0x20].copy_from_slice(&plain[..0x20]);

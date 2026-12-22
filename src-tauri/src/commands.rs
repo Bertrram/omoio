@@ -1038,7 +1038,9 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 
     // An emulator installed before Omoio put the runtime in first can't start
     // without it.
-    crate::vc_runtime::ensure()?;
+    if backend.needs_vc_runtime() {
+        crate::vc_runtime::ensure()?;
+    }
 
     // A Wii U disc image imported before Omoio read its product code goes by
     // its file's name, which may not say which game it is. Read now, as the
@@ -1059,6 +1061,8 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // One game at a time: starting another ends the one already running, with
     // its play time and its log kept before this one takes its place.
     crate::session::end_game(&app);
+    // Any the game before still held open as it ended.
+    crate::duel_loans::tidy(&app);
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;
@@ -2542,6 +2546,7 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 #[tauri::command]
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
+    crate::duel_loans::turn_away(Path::new(&figure))?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
     crate::portal_menu::correct(&app, Path::new(&figure));
     let path = figure.clone();

@@ -92,6 +92,10 @@ FunctionEnd
 ; other things, when the checkbox that already exists is ticked. Left unticked,
 ; they stay for a reinstall to find.
 ;
+; Figures lent for a duel are never kept, so any still there go either way,
+; by the name Omoio gives them (duel_loans.rs). Their folder goes if that
+; empties it.
+;
 ; The user's games are never touched. The install folder is one the user can
 ; type, and a games folder can be made inside it, so what goes goes by name:
 ; each folder and file here is one Omoio makes. The emulators are always in
@@ -134,6 +138,9 @@ FunctionEnd
     ${OrIf} $DeleteAppDataCheckboxState = 1
       !insertmacro OMOIO_REMOVE_GAME_SHORTCUTS "$DESKTOP" "$INSTDIR\${MAINBINARYNAME}.exe"
     ${EndIf}
+
+    Delete "$APPDATA\Omoio\duel-loans\omoio-loan-*.sky"
+    RMDir "$APPDATA\Omoio\duel-loans"
 
     ${If} $DeleteAppDataCheckboxState = 1
       RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\games\shortcuts"

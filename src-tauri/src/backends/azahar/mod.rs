@@ -184,6 +184,11 @@ impl super::EmulatorBackend for Azahar {
         Ok(describe(file, found))
     }
 
+    /// The build Omoio installs is made without it (release.rs).
+    fn needs_vc_runtime(&self) -> bool {
+        false
+    }
+
     /// The ones Azahar doesn't play too, so a scan can say it found them.
     fn is_game_file(&self, name: &str) -> bool {
         is_named(Path::new(name))

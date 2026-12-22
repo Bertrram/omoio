@@ -6,6 +6,7 @@ mod commands;
 mod controllers;
 mod cursor;
 mod dsu;
+mod duel_loans;
 pub mod core;
 mod event_log;
 mod hardware;
@@ -126,6 +127,7 @@ pub fn run() {
             big_picture::start(app.handle());
             figure_pictures::tidy(app.handle());
             commands::tidy_unpacking(app.handle());
+            duel_loans::tidy_left(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

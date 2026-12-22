@@ -63,6 +63,12 @@ pub trait EmulatorBackend: Sync {
 
     fn identify(&self, path: &Path) -> Result<Game, String>;
 
+    /// Whether the emulator runs on Microsoft's Visual C++ runtime, which
+    /// takes administrator rights to put in.
+    fn needs_vc_runtime(&self) -> bool {
+        true
+    }
+
     /// Whether a file, by its name alone, is a whole game of this console's
     /// that a scan of a drive should take, such as a Wii U .wua. A scan meets
     /// thousands of files, so this must not open them.
