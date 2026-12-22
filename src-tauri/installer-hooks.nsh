@@ -104,6 +104,17 @@ FunctionEnd
 ;
 ; RPCS3 finds games by itself in the games folder inside its own, so that one
 ; may hold the player's, and only what RPCS3 puts in it goes.
+;
+; Up to 0.4.0 the games folder could be chosen inside one of Omoio's own.
+; Omoio leaves a file in each that holds games (own_folders.rs), and such a
+; folder stays whole.
+!define OMOIO_HOLDS_GAMES "holds-your-games.txt"
+
+!macro OMOIO_REMOVE_FOLDER folder
+  ${IfNot} ${FileExists} "${folder}\${OMOIO_HOLDS_GAMES}"
+    RMDir /r "${folder}"
+  ${EndIf}
+!macroend
 
 ; The desktop shortcuts to games that Omoio made (src/start_game.rs) run its
 ; main program, so any shortcut there that does goes with it. The template
@@ -143,34 +154,36 @@ FunctionEnd
     RMDir "$APPDATA\Omoio\duel-loans"
 
     ${If} $DeleteAppDataCheckboxState = 1
-      RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\games\shortcuts"
-      Delete "$LOCALAPPDATA\Omoio\rpcs3\games\Disc Games Can Be Put Here For Automatic Detection.txt"
-      FindFirst $0 $1 "$LOCALAPPDATA\Omoio\rpcs3\*"
-      ${DoUntil} $1 == ""
-        ${If} $1 != "."
-        ${AndIf} $1 != ".."
-        ${AndIf} $1 != "games"
-          RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\$1"
-          Delete "$LOCALAPPDATA\Omoio\rpcs3\$1"
-        ${EndIf}
-        FindNext $0 $1
-      ${Loop}
-      FindClose $0
-      RMDir "$LOCALAPPDATA\Omoio\rpcs3\games"
-      RMDir "$LOCALAPPDATA\Omoio\rpcs3"
-      RMDir /r "$LOCALAPPDATA\Omoio\cemu"
-      RMDir /r "$LOCALAPPDATA\Omoio\dolphin"
-      RMDir /r "$LOCALAPPDATA\Omoio\azahar"
-      RMDir /r "$LOCALAPPDATA\Omoio\tools"
-      RMDir /r "$LOCALAPPDATA\Omoio\picture-copy"
+      ${IfNot} ${FileExists} "$LOCALAPPDATA\Omoio\rpcs3\${OMOIO_HOLDS_GAMES}"
+        RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\games\shortcuts"
+        Delete "$LOCALAPPDATA\Omoio\rpcs3\games\Disc Games Can Be Put Here For Automatic Detection.txt"
+        FindFirst $0 $1 "$LOCALAPPDATA\Omoio\rpcs3\*"
+        ${DoUntil} $1 == ""
+          ${If} $1 != "."
+          ${AndIf} $1 != ".."
+          ${AndIf} $1 != "games"
+            RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\$1"
+            Delete "$LOCALAPPDATA\Omoio\rpcs3\$1"
+          ${EndIf}
+          FindNext $0 $1
+        ${Loop}
+        FindClose $0
+        RMDir "$LOCALAPPDATA\Omoio\rpcs3\games"
+        RMDir "$LOCALAPPDATA\Omoio\rpcs3"
+      ${EndIf}
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\cemu"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\dolphin"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\azahar"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\tools"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\picture-copy"
       RMDir "$LOCALAPPDATA\Omoio"
       RMDir "$INSTDIR"
 
-      RMDir /r "$APPDATA\Omoio\covers"
-      RMDir /r "$APPDATA\Omoio\figure-pictures"
-      RMDir /r "$APPDATA\Omoio\figures"
-      RMDir /r "$APPDATA\Omoio\logs"
-      RMDir /r "$APPDATA\Omoio\saves"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\covers"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\figure-pictures"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\figures"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\logs"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\saves"
       Delete "$APPDATA\Omoio\*.json"
       Delete "$APPDATA\Omoio\*.json.*"
       Delete "$APPDATA\Omoio\picture-copy.txt"

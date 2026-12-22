@@ -13,6 +13,7 @@ mod hardware;
 mod keyboard_pad;
 mod leftovers;
 mod omoio_log;
+mod own_folders;
 mod own_portal;
 pub mod import;
 mod net;
@@ -135,6 +136,7 @@ pub fn run() {
             commands::tidy_unpacking(app.handle());
             commands::finish_moving_saves(app.handle());
             duel_loans::tidy_left(app.handle());
+            own_folders::mark(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
