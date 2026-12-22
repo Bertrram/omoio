@@ -376,6 +376,8 @@ export interface Settings {
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
   auto_update_emulators: boolean;
+  /// Skylanders among the places at the top, once one has been played.
+  show_skylanders: boolean;
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -406,6 +408,16 @@ export function setAutoUpdate(on: boolean): Promise<void> {
 
 export function setAutoUpdateEmulators(on: boolean): Promise<void> {
   return invoke("set_auto_update_emulators", { on });
+}
+
+export function setShowSkylanders(on: boolean): Promise<void> {
+  return invoke("set_show_skylanders", { on });
+}
+
+/// Whether Skylanders is a place: one has been played, and it isn't switched
+/// off.
+export function showsSkylanders(): Promise<boolean> {
+  return invoke("shows_skylanders");
 }
 
 export interface BigPictureState {

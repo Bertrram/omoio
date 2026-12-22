@@ -21,9 +21,11 @@ import {
   setKeepSessions,
   setRawgKey,
   setRegion,
+  setShowSkylanders,
   setStartFullscreen,
   setStartInBigPicture,
   setUsername,
+  showsSkylanders,
 } from "../api";
 import { menuButtonName, pickMenuButton } from "../components/menuButton";
 import { updateControls } from "../components/omoioUpdate";
@@ -154,7 +156,7 @@ async function coversPage(): Promise<HTMLElement[]> {
 /// What the menus over a game need: the button that opens them, and figure
 /// files the user already has.
 async function toysPage(): Promise<HTMLElement[]> {
-  const [places, had, name] = await Promise.all([getPlaces(), figures(), menuButtonName()]);
+  const [places, had, name, settings] = await Promise.all([getPlaces(), figures(), menuButtonName(), getSettings()]);
 
   const menu = row("Menu button", "Opens the portal, base and Toy Pad menus while playing. So do Insert and Tab.");
   const key = document.createElement("span");
@@ -189,7 +191,15 @@ async function toysPage(): Promise<HTMLElement[]> {
     }),
     button("Open folder", () => revealFolder(places.figures))
   );
-  return [section(null, menu.row, toys.row)];
+
+  const place = row("Show Skylanders at the top", "And in Big Picture, once you have played a Skylanders game.");
+  place.right.append(
+    toggle(settings.show_skylanders, async (on) => {
+      await setShowSkylanders(on);
+      store.setShowsSkylanders(await showsSkylanders());
+    })
+  );
+  return [section(null, menu.row, toys.row, place.row)];
 }
 
 /// How long session logs are kept and where, at the top of the Logs page.

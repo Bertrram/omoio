@@ -231,6 +231,8 @@ pub fn run() {
             commands::set_start_in_big_picture,
             commands::set_auto_update,
             commands::set_auto_update_emulators,
+            commands::set_show_skylanders,
+            commands::shows_skylanders,
             commands::pads_connected,
         ])
         .run(tauri::generate_context!())

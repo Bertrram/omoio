@@ -903,7 +903,7 @@ function moreRow(): HTMLElement {
     ],
     ["system", "System", "Computer and emulators", SYSTEM_ICON, () => openSettings("system")],
   ];
-  if (games().some((game) => game.toy === "skylanders")) {
+  if (store.get().showsSkylanders) {
     cards.splice(1, 0, ["skylanders", "Skylanders", "Levels, gold and time played", SKYLANDERS_ICON, () => open(skylandersScreen(kit, cap))]);
   }
   const items = cards.map(([id, title, sub, icon, run]) => {

@@ -18,6 +18,7 @@ import {
   onPadNotFound,
   onSessionKept,
   playingGame,
+  showsSkylanders,
 } from "./api";
 import { renderBigPicture } from "./bigpicture/bigPicture";
 import { showPlayingNote } from "./components/playingBar";
@@ -163,6 +164,8 @@ document.addEventListener("keydown", (event) => {
 getRpcs3Version().then((version) => store.setRpcs3Version(version));
 getFirmwareVersion().then((version) => store.setFirmwareVersion(version));
 emulatorVersions().then((versions) => store.setEmulators(versions));
+const askSkylanders = () => void showsSkylanders().then((shown) => store.setShowsSkylanders(shown));
+askSkylanders();
 // Omoio's own updates wait for the library, so the first moments after the
 // window opens go to showing it.
 listGames()
@@ -217,7 +220,10 @@ onGameStarted((playing) => {
   if (shown && shown.title !== playing.title) void listGames().then((games) => store.setGames(games));
 });
 // The ended game's play time is kept by then.
-void onSessionKept(() => void listGames().then((games) => store.setGames(games)));
+void onSessionKept(() => {
+  void listGames().then((games) => store.setGames(games));
+  askSkylanders();
+});
 onGameFullscreen((on) => store.setGameFullscreen(on));
 onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,

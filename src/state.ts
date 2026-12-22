@@ -42,6 +42,8 @@ export interface AppState {
   settingsPage: SettingsPage;
   /// The search over every page under Settings.
   settingsSearch: string;
+  /// Whether Skylanders is among the places, asked of the backend.
+  showsSkylanders: boolean;
   /// Which emulators are installed. `undefined` until they have been looked
   /// for.
   emulators: EmulatorVersion[] | undefined;
@@ -88,6 +90,7 @@ class Store {
     view: "library",
     settingsPage: "general",
     settingsSearch: "",
+    showsSkylanders: false,
     emulators: undefined,
     rpcs3Version: undefined,
     firmwareVersion: undefined,
@@ -135,6 +138,13 @@ class Store {
 
   setSettingsSearch(settingsSearch: string): void {
     this.state = { ...this.state, settingsSearch };
+    this.notify();
+  }
+
+  /// A place that is gone can't be the one on screen.
+  setShowsSkylanders(showsSkylanders: boolean): void {
+    const view = !showsSkylanders && this.state.view === "skylanders" ? "library" : this.state.view;
+    this.state = { ...this.state, showsSkylanders, view };
     this.notify();
   }
 

@@ -167,6 +167,28 @@ pub fn set_auto_update_emulators(app: AppHandle, on: bool) -> Result<(), String>
     settings.save(&file)
 }
 
+#[tauri::command]
+pub fn set_show_skylanders(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    settings.show_skylanders = on;
+    settings.save(&file)
+}
+
+/// Whether Skylanders is among the places at the top and in Big Picture.
+#[tauri::command]
+pub fn shows_skylanders(app: AppHandle) -> Result<bool, String> {
+    let library = Library::load(&library_path(&app)?);
+    let games: Vec<(&str, &str)> =
+        library.games().iter().map(|game| (game.title_id.as_str(), game.title.as_str())).collect();
+    Ok(crate::core::toys::shows_skylanders(
+        Settings::load(&settings_path(&app)?).show_skylanders,
+        &games,
+        &crate::core::playtime::read(&omoio_data_dir(&app)?)?,
+        &list_sessions(app, None)?,
+    ))
+}
+
 /// Whether Big Picture is up, and whether a game is waiting behind it.
 #[tauri::command]
 pub fn big_picture(app: AppHandle) -> crate::big_picture::State {

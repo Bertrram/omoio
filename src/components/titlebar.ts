@@ -76,7 +76,7 @@ export function renderTitlebar(): HTMLElement {
   // the time played aren't lost to the next change of anything else.
   let playingBar: HTMLElement | null = null;
   let playingId: string | null = null;
-  store.subscribe(({ view, playing, games }) => {
+  store.subscribe(({ view, playing, showsSkylanders }) => {
     if ((playing?.title_id ?? null) !== playingId) {
       playingId = playing?.title_id ?? null;
       playingBar?.remove();
@@ -87,8 +87,7 @@ export function renderTitlebar(): HTMLElement {
     for (const button of buttons) {
       const place = button.dataset.view as ViewId;
       const here = place === "settings" ? isSettings(view) : place === view;
-      // Only for someone with a Skylanders game.
-      if (place === "skylanders") button.classList.toggle("gone", !games?.some((game) => game.toy === "skylanders"));
+      if (place === "skylanders") button.classList.toggle("gone", !showsSkylanders);
       if (here) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }

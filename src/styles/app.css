@@ -1022,7 +1022,7 @@ button {
 .set {
   margin-top: var(--s5);
 }
-.set:first-child {
+.set:nth-child(1 of :not([hidden])) {
   margin-top: 0;
 }
 .set h2 {
