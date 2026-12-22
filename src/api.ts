@@ -387,6 +387,8 @@ export interface Settings {
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
   auto_update_emulators: boolean;
+  /// Leave the toy menus out of streams, recordings and screenshots.
+  hide_menu_from_capture: boolean;
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -409,6 +411,10 @@ export function setStartFullscreen(on: boolean): Promise<void> {
 
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
+}
+
+export function setHideMenuFromCapture(on: boolean): Promise<void> {
+  return invoke("set_hide_menu_from_capture", { on });
 }
 
 export function setAutoUpdate(on: boolean): Promise<void> {

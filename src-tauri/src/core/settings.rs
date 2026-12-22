@@ -69,6 +69,9 @@ pub struct Settings {
     /// a place on the pad. The home button unless the user picks another.
     #[serde(default = "default_portal_button")]
     pub portal_button: String,
+    /// Leave the toy menus out of streams, recordings and screenshots.
+    #[serde(default)]
+    pub hide_menu_from_capture: bool,
     /// What the mouse turns for a keyboard-and-mouse player, by title id,
     /// in the words the game settings sheet shows. Only games someone chose
     /// for; any other has the one keyboard_pad.rs picks for it.
@@ -133,6 +136,7 @@ impl Default for Settings {
             recent_infinity: Vec::new(),
             recent_toypad: Vec::new(),
             portal_button: default_portal_button(),
+            hide_menu_from_capture: false,
             mouse_aims: Default::default(),
             vsyncs: Default::default(),
             vsync_kept: None,
@@ -193,6 +197,7 @@ mod tests {
             recent_infinity: vec!["Mr. Incredible.bin".to_string()],
             recent_toypad: Vec::new(),
             portal_button: "Back".to_string(),
+            hide_menu_from_capture: true,
             mouse_aims: [("0005000010181f00".to_string(), "Right stick".to_string())].into(),
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
             vsync_kept: Some("0".to_string()),
@@ -206,6 +211,7 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
+        assert!(loaded.hide_menu_from_capture);
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
         assert_eq!(loaded.keep_sessions, 5);
@@ -243,6 +249,7 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
+        assert!(!loaded.hide_menu_from_capture);
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");
         let _ = std::fs::remove_file(&path);

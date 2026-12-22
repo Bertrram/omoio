@@ -20,6 +20,7 @@ import {
   setAutoUpdateEmulators,
   setGameLanguage,
   setGamesFolder,
+  setHideMenuFromCapture,
   setKeepSessions,
   setRegion,
   setStartFullscreen,
@@ -154,6 +155,12 @@ export async function renderSettings(): Promise<View> {
     toggle(settings.start_in_big_picture, (next) => setStartInBigPicture(next))
   );
 
+  const capture = row(
+    "Hide the figure menus from streams",
+    "Leaves the portal, base and Toy Pad menus out of streams, recordings and screenshots of your screen. Leave it off if you play this PC over a stream, or you won't see them yourself."
+  );
+  capture.right.appendChild(toggle(settings.hide_menu_from_capture, setHideMenuFromCapture));
+
   const games = row("Games folder", "Where archives are unpacked. Games imported as folders or disc images stay where they are.");
   const folderValue = value(places.games_folder ?? "Not chosen yet");
   folderValue.classList.add("path");
@@ -257,7 +264,7 @@ export async function renderSettings(): Promise<View> {
   languageRow.right.append(languageSaid, languageSelect);
 
   content.appendChild(section("Console", nameRow.row, regionRow.row, languageRow.row));
-  content.appendChild(section("Playing", fullscreen.row, bigPicture.row, games.row));
+  content.appendChild(section("Playing", fullscreen.row, bigPicture.row, capture.row, games.row));
 
   // ---- cover art ----
   const rawgRow = row(

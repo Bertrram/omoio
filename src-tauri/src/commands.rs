@@ -167,6 +167,14 @@ pub fn set_auto_update_emulators(app: AppHandle, on: bool) -> Result<(), String>
     settings.save(&file)
 }
 
+#[tauri::command]
+pub fn set_hide_menu_from_capture(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    settings.hide_menu_from_capture = on;
+    settings.save(&file)
+}
+
 /// Whether Big Picture is up, and whether a game is waiting behind it.
 #[tauri::command]
 pub fn big_picture(app: AppHandle) -> crate::big_picture::State {

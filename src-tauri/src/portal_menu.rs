@@ -825,6 +825,7 @@ fn open(app: &AppHandle) -> Result<(), String> {
             *built = Some(toy);
         }
         drop(built);
+        let _ = window.set_content_protected(hidden_from_capture(app));
         window.show().map_err(|e| e.to_string())?;
         let _ = window.set_focus();
         tell(app, true);
@@ -847,6 +848,7 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .skip_taskbar(true)
         .resizable(false)
         .focused(true)
+        .content_protected(hidden_from_capture(app))
         .position(position.x as f64 / scale, position.y as f64 / scale)
         .inner_size(size.width as f64 / scale, size.height as f64 / scale)
         .build()
@@ -854,6 +856,14 @@ fn open(app: &AppHandle) -> Result<(), String> {
     *BUILT_FOR.lock().unwrap() = Some(toy);
     crate::session::quiet_game(app);
     Ok(())
+}
+
+/// Whether the player keeps the menu out of streams and recordings. Windows
+/// then leaves the window out of what any program captures of the screen
+/// (WDA_EXCLUDEFROMCAPTURE, tao's `set_content_protection`), so a PC played
+/// over a stream of its own screen shows no menu either.
+fn hidden_from_capture(app: &AppHandle) -> bool {
+    data_dir(app).is_ok_and(|dir| Settings::load(&dir.join("settings.json")).hide_menu_from_capture)
 }
 
 /// Hides the menu. The game underneath carries on, and hears the pad again:

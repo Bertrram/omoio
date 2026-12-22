@@ -20,6 +20,7 @@ import {
   setCovers,
   setGameSettings,
   setCommunityPack,
+  setHideMenuFromCapture,
   setPortalButton,
   setRegion,
   setStartInBigPicture,
@@ -193,6 +194,18 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         row("gen:covers", "Real covers from RAWG", "Off", undefined, "Needs a free RAWG key, added in Settings on the desktop.")
       );
     }
+    rows.push(
+      switchRow(
+        "gen:capture",
+        "Hide the figure menus from streams",
+        settings.hide_menu_from_capture,
+        async (next) => {
+          await setHideMenuFromCapture(next);
+          settings.hide_menu_from_capture = next;
+        },
+        "Leaves the menus out of streams and recordings. Leave it off if you play this PC over a stream."
+      )
+    );
     const region = regions.find((choice) => choice.id === account.region);
     rows.push(
       row(
