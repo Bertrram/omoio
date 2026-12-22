@@ -5,9 +5,11 @@
 //!
 //! Figures are the user's own files, copied into Omoio's figures folder from
 //! Settings, or new ones of any character, which the emulator's own figure
-//! maker makes into the same folder. Omoio never writes figure data itself;
-//! a Trap Team trap is read, for the villain it holds, and a file the user
-//! brought only as far as its plain first blocks, to tell a Creation Crystal.
+//! maker makes into the same folder. Omoio never writes figure data itself.
+//! The menu reads a Trap Team trap, for the villain it holds, and a file the
+//! user brought only as far as its plain first blocks, to tell a Creation
+//! Crystal. The Skylanders page reads how far each Skylander has come
+//! (`used_skylanders`).
 //! Before a figure goes on, a copy of its file is kept aside (`back_up`).
 
 use crate::backends::{self, EmulatorBackend, Listed};
@@ -378,6 +380,60 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
         )
     });
     found
+}
+
+/// A Skylander the player has used, for the Skylanders page.
+#[derive(serde::Serialize)]
+pub struct UsedSkylander {
+    /// The file's name without its extension.
+    pub name: String,
+    pub id: u16,
+    pub variant: u16,
+    pub element: Option<Element>,
+    pub kind: Kind,
+    pub class: Option<Class>,
+    pub half: Option<figures::Half>,
+    /// Its picture and its element's symbol, from the user's own games.
+    pub picture: Option<PathBuf>,
+    pub symbol: Option<PathBuf>,
+    #[serde(flatten)]
+    pub progress: figure_data::Progress,
+}
+
+/// Every saved Skylander and Creation Crystal a game has written to, read
+/// for how far it has come. What each is comes from its own file, so ones
+/// the user brought are in it too.
+pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
+    let pictures = crate::figure_pictures::from_every_game(app);
+    let files = folder(app).ok().and_then(|dir| std::fs::read_dir(dir).ok());
+    files
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| is_figure(path) && path.metadata().is_ok_and(|file| file.is_file() && file.len() == figure_data::SIZE as u64))
+        .filter_map(|path| {
+            let figure = <[u8; figure_data::SIZE]>::try_from(std::fs::read(&path).ok()?.as_slice()).ok()?;
+            let progress = figure_data::progress(&figure)?;
+            let (id, variant) = (figure_data::id(&figure), figure_data::variant(&figure));
+            let element = figures::element(id);
+            Some(UsedSkylander {
+                name: path.file_stem()?.to_string_lossy().into_owned(),
+                id,
+                variant,
+                element,
+                kind: figures::kind(id),
+                class: figures::class(id),
+                half: figures::half(id),
+                picture: crate::figure_pictures::of_figure(&pictures, id, variant).cloned(),
+                symbol: element.and_then(|element| {
+                    let name = serde_json::to_value(element).ok()?;
+                    pictures.get(&format!("element-{}", name.as_str()?)).cloned()
+                }),
+                progress,
+            })
+        })
+        .collect()
 }
 
 /// A villain as the menu's villains tab shows it.

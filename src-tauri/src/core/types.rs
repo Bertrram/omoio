@@ -47,6 +47,10 @@ pub struct GameEntry {
     /// updates of its own (`EmulatorBackend::running_version`), so the pages
     /// show the one the patches are matched against.
     pub running_version: Option<String>,
+    /// How long it has been played in Omoio and when it was last, in Unix
+    /// seconds (core/playtime.rs). 0 for never.
+    pub played_seconds: u64,
+    pub last_played: u64,
     pub available: bool,
     /// Where an unavailable game was looked for, said without its whole
     /// path: the drive, and the folder or file's own name (`where_it_was`).

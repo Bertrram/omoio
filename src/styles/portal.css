@@ -2277,26 +2277,13 @@ body {
   color: var(--mute);
 }
 
-/* Each element's colour, for its drawing, its name under a figure's and
-   its tab, and the same for the kinds with an icon of their own. */
-.tint-air { --tint: var(--el-air); }
-.tint-earth { --tint: var(--el-earth); }
-.tint-fire { --tint: var(--el-fire); }
-.tint-water { --tint: var(--el-water); }
-.tint-life { --tint: var(--el-life); }
-.tint-undead { --tint: var(--el-undead); }
-.tint-magic { --tint: var(--el-magic); }
-.tint-tech { --tint: var(--el-tech); }
-.tint-light { --tint: var(--el-light); }
-.tint-dark { --tint: var(--el-dark); }
-.tint-kaos { --tint: var(--el-kaos); }
+/* The kinds with an icon of their own, as elements.css has the elements. */
 .tint-item { --tint: var(--kind-item); }
 .tint-adventure { --tint: var(--kind-adventure); }
 .tint-swapper { --tint: var(--kind-swapper); }
 .tint-land { --tint: var(--terrain-land); }
 .tint-sea { --tint: var(--terrain-sea); }
 .tint-sky { --tint: var(--terrain-sky); }
-.tint-none { --tint: var(--mute); }
 
 /* ---- naming one of the player's figures ---- */
 

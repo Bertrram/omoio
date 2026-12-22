@@ -152,6 +152,34 @@ pub fn pictures(app: &AppHandle, title_id: &str) -> Result<Pictures, String> {
     })
 }
 
+/// Every picture Omoio has read out of any of the user's games, by name,
+/// for a page that belongs to no one game. Where several games have one, it
+/// is the one of the game with the most, so most of them match.
+pub fn from_every_game(app: &AppHandle) -> BTreeMap<String, PathBuf> {
+    let all = data_dir(app).map(|dir| dir.join("figure-pictures")).and_then(|dir| std::fs::read_dir(dir).map_err(|e| e.to_string()));
+    let mut games: Vec<(PathBuf, Vec<String>)> =
+        all.into_iter().flatten().flatten().map(|entry| (entry.path(), png_names(&entry.path()))).collect();
+    games.sort_by_key(|(_, names)| names.len());
+    games
+        .into_iter()
+        .flat_map(|(folder, names)| names.into_iter().map(move |name| (name.clone(), folder.join(format!("{name}.png")))))
+        .collect()
+}
+
+/// A figure's picture among them: its own, or its plain version's, or any
+/// version's, as the portal menu picks it. A Creation Crystal's variant is
+/// its casing, so for one only its own will do.
+pub fn of_figure(pictures: &BTreeMap<String, PathBuf>, id: u16, variant: u16) -> Option<&PathBuf> {
+    let own = pictures.get(&format!("{id}-{variant:04x}"));
+    if crate::core::imaginators::is_crystal(id) {
+        return own;
+    }
+    own.or_else(|| {
+        let any = format!("{id}-");
+        pictures.range(any.clone()..).next().filter(|(name, _)| name.starts_with(&any)).map(|(_, file)| file)
+    })
+}
+
 fn fingerprint(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -484,6 +512,18 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_figure_gets_its_own_picture_or_its_plain_ones() {
+        let names = ["1-1801", "16-0000", "16-1801", "160-0000", "680-0002"];
+        let pictures = names.map(|name| (name.to_string(), PathBuf::from(name))).into();
+        let of = |id, variant| of_figure(&pictures, id, variant).and_then(|file| file.to_str());
+        assert_eq!(of(16, 0x1801), Some("16-1801"));
+        assert_eq!(of(16, 0x2805), Some("16-0000"));
+        assert_eq!(of(1, 0), Some("1-1801"));
+        assert_eq!(of(17, 0), None);
+        assert_eq!(of(680, 3), None, "a crystal's variant is its casing");
+    }
 
     #[test]
     fn only_plain_ids_become_folders() {

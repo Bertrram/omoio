@@ -1,4 +1,5 @@
 import "./styles/tokens.css";
+import "./styles/elements.css";
 import "./styles/portal.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
@@ -39,6 +40,7 @@ import adventureIcon from "./icons/adventures.svg";
 import itemIcon from "./icons/items.svg";
 import swapperIcon from "./icons/swappers.svg";
 import { image, node, svg } from "./menu/dom";
+import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { matches } from "./menu/search";
@@ -65,23 +67,6 @@ import { act, acting, inTurn } from "./menu/turns";
 
 /// How many tiles sit side by side, which is also how far up or down moves.
 const COLUMNS = 5;
-
-const ELEMENTS: [FigureElement, string][] = [
-  ["air", "Air"],
-  ["earth", "Earth"],
-  ["fire", "Fire"],
-  ["water", "Water"],
-  ["life", "Life"],
-  ["undead", "Undead"],
-  ["magic", "Magic"],
-  ["tech", "Tech"],
-  ["light", "Light"],
-  ["dark", "Dark"],
-];
-
-/// Kaos is an element of his own in Imaginators, held by the Kaos Sensei
-/// alone, so he has no tab of it: he is under Senseis.
-const ELEMENT_NAMES = new Map<FigureElement, string>([...ELEMENTS, ["kaos", "Kaos"]]);
 
 const KINDS: [FigureKind, string][] = [
   ["item", "Items"],
@@ -131,22 +116,11 @@ const MOVEMENT_NAMES: Record<Movement, string> = {
   teleport: "Teleport",
 };
 
-/// Omoio's own drawing for each element, for the kinds that have no icon,
-/// and for SuperChargers' terrains: a tyre, waves and a plane. Used until
-/// Omoio has read the game's own symbols out of the game, and for an element
-/// that game doesn't have. A child who can't read yet goes by the shape and
-/// colour, which the games use too.
+/// Omoio's own drawing for the kinds that have no icon, and for
+/// SuperChargers' terrains: a tyre, waves and a plane, beside those of the
+/// elements (elements.ts).
 const MARKS: Record<string, string> = {
-  air: `<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
-  earth: `<path d="M2 20 9 8l4 6 3-4 6 10z" fill="currentColor"/>`,
-  fire: `<path d="M12 2c1 4 6 6.5 6 12a6 6 0 0 1-12 0c0-2.6 1.3-4 2.5-5 0 2 .8 3.3 2 3.8C10 9 10.8 5 12 2z" fill="currentColor"/>`,
-  water: `<path d="M12 2.5c3.5 5 6.5 8.4 6.5 12a6.5 6.5 0 0 1-13 0c0-3.6 3-7 6.5-12z" fill="currentColor"/>`,
-  life: `<path d="M4 20C4 11 9 4 20 4c0 11-7 16-16 16zM4 20l9-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
-  undead: `<path fill-rule="evenodd" d="M12 2.5a8 8 0 0 0-8 8c0 2.8 1.3 4.6 3.2 5.7V20a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1v-3.8c1.9-1.1 3.2-2.9 3.2-5.7a8 8 0 0 0-8-8zM9 9.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zm6 0a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z" fill="currentColor"/>`,
-  magic: `<path d="m12 2 2.6 6.6 7.1.5-5.5 4.6 1.8 6.9L12 16.8l-6 3.8 1.8-6.9-5.5-4.6 7.1-.5z" fill="currentColor"/>`,
-  tech: `<circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>`,
-  light: `<path d="M12 6.2a5.8 5.8 0 1 1 0 11.6a5.8 5.8 0 1 1 0-11.6ZM10.05 5.69L12.00 0.70L13.95 5.69ZM15.08 6.16L19.99 4.01L17.84 8.92ZM18.31 10.05L23.30 12.00L18.31 13.95ZM17.84 15.08L19.99 19.99L15.08 17.84ZM13.95 18.31L12.00 23.30L10.05 18.31ZM8.92 17.84L4.01 19.99L6.16 15.08ZM5.69 13.95L0.70 12.00L5.69 10.05ZM6.16 8.92L4.01 4.01L8.92 6.16Z" fill="currentColor"/>`,
-  dark: `<path d="M14.6 2.4A10 10 0 1 0 21.8 16.6A8.3 8.3 0 0 1 14.6 2.4Z" fill="currentColor"/>`,
+  ...ELEMENT_MARKS,
   trap: `<path d="M12 2.5 17.5 9 12 17 6.5 9z" fill="currentColor"/><path d="M8 19.5h8M12 17v2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
   villain: `<path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>`,
   vehicle: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="m3.8 10.8 5.9.8m10.5-.8-5.9.8M12 14.4v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
@@ -155,13 +129,9 @@ const MARKS: Record<string, string> = {
   sky: `<path d="M12 2.2c.9 0 1.6 1.1 1.6 2.6v4.6l7.6 4.6v2.2l-7.6-2.4v4.1l2.3 1.8V22L12 21l-3.9 1v-2.3l2.3-1.8v-4.1l-7.6 2.4v-2.2l7.6-4.6V4.8c0-1.5.7-2.6 1.6-2.6z" fill="currentColor"/>`,
   supercharged: `<path d="M13.6 2 4.8 13.4h6.1L9.6 22l9.6-12.2h-6.3z" fill="currentColor"/>`,
   trophy: `<path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H4a3 3 0 0 0 3.3 4M17 5h3a3 3 0 0 1-3.3 4M12 13v4M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
-  figure: `<circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21a8 8 0 0 1 16 0z" fill="currentColor"/>`,
   special: `<path d="M12 2.5 14 10l7.5 2-7.5 2-2 7.5-2-7.5L2.5 12 10 10z" fill="currentColor"/>`,
   search: `<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5.5 5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
-  // Imaginators: Kaos's own element as a spiral, a Creation Crystal as a
-  // cut gem, and a Sensei as the knot of a belt.
-  kaos: `<path d="M10.5 12a1.5 1.5 0 0 1 3 0 3 3 0 0 1-6 0 4.5 4.5 0 0 1 9 0 6 6 0 0 1-12 0 7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
-  crystal: `<path d="M7 3h10l4.5 6L12 21.5 2.5 9z" fill="currentColor" opacity=".35"/><path d="M7 3h10l4.5 6L12 21.5 2.5 9zM2.5 9h19M9.2 3 7.8 9 12 21.5 16.2 9 14.8 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>`,
+  // A Sensei as the knot of a belt.
   sensei: `<path d="M2.5 8.5h19v4.5h-19z" fill="currentColor"/><path d="m10 12-3.2 9M14 12l3.2 9" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><rect x="8.8" y="6.8" width="6.4" height="8" rx="1.6" fill="currentColor"/>`,
 };
 
