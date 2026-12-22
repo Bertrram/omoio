@@ -517,6 +517,25 @@ body {
   padding: 16px 24px 18px 22px;
 }
 
+/* The columns need the room of a full HD screen to hold their names. The
+   window covers the monitor, so one with less room is one Windows has scaled
+   up, a laptop's or a TV's, and there they are drawn smaller. */
+@media (max-width: 1500px) {
+  .portal-body.portal-tray {
+    zoom: 0.9;
+  }
+}
+@media (max-width: 1360px) {
+  .portal-body.portal-tray {
+    zoom: 0.8;
+  }
+}
+@media (max-width: 1200px) {
+  .portal-body.portal-tray {
+    zoom: 0.62;
+  }
+}
+
 .portal-tray-main {
   display: flex;
   flex-direction: column;

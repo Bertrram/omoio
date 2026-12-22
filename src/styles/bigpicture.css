@@ -54,7 +54,7 @@ body.bp-on .bp {
   object-fit: cover;
   filter: blur(28px) saturate(1.3);
   transform: scale(1.12);
-  opacity: 0.6;
+  opacity: 0.45;
   transition:
     filter 400ms ease,
     transform 400ms var(--ease-out),
@@ -67,8 +67,8 @@ body.bp-on .bp {
   background:
     linear-gradient(
       to bottom,
-      color-mix(in srgb, var(--void) 45%, transparent),
-      color-mix(in srgb, var(--void) 78%, transparent) 55%,
+      color-mix(in srgb, var(--void) 55%, transparent),
+      color-mix(in srgb, var(--void) 82%, transparent) 40%,
       var(--void)
     );
   transition: opacity 400ms ease;
