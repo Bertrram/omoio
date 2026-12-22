@@ -6,10 +6,8 @@ import {
   getSettings,
   launchGame,
   launchWarning,
-  listSessions,
   onGameRefused,
   onGameStopped,
-  onSessionKept,
   onPadNotFound,
   padsConnected,
   padInput,
@@ -27,11 +25,13 @@ import {
 } from "../api";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
+import { byPlay, playedText, whenText, type LibrarySort } from "../playTime";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
 import { keycap } from "./keys";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
+import { skylandersScreen } from "./skylanders";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, type Category } from "./settings";
 
 /// Big Picture: Omoio for the sofa. The whole screen, big type, and every
@@ -62,6 +62,7 @@ const PLAY_ICON = `<svg viewBox="0 0 12 14" fill="currentColor" aria-hidden="tru
 const CHECK_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>`;
 const PAD_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.4l-.9 4.3a2.3 2.3 0 0 1-4 1L14.6 16H9.4L7 17.7a2.3 2.3 0 0 1-4-1l-.9-4.3A4.5 4.5 0 0 1 7.5 7z"/><path d="M7.8 10v3.2M6.2 11.6h3.2"/><circle cx="15.6" cy="10.8" r=".6" fill="currentColor"/><circle cx="17.2" cy="12.6" r=".6" fill="currentColor"/></svg>`;
 const LIBRARY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8.5 4v16"/></svg>`;
+const SKYLANDERS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="7.5" r="3.9"/><path d="M6.3 15.9a6.3 6.3 0 0 1 11.4 0"/><ellipse cx="12" cy="18.3" rx="9" ry="2.7"/></svg>`;
 const SETTINGS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="var(--raise)"/><circle cx="15" cy="12" r="2.2" fill="var(--raise)"/><circle cx="10" cy="17" r="2.2" fill="var(--raise)"/></svg>`;
 const SYSTEM_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></svg>`;
 
@@ -81,19 +82,6 @@ function formatSize(bytes: number): string {
   if (bytes <= 0) return "";
   const gb = bytes / 1024 ** 3;
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
-
-/// When a game was last played, in the words a person would use.
-function lastPlayedText(seconds: number): string {
-  const then = new Date(seconds * 1000);
-  const today = new Date();
-  const days = Math.round(
-    (new Date(today.toDateString()).getTime() - new Date(then.toDateString()).getTime()) / 86_400_000
-  );
-  if (days <= 0) return "Played today";
-  if (days === 1) return "Played yesterday";
-  if (days < 7) return `Played ${days} days ago`;
-  return `Played ${then.toLocaleDateString(undefined, { day: "numeric", month: "long" })}`;
 }
 
 function reducedMotion(): boolean {
@@ -150,8 +138,6 @@ let pads: Pad[] = [];
 let startInBigPicture = false;
 let libraryConsole: Console | "" = "";
 let drawnFor = "";
-/// When each game was last started, from the kept session logs.
-let lastPlayed = new Map<string, number>();
 const compat = new Map<string, Promise<Compatibility>>();
 
 function top(): Screen {
@@ -860,8 +846,7 @@ function spotlight(titleId: string): void {
   spot.dataset.game = titleId;
   const meta = h("div", "bp-spot-meta");
   meta.append(h("span", "", CONSOLE_SHORT[game.console]));
-  const when = lastPlayed.get(titleId);
-  if (when) meta.append(h("span", "", lastPlayedText(when)));
+  if (game.last_played) meta.append(h("span", "", `Played ${whenText(new Date(game.last_played * 1000))}`));
   // Room for a word or two here, so a game played in Omoio says only that;
   // its page gives the reason.
   const played = game.tested ? h("span", "bp-status go", game.tested.label) : null;
@@ -915,6 +900,9 @@ function moreRow(): HTMLElement {
     ],
     ["system", "System", "Computer and emulators", SYSTEM_ICON, () => openSettings("system")],
   ];
+  if (games().some((game) => game.toy === "skylanders")) {
+    cards.splice(1, 0, ["skylanders", "Skylanders", "Levels, gold and time played", SKYLANDERS_ICON, () => open(skylandersScreen(kit, cap))]);
+  }
   const items = cards.map(([id, title, sub, icon, run]) => {
     const card = navButton("bp-card", `more:${id}`, run, "more");
     card.innerHTML = `<span class="bp-card-icon">${icon}</span>`;
@@ -970,11 +958,17 @@ function homeGames(): Game[] {
     .filter((game) => game.set_up)
     .sort(
       (a, b) =>
-        (lastPlayed.get(b.title_id) ?? 0) - (lastPlayed.get(a.title_id) ?? 0) || a.title.localeCompare(b.title)
+        b.last_played - a.last_played || a.title.localeCompare(b.title)
     );
 }
 
 // ---- Library ----
+
+const SORTS: { value: LibrarySort; label: string }[] = [
+  { value: "usual", label: "Name" },
+  { value: "last", label: "Last played" },
+  { value: "most", label: "Most played" },
+];
 
 function library(): Screen {
   const screen: Screen = {
@@ -992,6 +986,16 @@ function library(): Screen {
         h("h1", "bp-page-title", "Library"),
         h("span", "bp-count", `${shown.length} ${shown.length === 1 ? "game" : "games"}`)
       );
+      if (all.length > 1) {
+        const { librarySort } = store.get();
+        const sort = navButton("bp-btn", "library:sort", async () => {
+          const picked = await pick("Sort by", SORTS, librarySort);
+          if (picked) store.setLibrarySort(picked as LibrarySort);
+          render(false);
+        });
+        sort.textContent = `Sort: ${SORTS.find(({ value }) => value === librarySort)!.label}`;
+        head.append(sort);
+      }
       const kinds = consoles();
       if (kinds.length > 1) {
         // Changed with the bumpers, and clicked with a mouse; the highlight
@@ -1038,7 +1042,7 @@ function library(): Screen {
 function libraryGames(): Game[] {
   return games()
     .filter((game) => !libraryConsole || game.console === libraryConsole)
-    .sort((a, b) => Number(b.set_up) - Number(a.set_up) || a.title.localeCompare(b.title));
+    .sort((a, b) => Number(b.set_up) - Number(a.set_up) || byPlay(store.get().librarySort)(a, b) || a.title.localeCompare(b.title));
 }
 
 // ---- a game's page ----
@@ -1116,8 +1120,8 @@ function gamePage(titleId: string, section: Section): Screen {
       const menuNote = game.portal_note ?? game.toy_note;
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
       if (game.figures_note) notes.append(h("p", "bp-page-note", game.figures_note));
-      const when = lastPlayed.get(titleId);
-      if (when) notes.append(h("p", "bp-page-quiet", lastPlayedText(when)));
+      const when = playedText(game);
+      if (when) notes.append(h("p", "bp-page-quiet", when));
       const runs = h("div", "bp-page-runs");
       notes.append(runs);
       void compatibility(game)?.then((result) => {
@@ -1173,23 +1177,13 @@ function render(entering: boolean): void {
 function drawnFrom(): string {
   const { games: all, playing, suspended, rpcs3Version, firmwareVersion } = store.get();
   return JSON.stringify([
-    all?.map((game) => [game.title_id, game.title, game.cover, game.available, game.set_up]),
+    all?.map((game) => [game.title_id, game.title, game.cover, game.available, game.set_up, game.played_seconds]),
     playing?.title_id,
     suspended,
     quitting,
     rpcs3Version,
     firmwareVersion,
   ]);
-}
-
-async function readSessions(): Promise<void> {
-  const sessions = await listSessions().catch(() => []);
-  const next = new Map<string, number>();
-  for (const session of sessions) {
-    const at = Number(session.started);
-    if (at > (next.get(session.title_id) ?? 0)) next.set(session.title_id, at);
-  }
-  lastPlayed = next;
 }
 
 async function readPads(): Promise<void> {
@@ -1211,7 +1205,7 @@ let arriving = false;
 async function arrive(): Promise<void> {
   if (arriving) return;
   arriving = true;
-  const [, settings] = await Promise.all([readSessions(), getSettings().catch(() => null), readPads()]);
+  const [settings] = await Promise.all([getSettings().catch(() => null), readPads()]);
   arriving = false;
   const { bigPicture: on, playing, suspended } = store.get();
   if (!on) return;
@@ -1304,16 +1298,7 @@ export function renderBigPicture(): HTMLElement {
     } else if (why && store.get().bigPicture) {
       say(why);
     }
-    void readSessions().then(() => {
-      if (showing) render(false);
-    });
-  });
-
-  // The ended game's record comes a few seconds after it stops.
-  void onSessionKept(() => {
-    void readSessions().then(() => {
-      if (showing) render(false);
-    });
+    if (showing) render(false);
   });
 
   // Said once and never over a game. Big Picture doesn't stop for a question

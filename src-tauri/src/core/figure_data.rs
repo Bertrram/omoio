@@ -3,9 +3,11 @@
 //! block of each sector of four are plain; every other block the game has
 //! written is encrypted with AES-128, under a key made with MD5 from the
 //! figure's first two blocks, the block's number and a fixed sentence of
-//! Activision's. Omoio decrypts only a copy, and the app reads traps only,
-//! for the villain each one holds. The one write is `with_variant`, which
-//! puts the game's own variant on an item no game has written to yet.
+//! Activision's. Omoio decrypts only a copy in memory: a trap, for the
+//! villain it holds, and a Skylander or Creation Crystal, for how far it has
+//! come (`progress`; Bertram allowed reading every figure on 22 December
+//! 2026). Figure data is never written. The one write is `with_variant`,
+//! which puts the game's own variant on an item no game has written to yet.
 //!
 //! The game keeps its data twice, in two areas it writes in turn, so a
 //! figure is never left half written. An area is the 21 data blocks of seven
@@ -23,7 +25,19 @@
 //! less, so it is only checked on traps. The villain itself sits under the
 //! second, so when neither area passes the third it is still read from the
 //! one the game wrote last, as that editor does.
+//!
+//! What a Skylander keeps is described by several independent readers, which
+//! agree on what is used here: NefariousTechSupport's Runes, SkyReader,
+//! Dolphin's SkylanderFigure.cpp, the SkylanderEditor, SkanderNET and
+//! Arkeyan-Launcher (all read 22 December 2026, for the facts only). Later
+//! games added a second pair of areas for what the first had no room for:
+//! the experience past level 10, more upgrades and the hats since Giants.
+//! It has a counter and a checksum of its own, so its newest half is chosen
+//! on its own. It sits where a first area's bytes 112 to 175 would be, past
+//! what a Skylander's third checksum covers.
 
+use super::figures::{self, Half, Kind};
+use super::hats;
 use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use aes::Aes128;
 use md5::{Digest, Md5};
@@ -184,6 +198,193 @@ pub fn trapped(figure: &[u8; SIZE]) -> Option<Trapped> {
         variant: area[0] == 1 && area[7] == area[16],
         evolved: area[17] == 1,
     })
+}
+
+/// How far a Skylander has come, from the data the game wrote to it. Each
+/// value is there only when the checksum over it passed.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+pub struct Progress {
+    /// The time it has been played in all, as the game counts it. Checked
+    /// against a file kept from an earlier session: it had grown by the
+    /// time the figure was on the portal.
+    pub seconds: Option<u32>,
+    pub level: Option<u8>,
+    pub experience: Option<u32>,
+    pub gold: Option<u16>,
+    pub path: Option<Path>,
+    pub upgrades: Option<Upgrades>,
+    pub nickname: Option<String>,
+    pub hat: Option<&'static str>,
+    pub hero_points: Option<u16>,
+    /// The day it was last put on a portal, as year, month and day.
+    pub last_used: Option<[u16; 3]>,
+}
+
+/// Which of its two upgrade paths it took. No public source ties a path's
+/// name to this bit, so it goes by the side it is shown on in the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Path {
+    Left,
+    Right,
+}
+
+/// The upgrades it can buy, each bought or not. A swapper's halves have
+/// three and two where any other Skylander has four and three.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Upgrades {
+    pub basic: Vec<bool>,
+    pub path: Vec<bool>,
+    pub soul_gem: bool,
+    /// Bought since SuperChargers, which keeps the path not taken as well.
+    pub other_path: Vec<bool>,
+    /// The Wow Pow, or a Sensei's Sky-Chi.
+    pub wow_pow: bool,
+}
+
+/// The experience each level starts at, from level 1. Spyro's Adventure
+/// stops at level 10, Giants and SWAP Force at 15 and Trap Team on at 20.
+const LEVELS: [u32; 20] = [
+    0, 1000, 2200, 3800, 6000, 9000, 13000, 18200, 24800, 33000, 42700, 53900, 66600, 80800, 96500, 113700, 132400,
+    152600, 174300, 197500,
+];
+
+/// The most each of the experience's three parts counts for: levels 1 to
+/// 10, 11 to 15 and 16 to 20.
+const PARTS: [u32; 3] = [33000, 63500, 101000];
+
+/// Where the second pair's areas sit in the first's, and their size.
+const LATER: std::ops::Range<usize> = 0x70..0xB0;
+
+/// Whether bytes 64 to 111 are as the game wrote them: the checksum over
+/// them goes on over 224 zero bytes. A crystal's covers 256 real ones.
+fn rest_ok(area: &[u8; AREA], crystal: bool) -> bool {
+    let sum = if crystal {
+        crc16(&area[64..64 + 0x100])
+    } else {
+        let mut rest = [0u8; 0x30 + 224];
+        rest[..0x30].copy_from_slice(&area[64..64 + 0x30]);
+        crc16(&rest)
+    };
+    kept(area, 0xA) == sum
+}
+
+/// The newest of the second pair that passes its checksum, which is taken
+/// with 06 01 where it is kept.
+fn later(data: &[u8; SIZE]) -> Option<[u8; 64]> {
+    let [first, second] = AREA_STARTS.map(|start| {
+        let mut half = [0u8; 64];
+        half.copy_from_slice(&area(data, start)[LATER]);
+        let mut checked = half;
+        checked[..2].copy_from_slice(&[0x06, 0x01]);
+        (u16::from_le_bytes([half[0], half[1]]) == crc16(&checked)).then_some(half)
+    });
+    match (first, second) {
+        (Some(first), Some(second)) => Some(if second[2] == first[2].wrapping_add(1) { second } else { first }),
+        (first, second) => first.or(second),
+    }
+}
+
+/// A name's characters up to the first zero, if it is one that can be shown.
+fn name(characters: impl Iterator<Item = u16>) -> Option<String> {
+    let units: Vec<u16> = characters.take_while(|&unit| unit != 0).collect();
+    let name = String::from_utf16(&units).ok()?.trim().to_string();
+    (!name.is_empty() && !name.chars().any(char::is_control)).then_some(name)
+}
+
+/// How far a Skylander has come, or an Imaginator in its Creation Crystal.
+/// `None` for one no game has written to, one that doesn't decrypt, and any
+/// other kind of figure.
+///
+/// A crystal says less: its experience and upgrades are kept another way,
+/// which only one source describes, and there was no crystal to prove it on.
+pub fn progress(figure: &[u8; SIZE]) -> Option<Progress> {
+    let kind = figures::kind(id(figure));
+    if !matches!(kind, Kind::Character | Kind::Crystal) || !number_ok(figure) {
+        return None;
+    }
+    let data = decrypted(figure);
+    let area = current(&data, head_ok)?;
+    let crystal = kind == Kind::Crystal;
+    let half = figures::half(id(figure));
+    let mut found = Progress::default();
+    // The games write a bottom's gold, time and day only now and then, so
+    // they are left to its top.
+    if half != Some(Half::Bottom) {
+        found.seconds = Some(u32::from_le_bytes([area[5], area[6], area[7], area[8]]));
+        found.gold = Some(kept(&area, 3));
+    }
+    if half != Some(Half::Bottom) && rest_ok(&area, crystal) {
+        let [day, month] = [area[0x42], area[0x43]].map(u16::from);
+        let year = kept(&area, 0x44);
+        // Never set, or set by a console whose clock was not.
+        if (2011..2100).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day) {
+            found.last_used = Some([year, month, day]);
+        }
+    }
+    if crystal {
+        found.nickname = name(area[0x20..0x40].iter().map(|&byte| u16::from(byte)));
+        return Some(found);
+    }
+    found.nickname = name(area[0x20..0x40].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])));
+    if rest_ok(&area, false) {
+        found.hero_points = Some(kept(&area, 0x4A)).filter(|&points| points > 0);
+    }
+
+    // Whether a later game has written the second pair, and it, when it
+    // passes. One that should be there and doesn't pass hides what it has a
+    // part in, rather than showing it short.
+    let expected = area[0x16] & 1 == 1;
+    let second = if expected { later(&data) } else { None };
+    let whole = !expected || second.is_some();
+    let second = second.unwrap_or([0; 64]);
+
+    if half != Some(Half::Bottom) {
+        let parts = [
+            u32::from_le_bytes([area[0], area[1], area[2], 0]),
+            u32::from(u16::from_le_bytes([second[3], second[4]])),
+            u32::from_le_bytes([second[8], second[9], second[10], second[11]]),
+        ];
+        // The later parts only fill once the first is full.
+        if whole || parts[0] < PARTS[0] {
+            let experience = parts.iter().zip(PARTS).map(|(&part, most)| part.min(most)).sum();
+            found.experience = Some(experience);
+            found.level = Some(LEVELS.iter().filter(|&&start| start <= experience).count() as u8);
+        }
+    }
+
+    // Each game's hats have a place of their own and the games read them in
+    // different orders, so only a figure with one hat has one to show.
+    let worn = [kept(&area, 0x14), u16::from(second[5]), u16::from(second[12]), match second[14] {
+        0 => 0,
+        hat => 256 + u16::from(hat),
+    }];
+    if whole {
+        let mut worn = worn.into_iter().filter(|&hat| hat != 0);
+        found.hat = worn.next().filter(|_| worn.next().is_none()).and_then(hats::name);
+    }
+
+    let bits = kept(&area, 0x10);
+    let more = second[6];
+    let bought = |bits: u16, from: usize, count: usize| (from..from + count).map(|bit| bits >> bit & 1 == 1).collect();
+    found.path = (bits & 1 == 1).then_some(if bits & 2 == 0 { Path::Left } else { Path::Right });
+    found.upgrades = Some(match half {
+        Some(_) => Upgrades {
+            basic: bought(bits, 2, 3),
+            path: bought(bits, 5, 2),
+            soul_gem: bits >> 7 & 1 == 1,
+            other_path: Vec::new(),
+            wow_pow: false,
+        },
+        None => Upgrades {
+            basic: bought(bits, 2, 4),
+            path: bought(bits, 6, 3),
+            soul_gem: bits >> 9 & 1 == 1,
+            other_path: bought(more.into(), 1, 3),
+            wow_pow: more & 1 == 1,
+        },
+    });
+    Some(found)
 }
 
 #[cfg(test)]
@@ -357,6 +558,145 @@ mod tests {
         assert_eq!(trapped(&encrypted(&plain)), None);
     }
 
+    /// Writes a Skylander's area as a game does, its second area with it
+    /// when `more` holds one: the checksums as `progress` checks them.
+    fn write_skylander(figure: &mut [u8; SIZE], first: usize, counter: u8, mut area: [u8; AREA], more: Option<[u8; 64]>) {
+        let mut rest = [0u8; 0x110];
+        rest[..0x30].copy_from_slice(&area[0x40..0x70]);
+        let rest = crc16(&rest);
+        if let Some(mut more) = more {
+            more[2] = counter;
+            more[..2].copy_from_slice(&[0x06, 0x01]);
+            let crc = crc16(&more);
+            more[..2].copy_from_slice(&crc.to_le_bytes());
+            area[LATER].copy_from_slice(&more);
+        }
+        write(figure, first, counter, area);
+        // `write` checks all of the area, as a trap does.
+        let head = first * BLOCK;
+        figure[head + 0xA..head + 0xC].copy_from_slice(&rest.to_le_bytes());
+        figure[head + 0xE..head + 0x10].copy_from_slice(&[0x05, 0x00]);
+        let crc = crc16(&figure[head..head + BLOCK]);
+        figure[head + 0xE..head + 0x10].copy_from_slice(&crc.to_le_bytes());
+    }
+
+    /// A Skylander at level 11 with 728 gold, 4138 seconds, the right path,
+    /// two basic upgrades, one of its path's and the soul gem.
+    fn played() -> ([u8; AREA], [u8; 64]) {
+        let mut area = [0u8; AREA];
+        area[..3].copy_from_slice(&33000u32.to_le_bytes()[..3]);
+        area[3..5].copy_from_slice(&728u16.to_le_bytes());
+        area[5..9].copy_from_slice(&4138u32.to_le_bytes());
+        area[0x10..0x12].copy_from_slice(&0b10_0100_1011u16.to_le_bytes());
+        area[0x16] = 1;
+        for (n, unit) in "Flash".encode_utf16().enumerate() {
+            area[0x20 + n * 2..0x22 + n * 2].copy_from_slice(&unit.to_le_bytes());
+        }
+        area[0x42..0x46].copy_from_slice(&[22, 10, 0xEA, 0x07]);
+        area[0x4A] = 40;
+        let mut more = [0u8; 64];
+        more[3..5].copy_from_slice(&18132u16.to_le_bytes());
+        more[5] = 12;
+        more[6] = 1;
+        (area, more)
+    }
+
+    #[test]
+    fn a_skylander_tells_how_far_it_has_come() {
+        let (area, more) = played();
+        let mut plain = made(16, 0);
+        write_skylander(&mut plain, 8, 3, area, Some(more));
+        let found = progress(&encrypted(&plain)).expect("a played Skylander");
+        assert_eq!((found.level, found.experience), (Some(11), Some(51132)));
+        assert_eq!((found.gold, found.seconds), (Some(728), Some(4138)));
+        assert_eq!(found.path, Some(Path::Right));
+        let upgrades = found.upgrades.unwrap();
+        assert_eq!(upgrades.basic, [false, true, false, false]);
+        assert_eq!(upgrades.path, [true, false, false]);
+        assert!(upgrades.soul_gem && upgrades.wow_pow);
+        assert_eq!(upgrades.other_path, [false; 3]);
+        assert_eq!(found.nickname.as_deref(), Some("Flash"));
+        assert_eq!(found.hat, Some("Viking Helmet"));
+        assert_eq!(found.hero_points, Some(40));
+        assert_eq!(found.last_used, Some([2026, 10, 22]));
+        // The same data is no Skylander on a trap, and a new figure has none.
+        let mut trap = made(210, 0);
+        write_skylander(&mut trap, 8, 3, area, Some(more));
+        assert_eq!(progress(&encrypted(&trap)), None);
+        assert_eq!(progress(&made(16, 0)), None);
+    }
+
+    #[test]
+    fn the_newest_of_each_pair_is_read_and_a_broken_one_shows_nothing() {
+        let (mut area, mut more) = played();
+        let mut plain = made(16, 0);
+        write_skylander(&mut plain, 8, 255, area, Some(more));
+        area[3] += 1;
+        more[3] += 1;
+        write_skylander(&mut plain, 36, 0, area, Some(more));
+        let found = progress(&encrypted(&plain)).unwrap();
+        assert_eq!((found.gold, found.experience), (Some(729), Some(51133)));
+
+        // The newer second area cut off: the older one is read.
+        plain[45 * BLOCK + 4] ^= 0xFF;
+        let found = progress(&encrypted(&plain)).unwrap();
+        assert_eq!((found.gold, found.experience), (Some(729), Some(51132)));
+        // Both gone: the level isn't known, and neither is the hat.
+        plain[17 * BLOCK + 4] ^= 0xFF;
+        let found = progress(&encrypted(&plain)).unwrap();
+        assert_eq!((found.gold, found.level, found.experience, found.hat), (Some(729), None, None, None));
+
+        // The day and hero points are under the third checksum alone.
+        let day = (36..).filter(|&b| !sector_end(b)).nth(4).unwrap() * BLOCK + 2;
+        plain[day] ^= 1;
+        let found = progress(&encrypted(&plain)).unwrap();
+        assert_eq!((found.gold, found.last_used, found.hero_points), (Some(729), None, None));
+    }
+
+    #[test]
+    fn a_swappers_halves_keep_their_own() {
+        let (mut area, more) = played();
+        area[0x10..0x12].copy_from_slice(&0b1011_1101u16.to_le_bytes());
+        let read = |id: u16| {
+            let mut plain = made(id, 0);
+            write_skylander(&mut plain, 8, 1, area, Some(more));
+            progress(&encrypted(&plain)).unwrap()
+        };
+        let upgrades = Upgrades {
+            basic: vec![true; 3],
+            path: vec![true, false],
+            soul_gem: true,
+            other_path: Vec::new(),
+            wow_pow: false,
+        };
+        let top = read(2004);
+        assert_eq!((top.level, top.path, top.upgrades.as_ref()), (Some(11), Some(Path::Left), Some(&upgrades)));
+        let bottom = read(1004);
+        assert_eq!((bottom.level, bottom.gold, bottom.seconds, bottom.last_used), (None, None, None, None));
+        assert_eq!(bottom.upgrades, Some(upgrades));
+    }
+
+    #[test]
+    fn a_crystal_tells_its_name_and_time() {
+        let mut area = [0u8; AREA];
+        area[5] = 90;
+        area[0x20..0x24].copy_from_slice(b"Kala");
+        area[0x42..0x46].copy_from_slice(&[1, 2, 0xE1, 0x07]);
+        let mut plain = made(680, 0);
+        // A crystal's third checksum covers 256 bytes, all but the last 16.
+        write(&mut plain, 8, 1, area);
+        let crc = crc16(&area[64..64 + 0x100]);
+        let head = 8 * BLOCK;
+        plain[head + 0xA..head + 0xC].copy_from_slice(&crc.to_le_bytes());
+        plain[head + 0xE..head + 0x10].copy_from_slice(&[0x05, 0x00]);
+        let crc = crc16(&plain[head..head + BLOCK]);
+        plain[head + 0xE..head + 0x10].copy_from_slice(&crc.to_le_bytes());
+        let found = progress(&encrypted(&plain)).unwrap();
+        assert_eq!((found.nickname.as_deref(), found.seconds), (Some("Kala"), Some(90)));
+        assert_eq!(found.last_used, Some([2017, 2, 1]));
+        assert_eq!((found.level, found.upgrades), (None, None));
+    }
+
     /// The figures the user's own games wrote on this machine, read only, to
     /// prove the decryption and the checksums against the real thing.
     /// Skipped where there are none; the files never leave this machine.
@@ -369,6 +709,7 @@ mod tests {
             return;
         };
         let (mut read, mut written) = (0, 0);
+        println!("name | level | experience | gold | path | seconds | upgrades | hat | nickname | last used");
         for entry in entries.flatten() {
             let Ok(bytes) = std::fs::read(entry.path()) else { continue };
             let Ok(figure) = <[u8; SIZE]>::try_from(bytes.as_slice()) else { continue };
@@ -383,6 +724,29 @@ mod tests {
                 // Characters keep less under the third checksum than traps do, so
                 // the two that every figure has are checked.
                 assert!(current(&decrypted(&figure), head_ok).is_some(), "{:?} doesn't check out", entry.file_name());
+                if let Some(found) = progress(&figure) {
+                    let third = current(&decrypted(&figure), head_ok)
+                        .is_some_and(|area| rest_ok(&area, figures::kind(id(&figure)) == Kind::Crystal));
+                    assert!(third, "{:?}'s third checksum", entry.file_name());
+                    let bits = found.upgrades.map(|u| {
+                        [u.basic, u.path, vec![u.soul_gem], u.other_path, vec![u.wow_pow]]
+                            .map(|part| part.iter().map(|&bought| if bought { '1' } else { '0' }).collect::<String>())
+                            .join(" ")
+                    });
+                    println!(
+                        "{} | {:?} | {:?} | {:?} | {:?} | {:?} | {} | {:?} | {:?} | {:?}",
+                        entry.path().file_stem().unwrap_or_default().to_string_lossy(),
+                        found.level,
+                        found.experience,
+                        found.gold,
+                        found.path,
+                        found.seconds,
+                        bits.unwrap_or_default(),
+                        found.hat,
+                        found.nickname,
+                        found.last_used,
+                    );
+                }
             }
         }
         println!("{read} figures here, {written} written by a game, all check out");

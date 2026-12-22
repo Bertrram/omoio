@@ -1,4 +1,5 @@
 import "./styles/tokens.css";
+import "./styles/elements.css";
 import "./styles/app.css";
 
 import {
@@ -14,6 +15,7 @@ import {
   onGameStarted,
   onGameStopped,
   onPadNotFound,
+  onSessionKept,
   playingGame,
 } from "./api";
 import { renderBigPicture } from "./bigpicture/bigPicture";
@@ -27,6 +29,7 @@ import { renderTitlebar } from "./components/titlebar";
 import { renderSidebar } from "./components/sidebar";
 import { renderDetail } from "./components/detail";
 import { renderLibrary } from "./views/library";
+import { renderSkylanders } from "./views/skylanders";
 import { renderCatalogue } from "./views/catalogue";
 import { renderHomebrew } from "./views/homebrew";
 import { renderController } from "./views/controller";
@@ -39,6 +42,7 @@ import type { View } from "./views/view";
 
 const VIEWS: Record<ViewId, () => View | Promise<View>> = {
   library: renderLibrary,
+  skylanders: renderSkylanders,
   catalogue: renderCatalogue,
   homebrew: renderHomebrew,
   controller: renderController,
@@ -205,6 +209,8 @@ onGameStarted((playing) => {
   const shown = store.get().games?.find((game) => game.title_id === playing.title_id);
   if (shown && shown.title !== playing.title) void listGames().then((games) => store.setGames(games));
 });
+// The ended game's play time is kept by then.
+void onSessionKept(() => void listGames().then((games) => store.setGames(games)));
 onGameFullscreen((on) => store.setGameFullscreen(on));
 onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,

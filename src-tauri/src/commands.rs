@@ -414,8 +414,15 @@ fn entry(app: &AppHandle, game: crate::core::library::Game) -> GameEntry {
         Some(backend) => backend.running_version(app, &game),
         None => game.running_version().map(str::to_string),
     };
+    let played = omoio_data_dir(app)
+        .and_then(|dir| crate::core::playtime::read(&dir))
+        .ok()
+        .and_then(|totals| totals.get(&game.title_id).copied())
+        .unwrap_or_default();
     GameEntry {
         running_version,
+        played_seconds: played.seconds,
+        last_played: played.last,
         set_up: game.is_set_up(),
         // A folder for most games, a single file for a Wii U disc image.
         available: game.is_set_up() && game.path.exists(),
@@ -907,7 +914,10 @@ pub fn forget_all_games(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn clear_session_logs(app: AppHandle) -> Result<(), String> {
-    let logs = omoio_data_dir(&app)?.join("logs");
+    let data = omoio_data_dir(&app)?;
+    // Play time starts from these sessions, so it is kept before they go.
+    crate::core::playtime::read(&data)?;
+    let logs = data.join("logs");
     if logs.is_dir() {
         std::fs::remove_dir_all(&logs).map_err(|e| e.to_string())?;
     }
@@ -2415,6 +2425,12 @@ pub async fn get_figure_pictures(
 ) -> Result<crate::figure_pictures::Got, String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
     crate::figure_pictures::get(app, backend, game, copy.unwrap_or(false)).await
+}
+
+/// The Skylanders the user has played, for their overview.
+#[tauri::command]
+pub async fn used_skylanders(app: AppHandle) -> Vec<crate::portal_menu::UsedSkylander> {
+    crate::portal_menu::used_skylanders(&app)
 }
 
 #[tauri::command]

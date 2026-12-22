@@ -166,6 +166,7 @@ pub fn run() {
             commands::figure_pictures,
             commands::get_figure_pictures,
             commands::stop_figure_pictures,
+            commands::used_skylanders,
             commands::figures,
             commands::villains,
             commands::add_figures,

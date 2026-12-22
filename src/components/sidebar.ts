@@ -9,6 +9,12 @@ interface NavItem {
 
 const GAMES_NAV: NavItem[] = [
   { id: "library", label: "Library", icon: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M5.5 2.5v11"/>' },
+  // Only for someone with a Skylanders game.
+  {
+    id: "skylanders",
+    label: "Skylanders",
+    icon: '<circle cx="8" cy="5" r="2.6"/><path d="M4.2 10.6a4.2 4.2 0 0 1 7.6 0"/><ellipse cx="8" cy="12.2" rx="6" ry="1.8"/>',
+  },
   { id: "catalogue", label: "Catalogue", icon: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>' },
   { id: "homebrew", label: "Homebrew", icon: '<path d="M8 2v8M5 7l3 3 3-3M3 13h10"/>' },
 ];
@@ -107,6 +113,7 @@ export function renderSidebar(): HTMLElement {
   `;
   side.appendChild(foot);
 
+  const skylanders = side.querySelector<HTMLElement>('[data-view="skylanders"]')!;
   const rpcs3Stat = foot.querySelector<HTMLElement>("#rpcs3-stat")!;
   const firmwareStat = foot.querySelector<HTMLElement>("#firmware-stat")!;
   foot.querySelector<HTMLButtonElement>("#import-game")!.onclick = openImportSheet;
@@ -114,6 +121,7 @@ export function renderSidebar(): HTMLElement {
   store.subscribe((state) => {
     const playing = state.playing !== null;
     away.classList.toggle("gone", !playing);
+    skylanders.classList.toggle("gone", !state.games?.some((game) => game.toy === "skylanders"));
     side.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
       btn.classList.toggle("on", !playing && btn.dataset.view === state.view);
       if (playing) btn.setAttribute("aria-disabled", "true");

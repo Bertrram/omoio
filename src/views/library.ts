@@ -3,6 +3,7 @@ import { CONSOLE_SHORT, type Console, type Game } from "../api";
 import { fitCovers, placeholderArt } from "../components/art";
 import { rawgCredit } from "../components/rawgCredit";
 import { openImportSheet } from "../components/importSheet";
+import { byPlay, type LibrarySort } from "../playTime";
 import { store } from "../state";
 import { chips, emptyState, type View } from "./view";
 
@@ -65,7 +66,7 @@ function gameCard(game: Game, mixed: boolean, selected: boolean): HTMLElement {
 }
 
 export function renderLibrary(): View {
-  const { games, search, notice, selected, libraryConsole } = store.get();
+  const { games, search, notice, selected, libraryConsole, librarySort } = store.get();
 
   // The library has not been read yet. Showing "No games yet" here would tell
   // someone with a shelf full of games that they have none, for a moment, every
@@ -90,6 +91,7 @@ export function renderLibrary(): View {
       (!only || g.console === only) &&
       (!query || g.title.toLowerCase().includes(query) || g.title_id.toLowerCase().includes(query))
   );
+  shown.sort(byPlay(librarySort));
 
   const content = document.createElement("div");
 
@@ -100,14 +102,22 @@ export function renderLibrary(): View {
     content.appendChild(banner);
   }
 
+  const bar = document.createElement("div");
+  bar.className = "filter-bar";
   if (mixed) {
-    const bar = document.createElement("div");
-    bar.className = "filter-bar";
     const options: [Console | null, string][] = [
       [null, "All"],
       ...consoles.map((kind): [Console, string] => [kind, CONSOLE_SHORT[kind]]),
     ];
     bar.appendChild(chips("Console", options, only, (kind) => store.setLibraryConsole(kind)));
+  }
+  if (games.length > 1) {
+    const sorts: [LibrarySort, string][] = [
+      ["usual", "Added"],
+      ["last", "Last played"],
+      ["most", "Most played"],
+    ];
+    bar.appendChild(chips("Sort", sorts, librarySort, (sort) => store.setLibrarySort(sort)));
     content.appendChild(bar);
   }
 
