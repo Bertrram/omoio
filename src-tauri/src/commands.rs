@@ -857,6 +857,8 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // once would each start a game, and only one would be known to stop.
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let session = app.state::<Session>();
+    let starting = session.start();
     let library = Library::load(&library_path(&app)?);
     let game = library
         .games()
@@ -898,8 +900,12 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     }
     let game = renamed.as_ref().unwrap_or(game);
 
-    // One game at a time: starting another stops the one already running.
-    app.state::<Session>().stop();
+    starting.go_on()?;
+    // One game at a time: starting another stops the one already running,
+    // and its log is kept before the next writes over it.
+    if let Some(keep) = crate::session::stop_and_finish(&app) {
+        std::thread::spawn(keep);
+    }
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;
@@ -924,9 +930,9 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     backend.prepare(&app, game)?;
     let unwritten = crate::controllers::before_launch(&app, backend, &game.title_id).is_err();
     tune_picture(&app, backend);
+    starting.go_on()?;
     let launched = backend.launch(&app, game)?;
     let pid = launched.pid;
-    let session = app.state::<Session>();
     session.begin(
         launched,
         Playing {
@@ -937,6 +943,10 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     );
     session.set_fullscreen(Settings::load(&settings_path(&app)?).start_fullscreen);
     crate::session::watch(app.clone(), pid);
+    // Called off while the emulator was starting: there is a process now.
+    if starting.go_on().is_err() {
+        session.stop();
+    }
     if backend.features().mouse_aims && crate::controllers::keyboard_plays(&app, &game.title_id) {
         crate::cursor::watch(app.clone(), pid);
     }
@@ -1006,7 +1016,12 @@ fn game_and_emulator(
 /// Off the window's thread, for the same reason as `launch_game`.
 #[tauri::command]
 pub async fn stop_game(app: AppHandle) {
-    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<Session>().stop()).await;
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        session.call_off();
+        session.stop()
+    })
+    .await;
 }
 
 /// Where Omoio keeps things, so the Settings screen can point at them and open
@@ -2245,8 +2260,15 @@ pub fn delete_figure(app: AppHandle, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn close_portal_menu(app: AppHandle) {
-    crate::portal_menu::close(&app);
+pub async fn close_portal_menu(app: AppHandle) {
+    // The game takes a button still held down as a press of its own.
+    let _ = tauri::async_runtime::spawn_blocking(|| crate::pads::until_let_go(&["South", "East"])).await;
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if crate::portal_menu::showing(&handle) {
+            crate::portal_menu::close(&handle);
+        }
+    });
 }
 
 /// Opens the portal menu over the running game, from the Portal button in

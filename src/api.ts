@@ -223,6 +223,8 @@ export interface Playing {
   console: Console;
 }
 
+/// Stops the game, or calls off one that is starting: its `launchGame` then
+/// fails with "cancelled", or the game closes again.
 export function stopGame(): Promise<void> {
   return invoke("stop_game");
 }
@@ -245,8 +247,10 @@ export function onGameStarted(handler: (playing: Playing) => void): Promise<Unli
   return listen<Playing>("game-started", (event) => handler(event.payload));
 }
 
-export function onGameStopped(handler: () => void): Promise<UnlistenFn> {
-  return listen("game-stopped", () => handler());
+/// The game that ended, which isn't always the last one started: one stopped
+/// for the next says so while that starts.
+export function onGameStopped(handler: (ended: Playing) => void): Promise<UnlistenFn> {
+  return listen<Playing>("game-stopped", (event) => handler(event.payload));
 }
 
 /// A session's record is written, a few seconds after "game-stopped" when

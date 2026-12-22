@@ -210,7 +210,10 @@ onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,
 // until the next game starts.
 onGameRefused((message) => store.setNotice(message));
-onGameStopped(() => {
+onGameStopped((ended) => {
+  // The game before this one, stopped to make room for it.
+  const { playing } = store.get();
+  if (playing && playing.title_id !== ended.title_id) return;
   store.setGameFullscreen(false);
   store.setPlaying(null);
   // A game quit from behind Big Picture is no longer waiting there.

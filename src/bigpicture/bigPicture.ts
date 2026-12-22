@@ -410,7 +410,9 @@ async function begin(game: Game): Promise<void> {
     store.setBigPicture({ on: true, suspended: false });
   } catch (err) {
     starting = null;
+    stopping = false;
     drawStarting();
+    if (err === "cancelled") return;
     say(typeof err === "string" ? err : "Couldn't start this game.");
   }
 }
@@ -1292,7 +1294,12 @@ export function renderBigPicture(): HTMLElement {
     refused = message;
   });
 
-  void onGameStopped(() => {
+  void onGameStopped((ended) => {
+    // The game before the one starting now, stopped to make room for it.
+    if (starting && starting.title_id !== ended.title_id) {
+      quitting = false;
+      return;
+    }
     const cancelled = stopping;
     const why = refused;
     refused = null;

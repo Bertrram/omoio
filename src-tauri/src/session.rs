@@ -6,8 +6,10 @@
 
 use crate::backends::rpcs3::overlay;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 
 /// Where the game picture sits inside our window: right of the sidebar, and
 /// below the title bar and the top bar, which keeps showing what is running
@@ -26,6 +28,49 @@ pub struct Playing {
 #[derive(Default)]
 pub struct Session {
     inner: Mutex<Option<Running>>,
+    /// Whether a game is being started, before there is one to stop, and
+    /// whether the player has called that off.
+    starting: AtomicBool,
+    called_off: AtomicBool,
+}
+
+/// A game being started, until this is dropped (`Session::start`).
+pub struct Starting<'a>(&'a Session);
+
+impl Starting<'_> {
+    /// `Err("cancelled")` once the player has called the start off.
+    pub fn go_on(&self) -> Result<(), String> {
+        if self.0.called_off.load(Ordering::Relaxed) {
+            return Err("cancelled".to_string());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        self.0.starting.store(false, Ordering::Relaxed);
+    }
+}
+
+/// A moment by a clock that stands still while the PC sleeps, which
+/// `Instant` doesn't on Windows: a game left running overnight was played
+/// for the evening, not the night ("QueryUnbiasedInterruptTime function",
+/// Microsoft Learn: the count leaves out time the system spends asleep or
+/// in hibernation).
+struct Awake(u64);
+
+impl Awake {
+    fn now() -> Self {
+        let mut hundred_nanoseconds = 0;
+        // Fails only without somewhere to put the time.
+        let _ = unsafe { QueryUnbiasedInterruptTime(&mut hundred_nanoseconds) };
+        Self(hundred_nanoseconds)
+    }
+
+    fn seconds_since(&self) -> u64 {
+        Self::now().0.saturating_sub(self.0) / 10_000_000
+    }
 }
 
 /// A session as it ended, for the log kept of it.
@@ -49,7 +94,7 @@ struct Running {
     fullscreen: bool,
     /// Taken off the screen for Big Picture while the game carries on.
     hidden: bool,
-    started: std::time::Instant,
+    started: Awake,
     /// The same moment by the clock, to tell the emulator's log of this
     /// session from one an earlier session left.
     began: std::time::SystemTime,
@@ -72,7 +117,7 @@ impl Session {
             window: None,
             fullscreen: false,
             hidden: false,
-            started: std::time::Instant::now(),
+            started: Awake::now(),
             began: std::time::SystemTime::now(),
             stopped_by_us: false,
             notes: Vec::new(),
@@ -80,9 +125,21 @@ impl Session {
         });
     }
 
-    /// Writes down something Omoio did on its own, with how far into the
-    /// game it was, so the log a player sends shows it beside the
-    /// emulator's own lines.
+    /// Marks a game as being started, for `call_off` to reach.
+    pub fn start(&self) -> Starting<'_> {
+        self.called_off.store(false, Ordering::Relaxed);
+        self.starting.store(true, Ordering::Relaxed);
+        Starting(self)
+    }
+
+    /// Calls off a game being started, if one is. Between Play and the
+    /// emulator running there is no process for `stop` to end.
+    pub fn call_off(&self) {
+        if self.starting.load(Ordering::Relaxed) {
+            self.called_off.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Keeps why the emulator wouldn't start the game, so the log kept of it
     /// says it was refused rather than stopped from Omoio.
     fn refused(&self, why: &str) {
@@ -91,9 +148,12 @@ impl Session {
         }
     }
 
+    /// Writes down something Omoio did on its own, with how far into the
+    /// game it was, so the log a player sends shows it beside the
+    /// emulator's own lines.
     pub fn note(&self, what: &str) {
         if let Some(running) = self.inner.lock().unwrap().as_mut() {
-            let at = running.started.elapsed().as_secs();
+            let at = running.started.seconds_since();
             running.notes.push(format!("Omoio, {}:{:02} into the game: {what}", at / 60, at % 60));
         }
     }
@@ -202,7 +262,7 @@ impl Session {
             return None;
         }
         inner.take().map(|r| Ended {
-            seconds: r.started.elapsed().as_secs(),
+            seconds: r.started.seconds_since(),
             stopped_by_us: r.stopped_by_us,
             playing: r.playing,
             notes: r.notes,
@@ -288,6 +348,47 @@ fn still_running(pid: u32) -> bool {
     }
 }
 
+/// Puts away the session of the game started as `pid`, once it has ended, and
+/// tells the interface. Hands back the rest, which may take a few seconds:
+/// keeping its log and its record. `None` when that is done already, by the
+/// game's watcher or by whoever stopped it, whichever came first.
+fn finish(app: &AppHandle, pid: u32) -> Option<impl FnOnce() + Send + 'static> {
+    let mut ended = app.state::<Session>().end(pid)?;
+    let ended_at = std::time::SystemTime::now();
+    // Cemu says why it won't start a game only in a message, which Omoio
+    // read and closed (backends::cemu::start_errors).
+    let refused = crate::backends::cemu::start_errors::take(pid);
+    ended.notes.extend(
+        crate::backends::for_console(ended.playing.console)
+            .map(|backend| backend.session_notes(pid))
+            .unwrap_or_default(),
+    );
+    // Read the log before anything else can overwrite it: a game started
+    // again at once starts the same emulator, which writes its log afresh.
+    let log = read_emulator_log(app, &ended, refused.as_ref());
+    if let Some(refused) = &refused {
+        let _ = app.emit("game-refused", refused.shown.clone());
+    }
+    let _ = app.emit("game-stopped", ended.playing.clone());
+    let app = app.clone();
+    Some(move || keep_session_log(&app, ended, refused, log, ended_at))
+}
+
+/// Stops the game running, if one is, and puts its session away as `finish`
+/// does. The game's own watcher looks only every 400 ms, and by then the
+/// next game's session has taken its place, or Omoio has closed. Waits for
+/// the emulator to go, so not for the window's own thread while it draws.
+pub fn stop_and_finish(app: &AppHandle) -> Option<impl FnOnce() + Send + 'static> {
+    let session = app.state::<Session>();
+    let pid = session.pid()?;
+    session.stop();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !session.has_ended(pid) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    finish(app, pid)
+}
+
 /// Keeps the game picture lined up with our window, and notices when the game
 /// ends. Runs until the game is gone, then tells the interface.
 pub fn watch(app: AppHandle, pid: u32) {
@@ -318,29 +419,11 @@ pub fn watch(app: AppHandle, pid: u32) {
             }
 
             if session.has_ended(pid) {
-                if let Some(mut ended) = session.end(pid) {
-                    let ended_at = std::time::SystemTime::now();
-                    // Cemu says why it won't start a game only in a message,
-                    // which Omoio read and closed (backends::cemu::start_errors).
-                    let refused = crate::backends::cemu::start_errors::take(pid);
-                    ended.notes.extend(
-                        crate::backends::for_console(ended.playing.console)
-                            .map(|backend| backend.session_notes(pid))
-                            .unwrap_or_default(),
-                    );
-                    // Read the log before anything else can overwrite it: a
-                    // game started again at once starts the same emulator,
-                    // which writes its log afresh.
-                    let log = read_emulator_log(&app, &ended, refused.as_ref());
-                    if let Some(refused) = &refused {
-                        let _ = app.emit("game-refused", refused.shown.clone());
-                    }
-                    let _ = app.emit("game-stopped", ended.playing.clone());
-                    // Windows' report of a crash can take a few seconds to be
-                    // written, so it is waited for on a thread of its own,
-                    // and the window and the next game never wait on it.
-                    let app = app.clone();
-                    std::thread::spawn(move || keep_session_log(&app, ended, refused, log, ended_at));
+                // Windows' report of a crash can take a few seconds to be
+                // written, so it is waited for on a thread of its own, and
+                // the window and the next game never wait on it.
+                if let Some(keep) = finish(&app, pid) {
+                    std::thread::spawn(keep);
                 }
                 return;
             }
@@ -1080,6 +1163,26 @@ pub fn place(window: &WebviewWindow, session: &Session) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_called_off_before_the_emulator_runs_stays_off() {
+        let session = Session::default();
+        let first = session.start();
+        assert_eq!(first.go_on(), Ok(()));
+        session.call_off();
+        assert_eq!(first.go_on(), Err("cancelled".to_string()));
+        drop(first);
+        assert_eq!(session.start().go_on(), Ok(()), "the next start is its own");
+        // Stop pressed with nothing starting is no word on the next start.
+        session.call_off();
+        assert_eq!(session.start().go_on(), Ok(()));
+    }
+
+    #[test]
+    fn time_played_is_counted_in_seconds() {
+        let began = Awake(Awake::now().0 - 90 * 10_000_000);
+        assert!((90..92).contains(&began.seconds_since()));
+    }
 
     #[test]
     fn the_front_is_never_taken_from_another_program() {

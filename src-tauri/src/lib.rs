@@ -52,18 +52,26 @@ pub fn run() {
                 // sight meanwhile, as the user asked for them to go.
                 WindowEvent::CloseRequested { api, .. } if window.label() == "main" && session.stops_slowly() => {
                     api.prevent_close();
-                    session.hide_game();
                     let _ = window.hide();
                     let (handle, ours) = (app.clone(), window.clone());
                     std::thread::spawn(move || {
-                        handle.state::<session::Session>().stop();
+                        // Off this thread too: the call waits on the
+                        // emulator's window, which may have hung.
+                        let game = handle.clone();
+                        std::thread::spawn(move || game.state::<session::Session>().hide_game());
+                        if let Some(keep) = session::stop_and_finish(&handle) {
+                            keep();
+                        }
                         let _ = ours.destroy();
                     });
                 }
                 // Only for our main window: the portal menu's window closes
                 // as a game ends, and then the next game may already run.
+                // Its session is written here and now: Omoio ends right after.
                 WindowEvent::Destroyed if window.label() == "main" => {
-                    session.stop();
+                    if let Some(keep) = session::stop_and_finish(app) {
+                        keep();
+                    }
                 }
                 // Omoio's window came to the front, as Alt+Tab back to Omoio
                 // brings it. Over a game that fills the screen the game gets
