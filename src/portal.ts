@@ -35,7 +35,7 @@ import {
   type Terrain,
   type Villain,
 } from "./api";
-import { image, node, svg } from "./menu/dom";
+import { centreHalf, image, node, svg } from "./menu/dom";
 import { lines } from "./components/icons";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { KIND_MARKS } from "./menu/kinds";
@@ -859,12 +859,20 @@ function artless(into: HTMLElement, entry: Entry) {
 /// icon when not. A swapper is its bottom with a top laid over it: its
 /// own, or while a top is picked, that one, so each bottom shows the mix.
 function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
+  // A swapper's bottom half is numbered from 1000 and its top from 2000
+  // (`element` in src-tauri/src/core/figures.rs).
+  const id = entry.offer?.id ?? entry.figure?.id ?? 0;
+  const half = id % 1000 < 16 ? ([null, "bottom", "top"] as const)[Math.floor(id / 1000)] : null;
   const spot = node("span", `portal-art ${tintOf(entry.element, entry.kind, terrainOf(entry))}`);
   const sources = entry.swap
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
-    for (const source of sources) spot.appendChild(image(source!));
+    for (const source of sources) {
+      const drawn = image(source!);
+      if (half && !entry.swap) centreHalf(drawn, half);
+      spot.appendChild(drawn);
+    }
   } else {
     artless(spot, entry);
   }
@@ -1102,6 +1110,7 @@ function renderHead(): HTMLElement {
 function renderTabs(): HTMLElement {
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
+  bar.onscroll = fadeTabs;
   bar.setAttribute("role", "tablist");
   tabs.forEach((each, index) => {
     const button = node("button", index === tab ? "portal-tab sel" : "portal-tab");
@@ -2011,6 +2020,13 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
+/// Fades the ends of the tab bar with more tabs past them.
+function fadeTabs() {
+  const bar = root.querySelector<HTMLElement>(".portal-tabs")!;
+  bar.classList.toggle("more-before", bar.scrollLeft > 1);
+  bar.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+}
+
 /// Draws the whole menu again, keeping where the grid and tabs were
 /// scrolled so moving doesn't make the list jump.
 function render() {
@@ -2037,6 +2053,7 @@ function render() {
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel")
     ?.scrollIntoView({ block: "nearest" });
   panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  fadeTabs();
   drawHold();
 }
 

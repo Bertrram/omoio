@@ -650,3 +650,17 @@
 .toy-minifigure { --tint: var(--ink); }
 .toy-vehicle { --tint: var(--brand-text); }
 .toy-blank_tag { --tint: var(--brand-lit); }
+
+/* A minifigure's own tile while Omoio has no picture of it. */
+.toy-made {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+/* From its left edge, where the initials are. */
+.toy-made svg {
+  display: block;
+  height: 100%;
+  aspect-ratio: 16 / 9;
+}

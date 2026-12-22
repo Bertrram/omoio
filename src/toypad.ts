@@ -25,6 +25,7 @@ import { lines } from "./components/icons";
 import { node, svg } from "./menu/dom";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
 import { notice, notify, problem, type Notice } from "./menu/notices";
+import { placeholderArt } from "./components/art";
 import { drawPiece, pictureOf, readPictures } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { act, acting, inTurn } from "./menu/turns";
@@ -725,11 +726,15 @@ function renderTile(entry: Entry, index: number): HTMLElement {
   const spot = placeOf(entry);
   const tile = node("button", `portal-item${index === at ? " sel" : ""}${spot >= 0 ? " on" : ""}`);
   const art = node("span", `portal-art ${tint(entry.piece)}`);
-  drawPiece(art, pictureOf(numberOf(entry)), shapeOf(entry.piece));
+  // A minifigure with no picture gets a tile of its own colour and initials,
+  // as a game does, since the same silhouette on each tells none apart.
+  const drawn =
+    entry.piece === "minifigure" ? `<span class="toy-made">${placeholderArt(entry.name, entry.name)}</span>` : shapeOf(entry.piece);
+  drawPiece(art, pictureOf(numberOf(entry)), drawn);
   if (spot >= 0) {
     const badge = node("span", "portal-badge on");
     badge.innerHTML = svg(BADGE_ON);
-    badge.append(capital(PADS[SPOTS[spot].pad].where));
+    badge.append(PADS[SPOTS[spot].pad].name);
     art.appendChild(badge);
   }
   const kind = node("span", `portal-kind ${tint(entry.piece)}`);

@@ -20,7 +20,7 @@ import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
 import { playTimeText, whenText } from "../playTime";
-import { SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderSort } from "../skylanders";
+import { dayOf, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderSort } from "../skylanders";
 import { emptyState } from "./view";
 
 /// Every Skylander there is, the ones the player has saved lit and with how
@@ -169,10 +169,6 @@ function inOrder(a: Entry, b: Entry): number {
 
 function lastUsed({ last_used: day }: UsedSkylander): string | null {
   return day && whenText(dayOf(day));
-}
-
-function dayOf([year, month, day]: [number, number, number]): Date {
-  return new Date(year, month - 1, day);
 }
 
 /// "Level 12 · 2 h 5 min".

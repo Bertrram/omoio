@@ -140,8 +140,12 @@ function setUpCard(games: Game[]): HTMLElement | null {
     first.right.append(button("Import game", openImportSheet));
     rows.push(first.row);
   }
+  // What comes first is the one to press.
+  const next = rows[0].querySelector(".small-btn");
+  if (next) next.className = "btn solid";
   const card = section("Finish setting up", ...rows);
   card.classList.add("set-up");
+  card.classList.toggle("alone", games.length === 0);
   return card;
 }
 

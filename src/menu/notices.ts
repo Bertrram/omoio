@@ -1,8 +1,8 @@
 import { lines } from "../components/icons";
 import { image, node } from "./dom";
 
-/// What the menu is doing or has done, shown as a card in the corner of the
-/// screen like a Windows notification, large enough to read from a sofa.
+/// What the menu is doing or has done, shown as a card over its heading,
+/// large enough to read from a sofa.
 /// Work under way and hints stay until something replaces them; a finished
 /// job, a problem and a word about why nothing happened go by themselves.
 export interface Notice {

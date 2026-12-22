@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { UsedSkylander } from "./api";
-import { image, node, svg } from "./menu/dom";
+import { centreHalf, image, node, svg } from "./menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { playTimeText, whenText } from "./playTime";
 
@@ -31,14 +31,14 @@ export function sortSkylanders(all: UsedSkylander[], sort: SkylanderSort): UsedS
   return [...all].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
-function dayOf([year, month, day]: [number, number, number]): Date {
+export function dayOf([year, month, day]: [number, number, number]): Date {
   return new Date(year, month - 1, day);
 }
 
 /// Its own picture from the player's game, or else the icon of its
 /// element, in the element's colour.
 export function skylanderPicture(figure: UsedSkylander): HTMLElement {
-  const spot = node("span", `sky-art tint-${figure.element ?? "none"} ${figure.half ?? ""}`);
+  const spot = node("span", `sky-art tint-${figure.element ?? "none"}`);
   const drawing = svg(ELEMENT_MARKS[figure.kind === "crystal" ? "crystal" : (figure.element ?? "figure")]);
   if (!figure.picture) {
     spot.innerHTML = drawing;
@@ -47,6 +47,7 @@ export function skylanderPicture(figure: UsedSkylander): HTMLElement {
   const picture = image(convertFileSrc(figure.picture));
   picture.loading = "lazy";
   picture.onerror = () => (spot.innerHTML = drawing);
+  if (figure.half) centreHalf(picture, figure.half);
   spot.appendChild(picture);
   return spot;
 }

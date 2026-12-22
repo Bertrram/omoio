@@ -112,11 +112,20 @@ body {
   display: flex;
   flex: 1;
   min-width: 0;
-  padding: 0 18px;
   overflow-x: auto;
+  /* The tab picked is never under the fade. */
+  scroll-padding: 0 88px;
   scrollbar-width: none;
   /* A tab half out of the bar fades, rather than being cut mid-word. */
-  mask-image: linear-gradient(to right, transparent, currentColor 18px calc(100% - 18px), transparent);
+  --before: 0px;
+  --after: 0px;
+  mask-image: linear-gradient(to right, transparent, currentColor var(--before) calc(100% - var(--after)), transparent);
+}
+.portal-tabs.more-before {
+  --before: 88px;
+}
+.portal-tabs.more-after {
+  --after: 88px;
 }
 
 .portal-tab {
@@ -525,6 +534,23 @@ body {
 @media (max-width: 1200px) {
   .portal-body.portal-tray {
     zoom: 0.62;
+  }
+}
+
+/* A low screen still shows the longest column's last name. */
+@media (max-height: 860px) {
+  .portal-tray .portal-villain-art {
+    width: 56px;
+    height: 56px;
+  }
+}
+@media (max-height: 640px) {
+  .portal-tray .portal-villain-art {
+    width: 46px;
+    height: 46px;
+  }
+  .portal-tray .portal-villain {
+    padding-block: 1px;
   }
 }
 
@@ -1458,6 +1484,9 @@ body {
 }
 
 .portal-card-action {
+  /* At the foot of the card, however little of the rest there is room for. */
+  position: sticky;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1984,7 +2013,6 @@ body {
 
 /* ---- buttons ---- */
 
-/* The buttons sit on the left, so the corner is free for notices. */
 .portal-foot {
   display: flex;
   align-items: center;
@@ -2092,18 +2120,21 @@ body {
 
 /* ---- notices ---- */
 
-/* What the menu is doing, as a card in the corner of the screen like a
-   Windows notification, sized to be read from a sofa. It slides in from the
-   edge it sits on and fades out where it is. */
+/* What the menu is doing, as a card over the panel's heading, where it hides
+   no figure's name and no button. Sized to be read from a sofa. It slides in
+   from the side it sits on and fades out where it is. */
 .portal-notice {
   position: fixed;
-  right: 32px;
-  bottom: 32px;
+  /* The panel's own corner: it is min(1480px, 94vw) by min(920px, 92vh) in
+     the middle of the screen. */
+  right: calc(max(3vw, 50vw - 740px) + 12px);
+  top: calc(max(4vh, 50vh - 460px) + 9px);
   display: flex;
   align-items: center;
-  gap: 20px;
-  width: min(560px, calc(100vw - 64px));
-  padding: 18px 26px 18px 18px;
+  gap: 14px;
+  width: max-content;
+  max-width: min(520px, 60vw);
+  padding: 7px 18px 7px 8px;
   box-sizing: border-box;
   background: var(--raise);
   border: 1px solid var(--line2);
@@ -2142,8 +2173,8 @@ body {
   display: grid;
   flex: none;
   place-items: center;
-  width: 96px;
-  height: 96px;
+  width: 48px;
+  height: 48px;
   border-radius: var(--r);
   background: var(--raise2);
 }
@@ -2159,32 +2190,32 @@ body {
 
 .portal-notice-shape svg {
   display: block;
-  width: 40px;
-  height: 40px;
+  width: 26px;
+  height: 26px;
 }
 
 /* With a picture, the kind's mark sits small on its corner. */
 .portal-notice-corner {
   position: absolute;
-  right: -7px;
-  bottom: -7px;
+  right: -6px;
+  bottom: -4px;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--panel);
   box-shadow: 0 0 0 2px var(--raise);
 }
 
 .portal-notice-corner .portal-notice-shape svg {
-  width: 17px;
-  height: 17px;
+  width: 13px;
+  height: 13px;
 }
 
 .portal-notice-corner .portal-spinner {
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   border-width: 2px;
 }
 
@@ -2226,18 +2257,18 @@ body {
 
 .portal-notice-words {
   display: grid;
-  gap: 4px;
+  gap: 1px;
   min-width: 0;
 }
 
 .portal-notice-words strong {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 650;
   line-height: 1.25;
 }
 
 .portal-notice-words span {
-  font-size: 17px;
+  font-size: 14px;
   color: var(--mute);
 }
 

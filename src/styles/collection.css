@@ -24,7 +24,8 @@
 /* Stays in reach while the page under it goes. */
 .collection .stage-h {
   position: sticky;
-  top: 0;
+  /* The page's own padding counts, and it is inside the heading's. */
+  top: calc(-1 * var(--s5));
   z-index: 2;
   margin: calc(-1 * var(--s5)) calc(-1 * var(--s5)) 0;
   padding: var(--s5) var(--s5) var(--s4);

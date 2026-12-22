@@ -897,7 +897,7 @@ function moreRow(): HTMLElement {
     ["system", "System", "Computer and emulators", "cpu", () => openSettings("system")],
   ];
   if (store.get().showsSkylanders) {
-    cards.unshift(["skylanders", "Skylanders", "Levels, gold and time played", "person-standing", () => open(skylandersScreen(kit, cap))]);
+    cards.unshift(["skylanders", "Skylanders", "Levels and time played", "person-standing", () => open(skylandersScreen(kit, cap))]);
   }
   const items = cards.map(([id, title, sub, mark, run]) => {
     const card = navButton("bp-card", `more:${id}`, run, "more");
