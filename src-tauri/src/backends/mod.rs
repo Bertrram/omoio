@@ -456,6 +456,12 @@ pub trait EmulatorBackend: Sync {
         Vec::new()
     }
 
+    /// Whether Omoio knows where this game would save, so one that has saved
+    /// is never told it hasn't.
+    fn knows_saves_of(&self, _game: &Game) -> bool {
+        true
+    }
+
     /// The folder a backup's part kept under `kept_as` goes back into.
     /// Asked even when the game has nothing there now, so a backup can be
     /// put back after the emulator's storage was cleared. `None` for a name

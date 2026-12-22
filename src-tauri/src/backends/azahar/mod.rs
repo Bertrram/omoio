@@ -247,6 +247,10 @@ impl super::EmulatorBackend for Azahar {
         saves::folder(&install::user_dir(app).ok()?, &game.title_id, &game.path, kept_as)
     }
 
+    fn knows_saves_of(&self, game: &Game) -> bool {
+        saves::has_title(&game.title_id)
+    }
+
     fn is_save_of(&self, game: &Game, kept_as: &str, save: &Path) -> bool {
         saves::is_save_of(&game.path, kept_as, save)
     }

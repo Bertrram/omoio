@@ -673,7 +673,8 @@ fn cover_for(
 fn entry(app: &AppHandle, game: Game) -> GameEntry {
     let (cover, cover_source) = cover_for(app, &game);
     let backend = crate::backends::for_console(game.console);
-    let features = backend.map(|backend| backend.features()).unwrap_or_default();
+    let mut features = backend.map(|backend| backend.features()).unwrap_or_default();
+    features.saves &= backend.is_some_and(|backend| backend.knows_saves_of(&game));
     // Read now, each time the list is asked for, so the page follows an
     // update put in through the emulator's own window too.
     let running_version = match backend {

@@ -32,6 +32,11 @@ fn title_id(library_id: &str) -> Option<u64> {
     (library_id.len() == 16).then(|| u64::from_str_radix(library_id, 16).ok()).flatten()
 }
 
+/// Homebrew has none, and writes wherever on the card it likes.
+pub fn has_title(library_id: &str) -> bool {
+    title_id(library_id).is_some()
+}
+
 fn extra_data(game: &Path) -> Option<u64> {
     ctr::read(&mut std::fs::File::open(game).ok()?).ok()?.extra_data
 }
@@ -122,6 +127,7 @@ mod tests {
         assert_eq!(folder(&dir, &id, &game, SAVE), Some(title), "the save alone, with the game away");
         assert_eq!(folder(&dir, &id, &game, EXTRA_DATA), None);
         assert_eq!(folder(&dir, "3DSX0123456789AB", &game, SAVE), None, "homebrew has no title");
+        assert!(has_title(&id) && !has_title("3DSX0123456789AB"));
         assert_eq!(folder(&dir, &id, &game, ".."), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
