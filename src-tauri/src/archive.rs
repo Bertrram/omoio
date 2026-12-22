@@ -317,6 +317,33 @@ pub fn free_folder(parent: &Path, name: &str) -> PathBuf {
         .unwrap_or(first)
 }
 
+/// The .zip and .7z files a folder is mostly made of, by their size, for an
+/// archive that held another one rather than the game. A game with a small
+/// archive among its own files has none.
+pub fn archives_inside(folder: &Path) -> Vec<PathBuf> {
+    let mut archives = Vec::new();
+    let (mut packed, mut rest) = (0u64, 0u64);
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+            let named = path.extension().is_some_and(|end| end.eq_ignore_ascii_case("zip") || end.eq_ignore_ascii_case("7z"));
+            if named && detect_kind(&path).is_some() {
+                packed += size;
+                archives.push(path);
+            } else {
+                rest += size;
+            }
+        }
+    }
+    if packed > rest { archives } else { Vec::new() }
+}
+
 /// Keeps an archive from writing outside the folder we chose for it, however
 /// its entries are named.
 pub(crate) fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
@@ -375,6 +402,26 @@ mod tests {
 
         std::fs::create_dir(dir.join(format!("{name} (2)"))).unwrap();
         assert_eq!(free_folder(&dir, name), dir.join(format!("{name} (3)")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_archive_that_held_another_is_told_from_a_game_with_one() {
+        let dir = std::env::temp_dir().join(format!("omoio-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("Giants");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("read me.txt"), b"hi").unwrap();
+        assert!(archives_inside(&folder).is_empty());
+
+        let inner = folder.join("Giants.ZIP");
+        std::fs::write(&inner, b"PK\x03\x04 and the game").unwrap();
+        assert_eq!(archives_inside(&dir), [inner.clone()], "found below the top as well");
+        std::fs::write(dir.join("Giants.7z"), b"not an archive").unwrap();
+        assert_eq!(archives_inside(&dir), [inner], "by its bytes, not its name");
+
+        std::fs::write(folder.join("EBOOT.BIN"), [0; 500]).unwrap();
+        assert!(archives_inside(&dir).is_empty(), "a game's own small archive");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

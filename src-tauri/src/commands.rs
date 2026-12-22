@@ -247,71 +247,22 @@ pub async fn import_archive(
         .ok_or("Choose a games folder first.")?;
 
     tauri::async_runtime::spawn_blocking(move || {
-        let source = PathBuf::from(&path);
-        // A .zipx starts as a zip does, but holds methods Omoio's zip
-        // reader may not know, and a .rar given a .zip's name is still a
-        // .rar (core/picked.rs).
-        let name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let head = crate::backends::first_bytes(&source, crate::core::picked::HEAD).unwrap_or_default();
-        if crate::core::picked::other_archive(&name, &head) {
-            return Err(crate::backends::OTHER_ARCHIVE.to_string());
-        }
-        let kind = archive::detect_kind(&source)
-            .ok_or("That file isn't a .7z or .zip archive.")?;
-
-        // Answered from the names inside, before anything is unpacked: a dump
-        // that needs a key is refused in seconds rather than after the wait.
-        let names = archive::names(&source, kind).map_err(unreadable_archive)?;
-        if let Some(why) = crate::backends::refuses(&app, &names) {
-            return Err(why);
-        }
-
-        // Unpacking the same archive again would leave a second copy of the
-        // whole game behind the replaced library entry.
-        if let Some(game) = crate::backends::identify_packed(&names, &|name| archive::read_small(&source, kind, name)) {
-            let library = Library::load(&library_path(&app)?);
-            if library.games().iter().any(|had| had.title_id == game.title_id && had.path.exists()) {
-                return Err("That game is already in your library.".to_string());
+        let mut dest = unpack_archive(&app, Path::new(&path), &games_folder, &cancel)?;
+        let mut found = crate::backends::identify(&dest);
+        // An archive made of an archive, as sharing a folder twice leaves.
+        // One level is opened; the copy in between goes as soon as it is done.
+        if found.is_err() {
+            if let [inner] = archive::archives_inside(&dest).as_slice() {
+                let unpacked = unpack_archive(&app, inner, &games_folder, &cancel);
+                let _ = std::fs::remove_dir_all(&dest);
+                dest = unpacked?;
+                found = crate::backends::identify(&dest);
             }
         }
-
-        let needed = archive::unpacked_size(&source, kind).map_err(unreadable_archive)?;
-        let free = free_space(&games_folder);
-        if free.is_some_and(|free| free < needed) {
-            return Err(format!(
-                "This game needs {} GB unpacked and the drive has less than that free.",
-                needed / 1024u64.pow(3)
-            ));
-        }
-
-        let name = source
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .ok_or("That file has no name.")?;
-        let dest = archive::free_folder(&games_folder, &name);
-
-        let mut last_sent = 0u64;
-        let outcome = archive::extract(&source, kind, &dest, &cancel, &mut |done| {
-            // One event per percent rather than per chunk: 3900 files would
-            // otherwise flood the interface with redundant redraws.
-            let step = (needed / 100).max(1);
-            if done - last_sent >= step || done >= needed {
-                last_sent = done;
-                emit_import_progress(&app, "unpacking", done, needed);
-            }
-        })
-        .map_err(|e| {
-            let _ = std::fs::remove_dir_all(&dest);
-            unreadable_archive(e)
-        })?;
-        if outcome.is_err() {
-            return Err("cancelled".to_string());
-        }
-
-        emit_import_progress(&app, "identifying", needed, needed);
-        let game = match crate::backends::identify(&dest) {
+        let game = match found {
             Ok(game) => game,
             Err(e) => {
+                let e = if archive::archives_inside(&dest).is_empty() { e } else { ARCHIVES_INSIDE.to_string() };
                 // Nothing importable came out, so don't leave it behind.
                 let _ = std::fs::remove_dir_all(&dest);
                 return Err(for_an_archive(&e));
@@ -338,6 +289,80 @@ pub async fn import_archive(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+const ARCHIVES_INSIDE: &str =
+    "This archive holds other archives, not a game. Unpack it with another program, then import the game inside.";
+
+/// Unpacks one archive into a folder of its own in the games folder, once
+/// nothing says it can't be imported, and gives that folder.
+fn unpack_archive(
+    app: &AppHandle,
+    source: &Path,
+    games_folder: &Path,
+    cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<PathBuf, String> {
+    // A .zipx starts as a zip does, but holds methods Omoio's zip reader may
+    // not know, and a .rar given a .zip's name is still a .rar
+    // (core/picked.rs).
+    let name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let head = crate::backends::first_bytes(source, crate::core::picked::HEAD).unwrap_or_default();
+    if crate::core::picked::other_archive(&name, &head) {
+        return Err(crate::backends::OTHER_ARCHIVE.to_string());
+    }
+    let kind = archive::detect_kind(source).ok_or("That file isn't a .7z or .zip archive.")?;
+
+    // Answered from the names inside, before anything is unpacked: a dump
+    // that needs a key is refused in seconds rather than after the wait.
+    let names = archive::names(source, kind).map_err(unreadable_archive)?;
+    if let Some(why) = crate::backends::refuses(app, &names) {
+        return Err(why);
+    }
+
+    // Unpacking the same archive again would leave a second copy of the
+    // whole game behind the replaced library entry.
+    if let Some(game) = crate::backends::identify_packed(&names, &|name| archive::read_small(source, kind, name)) {
+        let library = Library::load(&library_path(app)?);
+        if library.games().iter().any(|had| had.title_id == game.title_id && had.path.exists()) {
+            return Err("That game is already in your library.".to_string());
+        }
+    }
+
+    // For an archive inside another, the outer one's files are on the drive
+    // already, so what is free is what is left for the game.
+    let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
+    if free_space(games_folder).is_some_and(|free| free < needed) {
+        return Err(format!(
+            "This game needs {} GB unpacked and the drive has less than that free.",
+            needed / 1024u64.pow(3)
+        ));
+    }
+
+    let name = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .ok_or("That file has no name.")?;
+    let dest = archive::free_folder(games_folder, &name);
+
+    let mut last_sent = 0u64;
+    let outcome = archive::extract(source, kind, &dest, cancel, &mut |done| {
+        // One event per percent rather than per chunk: 3900 files would
+        // otherwise flood the interface with redundant redraws.
+        let step = (needed / 100).max(1);
+        if done - last_sent >= step || done >= needed {
+            last_sent = done;
+            emit_import_progress(app, "unpacking", done, needed);
+        }
+    })
+    .map_err(|e| {
+        let _ = std::fs::remove_dir_all(&dest);
+        unreadable_archive(e)
+    })?;
+    if outcome.is_err() {
+        return Err("cancelled".to_string());
+    }
+    emit_import_progress(app, "identifying", needed, needed);
+    Ok(dest)
 }
 
 /// What an archive the zip or 7z reader couldn't read is told. The reader's
