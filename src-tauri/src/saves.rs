@@ -72,6 +72,7 @@ pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made
         &backend.save_folders(app, game),
         &|kept_as| backend.save_folder(app, game, kept_as),
         &|kept, saved| backend.is_same_save(kept, saved),
+        &|part, save| backend.is_save_of(game, part, save),
     )
 }
 
@@ -274,13 +275,15 @@ fn list_in(backups: &Path) -> Vec<Backup> {
 }
 
 /// `now` is what the game has saved at the moment, `folder_for` where a
-/// backup's part goes back, and `same` the emulator's `is_same_save`.
+/// backup's part goes back, and `same` and `belongs` the emulator's
+/// `is_same_save` and `is_save_of`.
 fn restore_in(
     backups: &Path,
     made: u64,
     now: &[SaveFolder],
     folder_for: &dyn Fn(&str) -> Option<PathBuf>,
     same: &dyn Fn(&Path, &Path) -> bool,
+    belongs: &dyn Fn(&str, &Path) -> bool,
 ) -> Result<(), String> {
     let from = backups.join(made.to_string());
     if !from.is_dir() {
@@ -299,14 +302,21 @@ fn restore_in(
         parts.push((part.path(), kept_as, folder));
     }
 
-    take(now, backups)?;
-
     let mut swaps = Vec::new();
     for (part, kept_as, folder) in parts {
         let saved = now.iter().filter(|place| place.kept_as == kept_as).flat_map(|place| &place.saves);
         for save in std::fs::read_dir(&part).map_err(|e| e.to_string())? {
             let kept = save.map_err(|e| e.to_string())?.path();
             let target = folder.join(kept.file_name().unwrap_or_default());
+            // The copy taken first holds only what the emulator says is this
+            // game's, so nothing else may be replaced.
+            if target.exists() && !saved.clone().any(|own| *own == target) && !belongs(&kept_as, &target) {
+                let name = target.file_name().unwrap_or_default().to_string_lossy();
+                return Err(format!(
+                    "Another game has a save named {name} there already, so nothing was changed. Rename that one in \
+                     the emulator's folder, then try again."
+                ));
+            }
             // The same save under another name would leave the emulator two
             // of it, and it would go on loading the one it has now.
             let mut replaced: Vec<PathBuf> = saved.clone().filter(|old| same(&kept, old)).cloned().collect();
@@ -315,6 +325,7 @@ fn restore_in(
             swaps.push(Swap { fresh: beside(&target, "omoio-part"), kept, target, replaced });
         }
     }
+    take(now, backups)?;
     let undone = match swap_in(&swaps) {
         Ok(()) => return Ok(()),
         Err(undone) => undone,
@@ -517,6 +528,10 @@ mod tests {
         false
     }
 
+    fn any(_: &str, _: &Path) -> bool {
+        true
+    }
+
     #[test]
     fn copies_a_whole_save_folder() {
         let tree = Tree::new("copy");
@@ -617,7 +632,7 @@ mod tests {
         let now = [tree.folder("00000001", savedata, &["BLES01234", "BLES01234-AUTO"])];
         let home = tree.0.join(savedata);
 
-        restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name).unwrap();
+        restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name, &any).unwrap();
 
         assert_eq!(tree.read(&format!("{savedata}/BLES01234/DATA.BIN")), b"old");
         assert!(!tree.has(&format!("{savedata}/BLES01234/EXTRA.BIN")), "replaced whole");
@@ -640,11 +655,33 @@ mod tests {
             kept.ends_with("zelda.gci") && saved.ends_with("01-GZLP-zelda.gci")
         };
 
-        restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(card.clone()), &same).unwrap();
+        restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(card.clone()), &same, &any).unwrap();
 
         assert_eq!(tree.read("card/zelda.gci"), b"kept");
         assert!(!tree.has("card/01-GZLP-zelda.gci"));
         assert_eq!(tree.read("card/01-GALP-other.gci"), b"another save");
+    }
+
+    #[test]
+    fn putting_back_never_takes_another_games_save_of_the_same_name() {
+        let tree = Tree::new("restore-anothers");
+        tree.file("backups/100/EUR/a.gci", b"mine, kept");
+        tree.file("backups/100/EUR/save.gci", b"mine, kept too");
+        tree.file("card/a.gci", b"mine, now");
+        tree.file("card/save.gci", b"another game's");
+        let now = [tree.folder("EUR", "card", &["a.gci"])];
+        let card = tree.0.join("card");
+        let mine = |_: &str, save: &Path| std::fs::read(save).unwrap().starts_with(b"mine");
+        let restore = || restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(card.clone()), &by_name, &mine);
+
+        assert!(restore().unwrap_err().contains("save.gci"));
+        assert_eq!(tree.read("card/save.gci"), b"another game's");
+        assert_eq!(tree.read("card/a.gci"), b"mine, now");
+        assert_eq!(list_in(&tree.0.join("backups")).len(), 1, "nothing was begun");
+        std::fs::rename(card.join("save.gci"), card.join("other.gci")).unwrap();
+        restore().unwrap();
+        assert_eq!(tree.read("card/save.gci"), b"mine, kept too");
+        assert_eq!(tree.read("card/other.gci"), b"another game's");
     }
 
     #[test]
@@ -653,7 +690,7 @@ mod tests {
         tree.file("backups/100/00010000/data/banner.bin", b"banner");
         let title = tree.0.join("nand/title/00010000/53535050");
 
-        restore_in(&tree.0.join("backups"), 100, &[], &|_| Some(title.clone()), &by_name).unwrap();
+        restore_in(&tree.0.join("backups"), 100, &[], &|_| Some(title.clone()), &by_name, &any).unwrap();
 
         assert_eq!(tree.read("nand/title/00010000/53535050/data/banner.bin"), b"banner");
         assert_eq!(list_in(&tree.0.join("backups")).len(), 1, "nothing to copy aside");
@@ -669,7 +706,7 @@ mod tests {
         let card = tree.0.join("card");
         let folder_for = |kept_as: &str| (kept_as == "EUR").then(|| card.clone());
 
-        assert!(restore_in(&tree.0.join("backups"), 100, &now, &folder_for, &by_name).is_err());
+        assert!(restore_in(&tree.0.join("backups"), 100, &now, &folder_for, &by_name, &any).is_err());
         assert_eq!(tree.read("card/a.gci"), b"now");
     }
 
@@ -763,7 +800,7 @@ mod tests {
         let home = tree.0.join("savedata");
 
         let held = hold(tree.0.join("backups/100/00000001/TWO/DATA.BIN"));
-        assert!(restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name).is_err());
+        assert!(restore_in(&tree.0.join("backups"), 100, &now, &|_| Some(home.clone()), &by_name, &any).is_err());
         drop(held);
 
         assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"now one");
@@ -800,7 +837,7 @@ mod tests {
     #[test]
     fn a_backup_that_is_gone_is_said_so() {
         let tree = Tree::new("restore-gone");
-        let err = restore_in(&tree.0.join("backups"), 100, &[], &|_| None, &by_name).unwrap_err();
+        let err = restore_in(&tree.0.join("backups"), 100, &[], &|_| None, &by_name, &any).unwrap_err();
         assert_eq!(err, "That backup isn't there any more.");
     }
 }
