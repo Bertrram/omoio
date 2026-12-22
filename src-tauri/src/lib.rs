@@ -23,6 +23,7 @@ pub mod session;
 mod sony_pad;
 mod switch_pro;
 mod toy_menu;
+mod upgrades;
 mod vc_runtime;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -185,6 +186,7 @@ pub fn run() {
             commands::portal_load,
             commands::portal_clear,
             commands::skylanders_collection,
+            commands::skylander_upgrades,
             commands::figure_pictures,
             commands::get_figure_pictures,
             commands::stop_figure_pictures,

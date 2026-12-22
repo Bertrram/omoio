@@ -804,12 +804,16 @@ pub fn new_figure(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     Ok(dir.join(figures::free_name(name, |file| dir.join(file).exists())))
 }
 
-/// Remembers a figure as just used, so the menu lists it first.
+/// Remembers a figure as just used, so the menu lists it first, and the game
+/// it was used in, whose names its upgrades then have.
 pub fn used(app: &AppHandle, figure: &str) {
     let (Ok(dir), Some(name)) = (data_dir(app), Path::new(figure).file_name()) else {
         return;
     };
     let name = name.to_string_lossy().into_owned();
+    if let Some(playing) = app.state::<Session>().playing() {
+        crate::upgrades::used_in(&dir, &name, &playing.title_id);
+    }
     let file = dir.join("settings.json");
     let mut settings = Settings::load(&file);
     settings.recent_figures.retain(|known| *known != name);
