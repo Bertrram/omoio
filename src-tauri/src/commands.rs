@@ -1462,12 +1462,13 @@ pub async fn install_update(
     // Updating is the moment saves are worth keeping: going back to an older
     // version afterwards is possible, but a save written by the newer one may
     // not load on it. Told to back up and given no way to, people would not.
-    // A failure here is not a reason to refuse the update; it is reported and
-    // the update goes ahead.
+    // A failure here is not a reason to refuse the update; the updates sheet
+    // says so and the update goes ahead.
     let backed_up =
         game_and_emulator(&app, &title_id).and_then(|(backend, game)| crate::saves::back_up(&app, backend, &game));
     if let Err(e) = backed_up {
-        let _ = app.emit("saves-backup-failed", e);
+        crate::omoio_log::line(&format!("couldn't back up the saves of {title_id} before its update: {e}"));
+        let _ = app.emit("saves-backup-failed", ());
     }
 
     let whole: u64 = steps.iter().map(|s| s.size).sum();

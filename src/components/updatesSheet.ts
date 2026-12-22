@@ -3,6 +3,7 @@ import {
   gameUpdates,
   installUpdate,
   listGames,
+  onSavesBackupFailed,
   onUpdateProgress,
   type GameUpdate,
   type UpdateProgress,
@@ -112,9 +113,14 @@ export async function openUpdates(
     busy = true;
     startedAt = 0;
     showProgress(update, null);
+    let notCopied = "";
     const unlisten = await onUpdateProgress((progress) => {
       if (!startedAt) startedAt = Date.now();
       showProgress(update, progress);
+    });
+    const unlistenCopy = await onSavesBackupFailed(() => {
+      notCopied =
+        " Omoio couldn't copy your saved games first. Check that the drive has room, then press Back up now under Saved games before you play.";
     });
     try {
       await installUpdate(titleId, update);
@@ -122,7 +128,7 @@ export async function openUpdates(
       store.setGames(await listGames());
       busy = false;
       onChanged();
-      await show(`Version ${update.version} installed.`);
+      await show(`Version ${update.version} installed.${notCopied}`);
     } catch (err) {
       busy = false;
       // Every update that finished before this one stays installed, and the
@@ -137,9 +143,10 @@ export async function openUpdates(
           : typeof err === "string"
             ? err
             : "Couldn't install that update.";
-      await show(message);
+      await show(message + notCopied);
     } finally {
       unlisten();
+      unlistenCopy();
     }
   }
 

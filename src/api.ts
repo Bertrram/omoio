@@ -731,6 +731,11 @@ export function onUpdateProgress(handler: (progress: UpdateProgress) => void): P
   return listen<UpdateProgress>("update-progress", (event) => handler(event.payload));
 }
 
+/// The saves couldn't be copied before an update, which goes ahead anyway.
+export function onSavesBackupFailed(handler: () => void): Promise<UnlistenFn> {
+  return listen("saves-backup-failed", () => handler());
+}
+
 export interface SaveBackup {
   /// Seconds since the epoch, like the session logs use.
   made: number;

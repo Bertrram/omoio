@@ -226,14 +226,23 @@ fn take(folders: &[SaveFolder], backups: &Path) -> Result<Option<Backup>, String
     let into = backups.join(made.to_string());
     std::fs::create_dir_all(&into).map_err(|e| e.to_string())?;
 
-    let mut bytes = 0;
-    for folder in folders {
-        for save in &folder.saves {
-            let name = save.file_name().unwrap_or_default();
-            bytes += copy(save, &into.join(&folder.kept_as).join(name))?;
+    let copy_all = || -> Result<u64, String> {
+        let mut bytes = 0;
+        for folder in folders {
+            for save in &folder.saves {
+                let name = save.file_name().unwrap_or_default();
+                bytes += copy(save, &into.join(&folder.kept_as).join(name))?;
+            }
         }
+        Ok(bytes)
+    };
+    let copied = copy_all();
+    if copied.is_err() {
+        // Half a copy would be listed as a whole one. Made just now, so
+        // nothing else is in it.
+        let _ = std::fs::remove_dir_all(&into);
     }
-    Ok(Some(Backup { made, bytes, saves }))
+    copied.map(|bytes| Some(Backup { made, bytes, saves }))
 }
 
 fn list_in(backups: &Path) -> Vec<Backup> {
@@ -442,6 +451,16 @@ mod tests {
         assert_eq!(bytes, 350);
         assert!(tree.has("to/PARAM.SFO"));
         assert!(tree.has("to/deep/inner/DATA.BIN"));
+    }
+
+    #[test]
+    fn a_copy_that_fails_half_way_isnt_kept_as_a_backup() {
+        let tree = Tree::new("half");
+        tree.file("saves/one/DATA.BIN", &[1; 10]);
+        let backups = tree.0.join("backups");
+        let folders = [tree.folder("00000001", "saves", &["one", "gone"])];
+        assert!(take(&folders, &backups).is_err());
+        assert!(list_in(&backups).is_empty());
     }
 
     #[test]
