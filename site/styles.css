@@ -385,6 +385,45 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 40px -12px rgb(0 0 0 / 0.45);
 }
 
+/* Which version of each game to play, and the plan. */
+.versions, .plan { margin-top: 32px; margin-bottom: 96px; }
+.versions h2, .plan h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+.versions > p:not(.caption), .plan > p {
+  max-width: 34em;
+  margin: 14px 0 0;
+  font-size: 18px;
+  line-height: 1.42;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.versions table {
+  width: 100%;
+  margin-top: 24px;
+  border-collapse: collapse;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.versions th, .versions td { padding: 14px 24px 14px 0; text-align: left; vertical-align: top; }
+.versions th:last-child, .versions td:last-child { padding-right: 0; }
+.versions thead th {
+  padding-top: 0;
+  padding-bottom: 10px;
+  font: 500 11px/1 var(--sans);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.versions tbody tr { border-top: 1px solid var(--line); }
+.versions tbody th { width: 20%; font-weight: 600; color: var(--ink); }
+.versions td:nth-child(2) { width: 34%; }
+.versions td strong { display: block; font-weight: 600; color: var(--brand); }
+
+.plan-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 24px; }
+.plan h3 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); font: 600 17px/1.4 var(--sans); color: var(--ink); }
+.plan ul { margin: 0; padding: 0; list-style: none; }
+.plan li { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
+
 .film-text { margin-bottom: 24px; }
 
 .video-frame {
@@ -614,13 +653,18 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .hero h1 { font-size: 32px; }
   .lede { font-size: 18px; }
   .hero .pill { align-self: stretch; width: 100%; }
-  .tour, .media, .film { margin-bottom: 64px; }
+  .tour, .media, .film, .versions, .plan { margin-bottom: 64px; }
   .tour-slide, .media, .media.flip { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .media.flip > :first-child { order: 0; }
   .tour-text { padding: 0; }
   .media-text { padding: 0; }
   .tour-text p, .media-text p, .film-text p, .steps li { font-size: 17px; }
   .tour-controls { position: static; margin-top: 16px; }
+  .versions > p:not(.caption), .plan > p { font-size: 17px; }
+  .versions table { font-size: 14px; }
+  .versions th, .versions td { padding-right: 12px; }
+  .versions tbody th { width: 26%; }
+  .plan-columns { grid-template-columns: minmax(0, 1fr); }
   .shot, .video-frame { border-radius: 12px; }
   .ready { padding: 72px 20px; }
   .ready h2 { font-size: 24px; }

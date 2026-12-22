@@ -95,6 +95,25 @@ game instead, and these games have it so far:
 - Skylanders SuperChargers on Wii U, through Cemu
 - Skylanders Imaginators on Wii U, through Cemu
 
+### Which version to play
+
+Most of the games came out on several consoles, and one version usually runs
+better in Omoio than the others.
+
+| Game | Play this one | The others |
+|---|---|---|
+| Spyro's Adventure | **Wii.** Rated Perfect in Dolphin, and the portal menu works. | PS3: has the menu, but the picture can freeze at random. Wii U: sold in Japan only, and the menu is not tested. |
+| Giants | **PS3.** Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures. | Wii: has the menu, not tested. Wii U: no menu yet. One is being built, and it will be offered as untested. |
+| SWAP Force | **Wii U or PS3.** Both tested in Omoio with the portal menu. | Wii: no menu yet. |
+| Trap Team | **Wii U.** Tested in Omoio with the portal menu and its villains. | PS3: the menu works, but the game is unstable, with drops and lag. Wii: no menu yet. |
+| SuperChargers | **Wii U.** Rated Perfect in Cemu, and the portal menu works. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
+| Imaginators | **Wii U.** Tested in Omoio with the portal menu, Senseis and Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
+
+Tested means that version was played in Omoio. The other ratings come from the
+emulators' own compatibility lists.
+
+### Using the menu
+
 During the game, press your controller's home button (Guide, PS or Home), or
 Insert or Tab on the keyboard, and the menu opens. You can pick another button
 in the game's panel. Choose a
@@ -222,7 +241,10 @@ background and asks before it restarts, never while a game is running. If you
 have an older version, install the newest one once by hand; it keeps your
 library.
 
-The installer isn't code signed yet, so Windows SmartScreen may warn you. Click
+The installer isn't code signed yet, so Windows may warn you twice.
+Edge may say the file isn't commonly downloaded. Point at it in the downloads
+list, open the menu with the three dots and choose Keep, then Show more and Keep
+anyway. If Windows shows a blue SmartScreen box when you open the file, click
 More info, then Run anyway.
 
 ## Q&A
@@ -273,8 +295,10 @@ programs, and you never have to open any of them.
 <br>
 
 SmartScreen warns about programs that aren't code signed, and a signing
-certificate costs money every year, so Omoio doesn't have one yet. Click More
-info, then Run anyway.
+certificate costs money every year, so Omoio doesn't have one yet. The steps
+past the warning are under [Install](#install). Download Omoio only from
+omoio.app or from the releases here. If your antivirus names a threat, don't run
+the file, and open an issue with what it said.
 
 </details>
 
@@ -355,6 +379,28 @@ screen and press any key to change it. While you play, the cursor is hidden and
 stays in the game, and a pad plugged in goes to the next player.
 
 ![The Controller screen, with an Xbox pad and what each button does on PS3, Wii U, Wii and GameCube](design/screenshots/controller.png)
+
+</details>
+
+<details>
+<summary>How do two people play?</summary>
+<br>
+
+On one PC, with up to four players. Plug both pads in before you press Play, or
+set one player to Keyboard and mouse on the Controller screen. In a Skylanders
+game, open the portal menu and put a second figure on the portal for player 2. A
+player reported that the second player doesn't work in Trap Team on Wii U
+([issue 25](https://github.com/Bertrram/omoio/issues/25)), and that isn't fixed
+yet.
+
+</details>
+
+<details>
+<summary>Can I play online with a friend?</summary>
+<br>
+
+No. Co-op is on one PC. A screen sharing program that also sends your friend's
+controller may work, but Omoio hasn't been tested with one.
 
 </details>
 
@@ -442,6 +488,30 @@ keeps a log of every play session, and the one from when it went wrong helps a
 lot.
 
 </details>
+
+## The plan
+
+What Omoio is aiming for, in rough order. It can change, and nothing here has a
+date.
+
+**Being worked on**
+
+- The portal menu in Giants on Wii U
+- A second player in Trap Team on Wii U, which a player reported doesn't work
+- Play time, PS3 trophies and an overview of the Skylanders you've used
+
+**Next**
+
+- The portal menu in the Skylanders versions that don't have it yet
+- The Disney Infinity and LEGO Dimensions menus on Wii U
+- A signed installer
+- More emulators: PS2, PSP, PS1, Game Boy Advance, PS Vita and DS
+
+**Not planned**
+
+- PS4 games, which are locked to Sony's keys
+- Mac and Linux
+- Downloading games, or helping anyone find them
 
 ## The small print
 

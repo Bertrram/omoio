@@ -30,7 +30,7 @@
   <link rel="manifest" href="/site.webmanifest">
   <!-- Cloudflare tells browsers to keep files for hours, so a changed stylesheet
        or script gets a new ?v= here or visitors see the old one. -->
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
   <script src="site.js?v=2" defer></script>
   <!-- What search engines and AI tools read about the app. The questions mirror the Questions section; change both together. -->
   <script type="application/ld+json">
@@ -150,6 +150,22 @@
           },
           {
             "@type": "Question",
+            "name": "How do two people play?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse on the Controller screen. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. A player reported that the second player doesn't work in Trap Team on Wii U, and that isn't fixed yet."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I play online with a friend?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Co-op is on one PC. A screen sharing program that also sends your friend's controller may work, but Omoio hasn't been tested with one."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "What do PS3 games need?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -177,7 +193,7 @@
             "name": "Which Skylanders games work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. SuperChargers and Imaginators on PS3 and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them."
+              "text": "On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. Giants on Wii has it untested too. SuperChargers and Imaginators on PS3, Giants on Wii U and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them."
             }
           },
           {
@@ -193,7 +209,7 @@
             "name": "Why does Windows warn me about the installer?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "The installer isn't code signed yet, because a certificate costs money every year. Click More info, then Run anyway. Download it only from this page or from the releases on GitHub."
+              "text": "The installer isn't code signed yet, because a certificate costs money every year. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway. Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord."
             }
           },
           {
@@ -242,7 +258,7 @@
           Download for Windows
         </a>
         <p id="download-meta" class="meta">64-bit Windows</p>
-        <p class="note">The installer isn't signed yet, so Windows may warn you. Click More info, then Run anyway.</p>
+        <p class="note">The installer isn't signed yet, so Windows may warn you. Click More info, then Run anyway. If Edge holds the file back, <a href="#windows-warning">the steps are here</a>.</p>
         <p id="elsewhere" class="note" hidden>Omoio runs on Windows only, so download it on a Windows PC.</p>
       </div>
     </section>
@@ -326,6 +342,49 @@
       <div class="shot"><img src="shots/portal-menu.jpg" width="1600" height="900" loading="lazy" alt="The portal menu over Skylanders SWAP Force, with Blast Zone and Boom Jet on the portal"></div>
     </section>
 
+    <section class="wrap versions" id="versions" aria-labelledby="versions-title">
+      <h2 id="versions-title">Which Skylanders version to play</h2>
+      <p>Most of the games came out on several consoles, and one version usually runs better in Omoio than the others.</p>
+      <table>
+        <thead>
+          <tr><th scope="col">Game</th><th scope="col">Play this one</th><th scope="col">The others</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Spyro's Adventure</th>
+            <td><strong>Wii</strong>Rated Perfect in Dolphin, and the portal menu works.</td>
+            <td>PS3: has the menu, but the picture can freeze at random. Wii U: sold in Japan only, and the menu is not tested.</td>
+          </tr>
+          <tr>
+            <th scope="row">Giants</th>
+            <td><strong>PS3</strong>Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures.</td>
+            <td>Wii: has the menu, not tested. Wii U: no menu yet. One is being built, and it will be offered as untested.</td>
+          </tr>
+          <tr>
+            <th scope="row">SWAP Force</th>
+            <td><strong>Wii U or PS3</strong>Both tested in Omoio with the portal menu.</td>
+            <td>Wii: no menu yet.</td>
+          </tr>
+          <tr>
+            <th scope="row">Trap Team</th>
+            <td><strong>Wii U</strong>Tested in Omoio with the portal menu and its villains.</td>
+            <td>PS3: the menu works, but the game is unstable, with drops and lag. Wii: no menu yet.</td>
+          </tr>
+          <tr>
+            <th scope="row">SuperChargers</th>
+            <td><strong>Wii U</strong>Rated Perfect in Cemu, and the portal menu works.</td>
+            <td>PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet.</td>
+          </tr>
+          <tr>
+            <th scope="row">Imaginators</th>
+            <td><strong>Wii U</strong>Tested in Omoio with the portal menu, Senseis and Creation Crystals.</td>
+            <td>PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="caption">Tested means that version was played in Omoio. The other ratings come from the emulators' own compatibility lists.</p>
+    </section>
+
     <section class="wrap media flip" id="guide" aria-labelledby="guide-title">
       <div class="media-text">
         <h2 id="guide-title">From download to Play</h2>
@@ -357,6 +416,38 @@
         <span class="duration" aria-hidden="true">1:14</span>
       </a>
       <p class="caption">The video plays from YouTube when you press it.</p>
+    </section>
+
+    <section class="wrap plan" id="plan" aria-labelledby="plan-title">
+      <h2 id="plan-title">The plan</h2>
+      <p>What Omoio is aiming for, in rough order. It can change, and nothing here has a date.</p>
+      <div class="plan-columns">
+        <div>
+          <h3>Being worked on</h3>
+          <ul>
+            <li>The portal menu in Giants on Wii U</li>
+            <li>A second player in Trap Team on Wii U, which a player reported doesn't work</li>
+            <li>Play time, PS3 trophies and an overview of the Skylanders you've used</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Next</h3>
+          <ul>
+            <li>The portal menu in the Skylanders versions that don't have it yet</li>
+            <li>The Disney Infinity and LEGO Dimensions menus on Wii U</li>
+            <li>A signed installer</li>
+            <li>More emulators: PS2, PSP, PS1, Game Boy Advance, PS Vita and DS</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Not planned</h3>
+          <ul>
+            <li>PS4 games, which are locked to Sony's keys</li>
+            <li>Mac and Linux</li>
+            <li>Downloading games, or helping anyone find them</li>
+          </ul>
+        </div>
+      </div>
     </section>
 
     <section class="wrap">
@@ -398,6 +489,15 @@
           <p>Xbox controllers and other XInput pads work in all three emulators, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. Any player can play on keyboard and mouse instead, with every key changeable.</p>
         </details>
         <details>
+          <summary>How do two people play?</summary>
+          <p>On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse on the Controller screen.</p>
+          <p>In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. A player reported that the second player doesn't work in Trap Team on Wii U, and that isn't fixed yet.</p>
+        </details>
+        <details>
+          <summary>Can I play online with a friend?</summary>
+          <p>No. Co-op is on one PC. A screen sharing program that also sends your friend's controller may work, but Omoio hasn't been tested with one.</p>
+        </details>
+        <details>
           <summary>What do PS3 games need?</summary>
           <p>A disc game's folder with PS3_GAME inside, or an installed game's folder. A .zip or .7z of one works too, and so does a disc image (.iso), which plays where it is. An encrypted image needs the .dkey file that came with the dump, named like the image and in the same folder.</p>
         </details>
@@ -411,15 +511,18 @@
         </details>
         <details>
           <summary>Which Skylanders games work?</summary>
-          <p>On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. SuperChargers and Imaginators on PS3 and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them.</p>
+          <p>On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, though nobody has tested it there yet. The figures' pictures come from your own copy of the game. Giants on Wii has it untested too. SuperChargers and Imaginators on PS3, Giants on Wii U and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them.</p>
         </details>
         <details>
           <summary>Do Disney Infinity and LEGO Dimensions work?</summary>
           <p>On PS3, yes. Disney Infinity 1.0, 2.0 and 3.0 get an Infinity Base menu and LEGO Dimensions a Toy Pad menu, opened like the portal menu, with the figures' pictures read from your own copy of Disney Infinity 1.0 or LEGO Dimensions. For a vehicle or gadget in LEGO Dimensions, put a Blank Tag on the centre pad and build it in the game. Press F2, or Menu on the pad, to name one of your own tags or figures. Omoio switches on the RPCS3 settings that keep Disney Infinity 1.0 from looking too bright; parts of 2.0 and 3.0 may still. The menus aren't on Wii U or Wii yet.</p>
         </details>
-        <details>
+        <details id="windows-warning">
           <summary>Why does Windows warn me about the installer?</summary>
-          <p>The installer isn't code signed yet, because a certificate costs money every year. Click More info, then Run anyway. Download it only from this page or from the releases on GitHub.</p>
+          <p>The installer isn't code signed yet, because a certificate costs money every year.</p>
+          <p>If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway.</p>
+          <p>If a blue Windows box comes up when you open the file, click More info, then Run anyway.</p>
+          <p>Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord.</p>
         </details>
         <details>
           <summary>Something broke. Where do I tell you?</summary>
@@ -449,6 +552,8 @@
       <div>
         <h2>Help</h2>
         <a href="#questions">Questions</a>
+        <a href="#versions">Skylanders versions</a>
+        <a href="#plan">The plan</a>
         <a href="https://github.com/Bertrram/omoio/issues">Report a problem</a>
         <a href="https://github.com/Bertrram/omoio">Source code</a>
         <a href="mailto:hello@omoio.app">hello@omoio.app</a>
@@ -460,7 +565,7 @@
   <dialog id="thanks" class="thanks" aria-labelledby="thanks-title">
     <img class="thanks-icon" src="favicon.svg" width="56" height="56" alt="">
     <h2 id="thanks-title">Thanks for downloading Omoio</h2>
-    <p>Your download is starting. When you open it, Windows may warn you because the installer isn't signed yet: click More info, then Run anyway.</p>
+    <p>Your download is starting. The installer isn't signed yet, so Edge may hold it back: open the three dots beside it, then choose Keep, Show more and Keep anyway. When you open it and Windows warns you, click More info, then Run anyway.</p>
     <p>Omoio is free and made by one person. If it saves you some setup, a tip helps keep it going.</p>
     <div class="thanks-actions">
       <a class="pill" href="https://ko-fi.com/omoio">Tip on Ko-fi</a>

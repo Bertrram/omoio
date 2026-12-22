@@ -7,7 +7,7 @@ Omoio is in early development and runs on 64-bit Windows only. It is not an emul
 ## Download
 
 - [omoio.app](https://omoio.app/): the Download for Windows button fetches the newest installer from GitHub.
-- [Latest release on GitHub](https://github.com/Bertrram/omoio/releases/latest): the installer is `Omoio_<version>_x64-setup.exe`. It installs for the current user and needs no admin rights. It isn't code signed yet, so Windows SmartScreen may warn; click More info, then Run anyway.
+- [Latest release on GitHub](https://github.com/Bertrram/omoio/releases/latest): the installer is `Omoio_<version>_x64-setup.exe`. It installs for the current user and needs no admin rights. It isn't code signed yet. If Edge says it isn't commonly downloaded: the three dots beside it, Keep, Show more, Keep anyway. If Windows SmartScreen warns: More info, then Run anyway.
 
 ## What it does
 
@@ -30,6 +30,22 @@ Omoio is in early development and runs on 64-bit Windows only. It is not an emul
 - Cover art from RAWG when the user adds a free RAWG key. Without one, Omoio shows the game's own picture from the user's dump (ICON0 for PS3, the boot picture for unpacked Wii U games and .wua files, the save icon for Wii U disc images once played, the disc's own banner for GameCube games, and the save's banner for Wii games once played and saved), and draws a tile when there is none.
 - A catalogue of how well PS3, Wii U, Wii and GameCube games run, from RPCS3's compatibility list, the Cemu wiki and the Dolphin wiki (CC BY-SA 3.0). When a game may not run well in its emulator, Omoio says so before importing it and suggests another console's version that runs better, if there is one. Importing Skylanders Trap Team on PS3, which RPCS3 rates Ingame, names the Wii U version; importing Spyro's Adventure on PS3, whose picture can freeze at random in RPCS3, names the Wii version.
 
+## Which Skylanders version to play
+
+- Spyro's Adventure: Wii. Rated Perfect in Dolphin, and the portal menu works. PS3: has the menu, but the picture can freeze at random. Wii U: sold in Japan only, and the menu is not tested.
+- Giants: PS3. Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures. Wii: has the menu, not tested. Wii U: no menu yet. One is being built, and it will be offered as untested.
+- SWAP Force: Wii U or PS3. Both tested in Omoio with the portal menu. Wii: no menu yet.
+- Trap Team: Wii U. Tested in Omoio with the portal menu and its villains. PS3: the menu works, but the game is unstable, with drops and lag. Wii: no menu yet.
+- SuperChargers: Wii U. Rated Perfect in Cemu, and the portal menu works. PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet.
+- Imaginators: Wii U. Tested in Omoio with the portal menu, Senseis and Creation Crystals. PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work.
+
+Tested means that version was played in Omoio. The other ratings come from the emulators' own compatibility lists.
+
+## Playing together
+
+- On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse on the Controller screen. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. A player reported that the second player doesn't work in Trap Team on Wii U, and that isn't fixed yet.
+- There is no online play. Co-op is on one PC. A screen sharing program that also sends your friend's controller may work, but Omoio hasn't been tested with one.
+
 ## Setup
 
 1. Install Omoio and choose which emulators to install.
@@ -39,7 +55,7 @@ Omoio is in early development and runs on 64-bit Windows only. It is not an emul
 ## Systems
 
 - Supported now: PS3 through RPCS3, Wii U through Cemu, Wii and GameCube through Dolphin.
-- Planned: PS2, PSP, PS1, Game Boy Advance, PS Vita and DS.
+- Planned, without dates: PS2, PSP, PS1, Game Boy Advance, PS Vita and DS. The rest of the plan is at https://omoio.app/#plan.
 - Not planned: PS4, because a PS4 game is locked to Sony's console keys. Mac and Linux aren't supported.
 
 ## Links
