@@ -141,8 +141,8 @@ fn is_slash(c: char) -> bool {
 /// Every full path in a line, less what is said of it: which of `folders`
 /// it is in, with the rest of it, or else only what kind of file it was.
 /// Where a path ends can't always be told, as they hold spaces, so it is
-/// taken to run on to a character no path has, and some of the line may go
-/// with it.
+/// taken to run on to a character no path has or to the next path, and some
+/// of the line may go with it.
 fn without_paths(line: &str, folders: &[(String, &'static str)]) -> String {
     let mut out = String::with_capacity(line.len());
     let mut at = 0;
@@ -162,6 +162,13 @@ fn without_paths(line: &str, folders: &[(String, &'static str)]) -> String {
         }
         let ends = |c: char| "\"<>|*?:\u{201c}\u{201d}".contains(c);
         let mut len = rest[root..].find(ends).map_or(rest.len(), |found| root + found);
+        // The next path's drive letter would go with this one, and leave the
+        // rest of it looking like no path. A plain share (2) holds nothing
+        // that ends a path, so it goes with this one whole.
+        let next = rest[root..len].char_indices().map(|(at, _)| root + at).find(|&at| {
+            path_root(&rest[at..], rest[..at].chars().next_back()).is_some_and(|root| root > 2)
+        });
+        len = next.unwrap_or(len);
         // An apostrophe may be part of a quoted path, so the last one ends it.
         if before == Some('\'') {
             len = rest[..len].rfind('\'').unwrap_or(len);
@@ -337,6 +344,16 @@ mod tests {
             ("from \\\\bobs-nas\\games\\a.iso", "from <path>.iso"),
             ("from //bobs-nas/games/a.iso", "from <path>.iso"),
             ("\\\\?\\UNC\\bobs-nas\\games", "<path>"),
+            // Two on one line.
+            ("copied C:\\games\\x.iso to D:\\Anna Jensen\\secret\\x.iso", "copied <path><path>.iso"),
+            ("C:\\a\\b.iso;D:\\Anna Jensen\\y.iso", "<path><path>.iso"),
+            ("C:\\a D:/Anna/y E:\\Anna\\z", "<path><path><path>"),
+            ("C:\\a \\\\?\\D:\\Anna\\y.iso", "<path>?\\<path>.iso"),
+            ("C:\\a \\\\?\\UNC\\annas-nas\\y.iso", "<path><path>.iso"),
+            ("C:\\a \\\\annas-nas\\y.iso", "<path>.iso"),
+            ("C:\\\\my games (EU)\\\\x.iso", "<path>.iso"),
+            ("'C:\\Bob's\\a.iso' to 'D:\\Anna\\b.iso'", "'<path>'<path>.iso'"),
+            ("C:\\a to C:\\Users\\Bob Smith\\AppData\\Local\\Omoio\\b", "<path><Omoio>\\b"),
         ] {
             assert_eq!(cleaned(line), want);
         }
