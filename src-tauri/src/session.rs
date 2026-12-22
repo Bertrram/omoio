@@ -590,8 +590,9 @@ enum Front {
     /// One of the emulator's windows that nothing owns, such as its main
     /// window.
     Emulator,
-    /// A window the emulator put up over one of its own: a dialog or a
-    /// message, which may be there to be read.
+    /// A window the emulator put up over one of its own, or one that keeps
+    /// the game from being used until it is answered: a dialog or a message,
+    /// which may be there to be read.
     EmulatorDialog,
     /// Any other program: the user went there, and stays there.
     Other,
@@ -676,7 +677,10 @@ fn front_now(game: isize, emulator: u32, main: isize) -> Front {
         // (Discord, spettualberto: the game heard him "only if i were
         // spamming mouse left click", December 2026), so it counts as the
         // emulator's own and the game takes the front from it.
-        if overlay::has_owner(front) && !overlay::off_screen(front) {
+        // Azahar's messages about a game have no owner, and Qt turns the
+        // game's window off while one waits for its answer
+        // (`GMainWindow::OnCoreError`, citra_qt/citra_qt.cpp 2127.1.1).
+        if (overlay::has_owner(front) || !overlay::enabled(game)) && !overlay::off_screen(front) {
             Front::EmulatorDialog
         } else {
             Front::Emulator

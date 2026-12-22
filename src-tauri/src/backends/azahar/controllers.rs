@@ -208,6 +208,10 @@ pub fn values(players: &[Player], layout: &Layout) -> Vec<(&'static str, String,
         ("Controls", "profile".to_string(), "0".to_string()),
         // Without it Azahar takes the list for empty and plays its own keys.
         ("Controls", "profiles\\size".to_string(), "1".to_string()),
+        // When a game asks for text, a keyboard on the screen that the pad
+        // moves over. A keyboard player types into Azahar's plain box, where
+        // Enter says OK (`QtKeyboard::Execute`, applets/swkbd.cpp).
+        ("UI", "useOnScreenSoftwareKeyboard".to_string(), (!player.pad.is_none() && !player.pad.is_keyboard()).to_string()),
     ];
     let mut add = |name: &str, value: String| values.push(("Controls", format!("profiles\\1\\{name}"), value));
     add("name", "Omoio".to_string());
@@ -324,9 +328,18 @@ mod tests {
     }
 
     #[test]
+    fn a_pad_player_gets_a_keyboard_on_the_screen() {
+        for (pad, wanted) in [(xbox(), "true"), (Pad::keyboard(), "false")] {
+            let all = values(&[Player::on(pad)], &keyboard::us);
+            let found = all.iter().find(|(section, key, _)| (*section, key.as_str()) == ("UI", "useOnScreenSoftwareKeyboard"));
+            assert_eq!(found.unwrap().2, wanted);
+        }
+    }
+
+    #[test]
     fn nobody_playing_leaves_every_place_empty() {
         let all = values(&[Player::on(Pad::none())], &keyboard::us);
-        assert!(all.iter().skip(3).all(|(_, _, value)| value == "\"[empty]\""));
+        assert!(all.iter().skip(4).all(|(_, _, value)| value == "\"[empty]\""));
         assert!(missing_first_player(&[Player::on(Pad::none())]).is_some());
         assert_eq!(missing_first_player(&[Player::on(xbox())]), None);
         assert_eq!(missing_first_player(&[Player::on(Pad::keyboard())]), None);
