@@ -348,7 +348,7 @@ function keyboardBoard(
   function onMouse(event: MouseEvent): void {
     if (!listening) return;
     if (!content.isConnected) return stop();
-    // A click elsewhere, such as on the sidebar, does what it was meant to
+    // A click elsewhere, such as on the rail, does what it was meant to
     // and stops the wait.
     if (!(event.target instanceof Node) || !content.contains(event.target)) {
       stop();
@@ -567,7 +567,7 @@ export async function renderController(): Promise<View> {
     board.append(boardHead, ...parts);
     content.append(board, how);
     restoreFocus(content);
-    return { title: "Controller", subtitle: subtitleOf(view), content };
+    return { title: "Controllers", subtitle: subtitleOf(view), content };
   }
   note.textContent = said ?? "";
 
@@ -579,7 +579,7 @@ export async function renderController(): Promise<View> {
     empty.textContent = `Player ${shownPlayer + 1} has no controller, so games see no one there. Pick a pad above to give them one.`;
     board.append(boardHead, empty);
     content.append(board, how);
-    return { title: "Controller", subtitle: subtitleOf(view), content };
+    return { title: "Controllers", subtitle: subtitleOf(view), content };
   }
 
   const save = async () => {
@@ -809,6 +809,6 @@ export async function renderController(): Promise<View> {
     }
   }, player.connected ? 60 : 500);
 
-  return { title: "Controller", subtitle: subtitleOf(view), content };
+  return { title: "Controllers", subtitle: subtitleOf(view), content };
 }
 

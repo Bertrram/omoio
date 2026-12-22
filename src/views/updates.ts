@@ -55,12 +55,12 @@ export async function renderUpdates(): Promise<View> {
       }
     };
     content.appendChild(get);
-    return { title: "Updates", subtitle: "No list yet", content };
+    return { title: "Game updates", subtitle: "No list yet", content };
   }
 
   if (waiting.length === 0) {
     return {
-      title: "Updates",
+      title: "Game updates",
       subtitle: "Nothing waiting",
       content: emptyState(
         "Everything is up to date",
@@ -76,7 +76,7 @@ export async function renderUpdates(): Promise<View> {
   }
 
   return {
-    title: "Updates",
+    title: "Game updates",
     subtitle: waiting.length === 1 ? "1 game" : `${waiting.length} games`,
     content,
   };

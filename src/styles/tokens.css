@@ -47,7 +47,7 @@
   /* Surfaces that sit over other content, where the transparency is part of
      the colour: a badge and a scrim are both the background, seen through. */
   --scrim: rgba(5, 7, 11, 0.72);
-  --glass: rgba(6, 9, 14, 0.72);
+  --glass: rgba(6, 9, 14, 0.76);
   --glass-soft: rgba(6, 9, 14, 0.6);
   --panel-fade: rgba(17, 21, 30, 0.9);
   --panel-fade-out: rgba(17, 21, 30, 0.15);

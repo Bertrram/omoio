@@ -6,6 +6,7 @@ import {
   sessionPrompt,
   type PlaySession,
 } from "../api";
+import { logSettings } from "./settings";
 import { emptyState, type View } from "./view";
 
 function formatDuration(seconds: number): string {
@@ -182,6 +183,8 @@ export async function renderLogs(): Promise<View> {
     content.appendChild(note);
     sessions.forEach((session) => content.appendChild(sessionCard(session)));
   }
+
+  content.appendChild(await logSettings());
 
   const crashes = sessions.filter((s) => s.ending === "crashed").length;
   const subtitle =

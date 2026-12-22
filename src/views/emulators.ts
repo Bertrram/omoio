@@ -14,6 +14,7 @@ import {
 } from "../api";
 import { openOwnCemu } from "../components/ownCemuSheet";
 import { store } from "../state";
+import { emulatorSettings } from "./settings";
 import type { View } from "./view";
 import rpcs3Icon from "../icons/emulators/rpcs3.svg";
 import pcsx2Icon from "../icons/emulators/pcsx2.png";
@@ -110,7 +111,7 @@ function text(emulator: Emulator): HTMLElement {
 }
 
 /// The emulators this screen installs itself. RPCS3's installer sits with
-/// its firmware on the System screen.
+/// its firmware on This computer.
 const INSTALLERS: Partial<
   Record<
     Console,
@@ -291,6 +292,8 @@ export async function renderEmulators(): Promise<View> {
     content.appendChild(card);
   }
 
+  content.append(...(await emulatorSettings()));
+
   const more = document.createElement("div");
   more.className = "sec-h";
   more.style.marginTop = "24px";
@@ -308,7 +311,7 @@ export async function renderEmulators(): Promise<View> {
     if (how) {
       words.appendChild(installer(words, emulator, how));
     } else if (emulator.runs === "ps3") {
-      // RPCS3's installer sits with its firmware on the System screen.
+      // RPCS3's installer sits with its firmware on This computer.
       const install = document.createElement("button");
       install.className = "small-btn";
       install.textContent = "Install to Omoio";

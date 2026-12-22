@@ -30,8 +30,14 @@ export type ViewId =
   | "logs"
   | "settings";
 
+/// The pages under Settings that views/settings.ts draws. The others there,
+/// such as Controllers, are views of their own.
+export type SettingsPage = "general" | "toys" | "covers" | "files" | "about";
+
 interface AppState {
   view: ViewId;
+  /// The page shown while `view` is "settings".
+  settingsPage: SettingsPage;
   /// `undefined` until the first check comes back. `null` means it came back
   /// and there is nothing installed, which reads very differently.
   rpcs3Version: string | null | undefined;
@@ -70,6 +76,7 @@ type Listener = (state: AppState) => void;
 class Store {
   private state: AppState = {
     view: "library",
+    settingsPage: "general",
     rpcs3Version: undefined,
     firmwareVersion: undefined,
     games: undefined,
@@ -102,6 +109,12 @@ class Store {
   setView(view: ViewId): void {
     if (view === this.state.view) return;
     this.state = { ...this.state, view };
+    this.notify();
+  }
+
+  openSettings(settingsPage: SettingsPage): void {
+    if (this.state.view === "settings" && settingsPage === this.state.settingsPage) return;
+    this.state = { ...this.state, view: "settings", settingsPage };
     this.notify();
   }
 

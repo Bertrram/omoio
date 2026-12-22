@@ -51,7 +51,7 @@ function row(label: string, value: string, tone = ""): string {
   return `<div class="row"><span class="row-k">${label}</span><span class="row-v ${tone}">${value}</span></div>`;
 }
 
-/// Line icons for the panel's rows, on the sidebar's 16-unit grid.
+/// Line icons for the panel's rows, on the same 16-unit grid as icons.ts.
 const ICON = {
   version: '<path d="M13.5 8a5.5 5.5 0 1 1-1.9-4.2M13 2v3.5h-3.5"/>',
   saves: '<path d="M3 2.5h7.8l2.7 2.7v8.3H3z"/><path d="M5.5 2.5v3h4.5v-3M5.3 13.5V9.5h5.4v4"/>',
@@ -96,7 +96,7 @@ const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string;
     button: "Portal menu button",
     pictures: "Shows each figure's own picture in the portal menu, read from your copy of the game.",
     about:
-      "Skylanders games need a toy portal, and the emulator pretends one is plugged in. While playing, press this button to open the portal menu over the game. Insert or Tab on the keyboard opens and closes it too, and Portal in the bar over the game opens it. Pick any character under its element, or an item or adventure pack, and it goes on the portal and is saved with its progress. Several can be on at once. It all works with the pad. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
+      "Skylanders games need a toy portal, and the emulator pretends one is plugged in. While playing, press this button to open the portal menu over the game. Insert or Tab on the keyboard opens and closes it too, and Portal menu in the bar over the game opens it. Pick any character under its element, or an item or adventure pack, and it goes on the portal and is saved with its progress. Several can be on at once. It all works with the pad. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
   },
   infinity: {
     heading: "Disney Infinity",
@@ -104,7 +104,7 @@ const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string;
     button: "Base menu button",
     pictures: "Shows each character's and Power Disc's own picture in the base menu, read from your copy of the game.",
     about:
-      "Disney Infinity games need an Infinity Base, and the emulator pretends one is plugged in. While playing, press this button to open the base menu over the game. Insert or Tab on the keyboard opens and closes it too, and Infinity Base in the bar over the game opens it. Pick a character, a play set or a power disc, and it goes where it fits on the base and is saved with its progress. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
+      "Disney Infinity games need an Infinity Base, and the emulator pretends one is plugged in. While playing, press this button to open the base menu over the game. Insert or Tab on the keyboard opens and closes it too, and Base menu in the bar over the game opens it. Pick a character, a play set or a power disc, and it goes where it fits on the base and is saved with its progress. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
   },
   toypad: {
     heading: "LEGO Dimensions",
@@ -112,7 +112,7 @@ const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string;
     button: "Toy Pad menu button",
     pictures: "Shows each minifigure's and vehicle's own picture in the Toy Pad menu, read from your copy of the game.",
     about:
-      "LEGO Dimensions games need a Toy Pad, and the emulator pretends one is plugged in. While playing, press this button to open the Toy Pad menu over the game. Insert or Tab on the keyboard opens and closes it too, and Toy Pad in the bar over the game opens it. Pick a minifigure and the place it goes on, and move it to another pad when the game asks. For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game, which writes it to the tag. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
+      "LEGO Dimensions games need a Toy Pad, and the emulator pretends one is plugged in. While playing, press this button to open the Toy Pad menu over the game. Insert or Tab on the keyboard opens and closes it too, and Toy Pad menu in the bar over the game opens it. Pick a minifigure and the place it goes on, and move it to another pad when the game asks. For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game, which writes it to the tag. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
   },
 };
 

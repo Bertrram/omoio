@@ -17,7 +17,7 @@ import {
   playingGame,
 } from "./api";
 import { renderBigPicture } from "./bigpicture/bigPicture";
-import { renderPlayingBar, showPlayingNote } from "./components/playingBar";
+import { showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
@@ -51,22 +51,19 @@ const VIEWS: Record<ViewId, () => View | Promise<View>> = {
 
 const app = document.getElementById("app")!;
 
-const topbar = document.createElement("div");
-topbar.className = "topbar";
-topbar.innerHTML = `
-  <div>
-    <div class="view-title"></div>
-    <div class="view-sub"></div>
-  </div>
+const stageHead = document.createElement("div");
+stageHead.className = "stage-h";
+stageHead.innerHTML = `
+  <h1 class="view-title"></h1>
+  <div class="view-sub"></div>
   <div class="search">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-    <input type="text" placeholder="Search your games…" />
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+    <input type="text" />
   </div>
 `;
-const viewTitle = topbar.querySelector<HTMLElement>(".view-title")!;
-const viewSub = topbar.querySelector<HTMLElement>(".view-sub")!;
-
-const searchBox = topbar.querySelector<HTMLInputElement>(".search input")!;
+const viewTitle = stageHead.querySelector<HTMLElement>(".view-title")!;
+const viewSub = stageHead.querySelector<HTMLElement>(".view-sub")!;
+const searchBox = stageHead.querySelector<HTMLInputElement>(".search input")!;
 
 // One box, searching whatever is on screen. The library holds a handful of
 // games and filters as you type; the catalogue holds thousands and is asked
@@ -86,7 +83,7 @@ content.className = "content";
 
 const main = document.createElement("main");
 main.className = "main";
-main.append(topbar, content);
+main.append(stageHead, content);
 
 const shell = document.createElement("div");
 shell.className = "shell";
@@ -94,14 +91,9 @@ shell.append(renderSidebar(), main, renderDetail());
 
 app.append(renderTitlebar(), shell, renderBigPicture());
 
-const topbarNormal = [...topbar.children];
-
 let renderToken = 0;
 let searchingIn: ViewId | null = null;
-// What the top bar is currently showing. Putting the same children back is not
-// free: it takes the search box out of the document and returns it, which drops
-// focus, so typing a second letter was impossible.
-let barShowing: string | null = null;
+let pageShown: string | null = null;
 
 store.subscribe((state) => {
   // Big Picture draws its own screens over all of this, so the desktop is
@@ -112,26 +104,20 @@ store.subscribe((state) => {
     return;
   }
 
-  // While a game runs, its picture covers the content area, so the top bar
-  // becomes the controls for it and the view underneath is left alone.
+  // While a game runs, its picture covers everything below the bar at the
+  // top, which holds the controls for it.
+  main.classList.toggle("gone", state.playing !== null);
   if (state.playing) {
-    if (barShowing !== state.playing.title_id) {
-      barShowing = state.playing.title_id;
-      topbar.replaceChildren(renderPlayingBar(state.playing));
-    }
     content.replaceChildren();
     return;
-  }
-  if (barShowing !== null) {
-    barShowing = null;
-    topbar.replaceChildren(...topbarNormal);
   }
 
   // Only when the view changes, so what is being typed is never overwritten.
   if (state.view !== searchingIn) {
     searchingIn = state.view;
     const catalogue = state.view === "catalogue";
-    searchBox.placeholder = catalogue ? "Search every game…" : "Search your games…";
+    searchBox.placeholder = catalogue ? "Search every game" : "Search your games";
+    searchBox.setAttribute("aria-label", searchBox.placeholder);
     searchBox.value = catalogue ? state.catalogueQuery : state.search;
     // Nothing else has a search, so the box goes away rather than sitting
     // there doing nothing.
@@ -147,7 +133,30 @@ store.subscribe((state) => {
     viewTitle.textContent = view.title;
     viewSub.textContent = view.subtitle;
     content.replaceChildren(view.content);
+    // A page opens at its top. Redrawing the one on screen leaves it where
+    // it was scrolled to.
+    const page = state.view === "settings" ? state.settingsPage : state.view;
+    if (page !== pageShown) content.scrollTop = 0;
+    pageShown = page;
   });
+});
+
+// The keys leave a game, Big Picture and an open sheet alone, and a page
+// that is itself waiting for a key has taken it before it gets here.
+document.addEventListener("keydown", (event) => {
+  const { playing, bigPicture: inBigPicture, view } = store.get();
+  if (event.defaultPrevented || playing || inBigPicture || document.querySelector(".scrim")) return;
+  const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey;
+  if (ctrl && event.key === ",") {
+    event.preventDefault();
+    store.openSettings("general");
+  } else if (ctrl && event.key.toLowerCase() === "f" && (view === "library" || view === "catalogue")) {
+    event.preventDefault();
+    searchBox.select();
+  } else if (event.key === "Escape") {
+    if (view === "library") store.setSelected(null);
+    if (view === "catalogue") store.setCatalogueSelected(null);
+  }
 });
 
 getRpcs3Version().then((version) => store.setRpcs3Version(version));

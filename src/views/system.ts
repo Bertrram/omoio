@@ -211,7 +211,7 @@ export async function renderSystem(): Promise<View> {
   content.appendChild(renderEmulator(rpcs3Version, firmwareVersion));
 
   return {
-    title: "System",
+    title: "This computer",
     subtitle: hw.gpu ? `${hw.cpu.brand} · ${hw.gpu.name}` : hw.cpu.brand,
     content,
   };

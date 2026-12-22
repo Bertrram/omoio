@@ -9,11 +9,11 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-/// Where the game picture sits inside our window: right of the sidebar, and
-/// below the title bar and the top bar, which keeps showing what is running
-/// and the way to stop it. Same units the interface is laid out in.
-const SIDEBAR: f64 = 212.0;
-const CONTENT_TOP: f64 = 38.0 + 52.0;
+/// Where the game picture sits inside our window: across the whole of it,
+/// below the bar at the top, which keeps showing what is running and the way
+/// to stop it. The bar's height in the interface's own units, `--bar` in
+/// src/styles/tokens.css.
+const CONTENT_TOP: f64 = 52.0;
 
 #[derive(Clone, Serialize)]
 pub struct Playing {
@@ -1066,20 +1066,37 @@ pub fn place(window: &WebviewWindow, session: &Session) {
     let (Ok(pos), Ok(size)) = (window.inner_position(), window.inner_size()) else {
         return;
     };
-    let left = (SIDEBAR * scale).round() as i32;
+    let (x, y, width, height) = under_the_bar((pos.x, pos.y), (size.width as i32, size.height as i32), scale);
+    overlay::place(game, x, y, width, height);
+}
+
+/// The part of Omoio's window below the bar, in the screen's pixels: its
+/// corner, width and height. `scale` is how many of those pixels Windows
+/// draws one unit of the interface with.
+fn under_the_bar((x, y): (i32, i32), (width, height): (i32, i32), scale: f64) -> (i32, i32, i32, i32) {
     let top = (CONTENT_TOP * scale).round() as i32;
-    overlay::place(
-        game,
-        pos.x + left,
-        pos.y + top,
-        size.width as i32 - left,
-        size.height as i32 - top,
-    );
+    (x, y + top, width, height - top)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_picture_fills_the_window_below_the_bar_at_every_scale() {
+        assert_eq!(under_the_bar((100, 50), (1280, 800), 1.0), (100, 102, 1280, 748));
+        // The same window at 125, 150 and 200 percent, on a second screen
+        // left of the first.
+        assert_eq!(under_the_bar((-1600, 0), (1600, 1000), 1.25), (-1600, 65, 1600, 935));
+        assert_eq!(under_the_bar((-1920, 0), (1920, 1200), 1.5), (-1920, 78, 1920, 1122));
+        assert_eq!(under_the_bar((0, 0), (2560, 1600), 2.0), (0, 104, 2560, 1496));
+    }
+
+    #[test]
+    fn the_height_kept_for_the_bar_is_the_one_it_is_drawn_with() {
+        let tokens = include_str!("../../src/styles/tokens.css");
+        assert!(tokens.contains(&format!("--bar: {CONTENT_TOP}px;")));
+    }
 
     #[test]
     fn the_front_is_never_taken_from_another_program() {

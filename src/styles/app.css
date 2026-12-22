@@ -3,6 +3,10 @@
   margin: 0;
   padding: 0;
 }
+/* Whatever a rule gives a thing to be laid out with, hidden means gone. */
+[hidden] {
+  display: none !important;
+}
 html,
 body {
   height: 100%;
@@ -78,6 +82,7 @@ button {
   display: flex;
   width: 100%;
 }
+.btn.danger,
 .small-btn.danger {
   color: var(--bad-text);
 }
@@ -138,217 +143,239 @@ button {
   flex-direction: column;
 }
 
-.titlebar {
-  height: 38px;
-  flex: 0 0 38px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
+.top {
+  height: var(--bar);
+  flex: none;
   display: flex;
   align-items: center;
-  padding-left: 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding-left: var(--s4);
   user-select: none;
+}
+.top-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.mark {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+/* The bar's own text is part of what moves the window. */
+.top .mark,
+.top .wordmark span {
+  pointer-events: none;
 }
 .wordmark {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
+  margin-right: var(--s4);
+  font-size: 15px;
+  font-weight: 650;
+}
+.places {
+  display: flex;
+  height: 100%;
+  gap: 2px;
+}
+.place {
+  position: relative;
+  height: 100%;
+  padding: 0 var(--s3);
+  color: var(--mute);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  transition: color var(--t-fast) ease;
 }
-.wordmark svg {
-  width: 16px;
-  height: 16px;
-  display: block;
+.place:active {
+  background: var(--hover);
 }
-.tb-spacer {
-  flex: 1;
+.place[aria-current] {
+  color: var(--ink);
 }
-.tb-big {
+.place[aria-current]::after {
+  content: "";
+  position: absolute;
+  left: var(--s3);
+  right: var(--s3);
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--brand);
+}
+.place:focus-visible,
+.rail-item:focus-visible {
+  outline-offset: -2px;
+}
+.top-actions {
+  margin-left: auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 26px;
-  margin-right: 8px;
-  padding: 0 11px;
-  border: 1px solid var(--line2);
+  gap: var(--s2);
+}
+.top-pad {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 34px;
+  padding: 0 10px;
   border-radius: var(--r);
   color: var(--mute);
   font-size: var(--fs-small);
-  font-weight: 600;
   transition:
-    background-color var(--t-fast),
-    color var(--t-fast),
-    border-color var(--t-fast),
-    transform var(--t-press) var(--ease-out);
+    background-color var(--t-fast) ease,
+    color var(--t-fast) ease;
 }
-.tb-big svg {
-  width: 14px;
-  height: 14px;
+.top-pad .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--go);
 }
-@media (hover: hover) and (pointer: fine) {
-  .tb-big:hover {
-    background: var(--raise);
-    border-color: var(--brand);
-    color: var(--ink);
-  }
+.top-pad-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.tb-big:active {
-  transform: scale(0.96);
+.top-pad.none,
+.top-pad.none .ico {
+  color: var(--dim);
+}
+.top-pad:active {
+  background: var(--held);
+}
+.top-win {
+  display: flex;
+  height: 100%;
+  margin-left: var(--s2);
 }
 .tb-btn {
   width: 44px;
-  height: 38px;
+  height: 100%;
   display: grid;
   place-items: center;
   color: var(--mute);
-  transition: background var(--t-fast), color var(--t-fast);
+  transition:
+    background-color var(--t-fast) ease,
+    color var(--t-fast) ease;
+}
+.tb-btn:focus-visible {
+  outline-offset: -2px;
+}
+.tb-btn svg {
+  width: 10px;
+  height: 10px;
 }
 @media (hover: hover) and (pointer: fine) {
+  .place:hover,
+  .top-pad:hover,
   .tb-btn:hover {
-    background: var(--raise);
     color: var(--ink);
+  }
+  .top-pad:hover,
+  .tb-btn:hover {
+    background: var(--hover);
   }
   .tb-btn.close:hover {
     background: var(--close);
     color: var(--on-brand);
   }
 }
-.tb-btn svg {
-  width: 10px;
-  height: 10px;
+@media (max-width: 1159px) {
+  .wide-only {
+    display: none;
+  }
+  .top-btn {
+    width: 34px;
+    padding: 0;
+  }
 }
 
+/* The side panel waits outside the right edge, which mustn't count as page. */
 .shell {
   position: relative;
+  overflow: clip;
   flex: 1;
   display: flex;
   min-height: 0;
 }
 
-/* ---------- sidebar ---------- */
-.side {
-  width: 212px;
-  flex: 0 0 212px;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
+/* ---------- rail ---------- */
+.rail {
+  width: var(--rail);
+  flex: none;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 10px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
 }
-.nav-label {
+.rail-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 var(--s2) var(--s3);
+  scroll-padding: var(--s2);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+.rail-h {
+  padding: var(--s4) var(--s2) 6px;
+  color: var(--dim);
   font-size: var(--fs-label);
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--dim);
-  padding: 0 8px;
-  margin: 16px 0 6px;
 }
-.nav-label:first-child {
-  margin-top: 2px;
-}
-.nav-item {
+.rail-item {
+  position: relative;
   width: 100%;
+  height: 38px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 8px;
+  padding: 0 var(--s2);
   border-radius: var(--r);
   color: var(--mute);
+  font-size: 13px;
   text-align: left;
-  transition:
-    background var(--t-fast),
-    color var(--t-fast),
-    transform var(--t-press) var(--ease-out);
 }
-.nav-item:active {
-  transform: scale(0.98);
+.rail-item[aria-current] {
+  background: var(--brand-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.rail-item[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--s2));
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--brand);
 }
 @media (hover: hover) and (pointer: fine) {
-  .nav-item:hover {
-    background: var(--raise);
+  .rail-item:hover {
     color: var(--ink);
   }
-}
-.nav-item.on {
-  background: var(--brand-soft);
-  color: var(--brand-text);
-}
-.nav-item.on .nav-ico {
-  color: var(--brand);
-}
-/* While a game runs. Marked rather than disabled, so the keyboard still
-   reaches them and a screen reader says they can't be used. */
-.nav-item[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: default;
-}
-@media (hover: hover) and (pointer: fine) {
-  .nav-item[aria-disabled="true"]:hover {
-    background: none;
-    color: var(--mute);
+  .rail-item:not([aria-current]):hover {
+    background: var(--hover);
   }
 }
-.nav-item[aria-disabled="true"]:active {
-  transform: none;
-}
-.nav-note {
-  font-size: var(--fs-small);
-  line-height: 1.5;
-  color: var(--dim);
-  padding: 10px 8px 0;
-}
-.nav-ico {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
-  color: var(--dim);
-}
-
-.side-foot {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.stat {
-  display: flex;
-  justify-content: space-between;
-  padding: 3px 8px;
-  font-size: var(--fs-small);
-}
-.stat span:first-child {
-  color: var(--dim);
-}
-.stat span:last-child {
-  font-family: var(--mono);
-  color: var(--mute);
-}
-.import-btn {
-  width: 100%;
-  margin-top: 10px;
-  padding: 9px;
-  border-radius: var(--r);
-  background: var(--brand);
-  color: var(--on-brand);
-  font-weight: 600;
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  transition: transform var(--t-press) var(--ease-out), background var(--t-fast);
-}
-@media (hover: hover) and (pointer: fine) {
-  .import-btn:hover {
-    background: var(--brand-press);
-  }
-}
-.import-btn:active {
-  transform: scale(0.975);
-}
-.import-btn svg {
-  width: 14px;
-  height: 14px;
+.rail-item:not([aria-current]):active {
+  background: var(--held);
+  color: var(--ink);
 }
 
 /* ---------- main ---------- */
@@ -358,28 +385,34 @@ button {
   display: flex;
   flex-direction: column;
 }
-.topbar {
-  height: 52px;
-  flex: 0 0 52px;
-  border-bottom: 1px solid var(--line);
+.stage-h {
+  flex: none;
+  min-height: 34px;
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 18px;
+  align-items: baseline;
+  gap: var(--s4);
+  margin: var(--s5) var(--s5) var(--s4);
 }
 .view-title {
-  font-size: var(--fs-head);
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: 650;
   letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 .view-sub {
-  font-size: var(--fs-small);
+  min-width: 0;
+  overflow: hidden;
   color: var(--dim);
   font-family: var(--mono);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .search {
   margin-left: auto;
   position: relative;
+  flex: none;
   width: 250px;
 }
 .search input {
@@ -414,7 +447,7 @@ button {
 .content {
   flex: 1;
   overflow-y: auto;
-  padding: 18px;
+  padding: 0 var(--s5) var(--s5);
 }
 .content::-webkit-scrollbar {
   width: 10px;
@@ -453,7 +486,11 @@ button {
 }
 
 .hw {
-  max-width: 660px;
+  max-width: 760px;
+}
+/* The first heading sits right under the page's own. */
+.hw > .sec:first-child {
+  margin-top: 0;
 }
 .hw-row {
   display: grid;
@@ -762,16 +799,50 @@ button {
 .setting:last-child {
   border-bottom: none;
 }
+.set {
+  margin-top: var(--s5);
+}
+.set:first-child {
+  margin-top: 0;
+}
+.set h2 {
+  margin-bottom: var(--s2);
+  font-size: var(--fs-head);
+  font-weight: 650;
+}
+.set-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+}
+.set-card .setting {
+  min-height: 64px;
+  padding: var(--s3) var(--s4);
+}
+.set-card .setting > :first-child {
+  min-width: 0;
+}
+.set-card .row-actions {
+  flex: none;
+  max-width: 60%;
+  justify-content: flex-end;
+  padding: 0;
+}
+.set-card .select,
+.set-card .text-in {
+  width: 232px;
+}
 .setting-k {
   font-size: 13px;
   font-weight: 550;
 }
 .setting-hint {
   font-size: var(--fs-small);
-  color: var(--dim);
+  color: var(--mute);
   margin-top: 3px;
   line-height: 1.45;
   max-width: 460px;
+  overflow-wrap: anywhere;
 }
 /* A select is as wide as its longest option, which left the controls in a
    ragged column. Fixing the width lines them up; the full text is still there
@@ -987,34 +1058,61 @@ button {
 
 /* ---------- playing ---------- */
 .playing-bar {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
 }
 .playing-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin-left: 2px;
   border-radius: 50%;
   background: var(--go);
-  flex: 0 0 7px;
 }
 .playing-name {
-  font-size: var(--fs-base);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  flex: 0 10 auto;
+  min-width: 90px;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.playing-note {
-  flex: 1 1 auto;
-  min-width: 0;
+.playing-time {
+  flex: none;
+  color: var(--mute);
+  font-family: var(--mono);
   font-size: var(--fs-small);
-  line-height: 1.4;
+}
+/* Three lines at most, so a long note never makes the bar taller than the
+   room the game leaves it. All of it is in the tooltip. */
+.playing-note {
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   color: var(--warn);
+  font-size: var(--fs-small);
+  line-height: 1.25;
+}
+/* The name gives way to a note, which says what to do about a problem. */
+.playing-note:not(:empty) {
+  flex-basis: 440px;
+}
+@media (max-width: 1159px) {
+  .playing-note:not(:empty) ~ .playing-actions .cap {
+    display: none;
+  }
 }
 .playing-actions {
-  margin-left: auto;
+  flex: none;
   display: flex;
-  gap: 8px;
+  gap: var(--s2);
 }
 
 /* ---------- library grid ---------- */

@@ -35,7 +35,7 @@ import {
 } from "../api";
 import { updateEmulators } from "../components/emulatorUpdates";
 import { updateControls } from "../components/omoioUpdate";
-import { store } from "../state";
+import { store, type SettingsPage } from "../state";
 import type { View } from "./view";
 
 const SONY_FIRMWARE_PAGE =
@@ -119,28 +119,29 @@ function confirming(label: string, confirm: string, run: () => Promise<void>): H
   return b;
 }
 
-function section(title: string, ...children: HTMLElement[]): HTMLElement {
-  const sec = document.createElement("div");
-  sec.className = "sec";
-  const heading = document.createElement("div");
-  heading.className = "sec-h";
-  heading.textContent = title;
-  sec.append(heading, ...children);
+/// Rows in a card. A page with one card has said its name already, so that
+/// card has no heading of its own.
+function section(title: string | null, ...children: HTMLElement[]): HTMLElement {
+  const sec = document.createElement("section");
+  sec.className = "set";
+  if (title) {
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    sec.appendChild(heading);
+  }
+  const card = document.createElement("div");
+  card.className = "set-card";
+  card.append(...children);
+  // A switch, a list or a box is announced by the name of its row.
+  for (const each of card.querySelectorAll<HTMLElement>(".setting")) {
+    const name = each.querySelector(".setting-k")!.textContent!;
+    each.querySelector(".switch, select, input")?.setAttribute("aria-label", name);
+  }
+  sec.appendChild(card);
   return sec;
 }
 
-export async function renderSettings(): Promise<View> {
-  const [places, settings, version]: [Places, Settings, string] = await Promise.all([
-    getPlaces(),
-    getSettings(),
-    getVersion(),
-  ]);
-  const { rpcs3Version, firmwareVersion } = store.get();
-
-  const content = document.createElement("div");
-  content.className = "hw";
-
-  // ---- playing ----
+async function generalPage(places: Places, settings: Settings): Promise<HTMLElement[]> {
   const fullscreen = row("Start games in fullscreen", "Otherwise the game fills Omoio's window. F11 switches either way while playing.");
   fullscreen.right.appendChild(
     toggle(settings.start_fullscreen, (next) => setStartFullscreen(next))
@@ -171,7 +172,6 @@ export async function renderSettings(): Promise<View> {
     })
   );
 
-  // ---- the console games see ----
   const account = await getAccount();
   const regions = await listRegions();
   const languages = await listLanguages();
@@ -256,10 +256,13 @@ export async function renderSettings(): Promise<View> {
   };
   languageRow.right.append(languageSaid, languageSelect);
 
-  content.appendChild(section("Console", nameRow.row, regionRow.row, languageRow.row));
-  content.appendChild(section("Playing", fullscreen.row, bigPicture.row, games.row));
+  return [
+    section("Playing", fullscreen.row, bigPicture.row, games.row),
+    section("Console", nameRow.row, regionRow.row, languageRow.row),
+  ];
+}
 
-  // ---- cover art ----
+function coversPage(settings: Settings): HTMLElement[] {
   const rawgRow = row(
     "Real covers from RAWG",
     "Box art in place of the generated tiles. Needs a free RAWG key, which stays on this computer."
@@ -302,9 +305,14 @@ export async function renderSettings(): Promise<View> {
   );
   keyRow.right.append(coversSaid, getKey, keyInput);
   keyRow.row.classList.toggle("gone", !settings.covers);
-  content.appendChild(section("Cover art", rawgRow.row, keyRow.row));
+  return [section(null, rawgRow.row, keyRow.row)];
+}
 
-  // ---- emulator, and putting it right when it breaks ----
+/// RPCS3 and its firmware, put right here when either breaks, and whether
+/// emulators update by themselves. On the Emulators page.
+export async function emulatorSettings(): Promise<HTMLElement[]> {
+  const settings = await getSettings();
+  const { rpcs3Version, firmwareVersion } = store.get();
   const rpcs3Row = row("RPCS3", "Reinstalling replaces the emulator. Your games and saves are untouched.");
   const rpcs3Value = value(rpcs3Version ?? "Not installed");
   const rpcs3Progress = document.createElement("span");
@@ -370,9 +378,31 @@ export async function renderSettings(): Promise<View> {
     })
   );
 
-  content.appendChild(section("Emulator", rpcs3Row.row, firmwareRow.row));
+  const autoEmulatorsRow = row(
+    "Update emulators automatically",
+    "Installs new versions when Omoio starts. When off, they stay as they are until you press Update now."
+  );
+  const emulatorsSaid = value("");
+  autoEmulatorsRow.right.append(
+    emulatorsSaid,
+    button("Update now", async (b) => {
+      b.disabled = true;
+      emulatorsSaid.textContent = "Checking…";
+      try {
+        emulatorsSaid.textContent = (await updateEmulators()) ? "" : "No newer versions found";
+      } catch {
+        emulatorsSaid.textContent = "Couldn't check for updates. Try again.";
+      }
+      b.disabled = false;
+    }),
+    toggle(settings.auto_update_emulators, setAutoUpdateEmulators)
+  );
 
-  // ---- toy figures, for the portal menu over a game ----
+  return [section("PS3", rpcs3Row.row, firmwareRow.row), section("Updates", autoEmulatorsRow.row)];
+}
+
+/// Figure files, for the portal menu over a game.
+async function toysPage(places: Places): Promise<HTMLElement[]> {
   const counted = (n: number) => (n === 1 ? "1 figure" : `${n} figures`);
   const figuresRow = row(
     "Toy figures",
@@ -400,9 +430,12 @@ export async function renderSettings(): Promise<View> {
     }),
     button("Open folder", () => revealFolder(places.figures))
   );
-  content.appendChild(section("Toy figures", figuresRow.row));
+  return [section(null, figuresRow.row)];
+}
 
-  // ---- session logs ----
+/// How long session logs are kept and where, at the foot of the Logs page.
+export async function logSettings(): Promise<HTMLElement> {
+  const [places, settings] = await Promise.all([getPlaces(), getSettings()]);
   const keep = row("Keep logs for", "Older sessions and their logs are deleted to save space.");
   const keepValue = document.createElement("select");
   keepValue.className = "select";
@@ -419,12 +452,16 @@ export async function renderSettings(): Promise<View> {
   const logsRow = row("Session logs", places.logs);
   logsRow.right.append(
     button("Open folder", () => revealFolder(places.logs)),
-    confirming("Delete all", "Click again to delete", () => clearSessionLogs())
+    confirming("Delete all", "Click again to delete", async () => {
+      await clearSessionLogs();
+      store.redraw();
+    })
   );
 
-  content.appendChild(section("Session logs", keep.row, logsRow.row));
+  return section("Session logs", keep.row, logsRow.row);
+}
 
-  // ---- Omoio itself ----
+function aboutPage(settings: Settings, version: string): HTMLElement[] {
   const versionRow = row("Omoio", "Checking downloads a newer version if there is one. It installs when you restart.");
   const [updateSaid, updateButton] = updateControls();
   versionRow.right.append(updateSaid, value(version), updateButton);
@@ -433,28 +470,10 @@ export async function renderSettings(): Promise<View> {
     "Looks for a new version when it starts and every few hours after. When off, Omoio only looks when you press the button above."
   );
   autoRow.right.appendChild(toggle(settings.auto_update, setAutoUpdate));
-  const autoEmulatorsRow = row(
-    "Update emulators automatically",
-    "Installs new versions when Omoio starts. When off, they stay as they are until you press Update now."
-  );
-  const emulatorsSaid = value("");
-  autoEmulatorsRow.right.append(
-    emulatorsSaid,
-    button("Update now", async (b) => {
-      b.disabled = true;
-      emulatorsSaid.textContent = "Checking…";
-      try {
-        emulatorsSaid.textContent = (await updateEmulators()) ? "" : "No newer versions found";
-      } catch {
-        emulatorsSaid.textContent = "Couldn't check for updates. Try again.";
-      }
-      b.disabled = false;
-    }),
-    toggle(settings.auto_update_emulators, setAutoUpdateEmulators)
-  );
-  content.appendChild(section("Updates", versionRow.row, autoRow.row, autoEmulatorsRow.row));
+  return [section(null, versionRow.row, autoRow.row)];
+}
 
-  // ---- library ----
+function filesPage(places: Places): HTMLElement[] {
   const count = store.get().games?.length ?? 0;
   const libraryRow = row(
     "Library",
@@ -474,13 +493,34 @@ export async function renderSettings(): Promise<View> {
   const emulatorFolder = row("RPCS3 folder", places.rpcs3);
   emulatorFolder.right.appendChild(button("Open folder", () => revealFolder(places.rpcs3)));
 
-  content.appendChild(section("Files", libraryRow.row, coversRow.row, emulatorFolder.row));
-
   const note = document.createElement("div");
   note.className = "note plain";
   note.textContent =
     "Forgetting games empties the list only. Omoio never deletes the game files themselves.";
-  content.appendChild(note);
+  return [section(null, libraryRow.row, coversRow.row, emulatorFolder.row), note];
+}
 
-  return { title: "Settings", subtitle: `Omoio ${version}`, content };
+const TITLES: Record<SettingsPage, string> = {
+  general: "General",
+  toys: "Toys and figures",
+  covers: "Covers",
+  files: "Files",
+  about: "About and updates",
+};
+
+export async function renderSettings(): Promise<View> {
+  const page = store.get().settingsPage;
+  const [places, settings, version] = await Promise.all([getPlaces(), getSettings(), getVersion()]);
+  const pages: Record<SettingsPage, () => HTMLElement[] | Promise<HTMLElement[]>> = {
+    general: () => generalPage(places, settings),
+    toys: () => toysPage(places),
+    covers: () => coversPage(settings),
+    files: () => filesPage(places),
+    about: () => aboutPage(settings, version),
+  };
+
+  const content = document.createElement("div");
+  content.className = "hw";
+  content.append(...(await pages[page]()));
+  return { title: TITLES[page], subtitle: page === "about" ? `Omoio ${version}` : "", content };
 }
