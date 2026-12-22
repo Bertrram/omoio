@@ -25,6 +25,7 @@ use crate::core::console::{Console, Features};
 use crate::core::figures;
 use crate::core::infinity::InfinityGame;
 use crate::core::library::{Game, Library};
+use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -38,6 +39,11 @@ use tauri::{AppHandle, Emitter, Manager};
 const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.4.0/omoio-portraits.exe";
 const READER_SHA256: &str = "5d507d2d47f67b29ed63fab25401e56f78b12d1f49d5734eb10d3ec727464926";
 const READER: &str = "omoio-portraits.exe";
+/// Whether the reader at `READER_URL` writes each Skylander's upgrades too
+/// (upgrades.rs) and takes the language for them. v0.4.0 does neither, and
+/// stops at an argument it doesn't know. The one after it does both, so this
+/// goes true together with its address and fingerprint.
+pub const READS_UPGRADES: bool = false;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
@@ -94,7 +100,7 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// A title id becomes a folder name here, so only letters and digits pass.
-fn is_plain_id(id: &str) -> bool {
+pub(crate) fn is_plain_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
@@ -425,15 +431,36 @@ pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Ga
     .map_err(|e| e.to_string())?
 }
 
+/// The language to read the upgrades' texts in: the one games start in, or
+/// English, as the rest of Omoio is, where the player picked none or no
+/// Skylanders game has it. By the reader's names (its README, "Upgrades").
+fn upgrade_language(picked: Option<&str>) -> &'static str {
+    match picked {
+        Some("de") => "de",
+        Some("fr") => "fr",
+        Some("es") => "es",
+        Some("it") => "it",
+        Some("nl") => "nl",
+        Some("da") => "da",
+        Some("sv") => "sv",
+        Some("no") => "no",
+        Some("fi") => "fi",
+        Some("pt-pt" | "pt-br") => "pt",
+        _ => "en",
+    }
+}
+
 fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
     let fresh = folder.with_extension("new");
     let _ = std::fs::remove_dir_all(&fresh);
+    let picked = data_dir(app).ok().and_then(|dir| Settings::load(&dir.join("settings.json")).game_language);
     let mut child = run(reader)
         .arg("pictures")
         .arg(copy)
         .arg(&fresh)
+        .args(READS_UPGRADES.then(|| upgrade_language(picked.as_deref())))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -467,6 +494,9 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         let said = said.trim();
         return Err(if said.is_empty() { "Couldn't read the pictures out of the game." } else { said }.to_string());
     }
+    if READS_UPGRADES {
+        crate::upgrades::note_none(game, &fresh);
+    }
     let _ = std::fs::remove_dir_all(folder);
     std::fs::rename(&fresh, folder).map_err(|_| "Couldn't keep the pictures in Omoio's folder.".to_string())?;
     Ok(written)
@@ -490,6 +520,23 @@ mod tests {
         assert!(is_plain_id("0005000010140400"));
         assert!(!is_plain_id("..\\..\\Windows"));
         assert!(!is_plain_id(""));
+    }
+
+    #[test]
+    fn the_first_reader_with_upgrades_switches_them_on() {
+        assert_eq!(READS_UPGRADES, !READER_URL.contains("/v0.4.0/"));
+    }
+
+    #[test]
+    fn upgrades_are_read_in_the_language_games_start_in() {
+        // The reader's own names for them.
+        let reads = ["en", "fr", "de", "es", "it", "nl", "da", "sv", "no", "fi", "pt", "es-mx"];
+        for language in &crate::core::language::LANGUAGES {
+            assert!(reads.contains(&upgrade_language(Some(language.id))), "{}", language.id);
+        }
+        assert_eq!(upgrade_language(Some("da")), "da");
+        assert_eq!(upgrade_language(Some("ja")), "en", "no Skylanders game has it");
+        assert_eq!(upgrade_language(None), "en");
     }
 
     #[test]

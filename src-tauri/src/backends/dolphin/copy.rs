@@ -15,9 +15,9 @@
 //! <percent>%` for each file of a folder on its error output.
 //!
 //! For a game whose pictures the reader finds in a few files, only those are
-//! copied, one run for each, since `-s` takes one: a file goes to
-//! `<folder>/DATA/files/<file>` too, and DolphinTool prints nothing for it
-//! (`ExtractFile`), so progress then goes by the files done.
+//! copied, one run for each, since `-s` takes one file or folder: it goes to
+//! `<folder>/DATA/files/<file>` too, and DolphinTool prints nothing for a
+//! file (`ExtractFile`), so progress then goes by the runs done.
 
 use crate::core::figures;
 use std::cell::Cell;
@@ -40,8 +40,11 @@ struct ReaderFiles {
 /// and adventure pack's sprite in that toy's own archive (omoio-portraits,
 /// "Read Spyro's Adventure's pictures from the Wii game" and "Read Spyro's
 /// Adventure's magic items and adventure packs", 8 October 2026). Together
-/// they are 30,969,088 bytes on the PAL disc, against 4.4 GB for the game;
-/// `room` allows another region's to be a little larger.
+/// they are 30,969,088 bytes on the PAL disc. What each Skylander's upgrades
+/// are is in the characters' own archives, the whole folder of which is
+/// another 229,775,588 bytes (measured 22 December 2026). That is still far
+/// from the game's 4.4 GB; `room` allows another region's to be a little
+/// larger.
 const READER_FILES: [ReaderFiles; 1] = [ReaderFiles {
     game: figures::Game::Spyro,
     files: &[
@@ -59,8 +62,9 @@ const READER_FILES: [ReaderFiles; 1] = [ReaderFiles {
         "/item/Item_Location_Ice.bld",
         "/item/Item_Location_Pirate.bld",
         "/item/Item_Location_Undead.bld",
+        "/character",
     ],
-    room: 40 << 20,
+    room: 300 << 20,
 }];
 
 /// Every one of a game's files, for a game not in `READER_FILES`.
@@ -96,14 +100,15 @@ fn overall(done: usize, runs: usize, percent: u32) -> u32 {
 }
 
 /// Whether a run left what it was asked for in the copy: the folder of the
-/// game's files, or the one file. DolphinTool says it finished even when a
+/// game's files, or the one file or folder of them. DolphinTool says it finished even when a
 /// file couldn't be written (`ExportFile`'s answer is not looked at).
 fn copied(copy: &Path, file: &str) -> bool {
     let inside = file.trim_start_matches('/');
     if inside.is_empty() {
         copy.join("files").is_dir()
     } else {
-        copy.join("files").join(inside).is_file()
+        let asked = copy.join("files").join(inside);
+        if asked.extension().is_some() { asked.is_file() } else { asked.is_dir() }
     }
 }
 
@@ -216,7 +221,8 @@ mod tests {
         // The eight magic items and four adventure packs, one archive each.
         assert_eq!(files.iter().filter(|file| file.starts_with("/item/Item_") && file.ends_with(".bld")).count(), 12);
         let room = room_for(spyro).unwrap();
-        assert!(room >= 30_969_088 && room < 100 << 20, "the files with a little to spare, not the game");
+        assert_eq!(files.last(), Some(&"/character"), "for the upgrades");
+        assert!(room >= 30_969_088 + 229_775_588 && room < 400 << 20, "the files with a little to spare, not the game");
         // Every other game, and one Omoio can't tell, is copied whole.
         for other in [Some(figures::Game::Giants), Some(figures::Game::TrapTeam), None] {
             assert_eq!(files_for(other), ["/"]);
@@ -249,7 +255,10 @@ mod tests {
         assert!(copied(&copy, "/"));
         assert!(copied(&copy, "/misc/PvP_MainControl.arc"));
         assert!(!copied(&copy, "/permanent/global.bld"));
-        assert!(!copied(&copy, "/misc"), "a folder isn't the file asked for");
+        assert!(copied(&copy, "/misc"), "a folder asked for");
+        assert!(!copied(&copy, "/character"));
+        std::fs::create_dir(copy.join("files/misc/a.bld")).unwrap();
+        assert!(!copied(&copy, "/misc/a.bld"), "a folder isn't the file asked for");
         let _ = std::fs::remove_dir_all(&into);
     }
 }

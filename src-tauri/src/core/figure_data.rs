@@ -388,13 +388,13 @@ pub fn progress(figure: &[u8; SIZE]) -> Option<Progress> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use aes::cipher::BlockCipherEncrypt;
 
     /// The game's side, for the tests only: encrypts what the game would
     /// have written. Omoio itself never encrypts or writes a figure.
-    fn encrypted(plain: &[u8; SIZE]) -> [u8; SIZE] {
+    pub(crate) fn encrypted(plain: &[u8; SIZE]) -> [u8; SIZE] {
         let mut seed = [0u8; 0x56];
         seed[..0x20].copy_from_slice(&plain[..0x20]);
         seed[0x21..].copy_from_slice(SENTENCE);
@@ -411,7 +411,7 @@ mod tests {
     }
 
     /// A new figure, as the emulator makes it: its number and checksum.
-    fn made(id: u16, variant: u16) -> [u8; SIZE] {
+    pub(crate) fn made(id: u16, variant: u16) -> [u8; SIZE] {
         let mut figure = [0u8; SIZE];
         figure[..4].copy_from_slice(&[0x12, 0x34, 0x56, 0x78]);
         figure[0x10..0x12].copy_from_slice(&id.to_le_bytes());
@@ -424,7 +424,7 @@ mod tests {
     /// Writes an area as the game would: its counter, its three checksums,
     /// and its bytes into the blocks from `first`, skipping each sector's
     /// last.
-    fn write(figure: &mut [u8; SIZE], first: usize, counter: u8, mut area: [u8; AREA]) {
+    pub(crate) fn write(figure: &mut [u8; SIZE], first: usize, counter: u8, mut area: [u8; AREA]) {
         area[9] = counter;
         let crc = crc16(&area[64..]);
         area[0xA..0xC].copy_from_slice(&crc.to_le_bytes());

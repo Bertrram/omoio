@@ -2490,6 +2490,14 @@ pub async fn used_skylanders(app: AppHandle) -> Vec<crate::portal_menu::UsedSkyl
     crate::portal_menu::used_skylanders(&app)
 }
 
+/// One saved Skylander's upgrades by name, with their icons, each bought or
+/// not. By its file's name without the extension, as `used_skylanders` gives
+/// it. `None` for one with no upgrades to show.
+#[tauri::command]
+pub async fn skylander_upgrades(app: AppHandle, name: String) -> Result<Option<crate::upgrades::SkylanderUpgrades>, String> {
+    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, &name, crate::figure_pictures::READS_UPGRADES))
+}
+
 #[tauri::command]
 pub fn stop_figure_pictures() {
     crate::figure_pictures::stop();
