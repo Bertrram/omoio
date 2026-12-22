@@ -432,6 +432,9 @@ async function begin(game: Game): Promise<void> {
     // Starting a game ends the one before it, and the new one is on screen.
     if (store.get().playing) store.setPlaying(null);
     store.setBigPicture({ on: true, suspended: false });
+    // Cancel was pressed before there was a game to stop, as while the one
+    // before it closed.
+    if (stopping) return stopGame();
     const why = await firstStart().catch(() => null);
     if (why && starting === game) {
       startingWhy = why;
@@ -1396,7 +1399,13 @@ export function renderBigPicture(): HTMLElement {
     else if (!now && store.get().bigPicture) sayRefused(why);
   });
 
-  void onGameStopped(() => {
+  void onGameStopped((stopped) => {
+    // Quit and play ends the game before once the new one is asked for,
+    // which says nothing about the new one.
+    if (starting && starting.title_id !== stopped.title_id) {
+      quitting = false;
+      return;
+    }
     const cancelled = stopping;
     const why = refused;
     refused = null;

@@ -265,8 +265,8 @@ export function onGameStarted(handler: (playing: Playing) => void): Promise<Unli
   return listen<Playing>("game-started", (event) => handler(event.payload));
 }
 
-export function onGameStopped(handler: () => void): Promise<UnlistenFn> {
-  return listen("game-stopped", () => handler());
+export function onGameStopped(handler: (stopped: Playing) => void): Promise<UnlistenFn> {
+  return listen<Playing>("game-stopped", (event) => handler(event.payload));
 }
 
 /// A session's record is written, a few seconds after "game-stopped" when
