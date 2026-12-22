@@ -1504,6 +1504,20 @@ body {
   cursor: pointer;
 }
 
+/* A smaller picture leaves a low screen room for the lines over the button. */
+@media (max-height: 640px) {
+  .portal-car-card .portal-villain-card-art {
+    height: 138px;
+  }
+  .portal-car-card .portal-villain-card-art > img {
+    width: 128px;
+    height: 128px;
+  }
+  .portal-card-action {
+    margin-top: 10px;
+  }
+}
+
 .portal-card-action kbd {
   padding: 2px 8px;
   border: 1px solid var(--line2);
