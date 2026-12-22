@@ -10,6 +10,7 @@
 //! the user says so for that one game, and then what was there is moved aside
 //! first, as restoring an RPCS3 backup does.
 
+use crate::core::files::move_folder;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
@@ -287,23 +288,38 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
     Ok(copied)
 }
 
+const COULDNT_COPY: &str = "Couldn't copy the saves. Nothing of yours was changed.";
+
 /// Copies a save in beside where it goes and then moves it into place, so a
-/// copy that stops part way never leaves half a save for Cemu to load.
-fn put_in_place(from: &Path, there: &Path) -> Result<(), String> {
-    let couldnt = || "Couldn't copy the saves. Nothing of yours was changed.".to_string();
+/// copy that stops part way never leaves half a save for Cemu to load. What
+/// is there is moved out by `make_room` only once the whole copy is made.
+fn put_in_place(from: &Path, there: &Path, make_room: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let part = there.with_extension("omoio-part");
     let _ = std::fs::remove_dir_all(&part);
-    if copy_tree(from, &part).is_err() {
+    let placed = copy_tree(from, &part).map_err(|_| COULDNT_COPY.to_string()).and_then(|_| {
+        make_room()?;
+        if there.exists() {
+            // An empty folder Cemu left. A save with files in it never gets here.
+            let _ = std::fs::remove_dir_all(there);
+        }
+        move_folder(&part, there).map_err(|_| COULDNT_COPY.to_string())
+    });
+    if placed.is_err() {
         let _ = std::fs::remove_dir_all(&part);
-        return Err(couldnt());
     }
-    if there.exists() {
-        // An empty folder Cemu left. A save with files in it never gets here.
-        let _ = std::fs::remove_dir_all(there);
+    placed
+}
+
+/// Moves a save's folder. Renaming keeps it whole. Should the two be on
+/// different drives, it is copied and only then removed.
+fn move_save(from: &Path, to: &Path) -> std::io::Result<()> {
+    if move_folder(from, to).is_ok() {
+        return Ok(());
     }
-    std::fs::rename(&part, there).map_err(|_| {
-        let _ = std::fs::remove_dir_all(&part);
-        couldnt()
+    copy_tree(from, to)?;
+    std::fs::remove_dir_all(from).inspect_err(|_| {
+        // Some of it may be gone already.
+        let _ = copy_tree(to, from);
     })
 }
 
@@ -325,7 +341,7 @@ pub(super) fn bring(from: &Places, to: &Places) -> Result<Brought, String> {
         if let Some(parent) = there.parent() {
             std::fs::create_dir_all(parent).map_err(|_| "Couldn't copy the saves.".to_string())?;
         }
-        put_in_place(&folder, &there)?;
+        put_in_place(&folder, &there, || Ok(()))?;
         brought.saves += 1;
     }
     Ok(brought)
@@ -341,19 +357,23 @@ pub(super) fn replace(from: &Places, to: &Places, title_id: &str, aside: &Path, 
         .map(|(_, folder)| folder)
         .ok_or("Your Cemu has no save for that game any more.")?;
     let there = save_folder(&to.saves, &title_id);
-    if has_files(&there) {
-        let couldnt = || "Couldn't move Omoio's save aside, so it was left as it was.".to_string();
-        let held = aside.join(now.to_string());
-        let kept = held.join(&title_id);
-        std::fs::create_dir_all(&held).map_err(|_| couldnt())?;
-        // Renaming keeps it whole. Should the two be on different drives, it
-        // is copied and only then removed.
-        if std::fs::rename(&there, &kept).is_err() {
-            copy_tree(&there, &kept).map_err(|_| couldnt())?;
-            std::fs::remove_dir_all(&there).map_err(|_| couldnt())?;
+    let held = aside.join(now.to_string());
+    let kept = held.join(&title_id);
+    let had = has_files(&there);
+    let mut moved = false;
+    let placed = put_in_place(&ours, &there, || {
+        if had {
+            std::fs::create_dir_all(&held)
+                .and_then(|()| move_save(&there, &kept))
+                .map_err(|_| "Couldn't move Omoio's save aside, so it was left as it was.".to_string())?;
+            moved = true;
         }
+        Ok(())
+    });
+    if placed.is_err() && moved && move_save(&kept, &there).is_err() {
+        return Err("Couldn't put your save in place. Omoio's is in the replaced-saves folder beside its Cemu.".to_string());
     }
-    put_in_place(&ours, &there)
+    placed
 }
 
 /// What the Cemu in the folder the user picked has to bring over.
@@ -586,6 +606,25 @@ mod tests {
             replace(&from, &to, "0005000010000000", &aside, 1).is_err(),
             "no such save of theirs"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_save_that_cant_be_copied_in_leaves_omoios_where_it_was() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let scratch = Scratch::new("replace-fails");
+        let (_, from, to) = two_cemus(&scratch);
+        let mlc = to.saves.parent().unwrap().parent().unwrap();
+        save(mlc, GAME, "omoio's");
+        let theirs = save_folder(&from.saves, GAME).join("user").join("80000001").join("game.dat");
+        // As their Cemu holds it while the game runs.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&theirs).unwrap();
+        let aside = scratch.0.join("replaced-saves");
+        assert_eq!(replace(&from, &to, GAME, &aside, 1).unwrap_err(), COULDNT_COPY);
+        drop(held);
+        assert_eq!(read_save(mlc, GAME), "omoio's");
+        assert!(!aside.exists(), "nothing was moved aside");
+        assert!(!save_folder(&to.saves, GAME).with_extension("omoio-part").exists());
     }
 
     #[test]
