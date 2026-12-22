@@ -1,5 +1,5 @@
 import type { PadFamily } from "../api";
-import { FAMILY_NAMES, nameOf } from "./padNames";
+import { FAMILY_NAMES, nameOf, shownFamily } from "./padNames";
 
 /// A point on the drawing, in the units of its viewBox.
 export type Spot = [number, number];
@@ -237,7 +237,8 @@ function diamond(place: string): string {
 /// What goes on a key standing for one input of the pad in hand: what is
 /// printed on the button, its shape on a PlayStation pad, an arrow for a
 /// direction, or a cross for the whole d-pad (`Dpad`).
-export function capFace(family: PadFamily, input: string): string {
+export function capFace(pad: PadFamily, input: string): string {
+  const family = shownFamily(pad);
   if (family === "xbox" && input === "Start") return MENU_ICON;
   if (family === "xbox" && input === "Back") return VIEW_ICON;
   if (family === "nintendo" && input === "Start") return "+";

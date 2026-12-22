@@ -383,6 +383,9 @@ export interface Settings {
   /// The language games start in, by LanguageChoice id. Absent while each
   /// emulator keeps its own.
   game_language?: string;
+  /// The kind of pad every pad's buttons are named as. Absent while they go
+  /// by the pad.
+  buttons_shown_as?: string;
 }
 
 export function getSettings(): Promise<Settings> {
@@ -399,6 +402,11 @@ export function setStartInBigPicture(on: boolean): Promise<void> {
 
 export function setAutoUpdate(on: boolean): Promise<void> {
   return invoke("set_auto_update", { on });
+}
+
+/// `kind` is a value of BUTTONS_AS (components/padNames.ts).
+export function setButtonsShownAs(kind: string): Promise<void> {
+  return invoke("set_buttons_shown_as", { kind });
 }
 
 export function setAutoUpdateEmulators(on: boolean): Promise<void> {

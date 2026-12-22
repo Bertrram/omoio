@@ -1,15 +1,25 @@
 import {
   controllerView,
   forgetController,
+  getSettings,
   padInput,
   saveController,
+  setButtonsShownAs,
   setUpController,
   type ControllerView,
   type Pad,
   type PlayerSetup,
 } from "../api";
 import { capFace, partOf } from "../components/padArt";
-import { keyNames, keyboardLayout, nameOf, type KeyLayout } from "../components/padNames";
+import {
+  BUTTONS_AS,
+  BUTTONS_AS_HELP,
+  keyNames,
+  keyboardLayout,
+  nameOf,
+  showButtonsAs,
+  type KeyLayout,
+} from "../components/padNames";
 import {
   DIRECTION,
   FACE,
@@ -149,6 +159,29 @@ function scopePicker(scope: string): HTMLElement {
   for (const game of games) select.add(new Option(game.title, game.title_id));
   select.value = scope;
   select.onchange = () => store.setControllerScope(select.value);
+  label.append(select);
+  return label;
+}
+
+/// Which kind of pad every pad's buttons are named and drawn as.
+function shownAsPicker(chosen: string, failed: (words: string) => void): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "pad-scope";
+  label.title = BUTTONS_AS_HELP;
+  label.append("Buttons shown as");
+  const select = document.createElement("select");
+  select.className = "select";
+  for (const each of BUTTONS_AS) select.add(new Option(each.label, each.value));
+  select.value = chosen;
+  select.onchange = async () => {
+    try {
+      await setButtonsShownAs(select.value);
+      store.redraw();
+    } catch (err) {
+      select.value = chosen;
+      failed(typeof err === "string" ? err : "Couldn't save that setting.");
+    }
+  };
   label.append(select);
   return label;
 }
@@ -449,7 +482,8 @@ function keyboardBoard(
 
 export async function renderController(): Promise<View> {
   const scope = store.get().controllerScope ?? "";
-  const view = await controllerView(scope);
+  const [view, settings] = await Promise.all([controllerView(scope), getSettings()]);
+  showButtonsAs(settings.buttons_shown_as);
   if (shownPlayer >= view.players.length) shownPlayer = 0;
   const content = document.createElement("div");
   content.className = "controller";
@@ -474,6 +508,7 @@ export async function renderController(): Promise<View> {
 
   const actions = document.createElement("div");
   actions.className = "row-actions";
+  actions.appendChild(shownAsPicker(settings.buttons_shown_as ?? "", (words) => (note.textContent = words)));
   actions.appendChild(scopePicker(scope));
   if (scope && view.own) {
     const back = document.createElement("button");

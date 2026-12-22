@@ -31,6 +31,7 @@ import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
 import { keycap } from "./keys";
+import { showButtonsAs } from "../components/padNames";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, type Category } from "./settings";
 
@@ -1216,6 +1217,7 @@ async function arrive(): Promise<void> {
   const { bigPicture: on, playing, suspended } = store.get();
   if (!on) return;
   startInBigPicture = settings?.start_in_big_picture ?? false;
+  showButtonsAs(settings?.buttons_shown_as);
   stack.length = 0;
   stack.push(home());
   if (playing && suspended) stack.push(gamePage(playing.title_id, "home"));

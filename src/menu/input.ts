@@ -1,5 +1,5 @@
-import { padsConnected, padsHeld, type Pad, type PadFamily } from "../api";
-import { nameOf } from "../components/padNames";
+import { getSettings, padsConnected, padsHeld, type Pad, type PadFamily } from "../api";
+import { nameOf, showButtonsAs } from "../components/padNames";
 import { node } from "./dom";
 
 /// The keys and the pad in a menu over a game, the same in every menu: what
@@ -93,6 +93,12 @@ export function named(place: string): string {
 export function openedBy(opener: string) {
   keysNamed = opener === "keyboard";
   if (!keysNamed) family = opener as PadFamily;
+}
+
+/// Reads how the player wants buttons named, each time the menu opens, since
+/// the menu's window is kept from one opening to the next.
+export async function readButtonsAs() {
+  showButtonsAs((await getSettings().catch(() => null))?.buttons_shown_as);
 }
 
 /// The names follow what was pressed last, as Big Picture's hints do (`act`
