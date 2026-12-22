@@ -139,6 +139,8 @@ let starting: Game | null = null;
 /// Why the start takes minutes, when it does.
 let startingWhy = "";
 let stopping = false;
+/// Why the emulator wouldn't start the game, kept until the game stops.
+let refused: Refused | null = null;
 let quitting = false;
 let source: Source = "pad";
 let family: PadFamily | null = null;
@@ -407,6 +409,7 @@ async function begin(game: Game): Promise<void> {
   starting = game;
   startingWhy = "";
   stopping = false;
+  refused = null;
   drawStarting();
   try {
     await launchGame(game.title_id);
@@ -1376,10 +1379,10 @@ export function renderBigPicture(): HTMLElement {
   // game stops, said in place of the guess below.
   // A reason read from the emulator's log comes right after the stop, and is
   // said then: kept, it would be said when the next game stops.
-  let refused: Refused | null = null;
   void onGameRefused((why) => {
-    if (starting || store.get().playing) refused = why;
-    else if (store.get().bigPicture) sayRefused(why);
+    const now = starting ?? store.get().playing;
+    if (now?.title_id === why.title_id) refused = why;
+    else if (!now && store.get().bigPicture) sayRefused(why);
   });
 
   void onGameStopped(() => {

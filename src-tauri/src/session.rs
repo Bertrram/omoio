@@ -437,7 +437,9 @@ pub fn watch(app: AppHandle, pid: u32) {
                         refused = true;
                         session.note(&format!("stopped the emulator, which said it won't start the game: {why}"));
                         session.refused(&why);
-                        let _ = app.emit("game-refused", Refused { message: &why, opengl: None });
+                        if let Some(playing) = session.playing() {
+                            say_refused(&app, &playing, &why, false);
+                        }
                         session.stop();
                     }
                 }
@@ -887,6 +889,7 @@ fn learn_version(app: &AppHandle, title_id: &str, version: String) {
 /// Why a game didn't start, for the window to show.
 #[derive(Clone, serde::Serialize)]
 struct Refused<'a> {
+    title_id: &'a str,
     message: &'a str,
     /// The game to try again on OpenGL, when Vulkan failed and it can be set
     /// for that game.
@@ -895,7 +898,7 @@ struct Refused<'a> {
 
 fn say_refused(app: &AppHandle, playing: &Playing, message: &str, vulkan: bool) {
     let offered = vulkan && crate::backends::cemu::can_use_opengl(app, &playing.title_id);
-    let _ = app.emit("game-refused", Refused { message, opengl: offered.then_some(&playing.title_id) });
+    let _ = app.emit("game-refused", Refused { title_id: &playing.title_id, message, opengl: offered.then_some(&playing.title_id) });
 }
 
 /// The emulator's log of the session, read as it ended, and whether it is

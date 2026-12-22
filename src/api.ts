@@ -290,6 +290,9 @@ export function onPadNotFound(handler: (message: string) => void): Promise<Unlis
 /// message is worded for the person playing. `opengl` is the game to try
 /// again with `useOpenGl`, when Vulkan failed for it.
 export interface Refused {
+  /// The game it is about. A reason read from the log can come once another
+  /// game has been started.
+  title_id: string;
   message: string;
   opengl: string | null;
 }
