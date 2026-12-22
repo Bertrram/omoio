@@ -39,7 +39,7 @@ import { nameOf } from "./padNames";
 import type { CatalogueSelection } from "../state";
 import { openGameSettings } from "./gameSettingsSheet";
 import { noticeStarting } from "./playingBar";
-import { openImportSheet } from "./importSheet";
+import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
@@ -270,11 +270,7 @@ function fill(body: HTMLElement, game: Game): void {
     findIt.className = "small-btn wide";
     findIt.textContent = "Find game";
     findIt.onclick = async () => {
-      // A disc image or a .wua is one file; any other game is its folder.
-      // A folder may have a dot in its name ("Spyro.USA"), so only the
-      // endings of the one-file games Omoio imports count.
-      const oneFile = /\.(iso|wua|wud|wux|rvz|wbfs|gcz|ciso|wia|gcm|tgc)$/i.test(game.path);
-      const picked = await open({ directory: !oneFile, multiple: false, title: "Show Omoio where this game is" });
+      const picked = await open({ directory: !isOneFile(game.path), multiple: false, title: "Show Omoio where this game is" });
       if (typeof picked !== "string") return;
       findIt.disabled = true;
       try {

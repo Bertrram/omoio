@@ -26,6 +26,16 @@ import { store } from "../state";
 /// and GameCube's, which Dolphin reads (backends/dolphin/disc.rs). A .bin
 /// picked here is one only when its header says so.
 const DISC_IMAGES = ["wud", "wux", "iso", "gcm", "wbfs", "rvz", "wia", "gcz", "ciso", "tgc", "bin"];
+/// 3DS games Azahar plays where they are. A .cia is unpacked like an archive.
+const CARD_IMAGES = ["3ds", "cci", "cxi", "3dsx"];
+const PLAYED_IN_PLACE = ["wua", ...DISC_IMAGES, ...CARD_IMAGES];
+
+/// Whether a game is one file rather than a folder, by its path. A folder may
+/// have a dot in its name ("Spyro.USA"), so only the endings of the one-file
+/// games Omoio takes count, an .app among them, as a 3DS names its programs.
+export function isOneFile(path: string): boolean {
+  return new RegExp(`\\.(${[...PLAYED_IN_PLACE, "app"].join("|")})$`, "i").test(path);
+}
 
 /// Set while an import or a scan runs, which shares one progress and one
 /// Cancel with the next, so nothing else is taken on until it is done.
@@ -34,9 +44,6 @@ let busy = false;
 export function importing(): boolean {
   return busy;
 }
-/// 3DS games Azahar plays where they are. A .cia is unpacked like an archive.
-const CARD_IMAGES = ["3ds", "cci", "cxi", "3dsx"];
-const PLAYED_IN_PLACE = ["wua", ...DISC_IMAGES, ...CARD_IMAGES];
 
 function formatGB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
