@@ -736,9 +736,11 @@ function buildTabs() {
   const order: (Tab | null)[] = (game && orders[game]) || usual;
   tabs = [saved, ...order.filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
   if (searching) {
-    // Everything the menu can put on, once each, and the user's own files
-    // that no character stands for.
-    const own = mine.filter((figure) => figure.kind === "crystal" || !offerOf(figure));
+    // Everything the menu can put on, and the user's files that no character
+    // stands for: one they brought goes by the name they gave it, and a
+    // character's tile holds only one file.
+    const held = new Set(offers.map((offer) => savedFor(offer)?.path));
+    const own = mine.filter((figure) => figure.brought || figure.kind === "crystal" || !held.has(figure.path));
     const all: Entry[] = [
       ...saved.entries.filter((each) => own.includes(each.figure!)),
       ...offers
