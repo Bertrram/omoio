@@ -1,8 +1,10 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   EMULATOR_OF,
   listSessions,
   readOmoioLog,
   readSessionLog,
+  saveReport,
   sessionPrompt,
   type PlaySession,
 } from "../api";
@@ -39,6 +41,25 @@ async function copy(text: string, button: HTMLButtonElement, done: string): Prom
   setTimeout(() => (button.textContent = was), 1600);
 }
 
+/// Asks where the report goes and writes it, saying on the button how it went.
+async function report(session: PlaySession | undefined, button: HTMLButtonElement): Promise<void> {
+  const to = await save({
+    title: "Save a report",
+    defaultPath: "Omoio report.txt",
+    filters: [{ name: "Text file", extensions: ["txt"] }],
+  });
+  if (!to) return;
+  button.disabled = true;
+  button.textContent = "Saving…";
+  try {
+    await saveReport(session?.log_file ?? null, to);
+    button.textContent = "Saved";
+  } catch (err) {
+    button.textContent = typeof err === "string" ? err : "Couldn't save the report.";
+  }
+  button.disabled = false;
+}
+
 function span(className: string, text: string): HTMLSpanElement {
   const element = document.createElement("span");
   element.className = className;
@@ -66,6 +87,7 @@ function sessionCard(session: PlaySession): HTMLElement {
     <div class="row-actions">
       <button class="small-btn" data-act="prompt">Copy prompt for an AI</button>
       <button class="small-btn" data-act="log">Copy full log</button>
+      <button class="small-btn" data-act="report">Save a report</button>
       <button class="small-btn" data-act="show">Show errors</button>
     </div>
   `;
@@ -134,12 +156,15 @@ function sessionCard(session: PlaySession): HTMLElement {
     await copy(await readSessionLog(session.log_file), logButton, "Copied");
   };
 
+  const reportButton = card.querySelector<HTMLButtonElement>('[data-act="report"]')!;
+  reportButton.onclick = () => report(session, reportButton);
+
   return card;
 }
 
 /// Omoio's own log, omoio.log beside the sessions' logs: what Omoio saw of
 /// pads and portals, which no emulator's log holds.
-function omoioLogRow(): HTMLElement {
+function omoioLogRow(latest: PlaySession | undefined): HTMLElement {
   const row = document.createElement("div");
   row.className = "notice plain";
   row.textContent = "Omoio's own log says which controllers it found and what it did on a portal. ";
@@ -149,7 +174,21 @@ function omoioLogRow(): HTMLElement {
   button.onclick = async () => {
     await copy(await readOmoioLog().catch((why: string) => why), button, "Copied");
   };
-  row.appendChild(button);
+  // For someone asking for help, who shouldn't have to know which log matters.
+  const help = document.createElement("div");
+  help.style.marginTop = "10px";
+  help.textContent = latest
+    ? "Asking for help? A report is one text file with your last session's log, Omoio's log, your versions and your hardware. "
+    : "Asking for help? A report is one text file with Omoio's log, your versions and your hardware. ";
+  const reportButton = document.createElement("button");
+  reportButton.className = "small-btn";
+  reportButton.textContent = "Save a report";
+  reportButton.onclick = () => report(latest, reportButton);
+  const kept = document.createElement("div");
+  kept.className = "setting-hint";
+  kept.textContent = "Your name, your folders and anything that looks like a key are taken out of it.";
+  help.append(reportButton, kept);
+  row.append(button, help);
   return row;
 }
 
@@ -157,7 +196,7 @@ export async function renderLogs(): Promise<View> {
   const sessions = await listSessions();
 
   const content = document.createElement("div");
-  content.appendChild(omoioLogRow());
+  content.appendChild(omoioLogRow(sessions[0]));
   if (sessions.length === 0) {
     content.appendChild(
       emptyState(

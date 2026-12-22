@@ -952,6 +952,22 @@ pub fn read_omoio_log() -> Result<String, String> {
         .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
 }
 
+/// Writes one file to send when asking for help, about a session or about
+/// Omoio alone (report.rs).
+#[tauri::command]
+pub async fn save_report(app: AppHandle, log_file: Option<String>, to: String) -> Result<(), String> {
+    let session = match log_file {
+        Some(log_file) => Some(
+            list_sessions(app.clone(), None)?
+                .into_iter()
+                .find(|session| session.log_file == log_file)
+                .ok_or("That session isn't in the list any more.")?,
+        ),
+        None => None,
+    };
+    crate::report::write(&app, session.as_ref(), Path::new(&to))
+}
+
 /// The whole log for one session, for when the errors alone are not enough.
 #[tauri::command]
 pub fn read_session_log(path: String) -> Result<String, String> {

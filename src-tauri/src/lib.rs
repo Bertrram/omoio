@@ -17,6 +17,7 @@ mod figure_pictures;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
+mod report;
 mod saves;
 pub mod session;
 mod sony_pad;
@@ -122,6 +123,7 @@ pub fn run() {
             commands::list_sessions,
             commands::read_session_log,
             commands::read_omoio_log,
+            commands::save_report,
             commands::late_pad_note,
             commands::session_prompt,
             commands::game_compatibility,

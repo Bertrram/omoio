@@ -455,6 +455,12 @@ export function forgetAllGames(): Promise<void> {
   return invoke("forget_all_games");
 }
 
+/// Writes one text file to send when asking for help, about a session or
+/// about Omoio alone.
+export function saveReport(logFile: string | null, to: string): Promise<void> {
+  return invoke("save_report", { logFile, to });
+}
+
 /// Omoio's own log, omoio.log in the logs folder.
 export function readOmoioLog(): Promise<string> {
   return invoke("read_omoio_log");

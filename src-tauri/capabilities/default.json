@@ -11,6 +11,7 @@
     "core:window:allow-start-dragging",
     "updater:default",
     "dialog:allow-open",
+    "dialog:allow-save",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://www.playstation.com/*" }, { "url": "https://rawg.io/*" }]
