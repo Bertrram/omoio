@@ -621,8 +621,14 @@ pub const EARLY: std::time::Duration = std::time::Duration::from_secs(30);
 /// tell what was wrong (Discord, Koveo, 8 December 2026; four PS3 players
 /// whose game closed right after Play, December 2026). The log itself,
 /// Cemu's crash report with its stack included, is kept on the Logs page.
-pub fn early_end(console: Console, log: &str, crashed: bool) -> Option<&'static str> {
+/// `other_cemu` is whether there is another Cemu to switch to: Omoio's own
+/// build crashes this way on some PCs where a player ran the same game in
+/// the official one (issue 43), so that is offered until it is the one used.
+pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -> Option<&'static str> {
     match console {
+        Console::WiiU if crashed && other_cemu => Some(
+            "Cemu crashed as the game started. If it happens every time, switch to the official Cemu on the Emulators screen. Your saves stay. The Logs page has the details.",
+        ),
         Console::WiiU if crashed => Some("Cemu crashed as the game started. The Logs page has the details."),
         Console::Ps3 => RPCS3_BOOT_ERRORS
             .iter()
@@ -975,9 +981,12 @@ mod tests {
 
     #[test]
     fn a_cemu_crash_as_the_game_starts_says_so_in_one_line() {
-        assert!(early_end(Console::WiiU, "", true).is_some_and(|line| line.starts_with("Cemu crashed")));
-        assert_eq!(early_end(Console::WiiU, "", false), None);
-        let ps3 = |log: &str| early_end(Console::Ps3, log, false);
+        let cemu = |other| early_end(Console::WiiU, "", true, other).unwrap();
+        assert!(cemu(false).starts_with("Cemu crashed"));
+        assert!(!cemu(false).contains("official"), "nothing to switch to");
+        assert!(cemu(true).contains("switch to the official Cemu"));
+        assert_eq!(early_end(Console::WiiU, "", false, true), None);
+        let ps3 = |log: &str| early_end(Console::Ps3, log, false, false);
         assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
         assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")
             .is_some_and(|line| line.contains("missing or damaged")));

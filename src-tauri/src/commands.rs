@@ -1809,6 +1809,8 @@ pub struct EmulatorVersion {
     pub console: crate::core::console::Console,
     /// `None` when it is not installed.
     pub version: Option<String>,
+    /// The player chose this release, and updates leave it alone.
+    pub chosen: bool,
 }
 
 /// What each emulator Omoio runs has installed, for the Emulators screen.
@@ -1819,6 +1821,7 @@ pub fn emulator_versions(app: AppHandle) -> Vec<EmulatorVersion> {
         .map(|backend| EmulatorVersion {
             console: backend.console(),
             version: backend.detect_version(&app),
+            chosen: backend.stays_as_it_is(&app),
         })
         .collect()
 }
@@ -1842,6 +1845,9 @@ pub async fn emulator_updates(app: AppHandle) -> Vec<EmulatorUpdate> {
         if behind.iter().any(|update| update.name == backend.name()) {
             continue;
         }
+        if backend.stays_as_it_is(&app) {
+            continue;
+        }
         let Some(installed) = backend.detect_version(&app) else {
             continue;
         };
@@ -1860,13 +1866,18 @@ pub async fn emulator_updates(app: AppHandle) -> Vec<EmulatorUpdate> {
     behind
 }
 
+/// Installs Cemu: the official one or Omoio's own build when `official`
+/// says which, and otherwise whichever was chosen last.
 #[tauri::command]
-pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>, official: Option<bool>) -> Result<String, String> {
     refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
     let _installing = state.begin_install(&crate::backends::cemu::Cemu)?;
+    if crate::figure_pictures::copying() == Some(crate::backends::EmulatorBackend::name(&crate::backends::cemu::Cemu)) {
+        return Err("Cemu is busy getting figure pictures. Try again when that is done, or stop it.".to_string());
+    }
     state.cancel_cemu.store(false, Ordering::Relaxed);
     let cancel = state.cancel_cemu.clone();
-    crate::backends::cemu::install(app, cancel).await
+    crate::backends::cemu::install(app, official, cancel).await
 }
 
 /// How many of the user's own keys Cemu has for disc images.

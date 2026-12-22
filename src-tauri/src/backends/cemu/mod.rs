@@ -128,10 +128,22 @@ pub async fn newest_version() -> Result<String, String> {
     Ok(release::version().to_string())
 }
 
-/// Downloads the release Omoio was checked against, its own build of Cemu
-/// (release.rs), checks it is the file that was published, and unpacks it
-/// into Omoio's folder. Returns the version installed.
-pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
+/// Whether the official Cemu is installed because the player chose it.
+pub fn on_official(app: &AppHandle) -> bool {
+    let chosen = settings_file(app).is_ok_and(|file| Settings::load(&file).official_cemu);
+    release::chosen_official(chosen, detect_version(app).as_deref())
+}
+
+/// Downloads a release Omoio was checked against (release.rs), checks it is
+/// the file that was published, and unpacks it into Omoio's folder. Returns
+/// the version installed. `official` switches to the official Cemu or back
+/// to Omoio's build, and `None` keeps to whichever was chosen last. Either
+/// goes over the other: the saves, keys and settings are all in `portable`,
+/// which no release holds, so they stay.
+pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicBool>) -> Result<String, String> {
+    let settings_file = settings_file(&app)?;
+    let official = official.unwrap_or_else(|| Settings::load(&settings_file).official_cemu);
+    let release = if official { release::OFFICIAL } else { release::OMOIO };
     let client = reqwest::Client::new();
 
     emit(&app, "checking", 0, 0);
@@ -141,10 +153,10 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     }
     let dir = install_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let zip_path = dir.join(release::FILE);
+    let zip_path = dir.join(release.file);
 
     let download = client
-        .get(release::DOWNLOAD)
+        .get(release.download)
         .header("User-Agent", USER_AGENT)
         .send()
         .await
@@ -172,7 +184,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != release::SHA256 {
+    if got != release.sha256 {
         let _ = std::fs::remove_file(&zip_path);
         return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
@@ -188,7 +200,14 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     // cache inside Omoio's folder instead of %APPDATA%\Cemu, where the user
     // may already have a Cemu of their own.
     std::fs::create_dir_all(dir.join("portable")).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(VERSION_FILE), release::TAG).map_err(|e| e.to_string())?;
+    // The choice is kept first, so the version written is never one the next
+    // update check would replace.
+    let mut settings = Settings::load(&settings_file);
+    if settings.official_cemu != official {
+        settings.official_cemu = official;
+        settings.save(&settings_file)?;
+    }
+    std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(|e| e.to_string())?;
 
     emit(&app, "done", 1, 1);
     detect_version(&app).ok_or_else(|| "Cemu unpacked, but Cemu.exe isn't where it should be.".to_string())
@@ -1176,6 +1195,10 @@ impl super::EmulatorBackend for Cemu {
         Box::pin(newest_version())
     }
 
+    fn stays_as_it_is(&self, app: &AppHandle) -> bool {
+        on_official(app)
+    }
+
     fn features(&self) -> Features {
         // Starting games, the Skylanders portal through Cemu's own window
         // or the portal server of the build made for Omoio (portal.rs),
@@ -1293,9 +1316,15 @@ impl super::EmulatorBackend for Cemu {
     /// was in the middle of that, and changed its style, owner, place and
     /// menu from outside. On one player's PC Cemu then crashed in its window
     /// code two seconds after its renderer started, every game, and never
-    /// on its own (Discord, Koveo, 8 December 2026). That the two are linked
-    /// is not proven: the crash's frames can't be named without Cemu's
-    /// symbols. Waiting for the title is what Cemu's own windows expect.
+    /// on its own (Discord, Koveo, 8 December 2026). Waiting for the title is
+    /// what Cemu's own windows expect, but it didn't end the crash: 0.4.0
+    /// waits, and issue 43 is one with it. The four places in that report are
+    /// all in `MainWindow::RecreateMenu` (MainWindow.cpp line 2054, v2.6-2,
+    /// found by disassembling the release, 22 December 2026), called as the
+    /// game starts and before the title says so. Each uses the menu item
+    /// wxWidgets' `Append` gave back, which was null, as it is when Windows
+    /// won't add the item. Why Windows won't is not known.
+    /// `RecreateMenu` is the same in the official 2.6.
     fn is_game_window(&self, title: &str) -> bool {
         title.contains(" - loading...") || title.contains(" - FPS: ")
     }

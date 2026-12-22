@@ -20,6 +20,10 @@ pub struct Settings {
     /// The same for the emulators, which are also installed without asking.
     #[serde(default = "on")]
     pub auto_update_emulators: bool,
+    /// The official Cemu was chosen over Omoio's own build of it
+    /// (backends/cemu/release.rs).
+    #[serde(default)]
+    pub official_cemu: bool,
     /// How many played sessions to keep logs for.
     #[serde(default = "default_keep_sessions")]
     pub keep_sessions: usize,
@@ -121,6 +125,7 @@ impl Default for Settings {
             start_in_big_picture: false,
             auto_update: true,
             auto_update_emulators: true,
+            official_cemu: false,
             keep_sessions: default_keep_sessions(),
             set_up: false,
             tuned: false,
@@ -181,6 +186,7 @@ mod tests {
             start_in_big_picture: true,
             auto_update: false,
             auto_update_emulators: false,
+            official_cemu: true,
             keep_sessions: 5,
             set_up: true,
             tuned: true,
@@ -208,6 +214,7 @@ mod tests {
         assert!(loaded.start_in_big_picture);
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
+        assert!(loaded.official_cemu);
         assert_eq!(loaded.keep_sessions, 5);
         assert!(loaded.tuned);
         assert_eq!(loaded.tuned_scale, Some(200));
@@ -244,6 +251,7 @@ mod tests {
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
+        assert!(!loaded.official_cemu, "Omoio's own build unless chosen otherwise");
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");
         let _ = std::fs::remove_file(&path);
     }

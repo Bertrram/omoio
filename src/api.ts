@@ -1383,14 +1383,18 @@ export interface EmulatorVersion {
   console: Console;
   /// Null when it is not installed.
   version: string | null;
+  /// The player chose this release, and updates leave it alone.
+  chosen: boolean;
 }
 
 export function emulatorVersions(): Promise<EmulatorVersion[]> {
   return invoke("emulator_versions");
 }
 
-export function installCemu(): Promise<string> {
-  return invoke("install_cemu");
+/// `official` switches to the official Cemu or back to Omoio's own build.
+/// Left out, it installs whichever was chosen last.
+export function installCemu(official?: boolean): Promise<string> {
+  return invoke("install_cemu", { official });
 }
 
 export function cancelCemuInstall(): Promise<void> {

@@ -121,16 +121,21 @@ const INSTALLERS: Partial<
     }
   >
 > = {
-  wiiu: { install: installCemu, progress: onCemuInstallProgress, cancel: cancelCemuInstall },
+  wiiu: { install: () => installCemu(), progress: onCemuInstallProgress, cancel: cancelCemuInstall },
   wii: { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall },
 };
 
 /// Installs an emulator where the button was, with progress and a way to
 /// stop.
-function installer(box: HTMLElement, emulator: Emulator, how: NonNullable<(typeof INSTALLERS)[Console]>): HTMLButtonElement {
+function installer(
+  box: HTMLElement,
+  emulator: Emulator,
+  how: NonNullable<(typeof INSTALLERS)[Console]>,
+  label = "Install to Omoio"
+): HTMLButtonElement {
   const install = document.createElement("button");
   install.className = "small-btn";
-  install.textContent = "Install to Omoio";
+  install.textContent = label;
   install.onclick = async () => {
     const bar = document.createElement("div");
     bar.className = "progress-row emu-progress";
@@ -259,6 +264,30 @@ function ownCemuBlock(): HTMLElement {
   return box;
 }
 
+/// Omoio's own build of Cemu crashes as a game starts on some PCs, so the
+/// official one can take its place. Updates leave that choice alone.
+function whichCemuBlock(emulator: Emulator, official: boolean): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "emu-keys";
+  const said = document.createElement("span");
+  said.className = "cfg-v";
+  said.textContent = official ? "Using the official Cemu" : "Does every Wii U game crash as it starts?";
+  const how = { ...INSTALLERS.wiiu!, install: () => installCemu(!official) };
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+  actions.append(
+    said,
+    installer(actions, emulator, how, official ? "Switch to Omoio's Cemu" : "Switch to the official Cemu")
+  );
+  const note = document.createElement("div");
+  note.className = "note plain";
+  note.textContent = official
+    ? "Omoio doesn't update it. Your saves, keys and settings stay when you switch."
+    : "Omoio normally uses its own version of Cemu. In the official one the portal menu is slower, Trap Team's portal makes no sound, and Imaginators' Mystery Chests and last two level pieces are missing. Your saves, keys and settings stay when you switch.";
+  box.append(actions, note);
+  return box;
+}
+
 export async function renderEmulators(): Promise<View> {
   const versions = await emulatorVersions();
   const versionOf = (runs?: string) => versions.find((v) => v.console === runs)?.version ?? null;
@@ -282,7 +311,10 @@ export async function renderEmulators(): Promise<View> {
     card.className = "emu-hero";
     const words = text(emulator);
     card.append(badge(emulator, "big"), words);
-    if (emulator.runs === "wiiu") words.append(await keysBlock(), ownCemuBlock());
+    if (emulator.runs === "wiiu") {
+      const official = versions.some((v) => v.console === "wiiu" && v.chosen);
+      words.append(await keysBlock(), ownCemuBlock(), whichCemuBlock(emulator, official));
+    }
     const side = document.createElement("div");
     side.className = "emu-side";
     side.innerHTML = `<span class="status go">Installed</span><span class="emu-ver"></span>`;

@@ -951,7 +951,7 @@ fn keep_session_log(
         ended_at.duration_since(process.started()).is_ok_and(|ran| ran < ending::EARLY)
     });
     if early && !ours && fresh {
-        if let Some(line) = ending::early_end(console, &emulator_log, evidence.crash_line.is_some()) {
+        if let Some(line) = ending::early_end(console, &emulator_log, evidence.crash_line.is_some(), !crate::backends::cemu::on_official(app)) {
             let _ = app.emit("game-refused", line);
         }
     }
