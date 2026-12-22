@@ -350,6 +350,7 @@ mod tests {
         assert_eq!(pow(0x2805, true), Some(("later".to_string(), true)));
         assert_eq!(pow(0x3805, false), None, "this one had none that year");
         assert_eq!(pow(0x1206, false), None, "a LightCore isn't a new pose");
+        assert_eq!(pow(0x2810, false), None, "one of Eon's Elites has its character's first pose");
         assert_eq!(pow(0x1206, true), None, "bought, and either could be it");
         let known = &sample().upgrades[..12];
         assert_eq!(wow_pow(known, 0x1206, true), Some(11), "the only one it can be");
