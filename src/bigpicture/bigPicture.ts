@@ -16,12 +16,14 @@ import {
   setBigPicture,
   setStartInBigPicture,
   stopGame,
+  useOpenGl,
   CONSOLE_SHORT,
   type Compatibility,
   type Console,
   type Game,
   type Pad,
   type PadFamily,
+  type Refused,
 } from "../api";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
@@ -399,6 +401,28 @@ async function begin(game: Game): Promise<void> {
     drawStarting();
     say(typeof err === "string" ? err : "Couldn't start this game.");
   }
+}
+
+/// Says why a game didn't start, and offers OpenGL when Vulkan was why.
+function sayRefused({ message, opengl }: Refused): void {
+  const game = store.get().games?.find((g) => g.title_id === opengl);
+  if (!game) return say(message);
+  ask({
+    title: `Try OpenGL for ${game.title}?`,
+    text: `${message} OpenGL is Cemu's other way to draw. The game keeps it until you change it in its settings.`,
+    confirm: "Try OpenGL",
+    run: () => void tryOpenGl(game),
+  });
+}
+
+async function tryOpenGl(game: Game): Promise<void> {
+  try {
+    await useOpenGl(game.title_id);
+  } catch (err) {
+    say(typeof err === "string" ? err : "Couldn't save this game's settings.");
+    return;
+  }
+  await begin(game);
 }
 
 async function cancelStart(): Promise<void> {
@@ -1280,9 +1304,12 @@ export function renderBigPicture(): HTMLElement {
 
   // Why the emulator wouldn't start the game, which comes right before the
   // game stops, said in place of the guess below.
-  let refused: string | null = null;
-  void onGameRefused((message) => {
-    refused = message;
+  // A reason read from the emulator's log comes right after the stop, and is
+  // said then: kept, it would be said when the next game stops.
+  let refused: Refused | null = null;
+  void onGameRefused((why) => {
+    if (starting || store.get().playing) refused = why;
+    else if (store.get().bigPicture) sayRefused(why);
   });
 
   void onGameStopped(() => {
@@ -1294,9 +1321,10 @@ export function renderBigPicture(): HTMLElement {
     if (starting) {
       starting = null;
       drawStarting();
-      if (!cancelled) say(why ?? "The game closed before it started. Its log is under Logs on the desktop.");
+      if (!cancelled && why) sayRefused(why);
+      else if (!cancelled) say("The game closed before it started. Its log is under Logs on the desktop.");
     } else if (why && store.get().bigPicture) {
-      say(why);
+      sayRefused(why);
     }
     if (showing) render(false);
   });

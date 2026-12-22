@@ -20,6 +20,10 @@ pub struct Settings {
     /// The same for the emulators, which are also installed without asking.
     #[serde(default = "on")]
     pub auto_update_emulators: bool,
+    /// The official Cemu was chosen over Omoio's own build of it
+    /// (backends/cemu/release.rs).
+    #[serde(default)]
+    pub official_cemu: bool,
     /// How many played sessions to keep logs for.
     #[serde(default = "default_keep_sessions")]
     pub keep_sessions: usize,
@@ -86,6 +90,10 @@ pub struct Settings {
     /// words the game settings sheet shows. Only games someone chose for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub portals: std::collections::BTreeMap<String, String>,
+    /// Who has the GamePad in a Wii U game, by title id, in the words the
+    /// game settings sheet shows. Only games someone chose for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub gamepads: std::collections::BTreeMap<String, String>,
     /// Cemu's own VSync from before Omoio changed it for a game, put back
     /// for the next game that has none chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,6 +137,7 @@ impl Default for Settings {
             start_in_big_picture: false,
             auto_update: true,
             auto_update_emulators: true,
+            official_cemu: false,
             keep_sessions: default_keep_sessions(),
             set_up: false,
             tuned: false,
@@ -145,6 +154,7 @@ impl Default for Settings {
             vsyncs: Default::default(),
             wii_remotes: Default::default(),
             portals: Default::default(),
+            gamepads: Default::default(),
             vsync_kept: None,
             game_language: None,
             language_kept: Default::default(),
@@ -191,6 +201,7 @@ mod tests {
             start_in_big_picture: true,
             auto_update: false,
             auto_update_emulators: false,
+            official_cemu: true,
             keep_sessions: 5,
             set_up: true,
             tuned: true,
@@ -207,6 +218,7 @@ mod tests {
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
             wii_remotes: [("SUKE01".to_string(), "Remote held sideways".to_string())].into(),
             portals: [("SSPP52".to_string(), "My own portal".to_string())].into(),
+            gamepads: [("0005000010181f00".to_string(), "Player 2".to_string())].into(),
             vsync_kept: Some("0".to_string()),
             game_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
@@ -220,12 +232,14 @@ mod tests {
         assert!(loaded.start_in_big_picture);
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
+        assert!(loaded.official_cemu);
         assert_eq!(loaded.keep_sessions, 5);
         assert!(loaded.tuned);
         assert_eq!(loaded.tuned_scale, Some(200));
         assert_eq!(loaded.mouse_aims["0005000010181f00"], "Right stick");
         assert_eq!(loaded.wii_remotes["SUKE01"], "Remote held sideways");
         assert_eq!(loaded.portals["SSPP52"], "My own portal");
+        assert_eq!(loaded.gamepads["0005000010181f00"], "Player 2");
         assert_eq!(loaded.recent_figures, ["Whirlwind.sky"]);
         assert_eq!(loaded.recent_infinity, ["Mr. Incredible.bin"], "each menu's own");
         assert_eq!(loaded.game_language.as_deref(), Some("de"));
@@ -258,6 +272,7 @@ mod tests {
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
+        assert!(!loaded.official_cemu, "Omoio's own build unless chosen otherwise");
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");
         let _ = std::fs::remove_file(&path);
     }

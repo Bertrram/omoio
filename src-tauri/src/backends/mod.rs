@@ -39,6 +39,12 @@ pub trait EmulatorBackend: Sync {
     /// `refresh_catalogue`; `'static` because it borrows nothing.
     fn newest_version(&self) -> futures_util::future::BoxFuture<'static, Result<String, String>>;
 
+    /// Whether the player chose the release installed over the one Omoio
+    /// would update to, so no update replaces it.
+    fn stays_as_it_is(&self, _app: &AppHandle) -> bool {
+        false
+    }
+
     fn features(&self) -> Features;
 
     /// Whether this looks like one of this console's dumps. It must not

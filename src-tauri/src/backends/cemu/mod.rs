@@ -59,22 +59,27 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     // Cemu has run it, and a game's first start is when it needs this.
     let pro = crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
         || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()));
-    let _ = controllers::first_player(app, pro);
+    let chosen = gamepad_choice(app, game);
+    let gamepad = controllers::gamepad_player(chosen.as_deref(), pro);
+    let _ = controllers::seat(app, gamepad, pro);
     // Cemu gives each Pro Controller the first WPAD channel free, in the
     // order of its files (`InputManager::set_controller`,
     // src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
-    // player 1 is a Pro Controller and on channel 0 otherwise. Trap Team is
-    // the one game where it is 1, and the one where a second player's
-    // buttons were reported dead (Discord, Zero and Spruceee); written down
-    // so a report says which way the game started.
+    // player 1 is a Pro Controller and on channel 0 when they have the
+    // GamePad. Unless told otherwise Trap Team is the one game where it is
+    // 1, and the one where a second player's buttons were reported dead
+    // (Discord, Zero and Spruceee); written down so a report says which way
+    // the game started.
     crate::omoio_log::line(&format!(
-        "Cemu: {} starts with player 1 as {}",
+        "Cemu: {} starts with {}{}",
         game.title,
-        if pro {
-            "a Pro Controller on WPAD channel 0, player 2 on channel 1"
-        } else {
-            "the GamePad, player 2 on WPAD channel 0"
-        }
+        match gamepad {
+            Some(0) => "player 1 on the GamePad, player 2 on WPAD channel 0".to_string(),
+            Some(1) => "player 1 on WPAD channel 0, player 2 on the GamePad".to_string(),
+            Some(other) => format!("players 1 and 2 on WPAD channels 0 and 1, player {} on the GamePad", other + 1),
+            None => "players 1 and 2 on WPAD channels 0 and 1, nobody on the GamePad".to_string(),
+        },
+        if chosen.is_some() { ", as chosen for this game" } else { "" }
     ));
     // The game's own folder or .wua, so Cemu reads its meta and starts it
     // as a proper title rather than in the standalone mode it keeps for
@@ -128,10 +133,22 @@ pub async fn newest_version() -> Result<String, String> {
     Ok(release::version().to_string())
 }
 
-/// Downloads the release Omoio was checked against, its own build of Cemu
-/// (release.rs), checks it is the file that was published, and unpacks it
-/// into Omoio's folder. Returns the version installed.
-pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
+/// Whether the official Cemu is installed because the player chose it.
+pub fn on_official(app: &AppHandle) -> bool {
+    let chosen = settings_file(app).is_ok_and(|file| Settings::load(&file).official_cemu);
+    release::chosen_official(chosen, detect_version(app).as_deref())
+}
+
+/// Downloads a release Omoio was checked against (release.rs), checks it is
+/// the file that was published, and unpacks it into Omoio's folder. Returns
+/// the version installed. `official` switches to the official Cemu or back
+/// to Omoio's build, and `None` keeps to whichever was chosen last. Either
+/// goes over the other: the saves, keys and settings are all in `portable`,
+/// which no release holds, so they stay.
+pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicBool>) -> Result<String, String> {
+    let settings_file = settings_file(&app)?;
+    let official = official.unwrap_or_else(|| Settings::load(&settings_file).official_cemu);
+    let release = if official { release::OFFICIAL } else { release::OMOIO };
     let client = reqwest::Client::new();
 
     emit(&app, "checking", 0, 0);
@@ -141,10 +158,10 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     }
     let dir = install_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let zip_path = dir.join(release::FILE);
+    let zip_path = dir.join(release.file);
 
     let download = client
-        .get(release::DOWNLOAD)
+        .get(release.download)
         .header("User-Agent", USER_AGENT)
         .send()
         .await
@@ -172,7 +189,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != release::SHA256 {
+    if got != release.sha256 {
         let _ = std::fs::remove_file(&zip_path);
         return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
@@ -188,7 +205,14 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     // cache inside Omoio's folder instead of %APPDATA%\Cemu, where the user
     // may already have a Cemu of their own.
     std::fs::create_dir_all(dir.join("portable")).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(VERSION_FILE), release::TAG).map_err(|e| e.to_string())?;
+    // The choice is kept first, so the version written is never one the next
+    // update check would replace.
+    let mut settings = Settings::load(&settings_file);
+    if settings.official_cemu != official {
+        settings.official_cemu = official;
+        settings.save(&settings_file)?;
+    }
+    std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(|e| e.to_string())?;
 
     emit(&app, "done", 1, 1);
     detect_version(&app).ok_or_else(|| "Cemu unpacked, but Cemu.exe isn't where it should be.".to_string())
@@ -436,6 +460,35 @@ fn mouse_aim_option() -> crate::core::game_settings::Setting {
     }
 }
 
+/// The game settings sheet's key for who has the GamePad, kept in Omoio's
+/// settings as what the mouse turns is.
+const GAMEPAD: &str = "Controls\nGamePad";
+
+fn gamepad_option() -> crate::core::game_settings::Setting {
+    crate::core::game_settings::Setting {
+        key: GAMEPAD.to_string(),
+        group: "Controls".to_string(),
+        name: "GamePad".to_string(),
+        label: "Who has the GamePad".to_string(),
+        hint: "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, \
+               except in Skylanders Trap Team, where nobody does because its language screen doesn't \
+               answer the GamePad's buttons. If a game doesn't answer a player, try another."
+            .to_string(),
+        kind: "choice".to_string(),
+        choices: &controllers::GAMEPAD_CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+/// Who was chosen to have the GamePad in this game, if anyone was.
+fn gamepad_choice(app: &AppHandle, game: &Game) -> Option<String> {
+    let file = settings_file(app).ok()?;
+    Settings::load(&file).gamepads.remove(&game.title_id)
+}
+
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio").join("settings.json"))
 }
@@ -485,6 +538,33 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
         let _ = std::fs::write(&known_file, text);
     }
     Some(id)
+}
+
+fn library_game(app: &AppHandle, title_id: &str) -> Option<Game> {
+    let file = app.path().data_dir().ok()?.join("Omoio").join("library.json");
+    let library = crate::core::library::Library::load(&file);
+    let game = library.games().iter().find(|game| game.title_id == title_id).cloned();
+    game
+}
+
+/// Whether `use_opengl` can set this game: Cemu's own id for it has to be
+/// known, which for a disc image it is not before a first run that got as
+/// far as Cemu's log.
+pub fn can_use_opengl(app: &AppHandle, title_id: &str) -> bool {
+    library_game(app, title_id).is_some_and(|game| title_id_for(app, &game).is_some())
+}
+
+/// Puts one game on OpenGL, as its settings sheet does, and leaves what else
+/// was chosen for it.
+pub fn use_opengl(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    let game = library_game(app, title_id).ok_or("That game isn't in your library.")?;
+    let id = title_id_for(app, &game).ok_or(NOT_PLAYED_YET)?;
+    let install = install_dir(app)?;
+    let mut chosen = game_profile::read(&install, &id);
+    chosen.insert(game_profile::GRAPHICS_API.to_string(), "OpenGL".to_string());
+    game_profile::write(&install, &id, &game.title, &chosen)?;
+    crate::omoio_log::line(&format!("Cemu: {} put on OpenGL after Vulkan failed", game.title));
+    Ok(())
 }
 
 /// The title id Cemu knows a game by: the library game's, or a catalogue
@@ -1182,6 +1262,10 @@ impl super::EmulatorBackend for Cemu {
         Box::pin(newest_version())
     }
 
+    fn stays_as_it_is(&self, app: &AppHandle) -> bool {
+        on_official(app)
+    }
+
     fn features(&self) -> Features {
         // Starting games, the Skylanders portal through Cemu's own window
         // or the portal server of the build made for Omoio (portal.rs),
@@ -1299,9 +1383,15 @@ impl super::EmulatorBackend for Cemu {
     /// was in the middle of that, and changed its style, owner, place and
     /// menu from outside. On one player's PC Cemu then crashed in its window
     /// code two seconds after its renderer started, every game, and never
-    /// on its own (Discord, Koveo, 8 December 2026). That the two are linked
-    /// is not proven: the crash's frames can't be named without Cemu's
-    /// symbols. Waiting for the title is what Cemu's own windows expect.
+    /// on its own (Discord, Koveo, 8 December 2026). Waiting for the title is
+    /// what Cemu's own windows expect, but it didn't end the crash: 0.4.0
+    /// waits, and issue 43 is one with it. The four places in that report are
+    /// all in `MainWindow::RecreateMenu` (MainWindow.cpp line 2054, v2.6-2,
+    /// found by disassembling the release, 22 December 2026), called as the
+    /// game starts and before the title says so. Each uses the menu item
+    /// wxWidgets' `Append` gave back, which was null, as it is when Windows
+    /// won't add the item. Why Windows won't is not known.
+    /// `RecreateMenu` is the same in the official 2.6.
     fn is_game_window(&self, title: &str) -> bool {
         title.contains(" - loading...") || title.contains(" - FPS: ")
     }
@@ -1353,6 +1443,7 @@ impl super::EmulatorBackend for Cemu {
     fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<crate::core::game_settings::GameSettings, String> {
         let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
         let mut options = game_profile::options();
+        options.push(gamepad_option());
         options.push(mouse_aim_option());
         options.push(vsync_option());
         let mut chosen = game_profile::read(&install_dir(app)?, &title_id);
@@ -1362,6 +1453,9 @@ impl super::EmulatorBackend for Cemu {
         let own = settings_file(app).map(|file| Settings::load(&file)).unwrap_or_default();
         if let Some(vsync) = own.vsyncs.get(&game.title_id) {
             chosen.insert(VSYNC.to_string(), vsync.clone());
+        }
+        if let Some(player) = own.gamepads.get(&game.title_id) {
+            chosen.insert(GAMEPAD.to_string(), player.clone());
         }
         Ok(crate::core::game_settings::GameSettings {
             emulator: "Cemu".to_string(),
@@ -1384,9 +1478,15 @@ impl super::EmulatorBackend for Cemu {
             .remove(MOUSE_AIM)
             .filter(|aim| crate::keyboard_pad::AIM_CHOICES.contains(&aim.as_str()));
         let vsync = chosen.remove(VSYNC).filter(|vsync| VSYNC_CHOICES.contains(&vsync.as_str()));
+        let gamepad = chosen
+            .remove(GAMEPAD)
+            .filter(|player| controllers::GAMEPAD_CHOICES.contains(&player.as_str()));
         let file = settings_file(app)?;
         let mut settings = Settings::load(&file);
-        if settings.mouse_aims.get(&game.title_id) != aim.as_ref() || settings.vsyncs.get(&game.title_id) != vsync.as_ref() {
+        if settings.mouse_aims.get(&game.title_id) != aim.as_ref()
+            || settings.vsyncs.get(&game.title_id) != vsync.as_ref()
+            || settings.gamepads.get(&game.title_id) != gamepad.as_ref()
+        {
             match aim {
                 Some(aim) => settings.mouse_aims.insert(game.title_id.clone(), aim),
                 None => settings.mouse_aims.remove(&game.title_id),
@@ -1394,6 +1494,10 @@ impl super::EmulatorBackend for Cemu {
             match vsync {
                 Some(vsync) => settings.vsyncs.insert(game.title_id.clone(), vsync),
                 None => settings.vsyncs.remove(&game.title_id),
+            };
+            match gamepad {
+                Some(player) => settings.gamepads.insert(game.title_id.clone(), player),
+                None => settings.gamepads.remove(&game.title_id),
             };
             settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())?;
         }

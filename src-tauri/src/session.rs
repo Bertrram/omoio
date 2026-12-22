@@ -385,7 +385,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                     // which writes its log afresh.
                     let log = read_emulator_log(&app, &ended, refused.as_ref());
                     if let Some(refused) = &refused {
-                        let _ = app.emit("game-refused", refused.shown.clone());
+                        say_refused(&app, &ended.playing, &refused.shown, refused.is_vulkan());
                     }
                     let _ = app.emit("game-stopped", ended.playing.clone());
                     // Windows' report of a crash can take a few seconds to be
@@ -437,7 +437,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                         refused = true;
                         session.note(&format!("stopped the emulator, which said it won't start the game: {why}"));
                         session.refused(&why);
-                        let _ = app.emit("game-refused", why);
+                        let _ = app.emit("game-refused", Refused { message: &why, opengl: None });
                         session.stop();
                     }
                 }
@@ -884,6 +884,20 @@ fn learn_version(app: &AppHandle, title_id: &str, version: String) {
     }
 }
 
+/// Why a game didn't start, for the window to show.
+#[derive(Clone, serde::Serialize)]
+struct Refused<'a> {
+    message: &'a str,
+    /// The game to try again on OpenGL, when Vulkan failed and it can be set
+    /// for that game.
+    opengl: Option<&'a str>,
+}
+
+fn say_refused(app: &AppHandle, playing: &Playing, message: &str, vulkan: bool) {
+    let offered = vulkan && crate::backends::cemu::can_use_opengl(app, &playing.title_id);
+    let _ = app.emit("game-refused", Refused { message, opengl: offered.then_some(&playing.title_id) });
+}
+
 /// The emulator's log of the session, read as it ended, and whether it is
 /// this session's: an emulator that ended before it wrote its log leaves the
 /// one an earlier session wrote. Cemu writes log.txt afresh only once a game
@@ -1014,9 +1028,14 @@ fn keep_session_log(
     let early = ended.process.as_ref().is_some_and(|process| {
         ended_at.duration_since(process.started()).is_ok_and(|ran| ran < ending::EARLY)
     });
-    if early && !ours && fresh {
-        if let Some(line) = ending::early_end(console, &emulator_log, evidence.crash_line.is_some()) {
-            let _ = app.emit("game-refused", line);
+    if early && !ours {
+        // Cemu can crash without a word in its log, or before it starts one,
+        // so a crash counts by the same evidence the Logs page goes by, and
+        // only what the log says needs a log of this session.
+        let said = if fresh { emulator_log.as_str() } else { "" };
+        let crashed = ending::decide(&evidence) == crate::core::playlog::Ending::Crashed;
+        if let Some(line) = ending::early_end(console, said, crashed, !crate::backends::cemu::on_official(app)) {
+            say_refused(app, &ended.playing, line, ending::vulkan_failed(said));
         }
     }
 

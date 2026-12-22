@@ -57,6 +57,8 @@ interface AppState {
   /// The catalogue title open in the side panel, if any.
   catalogueSelected: CatalogueSelection | null;
   notice: string | null;
+  /// The game the notice offers to try again on OpenGL.
+  noticeOpenGl: string | null;
   playing: Playing | null;
   gameFullscreen: boolean;
   selected: string | null;
@@ -94,6 +96,7 @@ class Store {
     controllerScope: "",
     catalogueSelected: null,
     notice: null,
+    noticeOpenGl: null,
     playing: null,
     gameFullscreen: false,
     selected: null,
@@ -184,8 +187,8 @@ class Store {
     this.notify();
   }
 
-  setNotice(notice: string | null): void {
-    this.state = { ...this.state, notice };
+  setNotice(notice: string | null, noticeOpenGl: string | null = null): void {
+    this.state = { ...this.state, notice, noticeOpenGl };
     this.notify();
   }
 

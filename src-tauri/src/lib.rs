@@ -156,6 +156,7 @@ pub fn run() {
             commands::cancel_dolphin_install,
             commands::cemu_keys,
             commands::add_cemu_keys,
+            commands::use_opengl,
             commands::look_at_own_cemu,
             commands::bring_own_cemu,
             commands::replace_with_own_save,

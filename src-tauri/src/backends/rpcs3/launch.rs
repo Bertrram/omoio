@@ -633,7 +633,7 @@ fn boot_refusal(log: &str) -> Option<&'static str> {
         return None;
     }
     Some(
-        crate::core::ending::early_end(crate::core::console::Console::Ps3, log, false)
+        crate::core::ending::early_end(crate::core::console::Console::Ps3, log, false, false)
             .unwrap_or("RPCS3 couldn't start the game. The Logs page has its reason."),
     )
 }

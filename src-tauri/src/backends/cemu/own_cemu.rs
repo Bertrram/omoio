@@ -217,14 +217,13 @@ fn state(from: &Path, to_saves: &Path, title_id: &str) -> SaveState {
 const CANT_READ_THEIR_KEYS: &str = "Couldn't read your keys.txt, so your keys were left out. \
 Close any program that has it open, then choose the folder again.";
 
-/// A keys.txt `keys::plain_text` refuses that still holds keys, saved as
-/// ANSI with an accent in a comment or as UTF-16 with no mark, reads once
-/// it is saved again as UTF-8.
+/// A keys.txt `keys::keys_text` refuses that still holds keys, saved as
+/// UTF-16 with no mark, reads once it is saved again as UTF-8.
 const THEIR_KEYS_NOT_TEXT: &str = "Your keys.txt isn't plain text, so your keys were left out. \
 Save it as UTF-8 in Notepad, then choose the folder again.";
 
 /// The text of the user's keys.txt, read the way a keys file they add is
-/// read (`keys::plain_text`). Read as UTF-8 only, one saved as UTF-16
+/// read (`keys::keys_text`). Read as UTF-8 only, one saved as UTF-16
 /// showed no keys and no reason, and one with a byte order mark was turned
 /// down at line 1. None when their Cemu has no keys.txt.
 fn their_keys(file: &Path) -> Result<Option<String>, String> {
@@ -237,7 +236,7 @@ fn their_keys(file: &Path) -> Result<Option<String>, String> {
 
 /// `their_keys`, from the file's bytes, or why its keys are left out.
 fn their_keys_text(bytes: &[u8]) -> Result<String, String> {
-    let text = super::keys::plain_text(bytes).ok_or_else(|| THEIR_KEYS_NOT_TEXT.to_string())?;
+    let text = super::keys::keys_text(bytes).ok_or_else(|| THEIR_KEYS_NOT_TEXT.to_string())?;
     if let (_, Some(line)) = super::keys::read(&text) {
         return Err(format!(
             "Line {line} of your keys.txt isn't a key, so your keys were left out."
@@ -618,7 +617,7 @@ mod tests {
         let zip = b"PK\x03\x04\x14\x00\x00\x00\x08\x00";
         assert_eq!(their_keys_text(zip), Err(THEIR_KEYS_NOT_TEXT.to_string()));
         let ansi = [b"# caf\xE9\r\n".as_slice(), KEY.as_bytes()].concat();
-        assert_eq!(their_keys_text(&ansi), Err(THEIR_KEYS_NOT_TEXT.to_string()), "ANSI");
+        assert!(their_keys_text(&ansi).is_ok_and(|text| super::super::keys::read(&text).0 == [KEY]), "ANSI");
         assert!(their_keys_text(b"not a key\r\n").unwrap_err().contains("Line 1"));
     }
 
