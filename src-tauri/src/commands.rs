@@ -1063,6 +1063,7 @@ pub fn list_sessions(app: AppHandle, title_id: Option<String>) -> Result<Vec<Pla
 pub fn read_omoio_log() -> Result<String, String> {
     crate::omoio_log::path()
         .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|log| crate::report::without_addresses(&log))
         .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
 }
 
@@ -1088,6 +1089,7 @@ pub async fn read_session_log(app: AppHandle, path: String) -> Result<String, St
     let logs = omoio_data_dir(&app)?.join("logs");
     kept_log(&logs, Path::new(&path))
         .and_then(|log| std::fs::read_to_string(log).ok())
+        .map(|log| crate::report::without_addresses(&log))
         .ok_or_else(|| "That log isn't there any more.".to_string())
 }
 
@@ -1119,7 +1121,7 @@ pub fn session_prompt(app: AppHandle, log_file: String) -> Result<String, String
         .map(|(key, value)| (key.split('\n').collect::<Vec<_>>().join(" / "), value))
         .collect();
 
-    Ok(playlog::troubleshooting_prompt(session, &applied))
+    Ok(crate::report::without_addresses(&playlog::troubleshooting_prompt(session, &applied)))
 }
 
 #[tauri::command]
