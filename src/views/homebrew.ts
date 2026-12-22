@@ -39,7 +39,9 @@ function row(installed: InstalledPackage, note: HTMLElement): HTMLElement {
   const remove = document.createElement("button");
   remove.className = "link-btn";
   remove.textContent = "Remove";
-  remove.onclick = async () => {
+  remove.onclick = async (event) => {
+    // The second click of a double-click, before the question can be read.
+    if (event.detail > 1) return;
     // It isn't kept anywhere, so it asks first, and the question goes away
     // again by itself.
     if (remove.textContent === "Remove") {
