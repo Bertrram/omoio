@@ -95,13 +95,30 @@ FunctionEnd
 ; each folder and file here is one Omoio makes. The emulators are always in
 ; $LOCALAPPDATA\Omoio, wherever Omoio itself was installed. An RMDir without
 ; /r removes a folder only once it is empty.
+;
+; RPCS3 finds games by itself in the games folder inside its own, so that one
+; may hold the player's, and only what RPCS3 puts in it goes.
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
 
     ${If} $DeleteAppDataCheckboxState = 1
-      RMDir /r "$LOCALAPPDATA\Omoio\rpcs3"
+      RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\games\shortcuts"
+      Delete "$LOCALAPPDATA\Omoio\rpcs3\games\Disc Games Can Be Put Here For Automatic Detection.txt"
+      FindFirst $0 $1 "$LOCALAPPDATA\Omoio\rpcs3\*"
+      ${DoUntil} $1 == ""
+        ${If} $1 != "."
+        ${AndIf} $1 != ".."
+        ${AndIf} $1 != "games"
+          RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\$1"
+          Delete "$LOCALAPPDATA\Omoio\rpcs3\$1"
+        ${EndIf}
+        FindNext $0 $1
+      ${Loop}
+      FindClose $0
+      RMDir "$LOCALAPPDATA\Omoio\rpcs3\games"
+      RMDir "$LOCALAPPDATA\Omoio\rpcs3"
       RMDir /r "$LOCALAPPDATA\Omoio\cemu"
       RMDir /r "$LOCALAPPDATA\Omoio\dolphin"
       RMDir /r "$LOCALAPPDATA\Omoio\tools"

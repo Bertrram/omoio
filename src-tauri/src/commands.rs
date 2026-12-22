@@ -2446,16 +2446,23 @@ mod tests {
     }
 
     /// The install folder is one the user can type, so the uninstaller may
-    /// only empty folders Omoio makes, each by its name.
+    /// only empty folders Omoio makes, each by its name. RPCS3's own games
+    /// folder can hold games too, so its folder is emptied around that one.
     #[test]
     fn the_uninstaller_never_empties_a_folder_that_may_hold_games() {
         let hooks = include_str!("../installer-hooks.nsh");
         let emptied: Vec<&str> = hooks.lines().map(str::trim).filter(|line| line.starts_with("RMDir /r")).collect();
         assert!(emptied.len() > 5);
+        assert!(hooks.contains("${AndIf} $1 != \"games\""));
+        let in_rpcs3 = [r"rpcs3\$1", r"rpcs3\games\shortcuts"];
         for line in emptied {
             let folder = line.trim_start_matches("RMDir /r ").trim_matches('"');
             let inside = folder.strip_prefix(r"$LOCALAPPDATA\Omoio\").or(folder.strip_prefix(r"$APPDATA\Omoio\"));
-            assert!(inside.is_some_and(|name| !name.is_empty() && !name.contains(['\\', '*', '.'])), "{line}");
+            assert!(
+                inside.is_some_and(|name| in_rpcs3.contains(&name)
+                    || !name.is_empty() && name != "rpcs3" && !name.contains(['\\', '*', '.', '$'])),
+                "{line}"
+            );
         }
     }
 }
