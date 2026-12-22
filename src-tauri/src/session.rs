@@ -1231,25 +1231,44 @@ fn write_record(data_dir: &std::path::Path, logs: &std::path::Path, record: &Rec
     };
 
     let index = logs.join("sessions.json");
-    let mut all: Vec<LoggedSession> = std::fs::read_to_string(&index)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    match all.iter_mut().find(|kept| kept.log_file == session.log_file) {
-        Some(kept) => *kept = session,
-        None => all.insert(0, session),
+    let settings = crate::core::settings::Settings::load(&data_dir.join("Omoio").join("settings.json"));
+    // Settings that can't be opened don't say how many to keep, so none goes.
+    let keep = (!settings.unopened).then_some(settings.keep_sessions);
+    // A scan or a backup has the list for a moment, not for long.
+    let mut tries = 10;
+    while let Err(why) = list_session(&index, &session, keep) {
+        tries -= 1;
+        if tries == 0 {
+            crate::omoio_log::line(&format!("couldn't list the session of {}: {why}", session.title_id));
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
+}
 
-    // Keep as many as the user asked for and take the old logs with them, so
-    // this never grows without bound on someone's disk.
-    let keep = crate::core::settings::Settings::load(&data_dir.join("Omoio").join("settings.json")).keep_sessions;
-    for old in all.iter().skip(keep) {
+/// Puts a session in the list, or in the place of its earlier record, and
+/// keeps as many as the user asked for. The logs of the ones that go, go with
+/// them, so this never grows without bound on someone's disk.
+fn list_session(
+    index: &std::path::Path,
+    session: &crate::core::playlog::Session,
+    keep: Option<usize>,
+) -> std::io::Result<()> {
+    let mut gone = Vec::new();
+    crate::core::files::change_list(index, |all: &mut Vec<crate::core::playlog::Session>| {
+        match all.iter_mut().find(|kept| kept.log_file == session.log_file) {
+            Some(kept) => *kept = session.clone(),
+            None => all.insert(0, session.clone()),
+        }
+        if let Some(keep) = keep.filter(|&keep| keep < all.len()) {
+            gone = all.split_off(keep);
+        }
+        true
+    })?;
+    for old in gone {
         let _ = std::fs::remove_file(&old.log_file);
     }
-    all.truncate(keep);
-    if let Ok(text) = serde_json::to_string_pretty(&all) {
-        let _ = crate::core::files::replace(&index, text);
-    }
+    Ok(())
 }
 
 /// Fills the content area, or the whole screen when the user asked for that
@@ -1286,6 +1305,44 @@ pub fn place(window: &WebviewWindow, session: &Session) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_joins_the_list_without_costing_the_others() {
+        let dir = std::env::temp_dir().join(format!("omoio-session-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = dir.join("sessions.json");
+        let session = |n: u32| -> crate::core::playlog::Session {
+            let log = dir.join(format!("{n}.log"));
+            std::fs::write(&log, "log").unwrap();
+            serde_json::from_value(serde_json::json!({
+                "title_id": "SSPP52", "title": "A game", "started": n.to_string(), "seconds": n, "ending": "closed",
+                "machine": {}, "problems": [], "log_file": log,
+            }))
+            .unwrap()
+        };
+        let listed = || -> Vec<u64> {
+            let all: Vec<crate::core::playlog::Session> = crate::core::files::read_list(&index).unwrap();
+            all.iter().map(|session| session.seconds).collect()
+        };
+        for n in 1..=3 {
+            list_session(&index, &session(n), Some(20)).unwrap();
+        }
+        let locked = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 0)
+            .open(&index)
+            .unwrap();
+        assert!(list_session(&index, &session(4), Some(2)).is_err());
+        assert!(dir.join("1.log").exists(), "no log goes for a list that wasn't written");
+        drop(locked);
+        assert_eq!(listed(), [3, 2, 1]);
+
+        list_session(&index, &session(4), None).unwrap();
+        assert_eq!(listed(), [4, 3, 2, 1], "none goes while how many to keep isn't known");
+        list_session(&index, &session(4), Some(2)).unwrap();
+        assert_eq!(listed(), [4, 3], "written again, it stays one");
+        assert!(dir.join("3.log").exists() && !dir.join("2.log").exists() && !dir.join("1.log").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn only_a_game_whose_window_came_has_play_time() {
