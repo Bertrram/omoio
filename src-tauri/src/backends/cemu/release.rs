@@ -76,12 +76,17 @@ pub fn version() -> &'static str {
     OMOIO.version()
 }
 
+/// Whether the Cemu installed is the official one, whoever put it there.
+pub fn is_official(installed: Option<&str>) -> bool {
+    installed == Some(OFFICIAL.version())
+}
+
 /// Whether the Cemu installed is the official one because the player chose
 /// it, so no update replaces it. An official 2.6 nobody chose was left by an
 /// Omoio before 0.3.3 and is updated, and a choice from before another Cemu
 /// was put in its place holds nothing back.
 pub fn chosen_official(chosen: bool, installed: Option<&str>) -> bool {
-    chosen && installed == Some(OFFICIAL.version())
+    chosen && is_official(installed)
 }
 
 /// Whether the Cemu installed, by the version `detect_version` reports, is
@@ -121,6 +126,8 @@ mod tests {
     fn only_an_official_cemu_someone_chose_is_kept_from_updates() {
         assert!(chosen_official(true, Some("2.6")));
         assert!(!chosen_official(false, Some("2.6")), "left by an older Omoio");
+        assert!(is_official(Some("2.6")), "and is the official one all the same");
+        assert!(!is_official(Some("2.6-2")) && !is_official(None));
         assert!(!chosen_official(true, Some("2.6-2")), "replaced since");
         assert!(!chosen_official(true, None), "gone");
     }

@@ -45,6 +45,12 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// Whether the emulator's own release is installed where Omoio has a
+    /// build of its own to put there instead.
+    fn on_official(&self, _app: &AppHandle) -> bool {
+        false
+    }
+
     fn features(&self) -> Features;
 
     /// Whether this looks like one of this console's dumps. It must not

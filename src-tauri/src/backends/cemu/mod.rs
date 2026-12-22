@@ -133,10 +133,9 @@ pub async fn newest_version() -> Result<String, String> {
     Ok(release::version().to_string())
 }
 
-/// Whether the official Cemu is installed because the player chose it.
+/// Whether the official Cemu is installed, chosen or left by an older Omoio.
 pub fn on_official(app: &AppHandle) -> bool {
-    let chosen = settings_file(app).is_ok_and(|file| Settings::load(&file).official_cemu);
-    release::chosen_official(chosen, detect_version(app).as_deref())
+    release::is_official(detect_version(app).as_deref())
 }
 
 /// Downloads a release Omoio was checked against (release.rs), checks it is
@@ -1273,6 +1272,11 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn stays_as_it_is(&self, app: &AppHandle) -> bool {
+        let chosen = settings_file(app).is_ok_and(|file| Settings::load(&file).official_cemu);
+        release::chosen_official(chosen, detect_version(app).as_deref())
+    }
+
+    fn on_official(&self, app: &AppHandle) -> bool {
         on_official(app)
     }
 

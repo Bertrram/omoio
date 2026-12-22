@@ -1978,6 +1978,8 @@ pub struct EmulatorVersion {
     pub version: Option<String>,
     /// The player chose this release, and updates leave it alone.
     pub chosen: bool,
+    /// It is the emulator's own release, where Omoio has its own build too.
+    pub official: bool,
 }
 
 /// What each emulator Omoio runs has installed, for the Emulators screen.
@@ -1989,6 +1991,7 @@ pub fn emulator_versions(app: AppHandle) -> Vec<EmulatorVersion> {
             console: backend.console(),
             version: backend.detect_version(&app),
             chosen: backend.stays_as_it_is(&app),
+            official: backend.on_official(&app),
         })
         .collect()
 }

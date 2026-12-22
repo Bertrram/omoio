@@ -1550,6 +1550,8 @@ export interface EmulatorVersion {
   version: string | null;
   /// The player chose this release, and updates leave it alone.
   chosen: boolean;
+  /// It is the emulator's own release, where Omoio has its own build too.
+  official: boolean;
 }
 
 export function emulatorVersions(): Promise<EmulatorVersion[]> {

@@ -268,7 +268,7 @@ function ownCemuBlock(): HTMLElement {
 
 /// Omoio's own build of Cemu crashes as a game starts on some PCs, so the
 /// official one can take its place. Updates leave that choice alone.
-function whichCemuBlock(emulator: Emulator, official: boolean): HTMLElement {
+function whichCemuBlock(emulator: Emulator, official: boolean, chosen: boolean): HTMLElement {
   const box = document.createElement("div");
   box.className = "emu-keys";
   const said = document.createElement("span");
@@ -284,7 +284,7 @@ function whichCemuBlock(emulator: Emulator, official: boolean): HTMLElement {
   const note = document.createElement("div");
   note.className = "note plain";
   note.textContent = official
-    ? "Omoio doesn't update it. Your saves, keys and settings stay when you switch."
+    ? `${chosen ? "Omoio doesn't update it." : "Omoio puts its own in its place the next time it updates Cemu."} Your saves, keys and settings stay when you switch.`
     : "Omoio normally uses its own version of Cemu. In the official one the portal menu is slower, Trap Team's portal makes no sound, and Imaginators' Mystery Chests and last two level pieces are missing. Your saves, keys and settings stay when you switch.";
   box.append(actions, note);
   return box;
@@ -314,8 +314,8 @@ export async function renderEmulators(): Promise<View> {
     const words = text(emulator);
     card.append(badge(emulator, "big"), words);
     if (emulator.runs === "wiiu") {
-      const official = versions.some((v) => v.console === "wiiu" && v.chosen);
-      words.append(await keysBlock(), ownCemuBlock(), whichCemuBlock(emulator, official));
+      const cemu = versions.find((v) => v.console === "wiiu");
+      words.append(await keysBlock(), ownCemuBlock(), whichCemuBlock(emulator, cemu?.official ?? false, cemu?.chosen ?? false));
     }
     // RPCS3's is in Settings, beside its firmware.
     const how = emulator.runs && INSTALLERS[emulator.runs];
