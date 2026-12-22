@@ -692,11 +692,26 @@ pub async fn launch_game(app: AppHandle, title_id: String) -> Result<(), String>
         .map_err(|e| e.to_string())?
 }
 
+/// Held while a game is started and while saves are moved. Two starts at once
+/// would each start a game, and only one would be known to stop, and a game
+/// started while its saves are put back would read half of them.
+static STARTING_OR_MOVING_SAVES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Off the window's thread: saves can be large, and moving one waits for a
+/// program that has it open.
+async fn move_saves<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        work()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
-    // One start at a time, as when this ran on the window's thread: two at
-    // once would each start a game, and only one would be known to stop.
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let library = Library::load(&library_path(&app)?);
     let game = library
         .games()
@@ -1371,21 +1386,27 @@ pub fn game_saves(app: AppHandle, title_id: String) -> (bool, Vec<crate::saves::
 }
 
 #[tauri::command]
-pub fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
-    let (backend, game) = game_and_emulator(&app, &title_id)?;
-    crate::saves::back_up(&app, backend, &game)
+pub async fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
+    move_saves(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        crate::saves::back_up(&app, backend, &game)
+    })
+    .await
 }
 
 /// Refused while the emulator runs a game, which may be writing the very
 /// saves being put back, or hold them in memory and write them over the
 /// backup when it next saves.
 #[tauri::command]
-pub fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Result<(), String> {
-    let (backend, game) = game_and_emulator(&app, &title_id)?;
-    if is_playing_on(&app, backend) {
-        return Err(format!("Close the game first. Saves can't be put back while {} runs one.", backend.name()));
-    }
-    crate::saves::restore(&app, backend, &game, made)
+pub async fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Result<(), String> {
+    move_saves(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        if is_playing_on(&app, backend) {
+            return Err(format!("Close the game first. Saves can't be put back while {} runs one.", backend.name()));
+        }
+        crate::saves::restore(&app, backend, &game, made)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1899,17 +1920,23 @@ pub fn look_at_own_cemu(app: AppHandle, path: String) -> Result<crate::backends:
 /// Copies the user's keys, and the saves of games Omoio's Cemu has none for,
 /// into Omoio's Cemu. Overwrites nothing.
 #[tauri::command]
-pub fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Brought, String> {
-    refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
-    crate::backends::cemu::own_cemu::bring_over(&app, &path)
+pub async fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Brought, String> {
+    move_saves(move || {
+        refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
+        crate::backends::cemu::own_cemu::bring_over(&app, &path)
+    })
+    .await
 }
 
 /// Puts the user's save for one game in place of Omoio's, once they have
 /// said so. Omoio's is moved aside first.
 #[tauri::command]
-pub fn replace_with_own_save(app: AppHandle, path: String, title_id: String) -> Result<(), String> {
-    refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
-    crate::backends::cemu::own_cemu::replace_save(&app, &path, &title_id)
+pub async fn replace_with_own_save(app: AppHandle, path: String, title_id: String) -> Result<(), String> {
+    move_saves(move || {
+        refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
+        crate::backends::cemu::own_cemu::replace_save(&app, &path, &title_id)
+    })
+    .await
 }
 
 #[tauri::command]
