@@ -19,6 +19,7 @@ pub mod toypad;
 pub mod wua;
 
 use crate::core::console::{Console, Features};
+use crate::core::files::{change_list, read_list};
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
 use crate::core::settings::Settings;
@@ -457,10 +458,8 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
     }
     let data = app.path().data_dir().ok()?.join("Omoio");
     let known_file = data.join("cemu-title-ids.json");
-    let mut known: std::collections::BTreeMap<String, String> = std::fs::read_to_string(&known_file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    type Known = std::collections::BTreeMap<String, String>;
+    let known: Known = read_list(&known_file).unwrap_or_default();
     if let Some(id) = known.get(&game.title_id) {
         return Some(id.clone());
     }
@@ -480,10 +479,10 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
         .iter()
         .rev()
         .find_map(|log| std::fs::read_to_string(log).ok().and_then(|text| title_id_in_log(&text)))?;
-    known.insert(game.title_id.clone(), id.clone());
-    if let Ok(text) = serde_json::to_string_pretty(&known) {
-        let _ = std::fs::write(&known_file, text);
-    }
+    let _ = change_list(&known_file, |known: &mut Known| {
+        known.insert(game.title_id.clone(), id.clone());
+        true
+    });
     Some(id)
 }
 
@@ -1074,7 +1073,7 @@ fn tune_settings(settings: &Path, toy: Option<Toy>, port: u16, omoio: &mut Setti
         text = set_setting(&text, &["Audio"], "TVVolume", "100");
     }
     if text != before {
-        std::fs::write(settings, text)?;
+        crate::core::files::replace(settings, text)?;
     }
     Ok(())
 }
@@ -1116,7 +1115,7 @@ fn tune_vsync(settings: &Path, chosen: Option<&str>, kept: &mut Option<String>) 
     let before = std::fs::read_to_string(settings)?;
     let text = vsync_in(&before, chosen, kept);
     if text != before {
-        std::fs::write(settings, text)?;
+        crate::core::files::replace(settings, text)?;
     }
     Ok(())
 }
@@ -1144,8 +1143,7 @@ fn write_first_settings(portable: &Path) -> std::io::Result<()> {
     if path.exists() {
         return Ok(());
     }
-    std::fs::create_dir_all(portable)?;
-    std::fs::write(path, FIRST_SETTINGS)
+    crate::core::files::replace(&path, FIRST_SETTINGS)
 }
 
 /// Cemu is a GUI program; without this every start of it from Omoio would

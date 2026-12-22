@@ -8,7 +8,7 @@
 //! Omoio sets only the values it means to and leaves every other line as it
 //! was, so whatever the user changed in Dolphin itself stays.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 
 /// The line ending a file already uses, so an edited file keeps its own.
@@ -337,31 +337,11 @@ pub fn read(path: &Path) -> io::Result<String> {
 }
 
 /// Writes a settings file read with `read`, its bytes put back as they
-/// were (`replace`).
+/// were, whole or not at all (`files::replace`), as Dolphin writes its own
+/// (`IniFile::Save` and `File::RenameSync`, Common/IniFile.cpp and
+/// Common/FileUtil.cpp).
 pub fn write(path: &Path, text: &str) -> io::Result<()> {
-    replace(path, &encode(text))
-}
-
-/// Writes one of Dolphin's files whole, through a file beside it that is
-/// renamed over it once it is all on the disk, so a write cut short leaves
-/// the file as it was. Dolphin writes its own the same way (`IniFile::Save`
-/// and `File::RenameSync`, Common/IniFile.cpp and Common/FileUtil.cpp).
-pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".part");
-    let part = path.with_file_name(name);
-    let written = std::fs::File::create(&part).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
-    let renamed = written.and_then(|()| std::fs::rename(&part, path));
-    if renamed.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    renamed
+    crate::core::files::replace(path, encode(text))
 }
 
 #[cfg(test)]
@@ -498,7 +478,7 @@ mod tests {
         let after = std::fs::read(&path).unwrap();
         assert!(after.windows(2).any(|pair| pair == "ø".as_bytes()));
         assert!(after.starts_with(b"[General]\r\nISOPath0 = C:\\Spil\\R\xF8d\r\n"));
-        assert!(!dir.join("Dolphin.ini.part").exists(), "nothing left beside it");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing left beside it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

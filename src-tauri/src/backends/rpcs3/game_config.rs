@@ -220,10 +220,7 @@ pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), Str
         return Ok(());
     }
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, render(chosen)).map_err(|e| e.to_string())
+    crate::core::files::replace(&path, render(chosen)).map_err(|e| e.to_string())
 }
 
 fn render(chosen: &Chosen) -> String {

@@ -91,7 +91,7 @@ pub fn make_wua(
     text = super::set_setting(&text, &[], "language", super::ENGLISH);
     text = super::set_setting(&text, &["window_position"], "x", super::OFF_SCREEN);
     text = super::set_setting(&text, &["window_position"], "y", super::OFF_SCREEN);
-    std::fs::write(settings, text).map_err(|_| "Couldn't change Cemu's settings.".to_string())?;
+    crate::core::files::replace(settings, text).map_err(|_| "Couldn't change Cemu's settings.".to_string())?;
     let started = super::command(exe).spawn().map_err(|_| "Couldn't start Cemu.".to_string());
     let result = started.and_then(|mut cemu| {
         let made = convert(cemu.id(), title, into, progress, cancel);
@@ -101,7 +101,7 @@ pub fn make_wua(
     // Cemu writes all its settings again as it closes, game path and all, in
     // a layout of its own (seen 7 October 2026), so the file Omoio keeps
     // goes back whole.
-    let _ = std::fs::write(settings, &before);
+    let _ = crate::core::files::replace(settings, &before);
     result
 }
 

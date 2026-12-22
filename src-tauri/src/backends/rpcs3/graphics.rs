@@ -71,7 +71,7 @@ pub fn apply(app: &AppHandle, display_height: u32, graphics_memory: u64) -> Resu
         return Ok(Some(scale));
     }
     let updated = super::account::replace_setting(&config, KEY, &scale.to_string());
-    std::fs::write(&path, updated).map_err(|e| e.to_string())?;
+    crate::core::files::replace(&path, updated).map_err(|e| e.to_string())?;
     Ok(Some(scale))
 }
 

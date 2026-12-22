@@ -729,11 +729,6 @@ fn load_kept(app: &AppHandle) -> BTreeMap<String, Kept> {
         .unwrap_or_default()
 }
 
-fn save_kept(app: &AppHandle, kept: &BTreeMap<String, Kept>) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(kept).map_err(|e| e.to_string())?;
-    std::fs::write(kept_path(app)?, text).map_err(|_| "Couldn't save that choice.".to_string())
-}
-
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -921,7 +916,7 @@ fn write(app: &AppHandle) -> Option<String> {
     if text == before {
         return Some(before);
     }
-    match std::fs::write(&settings, &text) {
+    match crate::core::files::replace(&settings, &text) {
         Ok(()) => Some(text),
         Err(_) => Some(before),
     }
@@ -1011,16 +1006,18 @@ pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<
     // Every choice is written out, picked or not, so Cemu uses exactly what
     // Omoio shows rather than working out its own.
     let (choices, _) = settle(&rules, &change.choices);
-    let mut kept = load_kept(app);
     let chosen = Kept {
         on: change.on,
         choices: if change.on { choices } else { BTreeMap::new() },
     };
-    if let Some(own) = own(&rules) {
-        kept.insert(own.path.to_string(), chosen.clone());
-    }
-    kept.insert(key, chosen);
-    save_kept(app, &kept)?;
+    crate::core::files::change_list(&kept_path(app)?, |kept: &mut BTreeMap<String, Kept>| {
+        if let Some(own) = own(&rules) {
+            kept.insert(own.path.to_string(), chosen.clone());
+        }
+        kept.insert(key, chosen);
+        true
+    })
+    .map_err(|_| "Couldn't save that choice.".to_string())?;
     write(app);
     Ok(())
 }

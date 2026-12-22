@@ -268,7 +268,11 @@ pub fn write(install: &Path, title_id: &str, title: &str, chosen: &Chosen) -> Re
         return Ok(());
     }
     let shipped = read_lines(&shipped_path(install, title_id)).unwrap_or_default();
-    let mut lines = read_lines(&own).unwrap_or_else(|| shipped.clone());
+    let mut lines = match read_lines(&own) {
+        Some(lines) => lines,
+        None if own.exists() => return Err("Couldn't read this game's settings, so nothing was changed.".to_string()),
+        None => shipped.clone(),
+    };
     if lines.is_empty() {
         lines.push(format!("# {title}"));
     }
@@ -280,10 +284,7 @@ pub fn write(install: &Path, title_id: &str, title: &str, chosen: &Chosen) -> Re
             (None, None) => remove(&mut lines, offered.section, offered.key),
         }
     }
-    if let Some(folder) = own.parent() {
-        std::fs::create_dir_all(folder).map_err(|_| "Couldn't save this game's settings.".to_string())?;
-    }
-    std::fs::write(&own, lines.join("\n") + "\n").map_err(|_| "Couldn't save this game's settings.".to_string())
+    crate::core::files::replace(&own, lines.join("\n") + "\n").map_err(|_| "Couldn't save this game's settings.".to_string())
 }
 
 #[cfg(test)]
