@@ -117,6 +117,10 @@ fn belongs(window: isize, pid: u32) -> bool {
     owner != 0 && owner == pid
 }
 
+fn minimised(window: isize) -> bool {
+    unsafe { IsIconic(HWND(window as *mut _)) }.as_bool()
+}
+
 /// What wakes the thread. The number is which encoder said it, since one that
 /// was replaced may still have something to say.
 enum Wake {
@@ -281,7 +285,7 @@ impl Work {
         if !belongs(self.window, self.pid) {
             return Err(Trouble::GameClosed);
         }
-        let hidden = unsafe { IsIconic(HWND(self.window as *mut _)) }.as_bool();
+        let hidden = minimised(self.window);
         self.tell(match self.maker.card {
             _ if hidden => View::Hidden,
             true => View::Sent,
@@ -404,6 +408,9 @@ fn shape(height: u16, card: bool) -> Shape {
 /// A picture of the window, still on the graphics card.
 struct Shot {
     frame: Direct3D11CaptureFrame,
+    /// What of it is inside the window's frame. Found out as it comes, since
+    /// a window that is minimised later has no inside.
+    part: RECT,
     /// When Windows drew it, in microseconds by the performance counter.
     at_us: u64,
 }
@@ -492,19 +499,26 @@ impl Grab {
     }
 
     /// The newest picture since the last call. The ones before it are let go.
+    /// While the window is minimised they all are: what is drawn then is a
+    /// title bar.
     fn newest(&mut self) -> Made<Option<Shot>> {
         let mut newest = None;
         while let Ok(frame) = self.pool.TryGetNextFrame() {
             let at_us = frame.SystemRelativeTime()?.Duration as u64 / 10;
-            newest = Some(Shot { frame, at_us });
+            newest = Some(Shot { frame, part: RECT::default(), at_us });
         }
-        if let Some(shot) = &newest {
+        if minimised(self.window) {
+            newest = None;
+        }
+        if let Some(shot) = &mut newest {
+            let content = shot.frame.ContentSize()?;
+            let drawn = (self.size.Width.min(content.Width), self.size.Height.min(content.Height));
+            shot.part = inside(self.window, drawn);
             // The window has another size now. What doesn't fit in this
             // picture is missing from it, and there from the next.
-            let size = shot.frame.ContentSize()?;
-            if size != self.size && size.Width > 0 && size.Height > 0 {
-                self.pool.Recreate(&self.for_capture, FORMAT, POOL, size)?;
-                self.size = size;
+            if content != self.size && content.Width > 0 && content.Height > 0 {
+                self.pool.Recreate(&self.for_capture, FORMAT, POOL, content)?;
+                self.size = content;
             }
         }
         // A graphics card that was reset gives no error here, only nothing.
@@ -519,15 +533,11 @@ impl Grab {
             unsafe { shot.frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()? };
         let mut about = D3D11_TEXTURE2D_DESC::default();
         unsafe { texture.GetDesc(&mut about) };
-        let content = shot.frame.ContentSize()?;
-        let drawn = (about.Width.min(content.Width as u32), about.Height.min(content.Height as u32));
-        let from = inside(self.window, drawn);
-
         let turner = match self.turner.take() {
             Some(turner) if turner.fits((about.Width, about.Height), shape) => turner,
             _ => Turner::new(&self.device, &self.context, (about.Width, about.Height), shape)?,
         };
-        let picture = turner.turn(&self.context, &texture, from);
+        let picture = turner.turn(&self.context, &texture, shot.part);
         self.turner = Some(turner);
         picture
     }
@@ -542,7 +552,7 @@ impl Drop for Grab {
 
 /// The part of a window's picture, `drawn` large, that is inside its frame:
 /// not its title bar or menu.
-fn inside(window: isize, drawn: (u32, u32)) -> RECT {
+fn inside(window: isize, drawn: (i32, i32)) -> RECT {
     let window = HWND(window as *mut _);
     let (mut frame, mut client, mut corner) = (RECT::default(), RECT::default(), POINT::default());
     let known = unsafe {
@@ -561,9 +571,9 @@ fn inside(window: isize, drawn: (u32, u32)) -> RECT {
 }
 
 /// `part` of a picture `drawn` large, as far as it is in it. All of it when
-/// `part` isn't, as for a window that is just being minimised.
-fn cut(part: Option<RECT>, drawn: (u32, u32)) -> RECT {
-    let all = RECT { left: 0, top: 0, right: drawn.0 as i32, bottom: drawn.1 as i32 };
+/// `part` isn't, as for a window that has only just closed.
+fn cut(part: Option<RECT>, drawn: (i32, i32)) -> RECT {
+    let all = RECT { left: 0, top: 0, right: drawn.0, bottom: drawn.1 };
     let Some(part) = part else { return all };
     let cut = RECT {
         left: part.left.max(0),
@@ -754,7 +764,7 @@ mod tests {
     fn the_frame_of_a_window_is_cut_off() {
         assert_eq!(cut(Some(rect(1, 31, 1281, 751)), (1282, 752)), rect(1, 31, 1281, 751));
         assert_eq!(cut(Some(rect(-8, 0, 2000, 900)), (1920, 800)), rect(0, 0, 1920, 800), "never more than was drawn");
-        assert_eq!(cut(Some(rect(-32000, -32000, -31000, -31000)), (640, 480)), rect(0, 0, 640, 480), "minimised");
+        assert_eq!(cut(Some(rect(-32000, -32000, -31000, -31000)), (640, 480)), rect(0, 0, 640, 480), "nowhere in it");
         assert_eq!(cut(None, (640, 480)), rect(0, 0, 640, 480));
     }
 
@@ -999,6 +1009,38 @@ mod tests {
         assert_eq!(kept.count(), count);
         drop(running);
         assert_eq!(kept.views(), [View::Sent, View::Hidden, View::Sent, View::Ended(Trouble::GameClosed)]);
+    }
+
+    /// A minimised window is a title bar to Windows, and drawing that brings
+    /// pictures of it.
+    #[test]
+    #[ignore = "opens windows"]
+    fn a_minimised_window_gives_no_picture_and_its_last_one_can_be_read_again() {
+        let scene = Scene::open(LOOK, || 0xFFFF_0000);
+        let window = HWND(scene.window as *mut _);
+        let (wake, _woken) = channel();
+        let mut grab = Grab::start(scene.window, wake).unwrap();
+        let mut last = None;
+        until("a picture of the window", || {
+            last = grab.newest().unwrap().or(last.take());
+            last.is_some()
+        });
+        for _ in 0..5 {
+            let _ = unsafe { ShowWindow(window, SW_SHOWMINNOACTIVE) };
+            until("minimised", || minimised(scene.window));
+            for _ in 0..100 {
+                assert!(grab.newest().unwrap().is_none());
+                sleep(5);
+            }
+            patches_are_right(&grab.read(last.as_ref().unwrap(), SHAPE).unwrap().read());
+            let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+            until("shown again", || {
+                last = grab.newest().unwrap().or(last.take());
+                !minimised(scene.window)
+            });
+            sleep(300);
+            last = grab.newest().unwrap().or(last);
+        }
     }
 
     #[test]
