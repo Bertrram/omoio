@@ -448,7 +448,8 @@ async function updateOmoio(): Promise<void> {
   closeMenu();
   say("Restarting to update…");
   try {
-    await restartToUpdate();
+    const blocked = await restartToUpdate();
+    if (blocked) say(blocked);
   } catch {
     say("Couldn't start the update. Try again, or download it from omoio.app.");
   }

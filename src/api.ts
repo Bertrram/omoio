@@ -227,6 +227,12 @@ export function stopGame(): Promise<void> {
   return invoke("stop_game");
 }
 
+/// What Omoio is in the middle of that a restart would cut off, said for the
+/// player. Null when nothing is.
+export function restartBlocked(): Promise<string | null> {
+  return invoke("restart_blocked");
+}
+
 export function playingGame(): Promise<Playing | null> {
   return invoke("playing_game");
 }

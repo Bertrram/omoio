@@ -208,6 +208,7 @@ pub fn run() {
             commands::import_archive,
             commands::cancel_import,
             commands::begin_import,
+            commands::restart_blocked,
             commands::big_picture,
             commands::set_big_picture,
             commands::resume_game,

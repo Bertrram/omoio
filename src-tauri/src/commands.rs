@@ -78,6 +78,21 @@ impl InstallState {
         Ok(Installing { state: self, emulator })
     }
 
+    /// What closing Omoio now would cut off part way, if anything, in words
+    /// that follow "Omoio is".
+    fn busy(&self, copying: Option<&'static str>) -> Option<String> {
+        if let Some(emulator) = self.installing.lock().unwrap().first() {
+            return Some(format!("updating {emulator}"));
+        }
+        if copying.is_some() {
+            return Some("getting figure pictures".to_string());
+        }
+        if self.importing.load(Ordering::Relaxed) {
+            return Some("importing a game".to_string());
+        }
+        self.updating.load(Ordering::Relaxed).then(|| "updating a game".to_string())
+    }
+
     pub(crate) fn is_installing(&self, emulator: &dyn crate::backends::EmulatorBackend) -> bool {
         self.installing.lock().unwrap().contains(&emulator.name())
     }
@@ -96,6 +111,15 @@ fn refuse_while_playing(app: &AppHandle, emulator: &dyn crate::backends::Emulato
         return Err("Close the game first. The emulator can't be replaced while it runs one.".to_string());
     }
     Ok(())
+}
+
+/// Why Omoio can't restart to update itself now, if it can't: the installer
+/// ends it at once, whatever it is in the middle of, which can leave an
+/// emulator half replaced.
+#[tauri::command]
+pub fn restart_blocked(state: State<'_, InstallState>) -> Option<String> {
+    let what = state.busy(crate::figure_pictures::copying())?;
+    Some(format!("Omoio is {what}. Restart when that is done."))
 }
 
 #[tauri::command]
@@ -1380,6 +1404,7 @@ pub async fn install_update(
     update: rpcs3::updates::Update,
     state: State<'_, InstallState>,
 ) -> Result<(), String> {
+    let _updating = Marked::begin(&state.updating).ok_or("Omoio is already updating a game. Wait for it to finish.")?;
     state.cancel_update.store(false, Ordering::Relaxed);
     let cancel = state.cancel_update.clone();
 
