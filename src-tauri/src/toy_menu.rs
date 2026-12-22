@@ -810,12 +810,11 @@ pub fn used(app: &AppHandle, toy: Toy, figure: &Path) {
         return;
     };
     let file = dir.join("settings.json");
-    let mut settings = Settings::load(&file);
-    let Some(list) = recent_of(&mut settings, toy) else {
-        return;
-    };
-    remember(list, name.to_string_lossy().into_owned());
-    let _ = settings.save(&file);
+    let _ = Settings::edit(&file, |settings| {
+        if let Some(list) = recent_of(settings, toy) {
+            remember(list, name.to_string_lossy().into_owned());
+        }
+    });
 }
 
 /// What a toy calls one of the player's figure files, and where they go on.
@@ -875,16 +874,14 @@ pub fn rename(app: &AppHandle, figure: &str, name: &str) -> Result<String, Strin
     }
     if let Ok(data) = crate::portal_menu::data_dir(app) {
         let file = data.join("settings.json");
-        let mut settings = Settings::load(&file);
-        if let Some(list) = recent_of(&mut settings, toy) {
-            if list.contains(&old) {
+        let _ = Settings::edit(&file, |settings| {
+            if let Some(list) = recent_of(settings, toy).filter(|list| list.contains(&old)) {
                 list.retain(|used| *used != new);
                 if let Some(used) = list.iter_mut().find(|used| **used == old) {
                     *used = new.clone();
                 }
-                let _ = settings.save(&file);
             }
-        }
+        });
     }
     move_backups(&dir.join("Backups"), &old, &new, same_file);
     Ok(target.to_string_lossy().into_owned())
@@ -953,11 +950,11 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     }
     if let Ok(dir) = crate::portal_menu::data_dir(app) {
         let file = dir.join("settings.json");
-        let mut settings = Settings::load(&file);
-        if let Some(list) = recent_of(&mut settings, toy) {
-            list.retain(|used| *used != name);
-            let _ = settings.save(&file);
-        }
+        let _ = Settings::edit(&file, |settings| {
+            if let Some(list) = recent_of(settings, toy) {
+                list.retain(|used| *used != name);
+            }
+        });
     }
     Ok(())
 }

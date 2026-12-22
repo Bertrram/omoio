@@ -5,6 +5,7 @@ pub mod dimensions;
 pub mod ending;
 pub mod figure_data;
 pub mod figures;
+pub mod files;
 pub mod game_settings;
 pub mod imaginators;
 pub mod import_warning;

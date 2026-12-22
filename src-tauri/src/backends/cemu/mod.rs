@@ -1270,7 +1270,10 @@ impl super::EmulatorBackend for Cemu {
         // forgotten that wasn't put back.
         if let (Ok(()), Ok(file)) = (tuned, &omoio_file) {
             if (omoio.language_kept.clone(), omoio.vsync_kept.clone()) != kept {
-                let _ = omoio.save(file);
+                let _ = Settings::edit(file, |settings| {
+                    settings.language_kept = omoio.language_kept;
+                    settings.vsync_kept = omoio.vsync_kept;
+                });
             }
         }
         if toy == Some(Toy::Skylanders) {
@@ -1379,8 +1382,7 @@ impl super::EmulatorBackend for Cemu {
             .filter(|aim| crate::keyboard_pad::AIM_CHOICES.contains(&aim.as_str()));
         let vsync = chosen.remove(VSYNC).filter(|vsync| VSYNC_CHOICES.contains(&vsync.as_str()));
         let file = settings_file(app)?;
-        let mut settings = Settings::load(&file);
-        if settings.mouse_aims.get(&game.title_id) != aim.as_ref() || settings.vsyncs.get(&game.title_id) != vsync.as_ref() {
+        Settings::edit(&file, |settings| {
             match aim {
                 Some(aim) => settings.mouse_aims.insert(game.title_id.clone(), aim),
                 None => settings.mouse_aims.remove(&game.title_id),
@@ -1389,8 +1391,8 @@ impl super::EmulatorBackend for Cemu {
                 Some(vsync) => settings.vsyncs.insert(game.title_id.clone(), vsync),
                 None => settings.vsyncs.remove(&game.title_id),
             };
-            settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())?;
-        }
+        })
+        .map_err(|_| "Couldn't save this game's settings.".to_string())?;
         game_profile::write(&install_dir(app)?, &title_id, &game.title, &chosen)
     }
 

@@ -471,9 +471,7 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     }
     if let Ok(dir) = data_dir(app) {
         let file = dir.join("settings.json");
-        let mut settings = Settings::load(&file);
-        settings.recent_figures.retain(|used| *used != name);
-        let _ = settings.save(&file);
+        let _ = Settings::edit(&file, |settings| settings.recent_figures.retain(|used| *used != name));
     }
     Ok(())
 }
@@ -751,11 +749,11 @@ pub fn used(app: &AppHandle, figure: &str) {
     };
     let name = name.to_string_lossy().into_owned();
     let file = dir.join("settings.json");
-    let mut settings = Settings::load(&file);
-    settings.recent_figures.retain(|known| *known != name);
-    settings.recent_figures.insert(0, name);
-    settings.recent_figures.truncate(RECENT);
-    let _ = settings.save(&file);
+    let _ = Settings::edit(&file, |settings| {
+        settings.recent_figures.retain(|known| *known != name);
+        settings.recent_figures.insert(0, name);
+        settings.recent_figures.truncate(RECENT);
+    });
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -958,9 +956,26 @@ pub fn set_button(app: &AppHandle, place: &str) -> Result<(), String> {
         return Err("That isn't a button Omoio knows.".to_string());
     }
     let file = data_dir(app)?.join("settings.json");
-    let mut settings = Settings::load(&file);
-    settings.portal_button = place.to_string();
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.portal_button = place.to_string())
+}
+
+/// Whether a page of Omoio's hears the pads. The menu's own hears them only
+/// while it is up, and the main window's only while it isn't, so one press
+/// never works in both.
+pub fn hears(page: &str, menu_up: bool) -> bool {
+    match page {
+        LABEL => menu_up,
+        "main" => !menu_up,
+        _ => true,
+    }
+}
+
+/// Whether the menu's button does anything. It closes a menu that is up from
+/// anywhere. It opens one only over the game: while the game waits behind Big
+/// Picture there is none to put a figure in, and the presses would go to Big
+/// Picture's own page, with Quit game on it, too.
+fn answers(menu_up: bool, waiting: bool, in_front: bool) -> bool {
+    menu_up || (!waiting && in_front)
 }
 
 /// While a game played with a toy runs, a Skylanders game or another, the

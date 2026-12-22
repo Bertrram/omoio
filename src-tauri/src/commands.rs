@@ -125,9 +125,7 @@ pub fn get_games_folder(app: AppHandle) -> Result<Option<String>, String> {
 #[tauri::command]
 pub fn set_games_folder(app: AppHandle, path: String) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.games_folder = Some(PathBuf::from(path));
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.games_folder = Some(PathBuf::from(path)))
 }
 
 #[tauri::command]
@@ -138,17 +136,13 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
 #[tauri::command]
 pub fn set_start_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.start_fullscreen = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.start_fullscreen = on)
 }
 
 #[tauri::command]
 pub fn set_start_in_big_picture(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.start_in_big_picture = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.start_in_big_picture = on)
 }
 
 /// Whether Big Picture is up, and whether a game is waiting behind it.
@@ -177,9 +171,7 @@ pub fn pads_connected() -> Vec<crate::core::pad_layout::Pad> {
 #[tauri::command]
 pub fn set_keep_sessions(app: AppHandle, keep: usize) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.keep_sessions = keep.clamp(1, 200);
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.keep_sessions = keep.clamp(1, 200))
 }
 
 #[tauri::command]
@@ -726,20 +718,17 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;
-    let mut settings = Settings::load(&settings_file);
-    let already = settings
-        .applied_fixes
-        .get(&game.title_id)
-        .cloned()
-        .unwrap_or_default();
-    let applied = backend.apply_fixes(&app, game, &already);
-    if !applied.is_empty() {
-        settings
-            .applied_fixes
-            .entry(game.title_id.clone())
-            .or_default()
-            .extend(applied.iter().map(|id| id.to_string()));
-        let _ = settings.save(&settings_file);
+    let settings = Settings::load(&settings_file);
+    // Without the settings it isn't known which fixes were switched off.
+    if !settings.unopened {
+        let already = settings.applied_fixes.get(&game.title_id).cloned().unwrap_or_default();
+        let applied = backend.apply_fixes(&app, game, &already);
+        if !applied.is_empty() {
+            let _ = Settings::edit(&settings_file, |settings| {
+                let fixes = settings.applied_fixes.entry(game.title_id.clone()).or_default();
+                fixes.extend(applied.iter().map(|id| id.to_string()));
+            });
+        }
     }
     // Ready before the emulator starts: every player has their pad and
     // buttons, a pad plugged in for the first time works, and the picture
@@ -1397,12 +1386,12 @@ pub fn set_username(app: AppHandle, name: String) -> Result<String, String> {
 pub fn set_region(app: AppHandle, id: String) -> Result<(), String> {
     rpcs3::account::set_region(&app, &id)?;
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    if let Some(spoken) = rpcs3::account::language_of_region(&id) {
-        crate::core::language::follow_region(&mut settings, spoken);
-    }
-    settings.region = Some(id);
-    settings.save(&file)
+    Settings::edit(&file, |settings| {
+        if let Some(spoken) = rpcs3::account::language_of_region(&id) {
+            crate::core::language::follow_region(settings, spoken);
+        }
+        settings.region = Some(id);
+    })
 }
 
 #[tauri::command]
@@ -1418,23 +1407,20 @@ pub fn set_game_language(app: AppHandle, id: Option<String>) -> Result<(), Strin
         return Err("That isn't a language Omoio knows.".to_string());
     }
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.game_language = id;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.game_language = id)
 }
 
 /// Whether the first-run questions still need asking.
 #[tauri::command]
 pub fn needs_setup(app: AppHandle) -> Result<bool, String> {
-    Ok(!Settings::load(&settings_path(&app)?).set_up)
+    let settings = Settings::load(&settings_path(&app)?);
+    Ok(!settings.set_up && !settings.unopened)
 }
 
 #[tauri::command]
 pub fn finish_setup(app: AppHandle) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.set_up = true;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.set_up = true)
 }
 
 #[derive(serde::Serialize)]
@@ -1529,10 +1515,10 @@ fn tune_picture(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend)
     let Ok(file) = settings_path(app) else {
         return;
     };
-    let mut settings = Settings::load(&file);
+    let settings = Settings::load(&file);
     let rpcs3 = backend.console() == Console::Ps3;
     let name = backend.name().to_string();
-    if (rpcs3 && settings.tuned) || settings.tuned_for.contains(&name) {
+    if settings.unopened || (rpcs3 && settings.tuned) || settings.tuned_for.contains(&name) {
         return;
     }
     let hw = hardware::detect();
@@ -1540,13 +1526,14 @@ fn tune_picture(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend)
         return;
     };
     if let Ok(scale) = backend.tune_picture(app, display.width, display.height, gpu.dedicated_memory_bytes) {
-        if rpcs3 {
-            settings.tuned = true;
-            settings.tuned_scale = scale;
-        } else {
-            settings.tuned_for.push(name);
-        }
-        let _ = settings.save(&file);
+        let _ = Settings::edit(&file, |settings| {
+            if rpcs3 {
+                settings.tuned = true;
+                settings.tuned_scale = scale;
+            } else {
+                settings.tuned_for.push(name);
+            }
+        });
     }
 }
 
@@ -1717,18 +1704,14 @@ pub fn forget_controller(app: AppHandle, title_id: String) -> Result<(), String>
 #[tauri::command]
 pub fn set_covers(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
-    settings.covers = on;
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.covers = on)
 }
 
 #[tauri::command]
 pub fn set_rawg_key(app: AppHandle, key: String) -> Result<(), String> {
     let file = settings_path(&app)?;
-    let mut settings = Settings::load(&file);
     let key = key.trim().to_string();
-    settings.rawg_key = (!key.is_empty()).then_some(key);
-    settings.save(&file)
+    Settings::edit(&file, |settings| settings.rawg_key = (!key.is_empty()).then_some(key))
 }
 
 /// Looks up a cover for every game in the library. Each is asked about once,

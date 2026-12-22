@@ -3,11 +3,11 @@
 //! normal and an entry whose path is missing is expected, not an error.
 
 use crate::core::console::Console;
+use crate::core::files::replace;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,10 +121,6 @@ static LOADING: Mutex<()> = Mutex::new(());
 
 /// One change at a time, from loading the library to saving it (`edit`).
 static EDITING: Mutex<()> = Mutex::new(());
-
-/// Each write's own temporary file, so two writes at once never rename each
-/// other's half-written one.
-static WRITES: AtomicU32 = AtomicU32::new(0);
 
 /// The library as written, with the unknown entries after the rest.
 #[derive(Serialize)]
@@ -249,21 +245,8 @@ impl Library {
         });
         let games = known.chain(self.unknown.iter().map(Entry::Unknown)).collect();
         let text = serde_json::to_string_pretty(&Written { games, rest: &self.rest }).map_err(|e| e.to_string())?;
-        write(path, text.as_bytes())
+        replace(path, text).map_err(|e| e.to_string())
     }
-}
-
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let number = WRITES.fetch_add(1, Ordering::Relaxed);
-    let temp = path.with_extension(format!("json.writing-{}-{number}", std::process::id()));
-    let written = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    written.map_err(|e| e.to_string())
 }
 
 /// Read entry by entry, so an entry this build doesn't know costs only that
@@ -327,7 +310,7 @@ fn restore(path: &Path) -> (Library, Option<Kept>) {
     if library.games.is_empty() && library.unknown.is_empty() {
         return (Library::default(), None);
     }
-    if write(path, &bytes).is_ok() {
+    if replace(path, &bytes).is_ok() {
         if let Some(name) = copy.file_name().map(|n| n.to_string_lossy().replacen(".unreadable", ".restored", 1)) {
             let _ = std::fs::rename(&copy, copy.with_file_name(name));
         }
@@ -364,7 +347,7 @@ fn holds(copy: &Path, unknown: &[Value]) -> bool {
 /// A name no earlier copy has, dated so the copies can be told apart:
 /// `library.json.unreadable-2026-10-08`, then `-2` and on for another copy
 /// the same day.
-fn aside(path: &Path) -> PathBuf {
+pub(super) fn aside(path: &Path) -> PathBuf {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
