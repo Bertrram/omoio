@@ -1567,6 +1567,12 @@ body:has(.emu-updating) .omoio-update {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
+/* A game mode with a line about it under its name. */
+.mode-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
 .d-row[disabled] {
   color: var(--dim);
   pointer-events: none;

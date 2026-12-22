@@ -102,6 +102,13 @@ pub fn family(id: u16) -> u16 {
     SAME.iter().find(|&&(new, _)| new == id).map_or(id, |&(_, old)| old)
 }
 
+/// Every id one Skylander goes by, itself first.
+pub fn versions(id: u16) -> Vec<u16> {
+    let first = family(id);
+    let others = SAME.iter().filter(|&&(_, old)| old == first).map(|&(new, _)| new);
+    std::iter::once(id).chain(std::iter::once(first).chain(others).filter(|&other| other != id)).collect()
+}
+
 /// A Skylander's name by id, a swapper's bottom half by its character's.
 pub fn name(id: u16) -> &'static str {
     let id = if (1000..1016).contains(&id) { id + 1000 } else { id };
@@ -160,6 +167,8 @@ mod tests {
             assert!(new < 3400 || name(new).ends_with(old_name), "{} is {old_name}", name(new));
         }
         assert_eq!(family(16), 16);
+        assert_eq!(versions(404), [404, 4]);
+        assert_eq!(versions(16), [16, 28, 416]);
     }
 
     #[test]

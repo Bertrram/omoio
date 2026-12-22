@@ -1506,3 +1506,191 @@ export interface EmulatorUpdate {
 export function emulatorUpdates(): Promise<EmulatorUpdate[]> {
   return invoke("emulator_updates");
 }
+
+// ---- the Skylanders game modes (src-tauri/src/runs.rs) ----
+
+export type Mode = "unboxing" | "last_standing" | "surprise" | "one_element" | "daily";
+/// What happens to a Skylander that falls.
+export type Falls = "out" | "rests" | "nothing";
+/// Who picks from a pack.
+export type Picks = "you" | "friend" | "luck";
+export type Players = "one" | "one_team" | "team_each";
+export type DailyRule = "in_order" | "no_going_back" | "blind" | "take_turns" | "second_chance" | "half_hour";
+
+/// What a run is drawn from, which is what its code holds.
+export interface Setup {
+  mode: Mode;
+  game: SkylandersGame;
+  /// `null` for one the ring draws.
+  element: FigureElement | null;
+  team: number;
+  falls: Falls;
+  /// How often a Surprise brings someone new by itself.
+  minutes: number | null;
+  players: Players;
+  seed: number;
+}
+
+/// A Skylander in a run. A swapper goes by its top's id.
+export interface Member {
+  id: number;
+  bottom: number | null;
+  /// Whose team, 0 or 1, where each player has one.
+  seat: number | null;
+}
+
+export type MemberState = "ready" | "out" | "rests" | "waits" | "later" | "hidden" | "met";
+
+export interface RunMember extends Member {
+  name: string;
+  /// Every id the same Skylander goes by, such as its Legendary's.
+  versions: number[];
+  element: FigureElement | null;
+  class: FigureClass | null;
+  state: MemberState;
+  /// The state in words, such as "Fell in chapter 4".
+  words: string | null;
+  on: boolean;
+}
+
+export type RunEnd = "nobody_left" | "finished" | "stopped" | "time_up";
+
+export interface Run {
+  id: string;
+  title: string;
+  /// "4 of 6 left".
+  count: string;
+  setup: Setup;
+  code: string | null;
+  day: number | null;
+  rule: DailyRule | null;
+  picks: Picks;
+  own: boolean;
+  guests_allowed: boolean;
+  on_in: string | null;
+  games: { title_id: string; title: string; game: SkylandersGame }[];
+  kept: boolean;
+  members: RunMember[];
+  chapters: number;
+  seconds: number;
+  guests: number;
+  /// The pack waiting to be picked from.
+  pack: { cards: RunMember[]; picked: number[]; seat: number } | null;
+  /// The one put on last.
+  last: number | null;
+  undo: "fall" | "chapter" | "pick" | "end" | null;
+  can_fall: boolean;
+  can_redraw: boolean;
+  ended: RunEnd | null;
+  practice: boolean;
+}
+
+/// The run on in the running game, the slots its figures are in with whose
+/// each is, and every other run.
+export interface Here {
+  run: Run | null;
+  slots: [number, number][];
+  others: Run[];
+}
+
+export type RunAction =
+  | "chapter"
+  | "undo"
+  | "pause"
+  | { again: { id: number } }
+  | { pick: { id: number } }
+  | { fell: { id: number } }
+  | { off: { id: number } }
+  | { guest: { id: number } }
+  | { end: "finished" | "stopped" };
+
+/// What can be set up in the running game.
+export interface ModesSetup {
+  game: SkylandersGame;
+  without_senseis: boolean;
+  elements: FigureElement[];
+  /// How many Skylanders can be drawn from the player's saved figures.
+  saved: number;
+  timed: boolean;
+  daily: { rule: DailyRule; next_at: number; tried: boolean };
+}
+
+/// What a game's page shows of its game modes.
+export function gameModes(titleId: string): Promise<{ offered: boolean; on: Run | null }> {
+  return invoke("game_modes", { titleId });
+}
+
+/// Opens the menu at `mode`, or at the run that is on. Resolves to false
+/// when the game isn't running: it opens by itself once the game is up.
+export function startModes(titleId: string, mode: Mode | null): Promise<boolean> {
+  return invoke("start_modes", { titleId, mode });
+}
+
+/// What the menu was opened for from a game's page, told once.
+export function modesOpening(): Promise<{ mode: Mode | null } | null> {
+  return invoke("modes_opening");
+}
+
+export function modesSetup(): Promise<ModesSetup> {
+  return invoke("modes_setup");
+}
+
+export function runHere(): Promise<Here> {
+  return invoke("run_here");
+}
+
+export function runReadCode(text: string): Promise<Setup> {
+  return invoke("run_read_code", { text });
+}
+
+export function runStart(setup: Setup, picks: Picks, own: boolean, guests: boolean): Promise<Here> {
+  return invoke("run_start", { setup, picks, own, guests });
+}
+
+export function runDo(run: string, action: RunAction): Promise<Here> {
+  return invoke("run_do", { run, action });
+}
+
+/// Puts a run's Skylander on in `slots`, a swapper's halves in two.
+export function runPutOn(run: string, id: number, seat: number, slots: number[]): Promise<{ names: string[]; here: Here; note: string | null }> {
+  return invoke("run_put_on", { run, id, seat, slots });
+}
+
+/// Notes that one of the player's own saved figures went on for a run.
+export function runWentOn(run: string, id: number, seat: number, slots: number[], names: string[]): Promise<Here> {
+  return invoke("run_went_on", { run, id, seat, slots, names });
+}
+
+/// Makes the figures a timed Surprise takes turns with, where it has to.
+export function runMakeAhead(run: string, slot: number): Promise<void> {
+  return invoke("run_make_ahead", { run, slot });
+}
+
+export function runMoveHere(run: string): Promise<Here> {
+  return invoke("run_move_here", { run });
+}
+
+/// Copies a run's figures into the saved ones. Resolves to how many.
+export function runKeep(run: string): Promise<number> {
+  return invoke("run_keep", { run });
+}
+
+export function runDelete(run: string): Promise<void> {
+  return invoke("run_delete", { run });
+}
+
+/// Saves a PNG in Pictures, and resolves to what it is called there.
+export function runSavePicture(png: Uint8Array): Promise<string> {
+  return invoke("run_save_picture", png);
+}
+
+/// The largest picture of each Skylander among the player's games, a
+/// swapper's top and bottom from the same one. Empty for one without.
+export function runPictures(members: Member[]): Promise<{ file: string; width: number }[][]> {
+  return invoke("run_pictures", { members });
+}
+
+/// Someone new came in by the timer while the menu was away.
+export function onRunChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("run-changed", () => handler());
+}

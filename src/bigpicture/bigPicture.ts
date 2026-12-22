@@ -5,6 +5,7 @@ import {
   figurePictures,
   gameCompatibility,
   getSettings,
+  gameModes,
   launchGame,
   launchWarning,
   listSessions,
@@ -18,16 +19,19 @@ import {
   resumeGame,
   setBigPicture,
   setStartInBigPicture,
+  startModes,
   stopGame,
   CONSOLE_SHORT,
   type Compatibility,
   type Console,
   type Game,
+  type Mode,
   type Pad,
   type PadFamily,
 } from "../api";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
+import { MODES } from "../modes/names";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
@@ -428,6 +432,25 @@ async function resume(): Promise<void> {
   // The game takes a button still held down as a press of its own.
   await untilLetGo();
   await resumeGame();
+}
+
+/// The Skylanders game modes: starts the game if it isn't running, and opens
+/// the portal menu over it at the one picked.
+async function openModes(game: Game): Promise<void> {
+  const { on } = await gameModes(game.title_id).catch(() => ({ on: null }));
+  const picked = await pick(
+    "Game modes",
+    on ? [{ value: "", label: `Continue ${on.title}, ${on.count}` }] : MODES.map(({ mode, name }) => ({ value: mode, label: name })),
+    ""
+  );
+  if (picked === null) return;
+  const running = store.get().playing?.title_id === game.title_id;
+  if (running) await resume();
+  try {
+    if (!(await startModes(game.title_id, (picked || null) as Mode | null))) await play(game);
+  } catch (err) {
+    say(typeof err === "string" ? err : "Couldn't open the game modes.");
+  }
 }
 
 function quitGame(): void {
@@ -1101,6 +1124,13 @@ function gamePage(titleId: string, section: Section): Screen {
         const button = navButton("bp-btn", `game:${id}`, () => open(make()));
         button.dataset.game = titleId;
         button.textContent = label;
+        extras.append(button);
+      }
+
+      if (game.portal_menu && playable(game)) {
+        const button = navButton("bp-btn", "game:modes", () => void openModes(game));
+        button.dataset.game = titleId;
+        button.textContent = "Game modes";
         extras.append(button);
       }
 

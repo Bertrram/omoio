@@ -5,6 +5,7 @@ import {
   findGame,
   figurePictures,
   gameCompatibility,
+  gameModes,
   communityPacks,
   gameSaves,
   gameSettings,
@@ -21,6 +22,7 @@ import {
   removeGame,
   revealFolder,
   setPortalButton,
+  startModes,
   stopFigurePictures,
   CONSOLE_SHORT,
   EMULATOR_OF,
@@ -36,6 +38,7 @@ import { openGameSettings } from "./gameSettingsSheet";
 import { openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
+import { pickMode } from "./modesSheet";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { openUpdates } from "./updatesSheet";
@@ -58,6 +61,7 @@ const ICON = {
   settings:
     '<path d="M2.5 4.5h1.4M7.1 4.5h6.4M2.5 8h5.9M11.6 8h1.9M2.5 11.5h2.4M8.1 11.5h5.4"/><circle cx="5.5" cy="4.5" r="1.6"/><circle cx="10" cy="8" r="1.6"/><circle cx="6.5" cy="11.5" r="1.6"/>',
   packs: '<rect x="1.6" y="5.7" width="12.8" height="4.6" rx="2.3" transform="rotate(-45 8 8)"/><path d="M6.6 6.6l2.8 2.8"/>',
+  modes: '<path d="M8 1.5l5.8 3.2v6.6L8 14.5l-5.8-3.2V4.7z"/><path d="M8 8h.01M5.2 6.4h.01M10.8 9.6h.01"/>',
   portal: '<ellipse cx="8" cy="6.5" rx="5.5" ry="2.3"/><path d="M2.5 6.5v3c0 1.3 2.5 2.3 5.5 2.3s5.5-1 5.5-2.3v-3"/>',
   pictures: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>',
   folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
@@ -158,6 +162,9 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       <div class="d-list">
         <button class="d-row" id="detail-portal-button">
           ${icon(ICON.portal)}<span class="d-row-k">Portal menu button</span><span class="d-key"></span>
+        </button>
+        <button class="d-row gone" id="detail-modes">
+          ${icon(ICON.modes)}<span class="d-row-k">Game modes</span><span class="d-row-v"></span>
         </button>
         <button class="d-row" id="detail-pictures">
           ${icon(ICON.pictures)}<span class="d-row-k">Figure pictures</span><span class="d-row-v"></span>
@@ -354,6 +361,27 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       key.classList.remove("on");
       await showKey();
     };
+  }
+
+  // Runs with Skylanders drawn for the player, played from the portal menu.
+  // Picking one starts the game like Play, and the menu opens at it.
+  if (game.portal_menu && game.set_up && game.available) {
+    const modes = body.querySelector<HTMLButtonElement>("#detail-modes")!;
+    void gameModes(game.title_id)
+      .then(({ offered, on }) => {
+        modes.classList.toggle("gone", !offered);
+        valueOf("modes").textContent = on?.count ?? "";
+        modes.onclick = async () => {
+          const mode = await pickMode(on);
+          if (mode === undefined) return;
+          try {
+            if (!(await startModes(game.title_id, mode))) play.click();
+          } catch (err) {
+            note.textContent = typeof err === "string" ? err : "Couldn't open the game modes.";
+          }
+        };
+      })
+      .catch(() => {});
   }
 
   // Each figure's own picture, read out of the user's copy of the game by

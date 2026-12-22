@@ -126,12 +126,14 @@ fn shown(run: &Run, all: &[Run]) -> RunView {
     RunView { practice, ..view }
 }
 
-/// The run on in the running game, and the slots its figures are in.
+/// The run on in the running game, the slots its figures are in, and every
+/// other run.
 #[derive(Serialize)]
 pub struct Here {
     run: Option<RunView>,
     /// Slot and Skylander, a swapper's two halves both under the one.
     slots: Vec<(usize, u16)>,
+    others: Vec<RunView>,
 }
 
 fn playing(app: &AppHandle) -> Result<(crate::session::Playing, Game), String> {
@@ -144,9 +146,10 @@ fn here(app: &AppHandle) -> Result<Here, String> {
     let title_id = playing(app)?.0.title_id;
     let _held = hold(&FILES);
     let all = all(&dir(app)?);
-    let run = all.iter().find(|run| run.on_in.as_deref() == Some(&title_id)).map(|run| shown(run, &all));
+    let (on, others): (Vec<&Run>, Vec<&Run>) = all.iter().partition(|run| run.on_in.as_deref() == Some(&title_id));
+    let run = on.first().map(|run| shown(run, &all));
     let slots = if run.is_some() { hold(&PLACED).iter().map(|one| (one.slot, one.id)).collect() } else { Vec::new() };
-    Ok(Here { run, slots })
+    Ok(Here { run, slots, others: others.into_iter().map(|run| shown(run, &all)).collect() })
 }
 
 /// Runs work that reads files or waits on an emulator off the interface
@@ -160,8 +163,6 @@ async fn aside<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Sen
 pub struct Modes {
     offered: bool,
     on: Option<RunView>,
-    /// The others that can be played on in it, and those that ended.
-    others: Vec<RunView>,
 }
 
 #[tauri::command]
@@ -172,12 +173,7 @@ pub async fn game_modes(app: AppHandle, title_id: String) -> Result<Modes, Strin
             && figures::game_from_title(&game.title).is_some();
         let _held = hold(&FILES);
         let all = all(&dir(&app)?);
-        let (on, others): (Vec<&Run>, Vec<&Run>) = all.iter().partition(|run| run.on_in.as_deref() == Some(&title_id));
-        Ok(Modes {
-            offered,
-            on: on.first().map(|run| shown(run, &all)),
-            others: others.into_iter().map(|run| shown(run, &all)).collect(),
-        })
+        Ok(Modes { offered, on: all.iter().find(|run| run.on_in.as_deref() == Some(&title_id)).map(|run| shown(run, &all)) })
     })
     .await
 }
@@ -260,8 +256,6 @@ fn today(at: u64) -> u32 {
 #[derive(Serialize)]
 pub struct Daily {
     rule: DailyRule,
-    /// Who, and their elements.
-    three: Vec<u16>,
     /// When the next one comes.
     next_at: u64,
     /// Whether today's has been played to its end.
@@ -290,7 +284,7 @@ pub async fn modes_setup(app: AppHandle) -> Result<Facts, String> {
         let game = pool_game(&app, backend, &playing.title, running);
         let at = now();
         let day = today(at);
-        let (three, rule) = draws::daily(day);
+        let rule = draws::daily(day).1;
         let tried = {
             let _held = hold(&FILES);
             all(&dir(&app)?).iter().any(|run| run.day == Some(day) && runs::view(run, |_| true).ended.is_some())
@@ -303,7 +297,6 @@ pub async fn modes_setup(app: AppHandle) -> Result<Facts, String> {
             timed: backend.portal_is_quiet(pid),
             daily: Daily {
                 rule,
-                three: three.iter().map(|one| one.id).collect(),
                 next_at: (u64::from(day) + 1) * DAY,
                 tried,
             },
@@ -659,7 +652,7 @@ pub async fn run_keep(app: AppHandle, run: String) -> Result<usize, String> {
                 portal_menu::made(&app, &copy, &Character { name, id, variant });
                 kept += 1;
             }
-            run.kept = true;
+            run.kept = kept > 0;
             Ok(kept)
         })?;
         Ok(kept)

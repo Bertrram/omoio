@@ -264,6 +264,8 @@ pub struct MemberView {
     #[serde(flatten)]
     pub member: Member,
     pub name: String,
+    /// The ids its other versions go by, and its own.
+    pub versions: Vec<u16>,
     pub element: Option<Element>,
     pub class: Option<Class>,
     pub state: State,
@@ -848,6 +850,7 @@ pub fn view(run: &Run, can_read: impl Fn(u16) -> bool) -> RunView {
             return MemberView {
                 member,
                 name: "Not shown yet".to_string(),
+                versions: Vec::new(),
                 element: None,
                 class: None,
                 state,
@@ -869,7 +872,16 @@ pub fn view(run: &Run, can_read: impl Fn(u16) -> bool) -> RunView {
             }
             State::Ready | State::Hidden => None,
         };
-        MemberView { member, name: member.name(), element: element(member.id), class: class(member.id), state, words, on }
+        MemberView {
+            member,
+            name: member.name(),
+            versions: roster::versions(member.id),
+            element: element(member.id),
+            class: class(member.id),
+            state,
+            words,
+            on,
+        }
     };
     let mut members: Vec<MemberView> = Vec::new();
     for slot in &now.slots {
