@@ -1,5 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  beginImport,
   cancelImport,
   droppedKind,
   gameWarning,
@@ -25,6 +26,14 @@ import { store } from "../state";
 /// and GameCube's, which Dolphin reads (backends/dolphin/disc.rs). A .bin
 /// picked here is one only when its header says so.
 const DISC_IMAGES = ["wud", "wux", "iso", "gcm", "wbfs", "rvz", "wia", "gcz", "ciso", "tgc", "bin"];
+
+/// Set while an import or a scan runs, which shares one progress and one
+/// Cancel with the next, so nothing else is taken on until it is done.
+let busy = false;
+
+export function importing(): boolean {
+  return busy;
+}
 
 function formatGB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -52,7 +61,6 @@ function sheet(dropped?: string[]): void {
   document.body.appendChild(scrim);
   requestAnimationFrame(() => scrim.classList.add("on"));
 
-  let busy = false;
   /// Set while the warning waits for an answer, so closing the sheet any
   /// way, Escape or a click outside, answers it as Cancel.
   let answer: ((importIt: boolean) => void) | null = null;
@@ -253,6 +261,8 @@ function sheet(dropped?: string[]): void {
   async function importOne(path: string, kind: "archive" | "other") {
     busy = true;
     showProgress({ stage: "identifying", bytes: 0, total: 0 });
+    // From here on Cancel is for this import, the check below included.
+    await beginImport();
     let check: ImportCheck = { checked: true, warning: null };
     try {
       check = await importCheck(path);
@@ -451,6 +461,7 @@ function sheet(dropped?: string[]): void {
     }
 
     busy = true;
+    await beginImport();
     const counter = (at: number) => `${at + 1} of ${paths.length}`;
     let added = 0;
     let problem = "";

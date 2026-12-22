@@ -461,6 +461,11 @@ export function importArchive(path: string): Promise<Game> {
   return invoke("import_archive", { path });
 }
 
+/// Before the first of a new import's calls: a Cancel from then on counts.
+export function beginImport(): Promise<void> {
+  return invoke("begin_import");
+}
+
 export function cancelImport(): Promise<void> {
   return invoke("cancel_import");
 }

@@ -10,6 +10,7 @@ pub mod core;
 mod event_log;
 mod hardware;
 mod keyboard_pad;
+mod leftovers;
 mod omoio_log;
 pub mod import;
 mod net;
@@ -84,6 +85,7 @@ pub fn run() {
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             big_picture::start(app.handle());
             figure_pictures::tidy(app.handle());
+            commands::tidy_unpacking(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -205,6 +207,7 @@ pub fn run() {
             commands::set_games_folder,
             commands::import_archive,
             commands::cancel_import,
+            commands::begin_import,
             commands::big_picture,
             commands::set_big_picture,
             commands::resume_game,

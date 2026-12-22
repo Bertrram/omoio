@@ -732,6 +732,11 @@ mod tests {
 /// minutes and turn up nothing extra.
 const SCAN_DEPTH: usize = 4;
 
+/// What the folder an archive is being unpacked into is called until all of
+/// it is there. A scan passes these over: one left by an Omoio that was
+/// closed part way holds only part of a game.
+pub const UNPACKING: &str = ".omoio-unpacking-";
+
 /// Every dump under a folder, found by walking rather than by asking the user
 /// to point at each one: PS3 dumps, and files an emulator takes as a whole
 /// game, such as a Wii U .wua.
