@@ -2,7 +2,7 @@ import { runDelete, runKeep, runSavePicture, type Run } from "../api";
 import { ask } from "../menu/ask";
 import { node } from "../menu/dom";
 import { MOVES } from "../menu/input";
-import { notify, problem } from "../menu/notices";
+import { notice, notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { counted, does, duration, frame, here, host, reload, turnTo, type Page } from "./host";
 import { dayWords, ENDS, RULES } from "./names";
@@ -16,6 +16,8 @@ export function showResult(id: string) {
   const find = (): Run | undefined => [here.run, ...here.others].find((run): run is Run => run?.id === id);
   const first = find();
   if (!first) return;
+  // What a fall said is for the run, and its buttons are gone.
+  if (notice?.kind !== "problem") notify(null);
   const parts = frame(first.title, "modes-result");
   let at = 0;
 
@@ -72,9 +74,9 @@ export function showResult(id: string) {
     await afterUndo(before);
   }
 
-  /// The game goes back to ordinary play, and the run is under past runs.
+  /// The game goes back to ordinary play, and the run is under Your runs.
   async function done() {
-    await takeAllOff();
+    if (!(await takeAllOff())) return;
     await does("pause");
     turnTo(null);
   }

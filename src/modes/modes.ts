@@ -1,11 +1,11 @@
-import { modesOpening, modesSetup, onRunChanged, runMoveHere, type FigureKind, type Mode, type Run } from "../api";
+import { modesOpening, modesSetup, onRunChanged, runMoveHere, runPutOther, type Character, type FigureKind, type Mode, type Run } from "../api";
 import { ask } from "../menu/ask";
 import { node } from "../menu/dom";
 import { MOVES, named } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { enterCode } from "./code";
-import { does, duration, forgetFaces, here, host, reload, shape, take, turnTo } from "./host";
+import { counted, does, duration, forgetFaces, here, host, reload, shape, take, turnTo } from "./host";
 import { GAME_NAMES, MODES } from "./names";
 import { openPack } from "./pack";
 import { showResult } from "./result";
@@ -42,7 +42,7 @@ export async function opened() {
 }
 
 /// Someone new came in by the timer with the menu away.
-void onRunChanged(() => void reload().then(() => host?.draw()));
+void onRunChanged(() => void Promise.all([reload(), host.read()]).then(() => host.draw()));
 
 // ---- the tab without a run ----
 
@@ -82,12 +82,19 @@ async function openOther(run: Run) {
   const picked = await ask(run.title, runLine(run), ["Go on in this game", "How it went"], "Choose");
   if (picked === 1) return showResult(run.id);
   if (picked !== 0) return;
+  notify(null);
   try {
-    take(await runMoveHere(run.id));
+    if (!(await host.clearPortal(!run.own))) return;
+    let moved = await runMoveHere(run.id, false);
+    if (!moved) {
+      const sure = await ask("Nobody in this run can play here", "They need a later game. They wait until the run is back in one.", ["Leave it paused", "Go on anyway"], "Choose");
+      if (sure !== 1) return;
+      moved = await runMoveHere(run.id, true);
+    }
+    if (moved) take(moved);
   } catch (err) {
     return notify(problem(err, "Couldn't go on with that run."));
   }
-  await host.clearSkylanders();
   selectMember(null);
   host.show();
   if (here.run?.pack) openPack(false);
@@ -118,8 +125,11 @@ export function body(): HTMLElement {
   const start = column("Start a run");
   all.forEach((each, index) => row(start, index, each.words, each.line, each.mark));
   const past = column("Your runs");
-  if (here.others.length === 0) past.appendChild(node("p", "portal-quiet", "A run you pause or finish shows here."));
+  if (here.others.length === 0 && here.unread === 0) past.appendChild(node("p", "portal-quiet", "A run you pause or finish shows here."));
   here.others.forEach((run, index) => row(past, all.length + index, run.title, runLine(run), null));
+  if (here.unread > 0) {
+    past.appendChild(node("p", "portal-quiet", `${counted(here.unread, "run")} can't be read. A newer Omoio may have made ${here.unread === 1 ? "it" : "them"}. Nothing is deleted.`));
+  }
   return made;
 }
 
@@ -149,13 +159,34 @@ export function press(input: string) {
 
 // ---- the other tabs, while a run is on ----
 
-/// The guest being asked about: brought with a second press.
+/// The guest being asked about, brought with a second press: its figures'
+/// ids with dashes between.
 let guest: string | null = null;
+
+/// Anything else was pressed, so the next press asks again.
+export function forgetGuest() {
+  guest = null;
+}
 
 /// Whether `slot` holds one of the run's own new figures, which isn't the
 /// saved one of its name.
 export function holds(slot: number): boolean {
-  return Boolean(here.run && !here.run.own && here.slots.some(([each]) => each === slot));
+  return Boolean(here.run && !here.run.own && here.slots.some(([each, , name]) => each === slot && host.names()[slot] === name));
+}
+
+/// Whether what goes on now is to be one of the run's own, as in every run
+/// with new figures: a game writes to a trap or a vehicle too, and what is in
+/// the player's own must not change. A guest is the player's own.
+export function bringsOwn(id: number | null | undefined): boolean {
+  const run = here.run;
+  return Boolean(run && !run.ended && !run.own && id != null && !guest?.split("-").includes(String(id)));
+}
+
+/// Puts the run's own `character`, anything but a Skylander, in `slot`.
+export async function putOther(character: Character, slot: number): Promise<{ names: string[] }> {
+  const put = await runPutOther(here.run!.id, character, slot);
+  take(put.here);
+  return put;
 }
 
 /// The kinds a run is made of. Traps, items and the rest always go on.
@@ -181,23 +212,28 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
     await putOn(one);
     return true;
   }
-  if (!run.guests_allowed) {
-    notify({ kind: "info", title: `${name} can't play in this run`, detail: one?.words ?? "It takes no guests." });
+  // Someone who is out or resting is no guest. One met before in a Surprise
+  // lost nothing and may visit.
+  if (!run.guests_allowed || (one && one.state !== "met")) {
+    notify({ kind: "info", title: `${name} can't play now`, detail: one?.words ?? "This run takes no guests." });
     return true;
   }
   const key = ids.join("-");
-  if (guest === key) return false;
+  if (guest === key) {
+    // One player has one Skylander on, a guest too.
+    return run.setup.players === "one" && !(await host.clearPortal(false));
+  }
   guest = key;
   notify({ kind: "hint", title: `${name} isn't in this run`, detail: `${named(place)} again brings it as a guest.` });
   return true;
 }
 
-/// Counts the guest who has gone on, if one was asked about.
-export async function arrived() {
-  if (guest === null || !here.run) return;
-  const id = Number(guest.split("-")[0]);
+/// Told of the figures that have gone on, and counts them when they are the
+/// guest asked about.
+export async function arrived(ids: number[]) {
+  const visits = guest !== null && guest === ids.join("-");
   guest = null;
-  await does({ guest: { id } }).catch(() => null);
+  if (visits && here.run) await does({ guest: { id: ids[0] } }).catch(() => null);
 }
 
 /// The menu went away: a page with something under way stops.

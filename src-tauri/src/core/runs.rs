@@ -212,6 +212,9 @@ pub enum Did {
     /// the game closes.
     Emptied { ids: Vec<u16> },
     Next(Member),
+    /// Someone new without a press: by the timer, or in a game that doesn't
+    /// read the one before.
+    Swapped(Member),
     Guest { id: u16 },
     Moved { title_id: String, game: Game },
     Ended(How),
@@ -336,6 +339,22 @@ struct Slot {
     state: State,
     fell_in: u32,
     on: bool,
+    /// Came off since it was last on.
+    left: bool,
+    /// The chapter it last sat out for having had its turn.
+    sat_out: u32,
+}
+
+impl Slot {
+    fn new(member: Member) -> Self {
+        Self { member, state: State::Ready, fell_in: 0, on: false, left: false, sat_out: 0 }
+    }
+}
+
+/// Whether a Skylander can be played in `game`. A Mini only follows another
+/// in the games before Trap Team.
+fn plays(game: Game, member: &Member) -> bool {
+    member.figures().into_iter().all(|id| reads(game, id, 0) && (game >= Game::TrapTeam || class(id) != Some(Class::Mini)))
 }
 
 struct Pack {
@@ -358,6 +377,8 @@ struct Now {
     guests: usize,
     last: Option<u16>,
     game: Game,
+    /// How many play at once.
+    seats: usize,
     ended: Option<How>,
 }
 
@@ -369,7 +390,12 @@ impl Now {
     fn add(&mut self, member: Member) {
         *self.shown.entry(family(member.id)).or_default() += 1;
         self.slots.retain(|slot| slot.member.id != member.id);
-        self.slots.push(Slot { member, state: State::Ready, fell_in: 0, on: false });
+        self.slots.push(Slot::new(member));
+    }
+
+    /// How many could go on in the game it is in.
+    fn ready(&self) -> usize {
+        self.slots.iter().filter(|slot| slot.state == State::Ready && plays(self.game, &slot.member)).count()
     }
 
     fn come_back(&mut self) {
@@ -378,10 +404,10 @@ impl Now {
         }
     }
 
-    /// With everyone still in resting, nobody could play, so all come back.
-    fn never_all_resting(&mut self) -> bool {
-        let stuck = self.slots.iter().any(|slot| slot.state == State::Rests)
-            && !self.slots.iter().any(|slot| slot.state == State::Ready);
+    /// With too few left for everyone to play, those resting come back.
+    fn enough_to_play(&mut self) -> bool {
+        let stuck = self.ready() < self.seats
+            && self.slots.iter().any(|slot| slot.state == State::Rests && plays(self.game, &slot.member));
         if stuck {
             self.come_back();
         }
@@ -407,6 +433,7 @@ fn now(run: &Run) -> Now {
         guests: 0,
         last: None,
         game: run.setup.game,
+        seats: run.setup.seats(),
         ended: None,
     };
     for step in run.steps.iter().filter(|step| !step.undone) {
@@ -416,23 +443,30 @@ fn now(run: &Run) -> Now {
                 now.redrawn = true;
                 *now.shown.entry(family(member.id)).or_default() += 1;
                 if let Some(slot) = now.slot(*out) {
-                    *slot = Slot { member: *member, state: State::Ready, fell_in: 0, on: false };
+                    *slot = Slot::new(*member);
                 }
             }
             Did::Chapter { pack } => {
                 now.chapters += 1;
                 now.no_pack = false;
                 now.come_back();
+                now.slots.iter_mut().for_each(|slot| slot.left = false);
                 if rule == Some(DailyRule::TakeTurns) {
                     // Whoever is on finished it, or was last on if the
                     // portal is empty.
                     let last = now.last.filter(|_| !now.slots.iter().any(|slot| slot.on));
-                    for slot in &mut now.slots {
-                        if slot.state == State::Ready && (slot.on || Some(slot.member.id) == last) {
-                            slot.state = State::Rests;
-                        }
+                    // With two playing, as many sit out as leaves two, those
+                    // first whose last time is longest ago.
+                    let spare = now.ready().saturating_sub(now.seats);
+                    let mut played: Vec<&mut Slot> = now
+                        .slots
+                        .iter_mut()
+                        .filter(|slot| slot.state == State::Ready && (slot.on || Some(slot.member.id) == last))
+                        .collect();
+                    played.sort_by_key(|slot| slot.sat_out);
+                    for slot in played.into_iter().take(spare) {
+                        (slot.state, slot.sat_out) = (State::Rests, now.chapters);
                     }
-                    now.never_all_resting();
                 }
                 if !pack.is_empty() {
                     now.packs += 1;
@@ -450,7 +484,7 @@ fn now(run: &Run) -> Now {
                     now.pack = None;
                 }
                 if !now.slots.iter().any(|slot| slot.member.id == *id) {
-                    now.slots.push(Slot { member: card, state: State::Ready, fell_in: 0, on: false });
+                    now.slots.push(Slot::new(card));
                 }
             }
             Did::Fell { id } => {
@@ -466,20 +500,25 @@ fn now(run: &Run) -> Now {
                     Falls::Rests => slot.state = State::Rests,
                     Falls::Nothing => {}
                 }
-                now.no_pack |= now.never_all_resting();
+                now.no_pack |= now.enough_to_play();
             }
             Did::On { id, .. } => {
                 now.last = Some(*id);
                 if let Some(slot) = now.slot(*id) {
-                    slot.on = true;
+                    (slot.on, slot.left) = (true, false);
+                }
+                // Coming off alone costs nobody their turn, as for a pause or
+                // when the next one doesn't load. Another in its place does.
+                if rule == Some(DailyRule::NoGoingBack) && now.slots.iter().filter(|slot| slot.on).count() >= now.seats {
+                    for slot in now.slots.iter_mut().filter(|slot| slot.left && slot.state == State::Ready) {
+                        slot.state = State::Rests;
+                    }
+                    now.enough_to_play();
                 }
             }
             Did::Off { id } => {
-                let Some(slot) = now.slot(*id) else { continue };
-                slot.on = false;
-                if rule == Some(DailyRule::NoGoingBack) && slot.state == State::Ready {
-                    slot.state = State::Rests;
-                    now.never_all_resting();
+                if let Some(slot) = now.slot(*id) {
+                    (slot.on, slot.left) = (false, slot.on);
                 }
             }
             Did::Emptied { ids } => {
@@ -487,14 +526,17 @@ fn now(run: &Run) -> Now {
                     slot.on = false;
                 }
             }
-            Did::Next(member) => {
+            Did::Next(member) | Did::Swapped(member) => {
                 for slot in now.slots.iter_mut().filter(|slot| slot.member.seat == member.seat) {
                     slot.state = State::Met;
                 }
                 now.add(*member);
             }
             Did::Guest { .. } => now.guests += 1,
-            Did::Moved { game, .. } => now.game = *game,
+            Did::Moved { game, .. } => {
+                now.game = *game;
+                now.enough_to_play();
+            }
             Did::Ended(how) => now.ended = Some(*how),
         }
     }
@@ -514,12 +556,19 @@ fn now(run: &Run) -> Now {
             None
         }
     });
+    let game = now.game;
+    for slot in now.slots.iter_mut().filter(|slot| matches!(slot.state, State::Ready | State::Rests)) {
+        if !plays(game, &slot.member) {
+            slot.state = State::Waits;
+        }
+    }
     now
 }
 
-/// Everyone a run draws from, in the order drawn.
+/// Everyone a run draws from, in the order drawn: the saved ones alone only
+/// in the modes that need enough of them.
 fn order(run: &Run, game: Game) -> Vec<Drawn> {
-    if !run.own || run.saved.is_empty() {
+    if !run.own || run.saved.is_empty() || needs_saved(&run.setup).is_none() {
         return draws::drawn(run.setup.seed, game, run.setup.element);
     }
     let has = |id: u16| run.saved.iter().any(|&saved| family(saved) == family(id));
@@ -615,10 +664,12 @@ fn push(run: &mut Run, did: Did, at: u64) {
 }
 
 /// Goes on with the run in another game, or in the same one again. The
-/// Skylanders of a later game join what is still to be drawn.
+/// Skylanders of a later game join what is still to be drawn, and a Surprise
+/// whose Skylander the game doesn't read brings another.
 pub fn go_on_in(run: &mut Run, game: PlayedIn, pool: Game, at: u64) {
     let same = run.games.last().is_some_and(|last| last.title_id == game.title_id);
     run.on_in = Some(game.title_id.clone());
+    run.kept = false;
     if same {
         return;
     }
@@ -637,6 +688,26 @@ pub fn go_on_in(run: &mut Run, game: PlayedIn, pool: Game, at: u64) {
             push(run, Did::Drew(joining), at);
         }
     }
+    if run.setup.mode == Mode::Surprise {
+        let waiting: Vec<Option<u8>> =
+            now(run).slots.iter().filter(|slot| slot.state == State::Waits).map(|slot| slot.member.seat).collect();
+        for seat in waiting {
+            if let Some(next) = next_for(run, seat, |_| true) {
+                came_in(run, next, at);
+            }
+        }
+    }
+}
+
+/// Whether anybody in the run can go on now.
+pub fn can_play(run: &Run) -> bool {
+    now(run).slots.iter().any(|slot| slot.state == State::Ready)
+}
+
+/// Whether anybody in the run has been on the portal, which is when its time
+/// starts: until then the game may still be starting.
+pub fn begun(run: &Run) -> bool {
+    run.steps.iter().any(|step| matches!(step.did, Did::On { .. }))
 }
 
 /// Who comes next in a Surprise, for the player at `seat`, among those `may`
@@ -649,9 +720,9 @@ pub fn next_for(run: &Run, seat: Option<u8>, may: impl Fn(&Drawn) -> bool) -> Op
     next.map(|one| Member::new(one, seat))
 }
 
-/// Records that `member` came in for the one before it.
+/// Records that `member` came in for the one before it without a press.
 pub fn came_in(run: &mut Run, member: Member, at: u64) {
-    push(run, Did::Next(member), at);
+    push(run, Did::Swapped(member), at);
 }
 
 /// Records what is no longer on the portal though nobody took it off, as
@@ -665,9 +736,12 @@ pub fn emptied(run: &mut Run, at: u64) -> bool {
     true
 }
 
-/// The step Undo takes back. A pick luck made goes with its chapter.
+/// The step Undo takes back. A pick luck made goes with its chapter. What
+/// came before someone new by the timer stays, as it is their turn that
+/// would be taken back.
 fn undoable(run: &Run) -> Option<(usize, Undo)> {
-    run.steps.iter().enumerate().rev().filter(|(_, step)| !step.undone).find_map(|(at, step)| {
+    let since = run.steps.iter().enumerate().rev().filter(|(_, step)| !step.undone);
+    since.take_while(|(_, step)| !matches!(step.did, Did::Swapped(_))).find_map(|(at, step)| {
         let what = match step.did {
             Did::Fell { .. } => Undo::Fall,
             Did::Chapter { .. } => Undo::Chapter,
@@ -686,6 +760,7 @@ fn undo(run: &mut Run, at: u64) -> Result<(), &'static str> {
         _ => None,
     };
     run.steps[first].undone = true;
+    run.kept = false;
     let mut came_off = false;
     for step in &mut run.steps[first + 1..] {
         // What the step brought with it goes too. The one who fell came off
@@ -754,7 +829,7 @@ pub fn act(run: &mut Run, action: Action, at: u64) -> Result<(), &'static str> {
             push(run, Did::Fell { id }, at);
             if mode == Mode::Surprise {
                 let next = next_for(run, seat, |_| true).ok_or("There is nobody else to draw.")?;
-                came_in(run, next, at);
+                push(run, Did::Next(next), at);
             }
         }
         Action::Chapter => chapter(run, &now, at)?,
@@ -817,10 +892,10 @@ fn chapter(run: &mut Run, before: &Now, at: u64) -> Result<(), &'static str> {
     }
     if run.setup.mode == Mode::Surprise {
         let playing: Vec<Option<u8>> =
-            before.slots.iter().filter(|slot| slot.state == State::Ready).map(|slot| slot.member.seat).collect();
+            before.slots.iter().filter(|slot| slot.state != State::Met).map(|slot| slot.member.seat).collect();
         for seat in playing {
             let next = next_for(run, seat, |_| true).ok_or("There is nobody else to draw.")?;
-            came_in(run, next, at);
+            push(run, Did::Next(next), at);
         }
     }
     Ok(())
@@ -835,15 +910,9 @@ fn element_name(element: Element) -> String {
     format!("{element:?}")
 }
 
-/// A run worked out from its steps. `can_read` says whether the game it is
-/// on in reads a figure.
-pub fn view(run: &Run, can_read: impl Fn(u16) -> bool) -> RunView {
-    let mut now = now(run);
-    for slot in &mut now.slots {
-        if matches!(slot.state, State::Ready | State::Rests) && !slot.member.figures().into_iter().all(&can_read) {
-            slot.state = State::Waits;
-        }
-    }
+/// A run worked out from its steps.
+pub fn view(run: &Run) -> RunView {
+    let now = now(run);
     let show = |member: Member, state: State, fell_in: u32, on: bool, before: Option<&str>| {
         if state == State::Hidden {
             let member = Member { id: 0, bottom: None, seat: member.seat };
@@ -859,15 +928,15 @@ pub fn view(run: &Run, can_read: impl Fn(u16) -> bool) -> RunView {
             };
         }
         let words = match state {
-            _ if on => Some("On the portal".to_string()),
             State::Out => Some(format!("Fell in chapter {fell_in}")),
+            _ if on => Some("On the portal".to_string()),
             State::Rests => Some("Back next chapter".to_string()),
             State::Later => Some(format!("After {}", before.unwrap_or("the others"))),
             State::Met => Some("Met".to_string()),
             State::Waits => {
                 let first = [Game::Giants, Game::SwapForce, Game::TrapTeam, Game::SuperChargers, Game::Imaginators]
                     .into_iter()
-                    .find(|&game| member.figures().into_iter().all(|id| reads(game, id, 0)));
+                    .find(|&game| plays(game, &member));
                 Some(format!("Waits for {}", first.map_or("another game", short)))
             }
             State::Ready | State::Hidden => None,
@@ -973,8 +1042,14 @@ mod tests {
         start(Run { day: Some(day), ..blank(setup(Mode::Daily, Game::Giants)) }, played(Game::Giants), 0).unwrap()
     }
 
+    fn for_two(rule: DailyRule) -> Run {
+        let one = on_a_day_with(rule);
+        let setup = Setup { players: Players::OneTeam, ..one.setup };
+        start(Run { day: one.day, ..blank(setup) }, played(Game::Giants), 0).unwrap()
+    }
+
     fn all(run: &Run) -> RunView {
-        view(run, |_| true)
+        view(run)
     }
 
     fn ids(run: &Run) -> Vec<u16> {
@@ -1230,7 +1305,7 @@ mod tests {
         };
         go_on_in(&mut run, played(Game::Giants), Game::Giants, 0);
         assert_eq!(run.games.len(), 2);
-        let back = view(&run, |id| reads(Game::Giants, id, 0));
+        let back = view(&run);
         let waiting = back.members.iter().find(|one| one.member.id == newer).unwrap();
         assert_eq!(waiting.state, State::Waits);
         assert!(waiting.words.as_ref().unwrap().starts_with("Waits for "));
@@ -1263,26 +1338,81 @@ mod tests {
         let team = ids(&run);
         put_on(&mut run, team[0]);
         does(&mut run, Action::Off { id: team[0] });
+        assert_eq!(states(&run), [State::Ready; 3], "nobody has taken its place");
+        does(&mut run, Action::Pause);
+        go_on_in(&mut run, played(Game::Giants), Game::Giants, 0);
+        put_on(&mut run, team[0]);
+        does(&mut run, Action::Off { id: team[0] });
+        put_on(&mut run, team[1]);
         assert_eq!(states(&run), [State::Rests, State::Ready, State::Ready]);
+        does(&mut run, Action::Off { id: team[1] });
         does(&mut run, Action::Chapter);
         assert_eq!(states(&run), [State::Ready; 3]);
+        put_on(&mut run, team[0]);
+        assert_eq!(states(&run), [State::Ready; 3], "a new chapter forgets the one before");
+        does(&mut run, Action::Off { id: team[0] });
         // A wrong press of "It fell" doesn't cost the figure its turn.
         put_on(&mut run, team[1]);
         does(&mut run, Action::Fell { id: team[1] });
         does(&mut run, Action::Off { id: team[1] });
         does(&mut run, Action::Undo);
-        assert_eq!(states(&run), [State::Ready; 3]);
+        assert_eq!(states(&run), [State::Rests, State::Ready, State::Ready]);
         // The game closing takes nobody's turn either.
         put_on(&mut run, team[2]);
         assert!(emptied(&mut run, 0));
         assert!(!emptied(&mut run, 0));
-        assert_eq!(states(&run), [State::Ready; 3]);
-        // All three used up would leave nobody to play.
+        put_on(&mut run, team[1]);
+        assert_eq!(states(&run), [State::Rests, State::Ready, State::Ready]);
+        // With all three used up the last goes on, and its fall lets the
+        // others back.
+        does(&mut run, Action::Chapter);
         for id in &team {
             put_on(&mut run, *id);
             does(&mut run, Action::Off { id: *id });
         }
-        assert_eq!(states(&run), [State::Ready; 3]);
+        assert_eq!(states(&run), [State::Rests, State::Rests, State::Ready]);
+        does(&mut run, Action::Fell { id: team[2] });
+        assert_eq!(states(&run), [State::Ready, State::Ready, State::Out]);
+    }
+
+    #[test]
+    fn two_players_both_go_back_on_after_a_pause_whatever_the_rule() {
+        let mut run = for_two(DailyRule::NoGoingBack);
+        let team = ids(&run);
+        for id in &team[..2] {
+            put_on(&mut run, *id);
+        }
+        for id in &team[..2] {
+            does(&mut run, Action::Off { id: *id });
+        }
+        put_on(&mut run, team[0]);
+        assert_eq!(states(&run), [State::Ready; 3], "the second is on its way back");
+        put_on(&mut run, team[2]);
+        assert_eq!(states(&run), [State::Ready, State::Rests, State::Ready]);
+    }
+
+    #[test]
+    fn two_players_take_turns_with_two_left_to_play() {
+        let mut run = for_two(DailyRule::TakeTurns);
+        let team = ids(&run);
+        let mut sat_out = Vec::new();
+        for _ in 0..6 {
+            let ready: Vec<u16> = all(&run).members.iter().filter(|one| one.state == State::Ready).map(|one| one.member.id).collect();
+            for id in &ready[..2] {
+                put_on(&mut run, *id);
+            }
+            does(&mut run, Action::Chapter);
+            let resting: Vec<u16> = all(&run).members.iter().filter(|one| one.state == State::Rests).map(|one| one.member.id).collect();
+            assert_eq!(resting.len(), 1, "one of three sits out");
+            sat_out.push(resting[0]);
+            for id in &ready {
+                does(&mut run, Action::Off { id: *id });
+            }
+        }
+        assert!(team.iter().all(|id| sat_out.iter().filter(|out| *out == id).count() == 2), "{sat_out:?} of {team:?}");
+        let playing = team.iter().copied().find(|id| Some(id) != sat_out.last()).unwrap();
+        does(&mut run, Action::Fell { id: playing });
+        assert_eq!(states(&run).iter().filter(|state| **state == State::Ready).count(), 2);
     }
 
     #[test]
@@ -1338,6 +1468,88 @@ mod tests {
         assert_eq!(all(&run).code, None);
         let few = Run { own: true, saved: vec![9], ..blank(setup(Mode::LastStanding, Game::SwapForce)) };
         assert!(start(few, played(Game::SwapForce), 0).is_err());
+    }
+
+    #[test]
+    fn one_element_draws_only_it_with_saved_figures_too() {
+        let fire = Setup { element: Some(Element::Fire), falls: Falls::Nothing, ..setup(Mode::OneElement, Game::Giants) };
+        let mut run = Run { own: true, saved: vec![9, 16, 26, 4, 12], ..blank(fire.clone()) };
+        run = start(run, played(Game::Giants), 0).unwrap();
+        assert!(all(&run).members.iter().all(|one| one.element == Some(Element::Fire)));
+        assert_eq!(ids(&run), ids(&started(fire)), "the same as a friend with its code");
+        go_on_in(&mut run, played(Game::TrapTeam), Game::TrapTeam, 0);
+        assert!(all(&run).members.iter().all(|one| one.element == Some(Element::Fire)));
+    }
+
+    #[test]
+    fn a_bottom_half_saved_twice_goes_to_one_swapper() {
+        for seed in 0..200 {
+            let setup = Setup { team: 3, seed, ..setup(Mode::LastStanding, Game::SwapForce) };
+            let run = Run { own: true, saved: vec![2004, 2015, 9, 16, 1015, 1015], ..blank(setup) };
+            let run = start(run, played(Game::SwapForce), 0).unwrap();
+            assert!(all(&run).members.iter().filter(|one| one.member.bottom.is_some()).count() <= 1, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn an_earlier_game_always_has_somebody_to_play() {
+        for seed in 0..300 {
+            let mut run = started(Setup { players: Players::TeamEach, seed, ..setup(Mode::Surprise, Game::TrapTeam) });
+            go_on_in(&mut run, played(Game::Giants), Game::Giants, 0);
+            let now = all(&run);
+            let ready: Vec<Option<u8>> = now.members.iter().filter(|one| one.state == State::Ready).map(|one| one.member.seat).collect();
+            assert!(ready.len() == 2 && ready[0] != ready[1], "seed {seed}");
+            assert!(can_play(&run));
+
+            let mut run = started(Setup { falls: Falls::Rests, seed, ..setup(Mode::Unboxing, Game::TrapTeam) });
+            go_on_in(&mut run, played(Game::Giants), Game::Giants, 0);
+            let could = can_play(&run);
+            for one in all(&run).members.iter().filter(|one| one.state == State::Ready) {
+                does(&mut run, Action::Fell { id: one.member.id });
+            }
+            assert_eq!(can_play(&run), could, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn a_mini_waits_for_trap_team() {
+        let mut run = started(setup(Mode::LastStanding, Game::TrapTeam));
+        let Did::Drew(members) = &mut run.steps[0].did else { panic!() };
+        members[0] = Member { id: 540, bottom: None, seat: None };
+        assert_eq!(states(&run)[0], State::Ready);
+        go_on_in(&mut run, played(Game::SwapForce), Game::SwapForce, 0);
+        let barkley = &all(&run).members[0];
+        assert_eq!((barkley.state, barkley.words.as_deref()), (State::Waits, Some("Waits for Trap Team")));
+        assert!(act(&mut run, Action::On { id: 540, seat: 0 }, 0).is_err());
+    }
+
+    #[test]
+    fn undo_never_reaches_past_someone_new_by_the_timer() {
+        let mut run = started(setup(Mode::Surprise, Game::Giants));
+        let first = ids(&run)[0];
+        does(&mut run, Action::Fell { id: first });
+        assert_eq!(all(&run).undo, Some(Undo::Fall));
+        let next = next_for(&run, None, |_| true).unwrap();
+        came_in(&mut run, next, 0);
+        assert_eq!(all(&run).undo, None);
+        does(&mut run, Action::End(How::Finished));
+        assert_eq!(all(&run).undo, Some(Undo::End));
+        does(&mut run, Action::Undo);
+        assert_eq!(all(&run).undo, None);
+    }
+
+    #[test]
+    fn a_run_that_goes_on_can_be_kept_again() {
+        let mut run = started(setup(Mode::LastStanding, Game::Giants));
+        does(&mut run, Action::End(How::Finished));
+        run.kept = true;
+        does(&mut run, Action::Undo);
+        assert!(!run.kept);
+        run.kept = true;
+        does(&mut run, Action::Pause);
+        assert!(run.kept);
+        go_on_in(&mut run, played(Game::Giants), Game::Giants, 0);
+        assert!(!run.kept);
     }
 
     #[test]

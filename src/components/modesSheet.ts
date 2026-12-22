@@ -32,7 +32,7 @@ export function pickMode(on: Run | null): Promise<Mode | null | undefined> {
       <div class="sheet-actions"><button class="btn ghost">Close</button></div>`;
     sheet.querySelector(".sheet-p")!.textContent = on
       ? "Starting another one pauses the run you have on. You find it again in the menu."
-      : "Play the game with Skylanders that are drawn for you. Your own figures stay as they are.";
+      : "Play the game with Skylanders that are drawn for you. Your saved figures stay as they are, unless you choose to play with them.";
     const list = sheet.querySelector(".d-list")!;
     const row = (words: string, about: string, picked: Mode | null) => {
       const button = document.createElement("button");

@@ -1,4 +1,4 @@
-import { runStart, type Falls, type FigureElement, type Mode, type ModesSetup, type Picks, type Players, type Setup } from "../api";
+import { modesSetup, runStart, type Falls, type FigureElement, type Mode, type ModesSetup, type Picks, type Players, type Setup } from "../api";
 import { node } from "../menu/dom";
 import { MOVES } from "../menu/input";
 import { notify, problem } from "../menu/notices";
@@ -7,7 +7,7 @@ import { enterCode } from "./code";
 import { startDraw } from "./draw";
 import { elementName, frame, here, host, take, turnTo, type Page } from "./host";
 import { GAME_NAMES, MODES, RULES } from "./names";
-import { afterDraw } from "./run";
+import { getAhead, playNow, starters } from "./run";
 
 /// Setting a run up: one sentence that says what will happen, whose words
 /// can be changed.
@@ -54,20 +54,20 @@ function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice
   const players = (two: [Players, string][]) => choice(draft, "players", [["one", "One player"], ...two]);
   const short = (needsSaved(mode, draft) ?? 0) > facts.saved;
   const own = choice(draft, "own", short ? [[false, "new at level 1"]] : [[false, "new at level 1"], [true, "your saved ones"]]);
-  const guests = choice(draft, "guests", [[true, "may visit"], [false, "stay out"]]);
+  const guests = choice(draft, "guests", [[true, "Guests are allowed"], [false, "No guests"]]);
   const together: [Players, string][] = [["one_team", "Two players together"]];
   switch (mode) {
     case "last_standing":
       return [
         "Draw", choice(draft, "team", [[6, "six Skylanders"], [3, "three Skylanders"], [1, "one Skylander"]]), ". Who falls is out.",
-        players([["one_team", "Two players, one team"], ["team_each", "Two players, a team each"]]), ". They are", own, ". Others", guests, ".",
+        players([["one_team", "Two players, one team"], ["team_each", "Two players, a team each"]]), ". They are", own, ".", guests, ".",
       ];
     case "unboxing":
       return [
         "Start with three. Each chapter opens a pack, and",
         choice(draft, "picks", [["you", "you pick"], ["friend", "a friend picks"], ["luck", "luck picks"]]),
         "one more. Who falls", choice(draft, "falls", [["rests", "rests until the next chapter"], ["out", "is out"]]), ".",
-        players(together), ". Others", guests, ".",
+        players(together), ".", guests, ".",
       ];
     case "surprise":
       return [
@@ -75,13 +75,13 @@ function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice
         facts.timed && !draft.own
           ? choice(draft, "minutes", [[null, "and only then"], [3, "and every 3 minutes"], [5, "and every 5 minutes"], [10, "and every 10 minutes"]])
           : "",
-        ".", players([["team_each", "Two players, one each"]]), ". They are", own, ". Others", guests, ".",
+        ".", players([["team_each", "Two players, one each"]]), ". They are", own, ".", guests, ".",
       ];
     case "one_element":
       return [
         "Play with",
         choice(draft, "element", [[null, "the element you draw"], ...facts.elements.map((each): [FigureElement, string] => [each, `${elementName(each)} only`])]),
-        ". Who falls", choice(draft, "falls", [["nothing", "plays on"], ["out", "is out"]]), ".", players(together), ". They are", own, ". Others", guests, ".",
+        ".", choice(draft, "falls", [["nothing", "Nothing happens to who falls"], ["out", "Who falls is out"]]), ".", players(together), ". They are", own, ".", guests, ".",
       ];
     case "daily":
       return ["Three Skylanders, the same for everyone today. Who falls is out.", RULES[facts.daily.rule], players(together), "."];
@@ -123,17 +123,32 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
       minutes: draft.own ? null : draft.minutes,
     };
     try {
+      if (mode === "daily") {
+        const now = await modesSetup();
+        if (now.daily.day !== facts.daily.day) {
+          facts = now;
+          page.refresh();
+          return notify({ kind: "info", title: "A new day has begun", detail: "This is its rule, with another three." });
+        }
+      }
+      // Before the run starts, so nobody left on is taken for one of its own.
+      // New figures play with new traps and the like too.
+      if (!(await host.clearPortal(!draft.own))) return;
       take(await runStart(setup, draft.picks, draft.own, draft.guests));
     } catch (err) {
       return notify(problem(err, "Couldn't start that. Try again."));
     }
-    await host.clearSkylanders();
     notify(null);
     host.show();
     const run = here.run!;
     // Someone who picked their element has nothing to be drawn.
     if (mode === "one_element" && (draft.element || code)) return turnTo(null);
-    startDraw(run, mode === "one_element" ? [] : run.members, () => void act(() => afterDraw(false)));
+    const alone = mode === "one_element";
+    startDraw(run, alone ? [] : run.members, !alone, (play) =>
+      void act(async () => {
+        if ((await getAhead(play)) && play) await playNow(starters());
+      }),
+    );
   }
 
   const page: Page = {

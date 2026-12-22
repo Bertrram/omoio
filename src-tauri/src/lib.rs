@@ -173,6 +173,7 @@ pub fn run() {
             runs::run_read_code,
             runs::run_do,
             runs::run_put_on,
+            runs::run_put_other,
             runs::run_went_on,
             runs::run_make_ahead,
             runs::run_move_here,

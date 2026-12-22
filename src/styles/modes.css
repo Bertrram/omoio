@@ -278,6 +278,71 @@
   font-size: 20px;
 }
 
+/* Over the run, a fall and the result the notices come at the top, clear of
+   the count and of the buttons they speak of. */
+body:has(.modes-acts, .modes-fall) .portal-notice {
+  top: 32px;
+  bottom: auto;
+}
+
+/* ---- a fall ---- */
+
+.modes-fall .modes-middle {
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
+.modes-falling {
+  width: min(460px, 50vh);
+  height: min(460px, 50vh);
+}
+
+.modes-falling > * {
+  filter: grayscale(1);
+  opacity: 0.38;
+}
+
+.modes-fall-words {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+}
+
+.modes-fall-words b {
+  color: var(--mute);
+  font-size: clamp(26px, 3.4vh, 36px);
+}
+
+.modes-fall-words span {
+  font-size: clamp(38px, 5.6vh, 60px);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modes-falling > * {
+    animation: modes-fades 600ms 200ms var(--ease-out) backwards;
+  }
+
+  .modes-fall-words span {
+    animation: modes-counts 260ms 600ms var(--ease-out) backwards;
+  }
+}
+
+@keyframes modes-fades {
+  from {
+    filter: none;
+    opacity: 1;
+  }
+}
+
+@keyframes modes-counts {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ---- setting one up ---- */
 
 .modes-setup .modes-middle {
@@ -539,11 +604,14 @@
   min-width: 0;
 }
 
+/* A long name, such as Super Shot Stealth Elf, takes a second line. */
 .modes-row-words b {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-weight: 650;
+  line-height: 1.15;
 }
 
 .modes-list.two .modes-row {

@@ -26,8 +26,9 @@ function arc(half: number, inner: number, outer: number): string {
 }
 
 /// Draws `who` one after another, or with nobody given, the run's element
-/// alone. `then` is done when the player goes on.
-export function startDraw(run: Run, who: RunMember[], then: () => void) {
+/// alone. `then` is done when the player goes on. With `plays` it is told
+/// whether they want to play at once or see the team first.
+export function startDraw(run: Run, who: RunMember[], plays: boolean, then: (play: boolean) => void) {
   const parts = frame(run.title, "modes-draw");
   // Those of a blind day aren't told ahead.
   const drawn = who.filter((one) => one.state !== "hidden");
@@ -129,13 +130,10 @@ export function startDraw(run: Run, who: RunMember[], then: () => void) {
   }
 
   async function rise(one: RunMember) {
-    if (one.bottom === null) await light(one.element);
-    else {
-      // A swapper is drawn half by half.
-      await light(one.element);
-      const under = host.elementOf(one.bottom);
-      if (under) await light(under);
-    }
+    // A swapper is drawn half by half, its top last, whose element it goes by.
+    const under = one.bottom === null ? null : host.elementOf(one.bottom);
+    if (under) await light(under);
+    await light(one.element);
     if (gone) return;
     const picture = face(one, "modes-rising");
     middle.replaceChildren(picture);
@@ -193,13 +191,14 @@ export function startDraw(run: Run, who: RunMember[], then: () => void) {
   const page: Page = {
     element: parts.element,
     refresh() {
-      parts.hints(over ? [["South", "Play"]] : [["South", "Faster"], ...(who.length > 1 ? [["Start", "Show all"] as [string, string]] : [])]);
+      const on: [string, string][] = plays ? [["South", "Play"], ["East", "See the team"]] : [["South", "Done"]];
+      parts.hints(over ? on : [["South", "Faster"], ...(who.length > 1 ? [["Start", "Show all"] as [string, string]] : [])]);
     },
     press(input) {
       if (over) {
         if (input !== "South" && input !== "East" && input !== "Start") return;
         turnTo(null);
-        return then();
+        return then(plays && input === "South");
       }
       if (input !== "South" && input !== "Start") return;
       all ||= input === "Start";

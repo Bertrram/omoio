@@ -36,7 +36,7 @@ export const MODES: { mode: Mode; name: string; line: string; shape: string }[] 
 
 export const RULES: Record<DailyRule, string> = {
   in_order: "Play them in the order they were drawn.",
-  no_going_back: "No going back. One that comes off waits until the chapter is done.",
+  no_going_back: "No going back. Once another is on, the one before waits until the chapter is done.",
   blind: "Blind. You see the next one only when you need it.",
   take_turns: "Take turns. Whoever finished a chapter sits out the next.",
   second_chance: "Second chance. The first fall doesn't count.",

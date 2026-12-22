@@ -4,7 +4,7 @@ import { MOVES } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { does, elementLine, face, frame, getFaces, here, host, still, turnTo, type Page } from "./host";
-import { selectMember } from "./run";
+import { afterUndo, selectMember } from "./run";
 
 /// A pack of three: the cards come up face down with large numbers on them,
 /// so a friend across the room can say which, and turn over one by one.
@@ -69,6 +69,16 @@ export function openPack(fresh: boolean) {
     page.refresh();
   }
 
+  async function undo() {
+    try {
+      const before = await does("undo");
+      turnTo(null);
+      await afterUndo(before);
+    } catch (err) {
+      notify(problem(err, "That didn't work. Try again."));
+    }
+  }
+
   async function pick(card: RunMember) {
     if (here.run?.pack?.picked.includes(card.id)) return;
     try {
@@ -95,11 +105,13 @@ export function openPack(fresh: boolean) {
         tile.classList.toggle("sel", turned && index === at);
         tile.classList.toggle("gone", Boolean(pack?.picked.includes(cards[index].id)));
       });
-      parts.hints(turned ? [["South", `Pick ${cards[at]?.name ?? ""}`], ["East", "Close"]] : []);
+      const undoes = here.run?.undo === "pick" ? "Undo pick" : "Undo chapter";
+      parts.hints(turned ? [["South", `Pick ${cards[at]?.name ?? ""}`], ["North", undoes], ["East", "See the team"]] : []);
     },
     press(input) {
-      if (input === "East") return host.close();
+      if (input === "East") return turnTo(null);
       if (!turned) return;
+      if (input === "North") return void act(undo);
       const move = MOVES[input];
       if (move === "left") at = Math.max(0, at - 1);
       else if (move === "right") at = Math.min(cards.length - 1, at + 1);

@@ -7,6 +7,7 @@ import { act, inTurn } from "../menu/turns";
 import { startDraw } from "./draw";
 import { counted, does, duration, elementLine, face, here, host, layers, LOCK, MOON, shape, slotsOf, take } from "./host";
 import { RULES } from "./names";
+import { showFall } from "./fall";
 import { openPack } from "./pack";
 import { showResult } from "./result";
 
@@ -56,11 +57,17 @@ export function tileOf(one: RunMember, plain = false): HTMLElement {
   return tile;
 }
 
+/// What moves the run on: the chapter, or the pack it opened that was put
+/// aside to see the team.
+function onward(run: Run): { words: string; press: () => Promise<unknown> } {
+  return run.pack ? { words: "Open the pack", press: async () => openPack(false) } : { words: "Chapter done", press: chapter };
+}
+
 /// The buttons under the team, with what each does.
 function buttons(run: Run): { words: string; press: () => Promise<unknown>; off?: boolean }[] {
   return [
     ...(run.can_fall ? [{ words: "It fell", press: fell }] : []),
-    { words: "Chapter done", press: chapter },
+    onward(run),
     { words: "Undo last", press: undo, off: !run.undo },
     { words: "More", press: more },
   ];
@@ -115,7 +122,7 @@ export function runHints(): [string, string][] {
   else if (one && slotsOf(one.id).length === 0 && one.state === "ready") hints.push(["South", "Put on"]);
   if (on.length > 0) hints.push(["West", "Take off"]);
   if (run.can_fall && on.length > 0) hints.push(["North", on.length === 1 ? `${on[0].name} fell` : "One fell"]);
-  hints.push(["Start", "Chapter done"]);
+  hints.push(["Start", onward(run).words]);
   return hints;
 }
 
@@ -157,13 +164,13 @@ export function runPress(input: string) {
     if (one) void act(() => takeOff(one));
   } else if (input === "North") {
     if (run.can_fall) void act(fell);
-  } else if (input === "Start") void act(chapter);
+  } else if (input === "Start") void act(onward(run).press);
 }
 
 // ---- the portal ----
 
 /// Puts a Skylander of the run on. With one player whoever is on comes off
-/// for it; two players have two on, and a third asks which it replaces.
+/// for it, a guest too; two players have two on, and a third asks which it replaces.
 export async function putOn(one: RunMember): Promise<boolean> {
   const run = here.run!;
   const picture = layers(one);
@@ -176,13 +183,16 @@ export async function putOn(one: RunMember): Promise<boolean> {
     return false;
   }
   const on = playing(run);
-  let leaving = run.setup.players === "one" ? on : one.seat === null ? [] : on.filter((each) => each.seat === one.seat);
+  const alone = run.setup.players === "one";
+  let leaving = alone ? on : one.seat === null ? [] : on.filter((each) => each.seat === one.seat);
   if (run.setup.players === "one_team" && on.length > 1) {
     const which = await ask(`Who comes off for ${one.name}?`, null, on.map((each) => each.name), "Take off");
     if (which === null) return false;
     leaving = [on[which]];
   }
-  for (const each of leaving) if (!(await takeOff(each))) return false;
+  if (alone) {
+    if (!(await host.clearPortal(false))) return false;
+  } else for (const each of leaving) if (!(await takeOff(each))) return false;
   const seat = one.seat ?? Math.min(1, on.length - leaving.length);
   if (run.own) {
     const slots = await host.putSaved(one);
@@ -218,39 +228,46 @@ export async function putOn(one: RunMember): Promise<boolean> {
 }
 
 /// Taking a figure off tells the run (`tookOff`), which takes a swapper's
-/// other half with it.
-async function takeOff(one: RunMember): Promise<boolean> {
-  const slot = slotsOf(one.id)[0];
-  return slot === undefined || host.takeOffSlot(slot, host.names()[slot]);
+/// other half with it. `false` when some of it is still on.
+async function takeOff({ id }: { id: number }): Promise<boolean> {
+  const slot = slotsOf(id)[0];
+  return slot === undefined || ((await host.takeOffSlot(slot, host.names()[slot])) && slotsOf(id).length === 0);
 }
 
-/// Told by the menu when a slot was emptied, from here or from its row.
-export async function tookOff(slot: number) {
-  const id = here.slots.find(([each]) => each === slot)?.[1];
+/// Told by the menu when the slot that held `name` was emptied, from here or
+/// from its row. The run is told once all of the Skylander is off, so half a
+/// swapper left on is still known as the run's.
+export async function tookOff(slot: number, name: string) {
+  const id = here.slots.find(([each, , held]) => each === slot && held === name)?.[1];
   if (id === undefined || !here.run) return;
-  const others = slotsOf(id).filter((each) => each !== slot);
-  await does({ off: { id } });
-  for (const other of others) await host.takeOffSlot(other, host.names()[other]);
-  // Both halves are off, so it says the Skylander's name and not a half's.
-  const one = here.run.members.find((each) => each.id === id);
-  if (one && others.length > 0) notify({ kind: "done", title: `${one.name} is off the portal`, picture: layers(one) });
+  const [other] = slotsOf(id);
+  if (other === undefined) await does({ off: { id } });
+  else if (await host.takeOffSlot(other, host.names()[other])) {
+    // Both halves are off, so it says the Skylander's name and not a half's.
+    const one = here.run.members.find((each) => each.id === id);
+    if (one) notify({ kind: "done", title: `${one.name} is off the portal`, picture: layers(one) });
+  }
   host.draw();
 }
 
-export async function takeAllOff() {
-  for (const id of new Set(here.slots.map(([, id]) => id))) {
-    const slot = slotsOf(id)[0];
-    if (slot !== undefined) await host.takeOffSlot(slot, host.names()[slot]);
-  }
+/// The run's figures on the portal, by id.
+const held = () => [...new Set(here.slots.map(([, id]) => id))];
+
+/// Takes all of the run's figures off. `false` when one didn't come off, and
+/// the notice says so.
+export async function takeAllOff(): Promise<boolean> {
+  for (const id of held()) if (!(await takeOff({ id }))) return false;
+  return true;
 }
 
 /// Takes off whoever is on and shouldn't be any more.
-async function sweep() {
-  for (const id of new Set(here.slots.map(([, id]) => id))) {
+async function sweep(): Promise<boolean> {
+  for (const id of held()) {
     const slot = slotsOf(id)[0];
     const stays = here.run?.members.some((one) => one.id === id && one.state === "ready");
-    if (slot !== undefined && !stays) await host.takeOffSlot(slot, host.names()[slot]);
+    if (slot !== undefined && host.plays(slot) && !stays && !(await takeOff({ id }))) return false;
   }
+  return true;
 }
 
 // ---- what happened in the game ----
@@ -282,30 +299,37 @@ async function fell() {
     notify({ kind: "info", title: `${who.name} gets a second chance`, detail: "The first fall doesn't count." });
     return host.draw();
   }
-  await sweep();
+  const seen = now?.state === "out" || now?.state === "rests" ? showFall(here.run!, now) : null;
+  const swept = await sweep();
+  await seen;
   selectMember(null);
   const words = now?.state === "out" ? "is out" : now?.state === "rests" ? "rests until the next chapter" : "fell";
-  notify({ kind: "info", title: `${who.name} ${words}`, detail: `${here.run!.count}. Undo last takes it back.`, picture: layers(who) });
-  await after(before, on.length > 0);
+  notify(
+    swept
+      ? { kind: "info", title: `${who.name} ${words}`, detail: `${here.run!.count}. Undo last takes it back.`, picture: layers(who) }
+      : { kind: "problem", title: `${who.name} is still on the portal`, detail: "The fall counts. Take it off before you play on.", picture: layers(who) },
+  );
+  await after(before);
 }
 
 async function chapter() {
   const before = await tell("chapter");
   if (!before) return;
-  const wasOn = playing(before).length > 0;
-  await sweep();
+  const swept = await sweep();
+  // Whoever was selected may have to sit this one out.
+  selectMember(null);
   const run = here.run!;
   if (run.pack) {
     notify(null);
     return openPack(true);
   }
   const quiet = run.setup.mode === "unboxing" && run.members.length === before.members.length;
-  notify({ kind: "done", title: `Chapter ${run.chapters} is done`, detail: quiet ? "There is no pack this time." : undefined });
-  await after(before, wasOn);
+  if (swept) notify({ kind: "done", title: `Chapter ${run.chapters} is done`, detail: quiet ? "There is no pack this time." : undefined });
+  await after(before);
 }
 
 /// What a fall or a chapter brought: the end of the run, or someone new.
-async function after(before: Run, goesOn: boolean) {
+async function after(before: Run) {
   const run = here.run!;
   if (run.ended) return showResult(run.id);
   const met = before.members.filter((one) => one.state === "ready").map((one) => one.id);
@@ -318,26 +342,43 @@ async function after(before: Run, goesOn: boolean) {
     arrived.splice(0, arrived.length, ...run.members.filter((one) => one.state === "ready" && !met.includes(one.id)));
   }
   if (arrived.length === 0) return host.draw();
-  startDraw(run, arrived, () =>
+  startDraw(run, arrived, run.setup.mode === "surprise" || run.rule === "blind", (play) =>
     void act(async () => {
       selectMember(arrived[0].id);
-      if (goesOn && run.setup.mode === "surprise") for (const one of arrived) if (!(await putOn(one))) break;
+      if (play) await playNow(arrived);
+      else host.draw();
     }),
   );
 }
 
+/// Who goes on first after the first draw: one, or one for each player.
+export function starters(): RunMember[] {
+  const run = here.run!;
+  const ready = run.members.filter((one) => one.state === "ready");
+  if (run.setup.players === "team_each") return [0, 1].flatMap((seat) => ready.find((one) => one.seat === seat) ?? []);
+  return ready.slice(0, run.setup.players === "one" ? 1 : 2);
+}
+
+/// Puts `who` on and gives the game back.
+export async function playNow(who: RunMember[]) {
+  for (const one of who) if (!(await putOn(one))) return host.draw();
+  host.close();
+}
+
 /// Once the first draw is over: a timed Surprise gets the ones that take
-/// turns ready, while the game is still starting.
-export async function afterDraw(again: boolean) {
+/// turns ready, while the game is still starting. `false` when it couldn't.
+export async function getAhead(play: boolean): Promise<boolean> {
   const run = here.run;
-  if (!run || again || run.setup.minutes === null) return;
+  if (!run || run.setup.minutes === null) return true;
   const slot = Math.max(0, host.names().indexOf(""));
   notify({ kind: "working", title: "Getting the next ones ready…" });
   try {
     await inTurn(() => runMakeAhead(run.id, slot));
-    notify({ kind: "done", title: "Ready", detail: "Put the first one on, and close the menu." });
+    notify(play ? null : { kind: "done", title: "Ready", detail: "Put the first one on, and close the menu." });
+    return true;
   } catch (err) {
     notify(problem(err, "Couldn't make the next ones ahead. Someone new still comes after a chapter or a fall."));
+    return false;
   }
 }
 
@@ -347,10 +388,10 @@ async function undo() {
 }
 
 export async function afterUndo(before: Run) {
-  await sweep();
+  const swept = await sweep();
   selectMember(null);
   const words = { fall: "The fall is undone", chapter: "The chapter is undone", pick: "The pick is undone", end: "The run goes on" };
-  notify({ kind: "done", title: words[before.undo!], detail: here.run?.count });
+  if (swept) notify({ kind: "done", title: words[before.undo!], detail: here.run?.count });
   if (here.run?.ended) return showResult(here.run.id);
   if (here.run?.pack) return openPack(false);
   host.draw();
@@ -372,22 +413,20 @@ async function more() {
 
 async function again(one: RunMember) {
   const before = await tell({ again: { id: one.id } });
-  if (before) await after(before, false);
+  if (before) await after(before);
 }
 
 async function pause() {
-  await takeAllOff();
-  if (!(await tell("pause"))) return;
+  if (!(await takeAllOff()) || !(await tell("pause"))) return;
   notify({ kind: "done", title: "The run is paused", detail: "It waits under Game modes." });
   host.draw();
 }
 
 async function stop() {
-  const sure = await ask("End this run?", "It stays under past runs, but can't be played on.", ["No", "End it"], "Choose");
+  const sure = await ask("End this run?", "It stays under Your runs, but can't be played on.", ["No", "End it"], "Choose");
   if (sure === 1) await end("stopped");
 }
 
 async function end(how: "finished" | "stopped") {
-  await takeAllOff();
-  if (await tell({ end: how })) showResult(here.run!.id);
+  if ((await takeAllOff()) && (await tell({ end: how }))) showResult(here.run!.id);
 }

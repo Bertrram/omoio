@@ -30,8 +30,14 @@ export interface Host {
   /// Puts the player's own saved figures of a Skylander on, and gives the
   /// slots they went in.
   putSaved(one: RunMember): Promise<number[] | null>;
-  /// Takes every Skylander off, for a run to start with nobody but its own.
-  clearSkylanders(): Promise<void>;
+  /// Whether a slot holds a Skylander that plays, and not a trap, an item or
+  /// a Sidekick that only follows.
+  plays(slot: number): boolean;
+  /// Takes every Skylander off, or everything there is. `false` when one
+  /// didn't come off.
+  clearPortal(everything: boolean): Promise<boolean>;
+  /// Reads again what the portal holds.
+  read(): Promise<void>;
   emblem(into: HTMLElement, element: FigureElement | null, kind: FigureKind | null): void;
   /// Omoio's own drawing of an element, as an SVG.
   drawing(element: FigureElement | null): string;
@@ -51,7 +57,7 @@ export function borrow(from: Host) {
   host = from;
 }
 
-export let here: Here = { run: null, slots: [], others: [] };
+export let here: Here = { run: null, slots: [], others: [], unread: 0 };
 
 /// Takes in what Omoio says of the runs, and gets the pictures it doesn't
 /// have yet.
@@ -62,7 +68,7 @@ export function take(now: Here) {
 }
 
 export async function reload() {
-  take(await runHere().catch(() => ({ run: null, slots: [], others: [] })));
+  take(await runHere().catch(() => ({ run: null, slots: [], others: [], unread: 0 })));
 }
 
 /// Does `action` to the run that is on, and gives the run as it was before.
@@ -72,9 +78,10 @@ export async function does(action: RunAction): Promise<Run> {
   return before;
 }
 
-/// The slots a Skylander of the run is in now.
+/// The slots a figure of the run is in now. One that shows another name has
+/// been changed since.
 export function slotsOf(id: number): number[] {
-  return here.slots.filter(([slot, held]) => held === id && host.names()[slot]).map(([slot]) => slot);
+  return here.slots.filter(([slot, held, name]) => held === id && name && host.names()[slot] === name).map(([slot]) => slot);
 }
 
 // ---- pictures ----

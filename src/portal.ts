@@ -1263,8 +1263,8 @@ function renderBody(): HTMLElement {
 
 /// Whether a tile's figure only follows a Skylander, as a Sidekick does in
 /// the games before Trap Team, where it counts as nobody.
-function follows(entry: Entry): boolean {
-  return classOf(entry) === "mini" && (game === "spyro" || game === "giants" || game === "swapforce");
+function follows(kind: FigureClass | null): boolean {
+  return kind === "mini" && (game === "spyro" || game === "giants" || game === "swapforce");
 }
 
 /// Marks a tile whose Skylander isn't in the run that is on. It can still
@@ -1272,7 +1272,7 @@ function follows(entry: Entry): boolean {
 function lock(tile: HTMLElement, entry: Entry) {
   const half = pickedTop ? entry.swap?.bottom : entry.swap?.top;
   const id = half?.id ?? entry.offer?.id ?? entry.figure?.id;
-  if (id == null || !modes.locked(id, entry.kind, follows(entry))) return;
+  if (id == null || !modes.locked(id, entry.kind, follows(classOf(entry)))) return;
   tile.classList.add("locked");
   tile.firstElementChild!.appendChild(lockBadge());
 }
@@ -1307,7 +1307,7 @@ function trapSlot(villain: Villain): number {
   const byFile = slotOfFile(villain.trap.path);
   if (byFile >= 0) return byFile;
   const name = trapName(villain);
-  return onPortal.findIndex((held, slot) => held === name && !slotFiles[slot]);
+  return onPortal.findIndex((held, slot) => held === name && !slotFiles[slot] && !modes.holds(slot));
 }
 
 function trapOn(villain: Villain): boolean {
@@ -1320,6 +1320,7 @@ function trapOn(villain: Villain): boolean {
 function heldIn(slot: number): Villain | undefined {
   const file = slotFiles[slot];
   if (file) return villainList.find((villain) => villain.trap?.path === file.path);
+  if (modes.holds(slot)) return undefined;
   const holding = villainList.filter((villain) => villain.trap && trapName(villain) === onPortal[slot]);
   return holding.length === 1 ? holding[0] : undefined;
 }
@@ -2342,7 +2343,7 @@ async function takeOffSlot(slot: number, name: string): Promise<boolean> {
     async () => ({ names: await portalClear(slot) }),
     () => ({ kind: "done", title: `${name} is off the portal`, picture })
   );
-  if (done) await modes.tookOff(slot);
+  if (done) await modes.tookOff(slot, name);
   return done;
 }
 
@@ -2387,6 +2388,13 @@ async function takeOff() {
 /// and the same is taken to hold there. Says whether the figure is on now.
 async function putOn(name: string, figure: Figure | undefined, offer: Offer | undefined): Promise<boolean> {
   const kind = offer?.kind ?? figure?.kind;
+  const id = offer?.id ?? figure?.id;
+  const own = id != null && modes.bringsOwn(id) ? (offer ?? (figure && offerOf(figure)) ?? { name, id, variant: figure?.variant ?? 0 }) : null;
+  const there = own ? onPortal.findIndex((held, slot) => held === own.name && modes.holds(slot)) : -1;
+  if (there >= 0) {
+    already(there);
+    return true;
+  }
   if (kind === "trap") {
     for (const other of placed().filter((each) => holds(each.slot, "trap"))) {
       if (!(await takeOffSlot(other.slot, other.name))) return false;
@@ -2405,7 +2413,13 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
   const blank = !figure && kind === "crystal";
   const detail = cameOff(leaving.map((each) => each.name)) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
   let done = false;
-  if (figure) {
+  if (own) {
+    done = await change(
+      { kind: "working", title: `Putting ${own.name} on the portal…`, picture },
+      () => modes.putOther(own, slot),
+      (names) => ({ kind: "done", title: `${names[slot] || own.name} is on the portal`, detail: detail ?? "The run has its own. Your saved ones stay as they are.", picture })
+    );
+  } else if (figure) {
     done = await change(
       { kind: "working", title: `Putting ${name} on the portal…`, picture },
       async () => ({ names: await portalLoad(slot, figure.path), slot, path: figure.path }),
@@ -2488,7 +2502,7 @@ async function pairUp() {
       if (slotWith(pair.driver.id) < 0) return;
     } else {
       if (!(await putOn(pair.driver.name, pair.driver.figure, pair.driver.offer))) return;
-      await modes.arrived();
+      await modes.arrived([pair.driver.id]);
     }
   }
   if (!vehicleIn && !(await putOn(pair.vehicle.name, pair.vehicle.figure, pair.vehicle.offer))) return;
@@ -2507,7 +2521,7 @@ async function putSwapper(top: Offer, bottom: Offer) {
   for (const half of halves) {
     if (!(await putOn(half.name, savedFor(half), half))) return;
   }
-  await modes.arrived();
+  await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
   notify({
     kind: "done",
@@ -2532,6 +2546,9 @@ async function chooseVillain() {
   }
   const slot = trapSlot(villain);
   if (slot >= 0) return already(slot);
+  if (modes.bringsOwn(trapFigure(villain)?.id)) {
+    return notify({ kind: "info", title: `${villain.name} is in your own trap`, detail: "This run has traps of its own. Put one on from Traps.", picture: [villainPicture(villain)] });
+  }
   await putOn(trapName(villain), trapFigure(villain), undefined);
 }
 
@@ -2566,10 +2583,10 @@ async function choose() {
   const id = entry.offer?.id ?? entry.figure?.id;
   const vehicle = (entry.offer?.kind ?? entry.figure?.kind) === "vehicle";
   const leaving = vehicle ? vehiclesOn().map((each) => each.name) : [];
-  if (id != null && !follows(entry) && (await modes.claims([id], entry.kind, entry.name))) return;
+  if (id != null && !follows(classOf(entry)) && (await modes.claims([id], entry.kind, entry.name))) return;
   const kept = new Set(mine.map((figure) => figure.path));
   const done = await putOn(entry.name, entry.figure, entry.offer);
-  if (done) await modes.arrived();
+  if (done) await modes.arrived(id == null ? [] : [id]);
   if (done && id != null && pairsUp() && (vehicle || classOf(entry) === "supercharger")) tellDriving(id, leaving);
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
@@ -2721,6 +2738,7 @@ function press(input: string) {
   if (page) return page.press(input);
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
+  if (input !== "South" && input !== "North") modes.forgetGuest();
   const move = MOVES[input];
   if (move) {
     if (zone === "portal") return movePortal(move);
@@ -2870,12 +2888,21 @@ function showModes() {
   render();
 }
 
-/// The Skylanders on the portal come off when a run starts, so it starts
-/// with nobody but its own. Traps, items and the rest stay.
-async function clearSkylanders() {
+/// Whether a Skylander that plays is in `slot`, and not one that follows.
+function playsIn(slot: number): boolean {
+  const kind = offers.find((offer) => offer.name === onPortal[slot])?.class ?? null;
+  return (holds(slot, "character") || holds(slot, "crystal")) && !follows(kind);
+}
+
+/// Takes the Skylanders off, or everything, for a run to start with nothing
+/// but its own.
+async function clearPortal(everything: boolean): Promise<boolean> {
   for (const { slot, name } of filled()) {
-    if ((holds(slot, "character") || holds(slot, "crystal")) && !(await takeOffSlot(slot, name))) return;
+    // A swapper's other half has come off with the first.
+    if (onPortal[slot] !== name || !(everything || playsIn(slot))) continue;
+    if (!(await takeOffSlot(slot, name))) return false;
   }
+  return true;
 }
 
 /// Puts the player's own figures of a run's Skylander on, whichever version
@@ -2906,7 +2933,12 @@ modes.borrow({
   names: () => onPortal,
   change: (saying, job, said) => change(saying, job, said),
   takeOffSlot,
-  clearSkylanders,
+  plays: playsIn,
+  clearPortal,
+  async read() {
+    const names = await inTurn(portalFigures).catch(() => null);
+    if (names) readPortal(names);
+  },
   putSaved,
   emblem,
   drawing: (element) => drawing(element, null),

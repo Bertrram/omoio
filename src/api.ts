@@ -1586,11 +1586,13 @@ export interface Run {
 }
 
 /// The run on in the running game, the slots its figures are in with whose
-/// each is, and every other run.
+/// each is and the name it showed then, and every other run.
 export interface Here {
   run: Run | null;
-  slots: [number, number][];
+  slots: [slot: number, id: number, name: string][];
   others: Run[];
+  /// How many runs there are whose file can't be read.
+  unread: number;
 }
 
 export type RunAction =
@@ -1612,7 +1614,7 @@ export interface ModesSetup {
   /// How many Skylanders can be drawn from the player's saved figures.
   saved: number;
   timed: boolean;
-  daily: { rule: DailyRule; next_at: number; tried: boolean };
+  daily: { day: number; rule: DailyRule; next_at: number; tried: boolean };
 }
 
 /// What a game's page shows of its game modes.
@@ -1656,6 +1658,12 @@ export function runPutOn(run: string, id: number, seat: number, slots: number[])
   return invoke("run_put_on", { run, id, seat, slots });
 }
 
+/// Puts anything but a Skylander on for a run with new figures, such as a
+/// trap: one of the run's own, so the player's stays as it is.
+export function runPutOther(run: string, character: Character, slot: number): Promise<{ names: string[]; here: Here }> {
+  return invoke("run_put_other", { run, character, slot });
+}
+
 /// Notes that one of the player's own saved figures went on for a run.
 export function runWentOn(run: string, id: number, seat: number, slots: number[], names: string[]): Promise<Here> {
   return invoke("run_went_on", { run, id, seat, slots, names });
@@ -1666,8 +1674,10 @@ export function runMakeAhead(run: string, slot: number): Promise<void> {
   return invoke("run_make_ahead", { run, slot });
 }
 
-export function runMoveHere(run: string): Promise<Here> {
-  return invoke("run_move_here", { run });
+/// Goes on with a run in the running game. Resolves to `null`, with nothing
+/// changed, when nobody in it could play here and `sure` is false.
+export function runMoveHere(run: string, sure: boolean): Promise<Here | null> {
+  return invoke("run_move_here", { run, sure });
 }
 
 /// Copies a run's figures into the saved ones. Resolves to how many.

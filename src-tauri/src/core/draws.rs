@@ -41,8 +41,10 @@ impl Stream {
     }
 }
 
+/// Each of `items` once, though a player may have saved the same one twice.
 fn shuffled(seed: u32, part: Part, mut items: Vec<u16>) -> Vec<u16> {
     items.sort_unstable();
+    items.dedup();
     let mut stream = Stream::new(seed, part);
     for last in (1..items.len()).rev() {
         items.swap(last, stream.below(last + 1));
