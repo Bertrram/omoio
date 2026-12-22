@@ -72,6 +72,11 @@ pub struct Settings {
     /// Leave the toy menus out of streams, recordings and screenshots.
     #[serde(default)]
     pub hide_menu_from_capture: bool,
+    /// The toys whose first-time guide has been shown, by `Toy`'s name in
+    /// JSON. Text rather than `Toy`, since a name this version doesn't know
+    /// would make the whole file unreadable, and with it every setting.
+    #[serde(default)]
+    pub toy_guides_seen: Vec<String>,
     /// What the mouse turns for a keyboard-and-mouse player, by title id,
     /// in the words the game settings sheet shows. Only games someone chose
     /// for; any other has the one keyboard_pad.rs picks for it.
@@ -137,6 +142,7 @@ impl Default for Settings {
             recent_toypad: Vec::new(),
             portal_button: default_portal_button(),
             hide_menu_from_capture: false,
+            toy_guides_seen: Vec::new(),
             mouse_aims: Default::default(),
             vsyncs: Default::default(),
             vsync_kept: None,
@@ -198,6 +204,7 @@ mod tests {
             recent_toypad: Vec::new(),
             portal_button: "Back".to_string(),
             hide_menu_from_capture: true,
+            toy_guides_seen: vec!["skylanders".to_string()],
             mouse_aims: [("0005000010181f00".to_string(), "Right stick".to_string())].into(),
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
             vsync_kept: Some("0".to_string()),
@@ -212,6 +219,7 @@ mod tests {
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
         assert!(loaded.hide_menu_from_capture);
+        assert_eq!(loaded.toy_guides_seen, ["skylanders"]);
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
         assert_eq!(loaded.keep_sessions, 5);
@@ -250,6 +258,7 @@ mod tests {
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
         assert!(!loaded.hide_menu_from_capture);
+        assert!(loaded.toy_guides_seen.is_empty());
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");
         let _ = std::fs::remove_file(&path);

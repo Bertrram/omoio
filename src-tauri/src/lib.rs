@@ -228,6 +228,7 @@ pub fn run() {
             commands::resume_game,
             commands::set_start_in_big_picture,
             commands::set_hide_menu_from_capture,
+            commands::set_toy_guide_seen,
             commands::set_auto_update,
             commands::set_auto_update_emulators,
             commands::pads_connected,

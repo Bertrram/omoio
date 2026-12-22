@@ -25,6 +25,7 @@ import {
   type Pad,
   type PadFamily,
 } from "../api";
+import { toyGuide, toyGuideDue } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { store } from "../state";
@@ -387,8 +388,18 @@ async function play(game: Game): Promise<void> {
   await start(game);
 }
 
+/// How a toy game is played without its toys: before the first one of each
+/// toy starts, and again from the game's page.
+async function showToyGuide(game: Game, run: () => void): Promise<void> {
+  const { title, steps } = await toyGuide(game.toy ?? "skylanders");
+  ask({ title, text: steps.join("\n"), confirm: "Play", run });
+}
+
 /// A game nobody can answer says so first, and starts only if asked to.
 async function start(game: Game): Promise<void> {
+  if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
+    return showToyGuide(game, () => void start(game));
+  }
   const warning = await launchWarning(game.title_id).catch(() => null);
   if (!warning) return begin(game);
   ask({
@@ -1100,6 +1111,12 @@ function gamePage(titleId: string, section: Section): Screen {
         button.dataset.game = titleId;
         button.textContent = label;
         extras.append(button);
+      }
+      if (game.toy_menu && playable(game) && !running) {
+        const guide = navButton("bp-btn", "game:toy-guide", () => void showToyGuide(game, () => void play(game)));
+        guide.dataset.game = titleId;
+        guide.textContent = "How to play without the toys";
+        extras.append(guide);
       }
 
       const notes = h("div", "bp-page-notes");

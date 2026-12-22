@@ -42,6 +42,7 @@ import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { openUpdates } from "./updatesSheet";
+import { openToyGuide, toyGuideDue } from "./toyGuide";
 import { store } from "../state";
 import { openGameLanguage } from "../views/settings";
 
@@ -170,6 +171,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       </div>
       <div class="note plain gone" id="detail-portal-about"></div>
       <div class="d-list">
+        ${listRow("toy-guide", ICON.portal, "How to play without the toys")}
         <button class="d-row" id="detail-portal-button">
           ${icon(ICON.portal)}<span class="d-row-k">Portal menu button</span><span class="d-key"></span>
         </button>
@@ -336,6 +338,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     const key = keyRow.querySelector<HTMLElement>(".d-key")!;
     const help = body.querySelector<HTMLButtonElement>("#detail-portal-help")!;
     help.setAttribute("aria-label", words.help);
+    body.querySelector<HTMLButtonElement>("#detail-toy-guide")!.onclick = () => void openToyGuide(game.toy ?? "skylanders");
     const about = body.querySelector<HTMLElement>("#detail-portal-about")!;
     const picturesNote = body.querySelector<HTMLElement>("#detail-pictures-note")!;
     about.textContent = words.about;
@@ -500,6 +503,10 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   pressPlay = async () => {
     if (play.disabled) return;
     play.disabled = true;
+    if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
+      play.disabled = false;
+      return openToyGuide(game.toy ?? "skylanders", () => void playSelected());
+    }
     // A game nobody can answer says so first, and starts only if asked to.
     const warning = await launchWarning(game.title_id).catch(() => null);
     if (!warning) return start();

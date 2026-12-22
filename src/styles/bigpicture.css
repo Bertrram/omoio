@@ -831,6 +831,7 @@ body.bp-on .bp {
 }
 .bp-dialog-text {
   margin-top: 0.6em;
+  white-space: pre-line;
   color: var(--mute);
   line-height: 1.5;
 }

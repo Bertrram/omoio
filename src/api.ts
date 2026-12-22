@@ -389,6 +389,8 @@ export interface Settings {
   auto_update_emulators: boolean;
   /// Leave the toy menus out of streams, recordings and screenshots.
   hide_menu_from_capture: boolean;
+  /// The toys whose first-time guide has been shown.
+  toy_guides_seen: Toy[];
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -411,6 +413,10 @@ export function setStartFullscreen(on: boolean): Promise<void> {
 
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
+}
+
+export function setToyGuideSeen(toy: Toy): Promise<void> {
+  return invoke("set_toy_guide_seen", { toy });
 }
 
 export function setHideMenuFromCapture(on: boolean): Promise<void> {

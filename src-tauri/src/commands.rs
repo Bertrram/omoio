@@ -175,6 +175,17 @@ pub fn set_hide_menu_from_capture(app: AppHandle, on: bool) -> Result<(), String
     settings.save(&file)
 }
 
+/// Keeps that `toy`'s first-time guide has been shown.
+#[tauri::command]
+pub fn set_toy_guide_seen(app: AppHandle, toy: String) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    if !settings.toy_guides_seen.contains(&toy) {
+        settings.toy_guides_seen.push(toy);
+    }
+    settings.save(&file)
+}
+
 /// Whether Big Picture is up, and whether a game is waiting behind it.
 #[tauri::command]
 pub fn big_picture(app: AppHandle) -> crate::big_picture::State {
