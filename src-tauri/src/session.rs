@@ -35,10 +35,21 @@ struct Ended {
     seconds: u64,
     /// How many of those are in the game's lasting total already.
     counted: u64,
+    /// Whether the game's window ever came.
+    opened: bool,
     stopped_by_us: bool,
     refused: Option<String>,
     process: Option<crate::process_watch::Watched>,
     began: std::time::SystemTime,
+}
+
+impl Ended {
+    /// What is still to go in the game's lasting total. Nothing for a game
+    /// whose window never came: the emulator can sit on a message that it
+    /// won't start it, and not every backend can tell (`refused_start`).
+    fn uncounted(&self) -> Option<u64> {
+        self.opened.then(|| self.seconds.saturating_sub(self.counted))
+    }
 }
 
 struct Running {
@@ -209,6 +220,7 @@ impl Session {
         inner.take().map(|r| Ended {
             seconds: r.started.elapsed().as_secs(),
             counted: r.counted,
+            opened: r.window.is_some(),
             stopped_by_us: r.stopped_by_us,
             playing: r.playing,
             notes: r.notes,
@@ -954,8 +966,8 @@ fn keep_session_log(
     let refusal = refused.as_ref().map(|refused| refused.shown.clone()).or(ended.refused.clone());
     // Before the session goes in sessions.json, which the totals start from
     // when they have no file yet, so it can't be counted from there as well.
-    if refusal.is_none() {
-        add_play(app, &ended.playing.title_id, ended.seconds.saturating_sub(ended.counted), ended_at);
+    if let Some(seconds) = ended.uncounted().filter(|_| refusal.is_none()) {
+        add_play(app, &ended.playing.title_id, seconds, ended_at);
     }
     let ours = refusal.is_some() || ended.stopped_by_us;
     // A refused game's log is still worth reading: RPCS3 logs why it
@@ -1132,6 +1144,28 @@ pub fn place(window: &WebviewWindow, session: &Session) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_game_whose_window_came_has_play_time() {
+        let session = Session::default();
+        let start = || {
+            let playing = Playing {
+                title_id: "SSPP52".into(),
+                title: "A game".into(),
+                console: crate::core::console::Console::Wii,
+            };
+            session.begin(crate::process_watch::Launched { pid: 1, process: None }, playing);
+        };
+
+        start();
+        let ended = Ended { seconds: 2400, ..session.end(1).unwrap() };
+        assert_eq!(ended.uncounted(), None);
+
+        start();
+        session.adopt_window(7);
+        let ended = Ended { seconds: 2400, counted: 2340, ..session.end(1).unwrap() };
+        assert_eq!(ended.uncounted(), Some(60));
+    }
 
     #[test]
     fn the_front_is_never_taken_from_another_program() {
