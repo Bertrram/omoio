@@ -35,7 +35,7 @@ function dayOf([year, month, day]: [number, number, number]): Date {
   return new Date(year, month - 1, day);
 }
 
-/// Its own picture from the player's game, or else Omoio's drawing of its
+/// Its own picture from the player's game, or else the icon of its
 /// element, in the element's colour.
 export function skylanderPicture(figure: UsedSkylander): HTMLElement {
   const spot = node("span", `sky-art tint-${figure.element ?? "none"}`);

@@ -28,20 +28,20 @@ export function renderTitlebar(): HTMLElement {
       <div class="wordmark" data-tauri-drag-region>${MARK}<span class="wide-only">Omoio</span></div>
       <nav class="places" aria-label="Places"></nav>
       <div class="top-actions" data-tauri-drag-region>
-        <button class="top-pad" id="top-pad">${icon("pad")}<span class="wide-only top-pad-name"></span></button>
+        <button class="top-pad" id="top-pad">${icon("gamepad-2")}<span class="wide-only top-pad-name"></span></button>
         <button class="btn top-btn" id="import-game" aria-label="Import game" title="Import game">${icon("plus")}<span class="wide-only">Import game</span></button>
-        <button class="btn top-btn" id="tb-big-picture" aria-label="Big Picture" title="Big Picture: full screen, for a TV and a controller. View and Menu together open it too.">${icon("screen")}<span class="wide-only">Big Picture</span></button>
+        <button class="btn top-btn" id="tb-big-picture" aria-label="Big Picture" title="Big Picture: full screen, for a TV and a controller. View and Menu together open it too.">${icon("tv")}<span class="wide-only">Big Picture</span></button>
       </div>
     </div>
     <div class="top-win">
       <button class="tb-btn" id="tb-minimize" aria-label="Minimize">
-        <svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1.2"/></svg>
+        ${icon("minus")}
       </button>
       <button class="tb-btn" id="tb-maximize" aria-label="Maximize">
-        <svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        ${icon("square")}
       </button>
       <button class="tb-btn close" id="tb-close" aria-label="Close">
-        <svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" stroke-width="1.2"/></svg>
+        ${icon("x")}
       </button>
     </div>
   `;

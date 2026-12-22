@@ -405,19 +405,6 @@ body {
   height: 52%;
 }
 
-/* Omoio's own icons leave more room around their shapes than the game's
-   symbols do, so they are drawn a little larger to match. */
-.portal-kind .portal-icon,
-.portal-tab .portal-icon {
-  width: 22px;
-  height: 22px;
-}
-
-.portal-art > .portal-icon {
-  width: 62%;
-  height: 62%;
-}
-
 /* How a swapper moves: the game's Swap Zone badge and its name, apart from
    the element and not in its colour. */
 .portal-move {

@@ -73,7 +73,7 @@ export function renderLibraryRail(): HTMLElement {
       foot.classList.toggle("gone", !games.some((game) => game.cover_source === "rawg"));
 
       const every = item(null, "All games");
-      every.insertAdjacentHTML("afterbegin", icon("home"));
+      every.insertAdjacentHTML("afterbegin", icon("layout-grid"));
       const count = document.createElement("span");
       count.className = "rail-n";
       count.textContent = String(games.length);

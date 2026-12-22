@@ -24,7 +24,7 @@ import {
   type Toy,
 } from "../api";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
-import { icon as barIcon } from "./icons";
+import { icon, type IconName } from "./icons";
 import type { CatalogueSelection } from "../state";
 import { openGameSettings } from "./gameSettingsSheet";
 import { openImportSheet } from "./importSheet";
@@ -50,33 +50,14 @@ function row(label: string, value: string, tone = ""): string {
   return `<div class="row"><span class="row-k">${label}</span><span class="row-v ${tone}">${value}</span></div>`;
 }
 
-/// Line icons for the page's rows, on the same 16-unit grid as icons.ts.
-const ICON = {
-  version: '<path d="M13.5 8a5.5 5.5 0 1 1-1.9-4.2M13 2v3.5h-3.5"/>',
-  saves: '<path d="M3 2.5h7.8l2.7 2.7v8.3H3z"/><path d="M5.5 2.5v3h4.5v-3M5.3 13.5V9.5h5.4v4"/>',
-  trophies: '<path d="M5 2.5h6v4a3 3 0 0 1-6 0zM5 4H2.8c0 2.2.9 3.4 2.6 3.6M11 4h2.2c0 2.2-.9 3.4-2.6 3.6M8 9.5v4M5.5 13.5h5"/>',
-  settings:
-    '<path d="M2.5 4.5h1.4M7.1 4.5h6.4M2.5 8h5.9M11.6 8h1.9M2.5 11.5h2.4M8.1 11.5h5.4"/><circle cx="5.5" cy="4.5" r="1.6"/><circle cx="10" cy="8" r="1.6"/><circle cx="6.5" cy="11.5" r="1.6"/>',
-  packs: '<rect x="1.6" y="5.7" width="12.8" height="4.6" rx="2.3" transform="rotate(-45 8 8)"/><path d="M6.6 6.6l2.8 2.8"/>',
-  portal: '<ellipse cx="8" cy="6.5" rx="5.5" ry="2.3"/><path d="M2.5 6.5v3c0 1.3 2.5 2.3 5.5 2.3s5.5-1 5.5-2.3v-3"/>',
-  pictures: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>',
-  folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
-  remove: '<circle cx="8" cy="8" r="5.8"/><path d="M5.4 8h5.2"/>',
-  chevron: '<path d="M6 3.5L10.5 8 6 12.5"/>',
-};
-
-function icon(paths: string, className = "d-ico"): string {
-  return `<svg class="${className}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
-}
-
 /// A row's name, and under it what pressing it is for.
 function rowWords(label: string, hint = ""): string {
   return `<span class="d-words"><span class="d-row-k">${label}</span>${hint ? `<span class="d-row-h">${hint}</span>` : ""}</span>`;
 }
 
 /// A row that opens a sheet, with where things stand on its right.
-function listRow(id: string, paths: string, label: string, hint?: string): string {
-  return `<button class="d-row" id="detail-${id}">${icon(paths)}${rowWords(label, hint)}<span class="d-row-v"></span>${icon(ICON.chevron, "d-chev")}</button>`;
+function listRow(id: string, name: IconName, label: string, hint?: string): string {
+  return `<button class="d-row" id="detail-${id}">${icon(name, "d-ico")}${rowWords(label, hint)}<span class="d-row-v"></span>${icon("chevron-right", "d-chev")}</button>`;
 }
 
 /// For a game played in Omoio, the line under its list's rating. The rating
@@ -228,15 +209,15 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       <div class="fact${game.last_played ? "" : " gone"}"><span class="fact-k">Play time</span><span class="fact-v mono">${playTimeText(game.played_seconds)}</span></div>
       <div class="fact gone" id="detail-trophies-fact"><span class="fact-k">Trophies</span><span class="fact-v mono"></span></div>
       <div class="playbar-end">
-        <button class="btn" id="detail-settings-top">${barIcon("settings")}Game settings</button>
-        <button class="btn" id="detail-controls">${barIcon("pad")}Controls</button>
+        <button class="btn" id="detail-settings-top">${icon("settings-2")}Game settings</button>
+        <button class="btn" id="detail-controls">${icon("gamepad-2")}Controls</button>
       </div>
     </div>
     <div class="start-says"><div class="note" id="detail-note" role="status"></div></div>
     <div class="game-cols">
       <div>
         <section class="set-card gone" id="detail-portal">
-          <h2 class="card-h">${icon(ICON.portal)}<span id="detail-portal-h"></span></h2>
+          <h2 class="card-h">${icon("toy-brick", "d-ico")}<span id="detail-portal-h"></span></h2>
           <div class="note plain gone" id="detail-no-portal"></div>
           <div class="note plain gone" id="detail-figures"></div>
           <div class="gone" id="detail-menu">
@@ -247,10 +228,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             </ol>
             <div class="d-list">
               <button class="d-row" id="detail-portal-button">
-                ${barIcon("pad")}${rowWords("Button that opens it", "The same one in every toy game. Press here, then the button you want.")}<span class="d-key menu-key"></span>
+                ${icon("gamepad-2")}${rowWords("Button that opens it", "The same one in every toy game. Press here, then the button you want.")}<span class="d-key menu-key"></span>
               </button>
               <button class="d-row" id="detail-pictures">
-                ${icon(ICON.pictures)}${rowWords("Figure pictures", " ")}<span class="d-row-v"></span>
+                ${icon("image", "d-ico")}${rowWords("Figure pictures", " ")}<span class="d-row-v"></span>
                 <span class="d-row-bar gone"><span class="d-row-fill"></span></span>
               </button>
             </div>
@@ -262,10 +243,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         <section class="set-card" id="detail-list-card">
           <h2 class="card-h">This game</h2>
           <div class="d-list" id="detail-list">
-            ${listRow("settings", ICON.settings, "Game settings", "Picture, sound and speed, for this game only")}
-            ${listRow("packs", ICON.packs, "Community packs", "Fixes and extras other players made")}
-            ${listRow("update", ICON.version, "Game version", "Look for official updates")}
-            ${listRow("saves", ICON.saves, "Saved games", "Copy them, or put a copy back")}
+            ${listRow("settings", "settings-2", "Game settings", "Picture, sound and speed, for this game only")}
+            ${listRow("packs", "puzzle", "Community packs", "Fixes and extras other players made")}
+            ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
+            ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
           </div>
           <div class="note plain" id="detail-list-note" role="status"></div>
         </section>
@@ -287,8 +268,8 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         </section>
         <section class="set-card">
           <div class="d-list">
-            <button class="d-row" id="detail-reveal">${icon(ICON.folder)}${rowWords("Show files")}</button>
-            <button class="d-row" id="detail-remove">${icon(ICON.remove)}${rowWords("Remove from library", game.set_up ? "The game's files stay where they are" : "")}</button>
+            <button class="d-row" id="detail-reveal">${icon("folder-open", "d-ico")}${rowWords("Show files")}</button>
+            <button class="d-row" id="detail-remove">${icon("trash-2", "d-ico")}${rowWords("Remove from library", game.set_up ? "The game's files stay where they are" : "")}</button>
           </div>
         </section>
       </div>
@@ -842,7 +823,7 @@ export function renderDetail(): HTMLElement {
     <div class="d-hero">
       <div class="d-art"></div>
       <button class="d-close" aria-label="Close">
-        <svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" stroke-width="1.4"/></svg>
+        ${icon("x")}
       </button>
     </div>
     <div class="d-body"></div>

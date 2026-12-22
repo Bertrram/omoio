@@ -23,7 +23,7 @@ function pageRow(entry: Entry): HTMLElement {
   link.innerHTML = `
     ${icon(entry.icon)}
     <span class="d-words"><span class="d-row-k"></span><span class="d-row-h"></span></span>
-    ${icon("chevron")}
+    ${icon("chevron-right")}
   `;
   link.querySelector(".d-row-k")!.textContent = entry.label;
   link.querySelector(".d-row-h")!.textContent = entry.hint;

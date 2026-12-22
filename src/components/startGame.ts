@@ -1,10 +1,10 @@
 import { getFirmwareVersion, launchGame, launchWarning, type Game } from "../api";
 import { firmwareActions } from "./firmware";
+import { icon } from "./icons";
 import { store } from "../state";
 
 /// What goes inside every Play button.
-export const PLAY =
-  '<svg viewBox="0 0 12 14" fill="currentColor" aria-hidden="true"><path d="M1 1l10 6-10 6z"/></svg><span>Play</span>';
+export const PLAY = `${icon("play")}<span>Play</span>`;
 
 /// Makes `play` start a game, with everything that can come before it: a
 /// warning when nobody can answer the game, the firmware a PS3 game needs,

@@ -26,6 +26,7 @@ import {
   type Trophies,
 } from "../api";
 import { fitCovers, placeholderArt, tint } from "../components/art";
+import { icon, type IconName } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, LIBRARY_SORTS, playedText, whenText, type LibrarySort } from "../playTime";
@@ -60,14 +61,6 @@ const MARK = `<svg viewBox="0 0 1254 1254" fill="currentColor" fill-rule="evenod
   <path d="M342 222l-60 26-40 27-16 27-6 24v610l6 24 16 27 40 27 61 26-14-24-9-30-1-30V282l1-30 9-30z"/>
   <path d="M396 205l-30 29-10 40v686l10 40 30 29 56 12h439l56-12 45-29 30-40 11-40v-82h-49l-25-5-16-21v-95l16-21 25-5h49V404h-52l-25-5-16-21v-95l16-21 25-5h52v-77l-11-40-30-40-45-29-56-12H452zM575 429h20l33 12 249 147 22 26 8 30v17l-8 30-22 26-249 147-33 12h-20l-33-12-22-26-8-30V475l8-30 22-26z"/>
 </svg>`;
-
-const PLAY_ICON = `<svg viewBox="0 0 12 14" fill="currentColor" aria-hidden="true"><path d="M1.5 1.2 11 7l-9.5 5.8z"/></svg>`;
-const CHECK_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>`;
-const PAD_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.4l-.9 4.3a2.3 2.3 0 0 1-4 1L14.6 16H9.4L7 17.7a2.3 2.3 0 0 1-4-1l-.9-4.3A4.5 4.5 0 0 1 7.5 7z"/><path d="M7.8 10v3.2M6.2 11.6h3.2"/><circle cx="15.6" cy="10.8" r=".6" fill="currentColor"/><circle cx="17.2" cy="12.6" r=".6" fill="currentColor"/></svg>`;
-const LIBRARY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8.5 4v16"/></svg>`;
-const SKYLANDERS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="7.5" r="3.9"/><path d="M6.3 15.9a6.3 6.3 0 0 1 11.4 0"/><ellipse cx="12" cy="18.3" rx="9" ry="2.7"/></svg>`;
-const SETTINGS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="var(--raise)"/><circle cx="15" cy="12" r="2.2" fill="var(--raise)"/><circle cx="10" cy="17" r="2.2" fill="var(--raise)"/></svg>`;
-const SYSTEM_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></svg>`;
 
 /// The narrowest picture shown sharp behind a game, in its own pixels.
 const SHARP_WIDTH = 1280;
@@ -579,7 +572,7 @@ function pick(title: string, choices: Choice[], chosen: string): Promise<string 
       button.dataset.hint = "Choose";
       button.append(h("span", "", choice.label));
       if (on) {
-        button.insertAdjacentHTML("beforeend", CHECK_ICON);
+        button.insertAdjacentHTML("beforeend", icon("check"));
         ticked = button;
       }
       list.append(button);
@@ -705,7 +698,7 @@ function tick(): void {
 /// Which pads are plugged in, in the corner, as a console shows it.
 function drawPadBadge(): void {
   padBadge.classList.toggle("none", pads.length === 0);
-  padBadge.innerHTML = PAD_ICON;
+  padBadge.innerHTML = icon("gamepad-2");
   padBadge.append(
     h("span", "", pads.length === 0 ? "No controller" : pads.length === 1 ? pads[0].name : `${pads.length} controllers`)
   );
@@ -873,7 +866,7 @@ function nowPlaying(): HTMLElement | null {
   words.append(h("div", "bp-now-label", "Now playing"), h("div", "bp-now-title", playing.title));
   const actions = h("div", "bp-now-actions");
   const resumeButton = navButton("bp-btn primary", "now:resume", () => void resume(), "now");
-  resumeButton.innerHTML = `${PLAY_ICON}<span>Resume</span>`;
+  resumeButton.innerHTML = `${icon("play")}<span>Resume</span>`;
   resumeButton.dataset.hint = "Resume";
   const quit = navButton("bp-btn", "now:quit", quitGame, "now");
   quit.textContent = quitting ? "Quitting…" : "Quit game";
@@ -891,24 +884,24 @@ function nowPlaying(): HTMLElement | null {
 /// controllers and this computer, as a console keeps them beside its games.
 function moreRow(): HTMLElement {
   const count = games().length;
-  const cards: [string, string, string, string, () => void][] = [
-    ["library", "Library", `${count} ${count === 1 ? "game" : "games"}`, LIBRARY_ICON, () => go("library")],
-    ["settings", "Settings", "Big Picture, covers, region", SETTINGS_ICON, () => openSettings("general")],
+  const cards: [string, string, string, IconName, () => void][] = [
+    ["library", "Library", `${count} ${count === 1 ? "game" : "games"}`, "library", () => go("library")],
+    ["settings", "Settings", "Big Picture, covers, region", "settings", () => openSettings("general")],
     [
       "controllers",
       "Controllers",
       pads.length === 0 ? "None plugged in" : pads.length === 1 ? pads[0].name : `${pads.length} plugged in`,
-      PAD_ICON,
+      "gamepad-2",
       () => openSettings("controllers"),
     ],
-    ["system", "System", "Computer and emulators", SYSTEM_ICON, () => openSettings("system")],
+    ["system", "System", "Computer and emulators", "cpu", () => openSettings("system")],
   ];
   if (store.get().showsSkylanders) {
-    cards.splice(1, 0, ["skylanders", "Skylanders", "Levels, gold and time played", SKYLANDERS_ICON, () => open(skylandersScreen(kit, cap))]);
+    cards.splice(1, 0, ["skylanders", "Skylanders", "Levels, gold and time played", "person-standing", () => open(skylandersScreen(kit, cap))]);
   }
-  const items = cards.map(([id, title, sub, icon, run]) => {
+  const items = cards.map(([id, title, sub, mark, run]) => {
     const card = navButton("bp-card", `more:${id}`, run, "more");
-    card.innerHTML = `<span class="bp-card-icon">${icon}</span>`;
+    card.innerHTML = `<span class="bp-card-icon">${icon(mark)}</span>`;
     const words = h("span", "bp-card-words");
     words.append(h("span", "bp-card-title", title), h("span", "bp-card-sub", sub));
     card.append(words);
@@ -1071,7 +1064,7 @@ function gamePage(titleId: string, section: Section): Screen {
         running ? void resume() : void play(game)
       );
       primary.dataset.game = titleId;
-      primary.innerHTML = `${PLAY_ICON}<span>${running ? "Resume" : "Play"}</span>`;
+      primary.innerHTML = `${icon("play")}<span>${running ? "Resume" : "Play"}</span>`;
       primary.dataset.hint = running ? "Resume" : "Play";
       if (!running && !playable(game)) primary.setAttribute("aria-disabled", "true");
       actions.append(primary);

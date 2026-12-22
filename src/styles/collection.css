@@ -276,7 +276,6 @@
 .fig-have svg {
   width: 13px;
   height: 13px;
-  stroke-width: 2.4;
 }
 .fig-name,
 .fig-facts {
@@ -528,11 +527,7 @@
   stroke: var(--brand-lit);
 }
 .path .tick {
-  fill: none;
-  stroke: var(--on-brand);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  color: var(--on-brand);
 }
 .path-names {
   display: flex;

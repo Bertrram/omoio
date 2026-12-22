@@ -15,8 +15,6 @@ import {
 import { icon } from "../components/icons";
 import { place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
-import adventureIcon from "../icons/adventures.svg";
-import itemIcon from "../icons/items.svg";
 import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
@@ -38,7 +36,7 @@ interface Entry {
   section: Section[];
   tint: string;
   picture: string | null;
-  /// Omoio's drawing, for one with no picture.
+  /// Its icon, for one with no picture.
   mark: string;
   saved: boolean;
   /// How far each of its files has come, by name, the most played first.
@@ -101,11 +99,6 @@ function symbol(element: string): HTMLElement {
 }
 
 function kindMark(kind: (typeof ALSO)[number][0]): HTMLElement {
-  if (kind === "item" || kind === "adventure") {
-    const mark = node("span", "fig-symbol drawn");
-    mark.append(image(kind === "item" ? itemIcon : adventureIcon));
-    return mark;
-  }
   const mark = node("span", `fig-symbol drawn tint-${kind}`);
   mark.innerHTML = svg(kind === "crystal" ? ELEMENT_MARKS.crystal : KIND_MARKS[kind]);
   return mark;
@@ -196,7 +189,7 @@ function otherHalf({ figure }: Entry): Entry | undefined {
   return entries.find((entry) => entry.key === key);
 }
 
-/// Its picture on its element's light, or Omoio's drawing over a portal.
+/// Its picture on its element's light, or its icon over a portal.
 function art(entry: Entry, className: string): HTMLElement {
   const spot = node("span", `${className} tint-${entry.tint}${entry.saved ? "" : " not"}`);
   const drawing = `<svg viewBox="0 0 100 100" aria-hidden="true"><ellipse class="ring" cx="50" cy="79" rx="31" ry="8.5"/><svg x="29" y="24" width="42" height="42" viewBox="0 0 24 24">${entry.mark}</svg></svg>`;
@@ -286,7 +279,7 @@ function details(entry: Entry): HTMLElement[] {
   const top = art(entry, "fig-big");
   const other = otherHalf(entry);
   const close = node("button", "fig-close");
-  close.innerHTML = icon("close");
+  close.innerHTML = icon("x");
   close.setAttribute("aria-label", "Close");
   close.onclick = () => show(null);
   top.append(close);
@@ -415,7 +408,7 @@ function drawRail(): void {
   const also = ALSO.flatMap(([kind, label]) => item(kind, kindMark(kind), label));
   if (section !== "every" && count(section)[1] === 0) section = "every";
   list.replaceChildren(
-    ...item("every", icon("home"), "Every element"),
+    ...item("every", icon("layout-grid"), "Every element"),
     ...(elements.length > 0 ? [node("div", "rail-h", "Elements"), ...elements] : []),
     ...(also.length > 0 ? [node("div", "rail-h", "Also"), ...also] : [])
   );

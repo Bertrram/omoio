@@ -273,9 +273,9 @@ button {
 .tb-btn:focus-visible {
   outline-offset: -2px;
 }
-.tb-btn svg {
-  width: 10px;
-  height: 10px;
+.tb-btn .ico {
+  width: 14px;
+  height: 14px;
 }
 @media (hover: hover) and (pointer: fine) {
   .place:hover,
@@ -749,7 +749,6 @@ button {
 .setup-n .ico {
   width: 12px;
   height: 12px;
-  stroke-width: 2.2;
 }
 .now .setup-n {
   background: var(--brand);
@@ -2738,8 +2737,8 @@ body:has(.emu-updating) .omoio-update {
   font-weight: 600;
 }
 .back .ico {
-  width: 12px;
-  transform: scaleX(-1);
+  width: 14px;
+  height: 14px;
 }
 @media (hover: hover) and (pointer: fine) {
   .back:hover {

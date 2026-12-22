@@ -1,3 +1,4 @@
+import { lines } from "../components/icons";
 import { image, node } from "./dom";
 
 /// What the menu is doing or has done, shown as a card in the corner of the
@@ -18,14 +19,14 @@ export interface Notice {
 
 const NOTICE_LASTS: Partial<Record<Notice["kind"], number>> = { done: 3500, problem: 8000, info: 5000 };
 
-/// Each kind's mark: a tick for done and an arrow for a hint, the shapes
+/// Each kind's mark: a tick for done and a thumb for a hint, the icons
 /// the portal menu's tiles use for "On the portal" and "Top picked" (BADGES
 /// in src/portal.ts).
 export const NOTICE_SHAPES: Record<Exclude<Notice["kind"], "working">, string> = {
-  done: `<path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
-  problem: `<path d="M12 6v7.5M12 18h.01" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
-  hint: `<path d="M12 3.5 20 13h-5v7.5H9V13H4z" fill="currentColor"/>`,
-  info: `<path d="M12 11v6.5M12 6.5h.01" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+  done: lines("check"),
+  problem: lines("triangle-alert"),
+  hint: lines("thumbs-up"),
+  info: lines("info"),
 };
 
 const card = node("div", "portal-notice");

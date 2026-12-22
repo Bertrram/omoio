@@ -1,5 +1,6 @@
 import type { UsedSkylander } from "../api";
 import { node } from "../menu/dom";
+import { lines } from "./icons";
 
 /// A Skylander's upgrades as the path they are: what every one can buy
 /// along the top, then the way it took, to the left or the right as the
@@ -27,7 +28,7 @@ function stops(at: number[], y: number, bought: boolean[]): string {
     .map(
       (x, n) =>
         `<g class="${bought[n] ? "on" : ""}"><circle cx="${x}" cy="${y}" r="12"/>${
-          bought[n] ? `<path class="tick" d="M${x - 5} ${y + 0.5}l3.5 3.5 6.5-7"/>` : ""
+          bought[n] ? `<g class="tick" transform="translate(${x - 7.5} ${y - 7.5}) scale(.625)">${lines("check")}</g>` : ""
         }</g>`
     )
     .join("");

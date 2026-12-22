@@ -542,7 +542,7 @@ export async function renderController(): Promise<View> {
   if (game && store.get().selected === scope) {
     const back = document.createElement("button");
     back.className = "back";
-    back.innerHTML = `${icon("chevron")}Back to the game`;
+    back.innerHTML = `${icon("arrow-left")}Back to the game`;
     back.onclick = () => store.setView("library");
     content.append(back);
   }

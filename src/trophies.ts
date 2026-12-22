@@ -45,7 +45,7 @@ export function trophyGroups(trophies: Trophies): { heading: string; set: string
 export function trophyGrade(grade: NonNullable<Trophy["grade"]>): HTMLElement {
   const made = document.createElement("span");
   made.className = `tro-grade ${grade}`;
-  made.innerHTML = `${icon("cup")}<span>${grade[0].toUpperCase()}${grade.slice(1)}</span>`;
+  made.innerHTML = `${icon("trophy")}<span>${grade[0].toUpperCase()}${grade.slice(1)}</span>`;
   return made;
 }
 

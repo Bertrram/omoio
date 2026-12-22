@@ -108,7 +108,7 @@ function trophyRow({ game, set, trophy }: Won, named = false): HTMLElement {
     const { name, detail } = known ? trophy : HIDDEN_TROPHY;
     const picture = node("span", `tro-art ${trophy.grade ?? ""}`);
     // Omoio's own cup, for a set whose pictures can't be read.
-    const drawn = () => (picture.innerHTML = icon(known ? "cup" : "lock"));
+    const drawn = () => (picture.innerHTML = icon(known ? "trophy" : "lock"));
     if (known) {
       const own = trophyPicture(game.title_id, set, trophy);
       own.onerror = drawn;
@@ -213,7 +213,7 @@ function everyGame(): HTMLElement[] {
     words.append(node("b", "", row.game.title), node("span", "", said));
     line.append(cover(row.game, "tro-thumb"), words);
     if (row.trophies?.sets.length) line.append(bar(percent(row)), node("span", "tro-when", trophyProgress(row.trophies).text));
-    line.insertAdjacentHTML("beforeend", icon("chevron"));
+    line.insertAdjacentHTML("beforeend", icon("chevron-right"));
     line.onclick = () => openGame(row.game.title_id);
     list.append(line);
   }
@@ -253,7 +253,7 @@ function drawRail(): void {
   // A game's page can ask for it before anything is read.
   if (read && !rows.some(({ game }) => game.title_id === open)) open = null;
   list.replaceChildren(
-    ...(rows.length > 0 ? [railItem(icon("cup"), "Every game", String(total), open === null, () => openGame(null))] : []),
+    ...(rows.length > 0 ? [railItem(icon("trophy"), "Every game", String(total), open === null, () => openGame(null))] : []),
     ...(some.length > 0 ? [node("div", "rail-h", "Your PS3 games")] : []),
     ...some.map((row) =>
       railItem(cover(row.game, "thumb"), row.game.title, count(row), row.game.title_id === open, () => openGame(row.game.title_id))

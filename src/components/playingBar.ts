@@ -35,7 +35,7 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
     <span class="playing-note" role="status"></span>
     <div class="playing-actions">
       <button class="btn gone" id="open-portal" title="Insert or Tab on the keyboard opens and closes it too.">
-        ${icon("portal")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">Insert</span>
+        ${icon("toy-brick")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">Insert</span>
       </button>
       <button class="btn" id="toggle-fullscreen"><span></span><span class="cap">F11</span></button>
       <button class="btn danger" id="stop-game">Stop</button>
