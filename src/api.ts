@@ -951,6 +951,11 @@ export function controllerView(titleId: string): Promise<ControllerView> {
   return invoke("controller_view", { titleId });
 }
 
+/// Whether Steam is open, which can keep a pad to itself.
+export function steamRunning(): Promise<boolean> {
+  return invoke("steam_running");
+}
+
 export function setUpController(titleId: string): Promise<void> {
   return invoke("set_up_controller", { titleId });
 }

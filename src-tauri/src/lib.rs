@@ -195,6 +195,7 @@ pub fn run() {
             commands::portal_game,
             commands::portal_made_figures,
             commands::pads_held,
+            commands::steam_running,
             commands::figure_characters,
             commands::portal_create,
             commands::portal_button,
