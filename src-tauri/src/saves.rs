@@ -13,6 +13,7 @@
 //! laid out that way from the start, with the RPCS3 user as the name.
 
 use crate::backends::{EmulatorBackend, SaveFolder};
+use crate::core::console::Console;
 use crate::core::library::Game;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -77,6 +78,133 @@ pub fn forget(app: &AppHandle, title_id: &str, made: u64) -> Result<(), String> 
     let dir = backups_dir(app, title_id)?.join(made.to_string());
     if dir.is_dir() {
         std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The file beside the saves in a copy taken out of Omoio, saying which game
+/// they are for.
+const LABEL: &str = "omoio-saves.json";
+
+/// Whose saves a copy taken out of Omoio holds.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Label {
+    console: Console,
+    /// `EmulatorBackend::save_id`.
+    game: String,
+    title: String,
+    made: u64,
+}
+
+/// Copies a backup into a folder of its own in `into`, a folder the user
+/// picked, and says what that folder is called.
+pub fn take_out(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made: u64, into: &Path) -> Result<String, String> {
+    let label = Label {
+        console: game.console,
+        game: backend.save_id(app, game).ok_or(NO_ID)?,
+        title: game.title.clone(),
+        made,
+    };
+    take_out_in(&backups_dir(app, &game.title_id)?, &label, into)
+}
+
+/// Brings in a copy taken out of Omoio, here or on another PC, as one more
+/// backup of this game. The game's saves are untouched until it is restored,
+/// which copies them aside first.
+pub fn bring_in(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, from: &Path) -> Result<Backup, String> {
+    let id = backend.save_id(app, game).ok_or(NO_ID)?;
+    bring_in_from(from, &backups_dir(app, &game.title_id)?, game.console, &id, &|part, save| {
+        backend.save_folder(app, game, part).is_some() && backend.is_save_of(game, save)
+    })
+}
+
+const NO_ID: &str = "Omoio doesn't know this game's own id yet, which its saves go by. Start the game once, then try again.";
+
+fn take_out_in(backups: &Path, label: &Label, into: &Path) -> Result<String, String> {
+    let from = backups.join(label.made.to_string());
+    if !from.is_dir() {
+        return Err("That backup isn't there any more.".into());
+    }
+    let day = crate::omoio_log::stamp(label.made.saturating_mul(1000));
+    let name = format!("{} saves {}", crate::start_game::file_name(&label.title), day.split(' ').next().unwrap_or_default());
+    let name = (1..)
+        .map(|n| if n == 1 { name.clone() } else { format!("{name} ({n})") })
+        .find(|name| !into.join(name).exists())
+        .unwrap_or(name);
+    let folder = into.join(name.trim());
+    let copied = copy_whole(&from, &folder).and_then(|()| {
+        let text = serde_json::to_string_pretty(label).map_err(|e| e.to_string())?;
+        std::fs::write(folder.join(LABEL), text).map_err(|e| e.to_string())
+    });
+    if let Err(why) = copied {
+        // Made just now, so nothing of the user's is in it.
+        let _ = std::fs::remove_dir_all(&folder);
+        crate::omoio_log::line(&format!("couldn't copy saves out: {why}"));
+        return Err("Couldn't copy the saves there. Check that the drive has room and can be written to.".into());
+    }
+    Ok(folder.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
+/// `belongs` says whether a save in a part, by the part's name, can be the
+/// game's.
+fn bring_in_from(
+    from: &Path,
+    backups: &Path,
+    console: Console,
+    id: &str,
+    belongs: &dyn Fn(&str, &Path) -> bool,
+) -> Result<Backup, String> {
+    let label: Label = std::fs::read(from.join(LABEL)).ok().and_then(|text| serde_json::from_slice(&text).ok()).ok_or(
+        "That folder doesn't say which game its saves are for. Pick a folder that Copy to a folder made.",
+    )?;
+    if label.console != console || !label.game.eq_ignore_ascii_case(id) {
+        return Err(format!("Those saves are for {}. Bring them in on that game's page.", label.title));
+    }
+    let entries = |dir: &Path| -> Result<Vec<PathBuf>, String> {
+        let found: Result<Vec<_>, _> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.map(|e| e.map(|e| e.path())).collect();
+        found.map_err(|e| e.to_string())
+    };
+    let parts: Vec<PathBuf> = entries(from)?.into_iter().filter(|path| path.is_dir()).collect();
+    let mut saves = 0;
+    for part in &parts {
+        let kept_as = part.file_name().unwrap_or_default().to_string_lossy();
+        for save in entries(part)? {
+            if !belongs(&kept_as, &save) {
+                return Err("Something in that folder isn't a save of this game, so nothing was brought in.".into());
+            }
+            saves += 1;
+        }
+    }
+    if saves == 0 {
+        return Err("There are no saves in that folder.".into());
+    }
+
+    let mut made = label.made.min(now());
+    while backups.join(made.to_string()).exists() {
+        made += 1;
+    }
+    // Under a name `list` passes over until all of it is here.
+    let coming = backups.join("coming");
+    let _ = std::fs::remove_dir_all(&coming);
+    let brought = parts
+        .iter()
+        .try_for_each(|part| copy_whole(part, &coming.join(part.file_name().unwrap_or_default())))
+        .and_then(|()| std::fs::rename(&coming, backups.join(made.to_string())).map_err(|e| e.to_string()));
+    if let Err(why) = brought {
+        let _ = std::fs::remove_dir_all(&coming);
+        crate::omoio_log::line(&format!("couldn't bring saves in: {why}"));
+        return Err("Couldn't copy those saves in. Check that the drive is still there, then try again.".into());
+    }
+    let (bytes, saves) = measure(&backups.join(made.to_string()));
+    Ok(Backup { made, bytes, saves })
+}
+
+/// Copies a folder and makes sure all of it came: `copy_tree` passes over
+/// what it can't list.
+fn copy_whole(from: &Path, to: &Path) -> Result<(), String> {
+    copy_tree(from, to)?;
+    if size(from) != size(to) {
+        return Err("the copy came out another size".into());
     }
     Ok(())
 }
@@ -447,6 +575,58 @@ mod tests {
 
         assert!(restore_in(&tree.0.join("backups"), 100, &now, &folder_for, &by_name).is_err());
         assert_eq!(tree.read("card/a.gci"), b"now");
+    }
+
+    /// A backup taken out and what `bring_in_from` makes of it elsewhere.
+    fn taken_out(tree: &Tree) -> PathBuf {
+        tree.file("backups/100/00000001/BLES01234/DATA.BIN", b"level 20");
+        tree.file("backups/100/00000001/BLES01234-AUTO/deep/DATA.BIN", b"auto");
+        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro: A Game".into(), made: 100 };
+        std::fs::create_dir_all(tree.0.join("usb")).unwrap();
+        let name = take_out_in(&tree.0.join("backups"), &label, &tree.0.join("usb")).unwrap();
+        assert_eq!(name, "Spyro A Game saves 1970-01-01");
+        tree.0.join("usb").join(name)
+    }
+
+    fn mine(part: &str, save: &Path) -> bool {
+        part == "00000001" && crate::backends::rpcs3::saves::is_save_of("BLES01234", save)
+    }
+
+    #[test]
+    fn a_copy_taken_out_comes_back_in_as_a_backup() {
+        let tree = Tree::new("out-and-in");
+        let out = taken_out(&tree);
+        let other_pc = tree.0.join("other");
+
+        let brought = bring_in_from(&out, &other_pc, Console::Ps3, "BLES01234", &mine).unwrap();
+
+        assert_eq!(brought, Backup { made: 100, bytes: 12, saves: 2 });
+        assert_eq!(list_in(&other_pc), [brought]);
+        assert_eq!(tree.read("other/100/00000001/BLES01234/DATA.BIN"), b"level 20");
+        assert_eq!(tree.read("other/100/00000001/BLES01234-AUTO/deep/DATA.BIN"), b"auto");
+        assert!(!tree.has("other/100/omoio-saves.json") && !tree.has("other/coming"));
+        // Beside the ones already there, never over them, and out again
+        // under a name of its own.
+        assert_eq!(bring_in_from(&out, &other_pc, Console::Ps3, "BLES01234", &mine).unwrap().made, 101);
+        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro: A Game".into(), made: 100 };
+        let again = take_out_in(&tree.0.join("backups"), &label, &tree.0.join("usb")).unwrap();
+        assert_eq!(again, "Spyro A Game saves 1970-01-01 (2)");
+    }
+
+    #[test]
+    fn saves_that_arent_this_games_are_not_brought_in() {
+        let tree = Tree::new("not-mine");
+        let out = taken_out(&tree);
+        let into = tree.0.join("other");
+        let bring = |from: &Path, console, id: &str| bring_in_from(from, &into, console, id, &mine).unwrap_err();
+
+        assert!(bring(&out, Console::Ps3, "BLES09999").contains("Spyro: A Game"));
+        assert!(bring(&out, Console::Wii, "BLES01234").contains("Spyro: A Game"));
+        assert!(bring(&tree.0.join("backups/100"), Console::Ps3, "BLES01234").contains("doesn't say which game"));
+        // Labelled for this game with another's save in it.
+        std::fs::create_dir_all(out.join("00000001/BLES09999")).unwrap();
+        assert!(bring(&out, Console::Ps3, "BLES01234").contains("isn't a save of this game"));
+        assert!(!into.exists(), "nothing was written");
     }
 
     #[test]

@@ -194,6 +194,11 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
         return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
 
+    // Windows won't replace a program that runs, and part of it would be new.
+    if !super::dolphin::install::copies(&exe_path(&app)?).1.is_empty() {
+        let _ = std::fs::remove_file(&zip_path);
+        return Err("Close Cemu first. It can't be replaced while it runs.".to_string());
+    }
     emit(&app, "extracting", 0, 1);
     let (from, into) = (zip_path.clone(), dir.clone());
     tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
@@ -220,6 +225,8 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
 
 /// The release zip holds one folder, such as `Cemu_2.6/`, around everything.
 /// It is dropped, so Cemu.exe sits in Omoio's folder whatever the version.
+/// Nothing is ever unpacked into `portable`, where the saves, settings and
+/// keys are, so installing again can't touch them.
 fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|_| "The Cemu download is damaged. Try again.".to_string())?;
@@ -232,6 +239,9 @@ fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
         let Some(inner) = without_top_folder(&name) else {
             continue;
         };
+        if inner.components().next().is_some_and(|first| first.as_os_str().eq_ignore_ascii_case("portable")) {
+            continue;
+        }
         let target = dest.join(inner);
         if entry.is_dir() {
             std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
@@ -1520,6 +1530,10 @@ impl super::EmulatorBackend for Cemu {
         save_folder_in(&mlc_folder(&install_dir(app).ok()?.join("portable")), &title_id, kept_as)
     }
 
+    fn save_id(&self, app: &AppHandle, game: &Game) -> Option<String> {
+        title_id_for(app, game)
+    }
+
     fn portal_figures(&self, pid: u32) -> Result<Vec<String>, String> {
         portal::figures(pid)
     }
@@ -2603,6 +2617,37 @@ Deluxe");
         write_first_settings(&dir).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("settings.xml")).unwrap(), "mine");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unpacking_again_replaces_the_program_and_leaves_portable() {
+        use std::io::Write;
+        let root = std::env::temp_dir().join(format!("omoio-cemu-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let cemu = root.join("cemu");
+        let save = cemu.join("portable/mlc01/usr/save/00050000/10181f00/user/80000001");
+        std::fs::create_dir_all(&save).unwrap();
+        std::fs::write(save.join("save.dat"), "level 20").unwrap();
+        std::fs::write(cemu.join("portable/keys.txt"), "mine").unwrap();
+        std::fs::write(cemu.join("Cemu.exe"), "broken").unwrap();
+        let zip_path = root.join("new.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        for (name, text) in [
+            ("Cemu_2.6/Cemu.exe", "new"),
+            ("Cemu_2.6/portable/keys.txt", "theirs"),
+            ("Cemu_2.6/Portable/mlc01/usr/save/00050000/10181f00/user/80000001/save.dat", "empty"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+
+        unpack(&zip_path, &cemu).unwrap();
+
+        assert_eq!(std::fs::read_to_string(cemu.join("Cemu.exe")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(cemu.join("portable/keys.txt")).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(save.join("save.dat")).unwrap(), "level 20");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

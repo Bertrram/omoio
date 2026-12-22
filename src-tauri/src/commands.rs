@@ -215,6 +215,25 @@ pub fn set_buttons_shown_as(app: AppHandle, kind: String) -> Result<(), String> 
     settings.save(&file)
 }
 
+#[tauri::command]
+pub fn set_hide_menu_from_capture(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    settings.hide_menu_from_capture = on;
+    settings.save(&file)
+}
+
+/// Keeps that `toy`'s first-time guide has been shown.
+#[tauri::command]
+pub fn set_toy_guide_seen(app: AppHandle, toy: String) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    if !settings.toy_guides_seen.contains(&toy) {
+        settings.toy_guides_seen.push(toy);
+    }
+    settings.save(&file)
+}
+
 /// Whether Big Picture is up, and whether a game is waiting behind it.
 #[tauri::command]
 pub fn big_picture(app: AppHandle) -> crate::big_picture::State {
@@ -768,6 +787,21 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<String> {
     crate::controllers::launch_warning(&app, backend, &game.title_id)
 }
 
+/// The game Omoio was started for, by a shortcut or the command line, handed
+/// out once.
+#[tauri::command]
+pub fn asked_game(app: AppHandle) -> Result<Option<String>, String> {
+    crate::start_game::asked(&Library::load(&library_path(&app)?))
+}
+
+/// Puts a shortcut on the desktop that opens Omoio and starts this game.
+#[tauri::command]
+pub async fn make_shortcut(app: AppHandle, title_id: String) -> Result<(), String> {
+    let (_, game) = game_and_emulator(&app, &title_id)?;
+    let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
+    crate::start_game::make_shortcut(&desktop, &game)
+}
+
 /// Off the window's thread: the game before may take a few seconds to close
 /// (`Session::stop`).
 #[tauri::command]
@@ -1029,6 +1063,22 @@ pub fn read_omoio_log() -> Result<String, String> {
     crate::omoio_log::path()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
+}
+
+/// Writes one file to send when asking for help, about a session or about
+/// Omoio alone (report.rs).
+#[tauri::command]
+pub async fn save_report(app: AppHandle, log_file: Option<String>, to: String) -> Result<(), String> {
+    let session = match log_file {
+        Some(log_file) => Some(
+            list_sessions(app.clone(), None)?
+                .into_iter()
+                .find(|session| session.log_file == log_file)
+                .ok_or("That session isn't in the list any more.")?,
+        ),
+        None => None,
+    };
+    crate::report::write(&app, session.as_ref(), Path::new(&to))
 }
 
 /// The whole log for one session, for when the errors alone are not enough.
@@ -1473,6 +1523,21 @@ pub fn game_saves(app: AppHandle, title_id: String) -> (bool, Vec<crate::saves::
 pub fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
     crate::saves::back_up(&app, backend, &game)
+}
+
+/// Copies a backup into a folder the user picked, and says what the folder
+/// made there is called.
+#[tauri::command]
+pub async fn take_out_backup(app: AppHandle, title_id: String, made: u64, folder: String) -> Result<String, String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    crate::saves::take_out(&app, backend, &game, made, Path::new(&folder))
+}
+
+/// Brings in a folder `take_out_backup` made, as one more backup.
+#[tauri::command]
+pub async fn bring_in_backup(app: AppHandle, title_id: String, folder: String) -> Result<crate::saves::Backup, String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    crate::saves::bring_in(&app, backend, &game, Path::new(&folder))
 }
 
 /// Refused while the emulator runs a game, which may be writing the very
@@ -2282,6 +2347,18 @@ pub fn pads_held(app: AppHandle, window: tauri::Window) -> Vec<&'static str> {
         return Vec::new();
     }
     crate::pads::held_anywhere()
+}
+
+/// Whether Steam is open. It can take a pad for its own use, so the
+/// Controller screen names it, but only where a pad isn't seen: for most
+/// people the two get along. Async, since looking through every process
+/// takes a moment and a plain command would hold the window up.
+#[tauri::command]
+pub async fn steam_running() -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.processes().values().any(|process| process.name().eq_ignore_ascii_case("steam.exe"))
 }
 
 /// Every character the running game's emulator can make a figure of that

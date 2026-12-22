@@ -27,6 +27,12 @@ pub fn folder(app: &AppHandle, kept_as: &str) -> Option<PathBuf> {
     Some(home(app).ok()?.join(kept_as).join("savedata"))
 }
 
+/// A game's own folders all begin with its title id, which is how RPCS3
+/// groups saves and their variants.
+pub fn is_save_of(title_id: &str, save: &Path) -> bool {
+    save.is_dir() && save.file_name().is_some_and(|name| name.to_string_lossy().starts_with(title_id))
+}
+
 /// Every user's save folder that holds some of this game's saves.
 ///
 /// A game makes more than one: LittleBigPlanet keeps `BCES00141` beside
@@ -45,10 +51,8 @@ fn folders_in(home: &Path, title_id: &str) -> Vec<SaveFolder> {
         };
         let mut mine: Vec<PathBuf> = saves
             .flatten()
-            // A game's own folders all begin with its title id, which is how
-            // RPCS3 groups saves and their variants.
-            .filter(|save| save.file_name().to_string_lossy().starts_with(title_id) && save.path().is_dir())
             .map(|save| save.path())
+            .filter(|save| is_save_of(title_id, save))
             .collect();
         if mine.is_empty() {
             continue;

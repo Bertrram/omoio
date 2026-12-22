@@ -222,6 +222,21 @@ export function launchWarning(titleId: string): Promise<string | null> {
   return invoke("launch_warning", { titleId });
 }
 
+/// The game a desktop shortcut started Omoio for, handed out once. Null when
+/// there is none; refused with a message when it isn't in the library.
+export function askedGame(): Promise<string | null> {
+  return invoke("asked_game");
+}
+
+/// Omoio was started again, by a shortcut to a game, while it was open.
+export function onStartAsked(handler: () => void): Promise<UnlistenFn> {
+  return listen("start-asked", () => handler());
+}
+
+export function makeShortcut(titleId: string): Promise<void> {
+  return invoke("make_shortcut", { titleId });
+}
+
 export interface Playing {
   title_id: string;
   title: string;
@@ -399,6 +414,10 @@ export interface Settings {
   auto_update_emulators: boolean;
   /// The player went back to an earlier RPCS3, which stays until they ask.
   hold_rpcs3: boolean;
+  /// Leave the toy menus out of streams, recordings and screenshots.
+  hide_menu_from_capture: boolean;
+  /// The toys whose first-time guide has been shown.
+  toy_guides_seen: Toy[];
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -424,6 +443,14 @@ export function setStartFullscreen(on: boolean): Promise<void> {
 
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
+}
+
+export function setToyGuideSeen(toy: Toy): Promise<void> {
+  return invoke("set_toy_guide_seen", { toy });
+}
+
+export function setHideMenuFromCapture(on: boolean): Promise<void> {
+  return invoke("set_hide_menu_from_capture", { on });
 }
 
 export function setAutoUpdate(on: boolean): Promise<void> {
@@ -473,6 +500,12 @@ export function revealFolder(path: string): Promise<void> {
 
 export function forgetAllGames(): Promise<void> {
   return invoke("forget_all_games");
+}
+
+/// Writes one text file to send when asking for help, about a session or
+/// about Omoio alone.
+export function saveReport(logFile: string | null, to: string): Promise<void> {
+  return invoke("save_report", { logFile, to });
 }
 
 /// Omoio's own log, omoio.log in the logs folder.
@@ -705,6 +738,16 @@ export function backUpSaves(titleId: string): Promise<SaveBackup | null> {
 
 export function restoreSaves(titleId: string, made: number): Promise<void> {
   return invoke("restore_saves", { titleId, made });
+}
+
+/// Copies a backup into a folder made in `folder`, and says what it is called.
+export function takeOutBackup(titleId: string, made: number, folder: string): Promise<string> {
+  return invoke("take_out_backup", { titleId, made, folder });
+}
+
+/// Brings in a folder takeOutBackup made, as one more backup.
+export function bringInBackup(titleId: string, folder: string): Promise<SaveBackup> {
+  return invoke("bring_in_backup", { titleId, folder });
 }
 
 export function forgetBackup(titleId: string, made: number): Promise<void> {
@@ -948,6 +991,11 @@ export interface ControllerView {
 
 export function controllerView(titleId: string): Promise<ControllerView> {
   return invoke("controller_view", { titleId });
+}
+
+/// Whether Steam is open, which can keep a pad to itself.
+export function steamRunning(): Promise<boolean> {
+  return invoke("steam_running");
 }
 
 export function setUpController(titleId: string): Promise<void> {

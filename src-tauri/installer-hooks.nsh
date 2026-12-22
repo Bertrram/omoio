@@ -91,9 +91,39 @@ FunctionEnd
 ; they stay for a reinstall to find. Their games are never touched: those live
 ; wherever they put them, and Omoio only ever referenced them.
 
+; The desktop shortcuts to games that Omoio made (src/start_game.rs) run its
+; main program, so any shortcut there that does goes with it. The template
+; removes only Omoio's own (lines 842 to 848). IsShortcutTarget, the
+; template's (utils.nsh, line 160), uses $0 to $3.
+;
+; The installer's "Uninstall before installing", chosen from the start in an
+; upgrade run by hand, starts this uninstaller too, without /UPDATE (lines 348
+; to 361), and only Omoio's own shortcuts are made again after it. It gives
+; _?=, which NSIS takes off the command line but which has the uninstaller run
+; where it is, as uninstall.exe. Run any other way, it runs as a copy of
+; itself in the temp folder, Un.exe (both seen in a test build with NSIS 3.11,
+; 22 December 2026). So under its own name it leaves the games' shortcuts,
+; unless the library they start games from goes as well.
+!macro OMOIO_REMOVE_GAME_SHORTCUTS desktop program
+  FindFirst $4 $5 "${desktop}\*.lnk"
+  ${DoUntil} $5 == ""
+    !insertmacro IsShortcutTarget "${desktop}\$5" "${program}"
+    Pop $0
+    ${If} $0 = 1
+      Delete "${desktop}\$5"
+    ${EndIf}
+    FindNext $4 $5
+  ${Loop}
+  FindClose $4
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
+    ${If} $EXEFILE != "uninstall.exe"
+    ${OrIf} $DeleteAppDataCheckboxState = 1
+      !insertmacro OMOIO_REMOVE_GAME_SHORTCUTS "$DESKTOP" "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${EndIf}
 
     ${If} $DeleteAppDataCheckboxState = 1
       RMDir /r "$INSTDIR"

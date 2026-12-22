@@ -700,6 +700,10 @@ impl super::EmulatorBackend for Rpcs3 {
         saves::folder(app, kept_as)
     }
 
+    fn is_save_of(&self, game: &crate::core::library::Game, save: &Path) -> bool {
+        saves::is_save_of(&game.title_id, save)
+    }
+
     fn recognises(&self, path: &Path) -> bool {
         crate::import::recognises(path)
     }

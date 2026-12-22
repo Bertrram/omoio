@@ -3,6 +3,7 @@ import "./styles/elements.css";
 import "./styles/app.css";
 
 import {
+  askedGame,
   bigPicture,
   fetchCovers,
   getFirmwareVersion,
@@ -17,9 +18,10 @@ import {
   onGameStopped,
   onPadNotFound,
   onSessionKept,
+  onStartAsked,
   playingGame,
 } from "./api";
-import { renderBigPicture } from "./bigpicture/bigPicture";
+import { playAsked, renderBigPicture } from "./bigpicture/bigPicture";
 import { showButtonsAs } from "./components/padNames";
 import { dropFirstStart, renderPlayingBar, showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
@@ -29,7 +31,7 @@ import { watchForDroppedGames } from "./components/dropZone";
 import { store, type ViewId } from "./state";
 import { renderTitlebar } from "./components/titlebar";
 import { renderSidebar } from "./components/sidebar";
-import { renderDetail } from "./components/detail";
+import { playSelected, renderDetail } from "./components/detail";
 import { renderLibrary } from "./views/library";
 import { renderSkylanders } from "./views/skylanders";
 import { renderCatalogue } from "./views/catalogue";
@@ -156,11 +158,13 @@ store.subscribe((state) => {
   });
 });
 
-getRpcs3Version().then((version) => store.setRpcs3Version(version));
-getFirmwareVersion().then((version) => store.setFirmwareVersion(version));
+const versionsRead = Promise.allSettled([
+  getRpcs3Version().then((version) => store.setRpcs3Version(version)),
+  getFirmwareVersion().then((version) => store.setFirmwareVersion(version)),
+]);
 // Omoio's own updates wait for the library, so the first moments after the
 // window opens go to showing it.
-listGames()
+const gamesRead = listGames()
   .then((games) => store.setGames(games))
   .finally(startUpdateChecks);
 
@@ -177,8 +181,10 @@ store.subscribe(({ games }) => {
     })
     .catch(() => {});
 });
-playingGame().then((playing) => store.setPlaying(playing));
-bigPicture().then((state) => store.setBigPicture(state));
+const stateRead = Promise.allSettled([
+  playingGame().then((playing) => store.setPlaying(playing)),
+  bigPicture().then((state) => store.setBigPicture(state)),
+]);
 void onBigPicture((state) => store.setBigPicture(state));
 
 // A game's page names the menu's button.
@@ -199,9 +205,52 @@ store.subscribe(({ games }) => {
     .catch(() => {});
 });
 
+/// Starts the game a desktop shortcut asked for, the way pressing Play on its
+/// page does.
+async function playAskedGame(): Promise<void> {
+  let titleId: string | null = null;
+  let problem = "";
+  try {
+    titleId = await askedGame();
+  } catch (err) {
+    problem = typeof err === "string" ? err : "Couldn't start that game.";
+  }
+  if (!titleId && !problem) return;
+  if (store.get().bigPicture) return playAsked(titleId, problem);
+  const { games } = store.get();
+  // The store hears of a game only once its window is there.
+  const playing = store.get().playing ?? (await playingGame());
+  if (playing) {
+    // The game running may hold progress nobody has saved, so it is never
+    // ended for a shortcut.
+    if (playing.title_id === titleId) return;
+    const title = games?.find((game) => game.title_id === titleId)?.title ?? "the other one";
+    const message = problem || `Stop ${playing.title} first, then start ${title}.`;
+    if (store.get().playing) showPlayingNote(message);
+    else store.setNotice(message);
+    return;
+  }
+  store.setView("library");
+  if (!titleId) return store.setNotice(problem);
+  // Imported or added since the list was read.
+  if (!games?.some((game) => game.title_id === titleId)) store.setGames(await listGames());
+  store.setSelected(titleId);
+  await playSelected();
+}
+
 // Asked once, before anything else is worth doing. Emulator updates wait for
-// it, so a first run never downloads the same emulator twice.
-void openSetupIfNeeded().then(() => updateEmulatorsInBackground());
+// it, so a first run never downloads the same emulator twice. A game asked for
+// starts before them, so it doesn't meet its own emulator being replaced.
+void openSetupIfNeeded()
+  .then(() => Promise.allSettled([versionsRead, gamesRead, stateRead]))
+  .then(() => {
+    // One after another, so a shortcut pressed twice finds its game starting.
+    let turn = playAskedGame();
+    void onStartAsked(() => (turn = turn.then(playAskedGame, playAskedGame)));
+    return turn;
+  })
+  .catch((err) => console.warn("Couldn't start the game asked for:", err))
+  .then(() => updateEmulatorsInBackground());
 
 // Dragging a game onto the window imports it, the same as the Import button.
 void watchForDroppedGames();

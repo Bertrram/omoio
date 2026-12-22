@@ -3,9 +3,12 @@ import {
   forgetController,
   getSettings,
   padInput,
+  padsHeld,
+  portalButton,
   saveController,
   setButtonsShownAs,
   setUpController,
+  steamRunning,
   type ControllerView,
   type Pad,
   type PlayerSetup,
@@ -472,12 +475,67 @@ function keyboardBoard(
   }
   paint();
 
+  // Players look for Start by name, and the list says it by what it is on
+  // each console.
+  const startKeys = keyNames(buttons.Start ?? "", layout);
   const how = document.createElement("div");
   how.className = "note plain";
   how.textContent =
-    "The mouse aims on PS3, Wii and Wii U. On Wii U, what it turns can be changed in a game's emulator settings. Insert or Tab opens the portal menu, and changes take effect the next time a game starts.";
+    `${startKeys.length > 0 ? `Start is ${startKeys.join(" or ")}. ` : ""}The mouse aims on PS3, Wii and Wii U. On Wii U, what it turns can be changed in a game's emulator settings. Insert or Tab opens the portal menu, and changes take effect the next time a game starts. ${TWO_PLAYERS}`;
 
   return { parts: [speed, live, groups], how };
+}
+
+const TWO_PLAYERS =
+  "For two players, have both controllers in before you press Play. In a Skylanders game, player 2 joins once a second figure is on the portal.";
+
+const STEAM = "Steam is open and can keep a controller to itself. Close Steam, then try again.";
+
+/// Whether the button that opens a toy's menu reaches Omoio, asked for by
+/// pressing it. Windows' Game Bar and Steam both use the home button, and
+/// neither says so.
+function menuButtonCheck(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "row-actions";
+  const check = document.createElement("button");
+  check.className = "small-btn";
+  check.textContent = "Check the menu button";
+  const said = document.createElement("span");
+  said.className = "note plain";
+  said.setAttribute("role", "status");
+  check.onclick = async () => {
+    check.disabled = true;
+    try {
+      const wanted = await portalButton();
+      const name = (place: string) => (place === "Guide" ? "the home button" : nameOf("generic", place));
+      said.textContent = `Press ${name(wanted)} on the controller now.`;
+      const down = new Set(await padsHeld());
+      const until = Date.now() + LISTEN_MS;
+      let pressed: string | undefined;
+      while (!pressed && Date.now() < until && box.isConnected) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const now = await padsHeld();
+        pressed = now.find((input) => !down.has(input) && !/^(LS|RS) [XY][+-]$/.test(input));
+        for (const input of [...down]) if (!now.includes(input)) down.delete(input);
+      }
+      if (pressed === wanted) {
+        said.textContent = "Omoio sees it. It opens the menu while you play.";
+      } else if (pressed) {
+        said.textContent = `Omoio saw ${name(pressed)}, but the menu opens with ${name(wanted)}. Change that on the game's page.`;
+      } else {
+        const steam = await steamRunning().catch(() => false);
+        said.textContent = `Omoio saw nothing. ${
+          steam ? STEAM : "If Windows' Game Bar opened, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar."
+        } Insert or Tab on the keyboard opens the menu too.`;
+      }
+    } catch {
+      said.textContent = "Couldn't check the button. Try again.";
+    } finally {
+      check.disabled = false;
+    }
+  };
+  box.append(check, said);
+  return box;
 }
 
 export async function renderController(): Promise<View> {
@@ -534,6 +592,17 @@ export async function renderController(): Promise<View> {
   actions.appendChild(reset);
   head.append(status, actions);
   content.append(head, note);
+  if ((store.get().games ?? []).some((game) => game.toy_menu)) content.append(menuButtonCheck());
+  // Only with no controller to show: Steam and Omoio get along on most PCs.
+  if (view.connected.length === 0) {
+    const steam = document.createElement("div");
+    steam.className = "note plain";
+    content.append(steam);
+    void steamRunning().then(
+      (open) => (steam.textContent = open ? `Plugged in a controller that isn't shown? ${STEAM}` : ""),
+      () => {}
+    );
+  }
 
   const tabs = document.createElement("div");
   tabs.className = "player-tabs";
@@ -594,7 +663,8 @@ export async function renderController(): Promise<View> {
   const how = document.createElement("div");
   how.className = "note plain";
   how.textContent =
-    "One layout works in every emulator. A pad plugged in that no player has takes the place of the first player whose pad is missing when you press Play. A player set to No controller keeps none. A virtual joystick such as vJoy only plays once you pick it. Changes take effect the next time a game starts.";
+    "One layout works in every emulator. A pad plugged in that no player has takes the place of the first player whose pad is missing when you press Play. A player set to No controller keeps none. A virtual joystick such as vJoy only plays once you pick it. Changes take effect the next time a game starts. " +
+    TWO_PLAYERS;
 
   if (isKeyboard(pad)) {
     const layout = await keyboardLayout();

@@ -27,6 +27,7 @@ import {
   type PadFamily,
   type Refused,
 } from "../api";
+import { toyGuide, toyGuideDue } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, playedText, whenText, type LibrarySort } from "../playTime";
@@ -380,8 +381,18 @@ async function play(game: Game): Promise<void> {
   await start(game);
 }
 
+/// How a toy game is played without its toys: before the first one of each
+/// toy starts, and again from the game's page.
+async function showToyGuide(game: Game, run: () => void): Promise<void> {
+  const { title, steps } = await toyGuide(game.toy ?? "skylanders");
+  ask({ title, text: steps.join("\n"), confirm: "Play", run });
+}
+
 /// A game nobody can answer says so first, and starts only if asked to.
 async function start(game: Game): Promise<void> {
+  if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
+    return showToyGuide(game, () => void start(game));
+  }
   const warning = await launchWarning(game.title_id).catch(() => null);
   if (!warning) return begin(game);
   ask({
@@ -1140,6 +1151,12 @@ function gamePage(titleId: string, section: Section): Screen {
         button.textContent = label;
         extras.append(button);
       }
+      if (game.toy_menu && playable(game) && !running) {
+        const guide = navButton("bp-btn", "game:toy-guide", () => void showToyGuide(game, () => void play(game)));
+        guide.dataset.game = titleId;
+        guide.textContent = "How to play without the toys";
+        extras.append(guide);
+      }
 
       const notes = h("div", "bp-page-notes");
       const note = !game.set_up
@@ -1242,6 +1259,33 @@ async function readPads(): Promise<void> {
   if (changed && showing) drawPadBadge();
 }
 
+/// A game asked for before Big Picture had come up.
+let askedFor: string | null = null;
+
+/// Opens the page of the game a desktop shortcut asked for and starts it, or
+/// says why it can't be.
+export async function playAsked(titleId: string | null, problem: string): Promise<void> {
+  if (starting) return;
+  if (!titleId) return say(problem);
+  const { playing, suspended } = store.get();
+  if (playing && !suspended) {
+    if (playing.title_id === titleId) return;
+    // The question whether to quit the game on the screen would be behind it.
+    await setBigPicture(true);
+    store.setBigPicture({ on: true, suspended: true });
+  }
+  if (!showing) {
+    askedFor = titleId;
+    return;
+  }
+  const game = gameById(titleId);
+  if (!game) return;
+  if (modal) modal.cancel();
+  if (menuOpen) closeMenu();
+  openGame(titleId);
+  await play(game);
+}
+
 let arriving = false;
 
 /// Big Picture coming up: over a game waiting behind it, on that game's page
@@ -1260,6 +1304,11 @@ async function arrive(): Promise<void> {
   if (playing && suspended) stack.push(gamePage(playing.title_id, "home"));
   showing = true;
   render(true);
+  if (askedFor) {
+    const titleId = askedFor;
+    askedFor = null;
+    void playAsked(titleId, "");
+  }
 }
 
 export function renderBigPicture(): HTMLElement {

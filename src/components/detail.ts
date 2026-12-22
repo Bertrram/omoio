@@ -10,9 +10,12 @@ import {
   gameSettings,
   gameUpdates,
   getFirmwareVersion,
+  getSettings,
   launchGame,
   launchWarning,
   listGames,
+  listLanguages,
+  makeShortcut,
   padsHeld,
   portalButton,
   refreshCompatibility,
@@ -41,9 +44,11 @@ import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { openUpdates } from "./updatesSheet";
+import { openToyGuide, toyGuideDue } from "./toyGuide";
 import { playedText } from "../playTime";
 import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
 import { store } from "../state";
+import { openGameLanguage } from "../views/settings";
 
 function formatSize(bytes: number): string {
   if (bytes <= 0) return "unknown";
@@ -61,6 +66,7 @@ const ICON = {
   saves: '<path d="M3 2.5h7.8l2.7 2.7v8.3H3z"/><path d="M5.5 2.5v3h4.5v-3M5.3 13.5V9.5h5.4v4"/>',
   settings:
     '<path d="M2.5 4.5h1.4M7.1 4.5h6.4M2.5 8h5.9M11.6 8h1.9M2.5 11.5h2.4M8.1 11.5h5.4"/><circle cx="5.5" cy="4.5" r="1.6"/><circle cx="10" cy="8" r="1.6"/><circle cx="6.5" cy="11.5" r="1.6"/>',
+  language: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2.2 1.8 2.2 10.2 0 12M8 2c-2.2 1.8-2.2 10.2 0 12"/>',
   packs: '<rect x="1.6" y="5.7" width="12.8" height="4.6" rx="2.3" transform="rotate(-45 8 8)"/><path d="M6.6 6.6l2.8 2.8"/>',
   portal: '<ellipse cx="8" cy="6.5" rx="5.5" ry="2.3"/><path d="M2.5 6.5v3c0 1.3 2.5 2.3 5.5 2.3s5.5-1 5.5-2.3v-3"/>',
   pictures: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>',
@@ -100,7 +106,7 @@ const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string;
     button: "Portal menu button",
     pictures: "Shows each figure's own picture in the portal menu, read from your copy of the game.",
     about:
-      "Skylanders games need a toy portal, and the emulator pretends one is plugged in. While playing, press this button to open the portal menu over the game. Insert or Tab on the keyboard opens and closes it too, and Portal in the bar over the game opens it. Pick any character under its element, or an item or adventure pack, and it goes on the portal and is saved with its progress. Several can be on at once. It all works with the pad. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
+      "Skylanders games need a toy portal, and the emulator pretends one is plugged in. While playing, press this button to open the portal menu over the game. Insert or Tab on the keyboard opens and closes it too, and Portal in the bar over the game opens it. Pick any character under its element, or an item or adventure pack, and it goes on the portal and is saved with its progress. Several can be on at once. For two players, have both controllers in before you press Play, then put a second figure on for player 2. It all works with the pad. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
   },
   infinity: {
     heading: "Disney Infinity",
@@ -123,6 +129,14 @@ const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string;
 /// What to press when a Wii game asks you to move the remote.
 const WII_MOVES = "When a Wii game asks you to move the remote, press RB to shake it or RT to push it forward. If a game is played with the remote alone, held sideways, or by shaking the Nunchuk, choose that under Settings.";
 
+let pressPlay: () => Promise<void> = async () => {};
+
+/// Presses Play on the game the panel shows, for one started from its
+/// desktop shortcut, so it goes through the same questions.
+export function playSelected(): Promise<void> {
+  return pressPlay();
+}
+
 function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   hero.innerHTML = game.cover
     ? `<img class="cover" src="${convertFileSrc(game.cover)}" alt="">`
@@ -143,6 +157,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       ${listRow("update", ICON.version, "Game version")}
       ${listRow("saves", ICON.saves, "Saved games")}
       ${listRow("settings", ICON.settings, "Settings")}
+      ${listRow("language", ICON.language, "Game language")}
       ${listRow("packs", ICON.packs, "Community packs")}
     </div>
     <div class="note plain" id="detail-list-note"></div>
@@ -160,6 +175,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       </div>
       <div class="note plain gone" id="detail-portal-about"></div>
       <div class="d-list">
+        ${listRow("toy-guide", ICON.portal, "How to play without the toys")}
         <button class="d-row" id="detail-portal-button">
           ${icon(ICON.portal)}<span class="d-row-k">Portal menu button</span><span class="d-key"></span>
         </button>
@@ -172,6 +188,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     </div>
     <div class="d-foot">
       <button class="link-btn" id="detail-reveal">${icon(ICON.folder, "")}Show files</button>
+      <button class="link-btn" id="detail-shortcut">Make a desktop shortcut</button>
       <button class="link-btn" id="detail-remove">Remove from library</button>
     </div>
   `;
@@ -289,6 +306,17 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     }
   };
 
+  const shortcut = body.querySelector<HTMLButtonElement>("#detail-shortcut")!;
+  if (!game.set_up) shortcut.classList.add("gone");
+  shortcut.onclick = async () => {
+    try {
+      await makeShortcut(game.title_id);
+      shortcut.textContent = "Shortcut made";
+    } catch (err) {
+      listNote.textContent = typeof err === "string" ? err : "Couldn't put a shortcut on the desktop.";
+    }
+  };
+
   // A game played with a toy says when the toy's menu doesn't work in it,
   // and which version it works in, since without figures on the toy it
   // can't be played. A Skylanders game's line is its own.
@@ -316,6 +344,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     const key = keyRow.querySelector<HTMLElement>(".d-key")!;
     const help = body.querySelector<HTMLButtonElement>("#detail-portal-help")!;
     help.setAttribute("aria-label", words.help);
+    body.querySelector<HTMLButtonElement>("#detail-toy-guide")!.onclick = () => void openToyGuide(game.toy ?? "skylanders");
     const about = body.querySelector<HTMLElement>("#detail-portal-about")!;
     const picturesNote = body.querySelector<HTMLElement>("#detail-pictures-note")!;
     about.textContent = words.about;
@@ -521,9 +550,17 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     );
     return true;
   };
-  play.onclick = async () => {
-    if (!(await offerPictures())) await playNow();
+  pressPlay = async () => {
+    if (play.disabled) return;
+    play.disabled = true;
+    if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
+      play.disabled = false;
+      return openToyGuide(game.toy ?? "skylanders", () => void playSelected());
+    }
+    if (!(await offerPictures())) return playNow();
+    play.disabled = false;
   };
+  play.onclick = () => void pressPlay();
 
   // The sheet asks Sony when it opens. Opening a game should not quietly
   // make that request, so the row only shows the version it runs.
@@ -621,6 +658,14 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     // Which portal the game uses decides what its page says.
     store.setGames(await listGames());
   });
+
+  // One choice for every game, so the row shows it and opens it in Settings.
+  const showLanguage = async () => {
+    const [{ game_language }, languages] = await Promise.all([getSettings(), listLanguages()]);
+    valueOf("language").textContent = languages.find((choice) => choice.id === game_language)?.name ?? "Default";
+  };
+  if (game.set_up) void showLanguage();
+  body.querySelector<HTMLButtonElement>("#detail-language")!.onclick = openGameLanguage;
 
   body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async () => {
     await removeGame(game.title_id);

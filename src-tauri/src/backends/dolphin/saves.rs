@@ -73,9 +73,6 @@ pub fn wii_folder(user: &Path, title_id: &str, kept_as: &str) -> Option<PathBuf>
 
 /// The GameCube game's saves on each region's card in slot A.
 pub fn gamecube_folders(user: &Path, title_id: &str) -> Vec<SaveFolder> {
-    let Some(code) = title_id.get(GAME_CODE).filter(|code| code.bytes().all(|b| b.is_ascii_alphanumeric())) else {
-        return Vec::new();
-    };
     GAMECUBE_REGIONS
         .iter()
         .filter_map(|region| {
@@ -84,7 +81,7 @@ pub fn gamecube_folders(user: &Path, title_id: &str) -> Vec<SaveFolder> {
                 .ok()?
                 .flatten()
                 .map(|entry| entry.path())
-                .filter(|path| is_save_file(path) && header(path).is_some_and(|h| h[GAME_CODE] == *code.as_bytes()))
+                .filter(|path| is_gamecube_save_of(title_id, path))
                 .collect();
             if saves.is_empty() {
                 return None;
@@ -93,6 +90,12 @@ pub fn gamecube_folders(user: &Path, title_id: &str) -> Vec<SaveFolder> {
             Some(SaveFolder { kept_as: region.to_string(), path: card, saves })
         })
         .collect()
+}
+
+/// Whether a file is one of the game's saves, by the game code in it.
+pub fn is_gamecube_save_of(title_id: &str, path: &Path) -> bool {
+    let code = title_id.get(GAME_CODE).filter(|code| code.bytes().all(|b| b.is_ascii_alphanumeric()));
+    code.is_some_and(|code| is_save_file(path) && header(path).is_some_and(|h| h[GAME_CODE] == *code.as_bytes()))
 }
 
 /// The card folder of the region `kept_as`, that a backup's saves go back

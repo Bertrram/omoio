@@ -22,6 +22,7 @@ import {
   setAutoUpdateEmulators,
   setGameLanguage,
   setGamesFolder,
+  setHideMenuFromCapture,
   setKeepSessions,
   setRegion,
   setStartFullscreen,
@@ -131,6 +132,14 @@ function section(title: string, ...children: HTMLElement[]): HTMLElement {
   return sec;
 }
 
+let toLanguage = false;
+
+/// Opens Settings at the game language, from a game's own page.
+export function openGameLanguage(): void {
+  toLanguage = true;
+  store.setView("settings");
+}
+
 export async function renderSettings(): Promise<View> {
   const [places, settings, version, previous]: [Places, Settings, string, string[]] = await Promise.all([
     getPlaces(),
@@ -156,6 +165,12 @@ export async function renderSettings(): Promise<View> {
   bigPicture.right.appendChild(
     toggle(settings.start_in_big_picture, (next) => setStartInBigPicture(next))
   );
+
+  const capture = row(
+    "Hide the figure menus from streams",
+    "Leaves the portal, base and Toy Pad menus out of streams, recordings and screenshots of your screen. Leave it off if you play this PC over a stream, or you won't see them yourself."
+  );
+  capture.right.appendChild(toggle(settings.hide_menu_from_capture, setHideMenuFromCapture));
 
   const games = row("Games folder", "Where archives are unpacked. Games imported as folders or disc images stay where they are.");
   const folderValue = value(places.games_folder ?? "Not chosen yet");
@@ -222,7 +237,10 @@ export async function renderSettings(): Promise<View> {
   };
   regionRow.right.append(regionSaid, regionSelect);
 
-  const languageRow = row("Game language", "The language games start in, on every console, when the game has it.");
+  const languageRow = row(
+    "Game language",
+    "The language games start in, on every console, when your copy has it. A disc often has only the languages of the region it was sold in."
+  );
   // Which consoles don't have the language picked, under the hint.
   const languageNote = document.createElement("div");
   languageNote.className = "setting-hint";
@@ -258,9 +276,16 @@ export async function renderSettings(): Promise<View> {
     }
   };
   languageRow.right.append(languageSaid, languageSelect);
+  if (toLanguage) {
+    toLanguage = false;
+    requestAnimationFrame(() => {
+      languageRow.row.scrollIntoView({ block: "center" });
+      languageSelect.focus({ preventScroll: true });
+    });
+  }
 
   content.appendChild(section("Console", nameRow.row, regionRow.row, languageRow.row));
-  content.appendChild(section("Playing", fullscreen.row, bigPicture.row, games.row));
+  content.appendChild(section("Playing", fullscreen.row, bigPicture.row, capture.row, games.row));
 
   // ---- cover art ----
   const rawgRow = row(
