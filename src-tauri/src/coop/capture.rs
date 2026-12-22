@@ -830,7 +830,7 @@ mod tests {
     }
 
     /// The next picture of `grab`, once `ready` ones have gone by.
-    fn seen(grab: &mut Grab, ready: usize) -> Vec<u8> {
+    fn shot(grab: &mut Grab, ready: usize) -> Shot {
         let mut last = None;
         let mut count = 0;
         until("a picture of the window", || {
@@ -840,7 +840,12 @@ mod tests {
             }
             count > ready
         });
-        grab.read(&last.unwrap(), SHAPE).unwrap().read()
+        last.unwrap()
+    }
+
+    fn seen(grab: &mut Grab, ready: usize) -> Vec<u8> {
+        let shot = shot(grab, ready);
+        grab.read(&shot, SHAPE).unwrap().read()
     }
 
     fn at(picture: &[u8], x: usize, y: usize) -> [i32; 3] {
@@ -1020,26 +1025,18 @@ mod tests {
         let window = HWND(scene.window as *mut _);
         let (wake, _woken) = channel();
         let mut grab = Grab::start(scene.window, wake).unwrap();
-        let mut last = None;
-        until("a picture of the window", || {
-            last = grab.newest().unwrap().or(last.take());
-            last.is_some()
-        });
         for _ in 0..5 {
+            // The first ones after a window is shown again can be empty.
+            let last = shot(&mut grab, 10);
             let _ = unsafe { ShowWindow(window, SW_SHOWMINNOACTIVE) };
             until("minimised", || minimised(scene.window));
             for _ in 0..100 {
                 assert!(grab.newest().unwrap().is_none());
                 sleep(5);
             }
-            patches_are_right(&grab.read(last.as_ref().unwrap(), SHAPE).unwrap().read());
+            patches_are_right(&grab.read(&last, SHAPE).unwrap().read());
             let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
-            until("shown again", || {
-                last = grab.newest().unwrap().or(last.take());
-                !minimised(scene.window)
-            });
-            sleep(300);
-            last = grab.newest().unwrap().or(last);
+            until("shown again", || !minimised(scene.window));
         }
     }
 
