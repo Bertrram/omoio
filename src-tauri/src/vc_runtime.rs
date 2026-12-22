@@ -80,17 +80,24 @@ fn new_folder() -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-/// Runs the installer only as Microsoft signed it. Any program of the user's
-/// can write to the temporary folder, and this one is about to be given
-/// administrator rights, so it is held from before it is checked until it is
-/// done: nobody can change, replace or move it meanwhile.
+/// Runs the installer only as Microsoft signed it.
 fn run_checked(installer: &Path, bytes: &[u8]) -> Result<(), String> {
+    let _held = write_checked(installer, bytes)?;
+    run_elevated(installer)
+}
+
+/// Writes the installer and gives it back held, if it is as Microsoft signed
+/// it. Any program of the user's can write to the temporary folder, and this
+/// one is about to be given administrator rights, so it is held from before
+/// it is checked until it is done: nobody can change, replace or move it
+/// meanwhile.
+fn write_checked(installer: &Path, bytes: &[u8]) -> Result<std::fs::File, String> {
     std::fs::write(installer, bytes).map_err(|_| COULDNT_KEEP.to_string())?;
     let held = hold(installer).map_err(|_| COULDNT_KEEP.to_string())?;
     if !signed_by_microsoft(installer, &held) {
         return Err(NOT_MICROSOFTS.to_string());
     }
-    run_elevated(installer)
+    Ok(held)
 }
 
 /// Opens a file so others can read and run it and nothing more.
@@ -320,19 +327,18 @@ mod tests {
         let file = folder.join("signed.exe");
         let windows = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
         let mut bytes = std::fs::read(windows.join("explorer.exe")).unwrap();
-        std::fs::write(&file, &bytes).unwrap();
-        let held = hold(&file).unwrap();
-        assert!(signed_by_microsoft(&file, &held));
+        let held = write_checked(&file, &bytes).unwrap();
         assert!(std::fs::write(&file, b"another program").is_err(), "it can't be changed once checked");
         assert!(std::fs::rename(&file, folder.join("moved.exe")).is_err());
         assert!(std::fs::rename(&folder, folder.with_extension("moved")).is_err());
         drop(held);
 
-        // One changed byte, and one nobody signed, are never started.
+        // One changed byte, and one nobody signed. Only checked, so a broken
+        // check never starts them here.
         let middle = bytes.len() / 2;
         bytes[middle] ^= 1;
-        assert_eq!(run_checked(&file, &bytes).unwrap_err(), NOT_MICROSOFTS);
-        assert_eq!(run_checked(&file, b"MZ nobody's").unwrap_err(), NOT_MICROSOFTS);
+        assert_eq!(write_checked(&file, &bytes).unwrap_err(), NOT_MICROSOFTS);
+        assert_eq!(write_checked(&file, b"MZ nobody's").unwrap_err(), NOT_MICROSOFTS);
         let _ = std::fs::remove_dir_all(&folder);
     }
 
