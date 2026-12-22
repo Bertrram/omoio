@@ -616,7 +616,7 @@ impl super::EmulatorBackend for Dolphin {
 
     /// A Wii title's folder holds its content beside its saves, which are
     /// all in `data`.
-    fn is_save_of(&self, game: &Game, save: &Path) -> bool {
+    fn is_save_of(&self, game: &Game, _kept_as: &str, save: &Path) -> bool {
         match self.console {
             Console::GameCube => saves::is_gamecube_save_of(&game.title_id, save),
             _ => save.is_dir() && save.file_name().is_some_and(|name| name == "data"),

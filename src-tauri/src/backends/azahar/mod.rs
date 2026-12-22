@@ -243,6 +243,10 @@ impl super::EmulatorBackend for Azahar {
         saves::folder(&install::user_dir(app).ok()?, &game.title_id, &game.path, kept_as)
     }
 
+    fn is_save_of(&self, game: &Game, kept_as: &str, save: &Path) -> bool {
+        saves::is_save_of(&game.path, kept_as, save)
+    }
+
     fn button_names(&self) -> &'static [(&'static str, &'static str)] {
         &controllers::NAMES
     }

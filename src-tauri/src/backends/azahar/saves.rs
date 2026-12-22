@@ -14,6 +14,8 @@ use crate::core::ctr;
 use std::path::{Path, PathBuf};
 
 const SAVE: &str = "save";
+/// What the game's save is called in its title's folder.
+const DATA: &str = "data";
 const EXTRA_DATA: &str = "extra data";
 
 fn card(user: &Path) -> PathBuf {
@@ -48,7 +50,7 @@ pub fn folders(user: &Path, library_id: &str, game: &Path) -> Vec<SaveFolder> {
         has_files(&saves).then(|| SaveFolder { kept_as: kept_as.to_string(), path, saves: vec![saves] })
     };
     [
-        kept(SAVE, folder(user, library_id, game, SAVE), Some("data".to_string())),
+        kept(SAVE, folder(user, library_id, game, SAVE), Some(DATA.to_string())),
         kept(EXTRA_DATA, folder(user, library_id, game, EXTRA_DATA), extra_data(game).map(|id| halves(id).1)),
     ]
     .into_iter()
@@ -66,6 +68,17 @@ pub fn folder(user: &Path, library_id: &str, game: &Path, kept_as: &str) -> Opti
         }
         EXTRA_DATA => Some(card(user).join("extdata").join(halves(extra_data(game)?).0)),
         _ => None,
+    }
+}
+
+/// Every game's extra data lies in the one folder, so only the game's own
+/// number there is its own.
+pub fn is_save_of(game: &Path, kept_as: &str, save: &Path) -> bool {
+    let named = |name: &str| save.is_dir() && save.file_name().is_some_and(|own| own.eq_ignore_ascii_case(name));
+    match kept_as {
+        SAVE => named(DATA),
+        EXTRA_DATA => extra_data(game).is_some_and(|id| named(&halves(id).1)),
+        _ => false,
     }
 }
 
@@ -101,6 +114,10 @@ mod tests {
                 SaveFolder { kept_as: EXTRA_DATA.to_string(), path: extra.clone(), saves: vec![extra.join("000002a5")] },
             ]
         );
+        let mine = |part: &str, save: PathBuf| is_save_of(&game, part, &save);
+        assert!(mine(SAVE, title.join("data")) && mine(EXTRA_DATA, extra.join("000002a5")));
+        assert!(!mine(EXTRA_DATA, extra.join("000002a6")), "another game's extra data");
+        assert!(!mine(SAVE, extra.join("000002a5")) && !mine(EXTRA_DATA, title.join("data")));
         std::fs::remove_file(&game).unwrap();
         assert_eq!(folder(&dir, &id, &game, SAVE), Some(title), "the save alone, with the game away");
         assert_eq!(folder(&dir, &id, &game, EXTRA_DATA), None);

@@ -115,7 +115,7 @@ pub fn take_out(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, mad
 pub fn bring_in(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, from: &Path) -> Result<Backup, String> {
     let id = backend.save_id(app, game).ok_or(NO_ID)?;
     bring_in_from(from, &backups_dir(app, &game.title_id)?, game.console, &id, &|part, save| {
-        backend.save_folder(app, game, part).is_some() && backend.is_save_of(game, save)
+        backend.save_folder(app, game, part).is_some() && backend.is_save_of(game, part, save)
     })
 }
 

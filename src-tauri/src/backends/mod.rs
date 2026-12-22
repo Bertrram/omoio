@@ -467,10 +467,11 @@ pub trait EmulatorBackend: Sync {
         Some(game.title_id.clone())
     }
 
-    /// Whether `save`, from a copy brought into Omoio, can be one of this
-    /// game's. An emulator that keeps every game's saves in one folder tells
-    /// by the save itself, so no copy ever writes over another game's.
-    fn is_save_of(&self, _game: &Game, _save: &Path) -> bool {
+    /// Whether `save`, in the part `kept_as` of a copy brought into Omoio,
+    /// can be one of this game's. An emulator that keeps every game's saves
+    /// in one folder tells by the save itself, so no copy ever writes over
+    /// another game's.
+    fn is_save_of(&self, _game: &Game, _kept_as: &str, _save: &Path) -> bool {
         true
     }
 
