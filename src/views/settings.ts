@@ -132,7 +132,7 @@ function section(title: string, ...children: HTMLElement[]): HTMLElement {
 }
 
 export async function renderSettings(): Promise<View> {
-  const [places, settings, version, previous]: [Places, Settings, string, string | null] = await Promise.all([
+  const [places, settings, version, previous]: [Places, Settings, string, string[]] = await Promise.all([
     getPlaces(),
     getSettings(),
     getVersion(),
@@ -380,25 +380,30 @@ export async function renderSettings(): Promise<View> {
     })
   );
 
-  const backRow = row(
-    "Previous RPCS3",
-    "For when a game got worse after an update. RPCS3 then stays at this version until you press Update."
-  );
-  const backSaid = value(previous ?? "");
-  backRow.right.append(
-    backSaid,
-    button("Go back", async (b) => {
-      b.disabled = true;
-      backSaid.textContent = "Going back…";
-      try {
-        store.setRpcs3Version(await goBackRpcs3());
-      } catch (err) {
-        backSaid.textContent = typeof err === "string" ? err : "Couldn't go back.";
-        b.disabled = false;
-      }
-    })
-  );
-  content.appendChild(section("Emulator", rpcs3Row.row, ...(previous ? [backRow.row] : []), firmwareRow.row));
+  const backRows = previous.map((version, i) => {
+    const back = row(
+      i === 0 ? "Previous RPCS3" : "Older RPCS3",
+      i === 0
+        ? "For when a game got worse after an update. RPCS3 then stays at this version until you press Update."
+        : "For when the game was already worse in the previous one."
+    );
+    const said = value(version);
+    back.right.append(
+      said,
+      button("Go back", async (b) => {
+        b.disabled = true;
+        said.textContent = "Going back…";
+        try {
+          store.setRpcs3Version(await goBackRpcs3(version));
+        } catch (err) {
+          said.textContent = typeof err === "string" ? err : "Couldn't go back.";
+          b.disabled = false;
+        }
+      })
+    );
+    return back.row;
+  });
+  content.appendChild(section("Emulator", rpcs3Row.row, ...backRows, firmwareRow.row));
 
   // ---- toy figures, for the portal menu over a game ----
   const counted = (n: number) => (n === 1 ? "1 figure" : `${n} figures`);

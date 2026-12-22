@@ -337,21 +337,28 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     Ok(version)
 }
 
-/// The build an update replaced, when it can be put back.
-pub fn previous_version(app: &AppHandle) -> Option<String> {
-    previous::version(&install_dir(app).ok()?)
+/// The builds from before the one installed that can be put back, the newest
+/// first.
+pub fn previous_versions(app: &AppHandle) -> Vec<String> {
+    match (install_dir(app), detect_version(app)) {
+        (Ok(dir), Some(installed)) => previous::before(&dir, &installed),
+        _ => Vec::new(),
+    }
 }
 
-/// Puts back the build the last update replaced, and gives its version.
-pub fn go_back(app: &AppHandle) -> Result<String, String> {
+/// Puts one of `previous_versions` back, and gives the version RPCS3 is at.
+pub fn go_back(app: &AppHandle, version: &str) -> Result<String, String> {
     refuse_while_running(app)?;
+    if !previous_versions(app).iter().any(|kept| kept == version) {
+        return Err("That RPCS3 isn't kept any more. Open Settings again to see which ones are.".to_string());
+    }
     INSTALLING.store(true, Ordering::Relaxed);
     let _installing = Installing;
-    previous::restore(&install_dir(app)?).map_err(|e| {
+    previous::restore(&install_dir(app)?, version).map_err(|e| {
         crate::omoio_log::line(&format!("RPCS3: couldn't go back: {e}"));
-        "Couldn't put the previous RPCS3 back. Try again, or press Update to get the newest one.".to_string()
+        "Couldn't put the previous RPCS3 back. Try again, or reinstall RPCS3 to get the newest one.".to_string()
     })?;
-    read_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Press Update to get the newest one.".to_string())
+    read_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
 }
 
 async fn download(

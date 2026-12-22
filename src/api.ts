@@ -1482,12 +1482,12 @@ export function emulatorUpdates(asked: boolean): Promise<EmulatorUpdate[]> {
   return invoke("emulator_updates", { asked });
 }
 
-/// The RPCS3 the last update replaced, when Omoio can go back to it.
-export function previousRpcs3(): Promise<string | null> {
+/// The RPCS3 builds Omoio can go back to, the newest first.
+export function previousRpcs3(): Promise<string[]> {
   return invoke("previous_rpcs3");
 }
 
 /// Resolves to the version RPCS3 is at afterwards.
-export function goBackRpcs3(): Promise<string> {
-  return invoke("go_back_rpcs3");
+export function goBackRpcs3(version: string): Promise<string> {
+  return invoke("go_back_rpcs3", { version });
 }

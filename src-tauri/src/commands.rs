@@ -105,20 +105,30 @@ fn hold_rpcs3(app: &AppHandle, hold: bool) -> Result<(), String> {
     settings.save(&file)
 }
 
-/// The RPCS3 the last update replaced, when Omoio can go back to it.
+/// The RPCS3 builds Omoio can go back to, the newest first.
 #[tauri::command]
-pub fn previous_rpcs3(app: AppHandle) -> Option<String> {
-    rpcs3::previous_version(&app)
+pub fn previous_rpcs3(app: AppHandle) -> Vec<String> {
+    rpcs3::previous_versions(&app)
 }
 
-/// Goes back to it, and leaves RPCS3 there until the player asks for the
-/// newest one. Held first, so an update never undoes a way back that worked.
+/// Goes back to one of them, and leaves RPCS3 there until the player asks for
+/// the newest one. Held first, so an update never undoes a way back that
+/// worked, and let go again when it didn't.
 #[tauri::command]
-pub async fn go_back_rpcs3(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+pub async fn go_back_rpcs3(app: AppHandle, state: State<'_, InstallState>, version: String) -> Result<String, String> {
     refuse_while_playing(&app, &rpcs3::Rpcs3)?;
     let _installing = state.begin_install(&rpcs3::Rpcs3)?;
+    let held = Settings::load(&settings_path(&app)?).hold_rpcs3;
     hold_rpcs3(&app, true)?;
-    tauri::async_runtime::spawn_blocking(move || rpcs3::go_back(&app)).await.map_err(|e| e.to_string())?
+    let going = app.clone();
+    let back = tauri::async_runtime::spawn_blocking(move || rpcs3::go_back(&going, &version))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|back| back);
+    if back.is_err() {
+        hold_rpcs3(&app, held)?;
+    }
+    back
 }
 
 #[tauri::command]
