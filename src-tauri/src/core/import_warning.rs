@@ -606,14 +606,15 @@ mod tests {
 
     #[test]
     fn the_portal_menu_is_only_mentioned_where_it_works() {
-        // The Wii U's Giants plays, but the menu has only been played with
-        // the PS3's.
+        // The menu is offered in the Wii U's Giants, and not in the Wii's
+        // SWAP Force.
         let lists = vec![
             List::new(Console::Ps3, "RPCS3", vec![entry(Console::Ps3, "BLES01689", "Skylanders Giants", "Nothing")]),
             List::new(Console::WiiU, "Cemu", vec![entry(Console::WiiU, "", "Skylanders: Giants", "Playable")]),
         ];
         let warning = warning(&ps3_game("BLES01689", "Skylanders Giants"), &lists).unwrap();
         assert_eq!(warning.rating, "RPCS3 rates it Nothing: it doesn't start.");
-        assert_eq!(warning.better, "The Wii U version is rated Playable in Cemu.");
+        assert_eq!(warning.better, "The Wii U version is rated Playable in Cemu, and the portal menu works in it.");
+        assert_eq!(portal_note(Console::Wii, "Skylanders SWAP Force"), "");
     }
 }

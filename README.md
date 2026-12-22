@@ -89,7 +89,8 @@ game instead, and these games have it so far:
 
 - Skylanders Spyro's Adventure on PS3 and Wii, through RPCS3 and Dolphin, and
   on Wii U, through Cemu (sold in Japan only, and not tested there yet)
-- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin
+- Skylanders Giants on PS3 and Wii, through RPCS3 and Dolphin, and on Wii U,
+  through Cemu (not tested there yet)
 - Skylanders SWAP Force on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders Trap Team on PS3 and Wii U, through RPCS3 and Cemu
 - Skylanders SuperChargers on Wii U, through Cemu
@@ -170,8 +171,8 @@ Omoio downloads it only when you ask and checks it before it runs. The pictures
 stay on your computer, and the screenshots above show them as they look once
 read.
 
-In Giants on Wii the menu shows Omoio's own drawings, as its pictures can't be
-read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
+In Giants on Wii and Wii U the menu shows Omoio's own drawings, as its pictures
+can't be read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
 Team and SuperChargers on Wii yet, and the other Skylanders games aren't
 supported. In the catalogue, Skylanders games show whether the portal menu works
 in them, and importing one where it doesn't warns you and names the version

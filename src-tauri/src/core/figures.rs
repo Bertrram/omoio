@@ -191,7 +191,10 @@ pub fn game_from_title(title: &str) -> Option<Game> {
 /// once each has been played there. Spyro's
 /// Adventure on the Wii U, sold in Japan only, has it untested: nobody has
 /// played it with the menu yet, and it is offered so players can say how it
-/// goes (GitHub issue 27, October 2026).
+/// goes (GitHub issue 27, October 2026). Giants came out on the Wii U too, in
+/// America and Europe (`WII_U`; Cemu's list rates it Playable), and is
+/// offered untested the same way (December 2026): its page says so
+/// (`portal_menu_note`).
 pub fn has_portal_menu(console: Console, title: &str) -> bool {
     is_skylanders(title)
         && matches!(
@@ -199,7 +202,14 @@ pub fn has_portal_menu(console: Console, title: &str) -> bool {
             (Console::Ps3, Some(Game::Spyro | Game::Giants | Game::SwapForce | Game::TrapTeam))
                 | (
                     Console::WiiU,
-                    Some(Game::Spyro | Game::SwapForce | Game::TrapTeam | Game::SuperChargers | Game::Imaginators)
+                    Some(
+                        Game::Spyro
+                            | Game::Giants
+                            | Game::SwapForce
+                            | Game::TrapTeam
+                            | Game::SuperChargers
+                            | Game::Imaginators
+                    )
                 )
                 | (Console::Wii, Some(Game::Spyro | Game::Giants))
         )
@@ -236,8 +246,12 @@ pub fn versions(consoles: &[Console]) -> String {
 
 /// The line a Skylanders game's page shows when the portal menu doesn't
 /// work in it: "The portal menu doesn't work in this version yet. It works
-/// in the Wii U version." `None` when the menu works, or there is no portal.
+/// in the Wii U version." `None` when the menu works, or there is no portal,
+/// but for Giants on the Wii U, whose page says nobody has tried it there.
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
+    if console == Console::WiiU && is_skylanders(title) && game_from_title(title) == Some(Game::Giants) {
+        return Some("Nobody has tested the portal menu in this version yet. Tell us how it goes.".to_string());
+    }
     let elsewhere = portal_menu_elsewhere(console, title)?;
     Some(if elsewhere.is_empty() {
         "The portal menu doesn't work in this game yet.".to_string()
@@ -1172,7 +1186,7 @@ mod tests {
         assert!(has_portal_menu(Console::Wii, "Skylanders Spyro's Adventure"));
         assert!(has_portal_menu(Console::WiiU, "Skylanders Spyro's Adventure"), "untested, sold in Japan only");
 
-        assert!(!has_portal_menu(Console::WiiU, "Skylanders: Giants"));
+        assert!(has_portal_menu(Console::WiiU, "Skylanders: Giants"), "untested");
         assert!(!has_portal_menu(Console::GameCube, "Skylanders Spyro's Adventure"), "no such release");
         assert!(!has_portal_menu(Console::Ps3, "Giants: Citizen Kabuto"), "not a Skylanders game");
     }
@@ -1215,6 +1229,7 @@ mod tests {
         assert_eq!(elsewhere(Ps3, "Skylanders SuperChargers™"), Some(vec![WiiU]));
         assert_eq!(elsewhere(Ps3, "Skylanders Imaginators"), Some(vec![WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders Giants"), None);
+        assert_eq!(elsewhere(WiiU, "Skylanders Giants"), None);
         assert_eq!(elsewhere(Wii, "Skylanders SWAP Force"), Some(vec![Ps3, WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders Trap Team"), Some(vec![Ps3, WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders SuperChargers Racing"), Some(vec![WiiU]));
@@ -1286,6 +1301,10 @@ mod tests {
             Some("The portal menu doesn't work in this game yet.")
         );
         assert_eq!(portal_menu_note(Console::WiiU, "Skylanders SuperChargers"), None);
+        assert_eq!(
+            portal_menu_note(Console::WiiU, "Skylanders: Giants").as_deref(),
+            Some("Nobody has tested the portal menu in this version yet. Tell us how it goes.")
+        );
         assert_eq!(portal_menu_note(Console::WiiU, "Mario Kart 8"), None);
         assert_eq!(
             versions(&[Console::Ps3, Console::WiiU, Console::Wii]),
@@ -1313,6 +1332,7 @@ mod tests {
         // key does nothing.
         assert_eq!(menu_note(portal, Console::Wii, "Skylanders Spyro's Adventure"), None);
         assert_eq!(menu_note(portal, Console::WiiU, "Skylanders SWAP Force"), None);
+        assert_eq!(menu_note(portal, Console::WiiU, "Skylanders Giants"), None);
         assert_eq!(menu_note(portal, Console::WiiU, "Mario Kart 8"), None);
         // A name that doesn't say which game keeps the menu with every figure.
         assert_eq!(menu_note(portal, Console::WiiU, "Skylanders_Trap_Team"), None);
