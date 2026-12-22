@@ -28,6 +28,7 @@ commands.allow = [
     "make_shortcut",
     "game_settings",
     "set_game_settings",
+    "coop_check",
     "stop_game",
     "playing_game",
     "first_start",

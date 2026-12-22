@@ -968,6 +968,14 @@ fn game_and_emulator(
     Ok((backend, game))
 }
 
+/// Whether this game can be played with a friend over the internet with the
+/// emulator installed now, or why not.
+#[tauri::command]
+pub fn coop_check(app: AppHandle, title_id: String) -> Result<(), String> {
+    let (backend, _) = game_and_emulator(&app, &title_id)?;
+    backend.takes_a_friend(backend.detect_version(&app).as_deref())
+}
+
 /// Off the window's thread, for the same reason as `launch_game`.
 #[tauri::command]
 pub async fn stop_game(app: AppHandle) {
