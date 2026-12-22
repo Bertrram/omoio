@@ -1084,8 +1084,22 @@ pub async fn save_report(app: AppHandle, log_file: Option<String>, to: String) -
 
 /// The whole log for one session, for when the errors alone are not enough.
 #[tauri::command]
-pub fn read_session_log(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|_| "That log isn't there any more.".to_string())
+pub async fn read_session_log(app: AppHandle, path: String) -> Result<String, String> {
+    let logs = omoio_data_dir(&app)?.join("logs");
+    kept_log(&logs, Path::new(&path))
+        .and_then(|log| std::fs::read_to_string(log).ok())
+        .ok_or_else(|| "That log isn't there any more.".to_string())
+}
+
+/// `path` with every link in it followed, when that is a file in the `logs`
+/// folder. It is looked at as written first: following a path on another PC
+/// would already have Windows sign in there.
+fn kept_log(logs: &Path, path: &Path) -> Option<PathBuf> {
+    if !path.starts_with(logs) {
+        return None;
+    }
+    let file = path.canonicalize().ok()?;
+    (file.starts_with(logs.canonicalize().ok()?) && file.is_file()).then_some(file)
 }
 
 /// A question about this session, ready to paste wherever it helps.
@@ -2681,4 +2695,51 @@ pub fn stop_figure_pictures() {
 #[tauri::command]
 pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
     crate::pads::held(&device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_file_in_the_logs_folder_is_read_as_a_log() {
+        let root = std::env::temp_dir().join(format!("omoio-kept-log-{}", std::process::id()));
+        let (logs, beside) = (root.join("logs"), root.join("logs-too"));
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::create_dir_all(&beside).unwrap();
+        std::fs::write(logs.join("BCES00850-1.log"), "kept").unwrap();
+        std::fs::write(root.join("settings.json"), "secret").unwrap();
+        std::fs::write(beside.join("secret.log"), "secret").unwrap();
+        // A link to a folder, which anyone may make, unlike one to a file.
+        let link = logs.join("out");
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&beside).output().unwrap();
+        assert!(made.status.success() && link.join("secret.log").is_file(), "the link is there to be refused");
+
+        let log = kept_log(&logs, &logs.join("BCES00850-1.log")).unwrap();
+        assert_eq!(std::fs::read_to_string(log).unwrap(), "kept");
+        for refused in [
+            logs.join("..").join("settings.json"),
+            logs.join("..\\logs-too\\secret.log"),
+            link.join("secret.log"),
+            root.join("settings.json"),
+            beside.join("secret.log"),
+            PathBuf::from("C:\\Windows\\win.ini"),
+            PathBuf::from("..\\settings.json"),
+            PathBuf::from("BCES00850-1.log"),
+            PathBuf::from("\\\\127.0.0.1\\nothing\\x.log"),
+            logs.clone(),
+            logs.join("gone.log"),
+        ] {
+            assert_eq!(kept_log(&logs, &refused), None, "{}", refused.display());
+        }
+        // The logs folder may itself be reached through a link.
+        let through = root.join("moved");
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&through).arg(&logs).output().unwrap();
+        assert!(made.status.success());
+        assert!(kept_log(&through, &through.join("BCES00850-1.log")).is_some());
+
+        let _ = std::fs::remove_dir(&link);
+        let _ = std::fs::remove_dir(&through);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
