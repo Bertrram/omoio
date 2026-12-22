@@ -1364,8 +1364,8 @@ export function toypadLights(): Promise<PadLight[] | null> {
 export interface FigurePictures {
   folder: string;
   names: string[];
-  /// Badges this game lacks that another of the user's games had, by name,
-  /// with the file.
+  /// What this game has no picture of and another of the user's games had,
+  /// by name, with the file.
   elsewhere: Record<string, string>;
 }
 

@@ -65,7 +65,10 @@ fn size_of(game: Option<Game>) -> u8 {
 /// Every picture read out of any of the games, by name: a figure's from the
 /// game that shows it best, and a symbol's from the newest, which has one
 /// for every element in the same style.
-fn pictures(data: &Path, library: &[library::Game]) -> (BTreeMap<String, PathBuf>, BTreeMap<String, PathBuf>) {
+pub(crate) fn pictures(
+    data: &Path,
+    library: &[library::Game],
+) -> (BTreeMap<String, PathBuf>, BTreeMap<String, PathBuf>) {
     let mut folders: Vec<(Option<Game>, PathBuf)> = std::fs::read_dir(data.join("figure-pictures"))
         .into_iter()
         .flatten()
@@ -97,7 +100,7 @@ fn pictures(data: &Path, library: &[library::Game]) -> (BTreeMap<String, PathBuf
 
 /// A figure's own picture, or its plain version's, or any version's. A
 /// Creation Crystal's variant is its casing, so for one only its own will do.
-fn picture(pictures: &BTreeMap<String, PathBuf>, id: u16, variant: u16) -> Option<PathBuf> {
+pub(crate) fn picture(pictures: &BTreeMap<String, PathBuf>, id: u16, variant: u16) -> Option<PathBuf> {
     let own = pictures.get(&format!("{id}-{variant:04x}"));
     if own.is_some() || imaginators::is_crystal(id) {
         return own.cloned();
@@ -177,6 +180,18 @@ mod tests {
         let crc = figure_data::crc16(&figure[..0x1E]);
         figure[0x1E..0x20].copy_from_slice(&crc.to_le_bytes());
         figure
+    }
+
+    #[test]
+    fn a_figure_gets_its_own_picture_or_its_plain_ones() {
+        let names = ["1-1801", "16-0000", "16-1801", "160-0000", "680-0002"];
+        let pictures = names.map(|name| (name.to_string(), PathBuf::from(name))).into();
+        let of = |id, variant| picture(&pictures, id, variant).map(|file| file.to_string_lossy().into_owned());
+        assert_eq!(of(16, 0x1801).as_deref(), Some("16-1801"));
+        assert_eq!(of(16, 0x2805).as_deref(), Some("16-0000"));
+        assert_eq!(of(1, 0).as_deref(), Some("1-1801"));
+        assert_eq!(of(17, 0), None);
+        assert_eq!(of(680, 3), None, "a crystal's variant is its casing");
     }
 
     #[test]

@@ -337,26 +337,31 @@ let made: MadeFigures | null = null;
 /// stops.
 let gettingPacks = false;
 /// The figures' pictures Omoio has read out of this game, by name, for each
-/// figure id the picture of its lowest variant, and the badges this game
-/// lacks that another of the user's games had.
+/// figure id the picture of its lowest variant, and those this game lacks
+/// that another of the user's games had.
 let pictures: {
   folder: string;
   names: Set<string>;
   firstOf: Map<number, string>;
   elsewhere: Record<string, string>;
+  firstElsewhere: Map<number, string>;
 } | null = null;
 
 /// A figure's picture, or its plain version's when its variant has none of
 /// its own, or failing that any version's: Trap Team names its pictures by
 /// the game's own variants, which Cemu's list doesn't give its Trap Masters.
-/// `null` when Omoio has no picture of it. A Creation Crystal's variant is
+/// One this game has no picture of, such as a SWAP Force bottom half in Trap
+/// Team, gets another game's the same way. `null` when Omoio has none. A Creation Crystal's variant is
 /// its casing, so another variant's picture would show the wrong one.
 function pictureOf(id: number | null | undefined, variant: number | null | undefined): string | null {
   if (id == null) return null;
   const four = (value: number) => value.toString(16).padStart(4, "0");
-  const own = fileOf(`${id}-${four(variant ?? 0)}`);
-  if (offers.some((offer) => offer.id === id && offer.kind === "crystal")) return own;
-  return own ?? fileOf(`${id}-0000`) ?? fileOf(pictures?.firstOf.get(id) ?? "");
+  const own = `${id}-${four(variant ?? 0)}`;
+  if (offers.some((offer) => offer.id === id && offer.kind === "crystal")) return fileOf(own);
+  const plain = `${id}-0000`;
+  const here = [own, plain].find((name) => pictures?.names.has(name)) ?? pictures?.firstOf.get(id);
+  if (here) return fileOf(here);
+  return fileOf(own) ?? fileOf(plain) ?? fileOf(pictures?.firstElsewhere.get(id) ?? "");
 }
 
 /// For each figure id, the name of its picture with the lowest variant.
@@ -370,7 +375,7 @@ function firstPictures(names: string[]): Map<number, string> {
 }
 
 /// One of the pictures Omoio read out of the game, by name, when it has it,
-/// or a badge from another of the user's games.
+/// or out of another of the user's games.
 function fileOf(name: string): string | null {
   if (!pictures) return null;
   if (pictures.names.has(name)) return convertFileSrc(`${pictures.folder}\\${name}.png`);
@@ -1384,7 +1389,7 @@ function renderTray(): HTMLElement {
     const tint = `tint-${column.element ?? "kaos"}`;
     const shown = node("div", `portal-tray-column ${tint}`);
     const name = node("div", "portal-tray-column-name");
-    if (column.element) emblem(name, column.element, null);
+    emblem(name, column.element ?? "kaos", null);
     name.append(column.label);
     const got = column.villains.filter((villain) => villain.caught).length;
     const all = column.villains.length;
@@ -2746,6 +2751,7 @@ async function show() {
         names: new Set(found.names),
         firstOf: firstPictures(found.names),
         elsewhere: found.elsewhere,
+        firstElsewhere: firstPictures(Object.keys(found.elsewhere)),
       }))
       .catch(() => null);
     await refresh();

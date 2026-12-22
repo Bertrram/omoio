@@ -404,7 +404,11 @@ pub struct UsedSkylander {
 /// for how far it has come. What each is comes from its own file, so ones
 /// the user brought are in it too.
 pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
-    let pictures = crate::figure_pictures::from_every_game(app);
+    let Ok(data) = data_dir(app) else {
+        return Vec::new();
+    };
+    let library = crate::core::library::Library::load(&data.join("library.json"));
+    let (pictures, symbols) = crate::collection::pictures(&data, library.games());
     let files = folder(app).ok().and_then(|dir| std::fs::read_dir(dir).ok());
     files
         .into_iter()
@@ -425,10 +429,10 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
                 kind: figures::kind(id),
                 class: figures::class(id),
                 half: figures::half(id),
-                picture: crate::figure_pictures::of_figure(&pictures, id, variant).cloned(),
+                picture: crate::collection::picture(&pictures, id, variant),
                 symbol: element.and_then(|element| {
                     let name = serde_json::to_value(element).ok()?;
-                    pictures.get(&format!("element-{}", name.as_str()?)).cloned()
+                    symbols.get(&format!("element-{}", name.as_str()?)).cloned()
                 }),
                 progress,
             })

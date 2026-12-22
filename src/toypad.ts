@@ -993,6 +993,7 @@ async function choose() {
   if (!entry || lifted) return;
   const target = place;
   const before = places[target] ?? "";
+  const picture = [pictureOf(numberOf(entry))];
   const now = placeOf(entry);
   if (now === target) return already(target);
   const where = PADS[SPOTS[target].pad].where;
@@ -1005,9 +1006,9 @@ async function choose() {
     }
     if (now >= 0 && !(await takeOffPlace(now))) return;
     await change(
-      { kind: "working", title: `Putting ${the(file.name)} ${where}…` },
+      { kind: "working", title: `Putting ${the(file.name)} ${where}…`, picture },
       async () => ({ names: await toyLoad(target, file.path), place: target, path: file.path }),
-      (names) => ({ kind: "done", title: `${capital(the(names[target] || file.name))} is ${where}`, detail: cameOff(before, names[target]) })
+      (names) => ({ kind: "done", title: `${capital(the(names[target] || file.name))} is ${where}`, detail: cameOff(before, names[target]), picture })
     );
   } else if (entry.offer) {
     // One already on, from a tag the player brought, isn't made again.
@@ -1019,12 +1020,13 @@ async function choose() {
         kind: "working",
         title: blank ? `Making a ${offer.name}…` : `Making ${offer.name}…`,
         detail: blank ? BLANK_LINE : "A new tag, kept for next time.",
+        picture,
       },
       async () => {
         const made = await toyCreate(target, offer.number, offer.series);
         return { names: made.places, place: target, path: made.path };
       },
-      (names) => ({ kind: "done", title: `${capital(the(names[target] || offer.name))} is ${where}`, detail: cameOff(before, names[target]) })
+      (names) => ({ kind: "done", title: `${capital(the(names[target] || offer.name))} is ${where}`, detail: cameOff(before, names[target]), picture })
     );
   }
 }

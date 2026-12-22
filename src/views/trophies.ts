@@ -2,7 +2,7 @@ import { gameTrophies, type Game, type Trophies, type Trophy } from "../api";
 import { fitCovers, pictureOf } from "../components/art";
 import { icon } from "../components/icons";
 import { place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
-import { hasTrophies, HIDDEN_TROPHY, trophyNote, trophyPicture, trophyProgress } from "../trophies";
+import { hasTrophies, HIDDEN_TROPHY, trophyGrade, trophyNote, trophyPicture, trophyProgress, trophyWhen } from "../trophies";
 import { node } from "../menu/dom";
 import { whenText } from "../playTime";
 import { store } from "../state";
@@ -86,28 +86,17 @@ function bar(share: number): HTMLElement {
   return track;
 }
 
-function cup(grade: Grade): HTMLElement {
-  const made = node("span", `tro-grade ${grade}`);
-  made.innerHTML = icon("cup");
-  made.append(node("span", "", grade[0].toUpperCase() + grade.slice(1)));
-  return made;
-}
-
 /// How many of each grade, out of how many there are.
 function grades(won: Won[]): HTMLElement {
   const line = node("div", "tro-grades");
   for (const grade of GRADES) {
     const each = won.filter(({ trophy }) => trophy.grade === grade);
     if (each.length === 0) continue;
-    const one = cup(grade);
+    const one = trophyGrade(grade);
     one.append(node("b", "", `${each.filter(({ trophy }) => trophy.unlocked).length}/${each.length}`));
     line.append(one);
   }
   return line;
-}
-
-function day(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
 function trophyRow({ game, set, trophy }: Won, named = false): HTMLElement {
@@ -130,8 +119,8 @@ function trophyRow({ game, set, trophy }: Won, named = false): HTMLElement {
     const words = node("span", "tro-words");
     words.append(node("b", "", name), node("span", "", detail));
     if (named) words.append(node("span", "tro-of", game.title));
-    const when = trophy.unlocked ? (trophy.unlocked_at ? day(trophy.unlocked_at) : "Earned") : "Not earned";
-    row.replaceChildren(picture, words, ...(trophy.grade ? [cup(trophy.grade)] : []), node("span", "tro-when", when));
+    const when = trophyWhen(trophy);
+    row.replaceChildren(picture, words, ...(trophy.grade ? [trophyGrade(trophy.grade)] : []), node("span", "tro-when", when));
     if (secret) row.setAttribute("aria-expanded", String(known));
   };
   draw();

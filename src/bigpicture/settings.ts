@@ -41,11 +41,13 @@ import {
 import { GROUP_TITLES } from "../components/gameSettingsSheet";
 import {
   HIDDEN_TROPHY,
-  trophyFacts,
+  trophyGrade,
   trophyGroups,
   trophyNote,
   trophyPicture,
+  trophyWhen,
 } from "../trophies";
+import { momentText } from "../playTime";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
@@ -619,15 +621,6 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
 
 // ---- saved games ----
 
-function formatWhen(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const mb = bytes / 1024 ** 2;
@@ -683,7 +676,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       list.append(heading(backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`));
       for (const backup of backups) {
         list.append(
-          row(`save:${backup.made}`, formatWhen(backup.made), `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
+          row(`save:${backup.made}`, momentText(backup.made), `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
             if (store.get().playing?.title_id === game.title_id) {
               kit.say("Quit the game first, then put the copy back.");
               return;
@@ -746,11 +739,12 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
             if (!pressed.delete(key)) pressed.add(key);
             kit.redraw(screen);
           };
-          const line = row(key, name, trophyFacts(trophy), secret ? press : undefined, detail);
+          const line = row(key, name, trophyWhen(trophy), secret ? press : undefined, detail);
           const art = shown ? trophyPicture(game.title_id, group.set, trophy) : h("span");
           art.className = "bp-row-art";
           line.classList.toggle("locked", !trophy.unlocked);
           line.prepend(art);
+          if (trophy.grade) line.lastElementChild!.before(trophyGrade(trophy.grade));
           list.append(line);
         }
       }

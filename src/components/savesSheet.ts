@@ -7,20 +7,12 @@ import {
   type Game,
   type SaveBackup,
 } from "../api";
+import { momentText } from "../playTime";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const mb = bytes / 1024 ** 2;
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
-}
-
-function formatWhen(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 export async function openSaves(game: Game, onChanged: () => void): Promise<void> {
@@ -124,7 +116,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     const left = document.createElement("div");
     const when = document.createElement("div");
     when.className = "setting-k";
-    when.textContent = formatWhen(backup.made);
+    when.textContent = momentText(backup.made);
     const detail = document.createElement("div");
     detail.className = "setting-path";
     detail.textContent = `${formatSize(backup.bytes)} · ${

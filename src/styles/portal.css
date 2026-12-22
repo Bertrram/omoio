@@ -112,8 +112,11 @@ body {
   display: flex;
   flex: 1;
   min-width: 0;
+  padding: 0 18px;
   overflow-x: auto;
   scrollbar-width: none;
+  /* A tab half out of the bar fades, rather than being cut mid-word. */
+  mask-image: linear-gradient(to right, transparent, currentColor 18px calc(100% - 18px), transparent);
 }
 
 .portal-tab {
@@ -349,10 +352,12 @@ body {
 
 .portal-name {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   font-size: 18px;
   font-weight: 650;
+  line-height: 1.2;
 }
 
 .portal-kind {

@@ -589,6 +589,7 @@ async function choose() {
   if (!entry) return;
   const target = place;
   const before = places[target] ?? "";
+  const picture = [pictureOf(numberOf(entry))];
   const now = placeOf(entry);
   if (now === target) return already(target);
   const where = SPOTS[target].where;
@@ -596,21 +597,21 @@ async function choose() {
     const file = entry.file;
     if (now >= 0 && !(await takeOffPlace(now))) return;
     await change(
-      { kind: "working", title: `Putting ${file.name} ${where}…` },
+      { kind: "working", title: `Putting ${file.name} ${where}…`, picture },
       async () => ({ names: await toyLoad(target, file.path), place: target, path: file.path }),
-      (names) => ({ kind: "done", title: `${names[target] || file.name} is ${where}`, detail: cameOff(before, names[target]) })
+      (names) => ({ kind: "done", title: `${names[target] || file.name} is ${where}`, detail: cameOff(before, names[target]), picture })
     );
   } else if (entry.offer) {
     // One already on, from a file the player brought, isn't made again.
     if (now >= 0) return already(now);
     const offer = entry.offer;
     await change(
-      { kind: "working", title: `Making ${offer.name}…`, detail: "A new figure, kept for next time." },
+      { kind: "working", title: `Making ${offer.name}…`, detail: "A new figure, kept for next time.", picture },
       async () => {
         const made = await toyCreate(target, offer.number, offer.series);
         return { names: made.places, place: target, path: made.path };
       },
-      (names) => ({ kind: "done", title: `${names[target] || offer.name} is ${where}`, detail: cameOff(before, names[target]) })
+      (names) => ({ kind: "done", title: `${names[target] || offer.name} is ${where}`, detail: cameOff(before, names[target]), picture })
     );
   }
 }

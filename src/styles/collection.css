@@ -35,14 +35,6 @@
 .rail-game:empty {
   display: none;
 }
-/* Two lines, as the ends are what tells one Skylanders game from another. */
-.collection .rail-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: 1.2;
-  white-space: normal;
-}
 .collection .cover,
 .collection .cover-behind {
   position: absolute;
@@ -294,8 +286,13 @@
   white-space: nowrap;
 }
 .fig-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: var(--fs-base);
   font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
 }
 .fig-facts {
   color: var(--mute);

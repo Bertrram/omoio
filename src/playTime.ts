@@ -30,6 +30,17 @@ export function whenLabel(seconds: number): string {
   return text[0].toUpperCase() + text.slice(1);
 }
 
+/// "4 Nov, 22:43": a session or a copy among others of the same day.
+export function momentText(seconds: number): string {
+  if (Number.isNaN(seconds)) return "";
+  return new Date(seconds * 1000).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /// `null` for a game never played in Omoio.
 export function playedText(game: Game): string | null {
   if (!game.last_played) return null;
@@ -45,7 +56,6 @@ export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
 ];
 
 /// Games never played come last, by name, as do ties.
-
 export function byPlay(sort: LibrarySort): (a: Game, b: Game) => number {
   return (a, b) => {
     const played =

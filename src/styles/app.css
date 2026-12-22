@@ -387,12 +387,15 @@ button {
   font-size: 13px;
   text-align: left;
 }
+/* Two lines, as the ends are what tells one Skylanders game from another. */
 .rail-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.2;
 }
 .rail-n {
   color: var(--dim);
@@ -1666,7 +1669,7 @@ button {
 .game-cols .set-card {
   overflow: hidden;
 }
-.game-cols .set-card + .set-card {
+.game-cols .set-card:not(.gone) ~ .set-card {
   margin-top: var(--s4);
 }
 .card-h {
