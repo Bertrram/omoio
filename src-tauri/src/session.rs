@@ -33,6 +33,10 @@ pub struct Session {
 /// and whoever comes second finds the interface told already.
 static CLOSING_OFF: Mutex<()> = Mutex::new(());
 
+/// The thread keeping the last session's log, for Omoio to wait on as it
+/// closes.
+static KEEPING: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+
 /// A session as it ended, for the log kept of it.
 struct Ended {
     playing: Playing,
@@ -291,14 +295,6 @@ impl Session {
         true
     }
 
-    /// Whether `stop` would wait for the game's emulator to close, which
-    /// takes seconds, too long for the window's own thread.
-    pub fn stops_slowly(&self) -> bool {
-        self.playing()
-            .and_then(|playing| crate::backends::for_console(playing.console))
-            .is_some_and(|backend| backend.closes_when_asked())
-    }
-
     /// Stops the emulator started as `pid` and waits for it to be gone. One
     /// that has ended by itself is left alone, so a crash isn't kept as a
     /// stop from Omoio.
@@ -320,13 +316,21 @@ const GONE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Ends the running game, if there is one, and closes its session off before
 /// returning. Its watcher only looks now and then, and the next game's
-/// session would come before it and lose the play time and the log. Never on
-/// the window's thread, as `stop` can wait.
+/// session, or Omoio closing, would come before it and lose the play time
+/// and the log. Never on the window's thread, as `stop` can wait.
 pub fn end_game(app: &AppHandle) {
     let session = app.state::<Session>();
     if let Some(pid) = session.pid() {
         session.stop_and_wait(pid);
         close_off(app, pid);
+    }
+}
+
+/// Waits until the last session's play time and log are kept.
+pub fn finish_keeping() {
+    let keeping = KEEPING.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(keeping) = keeping {
+        let _ = keeping.join();
     }
 }
 
@@ -357,7 +361,8 @@ fn close_off(app: &AppHandle, pid: u32) {
     // is waited for on a thread of its own, and the window and the next game
     // never wait on it.
     let app = app.clone();
-    std::thread::spawn(move || keep_session_log(&app, ended, refused, log, ended_at));
+    let keeping = std::thread::spawn(move || keep_session_log(&app, ended, refused, log, ended_at));
+    *KEEPING.lock().unwrap_or_else(PoisonError::into_inner) = Some(keeping);
 }
 
 #[cfg(windows)]
@@ -1263,6 +1268,19 @@ mod tests {
         assert!(ended.stopped_by_us);
         assert_eq!(ended.process.and_then(|process| process.exit_code()), Some(1), "gone before the next one starts");
         assert!(session.end(pid).is_none(), "its watcher finds nothing left to close off");
+    }
+
+    #[test]
+    fn omoio_closes_only_once_the_last_log_is_kept() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static KEPT: AtomicBool = AtomicBool::new(false);
+        *KEEPING.lock().unwrap() = Some(std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            KEPT.store(true, Ordering::Relaxed);
+        }));
+        finish_keeping();
+        assert!(KEPT.load(Ordering::Relaxed));
+        finish_keeping();
     }
 
     #[test]
