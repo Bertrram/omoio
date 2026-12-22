@@ -64,10 +64,20 @@ fn open(data: &Path) -> Result<Totals, String> {
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e.to_string()),
     }
-    let kept = std::fs::read(data.join("logs").join("sessions.json")).unwrap_or_default();
-    let totals = seed(&serde_json::from_slice::<Vec<Session>>(&kept).unwrap_or_default());
+    let totals = seed(&kept_sessions(data)?);
     save(data, &totals)?;
     Ok(totals)
+}
+
+/// Every kept session that can be read. A list that can't be opened is an
+/// error, as the totals start from it only once.
+fn kept_sessions(data: &Path) -> Result<Vec<Session>, String> {
+    let kept = match std::fs::read(data.join("logs").join("sessions.json")) {
+        Ok(bytes) => serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).unwrap_or_default(),
+        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    Ok(kept.into_iter().filter_map(|session| serde_json::from_value(session).ok()).collect())
 }
 
 /// A session's `started` is stamped as it ends (`keep_session_log`).
@@ -127,6 +137,29 @@ mod tests {
 
         std::fs::remove_dir_all(dir.join("logs")).unwrap();
         assert_eq!(read(&dir).unwrap()["BLES01689"], Played { seconds: 105, last: 400 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn totals_wait_for_kept_sessions_that_cant_be_opened() {
+        let dir = data("locked");
+        sessions(&dir, &[("SSPP52", "100", 40, "closed")]);
+        // Opened with no sharing, as a virus scanner may.
+        let locked = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 0)
+            .open(dir.join("logs").join("sessions.json"))
+            .unwrap();
+        assert!(read(&dir).is_err() && add(&dir, "SSPP52", 10, 200).is_err());
+        assert!(!dir.join("playtime.json").exists());
+        drop(locked);
+        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 40, last: 100 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_kept_session_that_cant_be_read_costs_only_itself() {
+        let dir = data("odd");
+        sessions(&dir, &[("SSPP52", "100", 40, "closed"), ("SSPP52", "200", 5, "an ending of another version")]);
+        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 40, last: 100 });
         let _ = std::fs::remove_dir_all(&dir);
     }
 

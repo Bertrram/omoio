@@ -1290,7 +1290,8 @@ pub fn forget_all_games(app: AppHandle) -> Result<(), String> {
 pub fn clear_session_logs(app: AppHandle) -> Result<(), String> {
     let data = omoio_data_dir(&app)?;
     // Play time starts from these sessions, so it is kept before they go.
-    crate::core::playtime::read(&data)?;
+    crate::core::playtime::read(&data)
+        .map_err(|_| "Couldn't keep your play time, so the logs are still there. Try again in a moment.")?;
     let logs = data.join("logs");
     if logs.is_dir() {
         std::fs::remove_dir_all(&logs).map_err(|e| e.to_string())?;
