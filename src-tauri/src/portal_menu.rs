@@ -974,6 +974,9 @@ pub fn take_front(app: &AppHandle) {
 pub fn note(app: &AppHandle) -> Option<String> {
     let playing = app.state::<Session>().playing()?;
     let backend = crate::backends::for_console(playing.console)?;
+    if crate::own_portal::in_this_game() {
+        return Some(crate::own_portal::NOTE.to_string());
+    }
     toys::menu_note(backend.features(), playing.console, &playing.title_id, &playing.title)
 }
 
@@ -985,7 +988,7 @@ pub fn open_by_button(app: &AppHandle) -> Result<(), String> {
     let playing = app.state::<Session>().playing().ok_or("Start a game first.")?;
     // "portal menu" for a Skylanders game, as it always said.
     let menu = crate::toy_menu::menu_name(running_toy(app));
-    let works = crate::backends::for_console(playing.console).is_some_and(|backend| {
+    let works = !crate::own_portal::in_this_game() && crate::backends::for_console(playing.console).is_some_and(|backend| {
         toys::offers_menu(backend.features(), playing.console, &playing.title_id, &playing.title)
     });
     if !works {

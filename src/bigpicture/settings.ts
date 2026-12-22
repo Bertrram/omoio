@@ -421,6 +421,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
               run: async () => {
                 await setGameSettings(game.title_id, {});
                 known.chosen = {};
+                store.setGames(await listGames());
                 kit.redraw(screen);
               },
             })
@@ -459,6 +460,8 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
     try {
       await setGameSettings(game.title_id, next);
       settings.chosen = next;
+      // Which portal the game uses decides what its page says.
+      store.setGames(await listGames());
     } catch (err) {
       kit.say(problem(err, "Couldn't save that setting."));
     }

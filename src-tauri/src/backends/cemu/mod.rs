@@ -95,7 +95,7 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     start_errors::watch(child, game.path.to_string_lossy().into_owned());
     // Any toy's figures go through the server, and so does keeping the game
     // deaf behind a menu (portal.rs, `hush`).
-    if toy(game).is_some() {
+    if plugged_in(app, game).is_some() {
         portal::prepare(pid);
     }
     Ok(launched)
@@ -882,6 +882,12 @@ fn toy(game: &Game) -> Option<Toy> {
     crate::core::toys::plugged_in(Console::WiiU, &game.title_id, &game.title)
 }
 
+/// The toy Cemu emulates as this game starts: none for a game the player
+/// has on their own portal, which Cemu finds by itself (own_portal.rs).
+fn plugged_in(app: &AppHandle, game: &Game) -> Option<Toy> {
+    toy(game).filter(|_| !crate::own_portal::picked(app, &game.title_id))
+}
+
 /// Where the inside of the element nested as `parents` sits in settings.xml,
 /// found one level at a time from the top. `Err` gives where the first
 /// missing parent would go and how many of the parents were found.
@@ -1257,7 +1263,7 @@ impl super::EmulatorBackend for Cemu {
         }
         let portable = dir.join("portable");
         let _ = write_first_settings(&portable);
-        let toy = toy(game);
+        let toy = plugged_in(app, game);
         let omoio_file = settings_file(app);
         let mut omoio = omoio_file.as_deref().map(Settings::load).unwrap_or_default();
         let kept = (omoio.language_kept.clone(), omoio.vsync_kept.clone());

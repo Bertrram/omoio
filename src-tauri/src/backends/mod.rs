@@ -224,9 +224,22 @@ pub trait EmulatorBackend: Sync {
     /// screen. A place the emulator cannot use is left out.
     fn button_names(&self) -> &'static [(&'static str, &'static str)];
 
+    /// `button_names` in one game, for an emulator that plays some games
+    /// with another controller. An empty `title_id` is every game.
+    fn game_button_names(&self, _app: &AppHandle, _title_id: &str) -> Vec<(&'static str, &'static str)> {
+        self.button_names().to_vec()
+    }
+
     /// Writes the players' layout into the emulator's own files. An empty
     /// `title_id` is the layout for every game.
     fn write_layout(&self, app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), String>;
+
+    /// `write_layout` as the game `title_id` is about to start, with `scope`
+    /// the id of its own layout, or empty when it is on the one for every
+    /// game.
+    fn write_layout_to_start(&self, app: &AppHandle, _title_id: &str, scope: &str, players: &[Player]) -> Result<(), String> {
+        self.write_layout(app, scope, players)
+    }
 
     /// Why player 1 would have no pad in the emulator if a game started with
     /// these `players`, with `connected` the pads plugged in, worded for the

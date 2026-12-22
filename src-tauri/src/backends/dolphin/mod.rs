@@ -14,6 +14,7 @@ pub mod compat;
 pub mod controllers;
 pub mod copy;
 pub mod disc;
+pub mod game_config;
 pub mod infinity;
 pub mod ini;
 pub mod install;
@@ -30,8 +31,10 @@ pub use install::install;
 use crate::core::community::{PackChange, Packs};
 use crate::core::console::{Console, Features};
 use crate::core::figures::{self, Character};
+use crate::core::game_settings::{Chosen, GameSettings, Setting};
 use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
+use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy, ToyFigure};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -194,6 +197,59 @@ fn language_args(console: Console, game_language: Option<&str>) -> Vec<String> {
     setting.into_iter().flat_map(|setting| ["--config".to_string(), setting]).collect()
 }
 
+/// The real portal's USB id as Dolphin lists a device to pass through.
+const REAL_PORTAL: &str = "1430:0150";
+
+/// Dolphin's arguments that let a game have the real portal, beside any
+/// device the user passes through already: `[USBPassthrough] Devices`,
+/// vendor and product ids in hex with commas between (MAIN_USB_PASSTHROUGH_
+/// DEVICES, Core/Config/MainSettings.cpp line 590; `FromString`,
+/// Core/IOS/USB/USBUtils.cpp lines 76 to 97, Dolphin 2609a, read 22 December
+/// 2026). For this run alone, as `controllers::gamecube_ports_off` says, so
+/// the user's own list never changes.
+fn own_portal_args(dolphin_ini: &str) -> Vec<String> {
+    let listed = ini::get(dolphin_ini, "USBPassthrough", "Devices").unwrap_or_default();
+    let mut devices: Vec<&str> = listed.split(',').map(str::trim).filter(|device| !device.is_empty()).collect();
+    if !devices.contains(&REAL_PORTAL) {
+        devices.push(REAL_PORTAL);
+    }
+    vec!["--config".to_string(), format!("Dolphin.USBPassthrough.Devices={}", devices.join(","))]
+}
+
+/// The game settings sheet's key for how the Wii Remote is held. Dolphin has
+/// it in its controller layout, which Omoio writes before every game, so the
+/// choice is kept in Omoio's settings.
+const WII_REMOTE: &str = "Controls\nWii Remote";
+
+fn remote_option() -> Setting {
+    Setting {
+        key: WII_REMOTE.to_string(),
+        group: "Controls".to_string(),
+        name: "Wii Remote".to_string(),
+        label: "Wii Remote".to_string(),
+        hint: "How the game wants the remote held. Left on default, it is the remote and Nunchuk, which most games \
+               use. With Nunchuk shake, pressing the right stick shakes the Nunchuk. For a game played with the \
+               remote alone, choose on its own, or sideways if you hold it like a gamepad: 2 is then on the \
+               bottom button and 1 on the left one. The left stick is the D-pad in both."
+            .to_string(),
+        kind: "choice".to_string(),
+        choices: &controllers::REMOTE_CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+fn omoio_settings(app: &AppHandle) -> Settings {
+    crate::commands::settings_path(app).map(|file| Settings::load(&file)).unwrap_or_default()
+}
+
+/// How the Wii Remote is held in this game. An empty id is every game.
+fn remote(app: &AppHandle, title_id: &str) -> controllers::Remote {
+    controllers::Remote::chosen(omoio_settings(app).wii_remotes.get(title_id).map(String::as_str))
+}
+
 impl Dolphin {
     /// The toy a Wii game is played with, which is plugged in for it, its
     /// window ready to be filled: the Skylanders portal for a Skylanders
@@ -210,6 +266,12 @@ impl Dolphin {
             return None;
         }
         toys::plugged_in(self.console, &game.title_id, &game.title).filter(|&toy| toy != Toy::ToyPad)
+    }
+
+    /// The toy Dolphin emulates as this game starts: none for a game the
+    /// player has on their own portal (own_portal.rs).
+    fn plugged_in(&self, app: &AppHandle, game: &Game) -> Option<Toy> {
+        self.toy(game).filter(|_| !crate::own_portal::picked(app, &game.title_id))
     }
 
     /// The base's errands are for the Wii's Infinity Base alone.
@@ -270,6 +332,7 @@ impl super::EmulatorBackend for Dolphin {
             infinity: self.console == Console::Wii,
             // Dolphin has no Toy Pad (`toy`).
             toypad: false,
+            settings: true,
             saves: true,
             quiet_behind: true,
             // The mouse moves the Wii Remote's pointer and a GameCube stick
@@ -338,7 +401,7 @@ impl super::EmulatorBackend for Dolphin {
             return Ok(());
         };
         let config = user.join("Config");
-        settings::prepare(&config, self.toy(game), &figures)
+        settings::prepare(&config, self.plugged_in(app, game), &figures)
             .map_err(|_| "Couldn't change Dolphin's settings, so the game can't start. Try again in a moment.".to_string())?;
         let _ = settings::quiet_hotkeys(&config);
         let _ = log::prepare(&user);
@@ -458,6 +521,39 @@ impl super::EmulatorBackend for Dolphin {
         copy::extract(&tool, &game.path, &into.join("game"), files, progress, cancel)
     }
 
+    fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<GameSettings, String> {
+        let mut options = game_config::options();
+        let mut chosen = game_config::read(app, &game.title_id)?;
+        if self.console == Console::Wii {
+            options.push(remote_option());
+            if let Some(choice) = omoio_settings(app).wii_remotes.get(&game.title_id) {
+                chosen.insert(WII_REMOTE.to_string(), choice.clone());
+            }
+        }
+        Ok(GameSettings {
+            emulator: "Dolphin".to_string(),
+            options,
+            chosen,
+            reasons: Default::default(),
+            common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
+        })
+    }
+
+    fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {
+        game_config::write(app, &game.title_id, chosen)?;
+        let choice = chosen.get(WII_REMOTE).filter(|choice| controllers::REMOTE_CHOICES.contains(&choice.as_str()));
+        let mut settings = omoio_settings(app);
+        if settings.wii_remotes.get(&game.title_id) == choice {
+            return Ok(());
+        }
+        match choice {
+            Some(choice) => settings.wii_remotes.insert(game.title_id.clone(), choice.clone()),
+            None => settings.wii_remotes.remove(&game.title_id),
+        };
+        let file = crate::commands::settings_path(app)?;
+        settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())
+    }
+
     fn save_folders(&self, app: &AppHandle, game: &Game) -> Vec<super::SaveFolder> {
         let Ok(user) = install::user_dir(app) else {
             return Vec::new();
@@ -486,8 +582,22 @@ impl super::EmulatorBackend for Dolphin {
         controllers::button_names(self.console)
     }
 
+    fn game_button_names(&self, app: &AppHandle, title_id: &str) -> Vec<(&'static str, &'static str)> {
+        match self.console {
+            Console::Wii => remote(app, title_id).button_names(),
+            _ => self.button_names().to_vec(),
+        }
+    }
+
     fn write_layout(&self, app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), String> {
-        controllers::write(app, self.console, title_id, players)
+        controllers::write(app, self.console, title_id, players, remote(app, title_id))
+    }
+
+    /// The layout for every game goes in with the remote held as this game
+    /// has it: Dolphin keeps the two together, and the file is written
+    /// afresh before each game.
+    fn write_layout_to_start(&self, app: &AppHandle, title_id: &str, scope: &str, players: &[Player]) -> Result<(), String> {
+        controllers::write(app, self.console, scope, players, remote(app, title_id))
     }
 
     fn missing_first_player(&self, _app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
@@ -535,7 +645,7 @@ impl super::EmulatorBackend for Dolphin {
         if !game.path.exists() {
             return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
         }
-        let toy = self.toy(game);
+        let toy = self.plugged_in(app, game);
         let user = install::user_dir(app)?;
         let mut command = install::command(&exe);
         command.arg("--user").arg(&user);
@@ -544,6 +654,9 @@ impl super::EmulatorBackend for Dolphin {
             // that can't be read counts as Dolphin's defaults.
             let dolphin_ini = ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
             command.args(controllers::gamecube_ports_off(&dolphin_ini));
+            if crate::own_portal::picked(app, &game.title_id) {
+                command.args(own_portal_args(&dolphin_ini));
+            }
         }
         if toy.is_some() {
             command.env("QT_QPA_PLATFORM", portal::QT_PLATFORM);
@@ -668,6 +781,14 @@ impl super::EmulatorBackend for Dolphin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_real_portal_joins_the_devices_dolphin_passes_through() {
+        let args = |ini: &str| own_portal_args(ini).pop().unwrap();
+        assert_eq!(args(""), "Dolphin.USBPassthrough.Devices=1430:0150");
+        let others = args("[USBPassthrough]\r\nDevices = 057e:0306, 1430:0150\r\n");
+        assert_eq!(others, "Dolphin.USBPassthrough.Devices=057e:0306,1430:0150");
+    }
 
     #[test]
     fn a_disc_is_known_by_its_game_and_number() {

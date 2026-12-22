@@ -120,7 +120,7 @@ const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string;
 };
 
 /// What to press when a Wii game asks you to move the remote.
-const WII_MOVES = "When a Wii game asks you to move the remote, press RB to shake it or RT to push it forward.";
+const WII_MOVES = "When a Wii game asks you to move the remote, press RB to shake it or RT to push it forward. If a game is played with the remote alone, held sideways, or by shaking the Nunchuk, choose that under Settings.";
 
 function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   hero.innerHTML = game.cover
@@ -581,7 +581,11 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     }
   };
   if (offers.settings && game.set_up) void showSettingsCount();
-  settingsRow.onclick = () => openGameSettings(game.title_id, game.title, showSettingsCount);
+  settingsRow.onclick = () => openGameSettings(game.title_id, game.title, async () => {
+    void showSettingsCount();
+    // Which portal the game uses decides what its page says.
+    store.setGames(await listGames());
+  });
 
   body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async () => {
     await removeGame(game.title_id);

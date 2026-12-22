@@ -111,7 +111,7 @@ pub(crate) fn library_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(omoio_data_dir(app)?.join("library.json"))
 }
 
-fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(omoio_data_dir(app)?.join("settings.json"))
 }
 
@@ -419,6 +419,8 @@ fn entry(app: &AppHandle, game: crate::core::library::Game) -> GameEntry {
         .ok()
         .and_then(|totals| totals.get(&game.title_id).copied())
         .unwrap_or_default();
+    let own_portal =
+        crate::core::figures::is_skylanders(&game.title) && crate::own_portal::picked(app, &game.title_id);
     GameEntry {
         running_version,
         played_seconds: played.seconds,
@@ -430,11 +432,15 @@ fn entry(app: &AppHandle, game: crate::core::library::Game) -> GameEntry {
         cover,
         cover_source,
         features,
-        portal_menu: crate::core::figures::offers_portal_menu(features, game.console, &game.title),
-        portal_note: crate::core::figures::portal_menu_note(game.console, &game.title),
+        portal_menu: !own_portal && crate::core::figures::offers_portal_menu(features, game.console, &game.title),
+        portal_note: if own_portal {
+            Some(crate::own_portal::NOTE.to_string())
+        } else {
+            crate::core::figures::portal_menu_note(game.console, &game.title)
+        },
         figures_note: crate::core::figures::made_figures_note(game.console, &game.title),
         toy: crate::core::toys::toy_of(game.console, &game.title_id, &game.title),
-        toy_menu: crate::core::toys::offers_menu(features, game.console, &game.title_id, &game.title),
+        toy_menu: !own_portal && crate::core::toys::offers_menu(features, game.console, &game.title_id, &game.title),
         toy_note: crate::core::toys::page_note(game.console, &game.title_id, &game.title),
         figure_pictures: crate::figure_pictures::offered(features, game.console, &game.title_id, &game.title),
         tested: crate::core::tested::played(game.console, &game.title),
@@ -767,6 +773,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // Ready before the emulator starts: every player has their pad and
     // buttons, a pad plugged in for the first time works, and the picture
     // fits this machine.
+    crate::own_portal::starting(&app, &game.title_id);
     backend.prepare(&app, game)?;
     let unwritten = crate::controllers::before_launch(&app, backend, &game.title_id).is_err();
     tune_picture(&app, backend);
@@ -819,7 +826,9 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn game_settings(app: AppHandle, title_id: String) -> Result<crate::core::game_settings::GameSettings, String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
-    backend.game_settings(&app, &game)
+    let mut settings = backend.game_settings(&app, &game)?;
+    crate::own_portal::add(&app, backend.features(), &game, &mut settings);
+    Ok(settings)
 }
 
 /// Saves only what was chosen. Clearing everything puts the game back on its
@@ -828,10 +837,12 @@ pub fn game_settings(app: AppHandle, title_id: String) -> Result<crate::core::ga
 pub fn set_game_settings(
     app: AppHandle,
     title_id: String,
-    chosen: crate::core::game_settings::Chosen,
+    mut chosen: crate::core::game_settings::Chosen,
 ) -> Result<(), String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
-    backend.set_game_settings(&app, &game, &chosen)
+    let portal = crate::own_portal::take(&mut chosen);
+    backend.set_game_settings(&app, &game, &chosen)?;
+    crate::own_portal::keep(&app, &title_id, portal)
 }
 
 /// A game in the library and the emulator that runs it.
@@ -1693,7 +1704,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
             .map(|backend| ConsoleButtons {
                 console: backend.console(),
                 name: backend.console().short(),
-                buttons: backend.button_names().iter().copied().collect(),
+                buttons: backend.game_button_names(&app, &title_id).into_iter().collect(),
             })
             .collect(),
         keyboard: {
