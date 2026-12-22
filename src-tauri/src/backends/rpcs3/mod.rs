@@ -21,6 +21,7 @@ pub mod patches;
 pub mod portal;
 pub mod portal_ipc;
 pub mod saves;
+mod trophies;
 pub mod updates;
 
 use crate::core::types::Progress;
@@ -656,6 +657,14 @@ impl super::EmulatorBackend for Rpcs3 {
 
     fn save_folder(&self, app: &AppHandle, _game: &crate::core::library::Game, kept_as: &str) -> Option<PathBuf> {
         saves::folder(app, kept_as)
+    }
+
+    fn trophies(&self, app: &AppHandle, game: &crate::core::library::Game) -> crate::core::trophies::Trophies {
+        trophies::read(app, game)
+    }
+
+    fn trophy_picture(&self, app: &AppHandle, game: &crate::core::library::Game, set: &str, trophy: u32) -> Option<Vec<u8>> {
+        trophies::picture(app, game, set, trophy)
     }
 
     fn recognises(&self, path: &Path) -> bool {

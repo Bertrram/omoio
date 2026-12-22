@@ -8,6 +8,7 @@ import {
   communityPacks,
   gameSaves,
   gameSettings,
+  gameTrophies,
   gameUpdates,
   getFirmwareVersion,
   launchGame,
@@ -38,6 +39,7 @@ import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
+import { openTrophies, trophyProgress } from "./trophiesSheet";
 import { openUpdates } from "./updatesSheet";
 import { store } from "../state";
 
@@ -55,6 +57,7 @@ function row(label: string, value: string, tone = ""): string {
 const ICON = {
   version: '<path d="M13.5 8a5.5 5.5 0 1 1-1.9-4.2M13 2v3.5h-3.5"/>',
   saves: '<path d="M3 2.5h7.8l2.7 2.7v8.3H3z"/><path d="M5.5 2.5v3h4.5v-3M5.3 13.5V9.5h5.4v4"/>',
+  trophies: '<path d="M5 2.5h6v4a3 3 0 0 1-6 0zM5 4H2.8c0 2.2.9 3.4 2.6 3.6M11 4h2.2c0 2.2-.9 3.4-2.6 3.6M8 9.5v4M5.5 13.5h5"/>',
   settings:
     '<path d="M2.5 4.5h1.4M7.1 4.5h6.4M2.5 8h5.9M11.6 8h1.9M2.5 11.5h2.4M8.1 11.5h5.4"/><circle cx="5.5" cy="4.5" r="1.6"/><circle cx="10" cy="8" r="1.6"/><circle cx="6.5" cy="11.5" r="1.6"/>',
   packs: '<rect x="1.6" y="5.7" width="12.8" height="4.6" rx="2.3" transform="rotate(-45 8 8)"/><path d="M6.6 6.6l2.8 2.8"/>',
@@ -138,6 +141,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     <div class="d-list" id="detail-list">
       ${listRow("update", ICON.version, "Game version")}
       ${listRow("saves", ICON.saves, "Saved games")}
+      ${listRow("trophies", ICON.trophies, "Trophies")}
       ${listRow("settings", ICON.settings, "Settings")}
       ${listRow("packs", ICON.packs, "Community packs")}
     </div>
@@ -511,6 +515,28 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   if (offers.saves && game.set_up) void showSaves();
   body.querySelector<HTMLButtonElement>("#detail-saves")!.onclick = () =>
     openSaves(game, showSaves);
+
+  // Out until the game turns out to have any, which not every PS3 game does
+  // and no Nintendo game does.
+  const trophiesRow = body.querySelector<HTMLButtonElement>("#detail-trophies")!;
+  trophiesRow.classList.add("gone");
+  const showTrophies = async () => {
+    const trophies = await gameTrophies(game.title_id);
+    if (trophies.sets.length === 0 && !trophies.waiting) return;
+    trophiesRow.classList.remove("gone");
+    trophiesRow.onclick = () => openTrophies(game, trophies);
+    if (trophies.sets.length === 0) {
+      valueOf("trophies").textContent = "After first run";
+      return;
+    }
+    const { text, percent } = trophyProgress(trophies);
+    valueOf("trophies").textContent = text;
+    trophiesRow.insertAdjacentHTML(
+      "beforeend",
+      `<span class="d-row-bar"><span class="d-row-fill" style="width:${percent}%"></span></span>`
+    );
+  };
+  if (game.set_up) void showTrophies();
 
   const compat = body.querySelector<HTMLElement>("#detail-compat")!;
   const badge = body.querySelector<HTMLElement>("#detail-compat-badge")!;

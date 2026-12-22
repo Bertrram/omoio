@@ -36,8 +36,17 @@ import {
   type SaveBackup,
   type Settings,
   type Toy,
+  type Trophies,
 } from "../api";
 import { GROUP_TITLES } from "../components/gameSettingsSheet";
+import {
+  HIDDEN_TROPHY,
+  TROPHIES_WAITING,
+  trophyFacts,
+  trophyGroups,
+  trophyPicture,
+  trophyProgress,
+} from "../components/trophiesSheet";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
@@ -711,5 +720,45 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
     kit.redraw(screen);
   }
 
+  return screen;
+}
+// ---- trophies ----
+
+export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies: Trophies): Screen {
+  // The hidden ones pressed, which show until the screen closes.
+  const pressed = new Set<string>();
+  const groups = trophyGroups(trophies);
+  const keyOf = (set: string, id: number) => `trophy:${set}:${id}`;
+
+  const screen: Screen = {
+    section,
+    first: () => groups[0] && keyOf(groups[0].set, groups[0].trophies[0].id),
+    draw() {
+      const { page, list } = listPage(game.title, "Trophies");
+      list.append(
+        h("p", "bp-list-note", groups.length > 0 ? `${trophyProgress(trophies).text} unlocked.` : TROPHIES_WAITING)
+      );
+      for (const group of groups) {
+        list.append(heading(group.heading));
+        for (const trophy of group.trophies) {
+          const key = keyOf(group.set, trophy.id);
+          const secret = trophy.hidden && !trophy.unlocked;
+          const shown = !secret || pressed.has(key);
+          const { name, detail } = shown ? trophy : HIDDEN_TROPHY;
+          const press = () => {
+            if (!pressed.delete(key)) pressed.add(key);
+            kit.redraw(screen);
+          };
+          const line = row(key, name, trophyFacts(trophy), secret ? press : undefined, detail);
+          const art = shown ? trophyPicture(game.title_id, group.set, trophy) : h("span");
+          art.className = "bp-row-art";
+          line.classList.toggle("locked", !trophy.unlocked);
+          line.prepend(art);
+          list.append(line);
+        }
+      }
+      return page;
+    },
+  };
   return screen;
 }

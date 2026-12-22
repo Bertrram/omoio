@@ -460,6 +460,11 @@ body.bp-on .bp {
   width: 0.85em;
   height: 0.85em;
 }
+.bp-btn-count {
+  font-family: var(--mono);
+  font-size: 0.82em;
+  opacity: 0.72;
+}
 .bp-btn.big {
   height: 3.2em;
   padding: 0 2em;
@@ -1143,6 +1148,21 @@ body.bp-on .bp {
 }
 .bp-row.spare .bp-row-label {
   color: var(--mute);
+}
+/* A trophy's picture, before its words. */
+.bp-row-art {
+  flex: none;
+  width: 3.2em;
+  height: 3.2em;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.bp-row-art + .bp-row-words {
+  flex: 1;
+}
+.bp-row.locked .bp-row-art {
+  filter: grayscale(1);
+  opacity: 0.5;
 }
 /* A choice within the row above, such as a pack's frame rate. */
 .bp-row.sub {

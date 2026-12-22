@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager};
 
 /// RPCS3's default user. It supports more, but nothing in Omoio creates them,
 /// and inventing a second one would only split someone's saves in half.
-const USER: &str = "00000001";
+pub(super) const USER: &str = "00000001";
 
 const K_AREA: &str = "License Area";
 const K_LANGUAGE: &str = "Language";
@@ -276,6 +276,19 @@ fn language_at_start<'a>(
         (None, Some(kept)) => ((kept != current).then_some(kept), None),
         (None, None) => (None, None),
     }
+}
+
+/// The language the next game starts in, as config.yml names it: the Game
+/// language picked in Omoio's settings, or else what RPCS3 is set to.
+// shortcut: a Language set for one game in its own settings isn't looked at,
+// until something other than a trophy list that hasn't run yet asks.
+pub(super) fn game_language(app: &AppHandle) -> Option<String> {
+    let picked = Settings::load(&settings_file(app).ok()?).game_language;
+    picked
+        .as_deref()
+        .and_then(language::rpcs3)
+        .map(str::to_string)
+        .or_else(|| setting(&std::fs::read_to_string(config_path(app).ok()?).ok()?, K_LANGUAGE))
 }
 
 /// Reads one indented `Key: value` out of RPCS3's config.

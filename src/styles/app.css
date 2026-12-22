@@ -974,6 +974,62 @@ button {
   padding: 9px 18px;
 }
 
+/* ---------- trophies ---------- */
+.trophy-progress {
+  flex: none;
+  margin: 12px 0 4px;
+}
+.trophy-h {
+  margin-top: 16px;
+}
+.trophy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+}
+.trophy-art {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
+  background: var(--raise);
+}
+.trophy.locked .trophy-art {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.trophy.locked .setting-k {
+  color: var(--mute);
+}
+.trophy-words {
+  flex: 1;
+  min-width: 0;
+}
+.trophy-words > span {
+  display: block;
+}
+.trophy-facts {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--mute);
+}
+button.trophy:hover {
+  background: var(--raise);
+}
+button.trophy:active {
+  background: var(--raise2);
+}
+button.trophy:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
 /* ---------- playing ---------- */
 .playing-bar {
   display: flex;

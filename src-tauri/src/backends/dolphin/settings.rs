@@ -25,7 +25,11 @@ use std::path::Path;
 ///   doesn't hear the pad while Omoio's menus are over it.
 /// - The game draws in a window of its own, which Omoio takes into its own
 ///   window, and not full screen: Omoio places the picture itself.
-/// - Dolphin's notices over the picture are off, as Cemu's are.
+/// - Dolphin's notices over the picture are off, as Cemu's are, unless its
+///   RetroAchievements are on: an unlocked one is only ever said there
+///   (`HandleAchievementTriggeredEvent`, Core/AchievementManager.cpp;
+///   `DrawMessages`, VideoCommon/OnScreenDisplay.cpp), so `prepare` then
+///   puts them on.
 /// - Dolphin speaks English, whatever Windows does. It otherwise takes the
 ///   language of Windows (`Translation.cpp`), and its Danish names the
 ///   Tools menu, which the portal window is opened from, "Værktøjer".
@@ -118,6 +122,9 @@ pub fn prepare(config: &Path, toy: Option<Toy>, figures: &Path) -> std::io::Resu
     values.push(("EmulatedUSBDevices", "EmulateInfinityBase", plugged_in(Toy::Infinity)));
     if toy == Some(Toy::Skylanders) {
         values.push(("General", "SkylandersCollectionPath", &figures));
+    }
+    if super::achievements::on(config) {
+        values.push(("Interface", "OnScreenDisplayMessages", "True"));
     }
     ini::update(&config.join("Dolphin.ini"), &values)?;
     // The game starts without it, so a GFX.ini that can't be written is left

@@ -75,6 +75,22 @@ pub fn run() {
                 _ => {}
             }
         })
+        // Trophy pictures lie in RPCS3's folder, in the game's own files or
+        // inside a disc image, so the page asks for each by name and gets
+        // its bytes, instead of a file copied out for it.
+        .register_asynchronous_uri_scheme_protocol("trophy", |context, request, responder| {
+            let app = context.app_handle().clone();
+            let address = request.uri().path().trim_start_matches('/').to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let picture = commands::trophy_picture(&app, &address);
+                let response = tauri::http::Response::builder()
+                    .status(if picture.is_some() { 200 } else { 404 })
+                    .header("Content-Type", "image/png");
+                if let Ok(response) = response.body(picture.unwrap_or_default()) {
+                    responder.respond(response);
+                }
+            });
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -121,6 +137,7 @@ pub fn run() {
             commands::install_update,
             commands::cancel_update,
             commands::game_saves,
+            commands::game_trophies,
             commands::back_up_saves,
             commands::restore_saves,
             commands::forget_backup,
@@ -153,6 +170,9 @@ pub fn run() {
             commands::cancel_cemu_install,
             commands::install_dolphin,
             commands::cancel_dolphin_install,
+            commands::retro_achievements,
+            commands::set_retro_achievements,
+            commands::open_retro_achievements,
             commands::cemu_keys,
             commands::add_cemu_keys,
             commands::look_at_own_cemu,

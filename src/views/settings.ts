@@ -61,7 +61,7 @@ function row(label: string, hint?: string): { row: HTMLElement; right: HTMLEleme
   return { row, right };
 }
 
-function toggle(on: boolean, onChange: (next: boolean) => Promise<void>): HTMLButtonElement {
+export function toggle(on: boolean, onChange: (next: boolean) => Promise<void>): HTMLButtonElement {
   const button = document.createElement("button");
   button.className = on ? "switch on" : "switch";
   button.setAttribute("role", "switch");
