@@ -671,15 +671,12 @@ fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, take
         return Ok(None);
     }
     std::fs::create_dir_all(&kept)?;
-    // Two in the same second, as a figure put on, taken off and put on
-    // again can make, would share a name and the second would replace the
-    // first.
-    let mut second = taken;
-    let mut copy = kept.join(second.to_string()).with_extension(extension);
-    while copy.exists() {
-        second += 1;
-        copy = kept.join(second.to_string()).with_extension(extension);
-    }
+    // Always after the newest one: two in the same second, as a figure put
+    // on, taken off and put on again can make, would share a name, and with
+    // the PC's clock set back this one would count as the oldest and go.
+    let newest = copies.last().and_then(|copy| second_of(copy));
+    let second = newest.map_or(taken, |newest| taken.max(newest + 1));
+    let copy = kept.join(second.to_string()).with_extension(extension);
     replace(&copy, bytes)?;
     let copies = copies_in(&kept);
     for old in &copies[..copies.len().saturating_sub(BACKUPS_KEPT)] {
@@ -711,7 +708,7 @@ fn copies_of(figure: &Path, now: &[u8], backups: &Path) -> Vec<FigureCopy> {
         .into_iter()
         .rev()
         .filter(|copy| std::fs::read(copy).is_ok_and(|bytes| bytes != now && can_replace(&bytes, now)))
-        .filter_map(|path| Some(FigureCopy { taken: path.file_stem()?.to_str()?.parse().ok()?, path }))
+        .filter_map(|path| Some(FigureCopy { taken: second_of(&path)?, path }))
         .collect()
 }
 
@@ -775,6 +772,11 @@ fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Resul
     written.map_err(|_| "Couldn't write the figure's file. The figure as it was is among its earlier copies.".to_string())
 }
 
+/// The second a copy was taken, which is its name.
+fn second_of(copy: &Path) -> Option<u64> {
+    copy.file_stem()?.to_str()?.parse().ok()
+}
+
 /// The copies kept of one figure, oldest first, by the second in each name.
 fn copies_in(kept: &Path) -> Vec<PathBuf> {
     let mut copies: Vec<(u64, PathBuf)> = std::fs::read_dir(kept)
@@ -783,7 +785,7 @@ fn copies_in(kept: &Path) -> Vec<PathBuf> {
                 .flatten()
                 .map(|entry| entry.path())
                 .filter(|path| path.is_file())
-                .filter_map(|path| Some((path.file_stem()?.to_str()?.parse().ok()?, path)))
+                .filter_map(|path| Some((second_of(&path)?, path)))
                 .collect()
         })
         .unwrap_or_default();
@@ -1506,6 +1508,26 @@ mod tests {
         std::fs::write(&figure, played(77)).unwrap();
         restore_from(&figure, &backups.join("King Pen.sky").join("100.sky"), &backups, 900).unwrap();
         assert_eq!(std::fs::read(&figure).unwrap(), played(0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_copy_made_with_the_clock_set_back_is_kept_as_the_newest() {
+        let root = scratch("clock");
+        let figure = root.join("King Pen.sky");
+        let backups = root.join("Backups");
+        for n in 0..BACKUPS_KEPT as u8 {
+            std::fs::write(&figure, played(n)).unwrap();
+            back_up_into(&figure, &backups, 1000 + u64::from(n)).unwrap();
+        }
+        std::fs::write(&figure, played(77)).unwrap();
+        let folder = backups.join("King Pen.sky");
+        restore_from(&figure, &folder.join("1005.sky"), &backups, 5).unwrap();
+        assert_eq!(std::fs::read(&figure).unwrap(), played(5));
+        let copies = copies_in(&folder);
+        assert_eq!(copies.len(), BACKUPS_KEPT);
+        assert_eq!(std::fs::read(copies.last().unwrap()).unwrap(), played(77), "so it can be undone");
+        assert!(!folder.join("1000.sky").exists(), "the oldest went");
         let _ = std::fs::remove_dir_all(&root);
     }
 
