@@ -1,14 +1,1058 @@
 //! Captures the game's window, that window and nothing else on the screen.
+//!
+//! Windows hands over each new picture of the window as the graphics card
+//! drew it, without what lies over it. The card shrinks it, puts black bars
+//! where the shape differs and turns it into the colours an encoder takes.
+//! Then it is read into ordinary memory and given to the encoder.
+//!
+//! One picture waits at most, the newest. A queue would show the friend
+//! everything, only later and later.
 
-#![expect(unused_variables, reason = "the bodies marked todo")]
-
+use super::encode::{makers, Encoded, Encoder, Maker, Nv12, Shape, Told};
 use super::peer::Out;
 use super::{Running, Trouble};
 use crate::core::coop::rate::Setting;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+use windows::core::{factory, Interface};
+use windows::Foundation::{TimeSpan, TypedEventHandler};
+use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
+use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
+use windows::Win32::Foundation::{E_FAIL, HWND, POINT, RECT};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowThreadProcessId, IsIconic};
+
+/// Pictures a second. Windows' own encoder works on the processor, which the
+/// game needs more.
+const FPS: u32 = 60;
+const FPS_WITHOUT_CARD: u32 = 30;
+
+/// How long the window may stand still before its last picture goes again. A
+/// friend who lost some of it has it whole a moment later, and it sharpens.
+const STILL: Duration = Duration::from_millis(100);
+
+/// The least time between two whole pictures, each many times as large as
+/// the rest.
+const WHOLE: Duration = Duration::from_millis(300);
+
+/// An encoder that has had pictures this long and given none has hung.
+const HUNG: Duration = Duration::from_secs(2);
+
+/// One that worked this long before it failed is tried again before the next.
+const WORKED: Duration = Duration::from_secs(30);
+
+/// How the picture is doing, for both players to be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    /// It is sent.
+    Sent,
+    /// It is sent at 30 pictures a second, since no graphics card encodes it.
+    Slow,
+    /// The window is minimised, so there is nothing new to see.
+    Hidden,
+    /// It has ended for good.
+    Ended(Trouble),
+}
 
 /// Sends the picture of `window` to `out` as `setting` says, which may change
 /// meanwhile. The window must be process `pid`'s, the emulator's.
+///
+/// It goes on through a window that changes size or screen or is minimised,
+/// and through an encoder that fails, and tells `out` what the players should
+/// know of it.
 pub fn picture(window: isize, pid: u32, setting: Arc<Mutex<Setting>>, out: Arc<dyn Out>) -> Result<Running, Trouble> {
-    todo!()
+    picture_by(makers, window, pid, setting, out)
+}
+
+/// `picture` with the encoders to choose from, in the order to try them.
+pub fn picture_by(
+    makers: impl FnOnce() -> Vec<Maker> + Send + 'static,
+    window: isize,
+    pid: u32,
+    setting: Arc<Mutex<Setting>>,
+    out: Arc<dyn Out>,
+) -> Result<Running, Trouble> {
+    if !belongs(window, pid) {
+        return Err(Trouble::NotTheGame);
+    }
+    let (say, started) = sync_channel(1);
+    // What belongs to the graphics card and the encoder stays on this one
+    // thread, so it is all made there too.
+    let running = Running::start(move |stop| {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        // Windows otherwise wakes a waiting thread only every 16 ms, which is
+        // as long as a picture lasts.
+        unsafe { timeBeginPeriod(1) };
+        match Work::new(makers(), window, pid, setting, out) {
+            Ok(mut work) => {
+                let _ = say.send(Ok(()));
+                work.go_on(stop);
+            }
+            Err(trouble) => drop(say.send(Err(trouble))),
+        }
+        unsafe { timeEndPeriod(1) };
+    });
+    started.recv().unwrap_or(Err(Trouble::NoCapture)).map(|()| running)
+}
+
+/// Whether `window` is one of process `pid`'s. A window that has closed is
+/// nobody's, and its number may be another's later.
+fn belongs(window: isize, pid: u32) -> bool {
+    let mut owner = 0;
+    unsafe { GetWindowThreadProcessId(HWND(window as *mut _), Some(&mut owner)) };
+    owner != 0 && owner == pid
+}
+
+/// What wakes the thread. The number is which encoder said it, since one that
+/// was replaced may still have something to say.
+enum Wake {
+    Frame,
+    Closed,
+    Ready(u32),
+    Made(u32),
+    Failed(u32),
+}
+
+/// Where an encoder's pictures and words go.
+#[derive(Clone)]
+struct Links {
+    setting: Arc<Mutex<Setting>>,
+    out: Arc<dyn Out>,
+    wake: Sender<Wake>,
+}
+
+impl Links {
+    fn setting(&self) -> Setting {
+        *self.setting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Starts an encoder whose pictures go straight to `out`, from the thread
+    /// that has them.
+    fn start(&self, maker: &Maker, turn: u32) -> Option<Encoder> {
+        let links = self.clone();
+        let tell = move |told| {
+            let _ = links.wake.send(match told {
+                Told::Ready => Wake::Ready(turn),
+                Told::Failed => Wake::Failed(turn),
+                Told::Picture { bytes, at_us, key } => {
+                    links.out.video(Encoded { bytes, at_us, key, k: links.setting().k });
+                    Wake::Made(turn)
+                }
+            });
+        };
+        let setting = self.setting();
+        maker.start(shape(setting.height, maker.card), setting.video_kbps, Arc::new(tell)).ok()
+    }
+}
+
+struct Work {
+    window: isize,
+    pid: u32,
+    links: Links,
+    woken: Receiver<Wake>,
+    grab: Grab,
+    /// When capture was last begun anew, and how often in a row.
+    begun: Instant,
+    failures: u32,
+    makers: std::vec::IntoIter<Maker>,
+    maker: Maker,
+    /// `None` only while another is started.
+    encoder: Option<Encoder>,
+    /// Which encoder this is, counted from the first.
+    turn: u32,
+    encoder_began: Instant,
+    /// How many pictures it takes now.
+    ready: usize,
+    /// Since when it has had pictures without giving one back.
+    owing: Option<Instant>,
+    waiting: Option<Shot>,
+    last: Option<Last>,
+    /// The time the last picture went out with. The next has a later one.
+    sent_us: u64,
+    /// When the next picture is due.
+    due: Instant,
+    whole_at: Option<Instant>,
+    whole_wanted: bool,
+    view: Option<View>,
+}
+
+/// The picture that went last.
+struct Last {
+    shot: Shot,
+    picture: Nv12,
+    given: Instant,
+}
+
+impl Work {
+    fn new(
+        makers: Vec<Maker>,
+        window: isize,
+        pid: u32,
+        setting: Arc<Mutex<Setting>>,
+        out: Arc<dyn Out>,
+    ) -> Result<Work, Trouble> {
+        let (wake, woken) = channel();
+        let grab = Grab::start(window, wake.clone()).map_err(|_| Trouble::NoCapture)?;
+        let links = Links { setting, out, wake };
+        let had_card = makers.iter().any(|maker| maker.card);
+        let mut makers = makers.into_iter();
+        let (maker, encoder) = makers
+            .find_map(|maker| links.start(&maker, 0).map(|encoder| (maker, encoder)))
+            .ok_or(if had_card { Trouble::EncoderBusy } else { Trouble::NoEncoder })?;
+        let now = Instant::now();
+        let mut work = Work {
+            window,
+            pid,
+            links,
+            woken,
+            grab,
+            begun: now,
+            failures: 0,
+            makers,
+            maker,
+            encoder: Some(encoder),
+            turn: 0,
+            encoder_began: now,
+            ready: 0,
+            owing: None,
+            waiting: None,
+            last: None,
+            sent_us: 0,
+            due: now,
+            whole_at: None,
+            whole_wanted: false,
+            view: None,
+        };
+        work.look()?;
+        Ok(work)
+    }
+
+    fn go_on(&mut self, stop: &AtomicBool) {
+        while !stop.load(Ordering::Relaxed) {
+            if let Err(trouble) = self.step() {
+                self.tell(View::Ended(trouble));
+                return;
+            }
+        }
+    }
+
+    /// Waits for something to happen and does what it asks for.
+    fn step(&mut self) -> Result<(), Trouble> {
+        // Also wakes for what nothing tells of: the friend asking for a whole
+        // picture, the window being minimised, and the thread being stopped.
+        let mut wait = Duration::from_millis(20);
+        if self.ready > 0 && self.waiting.is_some() {
+            wait = wait.min(self.due.saturating_duration_since(Instant::now()));
+        }
+        match self.woken.recv_timeout(wait) {
+            Ok(Wake::Frame) => match self.grab.newest() {
+                Ok(newest) => self.waiting = newest.or(self.waiting.take()),
+                Err(_) => self.begin_again()?,
+            },
+            Ok(Wake::Closed) => return Err(Trouble::GameClosed),
+            Ok(Wake::Ready(turn)) if turn == self.turn => self.ready += 1,
+            Ok(Wake::Made(turn)) if turn == self.turn => self.owing = None,
+            Ok(Wake::Failed(turn)) if turn == self.turn => self.change_encoder()?,
+            Ok(Wake::Ready(_) | Wake::Made(_) | Wake::Failed(_)) => {}
+            Err(_) => self.look()?,
+        }
+        if self.owing.is_some_and(|since| since.elapsed() > HUNG) {
+            self.change_encoder()?;
+        }
+        self.feed()
+    }
+
+    /// Sees whether the window is still the game's, and whether it is shown.
+    fn look(&mut self) -> Result<(), Trouble> {
+        if !belongs(self.window, self.pid) {
+            return Err(Trouble::GameClosed);
+        }
+        let hidden = unsafe { IsIconic(HWND(self.window as *mut _)) }.as_bool();
+        self.tell(match self.maker.card {
+            _ if hidden => View::Hidden,
+            true => View::Sent,
+            false => View::Slow,
+        });
+        Ok(())
+    }
+
+    fn tell(&mut self, view: View) {
+        if self.view != Some(view) {
+            self.view = Some(view);
+            self.links.out.view(view);
+        }
+    }
+
+    /// Gives the encoder the next picture, if it is time, it takes one and
+    /// there is one to give.
+    fn feed(&mut self) -> Result<(), Trouble> {
+        self.whole_wanted |= self.links.out.wants_whole();
+        let now = Instant::now();
+        let whole = self.whole_wanted && self.whole_at.is_none_or(|at| now - at >= WHOLE);
+        let again = self.last.as_ref().is_some_and(|last| whole || now - last.given >= STILL);
+        if self.ready == 0 || now < self.due || self.waiting.is_none() && !again {
+            return Ok(());
+        }
+        let setting = self.links.setting();
+        let shape = shape(setting.height, self.maker.card);
+        let Some(encoder) = self.encoder.as_mut().filter(|encoder| encoder.shape() == shape) else {
+            return self.start_encoder(false);
+        };
+        encoder.rate(setting.video_kbps);
+
+        let (next, at_us) = match self.waiting.take() {
+            Some(shot) => match self.grab.read(&shot, shape) {
+                Ok(picture) => (Last { picture, given: now, shot }, None),
+                Err(_) => return self.begin_again(),
+            },
+            // The window stands still, so its last picture is still right.
+            None => match self.last.take() {
+                Some(last) => {
+                    let later = (now - last.given).as_micros() as u64;
+                    (Last { given: now, ..last }, Some(self.sent_us + later))
+                }
+                None => return Ok(()),
+            },
+        };
+        // A picture can have been captured a little before one shown again.
+        self.sent_us = at_us.unwrap_or(next.shot.at_us).max(self.sent_us + 1);
+        let given = encoder.give(&next.picture, self.sent_us, whole);
+        self.last = Some(next);
+        if given.is_err() {
+            return self.change_encoder();
+        }
+        self.ready -= 1;
+        self.owing.get_or_insert(now);
+        // Counted on from when this one was due, since a game's pictures don't
+        // come quite evenly and each small delay would otherwise cost one.
+        let each = Duration::from_secs(1) / shape.fps;
+        self.due = (self.due + each).max(now + each / 2);
+        if whole {
+            self.whole_at = Some(now);
+            self.whole_wanted = false;
+        }
+        Ok(())
+    }
+
+    /// Starts capture anew after the graphics card dropped it, as it does when
+    /// its driver is updated or has crashed.
+    fn begin_again(&mut self) -> Result<(), Trouble> {
+        self.failures = if self.begun.elapsed() > WORKED { 0 } else { self.failures };
+        (self.waiting, self.last) = (None, None);
+        while self.failures < 5 {
+            self.failures += 1;
+            // The driver needs a moment before it takes anyone back.
+            std::thread::sleep(Duration::from_millis(200));
+            if !belongs(self.window, self.pid) {
+                return Err(Trouble::GameClosed);
+            }
+            self.begun = Instant::now();
+            if let Ok(grab) = Grab::start(self.window, self.links.wake.clone()) {
+                self.grab = grab;
+                return Ok(());
+            }
+        }
+        Err(Trouble::NoCapture)
+    }
+
+    /// Goes on with the next encoder after this one failed, or with the same
+    /// when it had worked for a while.
+    fn change_encoder(&mut self) -> Result<(), Trouble> {
+        self.start_encoder(self.encoder_began.elapsed() < WORKED)
+    }
+
+    /// Starts this encoder anew, or the next one, with `other` or when this
+    /// one won't start.
+    fn start_encoder(&mut self, other: bool) -> Result<(), Trouble> {
+        // The one before it has to be gone: both would be the same one.
+        self.encoder = None;
+        self.turn += 1;
+        self.encoder = if other { None } else { self.links.start(&self.maker, self.turn) };
+        while self.encoder.is_none() {
+            self.maker = self.makers.next().ok_or(Trouble::NoEncoder)?;
+            self.encoder = self.links.start(&self.maker, self.turn);
+        }
+        let now = Instant::now();
+        (self.ready, self.owing, self.encoder_began) = (0, None, now);
+        // Its first picture is a whole one. A window that stands still gives
+        // no other, so what was last seen of it goes again.
+        self.whole_at = Some(now);
+        self.waiting = self.waiting.take().or(self.last.take().map(|last| last.shot));
+        self.look()
+    }
+}
+
+fn shape(height: u16, card: bool) -> Shape {
+    let (width, height) = if height >= 720 { (1280, 720) } else { (960, 540) };
+    Shape { width, height, fps: if card { FPS } else { FPS_WITHOUT_CARD } }
+}
+
+/// A picture of the window, still on the graphics card.
+struct Shot {
+    frame: Direct3D11CaptureFrame,
+    /// When Windows drew it, in microseconds by the performance counter.
+    at_us: u64,
+}
+
+impl Drop for Shot {
+    /// Windows has only a few to draw on, and waits for them to come back.
+    fn drop(&mut self) {
+        let _ = self.frame.Close();
+    }
+}
+
+/// The capture of one window.
+struct Grab {
+    window: isize,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    for_capture: IDirect3DDevice,
+    pool: Direct3D11CaptureFramePool,
+    session: GraphicsCaptureSession,
+    _item: GraphicsCaptureItem,
+    /// The size of the pictures the pool makes.
+    size: SizeInt32,
+    turner: Option<Turner>,
+}
+
+const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+
+/// One is being drawn, one waits, one was sent last, and one is to spare.
+const POOL: i32 = 4;
+
+type Made<T> = windows::core::Result<T>;
+
+impl Grab {
+    fn start(window: isize, wake: Sender<Wake>) -> Made<Grab> {
+        if !GraphicsCaptureSession::IsSupported()? {
+            return Err(E_FAIL.into());
+        }
+        // The size of a window is otherwise told as it would be on a screen
+        // at 100%, and its picture isn't that size.
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let (mut device, mut context) = (None, None);
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                Default::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )?
+        };
+        let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.ok_or(E_FAIL)?, context.ok_or(E_FAIL)?);
+        // Capture draws into its pictures from a thread of its own.
+        let _ = unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
+        let for_capture: IDirect3DDevice =
+            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)? }.cast()?;
+
+        let item: GraphicsCaptureItem = unsafe {
+            factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?.CreateForWindow(HWND(window as *mut _))?
+        };
+        let size = item.Size()?;
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&for_capture, FORMAT, POOL, size)?;
+        let frame = Mutex::new(wake.clone());
+        pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
+            let _ = frame.lock().unwrap_or_else(PoisonError::into_inner).send(Wake::Frame);
+            Ok(())
+        }))?;
+        let closed = Mutex::new(wake);
+        item.Closed(&TypedEventHandler::new(move |_, _| {
+            let _ = closed.lock().unwrap_or_else(PoisonError::into_inner).send(Wake::Closed);
+            Ok(())
+        }))?;
+
+        let session = pool.CreateCaptureSession(&item)?;
+        session.SetIsCursorCaptureEnabled(false)?;
+        // Newer than Windows 10. Without the first there is a yellow border
+        // around the game, and without the second Windows leaves out some
+        // pictures of a game at 60 a second.
+        let _ = session.SetIsBorderRequired(false);
+        let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 10_000 });
+        session.StartCapture()?;
+        Ok(Grab { window, device, context, for_capture, pool, session, _item: item, size, turner: None })
+    }
+
+    /// The newest picture since the last call. The ones before it are let go.
+    fn newest(&mut self) -> Made<Option<Shot>> {
+        let mut newest = None;
+        while let Ok(frame) = self.pool.TryGetNextFrame() {
+            let at_us = frame.SystemRelativeTime()?.Duration as u64 / 10;
+            newest = Some(Shot { frame, at_us });
+        }
+        if let Some(shot) = &newest {
+            // The window has another size now. What doesn't fit in this
+            // picture is missing from it, and there from the next.
+            let size = shot.frame.ContentSize()?;
+            if size != self.size && size.Width > 0 && size.Height > 0 {
+                self.pool.Recreate(&self.for_capture, FORMAT, POOL, size)?;
+                self.size = size;
+            }
+        }
+        // A graphics card that was reset gives no error here, only nothing.
+        unsafe { self.device.GetDeviceRemovedReason()? };
+        Ok(newest)
+    }
+
+    /// `shot` as a picture of `shape`, with the inside of the window in the
+    /// middle.
+    fn read(&mut self, shot: &Shot, shape: Shape) -> Made<Nv12> {
+        let texture: ID3D11Texture2D =
+            unsafe { shot.frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()? };
+        let mut about = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.GetDesc(&mut about) };
+        let content = shot.frame.ContentSize()?;
+        let drawn = (about.Width.min(content.Width as u32), about.Height.min(content.Height as u32));
+        let from = inside(self.window, drawn);
+
+        let turner = match self.turner.take() {
+            Some(turner) if turner.fits((about.Width, about.Height), shape) => turner,
+            _ => Turner::new(&self.device, &self.context, (about.Width, about.Height), shape)?,
+        };
+        let picture = turner.turn(&self.context, &texture, from);
+        self.turner = Some(turner);
+        picture
+    }
+}
+
+impl Drop for Grab {
+    fn drop(&mut self) {
+        let _ = self.session.Close();
+        let _ = self.pool.Close();
+    }
+}
+
+/// The part of a window's picture, `drawn` large, that is inside its frame:
+/// not its title bar or menu.
+fn inside(window: isize, drawn: (u32, u32)) -> RECT {
+    let window = HWND(window as *mut _);
+    let (mut frame, mut client, mut corner) = (RECT::default(), RECT::default(), POINT::default());
+    let known = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut frame as *mut RECT as *mut _,
+            std::mem::size_of::<RECT>() as u32,
+        )
+        .is_ok()
+            && GetClientRect(window, &mut client).is_ok()
+            && ClientToScreen(window, &mut corner).as_bool()
+    };
+    let (left, top) = (corner.x - frame.left, corner.y - frame.top);
+    cut(known.then_some(RECT { left, top, right: left + client.right, bottom: top + client.bottom }), drawn)
+}
+
+/// `part` of a picture `drawn` large, as far as it is in it. All of it when
+/// `part` isn't, as for a window that is just being minimised.
+fn cut(part: Option<RECT>, drawn: (u32, u32)) -> RECT {
+    let all = RECT { left: 0, top: 0, right: drawn.0 as i32, bottom: drawn.1 as i32 };
+    let Some(part) = part else { return all };
+    let cut = RECT {
+        left: part.left.max(0),
+        top: part.top.max(0),
+        right: part.right.min(all.right),
+        bottom: part.bottom.min(all.bottom),
+    };
+    if cut.right - cut.left < 16 || cut.bottom - cut.top < 16 {
+        all
+    } else {
+        cut
+    }
+}
+
+/// Where a picture of `from` goes in one of `shape`: in the middle, as large
+/// as it fits, in its own shape.
+fn fit(from: RECT, shape: Shape) -> RECT {
+    let (width, height) = (i64::from(from.right - from.left).max(1), i64::from(from.bottom - from.top).max(1));
+    let (all_width, all_height) = (i64::from(shape.width), i64::from(shape.height));
+    // Two pixels share a colour both ways, so an edge between them would mix
+    // the picture with the bar.
+    let even = |value: i64| (value / 2 * 2).max(2);
+    let (width, height) = if width * all_height >= height * all_width {
+        (all_width, even(height * all_width / width))
+    } else {
+        (even(width * all_height / height), all_height)
+    };
+    let (left, top) = ((all_width - width) / 4 * 2, (all_height - height) / 4 * 2);
+    RECT { left: left as i32, top: top as i32, right: (left + width) as i32, bottom: (top + height) as i32 }
+}
+
+/// Shrinks a picture and turns its colours on the graphics card, with the
+/// part of it that is made for video.
+struct Turner {
+    from: (u32, u32),
+    shape: Shape,
+    device: ID3D11VideoDevice,
+    context: ID3D11VideoContext,
+    list: ID3D11VideoProcessorEnumerator,
+    processor: ID3D11VideoProcessor,
+    turned: ID3D11Texture2D,
+    into: ID3D11VideoProcessorOutputView,
+    /// Where the processor can read it.
+    readable: ID3D11Texture2D,
+}
+
+impl Turner {
+    fn new(device: &ID3D11Device, context: &ID3D11DeviceContext, from: (u32, u32), shape: Shape) -> Made<Turner> {
+        let rate = DXGI_RATIONAL { Numerator: shape.fps, Denominator: 1 };
+        let about = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+            InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+            InputFrameRate: rate,
+            InputWidth: from.0,
+            InputHeight: from.1,
+            OutputFrameRate: rate,
+            OutputWidth: shape.width,
+            OutputHeight: shape.height,
+            Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+        };
+        let texture = |usage, bind: u32, read: u32| -> Made<ID3D11Texture2D> {
+            let about = D3D11_TEXTURE2D_DESC {
+                Width: shape.width,
+                Height: shape.height,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_NV12,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: usage,
+                BindFlags: bind,
+                CPUAccessFlags: read,
+                MiscFlags: 0,
+            };
+            let mut made = None;
+            unsafe { device.CreateTexture2D(&about, None, Some(&mut made))? };
+            made.ok_or(E_FAIL.into())
+        };
+        let turned = texture(D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?;
+        let readable = texture(D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?;
+        let (device, context): (ID3D11VideoDevice, ID3D11VideoContext) = (device.cast()?, context.cast()?);
+        unsafe {
+            let list = device.CreateVideoProcessorEnumerator(&about)?;
+            let processor = device.CreateVideoProcessor(&list, 0)?;
+            let mut into = None;
+            let view = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
+            };
+            device.CreateVideoProcessorOutputView(&turned, &list, &view, Some(&mut into))?;
+
+            // The window has a screen's colours, from 0 to 255. The video has
+            // HD television's, from 16 to 235: bit 2 is which, bit 4 the range.
+            context.VideoProcessorSetStreamColorSpace(&processor, 0, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 2 << 4 });
+            context.VideoProcessorSetOutputColorSpace(
+                &processor,
+                &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 1 << 2 | 1 << 4 },
+            );
+            // No sharpening or smoothing of the driver's own.
+            context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
+            let black = D3D11_VIDEO_COLOR {
+                Anonymous: D3D11_VIDEO_COLOR_0 { RGBA: D3D11_VIDEO_COLOR_RGBA { R: 0.0, G: 0.0, B: 0.0, A: 1.0 } },
+            };
+            context.VideoProcessorSetOutputBackgroundColor(&processor, false, &black);
+            Ok(Turner { from, shape, device, context, list, processor, turned, into: into.ok_or(E_FAIL)?, readable })
+        }
+    }
+
+    fn fits(&self, from: (u32, u32), shape: Shape) -> bool {
+        self.from == from && self.shape == shape
+    }
+
+    /// `part` of `texture`, in the middle of a picture of this shape.
+    fn turn(&self, context: &ID3D11DeviceContext, texture: &ID3D11Texture2D, part: RECT) -> Made<Nv12> {
+        unsafe {
+            let mut view = None;
+            let about = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                FourCC: 0,
+                ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 } },
+            };
+            self.device.CreateVideoProcessorInputView(texture, &self.list, &about, Some(&mut view))?;
+            self.context.VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&part));
+            self.context.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(&fit(part, self.shape)));
+            let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
+                Enable: true.into(),
+                pInputSurface: std::mem::ManuallyDrop::new(view),
+                ..Default::default()
+            };
+            let turned = self.context.VideoProcessorBlt(&self.processor, &self.into, 0, std::slice::from_ref(&stream));
+            std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
+            turned?;
+
+            context.CopyResource(&self.readable, &self.turned);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            context.Map(&self.readable, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let (width, pitch) = (self.shape.width as usize, mapped.RowPitch as usize);
+            let rows = self.shape.height as usize * 3 / 2;
+            // SAFETY: a mapped NV12 texture has its rows of colour straight
+            // after its rows of brightness, all `pitch` apart.
+            let bytes = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * rows);
+            let picture = Nv12::new(self.shape, |into| {
+                for (row, from) in into.chunks_exact_mut(width).zip(bytes.chunks_exact(pitch)) {
+                    row.copy_from_slice(from.get(..width).unwrap_or_default());
+                }
+            });
+            context.Unmap(&self.readable, 0);
+            picture
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+    use scene::{Look, Scene, PATCH, PATCHES, PATCHES_AT};
+    use std::sync::atomic::AtomicUsize;
+    use windows::core::w;
+    use windows::Win32::Foundation::{COLORREF, LPARAM, WPARAM};
+    use windows::Win32::Graphics::Gdi::CreateSolidBrush;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    #[path = "../../../../examples/coop_try/scene.rs"]
+    mod scene;
+
+    const LOOK: Look = Look { at: (40, 40), size: (1280, 720), framed: true, sharp: true, fps: 60 };
+    const SHAPE: Shape = Shape { width: 1280, height: 720, fps: 60 };
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_window_of_another_shape_goes_in_the_middle_with_bars() {
+        let of = |width, height| fit(rect(0, 0, width, height), SHAPE);
+        assert_eq!(of(1280, 720), rect(0, 0, 1280, 720));
+        assert_eq!(of(3840, 2160), rect(0, 0, 1280, 720));
+        assert_eq!(of(1024, 768), rect(160, 0, 1120, 720), "bars at the sides");
+        assert_eq!(of(2196, 1464), rect(100, 0, 1180, 720));
+        assert_eq!(of(2560, 1080), rect(0, 90, 1280, 630), "bars above and below");
+        for (width, height) in [(1, 5000), (5000, 1), (1279, 721), (333, 777)] {
+            let at = of(width, height);
+            assert!(at.left >= 0 && at.top >= 0 && at.right <= 1280 && at.bottom <= 720 && at.right > at.left && at.bottom > at.top);
+            assert_eq!((at.left % 2, at.top % 2, at.right % 2, at.bottom % 2), (0, 0, 0, 0));
+        }
+    }
+
+    #[test]
+    fn the_frame_of_a_window_is_cut_off() {
+        assert_eq!(cut(Some(rect(1, 31, 1281, 751)), (1282, 752)), rect(1, 31, 1281, 751));
+        assert_eq!(cut(Some(rect(-8, 0, 2000, 900)), (1920, 800)), rect(0, 0, 1920, 800), "never more than was drawn");
+        assert_eq!(cut(Some(rect(-32000, -32000, -31000, -31000)), (640, 480)), rect(0, 0, 640, 480), "minimised");
+        assert_eq!(cut(None, (640, 480)), rect(0, 0, 640, 480));
+    }
+
+    /// Keeps what a capture sends.
+    #[derive(Default)]
+    struct Kept {
+        views: Mutex<Vec<View>>,
+        pictures: Mutex<Vec<(u64, bool, usize)>>,
+        asks: AtomicUsize,
+    }
+
+    impl Out for Kept {
+        fn video(&self, frame: Encoded) {
+            self.pictures.lock().unwrap().push((frame.at_us, frame.key, frame.bytes.len()));
+        }
+
+        fn sound(&self, _opus: &[u8], _at_us: u64) {}
+
+        fn wants_whole(&self) -> bool {
+            self.asks.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |asks| asks.checked_sub(1)).is_ok()
+        }
+
+        fn view(&self, view: View) {
+            self.views.lock().unwrap().push(view);
+        }
+    }
+
+    impl Kept {
+        fn count(&self) -> usize {
+            self.pictures.lock().unwrap().len()
+        }
+
+        fn whole(&self) -> usize {
+            self.pictures.lock().unwrap().iter().filter(|picture| picture.1).count()
+        }
+
+        fn views(&self) -> Vec<View> {
+            self.views.lock().unwrap().clone()
+        }
+    }
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let began = Instant::now();
+        while !done() {
+            assert!(began.elapsed() < Duration::from_secs(8), "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn sleep(ms: u64) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+
+    fn setting(height: u16) -> Arc<Mutex<Setting>> {
+        Arc::new(Mutex::new(Setting { video_kbps: 6_000, k: 10, height }))
+    }
+
+    fn started(scene: &Scene, setting: &Arc<Mutex<Setting>>) -> (Running, Arc<Kept>) {
+        let kept = Arc::new(Kept::default());
+        let running = picture(scene.window, std::process::id(), setting.clone(), kept.clone()).unwrap();
+        until("a picture", || kept.count() > 0);
+        (running, kept)
+    }
+
+    /// The next picture of `grab`, once `ready` ones have gone by.
+    fn seen(grab: &mut Grab, ready: usize) -> Vec<u8> {
+        let mut last = None;
+        let mut count = 0;
+        until("a picture of the window", || {
+            if let Some(shot) = grab.newest().unwrap() {
+                count += 1;
+                last = Some(shot);
+            }
+            count > ready
+        });
+        grab.read(&last.unwrap(), SHAPE).unwrap().read()
+    }
+
+    fn at(picture: &[u8], x: usize, y: usize) -> [i32; 3] {
+        let colour = 1280 * 720 + y / 2 * 1280 + x / 2 * 2;
+        [picture[y * 1280 + x].into(), picture[colour].into(), picture[colour + 1].into()]
+    }
+
+    /// A colour as HD television has it (ITU-R BT.709, 16 to 235).
+    fn hd([red, green, blue]: [u8; 3]) -> [i32; 3] {
+        let [red, green, blue] = [red, green, blue].map(|value| f64::from(value) / 255.0);
+        let light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        [16.0 + 219.0 * light, 128.0 + 224.0 * (blue - light) / 1.8556, 128.0 + 224.0 * (red - light) / 1.5748]
+            .map(|value| value.round() as i32)
+    }
+
+    fn close(one: [i32; 3], other: [i32; 3]) -> bool {
+        one.iter().zip(other).all(|(one, other)| (one - other).abs() <= 3)
+    }
+
+    /// Whether every coloured square is where it belongs, which it is only
+    /// when the frame is cut off exactly and the colours are right.
+    fn patches_are_right(picture: &[u8]) {
+        for (index, colour) in PATCHES.into_iter().enumerate() {
+            for (x, y) in [(3, 3), (PATCH / 2, PATCH / 2), (PATCH - 4, PATCH - 4)] {
+                let found = at(picture, PATCHES_AT.0 + index * PATCH + x, PATCHES_AT.1 + y);
+                assert!(close(found, hd(colour)), "{colour:?} at {x}, {y}: {found:?}, not {:?}", hd(colour));
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "opens windows"]
+    fn the_picture_is_the_inside_of_the_window_in_its_own_colours() {
+        for (framed, sharp) in [(true, true), (false, true), (true, false)] {
+            let scene = Scene::open(Look { framed, sharp, ..LOOK }, || 0xFFFF_0000);
+            let (wake, _woken) = channel();
+            let mut grab = Grab::start(scene.window, wake).unwrap();
+            let picture = seen(&mut grab, 3);
+            println!("framed: {framed}, sharp: {sharp}");
+            patches_are_right(&picture);
+            assert!(close(at(&picture, 8, 8), hd([0; 3])) && close(at(&picture, 500, 8), hd([255; 3])));
+        }
+    }
+
+    const MAGENTA: [u8; 3] = [255, 0, 255];
+
+    /// How many pixels of a picture are like magenta, which the scene has
+    /// none of.
+    fn magenta(picture: &[u8]) -> usize {
+        let wanted = hd(MAGENTA);
+        (0..720).step_by(2).flat_map(|y| (0..1280).step_by(2).map(move |x| (x, y))).filter(|(x, y)| close(at(picture, *x, *y), wanted)).count()
+    }
+
+    unsafe extern "system" fn intruder_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> windows::Win32::Foundation::LRESULT {
+        unsafe { DefWindowProcW(window, message, wparam, lparam) }
+    }
+
+    /// A magenta window over the scene, owned by it if `owner` says so, as a
+    /// message of the game's own would be. It goes with its thread.
+    fn intruder(owner: Option<isize>) -> Running {
+        let (say, shown) = sync_channel(1);
+        let running = Running::start(move |stop| unsafe {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(intruder_proc),
+                lpszClassName: w!("OmoioCoopIntruder"),
+                hbrBackground: CreateSolidBrush(COLORREF(0x00FF_00FF)),
+                ..Default::default()
+            };
+            RegisterClassW(&class);
+            let style = WS_POPUP | WS_VISIBLE;
+            let extra = WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+            let owner = owner.map(|window| HWND(window as *mut _));
+            let window = CreateWindowExW(extra, w!("OmoioCoopIntruder"), w!("over"), style, 300, 200, 700, 400, owner, None, None, None).unwrap();
+            let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            say.send(()).unwrap();
+            while !stop.load(Ordering::Relaxed) {
+                let mut message = MSG::default();
+                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&message);
+                }
+                sleep(5);
+            }
+            let _ = DestroyWindow(window);
+        });
+        shown.recv().unwrap();
+        running
+    }
+
+    #[test]
+    #[ignore = "opens windows"]
+    fn nothing_that_lies_over_the_window_is_in_its_picture() {
+        let scene = Scene::open(LOOK, || 0);
+        let (wake, _woken) = channel();
+        let mut grab = Grab::start(scene.window, wake.clone()).unwrap();
+        assert_eq!(magenta(&seen(&mut grab, 3)), 0);
+        for owner in [None, Some(scene.window)] {
+            let over = intruder(owner);
+            sleep(300);
+            for _ in 0..10 {
+                assert_eq!(magenta(&seen(&mut grab, 3)), 0, "a window over it, its own: {}", owner.is_some());
+            }
+            drop(over);
+        }
+        // The same picture of the window itself, so that the test would see
+        // one if it were there.
+        let over = intruder(None);
+        let found = unsafe { FindWindowW(w!("OmoioCoopIntruder"), None) }.unwrap();
+        let mut other = Grab::start(found.0 as isize, wake).unwrap();
+        assert!(magenta(&seen(&mut other, 0)) > 100_000);
+        drop(over);
+    }
+
+    #[test]
+    #[ignore = "opens windows"]
+    fn a_window_of_another_process_is_refused() {
+        let scene = Scene::open(LOOK, || 0);
+        let kept: Arc<dyn Out> = Arc::new(Kept::default());
+        let desktop = unsafe { GetDesktopWindow() }.0 as isize;
+        for (window, pid) in [(scene.window, std::process::id() + 4), (desktop, std::process::id()), (0, 0), (0, std::process::id())] {
+            assert_eq!(picture(window, pid, setting(720), kept.clone()).err(), Some(Trouble::NotTheGame));
+        }
+        let gone = scene.window;
+        drop(scene);
+        assert_eq!(picture(gone, std::process::id(), setting(720), kept).err(), Some(Trouble::NotTheGame));
+    }
+
+    #[test]
+    #[ignore = "opens windows"]
+    fn the_picture_goes_on_through_what_happens_to_the_window() {
+        let scene = Scene::open(LOOK, || 0);
+        let window = HWND(scene.window as *mut _);
+        let setting = setting(720);
+        let (running, kept) = started(&scene, &setting);
+        let more = |what: &str| {
+            let count = kept.count();
+            until(what, || kept.count() > count + 30);
+        };
+        more("at first");
+        for (width, height) in [(1500, 900), (1100, 700)] {
+            unsafe { SetWindowPos(window, None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) }.unwrap();
+            more("resized");
+        }
+        unsafe { SetWindowPos(window, None, 300, 200, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) }.unwrap();
+        more("moved");
+
+        let _ = unsafe { ShowWindow(window, SW_SHOWMINNOACTIVE) };
+        until("hidden", || kept.views().last() == Some(&View::Hidden));
+        let whole = kept.whole();
+        kept.asks.store(1, Ordering::Relaxed);
+        until("a whole picture though there is nothing new", || kept.whole() > whole);
+        let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+        until("shown again", || kept.views().last() == Some(&View::Sent));
+        more("shown again");
+
+        setting.lock().unwrap().height = 540;
+        let whole = kept.whole();
+        until("a whole picture in the new size", || kept.whole() > whole);
+        more("smaller");
+        let times: Vec<_> = kept.pictures.lock().unwrap().iter().map(|picture| picture.0).collect();
+        assert!(times.windows(2).all(|two| two[0] < two[1]), "each later than the one before");
+
+        drop(scene);
+        until("the end", || kept.views().last() == Some(&View::Ended(Trouble::GameClosed)));
+        let count = kept.count();
+        sleep(300);
+        assert_eq!(kept.count(), count);
+        drop(running);
+        assert_eq!(kept.views(), [View::Sent, View::Hidden, View::Sent, View::Ended(Trouble::GameClosed)]);
+    }
+
+    #[test]
+    #[ignore = "opens windows"]
+    fn whole_pictures_come_when_asked_but_not_too_often() {
+        let scene = Scene::open(LOOK, || 0);
+        let (_running, kept) = started(&scene, &setting(720));
+        sleep(500);
+        let whole = kept.whole();
+        kept.asks.store(1_000, Ordering::Relaxed);
+        sleep(1_500);
+        let came = kept.whole() - whole;
+        assert!((4..=6).contains(&came), "{came} in a second and a half");
+    }
+
+    #[test]
+    #[ignore = "opens windows"]
+    fn without_an_encoder_it_says_so_and_without_the_cards_it_is_slower() {
+        let scene = Scene::open(LOOK, || 0);
+        let kept = Arc::new(Kept::default());
+        let none = picture_by(Vec::new, scene.window, std::process::id(), setting(720), kept.clone());
+        assert_eq!(none.err(), Some(Trouble::NoEncoder));
+
+        let windows_own = || makers().into_iter().filter(|maker| !maker.card).collect();
+        let running = picture_by(windows_own, scene.window, std::process::id(), setting(720), kept.clone()).unwrap();
+        until("a picture", || kept.count() > 0);
+        assert_eq!(kept.views(), [View::Slow]);
+        let before = kept.count();
+        sleep(2_000);
+        let came = kept.count() - before;
+        assert!((50..=64).contains(&came), "{came} in two seconds");
+        drop(running);
+    }
+
+    /// The encoder is shut down under it, as a driver that crashes does.
+    #[test]
+    #[ignore = "opens windows"]
+    fn an_encoder_that_fails_gives_way_to_the_next_until_there_is_none() {
+        let scene = Scene::open(LOOK, || 0);
+        let kept = Arc::new(Kept::default());
+        let (say, breaks) = channel();
+        let all = move || {
+            let all = makers();
+            all.iter().for_each(|maker| say.send((maker.card, maker.breaks())).unwrap());
+            all
+        };
+        let running = picture_by(all, scene.window, std::process::id(), setting(720), kept.clone()).unwrap();
+        for (card, to_break) in breaks {
+            let count = kept.count();
+            until("pictures from this one", || kept.count() > count + 20);
+            assert_eq!(kept.views().last(), Some(if card { &View::Sent } else { &View::Slow }));
+            to_break();
+        }
+        until("the end", || kept.views().last() == Some(&View::Ended(Trouble::NoEncoder)));
+        drop(running);
+    }
 }
