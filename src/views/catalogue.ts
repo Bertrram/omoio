@@ -57,8 +57,13 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   // tile. A Skylanders game's answer is the portal menu's own, as before.
   const works = listing.portal_menu ?? listing.toy_menu;
   if (works !== null) {
-    const mark = tag(works ? "badge go" : "badge warn", works ? "Works in Omoio" : "Not in Omoio yet");
     const menuNote = listing.portal_note ?? listing.toy_note;
+    // A menu that is offered and still has a note is one nobody has tested.
+    const mark = !works
+      ? tag("badge warn", "Not in Omoio yet")
+      : menuNote
+        ? tag("badge", "Not tested yet")
+        : tag("badge go", "Works in Omoio");
     if (menuNote) mark.title = menuNote;
     card.querySelector<HTMLElement>(".art")!.appendChild(mark);
   }

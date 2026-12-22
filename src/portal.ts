@@ -41,7 +41,7 @@ import itemIcon from "./icons/items.svg";
 import swapperIcon from "./icons/swappers.svg";
 import { image, node, svg } from "./menu/dom";
 import { attachCopies, chooseCopy, choosingCopy, closeCopies, pressCopy } from "./menu/earlier";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { getPicturesLine } from "./menu/pictures";
 import { act, acting, inTurn } from "./menu/turns";
@@ -1051,7 +1051,7 @@ function doesInSuperChargers(entry: Entry): string[] {
     ];
   }
   if (kind === "trap") {
-    const held = villainList.find((villain) => villain.trap?.path === entry.figure?.path);
+    const held = entry.figure && villainList.find((villain) => villain.trap?.path === entry.figure!.path);
     if (held) return [`Opens ${held.name}'s Skystones card, and gives a special attack`];
   }
   const words = kind ? OLDER_PIECES[kind] : undefined;
@@ -2808,7 +2808,7 @@ drive({
     }
   },
   hold() {
-    if (deletable(tabs[tab]?.entries[at])) startHold("key");
+    if (!choosingCopy() && deletable(tabs[tab]?.entries[at])) startHold("key");
   },
 });
 
@@ -2818,6 +2818,7 @@ async function show() {
   notify(working);
   try {
     openedBy(await portalMenuFamily());
+    await readButtonsAs();
     // Nothing is asked of the portal over a game the menu isn't offered in.
     unavailable = await portalMenuNote().catch(() => null);
     if (unavailable) {

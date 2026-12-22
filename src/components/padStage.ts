@@ -1,5 +1,6 @@
 import type { PadFamily } from "../api";
 import { PAD_BOX, padArt, padSpots } from "./padArt";
+import { shownFamily } from "./padNames";
 
 /// A label, or a box of labels, beside the drawing with one line to a place
 /// on it. Each row may carry `data-part`, the part of the drawing it lights
@@ -76,7 +77,8 @@ const TURN = 18;
 /// The pad with its labels around it. The labels are laid out by the page,
 /// in columns either side and a row below; the lines are drawn from where
 /// they ended up, and drawn again whenever the stage changes size.
-export function padStage(family: PadFamily, callouts: Callout[]): { stage: HTMLElement; art: SVGSVGElement } {
+export function padStage(pad: PadFamily, callouts: Callout[]): { stage: HTMLElement; art: SVGSVGElement } {
+  const family = shownFamily(pad);
   const stage = document.createElement("div");
   stage.className = "pad-stage";
   const left = document.createElement("div");

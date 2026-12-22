@@ -167,6 +167,15 @@ pub fn set_auto_update_emulators(app: AppHandle, on: bool) -> Result<(), String>
     settings.save(&file)
 }
 
+/// Which kind of pad every pad's buttons are named as. Empty goes by the pad.
+#[tauri::command]
+pub fn set_buttons_shown_as(app: AppHandle, kind: String) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    let mut settings = Settings::load(&file);
+    settings.buttons_shown_as = Some(kind).filter(|kind| !kind.is_empty());
+    settings.save(&file)
+}
+
 /// Whether Big Picture is up, and whether a game is waiting behind it.
 #[tauri::command]
 pub fn big_picture(app: AppHandle) -> crate::big_picture::State {

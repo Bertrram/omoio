@@ -2,6 +2,7 @@ import "../styles/bigpicture.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  figurePictures,
   gameCompatibility,
   getSettings,
   launchGame,
@@ -31,6 +32,7 @@ import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
 import { keycap } from "./keys";
+import { showButtonsAs } from "../components/padNames";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, type Category } from "./settings";
 
@@ -1116,6 +1118,15 @@ function gamePage(titleId: string, section: Section): Screen {
       const menuNote = game.portal_note ?? game.toy_note;
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
       if (game.figures_note) notes.append(h("p", "bp-page-note", game.figures_note));
+      // Reading them asks questions Big Picture has no place for, so it is
+      // only said here, for a player who never sees the desktop's page.
+      if (game.figure_pictures && game.set_up) {
+        const pictures = h("p", "bp-page-note gone", "The menu shows Omoio's own drawings of the figures. To see the game's pictures, press Get pictures on this game's page on the desktop.");
+        notes.append(pictures);
+        void figurePictures(titleId)
+          .then((found) => pictures.classList.toggle("gone", !found.to_get))
+          .catch(() => {});
+      }
       const when = lastPlayed.get(titleId);
       if (when) notes.append(h("p", "bp-page-quiet", lastPlayedText(when)));
       const runs = h("div", "bp-page-runs");
@@ -1216,6 +1227,7 @@ async function arrive(): Promise<void> {
   const { bigPicture: on, playing, suspended } = store.get();
   if (!on) return;
   startInBigPicture = settings?.start_in_big_picture ?? false;
+  showButtonsAs(settings?.buttons_shown_as);
   stack.length = 0;
   stack.push(home());
   if (playing && suspended) stack.push(gamePage(playing.title_id, "home"));
