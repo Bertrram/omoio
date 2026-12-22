@@ -372,6 +372,11 @@ function sheet(dropped?: string[]): void {
       result.without_keys === 0
         ? ""
         : `${result.without_keys === 1 ? "1 Wii U disc image was" : `${result.without_keys} Wii U disc images were`} left out: Cemu needs your keys file for them, which you choose on the Emulators screen.`,
+      result.same_name === 0
+        ? ""
+        : result.same_name === 1
+          ? "1 Wii U disc image was left out: another game's file has the same name. Rename it after its game, then scan again."
+          : `${result.same_name} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.`,
       result.cancelled ? "Stopped early." : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {

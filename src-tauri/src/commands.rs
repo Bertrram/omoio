@@ -1328,6 +1328,9 @@ pub struct ScanResult {
     pub encrypted: usize,
     /// Wii U disc images left out for want of the user's keys.
     pub without_keys: usize,
+    /// Wii U disc images left out because their file is named as another
+    /// game's is, which renaming them puts right.
+    pub same_name: usize,
     pub cancelled: bool,
     /// The games added that may not run well, said once at the end rather
     /// than asked about one at a time across a whole drive.
@@ -1342,11 +1345,17 @@ enum Known {
     /// the catalogue and never had any.
     Lost,
     Here,
+    /// Another game goes by the same id, as Wii U disc images in files of
+    /// the same name do.
+    Another,
 }
 
 fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known {
     match library.find(|had| had.title_id == found.title_id) {
         None => Known::New,
+        Some(had) if !crate::backends::for_console(had.console).is_some_and(|backend| backend.is_same_game(had, found)) => {
+            Known::Another
+        }
         Some(had) if had.is_set_up() && had.path.exists() => Known::Here,
         Some(_) => Known::Lost,
     }
@@ -1396,6 +1405,7 @@ pub async fn scan_folder(
             not_games: 0,
             encrypted: 0,
             without_keys: 0,
+            same_name: 0,
             // Stopped while still looking, perhaps before anything was found.
             cancelled: cancel.load(Ordering::Relaxed),
             warnings: Vec::new(),
@@ -1419,9 +1429,13 @@ pub async fn scan_folder(
             }
             match crate::backends::identify(dump) {
                 Ok(game) => {
-                    let known = known(library.games().iter().chain(&found), &game);
+                    // The scan's own finds first: a second copy of a lost
+                    // game isn't lost any more.
+                    let known = known(found.iter().chain(library.games()), &game);
                     if known == Known::Here {
                         result.already_there += 1;
+                    } else if known == Known::Another {
+                        result.same_name += 1;
                     } else {
                         let _ = app.emit(
                             "scan-progress",
@@ -1451,7 +1465,7 @@ pub async fn scan_folder(
         if !found.is_empty() {
             Library::edit(&library_file, |library| {
                 for mut game in found {
-                    if known(library.games().iter(), &game) != Known::Here {
+                    if matches!(known(library.games().iter(), &game), Known::New | Known::Lost) {
                         // Omoio's own note, which the game's files don't hold.
                         game.update_version = library.get_mut(&game.title_id).and_then(|had| had.update_version.clone());
                         library.upsert(game);
@@ -2683,6 +2697,37 @@ mod tests {
         assert_eq!(known("BLES00002"), Known::Lost, "its drive has another letter now");
         assert_eq!(known("BLES00003"), Known::Lost, "noted from the catalogue");
         assert_eq!(known("BLES00004"), Known::New);
+    }
+
+    /// Disc dumpers call every image game.wux, and its id is made of its name.
+    #[test]
+    fn a_scan_never_turns_a_lost_disc_image_into_another_game() {
+        let image = |title: &str, size_bytes: u64, path: &str| Game {
+            console: Console::WiiU,
+            title: title.into(),
+            size_bytes,
+            ..game("WUD0000000000001", Path::new(path))
+        };
+        let known = |had: Game, found: Game| known([had].iter(), &found);
+        let trap_team = || image("Skylanders Trap Team", 7, "Q:\\gone\\Trap Team\\game.wux");
+        assert_eq!(known(trap_team(), image("Skylanders SWAP Force", 7, "Q:\\new\\game.wux")), Known::Another);
+        assert_eq!(known(trap_team(), image("game", 7, "Q:\\new\\game.wux")), Known::Another);
+        assert_eq!(known(trap_team(), image("Skylanders Trap Team", 7, "Q:\\new\\game.wux")), Known::Lost);
+        let unnamed = || image("game", 7, "Q:\\gone\\game.wux");
+        assert_eq!(known(unnamed(), image("game", 8, "Q:\\new\\game.wux")), Known::Another, "another size");
+        assert_eq!(known(unnamed(), image("Skylanders SWAP Force", 8, "Q:\\new\\game.wux")), Known::Another);
+        assert_eq!(known(unnamed(), image("game", 7, "Q:\\new\\game.wux")), Known::Lost);
+        let whole = |path| image("game", 7, path);
+        assert_eq!(known(whole("Q:\\Zelda\\game.wud"), whole("Q:\\Mario\\game.wud")), Known::Another);
+        assert_eq!(known(whole("Q:\\Zelda\\game.wud"), whole("R:\\new\\Zelda\\game.wud")), Known::Lost);
+    }
+
+    #[test]
+    fn a_second_copy_of_a_lost_game_is_already_there() {
+        let there = std::env::temp_dir();
+        let library = [game("BLES00001", Path::new("Q:\\gone"))];
+        let found = [game("BLES00001", &there)];
+        assert_eq!(known(found.iter().chain(&library), &game("BLES00001", &there)), Known::Here);
     }
 
     /// The second Omoio here is this test's own program, started once more to

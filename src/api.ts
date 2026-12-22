@@ -619,6 +619,8 @@ export interface ScanResult {
   encrypted: number;
   /// Wii U disc images left out for want of the user's keys.
   without_keys: number;
+  /// Wii U disc images left out because another game's file has their name.
+  same_name: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];

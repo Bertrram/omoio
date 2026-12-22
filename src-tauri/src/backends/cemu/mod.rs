@@ -1283,8 +1283,12 @@ impl super::EmulatorBackend for Cemu {
 
     /// A disc image goes by its file's name, which may have been changed as
     /// it was moved, and which another disc can have too. So the id says
-    /// nothing: another product code is another game, or another of the toy
-    /// games Omoio knows by name. Any other pick is taken at its word.
+    /// nothing: another product code is another game, or another of the
+    /// Skylanders games Omoio knows by name. Where the library's name says
+    /// nothing either, a file of the same name is the same game when it is
+    /// the same size too, since an image that moved has the size it had. A
+    /// .wud is as long as any other, and dumpers call each one game.wud, so
+    /// there the folder it is in has to have kept its name as well.
     fn is_same_game(&self, had: &Game, found: &Game) -> bool {
         let image = |game: &Game| is_disc_image(&game.path.to_string_lossy());
         if !image(had) || !image(found) {
@@ -1295,7 +1299,15 @@ impl super::EmulatorBackend for Cemu {
             // The old file is gone from where it was, so only its name is left.
             _ => {
                 let known = |game: &Game| crate::core::figures::game_from_title(&game.title);
-                known(had) == known(found)
+                match known(had) {
+                    None if had.title_id == found.title_id => {
+                        let file = found.path.file_name().unwrap_or_default();
+                        let folder = |game: &Game| Some(game.path.parent()?.file_name()?.to_ascii_lowercase());
+                        had.size_bytes == found.size_bytes
+                            && (!file.eq_ignore_ascii_case("game.wud") || folder(had) == folder(found))
+                    }
+                    known_had => known_had == known(found),
+                }
             }
         }
     }
@@ -2058,6 +2070,16 @@ Deluxe");
         assert!(!Cemu.is_same_game(&had, &identify_disc(&japanese)));
         assert!(Cemu.is_same_game(&identify_disc(&named), &identify_disc(&unnamed)));
         assert!(!Cemu.is_same_game(&had, &Game { path: dir.clone(), ..identify_disc(&unnamed) }), "a folder");
+
+        // Imported before Omoio read product codes, it goes by its file's
+        // name, and a scan or Find game reads its real one off the disc.
+        let short = dir.join("TT.wux");
+        std::fs::write(&short, &wux).unwrap();
+        let found = identify_disc(&short);
+        let had = Game { title: "TT".into(), path: dir.join("gone").join("TT.wux"), ..found.clone() };
+        assert_eq!(found.title, "Skylanders Trap Team");
+        assert!(Cemu.is_same_game(&had, &found));
+        assert!(!Cemu.is_same_game(&Game { size_bytes: 1, ..had }, &found), "another file of that name");
 
         // One imported before keeps its id and takes the name as it starts.
         let before = Game { title: "Skylanders_Trap_Team".into(), ..identify_disc(&dir.join("missing.wux")) };
