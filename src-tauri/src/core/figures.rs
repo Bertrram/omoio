@@ -43,7 +43,7 @@ pub enum Kind {
 
 /// The games in the order they came out. A game reads the figures of its own
 /// year and of every earlier one, never those of a later one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Game {
     Spyro,
