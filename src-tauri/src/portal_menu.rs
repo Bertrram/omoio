@@ -693,10 +693,19 @@ pub fn characters(
     // the ones read from the other emulators' makers beside them.
     let listed = listed.unwrap_or_default();
     match from_the_others(app, &own) {
-        Ok(others) => Ok(merge([listed, others].into_iter())),
+        Ok(others) => Ok(beside(listed, others)),
         Err(_) if !listed.is_empty() => Ok(listed),
         Err(why) => Err(why),
     }
+}
+
+/// Dolphin's figures, and the others' it has none of. Cemu and RPCS3 list a
+/// figure of Giants with variant 0x0000 where Dolphin has the game's own, so
+/// by the numbers alone Giants on the Wii showed Jet-Vac, each Giant and the
+/// sidekicks twice, and a figure made from the second showed as unknown.
+fn beside(own: Vec<Character>, mut others: Vec<Character>) -> Vec<Character> {
+    others.retain(|other| other.variant != 0x0000 || !own.iter().any(|known| known.id == other.id));
+    merge([own, others].into_iter())
 }
 
 /// The characters kept from every other emulator's maker, each once by its
@@ -1056,6 +1065,21 @@ mod tests {
         assert!(new.whole(false));
         let gaps = kept(r#"{"version":"2609a","whole":false,"all_answered":false,"characters":[]}"#);
         assert!(!gaps.whole(false) && !gaps.whole(true));
+    }
+
+    #[test]
+    fn a_figure_dolphin_lists_is_not_listed_again_under_the_plain_variant() {
+        let figure = |name: &str, id, variant| Character { name: name.to_string(), id, variant };
+        let own = vec![figure("Jet-Vac", 100, 0x1000), figure("Swarm", 101, 0x1206), figure("Spyro", 16, 0x0000)];
+        let others = vec![
+            figure("Jet Vac", 100, 0x0000),
+            figure("Swarm", 101, 0x0000),
+            figure("Spyro", 16, 0x0000),
+            figure("LightCore Jet Vac", 100, 0x1206),
+            figure("Bouncer", 110, 0x0000),
+        ];
+        let listed: Vec<_> = beside(own, others).iter().map(|c| (c.id, c.variant)).collect();
+        assert_eq!(listed, [(100, 0x1000), (101, 0x1206), (16, 0x0000), (100, 0x1206), (110, 0x0000)]);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! which has them for every figure; the table here is Omoio's own.
 
 use crate::core::console::{Console, Features};
+use crate::core::editions::{self, Edition};
 use crate::core::imaginators::{self, BattleClass, Casing, Crystal};
 use crate::core::vehicles::{self, Terrain};
 use serde::{Deserialize, Serialize};
@@ -689,10 +690,11 @@ pub fn fixed_name(id: u16, variant: u16) -> Option<&'static str> {
 }
 
 /// The name of a figure Omoio had made that the emulator's list can't name:
-/// one of those above, a Sensei in another form, or a Creation Crystal,
-/// which no list has.
+/// one of those above, a special edition, a Sensei in another form, or a
+/// Creation Crystal, which no list has.
 pub fn unlisted_name(id: u16, variant: u16) -> Option<String> {
     fixed_name(id, variant)
+        .or_else(|| editions::name(id, variant))
         .or_else(|| imaginators::sensei_variant(id, variant))
         .map(str::to_string)
         .or_else(|| imaginators::crystal(id, variant).map(Crystal::name))
@@ -717,6 +719,9 @@ pub struct Offer {
     pub battle_class: Option<BattleClass>,
     /// A Creation Crystal's casing.
     pub casing: Option<Casing>,
+    pub edition: Option<Edition>,
+    /// A special edition that looks like the ordinary figure in the game.
+    pub same_look: bool,
     /// What a SuperChargers trophy unlocks, left out for every other figure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlocks: Option<&'static vehicles::Trophy>,
@@ -735,6 +740,8 @@ fn offer(character: Character) -> Offer {
         partner: vehicles::partner(id),
         battle_class: imaginators::battle_class(id),
         casing: imaginators::crystal(id, variant).map(|crystal| crystal.casing),
+        edition: editions::edition(id, variant),
+        same_look: editions::same_look(id, variant),
         unlocks: vehicles::trophy(id),
         character,
     }

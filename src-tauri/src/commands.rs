@@ -2150,7 +2150,8 @@ pub async fn figure_characters(app: AppHandle) -> Result<Vec<crate::core::figure
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let characters = characters.map_err(|e| e.to_string())?;
-    Ok(crate::core::figures::offers(characters?, game, playing.console))
+    let characters = crate::core::editions::completed(characters?, game);
+    Ok(crate::core::figures::offers(characters, game, playing.console))
 }
 
 /// A new figure on the portal: what the portal holds now, and the figure's

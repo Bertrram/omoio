@@ -108,6 +108,12 @@ Giant badge once the pictures are read. In
 SWAP Force, swappers can be mixed: pick a top, then a bottom, and each one shows
 how it moves.
 
+The Special editions tab has the Christmas, Halloween, Easter and other holiday
+figures first, then the Legendary ones, the alternate looks and the chase
+variants, such as Snow Flocked Eruptor. A chase variant looks like the ordinary
+Skylander in the game, and its tile says so. To find any figure by typing, press
+F2 or click Search: a name, an element or a word such as Christmas will do.
+
 On PS3 and Wii U the menu talks to the emulator's own portal server, so a
 figure goes on in a moment and no emulator window opens for it. On PS3 that's
 RPCS3's server, in RPCS3 builds from 10 October 2026 on. On Wii U it's the
