@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
 };
@@ -864,6 +864,20 @@ pub fn showing(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+/// Lays the menu over the screen Omoio is on now, which may be another than
+/// last time. In the screen's own pixels, since two screens can be scaled
+/// differently, and moved before it is sized, since the move to such a
+/// screen has Windows size the window anew.
+fn cover_screen(app: &AppHandle, menu: &WebviewWindow) -> Result<(), String> {
+    let main = app.get_webview_window("main").ok_or("Omoio's window isn't there.")?;
+    let monitor = main
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("No screen found for the menu.")?;
+    menu.set_position(*monitor.position()).map_err(|e| e.to_string())?;
+    menu.set_size(*monitor.size()).map_err(|e| e.to_string())
+}
+
 /// Shows the menu over the whole screen Omoio is on, with the page of the
 /// running game's toy: the portal's, the base's or the Toy Pad's. Made the
 /// first time and kept, hidden, after that, so opening it again is instant.
@@ -889,20 +903,14 @@ fn open(app: &AppHandle) -> Result<(), String> {
             *built = Some(toy);
         }
         drop(built);
+        cover_screen(app, &window)?;
         window.show().map_err(|e| e.to_string())?;
         let _ = window.set_focus();
         tell(app, true);
         crate::session::quiet_game(app);
         return Ok(());
     }
-    let main = app.get_webview_window("main").ok_or("Omoio's window isn't there.")?;
-    let monitor = main
-        .current_monitor()
-        .map_err(|e| e.to_string())?
-        .ok_or("No screen found for the menu.")?;
-    let scale = monitor.scale_factor();
-    let (position, size) = (monitor.position(), monitor.size());
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(toy.page())))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(toy.page())))
         .title(toy.title())
         .decorations(false)
         .transparent(true)
@@ -911,10 +919,12 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .skip_taskbar(true)
         .resizable(false)
         .focused(true)
-        .position(position.x as f64 / scale, position.y as f64 / scale)
-        .inner_size(size.width as f64 / scale, size.height as f64 / scale)
+        .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
+    cover_screen(app, &window)?;
+    window.show().map_err(|e| e.to_string())?;
+    let _ = window.set_focus();
     *BUILT_FOR.lock().unwrap() = Some(toy);
     crate::session::quiet_game(app);
     Ok(())

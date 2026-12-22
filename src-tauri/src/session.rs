@@ -233,13 +233,18 @@ impl Session {
     /// Adds what has been played since the last time to the game's lasting
     /// total, while it runs.
     fn count_play(&self, app: &AppHandle) {
-        let Some((title_id, seconds, counted)) =
-            self.inner.lock().unwrap().as_ref().map(|r| (r.playing.title_id.clone(), r.started.elapsed().as_secs(), r.counted))
+        let Some((pid, title_id, seconds, counted)) = self
+            .inner
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|r| (r.pid, r.playing.title_id.clone(), r.started.elapsed().as_secs(), r.counted))
         else {
             return;
         };
         if add_play(app, &title_id, seconds.saturating_sub(counted), std::time::SystemTime::now()) {
-            if let Some(running) = self.inner.lock().unwrap().as_mut() {
+            // Another game can have started while the total was saved.
+            if let Some(running) = self.inner.lock().unwrap().as_mut().filter(|r| r.pid == pid) {
                 running.counted = seconds;
             }
         }
@@ -370,30 +375,7 @@ pub fn watch(app: AppHandle, pid: u32) {
             }
 
             if session.has_ended(pid) {
-                if let Some(mut ended) = session.end(pid) {
-                    let ended_at = std::time::SystemTime::now();
-                    // Cemu says why it won't start a game only in a message,
-                    // which Omoio read and closed (backends::cemu::start_errors).
-                    let refused = crate::backends::cemu::start_errors::take(pid);
-                    ended.notes.extend(
-                        crate::backends::for_console(ended.playing.console)
-                            .map(|backend| backend.session_notes(pid))
-                            .unwrap_or_default(),
-                    );
-                    // Read the log before anything else can overwrite it: a
-                    // game started again at once starts the same emulator,
-                    // which writes its log afresh.
-                    let log = read_emulator_log(&app, &ended, refused.as_ref());
-                    if let Some(refused) = &refused {
-                        let _ = app.emit("game-refused", refused.shown.clone());
-                    }
-                    let _ = app.emit("game-stopped", ended.playing.clone());
-                    // Windows' report of a crash can take a few seconds to be
-                    // written, so it is waited for on a thread of its own,
-                    // and the window and the next game never wait on it.
-                    let app = app.clone();
-                    std::thread::spawn(move || keep_session_log(&app, ended, refused, log, ended_at));
-                }
+                finish(&app, pid);
                 return;
             }
 
@@ -422,7 +404,9 @@ pub fn watch(app: AppHandle, pid: u32) {
                 // this keeps looking while the game boots.
                 let backend = session.playing().and_then(|playing| crate::backends::for_console(playing.console));
                 let is_game = |title: &str| backend.is_none_or(|backend| backend.is_game_window(title));
-                if let Some(game) = overlay::find_window(pid, &is_game) {
+                // A window minimised has no place for it to go.
+                let minimised = window.is_minimized().unwrap_or(false);
+                if let Some(game) = overlay::find_window(pid, &is_game).filter(|_| !minimised) {
                     take_window(&app, &session, game, host, pid);
                     attached = true;
                     pads_unasked = Some(std::time::Instant::now());
@@ -496,6 +480,47 @@ pub fn watch(app: AppHandle, pid: u32) {
             }
         }
     });
+}
+
+/// Ends the session of the game started as `pid`, tells the interface and
+/// keeps its play time and log.
+fn finish(app: &AppHandle, pid: u32) {
+    let Some(mut ended) = app.state::<Session>().end(pid) else {
+        return;
+    };
+    let ended_at = std::time::SystemTime::now();
+    // Cemu says why it won't start a game only in a message,
+    // which Omoio read and closed (backends::cemu::start_errors).
+    let refused = crate::backends::cemu::start_errors::take(pid);
+    ended.notes.extend(
+        crate::backends::for_console(ended.playing.console)
+            .map(|backend| backend.session_notes(pid))
+            .unwrap_or_default(),
+    );
+    // Read the log before anything else can overwrite it: a
+    // game started again at once starts the same emulator,
+    // which writes its log afresh.
+    let log = read_emulator_log(app, &ended, refused.as_ref());
+    if let Some(refused) = &refused {
+        let _ = app.emit("game-refused", refused.shown.clone());
+    }
+    let _ = app.emit("game-stopped", ended.playing.clone());
+    // Windows' report of a crash can take a few seconds to be
+    // written, so it is waited for on a thread of its own,
+    // and the window and the next game never wait on it.
+    let app = app.clone();
+    std::thread::spawn(move || keep_session_log(&app, ended, refused, log, ended_at));
+}
+
+/// Stops the game running and ends its session here, before another starts:
+/// its own watcher looks only now and then, and finds the next game's session
+/// in its place.
+pub fn stop_for_another(app: &AppHandle) {
+    let session = app.state::<Session>();
+    if let Some(pid) = session.pid() {
+        session.stop();
+        finish(app, pid);
+    }
 }
 
 /// Takes the game's window into Omoio's, when it first appears or when the
@@ -854,13 +879,36 @@ fn keep_front(app: &AppHandle, game: isize, pid: u32, turn: u64) {
 /// use, so the game gets the front. Alt+Tab back to Omoio brings Omoio's
 /// own window, not the game's, which Omoio owns and so keeps off the
 /// taskbar (attach() in overlay.rs). With the portal menu up, or the game
-/// in a window or hidden behind Big Picture, Omoio keeps the front.
+/// hidden behind Big Picture, Omoio keeps the front. Over a game in a window
+/// it keeps it too when the keyboard brought it there, as someone may be on
+/// the way to a button in the bar. The mouse is done with the bar once it is
+/// let go, and the game would stay deaf to the pad until clicked.
 pub fn omoio_activated(app: &AppHandle) {
     let session = app.state::<Session>();
-    if session.shown().is_some() && covers_screen(&session) && !crate::portal_menu::showing(app) {
-        give_game_front(app);
+    if session.shown().is_none() || crate::portal_menu::showing(app) {
+        return;
     }
+    if covers_screen(&session) {
+        return give_game_front(app);
+    }
+    if !overlay::mouse_down() {
+        return;
+    }
+    let main = overlay::front();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        while overlay::mouse_down() {
+            std::thread::sleep(LOOK_EVERY);
+        }
+        // A moment for what the press set off, such as the portal menu.
+        std::thread::sleep(AFTER_PRESS);
+        if overlay::front() == main && !crate::portal_menu::showing(&app) {
+            give_game_front(&app);
+        }
+    });
 }
+
+const AFTER_PRESS: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Fills in a game's version from the emulator's log when the game's own
 /// files couldn't give one, as with an encrypted Wii U disc image.

@@ -388,12 +388,35 @@ impl Drop for Copying {
     }
 }
 
+static READING: AtomicBool = AtomicBool::new(false);
+
+/// A game's pictures being got, until this is dropped. One at a time, since
+/// `RUNNING` and `CANCEL` belong to a single read and a second one would
+/// leave the first with no way to be stopped.
+struct Reading;
+
+impl Reading {
+    fn begin() -> Result<Self, String> {
+        if READING.swap(true, Ordering::Relaxed) {
+            return Err("Omoio is already getting a game's figure pictures. Try again when that is done.".to_string());
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READING.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Reads the figures' pictures out of the game and keeps them, in place of
 /// any from before, and says how many there are. Progress goes out as
 /// `figure-pictures` events. A game whose own files can't be read gets a
 /// temporary copy first, once `copy` says the user agreed to it, and the
 /// copy is deleted again whatever happens.
 pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Game, copy: bool) -> Result<Got, String> {
+    let _reading = Reading::begin()?;
     // The reader takes a PS3 game's folder only. A plain disc image is
     // copied from (backends/rpcs3/image_copy.rs); an encrypted one can't be
     // read without its key, so the reader isn't fetched for nothing.
@@ -542,6 +565,14 @@ mod tests {
     #[test]
     fn the_fingerprint_is_sha256_in_hex() {
         assert_eq!(fingerprint(b"hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    }
+
+    #[test]
+    fn one_game_s_pictures_are_read_at_a_time() {
+        let first = Reading::begin().unwrap();
+        assert!(Reading::begin().is_err());
+        drop(first);
+        assert!(Reading::begin().is_ok(), "a refused read leaves the way free too");
     }
 
     #[test]

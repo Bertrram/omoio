@@ -767,7 +767,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     let game = renamed.as_ref().unwrap_or(game);
 
     // One game at a time: starting another stops the one already running.
-    app.state::<Session>().stop();
+    crate::session::stop_for_another(&app);
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;

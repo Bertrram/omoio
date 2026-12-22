@@ -233,6 +233,12 @@ fn may_press_alt(pressed: &mut Vec<Instant>, now: Instant) -> bool {
     true
 }
 
+/// Whether a button of the mouse is down now, whichever hand it is set for.
+pub fn mouse_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    [VK_LBUTTON, VK_RBUTTON].iter().any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16 & 0x8000 != 0)
+}
+
 /// The window in front, or 0 for none. Windows has none for a moment while
 /// one window loses the front to another ("GetForegroundWindow function",
 /// Return value, Microsoft Learn).
