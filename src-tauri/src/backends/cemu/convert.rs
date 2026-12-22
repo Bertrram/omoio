@@ -14,6 +14,7 @@ use super::portal::{
     arrives, children, class, close, finish_file_window, main_window, menu_command, out_of_sight, press, title,
     until, wait_up_to, windows_of,
 };
+use crate::core::figures::{game_from_title, is_skylanders};
 use std::path::Path;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -68,6 +69,7 @@ const LIST_WAIT: Duration = Duration::from_secs(60);
 const QUIT_WAIT: Duration = Duration::from_secs(20);
 
 const STOPPED: &str = "Stopped. Nothing was kept.";
+const NOT_LISTED: &str = "Cemu didn't list this game's disc. Its key may be missing from the keys file you chose on the Emulators screen.";
 const LOOKS_DIFFERENT: &str = "Cemu's Title Manager looks different from what Omoio knows.";
 
 /// Has the Cemu at `exe`, whose settings are in `settings`, make a .wua of the
@@ -85,7 +87,10 @@ pub fn make_wua(
 ) -> Result<(), String> {
     let folder = disc.parent().ok_or("This game isn't where it was. Reconnect the drive it's on.")?;
     let before = std::fs::read_to_string(settings).map_err(|_| "Couldn't read Cemu's settings.".to_string())?;
-    let alone = images_under(folder) < 2;
+    let alone = !several_images(folder, cancel);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(STOPPED.to_string());
+    }
     let ours = format!("<GamePaths>\n        <Entry>{}</Entry>\n    </GamePaths>", escaped(&folder.to_string_lossy()));
     let mut text = with_game_paths(&before, &ours);
     // The Title Manager's labels are found by their English names.
@@ -134,7 +139,7 @@ fn convert(
         }
         disc_row(&ui.rows(list), wanted, alone).map(Ok)
     })
-    .unwrap_or(Err("Cemu couldn't open the game. Play it once in Omoio, then try again.".to_string()))?;
+    .unwrap_or(Err(NOT_LISTED.to_string()))?;
     pick(list, row)?;
 
     // The row's own menu, out of sight the moment it shows, and its item.
@@ -178,33 +183,48 @@ fn convert(
     }
 }
 
-/// The disc image's row: the one named as the game is in the library, or the
-/// only one listed when the folder holds no other image. Cemu lists the
-/// images one at a time as it reads them, so with several there the first is
-/// often another game's, and one whose key is missing never shows.
+/// The disc image's row: the one named as the game is in the library, or as
+/// the same Skylanders game, since the library may have its name from the
+/// file, or the only one listed when the folder holds no other image. Cemu
+/// lists the images one at a time as it reads them, so with several there the
+/// first is often another game's, and one whose key is missing never shows.
 fn disc_row(rows: &[Vec<String>], wanted: &str, alone: bool) -> Option<usize> {
     let is_disc = |row: &Vec<String>| {
         row.get(KIND).is_some_and(|kind| kind == BASE) && row.get(FORMAT).is_some_and(|format| format == DISC)
     };
+    let same_game = |name: &str| {
+        is_skylanders(name) && game_from_title(name).is_some_and(|game| game_from_title(wanted) == Some(game))
+    };
     let mut discs = (0..rows.len()).filter(|&at| is_disc(&rows[at]));
-    discs
-        .clone()
-        .find(|&at| rows[at].get(NAME).is_some_and(|name| plain(name) == plain(wanted)))
+    let named = |is: &dyn Fn(&str) -> bool| discs.clone().find(|&at| rows[at].get(NAME).is_some_and(|name| is(name)));
+    named(&|name| plain(name) == plain(wanted))
+        .or_else(|| named(&same_game))
         .or_else(|| discs.next().filter(|_| alone))
 }
 
-/// How many disc images there are in `folder` and the folders in it, which
-/// Cemu looks through too.
-fn images_under(folder: &Path) -> usize {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .map(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => images_under(&entry.path()),
-            _ => usize::from(
-                entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("wud") || e.eq_ignore_ascii_case("wux")),
-            ),
-        })
-        .sum()
+/// Whether there is more than one disc image in `folder` and the folders in
+/// it, which Cemu looks through too. That may be a whole drive, so it looks
+/// no further than the second, and stops when asked to.
+fn several_images(folder: &Path, cancel: &AtomicBool) -> bool {
+    let mut folders = vec![folder.to_path_buf()];
+    let mut seen = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                return true;
+            }
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wud") || e.eq_ignore_ascii_case("wux")) {
+                seen += 1;
+                if seen > 1 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Letters and digits only, in lower case, so "Skylanders - SuperChargers"
@@ -401,7 +421,11 @@ mod tests {
         let row = |name: &str| ["", name, BASE, "0", "EUR", DISC, "Game Paths"].map(String::from).to_vec();
         let (swap_force, trap_team) = (row("Skylanders SWAP Force"), row("Skylanders Trap Team"));
         assert_eq!(disc_row(std::slice::from_ref(&swap_force), "Skylanders Trap Team", false), None);
-        assert_eq!(disc_row(&[swap_force, trap_team], "Skylanders Trap Team", false), Some(1));
+        let both = [swap_force, trap_team];
+        assert_eq!(disc_row(&both, "Skylanders Trap Team", false), Some(1));
+        assert_eq!(disc_row(&both, "Skylanders Trap Team EUR", false), Some(1), "named after its file");
+        assert_eq!(disc_row(&both, "Skylanders SuperChargers EUR", false), None);
+        assert_eq!(disc_row(&both, "Skylanders", false), None);
     }
 
     #[test]
@@ -410,9 +434,11 @@ mod tests {
         std::fs::create_dir_all(dir.join("Trap Team")).unwrap();
         std::fs::write(dir.join("SWAP Force.wux"), "").unwrap();
         std::fs::write(dir.join("notes.txt"), "").unwrap();
-        assert_eq!(images_under(&dir), 1);
+        let going = AtomicBool::new(false);
+        assert!(!several_images(&dir, &going));
+        assert!(several_images(&dir, &AtomicBool::new(true)), "Stop is heard on the way");
         std::fs::write(dir.join("Trap Team").join("game.WUD"), "").unwrap();
-        assert_eq!(images_under(&dir), 2);
+        assert!(several_images(&dir, &going));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
