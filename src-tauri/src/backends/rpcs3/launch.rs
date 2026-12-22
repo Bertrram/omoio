@@ -308,11 +308,26 @@ fn with_main_window(toy: Option<Toy>) -> bool {
 /// What to say of a game RPCS3 has never drawn, since it first translates
 /// the whole game for this PC. Players took the wait for a hang and stopped it
 /// (Discord, October to December 2026).
+///
+/// Left out for a game whose settings leave no sign that it has drawn, since
+/// it would then be said at every start, for as long as the game is played.
 pub fn first_start(app: &AppHandle, title_id: &str) -> Option<&'static str> {
     let cache = super::install_dir(app).ok()?.join("cache").join(title_id);
-    (!has_drawn(&cache)).then_some(
+    (!has_drawn(&cache) && stores_shaders(&super::game_config::in_use(app, title_id))).then_some(
         "RPCS3 is preparing this game for its first start. It can take many minutes and happens once, so leave it running.",
     )
+}
+
+/// Whether RPCS3 stores a shader as a game with these settings draws. It
+/// stores one as it builds it, which "Shader Interpreter only" never does, on
+/// Vulkan or OpenGL (VKGSRender.cpp lines 610 and 1974, GLGSRender.cpp lines
+/// 438 and 852), nor with the cache on disk switched off (rsx_cache.h line
+/// 239) or nothing drawn at all (RPCS3/rpcs3 7172747, read 22 December 2026).
+fn stores_shaders(settings: &super::game_config::Chosen) -> bool {
+    let is = |key: &str, value: &str| settings.get(key).is_some_and(|set| set == value);
+    !is("Video\nShader Mode", "Shader Interpreter only")
+        && !is("Video\nDisable On-Disk Shader Cache", "true")
+        && !is("Video\nRenderer", "Null")
 }
 
 /// Whether a game's cache holds a shader, which RPCS3 writes as the game
@@ -443,6 +458,17 @@ mod tests {
         std::fs::write(shaders.join("1941A3676017517.bin"), b"shader").unwrap();
         assert!(has_drawn(&cache));
         let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn a_first_start_is_only_told_where_rpcs3_stores_what_it_draws() {
+        let with = |key: &str, value: &str| {
+            stores_shaders(&[(format!("Video\n{key}"), value.to_string())].into_iter().collect())
+        };
+        assert!(with("Shader Mode", "Async Recompiler with Shader Interpreter"));
+        assert!(!with("Shader Mode", "Shader Interpreter only"));
+        assert!(!with("Disable On-Disk Shader Cache", "true"));
+        assert!(!with("Renderer", "Null"));
     }
 
     #[test]
