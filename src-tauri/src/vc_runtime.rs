@@ -70,7 +70,7 @@ pub async fn ensure_async() -> Result<(), String> {
 /// goes on to its download servers, and the file is kept only when it came
 /// from one of them.
 async fn download() -> Result<PathBuf, String> {
-    let response = reqwest::Client::new()
+    let response = crate::net::client()
         .get(INSTALLER_URL)
         .header("User-Agent", "Omoio")
         .send()
