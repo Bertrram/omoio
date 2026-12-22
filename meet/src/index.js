@@ -1,5 +1,5 @@
-// The server behind short codes. It brings two PCs together and passes six
-// locked messages between them. It keeps nothing but what rooms.js holds in
+// The server behind short codes. It brings two PCs together and passes five
+// messages between them that it can't read. It keeps nothing but what rooms.js holds in
 // memory, writes nothing down and calls nobody.
 
 import { DurableObject } from "cloudflare:workers";
@@ -23,6 +23,9 @@ export default {
       url.href !== `${url.origin}/meet` ||
       headers.has("Origin") ||
       headers.has("Sec-Fetch-Site") ||
+      // Another Cloudflare Worker, which may be able to choose the address it
+      // seems to call from, and so get round the limits.
+      headers.has("CF-Worker") ||
       headers.get("Content-Type") !== TYPE ||
       Number(headers.get("Content-Length")) > wire.LONGEST
     )

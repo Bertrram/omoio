@@ -380,11 +380,11 @@ test("a side that says nothing for 30 seconds has left, with only the clock move
   }
 });
 
-test("a request that waits is not silence", () => {
+test("a PC that asks again within 30 seconds is still in", () => {
   const s = meeting(0);
   s.clock.move(25 * SECOND);
   s.clock.move(30 * SECOND - 1);
-  assert.equal(s.rooms.rooms.size, 1);
+  assert.equal(s.send(c.wait(s.host, 0)).said, HELD);
 });
 
 test("the friend is not timed once she has replied", () => {

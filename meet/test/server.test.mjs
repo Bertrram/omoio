@@ -101,6 +101,7 @@ describe("the server", { concurrency: false }, () => {
       Origin: [good, { headers: { Origin: "https://omoio.app" } }],
       "an Origin of null": [good, { headers: { Origin: "null" } }],
       "Sec-Fetch-Site": [good, { headers: { "Sec-Fetch-Site": "none" } }],
+      "another Worker": [good, { headers: { "CF-Worker": "example.com" } }],
       "no content type": [good, { headers: { "Content-Type": undefined } }],
       JSON: [good, { headers: { "Content-Type": "application/json" } }],
       "plain text": [good, { headers: { "Content-Type": "text/plain" } }],
@@ -342,6 +343,31 @@ describe("the server with a clock 40 times too fast", { concurrency: false }, ()
     const { keys, tables } = await (await on.object()).stored();
     assert.equal(keys, 0);
     assert.deepEqual(tables.filter(({ name }) => !name.startsWith("_cf_")), []);
+  });
+});
+
+describe("with every code in use", () => {
+  const on = running();
+  test("1,000 hosts wait at once, the next is told it is full, and one of them can still meet", async () => {
+    const hosts = Array.from({ length: 1000 }, (_, i) => ({ ticket: c.newTicket(), from: own(i % 200) }));
+    await Promise.all(
+      hosts.map(async (host) => {
+        host.room = c.roomIn(Buffer.from(await on.client.ask(c.open(host.ticket), host), "hex"));
+      }),
+    );
+    assert.equal(new Set(hosts.map(({ room }) => room)).size, 1000);
+    const waiting = hosts.map((host) => on.client.ask(c.wait(host.ticket, 0), host));
+    assert.equal(await on.client.ask(c.open(c.newTicket()), { from: "192.0.2.50" }), c.ended(7));
+
+    const from = performance.now();
+    const ke1 = randomBytes(96);
+    assert.equal(await on.client.ask(c.join(c.newTicket(), hosts[500].room, ke1), { from: "192.0.2.50" }), c.NOTHING_YET);
+    assert.equal(await waiting[500], "4f4d0183" + ke1.toString("hex"));
+    assert.ok(performance.now() - from < 2000);
+
+    await Promise.all(hosts.map((host) => on.client.ask(c.end(host.ticket, 4), host)));
+    await Promise.all(waiting);
+    await meet(on.client, "192.0.2.51", "192.0.2.52");
   });
 });
 
