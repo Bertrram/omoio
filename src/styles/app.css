@@ -2774,27 +2774,26 @@ body:has(.emu-updating) .omoio-update {
   font-size: var(--fs-small);
 }
 
-/* The drawing in the middle, labels in a column either side and a row
-   below. The page lays the labels out; the lines are drawn from where they
+/* The drawing in the middle with a row of labels under it, and a column of
+   labels either side of both. The page lays the labels out; the lines are drawn from where they
    land. */
 .pad-stage {
   position: relative;
   display: grid;
   /* The drawing gives way before the labels do. */
-  grid-template-columns: minmax(150px, 1fr) minmax(220px, 1.6fr) minmax(150px, 1fr);
+  grid-template-columns: minmax(150px, 1fr) minmax(220px, 1.8fr) minmax(150px, 1fr);
   grid-template-areas:
     "left art right"
-    ". below .";
-  gap: 26px 44px;
+    "left below right";
+  gap: 20px 32px;
   margin: 14px 0 6px;
 }
-/* Spread down the height of the drawing, so each line runs about level. */
+/* padStage moves each label down to the height its line leaves the pad. */
 .pad-col {
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
   gap: 10px;
 }
 .pad-col.left {
@@ -2810,13 +2809,24 @@ body:has(.emu-updating) .omoio-update {
   align-self: center;
   justify-self: center;
   width: 100%;
-  max-width: 500px;
+  max-width: 660px;
 }
 .pad-below {
   position: relative;
   z-index: 1;
   grid-area: below;
+  align-self: start;
   justify-self: center;
+}
+@media (max-width: 1159px) {
+  .pad-stage {
+    grid-template-columns: 150px minmax(0, 1fr) 150px;
+    column-gap: 22px;
+  }
+  /* Clear of the lines that run down past it. */
+  .pad-below {
+    max-width: calc(100% - 28px);
+  }
 }
 .pad-lines {
   position: absolute;
@@ -2833,7 +2843,7 @@ body:has(.emu-updating) .omoio-update {
   transition: stroke var(--t-fast) ease;
 }
 .pad-lead-dot {
-  fill: var(--line2);
+  fill: var(--edge);
   transition: fill var(--t-fast) ease;
 }
 .pad-lead.lit {
@@ -2844,6 +2854,7 @@ body:has(.emu-updating) .omoio-update {
 }
 
 .pad-callout {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3080,99 +3091,98 @@ body:has(.emu-updating) .omoio-update {
   flex: none;
 }
 
+/* Drawn flat, as the line icons are: one fill, lit a little from above, and
+   lines of two weights. The lengths are the drawing's own, in millimetres of
+   a real pad. */
 .pad-art {
   display: block;
   width: 100%;
   height: auto;
   overflow: visible;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-/* Lit from above: the top of the body a step lighter than its grips. */
 .pad-art .pad-shade-top {
-  stop-color: var(--raise2);
+  stop-color: var(--line);
 }
 .pad-art .pad-shade-foot {
-  stop-color: var(--panel);
+  stop-color: var(--raise);
 }
 .pad-art .pad-body {
-  stroke: var(--line2);
-  stroke-width: 1.4;
+  stroke: var(--edge);
+  stroke-width: 0.6;
 }
+.pad-art .pad-seam,
 .pad-art .pad-plate {
-  fill: var(--raise);
-  stroke: var(--line2);
-  stroke-width: 1.2;
+  fill: none;
+  stroke: color-mix(in srgb, var(--edge) 45%, var(--line2));
+  stroke-width: 0.4;
 }
 .pad-art .pad-well {
-  fill: var(--void);
-  stroke: var(--line);
-  stroke-width: 1.2;
+  fill: var(--raise);
+  stroke: color-mix(in srgb, var(--edge) 45%, var(--line2));
+  stroke-width: 0.4;
 }
 .pad-art .pad-ring {
   fill: none;
-  stroke: var(--line2);
-  stroke-width: 1.2;
+  stroke: color-mix(in srgb, var(--edge) 70%, var(--line2));
+  stroke-width: 0.4;
   pointer-events: none;
 }
-.pad-art .pad-glyph,
-.pad-art .pad-mark {
-  fill: none;
-  stroke: var(--mute);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
+.pad-art .pad-key {
+  fill: var(--raise2);
+  stroke: var(--edge);
+  stroke-width: 0.5;
 }
-.pad-art .pad-mark {
-  stroke-width: 1.2;
-}
-.pad-art .pad-arrow {
-  fill: var(--dim);
-  pointer-events: none;
+.pad-art .pad-arm {
+  fill: transparent;
+  stroke: none;
+  stroke-width: 0.5;
 }
 .pad-art [data-part] {
-  fill: var(--raise);
-  stroke: var(--line2);
-  stroke-width: 1.2;
   transition:
     fill 0.08s ease,
     stroke 0.08s ease;
 }
-.pad-art .pad-stick {
-  fill: var(--raise2);
-}
-/* The d-pad's arms are drawn by the plate under them, and only show when
-   lit. */
-.pad-art .pad-arm {
-  fill: transparent;
-  stroke: none;
-}
 .pad-art [data-part].hot {
-  fill: var(--brand-soft);
-  stroke: var(--brand);
+  fill: color-mix(in srgb, var(--brand) 30%, var(--raise2));
+  stroke: var(--brand-lit);
 }
 .pad-art [data-part].down {
   fill: var(--brand);
-  stroke: var(--brand);
+  stroke: var(--brand-text);
   transition: none;
 }
-.pad-art .pad-arm.hot {
-  stroke: none;
+.pad-art .pad-glyph,
+.pad-art .pad-mark {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 0.6;
+  pointer-events: none;
+}
+.pad-art .pad-glyph {
+  stroke-width: 1.4;
+}
+.pad-art .pad-mark {
+  stroke: var(--mute);
+  stroke-width: 0.45;
+}
+.pad-art .down + .pad-mark,
+.pad-art .down + .pad-ring {
+  stroke: var(--on-brand);
 }
 .pad-art text {
   text-anchor: middle;
   pointer-events: none;
-  font-family: var(--ui);
-}
-/* Ink reads both on the trigger and on the trigger lit up. */
-.pad-art .pad-label {
   fill: var(--ink);
-  font-size: var(--fs-label);
+  font-family: var(--ui);
   font-weight: 650;
 }
+.pad-art .pad-label {
+  font-size: 3.6px;
+}
 .pad-art .pad-face {
-  fill: var(--ink);
-  font-size: var(--fs-small);
-  font-weight: 700;
+  font-size: 5.4px;
 }
 /* ---------- emulators ---------- */
 .emu-badge {

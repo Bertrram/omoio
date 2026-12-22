@@ -70,12 +70,22 @@ export function assignInput(buttons: Record<string, string>, place: string, inpu
 }
 
 const SVG = "http://www.w3.org/2000/svg";
-/// How far before its label a line turns to run level into it, in pixels.
-const TURN = 18;
+/// How far before its label a line turns to run into it, in pixels.
+const TURN = 12;
+/// How far from the ends of a box of labels its line may come in, in pixels.
+const INSET = 18;
+/// How far off a label's middle a line may come in to stay level, in pixels.
+const LEVEL = 4;
+/// A line to several buttons at once leaves between two of them, this far
+/// out and down before it runs level, in the drawing's units.
+const BETWEEN = 10;
+const SEVERAL = ["Dpad", "Face"];
 
 /// The pad with its labels around it. The labels are laid out by the page,
-/// in columns either side and a row below; the lines are drawn from where
-/// they ended up, and drawn again whenever the stage changes size.
+/// in columns either side and a row under it, then moved up or down to where
+/// their lines leave the pad. A line crosses the pad level and turns only
+/// once it is off it. All of it is done again whenever something changes
+/// size.
 export function padStage(family: PadFamily, callouts: Callout[]): { stage: HTMLElement; art: SVGSVGElement } {
   const stage = document.createElement("div");
   stage.className = "pad-stage";
@@ -95,8 +105,10 @@ export function padStage(family: PadFamily, callouts: Callout[]): { stage: HTMLE
   stage.append(left, holder, right, below, lines);
 
   const spots = padSpots(family);
-  // Top to bottom by the place each points at, so lines leave in order.
-  const placed = [...callouts].sort((a, b) => spots[a.at][1] - spots[b.at][1]);
+  /// The height a callout's line runs at across the pad.
+  const levelOf = ({ at }: Callout) => spots[at][1] + (SEVERAL.includes(at) ? BETWEEN : 0);
+  // Top to bottom by where each line runs, so none crosses another.
+  const placed = [...callouts].sort((a, b) => levelOf(a) - levelOf(b));
   const marks = new Map<string, { line: SVGPathElement; dot: SVGCircleElement; box: HTMLElement }>();
   for (const callout of placed) {
     const box = document.createElement("div");
@@ -132,11 +144,37 @@ export function padStage(family: PadFamily, callouts: Callout[]): { stage: HTMLE
     const pic = art.getBoundingClientRect();
     if (room.width === 0 || pic.width === 0) return;
     lines.setAttribute("viewBox", `0 0 ${room.width} ${room.height}`);
+    const across = (x: number) => pic.left - room.left + ((x - PAD_BOX.x) / PAD_BOX.width) * pic.width;
+    const along = (y: number) => pic.top - room.top + ((y - PAD_BOX.y) / PAD_BOX.height) * pic.height;
+    for (const column of [left, right]) {
+      const gap = parseFloat(getComputedStyle(column).rowGap) || 0;
+      const own = placed.filter((callout) => marks.get(callout.key)!.box.parentElement === column);
+      const boxes = own.map((callout) => marks.get(callout.key)!.box);
+      const heights = boxes.map((box) => box.offsetHeight);
+      // Each as near its line as those above it allow, then back up as far
+      // as those below it need.
+      let from = 0;
+      const tops = own.map((callout, i) => {
+        const top = Math.max(from, along(levelOf(callout)) - heights[i] / 2);
+        from = top + heights[i] + gap;
+        return top;
+      });
+      let to = room.height;
+      for (let i = tops.length - 1; i >= 0; i--) {
+        tops[i] = Math.min(tops[i], to - heights[i]);
+        to = tops[i] - gap;
+      }
+      let flow = 0;
+      boxes.forEach((box, i) => {
+        box.style.top = `${tops[i] - flow}px`;
+        flow += heights[i] + gap;
+      });
+    }
     for (const callout of placed) {
       const { line, dot, box } = marks.get(callout.key)!;
       const [sx, sy] = spots[callout.at];
-      const ax = pic.left - room.left + ((sx - PAD_BOX.x) / PAD_BOX.width) * pic.width;
-      const ay = pic.top - room.top + ((sy - PAD_BOX.y) / PAD_BOX.height) * pic.height;
+      const ax = across(sx);
+      const ay = along(sy);
       const r = box.getBoundingClientRect();
       let d: string;
       if (callout.side === "below") {
@@ -144,17 +182,24 @@ export function padStage(family: PadFamily, callouts: Callout[]): { stage: HTMLE
         const by = r.top - room.top;
         d = `M${ax} ${ay}V${by - TURN}H${bx}V${by}`;
       } else {
-        const by = r.top - room.top + r.height / 2;
-        const edge = callout.side === "left" ? r.right - room.left : r.left - room.left;
-        const turn = callout.side === "left" ? edge + TURN : edge - TURN;
-        d = `M${ax} ${ay}L${turn} ${by}H${edge}`;
+        const way = callout.side === "left" ? -1 : 1;
+        const level = along(levelOf(callout));
+        const top = r.top - room.top;
+        // Into a box anywhere along its side, into a single label by its middle.
+        const inset = Math.min(INSET, r.height / 2 - LEVEL);
+        const by = Math.min(Math.max(level, top + inset), top + r.height - inset);
+        const edge = (way < 0 ? r.right : r.left) - room.left;
+        const out = way < 0 ? pic.left - room.left : pic.right - room.left;
+        d = `M${ax} ${ay}L${across(sx + way * (levelOf(callout) - sy))} ${level}H${out}L${edge - way * TURN} ${by}H${edge}`;
       }
       line.setAttribute("d", d);
       dot.setAttribute("cx", String(ax));
       dot.setAttribute("cy", String(ay));
     }
   };
-  new ResizeObserver(draw).observe(stage);
+  const watch = new ResizeObserver(draw);
+  watch.observe(stage);
+  for (const { box } of marks.values()) watch.observe(box);
   return { stage, art };
 }
 

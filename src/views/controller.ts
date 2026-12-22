@@ -755,7 +755,7 @@ export async function renderController(): Promise<View> {
   }));
   callouts.push(
     { key: "face", at: "Face", side: "right", rows: FACE.filter((place) => used(view, place)).map((place) => target(place, "pad-place", consoleWords(view.consoles, place))) },
-    { key: "middle", at: "Guide", side: "below", rows: MIDDLE.filter((place) => used(view, place)).map((place) => target(place, "pad-place", consoleWords(view.consoles, place))) }
+    { key: "middle", at: "Middle", side: "below", rows: MIDDLE.filter((place) => used(view, place)).map((place) => target(place, "pad-place", consoleWords(view.consoles, place))) }
   );
   for (const group of GROUPS) {
     const el = document.createElement("button");

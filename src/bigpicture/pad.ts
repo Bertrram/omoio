@@ -182,7 +182,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       const callouts: Callout[] = SHOULDERS.map(([key, side]) => ({ key, at: partOf(buttons[key]), side, rows: [place(key)] }));
       callouts.push(
         { key: "face", at: "Face", side: "right", rows: FACE.map(place) },
-        { key: "middle", at: "Guide", side: "below", rows: MIDDLE.map(place) }
+        { key: "middle", at: "Middle", side: "below", rows: MIDDLE.map(place) }
       );
       for (const group of GROUPS) {
         const line = navButton("pad-group", `group:${group.key}`, () =>
