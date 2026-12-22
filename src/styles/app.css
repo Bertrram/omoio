@@ -326,9 +326,30 @@ button {
   gap: var(--s2);
   padding: var(--s3) var(--s3) var(--s2);
 }
-.rail-head .search {
-  width: auto;
-  margin: 0;
+/* What the catalogue is narrowed to, each under its name. */
+.rail-fields {
+  display: grid;
+  gap: var(--s3);
+  overflow-y: auto;
+  padding: var(--s1) var(--s3) var(--s4);
+}
+.rail-field {
+  display: grid;
+  gap: var(--s1);
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+.rail-fields .link-btn {
+  justify-self: start;
+  padding: var(--s1) 0;
+}
+.rail-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  color: var(--ink);
+  font-size: 13px;
 }
 .rail-foot {
   padding: var(--s2) var(--s4);
@@ -486,6 +507,8 @@ button {
   font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .view-sub {
@@ -498,10 +521,7 @@ button {
   white-space: nowrap;
 }
 .search {
-  margin-left: auto;
   position: relative;
-  flex: none;
-  width: 250px;
 }
 .search input {
   width: 100%;
@@ -536,6 +556,7 @@ button {
   flex: 1;
   overflow-y: auto;
   padding: 0 var(--s5) var(--s5);
+  scroll-padding: var(--s2);
 }
 /* A page with its own heading, out to the edges. */
 .content.bare {
@@ -2602,14 +2623,6 @@ body:has(.emu-updating) .omoio-update {
   color: var(--dim);
 }
 
-/* Catalogue filters. Console will sit alongside region here once there is a
-   second console to choose between. */
-.filters {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
 .chip {
   padding: 4px 11px;
   border: 1px solid var(--line);
@@ -2656,7 +2669,7 @@ body:has(.emu-updating) .omoio-update {
   color: var(--mute);
 }
 .pad-scope .select {
-  max-width: 220px;
+  max-width: 290px;
 }
 
 /* The four players as tabs, each saying whose pad it is and whether that
@@ -2752,9 +2765,37 @@ body:has(.emu-updating) .omoio-update {
 .pad-board {
   margin-top: 10px;
   padding: 14px 18px 16px;
-  background: var(--raise);
+  background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--r);
+  border-radius: var(--r-l);
+}
+.pad-moves {
+  margin: 14px 0 0;
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 2;
+}
+.pad-moves .cap {
+  vertical-align: middle;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: -6px 0 var(--s2);
+  color: var(--mute);
+  font-size: 13px;
+  font-weight: 600;
+}
+.back .ico {
+  width: 12px;
+  transform: scaleX(-1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .back:hover {
+    color: var(--ink);
+  }
 }
 .pad-board-head {
   display: flex;
@@ -2864,7 +2905,7 @@ body:has(.emu-updating) .omoio-update {
 /* Buttons that sit together on the pad are labelled together. */
 .pad-callout.box {
   padding: 4px;
-  background: var(--panel);
+  background: var(--raise);
   border: 1px solid var(--line);
   border-radius: 9px;
 }
@@ -3320,7 +3361,7 @@ body:has(.emu-updating) .omoio-update {
   border: none;
 }
 
-/* ---------- catalogue filters ---------- */
+/* ---------- filters ---------- */
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3381,6 +3422,9 @@ body:has(.emu-updating) .omoio-update {
   flex-wrap: wrap;
   gap: 4px 16px;
   margin-top: 14px;
+}
+.credits .rawg-credit {
+  margin: 0;
 }
 
 /* ---------- Skylanders ---------- */

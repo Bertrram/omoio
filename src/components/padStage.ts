@@ -158,9 +158,24 @@ export function padStage(family: PadFamily, callouts: Callout[]): { stage: HTMLE
   return { stage, art };
 }
 
+interface Named {
+  name: string;
+  buttons: Record<string, string>;
+}
+
+/// What a group of places is called: the d-pad and the sticks by the
+/// console's own name where there is one console, such as the Wii's
+/// "Pointer".
+export function groupTitle(consoles: Named[], { title, places }: { title: string; places: string[] }): string {
+  const up = places.find((place) => place === "Up" || place.endsWith(" Y+"));
+  const named = up && consoles.length === 1 ? consoles[0].buttons[up] : undefined;
+  return named?.replace(/ up$/, "") ?? title;
+}
+
 /// What a place does on each console, as short tagged words: "PS3 Cross
-/// Wii U B". A console without that place is left out.
-export function consoleWords(consoles: { name: string; buttons: Record<string, string> }[], place: string): HTMLElement {
+/// Wii U B". A console without that place is left out, and one console on
+/// its own goes without its tag.
+export function consoleWords(consoles: Named[], place: string): HTMLElement {
   const words = document.createElement("span");
   words.className = "pad-words";
   for (const console of consoles) {
@@ -168,10 +183,13 @@ export function consoleWords(consoles: { name: string; buttons: Record<string, s
     if (!name) continue;
     const part = document.createElement("span");
     part.className = "pad-word";
-    const tag = document.createElement("span");
-    tag.className = "pad-console";
-    tag.textContent = console.name;
-    part.append(tag, document.createTextNode(` ${name}`));
+    part.textContent = name;
+    if (consoles.length > 1) {
+      const tag = document.createElement("span");
+      tag.className = "pad-console";
+      tag.textContent = console.name;
+      part.prepend(tag, " ");
+    }
     words.append(part);
   }
   return words;

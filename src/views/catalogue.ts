@@ -8,16 +8,16 @@ import {
   listGames,
   onCompatProgress,
   refreshCompatibility,
-  type CatalogueView,
   type Console,
   type Listing,
 } from "../api";
 import { placeholderArt } from "../components/art";
 import { coverFor, knownCover } from "../components/catalogueCovers";
+import { offerConsoles } from "../components/catalogueRail";
 import { openImportSheet } from "../components/importSheet";
 import { rawgCredit } from "../components/rawgCredit";
-import { CATALOGUE_PAGE, store, type CatalogueChoice } from "../state";
-import { chips, emptyState, type View } from "./view";
+import { CATALOGUE_PAGE, NO_FILTER, store } from "../state";
+import { emptyState, type View } from "./view";
 
 function tag(className: string, text: string): HTMLElement {
   const span = document.createElement("span");
@@ -31,6 +31,7 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   // hold another. Role and keys make it act like one.
   const card = document.createElement("div");
   card.className = selected ? "card on" : "card";
+  card.dataset.key = listing.key;
   card.tabIndex = 0;
   card.setAttribute("role", "button");
   const open = () => store.setCatalogueSelected({ listing });
@@ -125,7 +126,6 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
         await addToLibrary(listing.console, release.title_id, listing.name);
         action.textContent = "In your library";
         store.setGames(await listGames());
-        store.redraw();
       } catch {
         action.textContent = "Already there";
       }
@@ -144,55 +144,6 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   return card;
 }
 
-const REGIONS: [string, string][] = [
-  ["", "All"],
-  ["EU", "EU"],
-  ["US", "US"],
-  ["JP", "JP"],
-  ["Asia", "Asia"],
-  ["KR", "KR"],
-];
-
-/// By tone rather than by each list's own words, since every emulator rates
-/// games on its own scale.
-const RUNS: [string, string][] = [
-  ["", "Any"],
-  ["go", "Plays well"],
-  ["warn", "With problems"],
-  ["bad", "Doesn't run"],
-];
-
-const SORTS: [string, string][] = [
-  ["", "A to Z"],
-  ["runs", "Runs best"],
-];
-
-function filterBar(view: CatalogueView, choice: CatalogueChoice): HTMLElement {
-  const bar = document.createElement("div");
-  bar.className = "filter-bar";
-  const set = (patch: Partial<CatalogueChoice>) => store.setCatalogueFilter(patch);
-
-  const consoles: [Console | null, string][] = [
-    [null, "All"],
-    ...view.consoles.map(({ console, name }): [Console | null, string] => [console, name]),
-  ];
-  bar.appendChild(chips("Console", consoles, choice.console, (console) => set({ console })));
-  bar.appendChild(chips("Region", REGIONS, choice.region, (region) => set({ region })));
-  bar.appendChild(chips("Runs", RUNS, choice.runs, (runs) => set({ runs })));
-  bar.appendChild(chips("Sort", SORTS, choice.sort, (sort) => set({ sort })));
-
-  const demos = document.createElement("button");
-  demos.className = choice.hideDemos ? "chip on" : "chip";
-  demos.textContent = "Hide demos";
-  demos.onclick = () => set({ hideDemos: !choice.hideDemos });
-  const group = document.createElement("div");
-  group.className = "filter-group";
-  group.appendChild(demos);
-  bar.appendChild(group);
-
-  return bar;
-}
-
 /// Lists being downloaded, by console, so a view rebuilt halfway through shows
 /// the same download instead of starting another.
 const fetching = new Map<string, Promise<void>>();
@@ -204,7 +155,10 @@ const startedAlone = new Set<string>();
 function fetchList(key: string, console?: Console): Promise<void> {
   const job = refreshCompatibility(console)
     .finally(() => fetching.delete(key))
-    .then(() => store.redraw());
+    .then(() => {
+      drawn = null;
+      store.redraw();
+    });
   fetching.set(key, job);
   return job;
 }
@@ -268,10 +222,42 @@ function listGetter(label: string, console?: Console, start = false): HTMLElemen
   return box;
 }
 
-/// The search box is the shared one in the top bar rather than one of this
-/// screen's own. This whole view is rebuilt on every keystroke, and a field
-/// rebuilt under the cursor loses focus and what was typed into it.
+/// The page on screen and what it was drawn from.
+let drawn: { from: unknown[]; view: View } | null = null;
+
+/// The page as it is while only the game open at the side changes, so the
+/// tiles keep their scroll and their focus.
 export async function renderCatalogue(): Promise<View> {
+  const { catalogueQuery, catalogueFilter, games } = store.get();
+  const from = [catalogueQuery, catalogueFilter, games];
+  if (drawn?.view.content.isConnected && from.every((input, at) => input === drawn!.from[at])) {
+    markPicked(drawn.view.content);
+    return drawn.view;
+  }
+  const view = await drawCatalogue();
+  drawn = { from, view };
+  return view;
+}
+
+/// The tiles are laid out anew as the panel opens and closes, which can take
+/// the picked one off the screen. Closing it goes back to that tile, unless
+/// the focus has gone somewhere else.
+function markPicked(content: HTMLElement): void {
+  const picked = store.get().catalogueSelected?.listing.key;
+  const last = content.querySelector<HTMLElement>(".card.on");
+  if (last?.dataset.key === picked) return;
+  last?.classList.remove("on");
+  if (picked) {
+    const card = content.querySelector(`.card[data-key="${CSS.escape(picked)}"]`);
+    card?.classList.add("on");
+    card?.scrollIntoView({ block: "nearest" });
+  } else {
+    last?.scrollIntoView({ block: "nearest" });
+    if (document.activeElement === document.body || document.activeElement?.closest(".detail")) last?.focus();
+  }
+}
+
+async function drawCatalogue(): Promise<View> {
   const { catalogueQuery, catalogueFilter: choice } = store.get();
   const query = catalogueQuery ?? "";
   const [view, settings] = await Promise.all([
@@ -286,6 +272,7 @@ export async function renderCatalogue(): Promise<View> {
     }),
     getSettings(),
   ]);
+  offerConsoles(view.consoles);
   const covers = settings.covers && Boolean(settings.rawg_key);
 
   if (!view.have_list) {
@@ -298,7 +285,6 @@ export async function renderCatalogue(): Promise<View> {
   }
 
   const content = document.createElement("div");
-  content.appendChild(filterBar(view, choice));
 
   // A console whose list is not here yet is said plainly, rather than looking
   // like a console with no games.
@@ -316,17 +302,18 @@ export async function renderCatalogue(): Promise<View> {
 
   if (view.shown.length === 0) {
     if (waitingFor.length === 0) {
-      const none = document.createElement("div");
-      none.className = "sheet-p";
-      none.style.marginTop = "18px";
-      none.textContent = query ? "No game by that name." : "Nothing matches these filters.";
-      content.appendChild(none);
-      const clear = document.createElement("button");
-      clear.className = "link-btn";
-      clear.textContent = "Clear filters";
-      clear.onclick = () =>
-        store.setCatalogueFilter({ console: null, region: "", runs: "", hideDemos: false, sort: "" });
-      content.appendChild(clear);
+      const narrowed = choice.console || choice.region || choice.runs || choice.hideDemos;
+      const none = query
+        ? emptyState(`No games match "${query}"`, narrowed ? "Try a different name, or clear the filters." : "Try a different name or title ID.")
+        : emptyState("No games match these filters", "Clear them to see every game.");
+      if (narrowed) {
+        const clear = document.createElement("button");
+        clear.className = "btn";
+        clear.textContent = "Clear filters";
+        clear.onclick = () => store.setCatalogueFilter(NO_FILTER);
+        none.append(clear);
+      }
+      content.append(none);
     }
     return { title: "Catalogue", subtitle: "No matches", content };
   }

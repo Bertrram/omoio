@@ -20,6 +20,9 @@ export interface CatalogueChoice {
   limit: number;
 }
 
+/// Every game, from A to Z.
+export const NO_FILTER = { console: null, region: "", runs: "", hideDemos: false, sort: "" };
+
 export type ViewId =
   | "library"
   | "skylanders"
@@ -100,14 +103,7 @@ class Store {
     librarySort: LIBRARY_SORTS.find(({ value }) => value === localStorage.getItem("library-sort"))?.value ?? "last",
     skylander: null,
     catalogueQuery: "",
-    catalogueFilter: {
-      console: null,
-      region: "",
-      runs: "",
-      hideDemos: false,
-      sort: "",
-      limit: CATALOGUE_PAGE,
-    },
+    catalogueFilter: { ...NO_FILTER, limit: CATALOGUE_PAGE },
     controllerScope: "",
     catalogueSelected: null,
     notice: null,

@@ -31,6 +31,7 @@ import { renderTitlebar } from "./components/titlebar";
 import { isSettings, renderSidebar } from "./components/sidebar";
 import { gameOnPage, renderDetail, renderGamePage } from "./components/detail";
 import { renderLibraryRail } from "./components/libraryRail";
+import { renderCatalogueRail } from "./components/catalogueRail";
 import { renderLibrary } from "./views/library";
 import { renderSkylanders } from "./views/skylanders";
 import { renderCatalogue } from "./views/catalogue";
@@ -64,24 +65,9 @@ stageHead.className = "stage-h";
 stageHead.innerHTML = `
   <h1 class="view-title"></h1>
   <div class="view-sub"></div>
-  <div class="search">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-    <input type="text" />
-  </div>
 `;
 const viewTitle = stageHead.querySelector<HTMLElement>(".view-title")!;
 const viewSub = stageHead.querySelector<HTMLElement>(".view-sub")!;
-const searchBox = stageHead.querySelector<HTMLInputElement>(".search input")!;
-
-// The catalogue holds thousands of games and is asked once you pause, so the
-// grid does not rebuild faster than it can be read.
-searchBox.placeholder = "Search every game";
-searchBox.setAttribute("aria-label", searchBox.placeholder);
-let searchDelay: number | undefined;
-searchBox.oninput = () => {
-  window.clearTimeout(searchDelay);
-  searchDelay = window.setTimeout(() => store.setCatalogueQuery(searchBox.value), 200);
-};
 
 const content = document.createElement("div");
 content.className = "content";
@@ -92,7 +78,7 @@ main.append(stageHead, content, renderGamePage());
 
 const shell = document.createElement("div");
 shell.className = "shell";
-shell.append(renderSidebar(), renderLibraryRail(), main, renderDetail());
+shell.append(renderSidebar(), renderLibraryRail(), renderCatalogueRail(), main, renderDetail());
 
 app.append(renderTitlebar(), shell, renderBigPicture());
 
@@ -116,9 +102,6 @@ store.subscribe((state) => {
     return;
   }
 
-  // Nothing else has a search here, so the box goes away rather than sitting
-  // there doing nothing.
-  searchBox.parentElement!.classList.toggle("gone", state.view !== "catalogue");
   // A game's own page takes the place of the library, which stays as it was
   // underneath, scrolled where it was left.
   content.classList.toggle("gone", gameOnPage(state) !== undefined);
@@ -133,9 +116,15 @@ store.subscribe((state) => {
     content.classList.toggle("bare", Boolean(view.bare));
     // The library hands back the same page when nothing in it changed.
     if (content.firstChild !== view.content) content.replaceChildren(view.content);
-    // A page opens at its top. Redrawing the one on screen leaves it where
-    // it was scrolled to.
-    const page = search ? `search ${search}` : state.view === "settings" ? state.settingsPage : state.view;
+    // A page opens at its top, and so does the catalogue narrowed another
+    // way. Redrawing the one on screen leaves it where it was scrolled to.
+    const page = search
+      ? `search ${search}`
+      : state.view === "settings"
+        ? state.settingsPage
+        : state.view === "catalogue"
+          ? JSON.stringify([state.catalogueQuery, { ...state.catalogueFilter, limit: 0 }])
+          : state.view;
     if (page !== pageShown) content.scrollTop = 0;
     pageShown = page;
   });
