@@ -5,6 +5,7 @@ import "./styles/collection.css";
 
 import {
   bigPicture,
+  emulatorVersions,
   fetchCovers,
   getFirmwareVersion,
   getRpcs3Version,
@@ -27,7 +28,7 @@ import { startUpdateChecks } from "./components/omoioUpdate";
 import { watchForDroppedGames } from "./components/dropZone";
 import { store, type ViewId } from "./state";
 import { renderTitlebar } from "./components/titlebar";
-import { renderSidebar } from "./components/sidebar";
+import { isSettings, renderSidebar } from "./components/sidebar";
 import { gameOnPage, renderDetail, renderGamePage } from "./components/detail";
 import { renderLibraryRail } from "./components/libraryRail";
 import { renderLibrary } from "./views/library";
@@ -41,6 +42,7 @@ import { renderUpdates } from "./views/updates";
 import { renderSystem } from "./views/system";
 import { renderLogs } from "./views/logs";
 import { renderSettings } from "./views/settings";
+import { renderSettingsSearch } from "./views/settingsSearch";
 import type { View } from "./views/view";
 
 /// Every view drawn afresh when something changes. Skylanders and trophies
@@ -125,8 +127,9 @@ store.subscribe((state) => {
   // underneath, scrolled where it was left.
   content.classList.toggle("gone", gameOnPage(state) !== undefined);
 
+  const search = isSettings(state.view) ? state.settingsSearch.trim() : "";
   const token = ++renderToken;
-  Promise.resolve(draw()).then((view) => {
+  Promise.resolve(search ? renderSettingsSearch() : draw()).then((view) => {
     if (token !== renderToken || store.get().playing) return;
     viewTitle.textContent = view.title;
     viewSub.textContent = view.subtitle;
@@ -136,7 +139,7 @@ store.subscribe((state) => {
     if (content.firstChild !== view.content) content.replaceChildren(view.content);
     // A page opens at its top. Redrawing the one on screen leaves it where
     // it was scrolled to.
-    const page = state.view === "settings" ? state.settingsPage : state.view;
+    const page = search ? `search ${search}` : state.view === "settings" ? state.settingsPage : state.view;
     if (page !== pageShown) content.scrollTop = 0;
     pageShown = page;
   });
@@ -164,6 +167,7 @@ document.addEventListener("keydown", (event) => {
 
 getRpcs3Version().then((version) => store.setRpcs3Version(version));
 getFirmwareVersion().then((version) => store.setFirmwareVersion(version));
+emulatorVersions().then((versions) => store.setEmulators(versions));
 // Omoio's own updates wait for the library, so the first moments after the
 // window opens go to showing it.
 listGames()

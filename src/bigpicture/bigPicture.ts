@@ -1124,7 +1124,7 @@ function gamePage(titleId: string, section: Section): Screen {
         : !game.available
           ? "Connect the drive this game is on to play it."
           : needsFirmware(game)
-            ? "Add PS3 firmware from the desktop to play it. It goes in under System, PS3 firmware."
+            ? "Add PS3 firmware from the desktop to play it. It goes in under Settings, Emulators."
             : running && !game.features.quiet_behind
             ? "The game still hears the controller while Big Picture is open."
             : "";

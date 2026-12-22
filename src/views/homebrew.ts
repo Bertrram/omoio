@@ -5,6 +5,7 @@ import {
   removePackage,
   type InstalledPackage,
 } from "../api";
+import { button, factRow, section } from "../components/settingRow";
 import { store } from "../state";
 import { emptyState, type View } from "./view";
 
@@ -14,51 +15,33 @@ function formatSize(bytes: number): string {
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
-function row(installed: InstalledPackage, note: HTMLElement): HTMLElement {
-  const line = document.createElement("div");
-  line.className = "setting";
-
-  const left = document.createElement("div");
-  const name = document.createElement("div");
-  name.className = "setting-k";
-  // Comes from the package's own PARAM.SFO, so never through innerHTML.
-  name.textContent = installed.title;
-  const detail = document.createElement("div");
-  detail.className = "setting-path";
-  detail.textContent = [
-    installed.title_id,
-    installed.version ? `version ${installed.version}` : "",
-    formatSize(installed.size_bytes),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  left.append(name, detail);
-
-  const right = document.createElement("div");
-  right.className = "row-actions";
-  const remove = document.createElement("button");
-  remove.className = "link-btn";
-  remove.textContent = "Remove";
-  remove.onclick = async () => {
-    remove.disabled = true;
-    try {
-      await removePackage(installed.title_id);
-      store.redraw();
-    } catch (err) {
-      note.textContent = typeof err === "string" ? err : "Couldn't remove that.";
-      remove.disabled = false;
-    }
-  };
-  right.appendChild(remove);
-
-  line.append(left, right);
-  return line;
+function packageRow(installed: InstalledPackage): HTMLElement {
+  const line = factRow(
+    installed.title,
+    [installed.title_id, installed.version ? `version ${installed.version}` : "", formatSize(installed.size_bytes)]
+      .filter(Boolean)
+      .join(" · ")
+  );
+  line.right.append(
+    button("Remove", async (remove) => {
+      remove.disabled = true;
+      try {
+        await removePackage(installed.title_id);
+        store.redraw();
+      } catch (err) {
+        line.say(typeof err === "string" ? err : "Couldn't remove that.");
+        remove.disabled = false;
+      }
+    })
+  );
+  return line.row;
 }
 
 export async function renderHomebrew(): Promise<View> {
   const packages = await installedPackages();
 
   const content = document.createElement("div");
+  content.className = "hw";
   const note = document.createElement("div");
   note.className = "note plain";
 
@@ -99,15 +82,12 @@ export async function renderHomebrew(): Promise<View> {
     return { title: "Homebrew", subtitle: "Nothing installed", content };
   }
 
-  const list = document.createElement("div");
-  packages.forEach((one) => list.appendChild(row(one, note)));
-
   const bar = document.createElement("div");
   bar.className = "row-actions";
   bar.style.marginTop = "14px";
   bar.append(install, note);
 
-  content.append(list, bar);
+  content.append(section(null, ...packages.map(packageRow)), bar);
 
   const total = packages.reduce((sum, one) => sum + one.size_bytes, 0);
   const subtitle = `${packages.length} installed${total > 0 ? ` · ${formatSize(total)}` : ""}`;

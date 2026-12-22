@@ -18,7 +18,7 @@ const ICONS = {
   lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
   check: '<path d="M3.5 8.5l3 3 6-6.5"/>',
   close: '<path d="M4 4l8 8M12 4l-8 8"/>',
-  next: '<path d="M6 3.5L10.5 8 6 12.5"/>',
+  chevron: '<path d="M6 3.5L10.5 8 6 12.5"/>',
   screen: '<rect x="1.5" y="2.5" width="13" height="8.5" rx="1.5"/><path d="M5.5 13.5h5"/>',
 };
 

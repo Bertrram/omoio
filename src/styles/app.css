@@ -583,56 +583,10 @@ button {
 .hw {
   max-width: 760px;
 }
-/* The first heading sits right under the page's own. */
-.hw > .sec:first-child {
-  margin-top: 0;
-}
-.hw-row {
-  display: grid;
-  grid-template-columns: 78px 1fr auto;
-  gap: 14px;
-  align-items: baseline;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
-}
-.hw-row:last-child {
-  border-bottom: none;
-}
-.hw-k {
-  font-size: var(--fs-label);
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.hw-v {
-  font-size: 13px;
-  font-weight: 550;
-}
-.hw-n {
-  font-family: var(--mono);
-  font-size: var(--fs-small);
-  color: var(--mute);
-  text-align: right;
-}
-
-.cfg-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6.5px 0;
-  border-bottom: 1px solid var(--line);
-}
-.cfg-row:last-child {
-  border-bottom: none;
-}
-.cfg-k {
-  font-size: 13px;
-  color: var(--mute);
-}
 .cfg-v {
   font-family: var(--mono);
   font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-row {
@@ -666,8 +620,11 @@ button {
 }
 .progress-error {
   font-size: var(--fs-small);
-  color: var(--mute);
+  color: var(--bad-text);
   margin-top: 8px;
+}
+.progress-error:empty {
+  display: none;
 }
 
 /* ---------- import sheet ---------- */
@@ -803,10 +760,10 @@ button {
 
 /* ---------- session logs ---------- */
 .session {
-  background: var(--raise);
+  background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--r);
-  padding: 13px 15px;
+  border-radius: var(--r-l);
+  padding: 14px var(--s4);
   margin-bottom: 12px;
 }
 .session-head {
@@ -901,9 +858,21 @@ button {
   margin-top: 0;
 }
 .set h2 {
-  margin-bottom: var(--s2);
+  margin-bottom: 10px;
   font-size: var(--fs-head);
   font-weight: 650;
+  letter-spacing: -0.01em;
+}
+/* In a search, the way to the page a row is on. */
+.set-link {
+  color: var(--brand-text);
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+  .set-link:hover {
+    text-decoration: underline;
+  }
 }
 .set-card {
   background: var(--panel);
@@ -914,14 +883,63 @@ button {
   min-height: 64px;
   padding: var(--s3) var(--s4);
 }
+/* The last row on show, whatever a search has hidden after it. */
+.set-card > .setting:nth-last-child(1 of :not(.gone, [hidden])) {
+  border-bottom: none;
+}
 .set-card .setting > :first-child {
   min-width: 0;
+}
+.set-card .setting-k {
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+/* Ids, versions, sizes and paths under a name. */
+.setting.facts .setting-hint {
+  color: var(--dim);
+  font-family: var(--mono);
 }
 .set-card .row-actions {
   flex: none;
   max-width: 60%;
   justify-content: flex-end;
   padding: 0;
+}
+.set-card .row-actions .row-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+/* Under the buttons, and no wider than they are. */
+.row-actions > .progress-error {
+  width: 0;
+  min-width: 100%;
+  margin-top: 0;
+  font-size: var(--fs-small);
+}
+.set-card .row-actions > .progress-error {
+  text-align: right;
+}
+.set-card > .d-row {
+  background: none;
+  border-top: 1px solid var(--line);
+}
+.set-card > .d-row:nth-child(1 of :not([hidden])) {
+  border-top: none;
+  border-top-left-radius: var(--r-l);
+  border-top-right-radius: var(--r-l);
+}
+.set-card > .d-row:nth-last-child(1 of :not([hidden])) {
+  border-bottom-left-radius: var(--r-l);
+  border-bottom-right-radius: var(--r-l);
+}
+@media (hover: hover) and (pointer: fine) {
+  .set-card > .d-row:hover {
+    background: var(--hover);
+  }
+}
+.set-card > .d-row:active {
+  background: var(--held);
 }
 .set-card .select,
 .set-card .text-in {
@@ -939,6 +957,22 @@ button {
   max-width: 460px;
   overflow-wrap: anywhere;
 }
+.setting-hint:empty,
+.setting-said:empty {
+  display: none;
+}
+/* How a change went. */
+.setting-said {
+  margin-top: 3px;
+  color: var(--ink);
+  font-size: var(--fs-small);
+}
+.setting-said.bad {
+  color: var(--bad-text);
+}
+[aria-invalid="true"] {
+  border-color: var(--bad-text);
+}
 /* A select is as wide as its longest option, which left the controls in a
    ragged column. Fixing the width lines them up; the full text is still there
    when the list is open. */
@@ -949,7 +983,7 @@ button {
   text-overflow: ellipsis;
 }
 .cfg-v.path {
-  max-width: 320px;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1476,8 +1510,13 @@ button {
 /* Right in the card, below its rows or its heading. */
 .set-card > .note,
 #detail-menu > .note {
+  margin: 0;
   padding: var(--s3) var(--s4);
   border-top: 1px solid var(--line);
+  text-align: left;
+}
+.set-card > .setting + .note {
+  border-top: none;
 }
 .set-card > .note + .note,
 #detail-menu > .note + .note {
@@ -2218,7 +2257,8 @@ body:has(.emu-updating) .omoio-update {
 .d-row-v.ask {
   color: var(--brand-text);
 }
-.d-chev {
+.d-chev,
+.d-row > .ico:last-child {
   width: 12px;
   height: 12px;
   flex: none;
@@ -2916,14 +2956,14 @@ body:has(.emu-updating) .omoio-update {
   font-weight: 700;
 }
 /* ---------- emulators ---------- */
-.emu {
-  max-width: 980px;
-}
 .emu-badge {
   display: grid;
   place-items: center;
   flex: none;
+  width: 48px;
+  height: 48px;
   border: 1px solid transparent;
+  border-radius: 11px;
 }
 .emu-badge img {
   width: 76%;
@@ -2931,24 +2971,16 @@ body:has(.emu-updating) .omoio-update {
   object-fit: contain;
   filter: drop-shadow(0 1px 4px rgb(var(--shadow) / 0.5));
 }
-.emu-badge.big {
-  width: 64px;
-  height: 64px;
-  border-radius: 14px;
-}
-.emu-badge.small {
-  width: 48px;
-  height: 48px;
-  border-radius: 11px;
-}
-.emu-hero {
+/* An installed emulator, at the top of the card with what it has to set. */
+.emu-head {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 16px;
-  background: var(--raise);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
+  gap: 14px;
+  padding: 14px var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.emu-head:last-child {
+  border-bottom: none;
 }
 .emu-text {
   flex: 1;
@@ -2958,11 +2990,9 @@ body:has(.emu-updating) .omoio-update {
   font-size: var(--fs-base);
   font-weight: 600;
 }
-.emu-hero + .emu-hero {
-  margin-top: 10px;
-}
-.emu-hero .emu-name {
+.emu-head .emu-name {
   font-size: var(--fs-head);
+  font-weight: 650;
 }
 .emu-sub {
   font-size: var(--fs-small);
@@ -2974,15 +3004,8 @@ body:has(.emu-updating) .omoio-update {
   color: var(--dim);
   margin-top: 4px;
 }
-.emu-side {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 .emu-ver {
-  font-family: var(--mono);
-  font-size: var(--fs-label);
-  color: var(--dim);
+  color: var(--mute);
 }
 .emu-grid {
   display: grid;
@@ -2997,7 +3020,14 @@ body:has(.emu-updating) .omoio-update {
   padding: 14px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--r);
+  border-radius: var(--r-l);
+}
+.emu-card .install {
+  justify-items: start;
+  margin-top: var(--s2);
+}
+.emu-card .install-said {
+  text-align: left;
 }
 .emu-soon {
   position: absolute;
@@ -3027,14 +3057,35 @@ body:has(.emu-updating) .omoio-update {
   z-index: 2;
 }
 
-/* Installing an emulator from its card on the Emulators screen. */
-.emu-text > .small-btn {
-  margin-top: 8px;
+/* Installing an emulator: a button, or how far it has come. */
+.install {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
 }
-.emu-progress {
-  margin-top: 8px;
+.install-bar {
+  display: grid;
+  width: 232px;
+  max-width: 100%;
+}
+.install-bar .link-btn {
+  justify-self: end;
+  margin-top: 6px;
+}
+.install-said {
+  max-width: 260px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+.install-said:empty {
+  display: none;
+}
+.firmware-bar {
+  flex: 1;
+  min-width: 232px;
   padding: 0;
-  border-bottom: none;
+  border: none;
 }
 
 /* ---------- catalogue filters ---------- */

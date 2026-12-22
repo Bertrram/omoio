@@ -224,7 +224,7 @@ function everyGame(): HTMLElement[] {
     words.append(node("b", "", row.game.title), node("span", "", said));
     line.append(cover(row.game, "tro-thumb"), words);
     if (row.trophies?.sets.length) line.append(bar(percent(row)), node("span", "tro-when", trophyProgress(row.trophies).text));
-    line.insertAdjacentHTML("beforeend", icon("next"));
+    line.insertAdjacentHTML("beforeend", icon("chevron"));
     line.onclick = () => openGame(row.game.title_id);
     list.append(line);
   }
@@ -261,7 +261,8 @@ function drawRail(): void {
   const words = query.toLowerCase();
   const some = rows.filter((row) => !words || row.game.title.toLowerCase().includes(words) || matches(row).length > 0).sort(inOrder);
   const total = rows.flatMap(all).filter(({ trophy }) => trophy.unlocked).length;
-  if (!rows.some(({ game }) => game.title_id === open)) open = null;
+  // A game's page can ask for it before anything is read.
+  if (read && !rows.some(({ game }) => game.title_id === open)) open = null;
   list.replaceChildren(
     ...(rows.length > 0 ? [railItem(icon("cup"), "Every game", String(total), open === null, () => openGame(null))] : []),
     ...(some.length > 0 ? [node("div", "rail-h", "Your PS3 games")] : []),
