@@ -76,8 +76,8 @@ const BY_KEYBOARD: &str = "keyboard";
 ///   its GameCube pad X Z C S D, Return, T F G H, I J K L, 1 2 3, Q W, Ctrl,
 ///   Shift and the arrows (`Core/HW/GCPadEmu.cpp`, `GCPad::LoadDefaults`,
 ///   lines 190 to 262; tag 2609a).
-/// - The menu itself uses the arrows, Page Up and Down, Enter, Delete,
-///   Backspace, Escape, P and Y (`src/portal.ts`).
+/// - The menu itself uses the arrows, Page Up and Down, Q, E, Enter, Delete,
+///   Backspace, Escape, F2, P and Y (`src/menu/input.ts`).
 /// With Shift or Ctrl held it is left alone, since text boxes paste and copy
 /// with those. All read 14 October 2026. The menu and the Portal button's
 /// setting name it.

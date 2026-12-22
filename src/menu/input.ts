@@ -22,15 +22,16 @@ export const HOLD = "North held";
 /// them (the keydown listener in `drive`, below), named as Big Picture
 /// names the same keys (src/bigpicture/keys.ts). Backspace and Delete both
 /// take a figure off; Backspace is the one named, since "Delete" beside
-/// "Take off" would read as deleting the figure.
+/// "Take off" would read as deleting the figure. Page Up and Page Down change
+/// tabs as Q and E do, but on some keyboards they are only on the number pad.
 const KEYS: Record<string, string> = {
   South: "Enter",
   East: "Esc",
   West: "Backspace",
   North: "P",
   [HOLD]: "Y",
-  LB: "PgUp",
-  RB: "PgDn",
+  LB: "Q",
+  RB: "E",
   Start: "F2",
   Dpad: "Arrows",
 };
@@ -224,6 +225,10 @@ export function drive(menu: Page) {
       ArrowRight: () => page.press("Right"),
       PageUp: () => page.press("LB"),
       PageDown: () => page.press("RB"),
+      q: () => page.press("LB"),
+      Q: () => page.press("LB"),
+      e: () => page.press("RB"),
+      E: () => page.press("RB"),
       Enter: () => page.press("South"),
       Delete: () => page.press("West"),
       Backspace: () => page.press("West"),
@@ -238,8 +243,8 @@ export function drive(menu: Page) {
     if (act) {
       event.preventDefault();
       // A key held down repeats; only moving through the menu should, the
-      // arrows and the page keys, so a held Enter never makes a second figure.
-      if (event.repeat && !event.key.startsWith("Arrow") && !event.key.startsWith("Page")) return;
+      // arrows and the tab keys, so a held Enter never makes a second figure.
+      if (event.repeat && !/^(Arrow|Page|[qe]$)/i.test(event.key)) return;
       pressedKey();
       act();
     }

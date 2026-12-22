@@ -34,6 +34,10 @@ const KEYS: Record<string, Action> = {
   Backspace: "back",
   PageUp: "prev",
   PageDown: "next",
+  q: "prev",
+  Q: "prev",
+  e: "next",
+  E: "next",
 };
 
 /// A direction held down keeps moving after a pause, as on a console.
