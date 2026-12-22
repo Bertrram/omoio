@@ -27,7 +27,7 @@ import { watchForDroppedGames } from "./components/dropZone";
 import { store, type ViewId } from "./state";
 import { renderTitlebar } from "./components/titlebar";
 import { renderSidebar } from "./components/sidebar";
-import { renderDetail } from "./components/detail";
+import { gameOnPage, renderDetail, renderGamePage } from "./components/detail";
 import { renderLibraryRail } from "./components/libraryRail";
 import { renderLibrary } from "./views/library";
 import { renderSkylanders } from "./views/skylanders";
@@ -85,7 +85,7 @@ content.className = "content";
 
 const main = document.createElement("main");
 main.className = "main";
-main.append(stageHead, content);
+main.append(stageHead, content, renderGamePage());
 
 const shell = document.createElement("div");
 shell.className = "shell";
@@ -116,6 +116,9 @@ store.subscribe((state) => {
   // Nothing else has a search here, so the box goes away rather than sitting
   // there doing nothing.
   searchBox.parentElement!.classList.toggle("gone", state.view !== "catalogue");
+  // A game's own page takes the place of the library, which stays as it was
+  // underneath, scrolled where it was left.
+  content.classList.toggle("gone", gameOnPage(state) !== undefined);
 
   const token = ++renderToken;
   Promise.resolve(VIEWS[state.view]()).then((view) => {

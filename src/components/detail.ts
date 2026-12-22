@@ -27,7 +27,8 @@ import {
   type Toy,
   type UsedSkylander,
 } from "../api";
-import { fitCovers, placeholderArt } from "./art";
+import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
+import { icon as barIcon } from "./icons";
 import { nameOf } from "./padNames";
 import type { CatalogueSelection } from "../state";
 import { openGameSettings } from "./gameSettingsSheet";
@@ -37,11 +38,11 @@ import { knownCover } from "./catalogueCovers";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { PLAY, startsWith } from "./startGame";
-import { openTrophies, trophyProgress } from "./trophiesSheet";
+import { openTrophies, TROPHIES_WAITING, trophyPicture, trophyProgress } from "./trophiesSheet";
 import { openUpdates } from "./updatesSheet";
-import { playedText } from "../playTime";
+import { playTimeText, whenLabel } from "../playTime";
 import { skylanderElement, skylanderFacts, skylanderNote, skylanderPicture, skylanderUpgrades } from "../skylanders";
-import { store } from "../state";
+import { store, type AppState } from "../state";
 
 function formatSize(bytes: number): string {
   if (bytes <= 0) return "unknown";
@@ -53,7 +54,7 @@ function row(label: string, value: string, tone = ""): string {
   return `<div class="row"><span class="row-k">${label}</span><span class="row-v ${tone}">${value}</span></div>`;
 }
 
-/// Line icons for the panel's rows, on the same 16-unit grid as icons.ts.
+/// Line icons for the page's rows, on the same 16-unit grid as icons.ts.
 const ICON = {
   version: '<path d="M13.5 8a5.5 5.5 0 1 1-1.9-4.2M13 2v3.5h-3.5"/>',
   saves: '<path d="M3 2.5h7.8l2.7 2.7v8.3H3z"/><path d="M5.5 2.5v3h4.5v-3M5.3 13.5V9.5h5.4v4"/>',
@@ -64,6 +65,7 @@ const ICON = {
   portal: '<ellipse cx="8" cy="6.5" rx="5.5" ry="2.3"/><path d="M2.5 6.5v3c0 1.3 2.5 2.3 5.5 2.3s5.5-1 5.5-2.3v-3"/>',
   pictures: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>',
   folder: '<path d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+  remove: '<circle cx="8" cy="8" r="5.8"/><path d="M5.4 8h5.2"/>',
   chevron: '<path d="M6 3.5L10.5 8 6 12.5"/>',
 };
 
@@ -71,9 +73,14 @@ function icon(paths: string, className = "d-ico"): string {
   return `<svg class="${className}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 }
 
+/// A row's name, and under it what pressing it is for.
+function rowWords(label: string, hint = ""): string {
+  return `<span class="d-words"><span class="d-row-k">${label}</span>${hint ? `<span class="d-row-h">${hint}</span>` : ""}</span>`;
+}
+
 /// A row that opens a sheet, with where things stand on its right.
-function listRow(id: string, paths: string, label: string): string {
-  return `<button class="d-row" id="detail-${id}">${icon(paths)}<span class="d-row-k">${label}</span><span class="d-row-v"></span>${icon(ICON.chevron, "d-chev")}</button>`;
+function listRow(id: string, paths: string, label: string, hint?: string): string {
+  return `<button class="d-row" id="detail-${id}">${icon(paths)}${rowWords(label, hint)}<span class="d-row-v"></span>${icon(ICON.chevron, "d-chev")}</button>`;
 }
 
 /// For a game played in Omoio, the line under its list's rating. The rating
@@ -89,108 +96,212 @@ function playedNote(played: Played): HTMLElement {
   return note;
 }
 
-/// The words of a game's toy menu section, by its toy. Skylanders' are the
-/// ones it has always had. `pictures` says what the figure pictures are for
-/// while the game has none.
-const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string; about: string; pictures: string }> = {
+/// The words of a game's toy menu card, by its toy. `pick` is the last of its
+/// three steps and `about` the rest of what there is to know.
+const MENU_CARD: Record<Toy, { name: string; pick: string; about: string; pictures: string }> = {
   skylanders: {
-    heading: "Skylanders",
-    help: "How the portal menu works",
-    button: "Portal menu button",
-    pictures: "Shows each figure's own picture in the portal menu, read from your copy of the game.",
+    name: "portal menu",
+    pick: "Pick a Skylander. It goes on the portal and is saved.",
+    pictures: "Each figure's own picture, read from your copy of the game",
     about:
-      "Skylanders games need a toy portal, and the emulator pretends one is plugged in. While playing, press this button to open the portal menu over the game. Insert or Tab on the keyboard opens and closes it too, and Portal menu in the bar over the game opens it. Pick any character under its element, or an item or adventure pack, and it goes on the portal and is saved with its progress. Several can be on at once. It all works with the pad. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
+      "Skylanders games need a toy portal, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Portal menu in the bar over the game. Characters are under their element, with items and adventure packs beside them. What you pick keeps its progress, and several can be on at once. It all works with the pad. The home button is the best choice, since games don't use it.",
   },
   infinity: {
-    heading: "Disney Infinity",
-    help: "How the base menu works",
-    button: "Base menu button",
-    pictures: "Shows each character's and Power Disc's own picture in the base menu, read from your copy of the game.",
+    name: "base menu",
+    pick: "Pick a character, a play set or a power disc. It goes where it fits on the base and is saved.",
+    pictures: "Each character's and Power Disc's own picture, read from your copy of the game",
     about:
-      "Disney Infinity games need an Infinity Base, and the emulator pretends one is plugged in. While playing, press this button to open the base menu over the game. Insert or Tab on the keyboard opens and closes it too, and Base menu in the bar over the game opens it. Pick a character, a play set or a power disc, and it goes where it fits on the base and is saved with its progress. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
+      "Disney Infinity games need an Infinity Base, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Base menu in the bar over the game. What you pick keeps its progress. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it.",
   },
   toypad: {
-    heading: "LEGO Dimensions",
-    help: "How the Toy Pad menu works",
-    button: "Toy Pad menu button",
-    pictures: "Shows each minifigure's and vehicle's own picture in the Toy Pad menu, read from your copy of the game.",
+    name: "Toy Pad menu",
+    pick: "Pick a minifigure and the place it goes on. Move it to another pad when the game asks.",
+    pictures: "Each minifigure's and vehicle's own picture, read from your copy of the game",
     about:
-      "LEGO Dimensions games need a Toy Pad, and the emulator pretends one is plugged in. While playing, press this button to open the Toy Pad menu over the game. Insert or Tab on the keyboard opens and closes it too, and Toy Pad menu in the bar over the game opens it. Pick a minifigure and the place it goes on, and move it to another pad when the game asks. For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game, which writes it to the tag. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it. If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.",
+      "LEGO Dimensions games need a Toy Pad, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Toy Pad menu in the bar over the game. For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game, which writes it to the tag. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it.",
   },
 };
 
 /// What to press when a Wii game asks you to move the remote.
 const WII_MOVES = "When a Wii game asks you to move the remote, press RB to shake it or RT to push it forward.";
 
-function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
-  hero.innerHTML = game.cover
-    ? `<img class="cover" src="${convertFileSrc(game.cover)}" alt="">`
-    : placeholderArt(game.title_id, game.title);
-  fitCovers(hero);
-  if (game.cover_source === "rawg") hero.appendChild(rawgCredit());
+/// The library game whose page is open, if one is.
+export function gameOnPage({ view, selected, playing, games }: AppState): Game | undefined {
+  if (view !== "library" || playing) return undefined;
+  return games?.find((game) => game.title_id === selected);
+}
 
-  body.innerHTML = `
-    <div class="d-head">
-      <div class="d-name"><div class="d-title"></div><div class="d-sub"></div><div class="d-played"></div></div>
+let slidesIn = false;
+
+/// Opens a game's page from a tile. With the pointer it slides up into
+/// place; from the keyboard, which is quicker still, it is there at once.
+export function openGame(titleId: string, { detail }: MouseEvent): void {
+  slidesIn = detail > 0;
+  store.setSelected(titleId);
+  slidesIn = false;
+}
+
+/// A game's own page, in place of the library's tiles. Drawn again only when
+/// something about the game changed, so the page keeps its scroll and its
+/// focus while the rest of Omoio goes on.
+export function renderGamePage(): HTMLElement {
+  const page = document.createElement("div");
+  page.className = "game-page gone";
+  page.innerHTML = `
+    <section class="game-hero">
+      <div class="hero-behind"></div>
+      <div class="hero-art"></div>
+      <div class="hero-words"></div>
+    </section>
+    <div class="game-body"></div>
+  `;
+  const behind = page.querySelector<HTMLElement>(".hero-behind")!;
+  const art = page.querySelector<HTMLElement>(".hero-art")!;
+  const words = page.querySelector<HTMLElement>(".hero-words")!;
+  const body = page.querySelector<HTMLElement>(".game-body")!;
+
+  let open: Game | undefined;
+  let drawn = "";
+  store.subscribe((state) => {
+    const game = gameOnPage(state);
+    const last = open;
+    open = game;
+    page.classList.toggle("gone", !game);
+    if (!game) {
+      // Back to every game, on the tile this one was opened from. Pressing
+      // the rail's "All games" leaves the focus there instead. The tiles are
+      // on show again once every part of the window has heard.
+      if (last && state.view === "library" && !state.playing) {
+        queueMicrotask(() => {
+          const at = document.activeElement;
+          if (at !== document.body && !page.contains(at)) return;
+          document.querySelector<HTMLElement>(`.card[data-game="${CSS.escape(last.title_id)}"]`)?.focus();
+        });
+      }
+      return;
+    }
+
+    const from = JSON.stringify([game, state.rpcs3Version, state.firmwareVersion, new Date().toDateString()]);
+    if (from !== drawn) {
+      const another = !drawn || JSON.parse(drawn)[0].title_id !== game.title_id;
+      drawn = from;
+      const focused = page.contains(document.activeElement) ? document.activeElement!.id : "";
+      const { scrollTop } = page;
+      fill(body, words, game);
+      if (another) {
+        showBehind(behind, game);
+        art.innerHTML = pictureOf(game);
+        fitCovers(art);
+      }
+      page.scrollTop = another ? 0 : scrollTop;
+      if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    }
+    if (last) return;
+    body.classList.toggle("enter", slidesIn);
+    // The tile that was pressed is off the screen now. Someone going down
+    // the rail stays in it.
+    if (!document.activeElement?.closest(".rail")) {
+      words.querySelector<HTMLElement>(".hero-name")!.focus({ preventScroll: true });
+    }
+  });
+  return page;
+}
+
+function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
+  const offers = game.features;
+  words.innerHTML = `
+    <h1 class="hero-name" tabindex="-1"></h1>
+    <div class="hero-meta">
+      <span>${CONSOLE_SHORT[game.console]}</span>
+      <span class="mono">${game.title_id}</span>
+      <span class="mono">${game.size_bytes > 0 ? formatSize(game.size_bytes) : ""}</span>
+      <span class="mono" id="detail-version"></span>
       <span class="status gone" id="detail-compat-badge"></span>
-    </div>
-    <button class="play" id="detail-play">${PLAY}</button>
-    <div class="note" id="detail-note"></div>
-    <div class="d-list" id="detail-list">
-      ${listRow("update", ICON.version, "Game version")}
-      ${listRow("saves", ICON.saves, "Saved games")}
-      ${listRow("trophies", ICON.trophies, "Trophies")}
-      ${listRow("settings", ICON.settings, "Settings")}
-      ${listRow("packs", ICON.packs, "Community packs")}
-    </div>
-    <div class="note plain" id="detail-list-note"></div>
-    <div class="note plain gone" id="detail-compat">
-      <span id="detail-compat-note"></span>
-      <button class="link-btn gone" id="detail-compat-get"></button>
-    </div>
-    <div class="note plain gone" id="detail-wii-moves"></div>
-    <div class="note plain gone" id="detail-no-portal"></div>
-    <div class="note plain gone" id="detail-figures"></div>
-    <div class="gone" id="detail-portal">
-      <div class="d-group-h">
-        <span class="sec-h" id="detail-portal-h">Skylanders</span>
-        <button class="help-dot" id="detail-portal-help" aria-label="How the portal menu works" aria-expanded="false">?</button>
-      </div>
-      <div class="note plain gone" id="detail-portal-about"></div>
-      <div class="d-list">
-        <button class="d-row" id="detail-portal-button">
-          ${icon(ICON.portal)}<span class="d-row-k">Portal menu button</span><span class="d-key"></span>
-        </button>
-        <button class="d-row" id="detail-pictures">
-          ${icon(ICON.pictures)}<span class="d-row-k">Figure pictures</span><span class="d-row-v"></span>
-          <span class="d-row-bar gone"><span class="d-row-fill"></span></span>
-        </button>
-      </div>
-      <div class="note plain" id="detail-pictures-note"></div>
-    </div>
-    <div class="d-foot">
-      <button class="link-btn" id="detail-reveal">${icon(ICON.folder, "")}Show files</button>
-      <button class="link-btn" id="detail-remove">Remove from library</button>
     </div>
   `;
   // Set through textContent so a game's own name is never treated as markup.
-  body.querySelector<HTMLElement>(".d-title")!.textContent = game.title;
-  const offers = game.features;
-  body.querySelector<HTMLElement>(".d-sub")!.textContent = [
-    CONSOLE_SHORT[game.console],
-    game.title_id,
-    game.size_bytes > 0 ? formatSize(game.size_bytes) : "",
-    // A game without an update list has its version nowhere else.
-    !offers.updates && game.version ? `version ${game.version}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  words.querySelector<HTMLElement>(".hero-name")!.textContent = game.title;
+  // A game without an update list has its version nowhere else.
+  words.querySelector<HTMLElement>("#detail-version")!.textContent =
+    !offers.updates && game.version ? `version ${game.version}` : "";
 
-  body.querySelector<HTMLElement>(".d-played")!.textContent = playedText(game) ?? "";
+  body.innerHTML = `
+    <div class="playbar">
+      <button class="play" id="detail-play">${PLAY}</button>
+      <div class="fact"><span class="fact-k">Last played</span><span class="fact-v">${game.last_played ? whenLabel(game.last_played) : "Not yet"}</span></div>
+      <div class="fact${game.last_played ? "" : " gone"}"><span class="fact-k">Play time</span><span class="fact-v mono">${playTimeText(game.played_seconds)}</span></div>
+      <div class="fact gone" id="detail-trophies-fact"><span class="fact-k">Trophies</span><span class="fact-v mono"></span></div>
+      <div class="playbar-end">
+        <button class="btn" id="detail-settings-top">${barIcon("settings")}Game settings</button>
+        <button class="btn" id="detail-controls">${barIcon("pad")}Controls</button>
+      </div>
+    </div>
+    <div class="start-says"><div class="note" id="detail-note" role="status"></div></div>
+    <div class="game-cols">
+      <div>
+        <section class="set-card gone" id="detail-portal">
+          <h2 class="card-h">${icon(ICON.portal)}<span id="detail-portal-h"></span></h2>
+          <div class="note plain gone" id="detail-no-portal"></div>
+          <div class="note plain gone" id="detail-figures"></div>
+          <div class="gone" id="detail-menu">
+            <ol class="steps">
+              <li>Press Play and wait for the game to ask for a figure.</li>
+              <li>Press <span class="d-key menu-key"></span> on the pad, or <span class="d-key">Insert</span> on the keyboard.</li>
+              <li id="detail-portal-pick"></li>
+            </ol>
+            <div class="d-list">
+              <button class="d-row" id="detail-portal-button">
+                ${barIcon("pad")}${rowWords("Button that opens it", "The same one in every toy game. Press here, then the button you want.")}<span class="d-key menu-key"></span>
+              </button>
+              <button class="d-row" id="detail-pictures">
+                ${icon(ICON.pictures)}${rowWords("Figure pictures", " ")}<span class="d-row-v"></span>
+                <span class="d-row-bar gone"><span class="d-row-fill"></span></span>
+              </button>
+            </div>
+            <div class="note plain" id="detail-pictures-note" role="status"></div>
+            <div class="note plain">If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.</div>
+            <details class="more"><summary></summary><p id="detail-portal-about"></p></details>
+          </div>
+        </section>
+        <section class="set-card" id="detail-list-card">
+          <h2 class="card-h">This game</h2>
+          <div class="d-list" id="detail-list">
+            ${listRow("settings", ICON.settings, "Game settings", "Picture, sound and speed, for this game only")}
+            ${listRow("packs", ICON.packs, "Community packs", "Fixes and extras other players made")}
+            ${listRow("update", ICON.version, "Game version", "Look for official updates")}
+            ${listRow("saves", ICON.saves, "Saved games", "Copy them, or put a copy back")}
+          </div>
+          <div class="note plain" id="detail-list-note" role="status"></div>
+        </section>
+      </div>
+      <div>
+        <section class="set-card gone" id="detail-trophies">
+          <h2 class="card-h"><span>Trophies</span><button class="link-btn" id="detail-trophies-all">See all</button></h2>
+          <div class="card-b"></div>
+        </section>
+        <section class="set-card gone" id="detail-runs">
+          <h2 class="card-h">How well it runs</h2>
+          <div class="card-b">
+            <div class="note plain gone" id="detail-compat">
+              <span id="detail-compat-note"></span>
+              <button class="link-btn gone" id="detail-compat-get"></button>
+            </div>
+            <div class="note plain gone" id="detail-wii-moves"></div>
+          </div>
+        </section>
+        <section class="set-card">
+          <div class="d-list">
+            <button class="d-row" id="detail-reveal">${icon(ICON.folder)}${rowWords("Show files")}</button>
+            <button class="d-row" id="detail-remove">${icon(ICON.remove)}${rowWords("Remove from library", game.set_up ? "The game's files stay where they are" : "")}</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
 
   const note = body.querySelector<HTMLElement>("#detail-note")!;
   const play = body.querySelector<HTMLButtonElement>("#detail-play")!;
-  const list = body.querySelector<HTMLElement>("#detail-list")!;
+  const list = body.querySelector<HTMLElement>("#detail-list-card")!;
   const listNote = body.querySelector<HTMLElement>("#detail-list-note")!;
   const reveal = body.querySelector<HTMLButtonElement>("#detail-reveal")!;
   const valueOf = (id: string) => body.querySelector<HTMLElement>(`#detail-${id} .d-row-v`)!;
@@ -206,13 +317,21 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     if (!on) body.querySelector(`#detail-${id}`)?.classList.add("gone");
   }
   if (!offers.updates && !offers.saves && !offers.settings && !offers.packs) list.classList.add("gone");
+  const settingsTop = body.querySelector<HTMLButtonElement>("#detail-settings-top")!;
+  const controls = body.querySelector<HTMLButtonElement>("#detail-controls")!;
+  settingsTop.classList.toggle("gone", !offers.settings || !game.set_up);
+  controls.classList.toggle("gone", !game.set_up);
+  controls.onclick = () => {
+    store.setControllerScope(game.title_id);
+    store.setView("controller");
+  };
 
   if (!game.set_up) {
     // Noted from the catalogue and never imported. It says what to do and
     // gives you the way to do it, rather than reporting a fault.
     note.textContent = "Import this game's files to play it.";
     const importIt = document.createElement("button");
-    importIt.className = "small-btn wide";
+    importIt.className = "btn solid";
     importIt.textContent = "Import game";
     importIt.onclick = openImportSheet;
     note.after(importIt);
@@ -232,7 +351,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       : "Omoio can't find this game. Reconnect its drive, or show Omoio where the game is now.";
     reveal.classList.add("gone");
     const findIt = document.createElement("button");
-    findIt.className = "small-btn wide";
+    findIt.className = "btn solid";
     findIt.textContent = "Find game";
     findIt.onclick = async () => {
       // A disc image or a .wua is one file; any other game is its folder.
@@ -253,6 +372,8 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     note.after(findIt);
   }
 
+  const runs = body.querySelector<HTMLElement>("#detail-runs")!;
+
   // A pad has no motion, so the moves a Wii game asks of the remote are on
   // buttons (backends/dolphin/controllers.rs, `WII`). Said for every Wii
   // game, since a game asking for one shows only the remote, not a button.
@@ -260,6 +381,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     const moves = body.querySelector<HTMLElement>("#detail-wii-moves")!;
     moves.textContent = WII_MOVES;
     moves.classList.remove("gone");
+    runs.classList.remove("gone");
   }
 
   reveal.onclick = async () => {
@@ -270,6 +392,11 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     }
   };
 
+  // The toy's own card: how its menu is used, or why there is none.
+  const card = body.querySelector<HTMLElement>("#detail-portal")!;
+  const menu = MENU_CARD[game.toy ?? "skylanders"];
+  body.querySelector<HTMLElement>("#detail-portal-h")!.textContent = menu.name[0].toUpperCase() + menu.name.slice(1);
+
   // A game played with a toy says when the toy's menu doesn't work in it,
   // and which version it works in, since without figures on the toy it
   // can't be played. A Skylanders game's line is its own.
@@ -278,38 +405,34 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     const noPortal = body.querySelector<HTMLElement>("#detail-no-portal")!;
     noPortal.textContent = menuNote;
     noPortal.classList.remove("gone");
+    card.classList.remove("gone");
   }
   if (game.figures_note) {
     const figures = body.querySelector<HTMLElement>("#detail-figures")!;
     figures.textContent = game.figures_note;
     figures.classList.remove("gone");
+    card.classList.remove("gone");
   }
 
   // The button that opens the toy's menu over the game, the portal menu over
   // a Skylanders game, shown only for a game the menu works in. One button
   // opens every toy's menu, so each game's page sets the same one.
   if (game.toy_menu && game.set_up) {
-    const words = MENU_SECTION[game.toy ?? "skylanders"];
-    body.querySelector("#detail-portal")!.classList.remove("gone");
-    body.querySelector<HTMLElement>("#detail-portal-h")!.textContent = words.heading;
+    card.classList.remove("gone");
+    body.querySelector("#detail-menu")!.classList.remove("gone");
+    body.querySelector<HTMLElement>("#detail-portal-pick")!.textContent = menu.pick;
+    body.querySelector<HTMLElement>("#detail-portal-about")!.textContent = menu.about;
+    body.querySelector<HTMLElement>("#detail-menu summary")!.textContent = `More about the ${menu.name}`;
     const keyRow = body.querySelector<HTMLButtonElement>("#detail-portal-button")!;
-    keyRow.querySelector<HTMLElement>(".d-row-k")!.textContent = words.button;
     const key = keyRow.querySelector<HTMLElement>(".d-key")!;
-    const help = body.querySelector<HTMLButtonElement>("#detail-portal-help")!;
-    help.setAttribute("aria-label", words.help);
-    const about = body.querySelector<HTMLElement>("#detail-portal-about")!;
     const picturesNote = body.querySelector<HTMLElement>("#detail-pictures-note")!;
-    about.textContent = words.about;
     // Only for a game whose figures' pictures Omoio can read.
     if (!game.figure_pictures) body.querySelector("#detail-pictures")!.classList.add("gone");
-    help.onclick = () => {
-      const open = !about.classList.toggle("gone");
-      help.setAttribute("aria-expanded", String(open));
-    };
 
-    const label = (place: string) => (place === "Guide" ? "Home button" : nameOf("generic", place));
+    const label = (place: string) => (place === "Guide" ? "Home" : nameOf("generic", place));
     const showKey = async () => {
-      key.textContent = label(await portalButton());
+      const name = label(await portalButton());
+      for (const shown of body.querySelectorAll(".menu-key")) shown.textContent = name;
     };
     void showKey();
 
@@ -348,17 +471,17 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   // them, so the row only offers. Skylanders games, and the Disney Infinity
   // and LEGO Dimensions games the program knows.
   if (game.figure_pictures && game.set_up) {
-    const forMenu = MENU_SECTION[game.toy ?? "skylanders"].pictures;
     const picturesNote = body.querySelector<HTMLElement>("#detail-pictures-note")!;
     const pictures = body.querySelector<HTMLButtonElement>("#detail-pictures")!;
     const picturesValue = pictures.querySelector<HTMLElement>(".d-row-v")!;
+    pictures.querySelector<HTMLElement>(".d-row-h")!.textContent = menu.pictures;
     const picturesBar = pictures.querySelector<HTMLElement>(".d-row-bar")!;
     const picturesFill = pictures.querySelector<HTMLElement>(".d-row-fill")!;
     const showPictures = (count: number) => {
       picturesValue.className = count > 0 ? "d-row-v" : "d-row-v ask";
       picturesValue.textContent = count > 0 ? `${count} pictures` : "Get pictures";
       pictures.title = count > 0 ? "Read them again" : "";
-      picturesNote.textContent = count > 0 ? "" : forMenu;
+      picturesNote.textContent = "";
     };
     const countPictures = () =>
       figurePictures(game.title_id)
@@ -471,28 +594,46 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
 
   // Out until the game turns out to have any, which not every PS3 game does
   // and no Nintendo game does.
-  const trophiesRow = body.querySelector<HTMLButtonElement>("#detail-trophies")!;
-  trophiesRow.classList.add("gone");
+  const trophyCard = body.querySelector<HTMLElement>("#detail-trophies")!;
   const showTrophies = async () => {
     const trophies = await gameTrophies(game.title_id);
     if (trophies.sets.length === 0 && !trophies.waiting) return;
-    trophiesRow.classList.remove("gone");
-    trophiesRow.onclick = () => openTrophies(game, trophies);
+    trophyCard.classList.remove("gone");
+    const inside = trophyCard.querySelector<HTMLElement>(".card-b")!;
+    const all = trophyCard.querySelector<HTMLButtonElement>("#detail-trophies-all")!;
+    all.onclick = () => openTrophies(game, trophies);
     if (trophies.sets.length === 0) {
-      valueOf("trophies").textContent = "After first run";
+      all.classList.add("gone");
+      inside.innerHTML = `<div class="note plain"></div>`;
+      inside.querySelector(".note")!.textContent = TROPHIES_WAITING;
       return;
     }
     const { text, percent } = trophyProgress(trophies);
-    valueOf("trophies").textContent = text;
-    trophiesRow.insertAdjacentHTML(
-      "beforeend",
-      `<span class="d-row-bar"><span class="d-row-fill" style="width:${percent}%"></span></span>`
-    );
+    const fact = body.querySelector<HTMLElement>("#detail-trophies-fact")!;
+    fact.classList.remove("gone");
+    fact.querySelector(".fact-v")!.textContent = text;
+    inside.innerHTML = `<div class="bar"><span class="bar-track"><span style="width:${percent}%"></span></span><span class="mono">${text}</span></div>`;
+    const earned = trophies.sets
+      .flatMap((set) => set.trophies.map((trophy) => ({ set: set.id, trophy })))
+      .filter(({ trophy }) => trophy.unlocked)
+      .sort((a, b) => (b.trophy.unlocked_at ?? 0) - (a.trophy.unlocked_at ?? 0));
+    for (const { set, trophy } of earned.slice(0, 3)) {
+      const line = document.createElement("div");
+      line.className = "last-trophy";
+      line.innerHTML = `<span class="d-words"><span class="d-row-k"></span><span class="d-row-h"></span></span>`;
+      line.prepend(trophyPicture(game.title_id, set, trophy));
+      line.querySelector(".d-row-k")!.textContent = trophy.name;
+      line.querySelector(".d-row-h")!.textContent = trophy.unlocked_at ? whenLabel(trophy.unlocked_at) : "";
+      inside.append(line);
+    }
+    if (earned.length === 0) {
+      inside.insertAdjacentHTML("beforeend", `<div class="note plain">None earned yet. Play the game and they show up here.</div>`);
+    }
   };
   if (game.set_up) void showTrophies();
 
   const compat = body.querySelector<HTMLElement>("#detail-compat")!;
-  const badge = body.querySelector<HTMLElement>("#detail-compat-badge")!;
+  const badge = words.querySelector<HTMLElement>("#detail-compat-badge")!;
   const compatNote = body.querySelector<HTMLElement>("#detail-compat-note")!;
   const getList = body.querySelector<HTMLButtonElement>("#detail-compat-get")!;
   const showCompat = async () => {
@@ -500,9 +641,14 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     badge.textContent = result.label;
     badge.className = `status ${result.tone}`;
     compat.classList.remove("gone");
-    compatNote.textContent = result.checked
-      ? `${result.explanation} Last reported ${result.checked}.`
-      : result.explanation;
+    runs.classList.remove("gone");
+    compatNote.textContent = result.explanation;
+    if (result.checked) {
+      const checked = document.createElement("span");
+      checked.className = "mono";
+      checked.textContent = result.checked;
+      compatNote.append(" Last reported ", checked, ".");
+    }
     // Only offered when it would do something: the list is missing, or old
     // enough that a game's result may have moved on.
     getList.classList.toggle("gone", !result.stale);
@@ -524,7 +670,10 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   if (offers.compatibility) void showCompat();
   // Said whether or not the page shows a rating. Only RPCS3's shows here, so
   // a Wii U game played in Omoio has this line on its own.
-  if (game.tested) compat.after(playedNote(game.tested));
+  if (game.tested) {
+    compat.after(playedNote(game.tested));
+    runs.classList.remove("gone");
+  }
 
   const showPackCount = async () => {
     const packs = await communityPacks(game.title_id);
@@ -544,18 +693,18 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     try {
       const { chosen } = await gameSettings(game.title_id);
       const changed = Object.keys(chosen).length;
-      settingsRow.disabled = false;
+      settingsRow.disabled = settingsTop.disabled = false;
       valueOf("settings").textContent = changed === 0 ? "Default" : `${changed} changed`;
     } catch (err) {
       // A Wii U disc image's settings are filed under an id only known once
       // the game has run, which the message says.
-      settingsRow.disabled = true;
+      settingsRow.disabled = settingsTop.disabled = true;
       valueOf("settings").textContent = "";
       listNote.textContent = typeof err === "string" ? err : "Couldn't read this game's settings.";
     }
   };
   if (offers.settings && game.set_up) void showSettingsCount();
-  settingsRow.onclick = () => openGameSettings(game.title_id, game.title, showSettingsCount);
+  settingsRow.onclick = settingsTop.onclick = () => openGameSettings(game.title_id, game.title, showSettingsCount);
 
   body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async () => {
     await removeGame(game.title_id);
@@ -564,8 +713,6 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   };
 }
 
-/// A game from the catalogue: maybe owned, maybe never seen, so everything
-/// here is about whether it is worth getting and what is known about it.
 /// A Skylander's own page: how far it has come and what it has bought.
 function fillSkylander(body: HTMLElement, hero: HTMLElement, figure: UsedSkylander): void {
   hero.replaceChildren(skylanderPicture(figure));
@@ -588,6 +735,8 @@ function fillSkylander(body: HTMLElement, hero: HTMLElement, figure: UsedSkyland
   body.querySelectorAll(".row-v").forEach((value, at) => (value.textContent = values[at][1]));
 }
 
+/// A game from the catalogue: maybe owned, maybe never seen, so everything
+/// here is about whether it is worth getting and what is known about it.
 function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: CatalogueSelection): void {
   const cover = knownCover(listing.key);
   if (cover) {
@@ -735,6 +884,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   }
 }
 
+/// The panel on the right for a catalogue title and for a Skylander.
 export function renderDetail(): HTMLElement {
   const detail = document.createElement("aside");
   detail.className = "detail hidden";
@@ -751,7 +901,6 @@ export function renderDetail(): HTMLElement {
   const body = detail.querySelector<HTMLElement>(".d-body")!;
 
   detail.querySelector<HTMLButtonElement>(".d-close")!.onclick = () => {
-    store.setSelected(null);
     store.setCatalogueSelected(null);
     store.setSkylander(null);
   };
@@ -785,16 +934,7 @@ export function renderDetail(): HTMLElement {
       return;
     }
 
-    // This panel belongs to the library. It stays out of the way while a game
-    // runs, since the picture covers this side of the window, and while any
-    // other screen is up, where a game selected earlier is not what you are
-    // looking at.
-    const game =
-      state.playing || state.view !== "library"
-        ? undefined
-        : state.games?.find((g) => g.title_id === state.selected);
-    show(Boolean(game));
-    if (game) fill(body, hero, game);
+    show(false);
   });
 
   return detail;

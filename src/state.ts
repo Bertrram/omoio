@@ -36,7 +36,7 @@ export type ViewId =
 /// such as Controllers, are views of their own.
 export type SettingsPage = "general" | "toys" | "covers" | "files" | "about";
 
-interface AppState {
+export interface AppState {
   view: ViewId;
   /// The page shown while `view` is "settings".
   settingsPage: SettingsPage;

@@ -1,5 +1,6 @@
 import { CONSOLE_SHORT, type Game } from "../api";
 import { fitCovers, pictureOf, showBehind } from "../components/art";
+import { openGame } from "../components/detail";
 import { openImportSheet } from "../components/importSheet";
 import { libraryGames } from "../components/libraryRail";
 import { PLAY, startsWith } from "../components/startGame";
@@ -61,7 +62,7 @@ function gameCard(game: Game, mixed: boolean): HTMLElement {
 
   // Opens the game rather than starting it: what it is, whether it can run,
   // and a Play button live on its page.
-  card.onclick = () => store.setSelected(game.title_id);
+  card.onclick = (event) => openGame(game.title_id, event);
   return card;
 }
 
@@ -76,7 +77,7 @@ function hero(game: Game): HTMLElement {
 
   const element = document.createElement("div");
   element.innerHTML = `
-    <section class="hero" aria-label="Carry on playing">
+    <section class="game-hero" aria-label="Carry on playing">
       <div class="hero-behind"></div>
       <div class="hero-art">${pictureOf(game)}</div>
       <div class="hero-words">
@@ -99,7 +100,7 @@ function hero(game: Game): HTMLElement {
   showBehind(element.querySelector<HTMLElement>(".hero-behind")!, game);
   fitCovers(element.querySelector(".hero-art")!);
   startsWith(element.querySelector<HTMLButtonElement>(".play")!, element.querySelector<HTMLElement>(".note")!, game);
-  element.querySelector<HTMLButtonElement>(".hero-open")!.onclick = () => store.setSelected(game.title_id);
+  element.querySelector<HTMLButtonElement>(".hero-open")!.onclick = (event) => openGame(game.title_id, event);
   carryOn = { key, element };
   return element;
 }

@@ -1269,7 +1269,7 @@ button.trophy:focus-visible {
 /* ---------- a game's hero ---------- */
 /* The game's picture over a blurred copy of itself, so a small icon from a
    dump looks as good as a large cover. */
-.hero {
+.game-hero {
   position: relative;
   isolation: isolate;
   min-height: 228px;
@@ -1307,7 +1307,7 @@ button.trophy:focus-visible {
   filter: blur(26px) saturate(1.3);
   transform: scale(1.18);
 }
-.hero::after {
+.game-hero::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1412,10 +1412,227 @@ button.trophy:focus-visible {
   font-size: 13px;
   text-align: left;
 }
+.start-says .btn {
+  margin-top: var(--s3);
+}
 .start-says .link-btn {
   color: var(--brand-text);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* ---------- a game's page ---------- */
+.game-page {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+  /* The bar that stays at the top never covers what Tab moves to. */
+  scroll-padding-top: 90px;
+}
+.game-body.enter {
+  animation: page-in var(--t-ui) var(--ease-out);
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.playbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--s5);
+  padding: 14px var(--s5);
+  background: var(--panel);
+  border-block: 1px solid var(--line);
+}
+.playbar .play {
+  flex: none;
+  width: auto;
+  min-width: 168px;
+  margin: 0;
+  padding: 0 var(--s5);
+}
+.playbar-end {
+  display: flex;
+  gap: var(--s2);
+  margin-left: auto;
+}
+.fact {
+  white-space: nowrap;
+}
+.fact-k {
+  display: block;
+  color: var(--dim);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.fact-v {
+  font-weight: 600;
+}
+.fact-v.mono {
+  font-size: 13px;
+}
+.game-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 312px;
+  align-items: start;
+  gap: var(--s4) var(--s5);
+  max-width: 1280px;
+  padding: var(--s5);
+}
+/* A game with no files yet has nothing for the first column. */
+.game-cols:not(:has(> :first-child > .set-card:not(.gone))) {
+  grid-template-columns: minmax(0, 760px);
+}
+.game-cols > :not(:has(> .set-card:not(.gone))) {
+  display: none;
+}
+.game-cols .set-card {
+  overflow: hidden;
+}
+.game-cols .set-card + .set-card {
+  margin-top: var(--s4);
+}
+.card-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 14px var(--s4) var(--s2);
+  font-size: var(--fs-head);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.card-h .link-btn {
+  margin-left: auto;
+  color: var(--brand-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.card-b {
+  padding: 0 var(--s4) var(--s4);
+}
+.game-cols .note {
+  margin: 0;
+  color: var(--mute);
+  font-size: 13px;
+}
+.game-cols .note + .note {
+  margin-top: var(--s3);
+}
+/* Right in the card, below its rows or its heading. */
+.set-card > .note,
+#detail-menu > .note {
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--line);
+}
+.set-card > .note + .note,
+#detail-menu > .note + .note {
+  margin-top: 0;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s3);
+  padding: var(--s1) var(--s4) var(--s4);
+  list-style: none;
+  counter-reset: step;
+}
+.steps li {
+  padding: var(--s3);
+  background: var(--raise);
+  border-radius: var(--r);
+  font-size: 13px;
+  counter-increment: step;
+}
+.steps li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: var(--s1);
+  color: var(--brand-text);
+  font: 650 var(--fs-small) / 1.45 var(--mono);
+}
+.steps .d-key {
+  margin: 0 2px;
+  vertical-align: middle;
+}
+.more {
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.more summary {
+  padding: var(--s3) var(--s4);
+  color: var(--brand-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.more summary:focus-visible {
+  outline-offset: -2px;
+}
+.more p {
+  padding: 0 var(--s4) var(--s4);
+  color: var(--mute);
+  line-height: 1.55;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s2);
+  color: var(--mute);
+}
+.bar-track {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--raise2);
+}
+.bar-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+.last-trophy {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 7px 0;
+}
+.last-trophy img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r);
+  background: var(--raise);
+  object-fit: cover;
+}
+.last-trophy .d-row-k {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.last-trophy:last-child {
+  padding-bottom: 0;
+}
+@media (max-width: 1159px) {
+  .playbar {
+    gap: var(--s4);
+  }
+  .playbar .play {
+    min-width: 128px;
+  }
+  .game-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- library grid ---------- */
@@ -1897,14 +2114,6 @@ body:has(.emu-updating) .omoio-update {
   font-size: var(--fs-small);
   color: var(--dim);
 }
-.d-played {
-  margin-top: 4px;
-  font-size: 11.5px;
-  color: var(--mute);
-}
-.d-played:empty {
-  display: none;
-}
 .play {
   width: 100%;
   height: 46px;
@@ -1981,20 +2190,6 @@ body:has(.emu-updating) .omoio-update {
 .row-v.warn {
   color: var(--warn);
 }
-/* The name, and how well it runs beside it. */
-.d-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-.d-name {
-  min-width: 0;
-}
-.d-head .status {
-  flex: none;
-  margin-top: 2px;
-}
 /* Everything a game offers, one row each, with where it stands on the right.
    The hairlines are the list showing through the gaps, so a row left out
    never leaves a doubled line or a stray one at the end. */
@@ -2002,58 +2197,69 @@ body:has(.emu-updating) .omoio-update {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-top: 14px;
   background: var(--line);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  overflow: hidden;
+  border-top: 1px solid var(--line);
+}
+.d-list:first-child {
+  border-top: none;
 }
 .d-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: var(--s3);
   width: 100%;
-  padding: 11px 12px;
-  background: var(--raise);
+  min-height: 54px;
+  padding: 9px var(--s4);
+  background: var(--panel);
   color: var(--ink);
-  font-size: 13px;
   text-align: left;
   transition: background-color var(--t-fast) ease;
 }
 @media (hover: hover) and (pointer: fine) {
   .d-row:hover {
-    background: var(--raise2);
+    background: var(--raise);
   }
 }
 /* At once on press, and eased only on the way back. */
 .d-row:active {
-  background: var(--line);
+  background: var(--raise2);
   transition: none;
 }
 .d-row:focus-visible {
-  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .d-row[disabled] {
   color: var(--dim);
   pointer-events: none;
 }
-.d-ico {
-  width: 16px;
-  height: 16px;
+.d-ico,
+.d-row > .ico {
+  width: 18px;
+  height: 18px;
   flex: none;
   color: var(--mute);
 }
-.d-row-k {
+.d-words {
   flex: 1;
   min-width: 0;
+}
+.d-row-k,
+.d-row-h {
+  display: block;
+}
+.d-row-k {
+  font-weight: 600;
+}
+.d-row-h {
+  color: var(--mute);
+  font-size: var(--fs-small);
 }
 .d-row-v {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-small);
+  font-size: 13px;
   color: var(--mute);
   white-space: nowrap;
 }
@@ -2073,18 +2279,27 @@ body:has(.emu-updating) .omoio-update {
   margin-left: -4px;
   color: var(--dim);
 }
-/* A button or an action, drawn as a key on the right of its row. */
+/* A button, drawn as a key. */
 .d-key {
-  padding: 3px 8px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 var(--s2);
   background: var(--raise2);
   border: 1px solid var(--line2);
+  border-bottom-width: 2px;
   border-radius: var(--r-s);
   color: var(--ink);
   font-size: var(--fs-small);
+  font-weight: 650;
   white-space: nowrap;
 }
+.d-key:empty {
+  visibility: hidden;
+}
 .d-key.on {
-  border-color: var(--brand);
+  border-color: var(--brand-lit);
   color: var(--brand-text);
 }
 /* Progress along the foot of the row doing the work. */
@@ -2103,43 +2318,9 @@ body:has(.emu-updating) .omoio-update {
   background: var(--brand);
   transition: width var(--t-leave) linear;
 }
-.d-group-h {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 22px;
-}
-.d-group-h .sec-h {
-  flex: 1;
-  margin: 0;
-}
-.d-group-h ~ .d-list {
-  margin-top: 8px;
-}
 #detail-compat .link-btn {
   margin-left: 6px;
 }
-.d-foot {
-  display: flex;
-  align-items: center;
-  margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.d-foot .link-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-small);
-}
-.d-foot .link-btn svg {
-  width: 13px;
-  height: 13px;
-}
-#detail-remove {
-  margin-left: auto;
-}
-
 /* A second way in, kept quieter than the two main choices. */
 .sheet-alt {
   display: flex;
@@ -2787,38 +2968,6 @@ body:has(.emu-updating) .omoio-update {
   fill: var(--ink);
   font-size: var(--fs-small);
   font-weight: 700;
-}
-/* The small question mark that opens an explanation, such as the portal
-   menu's in a game's panel. */
-.help-dot {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  background: transparent;
-  border: 1px solid var(--line2);
-  border-radius: 50%;
-  color: var(--mute);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 700;
-  cursor: pointer;
-}
-.help-dot[aria-expanded="true"] {
-  border-color: var(--brand);
-  color: var(--ink);
-}
-@media (hover: hover) and (pointer: fine) {
-  .help-dot:hover {
-    border-color: var(--brand);
-    color: var(--ink);
-  }
-}
-.help-dot:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 /* ---------- emulators ---------- */
 .emu {
