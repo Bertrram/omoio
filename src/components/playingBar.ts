@@ -1,4 +1,4 @@
-import { listGames, openPortalMenu, setGameFullscreen, stopGame, type Playing, type Toy } from "../api";
+import { firstStart, listGames, openPortalMenu, setGameFullscreen, stopGame, type Playing, type Toy } from "../api";
 import { store } from "../state";
 
 /// The button over a game whose toy's menu works, by the toy, and what it
@@ -79,7 +79,36 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
     store.setGames(await listGames());
   };
 
+  void sayFirstStart(bar.querySelector<HTMLElement>(".playing-note")!);
   return bar;
+}
+
+/// Says that the game is being prepared, until it has been. Anything said
+/// there meanwhile stays.
+async function sayFirstStart(note: HTMLElement): Promise<void> {
+  const said = await firstStart().catch(() => null);
+  if (!said || note.textContent) return;
+  note.textContent = said;
+  while (note.isConnected && (await firstStart().catch(() => null))) {
+    await new Promise((done) => setTimeout(done, 5000));
+  }
+  if (note.textContent === said) note.textContent = "";
+}
+
+/// What the library says while a game's first start hasn't opened its window.
+let waiting: string | null = null;
+
+export async function noticeFirstStart(): Promise<void> {
+  const said = await firstStart().catch(() => null);
+  if (!said || store.get().playing) return;
+  waiting = said;
+  store.setNotice(said);
+}
+
+/// Takes it away again when the game stopped before it opened.
+export function dropFirstStart(): void {
+  if (waiting && store.get().notice === waiting) store.setNotice(null);
+  waiting = null;
 }
 
 /// Says what went wrong with the running game beside its name, the one place

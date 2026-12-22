@@ -324,6 +324,13 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// What to say while the emulator prepares a game it has never drawn
+    /// anything of, when that takes minutes. `None` once it has drawn, so it
+    /// is asked again to know when to stop saying it.
+    fn first_start(&self, _app: &AppHandle, _title_id: &str) -> Option<String> {
+        None
+    }
+
     /// Why the emulator won't start the game it was started with `since`,
     /// worded for the person playing, when it has said so somewhere Omoio can
     /// read and will never open the game's window. Asked while waiting for

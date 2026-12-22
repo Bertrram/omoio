@@ -968,6 +968,14 @@ pub fn playing_game(app: AppHandle) -> Option<Playing> {
     app.state::<Session>().playing()
 }
 
+/// What to say while the running game is prepared for its first start, and
+/// `None` once it has been.
+#[tauri::command]
+pub fn first_start(app: AppHandle) -> Option<String> {
+    let playing = app.state::<Session>().playing()?;
+    crate::backends::for_console(playing.console)?.first_start(&app, &playing.title_id)
+}
+
 #[tauri::command]
 pub fn set_game_fullscreen(app: AppHandle, fullscreen: bool) {
     let session = app.state::<Session>();

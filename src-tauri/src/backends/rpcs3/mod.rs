@@ -563,6 +563,10 @@ impl super::EmulatorBackend for Rpcs3 {
         portal::close_after_game(pid)
     }
 
+    fn first_start(&self, app: &AppHandle, title_id: &str) -> Option<String> {
+        launch::first_start(app, title_id).map(str::to_string)
+    }
+
     fn refused_start(&self, app: &AppHandle, since: std::time::SystemTime) -> Option<String> {
         launch::refused_image(app, since).map(str::to_string)
     }
@@ -638,6 +642,7 @@ impl super::EmulatorBackend for Rpcs3 {
                 .map(|(key, reason)| (key.to_string(), reason.to_string()))
                 .collect(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
+            lighter: game_config::lighter(app, &game.title_id),
         })
     }
 

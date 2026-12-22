@@ -104,6 +104,7 @@ pub fn run() {
             commands::set_game_settings,
             commands::stop_game,
             commands::playing_game,
+            commands::first_start,
             commands::set_game_fullscreen,
             commands::list_sessions,
             commands::read_session_log,

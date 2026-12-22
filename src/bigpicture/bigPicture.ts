@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   gameCompatibility,
   getSettings,
+  firstStart,
   launchGame,
   launchWarning,
   listSessions,
@@ -142,6 +143,8 @@ let menuOpen = false;
 let menuReturn: string | undefined;
 let modal: Modal | null = null;
 let starting: Game | null = null;
+/// Why the start takes minutes, when it does.
+let startingWhy = "";
 let stopping = false;
 let quitting = false;
 let source: Source = "pad";
@@ -401,6 +404,7 @@ async function start(game: Game): Promise<void> {
 
 async function begin(game: Game): Promise<void> {
   starting = game;
+  startingWhy = "";
   stopping = false;
   drawStarting();
   try {
@@ -408,6 +412,11 @@ async function begin(game: Game): Promise<void> {
     // Starting a game ends the one before it, and the new one is on screen.
     if (store.get().playing) store.setPlaying(null);
     store.setBigPicture({ on: true, suspended: false });
+    const why = await firstStart().catch(() => null);
+    if (why && starting === game) {
+      startingWhy = why;
+      drawStarting();
+    }
   } catch (err) {
     starting = null;
     drawStarting();
@@ -677,7 +686,7 @@ function drawStarting(): void {
     art,
     h("div", "bp-starting-title", starting.title),
     h("div", "bp-spinner"),
-    h("div", "bp-starting-note", stopping ? "Stopping the game." : "Starting the game."),
+    h("div", "bp-starting-note", stopping ? "Stopping the game." : startingWhy || "Starting the game."),
     chordNote("while you play brings you back here."),
     cancel
   );

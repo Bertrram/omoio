@@ -30,7 +30,9 @@ use tauri::AppHandle;
 /// one rather than on any kind of punctuation.
 const SEP: &str = "\n";
 
-pub use crate::core::game_settings::{Chosen, Setting};
+pub use crate::core::game_settings::{Chosen, Lighter, Setting};
+
+const RESOLUTION: &str = "Video\nResolution Scale";
 
 struct Curated {
     section: &'static str,
@@ -168,6 +170,36 @@ pub fn catalogue(app: &AppHandle) -> Vec<Setting> {
             }
         })
         .collect()
+}
+
+/// The smaller picture for this game: the PS3's own size where the picture is
+/// drawn larger, half of it where it isn't. `None` before RPCS3 has written
+/// its settings, and for a game whose size Omoio sets to fix it.
+pub fn lighter(app: &AppHandle, title_id: &str) -> Option<Lighter> {
+    if super::fixes::setting_reasons(title_id).iter().any(|(key, _)| *key == RESOLUTION) {
+        return None;
+    }
+    let text = std::fs::read_to_string(defaults_path(app).ok()?).ok()?;
+    let standard: u32 = entries(&text).into_iter().find(|(key, _)| key == RESOLUTION)?.1.parse().ok()?;
+    lighter_than(standard)
+}
+
+fn lighter_than(standard: u32) -> Option<Lighter> {
+    let value = match standard {
+        101.. => 100,
+        51..=100 => 50,
+        _ => return None,
+    };
+    let size = |scale: u32| format!("{} x {}", 1280 * scale / 100, 720 * scale / 100);
+    Some(Lighter {
+        key: RESOLUTION.to_string(),
+        value: value.to_string(),
+        hint: format!(
+            "Lighter draws the picture at {} instead of {}, which is less work for the graphics card. If the game is as slow after, the processor is what holds it back.",
+            size(value),
+            size(standard)
+        ),
+    })
 }
 
 /// What was chosen for this game. A setting that is only there because
@@ -420,6 +452,16 @@ mod tests {
         );
         // Read back, the list is left out, as it can't be changed in Omoio.
         assert_eq!(entries(&render(&all)).len(), 3);
+    }
+
+    #[test]
+    fn lighter_is_a_step_below_what_the_machine_draws() {
+        let to = |standard| lighter_than(standard).map(|lighter| lighter.value);
+        assert_eq!(to(300).as_deref(), Some("100"));
+        assert_eq!(to(150).as_deref(), Some("100"));
+        assert_eq!(to(100).as_deref(), Some("50"));
+        assert_eq!(to(50), None);
+        assert!(lighter_than(200).unwrap().hint.contains("1280 x 720 instead of 2560 x 1440"));
     }
 
     #[test]

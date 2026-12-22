@@ -231,6 +231,12 @@ export function playingGame(): Promise<Playing | null> {
   return invoke("playing_game");
 }
 
+/// What to say while the running game is prepared for its first start, and
+/// null once it has been.
+export function firstStart(): Promise<string | null> {
+  return invoke("first_start");
+}
+
 export function setGameFullscreen(fullscreen: boolean): Promise<void> {
   return invoke("set_game_fullscreen", { fullscreen });
 }
@@ -353,6 +359,8 @@ export interface GameSettings {
   reasons: Record<string, string>;
   /// The groups the Common tab shows, in order.
   common_groups: string[];
+  /// A smaller picture for a PC the game is slow on: `key` set to `value`.
+  lighter: { key: string; value: string; hint: string } | null;
 }
 
 export function gameSettings(titleId: string): Promise<GameSettings> {

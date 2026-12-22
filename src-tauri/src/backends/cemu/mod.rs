@@ -1363,6 +1363,8 @@ impl super::EmulatorBackend for Cemu {
             chosen,
             reasons: std::collections::BTreeMap::new(),
             common_groups: ["Graphics", "CPU", "General", "Controls"].map(String::from).to_vec(),
+            // Cemu draws at the Wii U's own size unless a pack is switched on.
+            lighter: None,
         })
     }
 
