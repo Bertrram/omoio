@@ -359,6 +359,7 @@ pub fn watch(app: AppHandle, pid: u32) {
 
             if session.has_ended(pid) {
                 if let Some(mut ended) = session.end(pid) {
+                    crate::duel_loans::tidy(&app);
                     let ended_at = std::time::SystemTime::now();
                     // Cemu says why it won't start a game only in a message,
                     // which Omoio read and closed (backends::cemu::start_errors).

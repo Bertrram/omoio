@@ -561,8 +561,12 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
 /// Disney Infinity figure or a LEGO Dimensions tag into its toy's own folder
 /// inside it, told by its size (`toy_menu::toy_of_file`), so the Skylanders
 /// menu never lists it. A file of the same name already where it goes is
-/// kept. Returns how many were added.
+/// kept. A figure Omoio lent for a duel is turned away, and nothing is added
+/// then. Returns how many were added.
 pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
+    if paths.iter().any(|path| crate::duel_loans::is_loan(Path::new(path))) {
+        return Err(crate::duel_loans::NOT_KEPT.to_string());
+    }
     let dir = folder(app)?;
     std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make the figures folder.".to_string())?;
     let mut added = 0;

@@ -1993,6 +1993,9 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 #[tauri::command]
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
+    if crate::duel_loans::is_loan(Path::new(&figure)) {
+        return Err(crate::duel_loans::NOT_KEPT.to_string());
+    }
     crate::portal_menu::back_up(&app, Path::new(&figure));
     crate::portal_menu::correct(&app, Path::new(&figure));
     let path = figure.clone();
