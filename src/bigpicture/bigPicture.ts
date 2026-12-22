@@ -440,8 +440,11 @@ async function openModes(game: Game): Promise<void> {
   const { on } = await gameModes(game.title_id).catch(() => ({ on: null }));
   const picked = await pick(
     "Game modes",
-    on ? [{ value: "", label: `Continue ${on.title}, ${on.count}` }] : MODES.map(({ mode, name }) => ({ value: mode, label: name })),
-    ""
+    [
+      ...(on ? [{ value: "", label: `Continue ${on.title}`, about: on.count }] : []),
+      ...MODES.map(({ mode, name, line }) => ({ value: mode, label: name, about: line })),
+    ],
+    "none"
   );
   if (picked === null) return;
   const running = store.get().playing?.title_id === game.title_id;
@@ -613,7 +616,9 @@ function pick(title: string, choices: Choice[], chosen: string): Promise<string 
         resolve(choice.value);
       });
       button.dataset.hint = "Choose";
-      button.append(h("span", "", choice.label));
+      const words = h("span", "", choice.label);
+      if (choice.about) words.append(h("span", "bp-pick-about", choice.about));
+      button.append(words);
       if (on) {
         button.insertAdjacentHTML("beforeend", CHECK_ICON);
         ticked = button;

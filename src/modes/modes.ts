@@ -35,7 +35,7 @@ export async function load() {
 export async function opened() {
   const asked = await modesOpening().catch(() => null);
   const run = here.run;
-  if (asked?.mode && !run) await begin(asked.mode);
+  if (asked?.mode) await begin(asked.mode);
   else if (run?.ended) showResult(run.id);
   else if (run?.pack) openPack(false);
   if (asked) host.show();

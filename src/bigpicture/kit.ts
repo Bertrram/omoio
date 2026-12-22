@@ -31,6 +31,8 @@ export interface Question {
 export interface Choice {
   value: string;
   label: string;
+  /// A line under it that says what it is.
+  about?: string;
 }
 
 export interface Kit {
