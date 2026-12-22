@@ -1503,8 +1503,8 @@ pub async fn install_package(app: AppHandle, path: String) -> Result<(), String>
 }
 
 #[tauri::command]
-pub fn remove_package(app: AppHandle, title_id: String) -> Result<(), String> {
-    rpcs3::packages::remove(&app, &title_id)
+pub fn remove_package(app: AppHandle, folder: String) -> Result<(), String> {
+    rpcs3::packages::remove(&app, &folder)
 }
 
 /// What a path dropped on the window is, so the interface can send it the right

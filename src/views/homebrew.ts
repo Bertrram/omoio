@@ -40,9 +40,16 @@ function row(installed: InstalledPackage, note: HTMLElement): HTMLElement {
   remove.className = "link-btn";
   remove.textContent = "Remove";
   remove.onclick = async () => {
+    // It isn't kept anywhere, so it asks first, and the question goes away
+    // again by itself.
+    if (remove.textContent === "Remove") {
+      remove.textContent = "Delete for good?";
+      setTimeout(() => (remove.textContent = "Remove"), 4000);
+      return;
+    }
     remove.disabled = true;
     try {
-      await removePackage(installed.title_id);
+      await removePackage(installed.folder);
       store.redraw();
     } catch (err) {
       note.textContent = typeof err === "string" ? err : "Couldn't remove that.";

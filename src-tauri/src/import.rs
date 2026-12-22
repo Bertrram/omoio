@@ -345,7 +345,7 @@ pub(crate) fn directory_size(root: &Path) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     struct TempDir(PathBuf);
@@ -373,7 +373,7 @@ mod tests {
     }
 
     /// A PARAM.SFO with null-terminated text entries, matching real dumps.
-    fn sfo(entries: &[(&str, &str)]) -> Vec<u8> {
+    pub(crate) fn sfo(entries: &[(&str, &str)]) -> Vec<u8> {
         const HEADER: usize = 20;
         let (mut keys, mut data, mut index) = (Vec::new(), Vec::new(), Vec::new());
         for (key, value) in entries {
