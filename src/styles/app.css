@@ -1653,6 +1653,8 @@ body:has(.emu-updating) .omoio-update {
 }
 .d-foot {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   align-items: center;
   margin-top: 18px;
   padding-top: 12px;

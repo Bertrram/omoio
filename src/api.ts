@@ -217,6 +217,21 @@ export function launchWarning(titleId: string): Promise<string | null> {
   return invoke("launch_warning", { titleId });
 }
 
+/// The game a desktop shortcut started Omoio for, handed out once. Null when
+/// there is none; refused with a message when it isn't in the library.
+export function askedGame(): Promise<string | null> {
+  return invoke("asked_game");
+}
+
+/// Omoio was started again, by a shortcut to a game, while it was open.
+export function onStartAsked(handler: () => void): Promise<UnlistenFn> {
+  return listen("start-asked", () => handler());
+}
+
+export function makeShortcut(titleId: string): Promise<void> {
+  return invoke("make_shortcut", { titleId });
+}
+
 export interface Playing {
   title_id: string;
   title: string;

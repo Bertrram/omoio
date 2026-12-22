@@ -13,6 +13,7 @@ import {
   launchGame,
   launchWarning,
   listGames,
+  makeShortcut,
   padsHeld,
   portalButton,
   refreshCompatibility,
@@ -119,6 +120,14 @@ const MENU_SECTION: Record<Toy, { heading: string; help: string; button: string;
 /// What to press when a Wii game asks you to move the remote.
 const WII_MOVES = "When a Wii game asks you to move the remote, press RB to shake it or RT to push it forward.";
 
+let pressPlay: () => Promise<void> = async () => {};
+
+/// Presses Play on the game the panel shows, for one started from its
+/// desktop shortcut, so it goes through the same questions.
+export function playSelected(): Promise<void> {
+  return pressPlay();
+}
+
 function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
   hero.innerHTML = game.cover
     ? `<img class="cover" src="${convertFileSrc(game.cover)}" alt="">`
@@ -168,6 +177,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     </div>
     <div class="d-foot">
       <button class="link-btn" id="detail-reveal">${icon(ICON.folder, "")}Show files</button>
+      <button class="link-btn" id="detail-shortcut">Make a desktop shortcut</button>
       <button class="link-btn" id="detail-remove">Remove from library</button>
     </div>
   `;
@@ -280,6 +290,17 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       await revealFolder(game.path);
     } catch {
       listNote.textContent = "Couldn't open the game's folder.";
+    }
+  };
+
+  const shortcut = body.querySelector<HTMLButtonElement>("#detail-shortcut")!;
+  if (!game.set_up) shortcut.classList.add("gone");
+  shortcut.onclick = async () => {
+    try {
+      await makeShortcut(game.title_id);
+      shortcut.textContent = "Shortcut made";
+    } catch (err) {
+      listNote.textContent = typeof err === "string" ? err : "Couldn't put a shortcut on the desktop.";
     }
   };
 
@@ -471,7 +492,8 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
       }
     }
   };
-  play.onclick = async () => {
+  pressPlay = async () => {
+    if (play.disabled) return;
     play.disabled = true;
     // A game nobody can answer says so first, and starts only if asked to.
     const warning = await launchWarning(game.title_id).catch(() => null);
@@ -484,6 +506,7 @@ function fill(body: HTMLElement, hero: HTMLElement, game: Game): void {
     note.append(" ", anyway);
     play.disabled = false;
   };
+  play.onclick = () => void pressPlay();
 
   // The sheet asks Sony when it opens. Opening a game should not quietly
   // make that request, so the row only shows the version it runs.

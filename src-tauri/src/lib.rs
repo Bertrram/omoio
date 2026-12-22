@@ -20,6 +20,7 @@ mod raw_input;
 mod saves;
 pub mod session;
 mod sony_pad;
+mod start_game;
 mod switch_pro;
 mod toy_menu;
 mod vc_runtime;
@@ -28,7 +29,11 @@ mod vc_runtime;
 pub fn run() {
     omoio_log::say_if_start_fails();
     cursor::let_go_if_omoio_fails();
+    start_game::first();
     tauri::Builder::default()
+        // Before everything else, so a second Omoio ends before it touches
+        // anything the first one is using.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| start_game::again(app, &args)))
         .manage(commands::InstallState::default())
         .manage(session::Session::default())
         // The game picture is a separate window sitting over ours, so it has to
@@ -52,10 +57,17 @@ pub fn run() {
                     api.prevent_close();
                     session.hide_game();
                     let _ = window.hide();
+                    start_game::closing();
                     let (handle, ours) = (app.clone(), window.clone());
                     std::thread::spawn(move || {
                         handle.state::<session::Session>().stop();
-                        let _ = ours.destroy();
+                        // Started again before it was gone: it stays.
+                        if start_game::wanted_back() {
+                            let _ = ours.show();
+                            let _ = ours.set_focus();
+                        } else {
+                            let _ = ours.destroy();
+                        }
                     });
                 }
                 // Only for our main window: the portal menu's window closes
@@ -80,7 +92,7 @@ pub fn run() {
         .setup(|app| {
             omoio_log::opened();
             #[cfg(desktop)]
-            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
             big_picture::start(app.handle());
             figure_pictures::tidy(app.handle());
             Ok(())
@@ -100,6 +112,8 @@ pub fn run() {
             commands::game_warning,
             commands::launch_game,
             commands::launch_warning,
+            commands::asked_game,
+            commands::make_shortcut,
             commands::game_settings,
             commands::set_game_settings,
             commands::stop_game,

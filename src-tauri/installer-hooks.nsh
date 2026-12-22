@@ -91,9 +91,27 @@ FunctionEnd
 ; they stay for a reinstall to find. Their games are never touched: those live
 ; wherever they put them, and Omoio only ever referenced them.
 
+; The desktop shortcuts to games that Omoio made (src/start_game.rs) run its
+; main program, so any shortcut there that does goes with it. The template
+; removes only Omoio's own (lines 842 to 848). IsShortcutTarget, the
+; template's (utils.nsh, line 160), uses $0 to $3.
+!macro OMOIO_REMOVE_GAME_SHORTCUTS desktop program
+  FindFirst $4 $5 "${desktop}\*.lnk"
+  ${DoUntil} $5 == ""
+    !insertmacro IsShortcutTarget "${desktop}\$5" "${program}"
+    Pop $0
+    ${If} $0 = 1
+      Delete "${desktop}\$5"
+    ${EndIf}
+    FindNext $4 $5
+  ${Loop}
+  FindClose $4
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
+    !insertmacro OMOIO_REMOVE_GAME_SHORTCUTS "$DESKTOP" "$INSTDIR\${MAINBINARYNAME}.exe"
 
     ${If} $DeleteAppDataCheckboxState = 1
       RMDir /r "$INSTDIR"

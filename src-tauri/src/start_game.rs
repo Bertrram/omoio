@@ -1,0 +1,247 @@
+//! `omoio.exe --play <title id>`, what a game's desktop shortcut runs, and a
+//! second start of Omoio, which is handed to the one already open.
+//!
+//! What the command line asks for is only ever looked up in the library: the
+//! interface takes it from here (`asked`) and starts the game the way Play
+//! does, with the same questions first.
+
+use crate::core::library::{Game, Library};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager};
+
+const PLAY: &str = "--play";
+
+/// Given to Omoio by the installer as it starts it again after an update.
+/// The updater hands this run's own arguments on to the next one, so without
+/// it an Omoio opened by a shortcut would start that game again. The
+/// installer passes on everything after its /ARGS, where the updater puts
+/// its extra installer arguments last (tauri-plugin-updater 2.10.1,
+/// updater.rs, `install_inner`; installer.nsi, `.onInstSuccess`,
+/// tauri-cli-v2.11.4).
+pub const UPDATED: &str = "--updated";
+
+static ASKED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Omoio's window has been closed and it waits for a game to end before it
+/// goes, and whether Omoio was started again meanwhile.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+static WANTED_BACK: AtomicBool = AtomicBool::new(false);
+
+fn title_id_in(args: &[String]) -> Option<String> {
+    if args.iter().any(|arg| arg == UPDATED) {
+        return None;
+    }
+    let at = args.iter().position(|arg| arg == PLAY)?;
+    args.get(at + 1).filter(|id| !id.is_empty()).cloned()
+}
+
+/// Reads this run's own command line. The interface asks for the game once
+/// the library is there.
+pub fn first() {
+    let args: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    *ASKED.lock().unwrap() = title_id_in(&args);
+}
+
+/// Omoio was started a second time: this window comes to the front, and the
+/// game asked for is passed on.
+pub fn again(app: &AppHandle, args: &[String]) {
+    if let Some(title_id) = title_id_in(args) {
+        *ASKED.lock().unwrap() = Some(title_id);
+        let _ = app.emit("start-asked", ());
+    }
+    if CLOSING.load(Ordering::SeqCst) {
+        WANTED_BACK.store(true, Ordering::SeqCst);
+        return;
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+}
+
+pub fn closing() {
+    CLOSING.store(true, Ordering::SeqCst);
+}
+
+/// Whether to open the window again rather than let it go.
+pub fn wanted_back() -> bool {
+    let wanted = WANTED_BACK.swap(false, Ordering::SeqCst);
+    if wanted {
+        CLOSING.store(false, Ordering::SeqCst);
+    }
+    wanted
+}
+
+/// The game the command line asked for, once, or `None` when it asked for
+/// none. Only a game in the library is ever named.
+pub fn asked(library: &Library) -> Result<Option<String>, String> {
+    let Some(title_id) = ASKED.lock().unwrap().take() else {
+        return Ok(None);
+    };
+    known(library, &title_id)
+        .map(|game| Some(game.title_id.clone()))
+        .ok_or_else(|| "That shortcut's game isn't in your library any more. Import it again, or delete the shortcut.".into())
+}
+
+fn known<'a>(library: &'a Library, title_id: &str) -> Option<&'a Game> {
+    library.games().iter().find(|game| game.title_id == title_id)
+}
+
+/// Puts a shortcut to a game on the desktop.
+pub fn make_shortcut(desktop: &Path, game: &Game) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let arguments = format!("{PLAY} \"{}\"", game.title_id);
+    let link = free_link(desktop, game, &|path| shortcut::read(path).is_some_and(|held| held == (exe.clone(), arguments.clone())));
+    shortcut::write(&link, &exe, &arguments, &format!("Play {}", game.title)).map_err(|e| {
+        crate::omoio_log::line(&format!("couldn't make a desktop shortcut: {e}"));
+        "Couldn't put a shortcut on the desktop.".to_string()
+    })
+}
+
+/// Where the shortcut goes: the game's name, or its name and id when a
+/// shortcut of that name is there already and `ours` says it isn't this
+/// one, such as the one an emulator of the user's own made.
+fn free_link(desktop: &Path, game: &Game, ours: &dyn Fn(&Path) -> bool) -> PathBuf {
+    let name: String = game
+        .title
+        .chars()
+        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c })
+        .collect();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let named = desktop.join(format!("{name}.lnk"));
+    if !name.is_empty() && (!named.exists() || ours(&named)) {
+        return named;
+    }
+    desktop.join(format!("{name} ({}).lnk", game.title_id).trim_start())
+}
+
+/// Windows' own shortcut files, through the shell's IShellLink.
+mod shortcut {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Path, PathBuf};
+    use windows::core::{Interface, Result, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+        STGM_READ,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+
+    fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+        text.as_ref().encode_wide().chain([0]).collect()
+    }
+
+    /// COM on a thread of its own, so whatever state the caller's thread has
+    /// it in doesn't matter.
+    fn with_link<T: Send>(run: impl FnOnce(IShellLinkW) -> Result<T> + Send) -> Result<T> {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| unsafe {
+                    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+                    let done = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).and_then(run);
+                    CoUninitialize();
+                    done
+                })
+                .join()
+                .unwrap_or_else(|_| Err(windows::core::Error::empty()))
+        })
+    }
+
+    pub fn write(at: &Path, target: &Path, arguments: &str, about: &str) -> Result<()> {
+        with_link(|link| unsafe {
+            let (target_w, arguments, about) = (wide(target), wide(arguments), wide(about));
+            link.SetPath(PCWSTR(target_w.as_ptr()))?;
+            link.SetArguments(PCWSTR(arguments.as_ptr()))?;
+            link.SetDescription(PCWSTR(about.as_ptr()))?;
+            if let Some(folder) = target.parent() {
+                link.SetWorkingDirectory(PCWSTR(wide(folder).as_ptr()))?;
+            }
+            link.cast::<IPersistFile>()?.Save(PCWSTR(wide(at).as_ptr()), true)
+        })
+    }
+
+    /// What a shortcut runs and with which arguments.
+    pub fn read(at: &Path) -> Option<(PathBuf, String)> {
+        with_link(|link| unsafe {
+            link.cast::<IPersistFile>()?.Load(PCWSTR(wide(at).as_ptr()), STGM_READ)?;
+            let (mut target, mut arguments) = ([0u16; 1024], [0u16; 1024]);
+            link.GetPath(&mut target, std::ptr::null_mut(), 0)?;
+            link.GetArguments(&mut arguments)?;
+            let text = |held: &[u16]| OsString::from_wide(&held[..held.iter().position(|&c| c == 0).unwrap_or(held.len())]);
+            Ok((PathBuf::from(text(&target)), text(&arguments).to_string_lossy().into_owned()))
+        })
+        .ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    fn game(title_id: &str, title: &str) -> Game {
+        serde_json::from_value(serde_json::json!({ "title_id": title_id, "title": title, "path": "D:\\game", "size_bytes": 1 })).unwrap()
+    }
+
+    #[test]
+    fn the_command_line_names_a_game_after_play() {
+        assert_eq!(title_id_in(&args(&["omoio.exe", "--play", "BLES01234"])).as_deref(), Some("BLES01234"));
+        assert_eq!(title_id_in(&args(&["omoio.exe"])), None);
+        assert_eq!(title_id_in(&args(&["omoio.exe", "--play"])), None);
+        assert_eq!(title_id_in(&args(&["omoio.exe", "--play", ""])), None);
+    }
+
+    #[test]
+    fn a_restart_after_an_update_doesnt_play_the_game_again() {
+        assert_eq!(title_id_in(&args(&["omoio.exe", "--play", "BLES01234", UPDATED])), None);
+    }
+
+    #[test]
+    fn only_a_game_in_the_library_is_started_and_only_once() {
+        let dir = std::env::temp_dir().join(format!("omoio-start-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("library.json");
+        Library::edit(&file, |library| {
+            library.upsert(game("BLES01234", "A game"));
+            Ok(())
+        })
+        .unwrap();
+        let library = Library::load(&file);
+
+        *ASKED.lock().unwrap() = Some("BLES01234".into());
+        assert_eq!(asked(&library), Ok(Some("BLES01234".into())));
+        assert_eq!(asked(&library), Ok(None));
+        for unknown in ["BLES99999", "..\\..\\evil.exe", "bles01234", "BLES01234 --no-gui"] {
+            *ASKED.lock().unwrap() = Some(unknown.into());
+            assert!(asked(&library).is_err(), "{unknown}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_shortcut_is_written_and_never_replaces_another() {
+        let desktop = std::env::temp_dir().join(format!("omoio-desktop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&desktop);
+        std::fs::create_dir_all(&desktop).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let one = game("BLES01234", "Spyro: The Game?");
+
+        make_shortcut(&desktop, &one).unwrap();
+        make_shortcut(&desktop, &one).unwrap();
+        let made = desktop.join("Spyro The Game.lnk");
+        assert_eq!(shortcut::read(&made), Some((exe.clone(), "--play \"BLES01234\"".into())));
+        assert_eq!(std::fs::read_dir(&desktop).unwrap().count(), 1, "made again, it is the same one");
+
+        // The same name on another console, and a shortcut of the user's own.
+        make_shortcut(&desktop, &game("a game.wux", "Spyro: The Game?")).unwrap();
+        let other = desktop.join("Spyro The Game (a game.wux).lnk");
+        assert_eq!(shortcut::read(&other), Some((exe, "--play \"a game.wux\"".into())));
+        assert_eq!(shortcut::read(&made).unwrap().1, "--play \"BLES01234\"");
+        let _ = std::fs::remove_dir_all(&desktop);
+    }
+}

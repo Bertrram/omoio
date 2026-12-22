@@ -10,6 +10,7 @@ import {
   onCemuInstallProgress,
   onDolphinInstallProgress,
   onRpcs3InstallProgress,
+  playingGame,
   type Console,
   type EmulatorUpdate,
   type InstallProgress,
@@ -59,7 +60,8 @@ export async function updateEmulatorsInBackground(): Promise<void> {
 export async function updateEmulators(): Promise<number> {
   const behind = await emulatorUpdates();
   for (const update of behind) {
-    if (store.get().playing) break;
+    // The store hears of a game only once its window is there.
+    if (store.get().playing || (await playingGame())) break;
     await updateOne(update);
   }
   return behind.length;

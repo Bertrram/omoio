@@ -682,6 +682,21 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<String> {
     crate::controllers::launch_warning(&app, backend, &game.title_id)
 }
 
+/// The game Omoio was started for, by a shortcut or the command line, handed
+/// out once.
+#[tauri::command]
+pub fn asked_game(app: AppHandle) -> Result<Option<String>, String> {
+    crate::start_game::asked(&Library::load(&library_path(&app)?))
+}
+
+/// Puts a shortcut on the desktop that opens Omoio and starts this game.
+#[tauri::command]
+pub async fn make_shortcut(app: AppHandle, title_id: String) -> Result<(), String> {
+    let (_, game) = game_and_emulator(&app, &title_id)?;
+    let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
+    crate::start_game::make_shortcut(&desktop, &game)
+}
+
 /// Off the window's thread: the game before may take a few seconds to close
 /// (`Session::stop`).
 #[tauri::command]
