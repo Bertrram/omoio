@@ -4,6 +4,7 @@ mod backends;
 mod big_picture;
 mod commands;
 mod controllers;
+pub mod coop;
 mod cursor;
 mod dsu;
 pub mod core;
