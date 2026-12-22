@@ -13,7 +13,13 @@
     "dialog:allow-open",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://www.playstation.com/*" }, { "url": "https://rawg.io/*" }]
+      "allow": [
+        { "url": "https://www.playstation.com/*" },
+        { "url": "https://rawg.io/*" },
+        { "url": "https://rpcs3.net/*" },
+        { "url": "https://wiki.cemu.info/*" },
+        { "url": "https://wiki.dolphin-emu.org/*" }
+      ]
     }
   ]
 }
