@@ -4,10 +4,11 @@
 
 use super::release;
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
@@ -103,11 +104,10 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let archive = dir.join(release::FILE);
 
-    let download = reqwest::Client::new()
-        .get(release::DOWNLOAD)
-        .header("User-Agent", "Omoio")
-        .send()
+    let request = crate::net::client().get(release::DOWNLOAD).header("User-Agent", "Omoio").send();
+    let download = or_cancelled(&cancel, request)
         .await
+        .ok_or("cancelled")?
         .map_err(|_| "Couldn't download Dolphin. Check your internet connection and try again.".to_string())?;
     if !download.status().is_success() {
         return Err("Dolphin's download server isn't handing it out right now. Try again in a while.".to_string());
@@ -117,12 +117,15 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     let mut stream = download.bytes_stream();
     let mut done: u64 = 0;
     let mut hasher = Sha256::new();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
+    loop {
+        let Some(next) = or_cancelled(&cancel, stream.next()).await else {
             drop(file);
             let _ = std::fs::remove_file(&archive);
             return Err("cancelled".to_string());
-        }
+        };
+        let Some(chunk) = next else {
+            break;
+        };
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         hasher.update(&chunk);

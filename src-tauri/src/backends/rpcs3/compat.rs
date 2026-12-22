@@ -416,7 +416,7 @@ pub async fn refresh(
     app: &AppHandle,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<usize, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
     let response = client
         .get(EXPORT_URL)
         .header("User-Agent", super::USER_AGENT)

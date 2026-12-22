@@ -24,6 +24,7 @@ pub mod saves;
 pub mod updates;
 
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -242,7 +243,7 @@ fn version_from_archive(name: &str) -> Option<&str> {
 }
 
 pub async fn newest_version() -> Result<String, String> {
-    let release = latest_release(&reqwest::Client::new()).await?;
+    let release = latest_release(&crate::net::client()).await?;
     release
         .assets
         .iter()
@@ -252,7 +253,7 @@ pub async fn newest_version() -> Result<String, String> {
 }
 
 pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
     let release = latest_release(&client).await?;
@@ -333,21 +334,17 @@ async fn download(
     app: &AppHandle,
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let response = client
-        .get(url)
-        .header("User-Agent", USER_AGENT)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    // Stopping isn't told apart here: the caller looks at `cancel` after.
+    let Some(response) = or_cancelled(cancel, client.get(url).header("User-Agent", USER_AGENT).send()).await else {
+        return Ok(());
+    };
+    let response = response.map_err(|e| e.to_string())?;
     let total = response.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(dest).await.map_err(|e| e.to_string())?;
     let mut downloaded: u64 = 0;
     let mut stream = response.bytes_stream();
 
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
-        }
+    while let Some(chunk) = or_cancelled(cancel, stream.next()).await.flatten() {
         let chunk = chunk.map_err(|e| e.to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         downloaded += chunk.len() as u64;

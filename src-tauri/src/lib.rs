@@ -12,6 +12,7 @@ mod hardware;
 mod keyboard_pad;
 mod omoio_log;
 pub mod import;
+mod net;
 mod pads;
 mod figure_pictures;
 mod portal_menu;

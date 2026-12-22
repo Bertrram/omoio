@@ -1793,7 +1793,7 @@ pub async fn catalogue_cover(
     }
     let rawg_key = settings.rawg_key.filter(|k| !k.is_empty())?;
     let covers = omoio_data_dir(&app).ok()?.join("covers");
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
     match crate::covers::fetch(&client, &rawg_key, &covers, &key, &name, console).await {
         Ok(true) => Some(
             crate::covers::cached_path(&covers, &key)

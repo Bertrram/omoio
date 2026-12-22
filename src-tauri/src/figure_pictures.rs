@@ -169,7 +169,7 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(path);
     }
     let offline = |_| "Couldn't download the picture reader. Check the internet connection and try again.".to_string();
-    let bytes = reqwest::Client::new()
+    let bytes = crate::net::client()
         .get(READER_URL)
         .header("User-Agent", "Omoio")
         .send()
