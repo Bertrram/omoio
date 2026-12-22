@@ -38,6 +38,15 @@ pub struct Game {
     pub size_bytes: u64,
 }
 
+/// Whether a title id is one: up to sixteen letters, digits, `-` and `_`.
+/// Nine characters on the PS3, sixteen hex digits on the Wii U, and Dolphin
+/// writes `-` for anything else in a disc's. An id comes out of a file in the
+/// game and becomes part of file names, RPCS3's settings and Omoio's screens,
+/// so a game whose id is anything else is never taken.
+pub fn is_plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
 impl Game {
     /// The update Omoio installed, or else the dump's own version. Only the
     /// fallback now, for an emulator with no updates of its own for Omoio to
@@ -263,7 +272,9 @@ fn parse(bytes: &[u8]) -> Option<Library> {
     let mut library = Library { rest, ..Library::default() };
     for entry in entries {
         match serde_json::from_value::<Game>(entry.clone()) {
-            Ok(mut game) => {
+            // One kept with an id no game has, from before that was checked
+            // on import, isn't shown and stays in the file.
+            Ok(mut game) if is_plain_id(&game.title_id) => {
                 // A Wii U Skylanders game imported under a name that doesn't
                 // say so, before Omoio knew it by its title id, takes its
                 // English name, so it gets its portal without being imported
@@ -277,7 +288,7 @@ fn parse(bytes: &[u8]) -> Option<Library> {
                 }
                 library.games.push(game);
             }
-            Err(_) => library.unknown.push(entry),
+            _ => library.unknown.push(entry),
         }
     }
     Some(library)
@@ -729,6 +740,45 @@ mod tests {
         assert!(copies_in(&folder).is_empty());
 
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn only_a_plain_id_is_a_title_id() {
+        for id in ["BLES01689", "NPEA00243", "MRTC00002", "0005000010101E00", "WUD87E51FD0F7F95", "S--P52D2", "HOME_BREW"] {
+            assert!(is_plain_id(id), "{id} should pass");
+        }
+        for bad in [
+            "",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "C:",
+            "\\\\server\\x",
+            "BLES01689.jpg",
+            "WAYTOOLONGTITLEID",
+            "<img src=x>",
+            "A\nB: C",
+        ] {
+            assert!(!is_plain_id(bad), "{bad:?} should be refused");
+        }
+    }
+
+    #[test]
+    fn a_game_kept_with_a_made_up_id_is_not_loaded_but_stays_in_the_file() {
+        let path = temp_path("made-up-id");
+        let mut library = Library::default();
+        library.upsert(game("BCES00141", "LittleBigPlanet"));
+        library.upsert(game("<img src=x onerror=a>", "Made up"));
+        library.save(&path).unwrap();
+        let (loaded, _) = Library::load_keeping(&path);
+        assert_eq!(loaded.games().iter().map(|game| game.title_id.as_str()).collect::<Vec<_>>(), ["BCES00141"]);
+        loaded.save(&path).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Made up"));
+        for copy in copies(&path) {
+            let _ = std::fs::remove_file(copy);
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

@@ -50,12 +50,13 @@ function gameCard(game: Game, mixed: boolean, selected: boolean): HTMLElement {
     </div>
     <div class="card-name"></div>
     <div class="meta">
-      <span class="id">${game.title_id}</span>
+      <span class="id"></span>
       <span>${game.set_up ? formatSize(game.size_bytes) : "no files yet"}</span>
     </div>
   `;
-  // Set through textContent so a game's own title can never be markup.
+  // Set through textContent so a game's own title or id can never be markup.
   card.querySelector<HTMLElement>(".card-name")!.textContent = game.title;
+  card.querySelector<HTMLElement>(".id")!.textContent = game.title_id;
   fitCovers(card);
 
   // Opens the game rather than starting it: what it is, whether it can run,

@@ -5,7 +5,7 @@
 
 use crate::core::console::Console;
 use crate::core::import_warning::Imported;
-use crate::core::library::Game;
+use crate::core::library::{is_plain_id, Game};
 use crate::core::ps3_image;
 use crate::core::sfo::{Category, Sfo};
 use std::path::{Path, PathBuf};
@@ -49,7 +49,7 @@ impl std::fmt::Display for Error {
                 write!(f, "This is a game update, not a game. Import the game itself first.")
             }
             Self::NoTitleId => {
-                write!(f, "This dump is missing its title ID, so it can't be identified.")
+                write!(f, "This dump has no title ID Omoio can read, so it can't be identified.")
             }
             Self::UnreadableImage => {
                 write!(f, "Couldn't read PARAM.SFO in this disc image. The image may be incomplete.")
@@ -210,7 +210,7 @@ fn read_sfo(bytes: &[u8]) -> Result<(String, String, Option<String>), Error> {
         return Err(Error::IsAnUpdate);
     }
 
-    let title_id = sfo.title_id().ok_or(Error::NoTitleId)?.to_string();
+    let title_id = sfo.title_id().map(str::trim).filter(|id| is_plain_id(id)).ok_or(Error::NoTitleId)?.to_string();
     let title = sfo
         .title()
         .map(str::to_string)
@@ -534,6 +534,15 @@ mod tests {
         let dir = TempDir::new("no-id");
         dir.write("PARAM.SFO", &sfo(&[("CATEGORY", "HG"), ("TITLE", "Save data")]));
         assert_eq!(identify(&dir.0).unwrap_err(), Error::NoTitleId);
+    }
+
+    #[test]
+    fn rejects_a_dump_whose_title_id_is_a_path_or_markup() {
+        for (n, id) in ["", "C:\\Users\\x", "\\\\host\\x", "..", "<img src=x>", "A\nB: \"C\""].into_iter().enumerate() {
+            let dir = TempDir::new(&format!("made-up-id-{n}"));
+            dir.write("PARAM.SFO", &sfo(&[("CATEGORY", "HG"), ("TITLE", "A game"), ("TITLE_ID", id)]));
+            assert_eq!(identify(&dir.0).unwrap_err(), Error::NoTitleId, "{id:?}");
+        }
     }
 
     #[test]

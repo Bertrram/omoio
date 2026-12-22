@@ -435,6 +435,9 @@ pub fn add_to_library(
     title_id: String,
     title: String,
 ) -> Result<(), String> {
+    if !crate::core::library::is_plain_id(&title_id) {
+        return Err("Couldn't add that game.".to_string());
+    }
     Library::edit(&library_path(&app)?, |library| {
         if library.games().iter().any(|g| g.title_id == title_id) {
             return Err("That game is already in your library.".into());
@@ -924,9 +927,14 @@ pub fn read_omoio_log() -> Result<String, String> {
 }
 
 /// The whole log for one session, for when the errors alone are not enough.
+/// Only a log in the list of sessions is read, never any other file.
 #[tauri::command]
-pub fn read_session_log(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|_| "That log isn't there any more.".to_string())
+pub fn read_session_log(app: AppHandle, path: String) -> Result<String, String> {
+    list_sessions(app, None)?
+        .iter()
+        .find(|session| session.log_file == path)
+        .and_then(|session| std::fs::read_to_string(&session.log_file).ok())
+        .ok_or_else(|| "That log isn't there any more.".to_string())
 }
 
 /// A question about this session, ready to paste wherever it helps.
