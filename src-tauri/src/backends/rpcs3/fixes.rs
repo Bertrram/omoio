@@ -42,14 +42,17 @@ const LBP3: &[&str] = &[
     "NPHA80277",
 ];
 
-/// Disney Infinity 1.0, the US and the European disc. Its picture comes out
+/// Every Disney Infinity 1.0 disc (core/infinity.rs). Its picture comes out
 /// far too bright unless RPCS3 writes and reads the colour and depth buffers
 /// (RPCS3/rpcs3 issue 14572, "Disney Infinity 1.0 - lighting too bright",
 /// with the four settings confirmed in its comments, read 9 December 2026;
 /// players on Omoio's Discord, December 2026). A later comment there adds
 /// Strict Rendering Mode, which is left out: it costs speed and nobody
-/// showed it was needed.
-const INFINITY_1: &[&str] = &["BLUS30977", "BLES01842"];
+/// showed it was needed. RPCS3's own settings database has the same four for
+/// BLUS30977 and BLES01842 and nothing for the other two discs, with Handle
+/// RSX Memory Tiling as a fifth (api.rpcs3.net/config, the copy of 6
+/// November 2026), so that one is set here as well.
+const INFINITY_1: &[&str] = &["BLUS30977", "BLES01842", "BLES01843", "BLES01844"];
 const INFINITY_1_BRIGHT: &str = "Without it Disney Infinity 1.0's picture comes out far too bright.";
 
 /// LittleBigPlanet 2 as RPCS3's patch list names it for update 01.33, then
@@ -103,6 +106,12 @@ pub const FIXES: &[Fix] = &[
         serials: INFINITY_1,
         change: Change::Setting { key: "Video\nRead Depth Buffer", value: "true" },
         reason: INFINITY_1_BRIGHT,
+    },
+    Fix {
+        id: "infinity1-memory-tiling",
+        serials: INFINITY_1,
+        change: Change::Setting { key: "Video\nHandle RSX Memory Tiling", value: "true" },
+        reason: "RPCS3's own settings for Disney Infinity 1.0 have it on.",
     },
 ];
 
@@ -191,6 +200,16 @@ mod tests {
         assert!(!ids(&for_game("BCES00850")).contains(&"lbp3-resolution-100"));
         assert_eq!(setting_reasons("BCES01663").len(), 1);
         assert_eq!(setting_reasons("BCES01663")[0].0, "Video\nResolution Scale");
+    }
+
+    #[test]
+    fn every_disney_infinity_1_disc_gets_the_bright_picture_fix() {
+        use crate::core::infinity::{InfinityGame, PS3};
+        for (serial, game) in PS3 {
+            let fixed = ids(&for_game(serial)).contains(&"infinity1-write-color-buffers");
+            assert_eq!(fixed, game == InfinityGame::One, "{serial}");
+        }
+        assert!(INFINITY_1.iter().all(|serial| PS3.iter().any(|(known, _)| known == serial)));
     }
 
     #[test]
