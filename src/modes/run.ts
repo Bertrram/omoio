@@ -231,6 +231,9 @@ export async function tookOff(slot: number) {
   const others = slotsOf(id).filter((each) => each !== slot);
   await does({ off: { id } });
   for (const other of others) await host.takeOffSlot(other, host.names()[other]);
+  // Both halves are off, so it says the Skylander's name and not a half's.
+  const one = here.run.members.find((each) => each.id === id);
+  if (one && others.length > 0) notify({ kind: "done", title: `${one.name} is off the portal`, picture: layers(one) });
   host.draw();
 }
 

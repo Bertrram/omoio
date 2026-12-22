@@ -1,6 +1,6 @@
 import { runReadCode, type ModesSetup } from "../api";
 import { node } from "../menu/dom";
-import { MOVES } from "../menu/input";
+import { MOVES, named } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { frame, turnTo, type Page } from "./host";
@@ -65,8 +65,14 @@ export function enterCode(facts: ModesSetup, back: Page | null) {
   const page: Page = {
     element: parts.element,
     refresh() {
-      keys.forEach((key, index) => key.classList.toggle("sel", index === at));
-      parts.hints([["South", "Add"], ["West", "Remove"], ["Start", "Read the code"], ["East", "Back"]]);
+      // At the keyboard the code is typed, so only a pad moves among the letters.
+      const typing = named("South") === "Enter";
+      keys.forEach((key, index) => key.classList.toggle("sel", !typing && index === at));
+      parts.hints(
+        typing
+          ? [["South", "Read the code"], ["East", "Back"]]
+          : [["South", "Add"], ["West", "Remove"], ["Start", "Read the code"], ["East", "Back"]]
+      );
       requestAnimationFrame(() => field.focus());
     },
     press(input) {
