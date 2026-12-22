@@ -64,14 +64,9 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
     card.querySelector<HTMLElement>(".art")!.appendChild(mark);
   }
 
-  // One release is named by its id. A game released several times, or listed
-  // without ids, by its console; every release is in the side panel.
+  // Every release and its id is in the side panel.
   const meta = card.querySelector<HTMLElement>(".meta")!;
-  meta.appendChild(
-    listing.releases.length === 1
-      ? tag("id", listing.releases[0].title_id)
-      : tag("region", listing.console_name)
-  );
+  meta.appendChild(tag("region", listing.console_name));
   if (listing.regions.length > 0) {
     const lead = listing.regions.includes(region) ? region : listing.regions[0];
     const more = listing.regions.length - 1;
@@ -80,11 +75,11 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   if (listing.status.label) {
     meta.appendChild(tag(`status ${listing.status.tone} tiny`, listing.status.label));
   }
-  // Beside the list's rating, which stays. A tile has no room for the
-  // reason, so it is the tag's title; the side panel says it in full.
+  // Beside the list's rating, which stays. A tile has no room for all of it,
+  // so the rest is the tag's title; the side panel says it in full.
   if (listing.tested) {
-    const played = tag("status go tiny played", listing.tested.label);
-    played.title = listing.tested.reason;
+    const played = tag("status go tiny played", "Played");
+    played.title = `${listing.tested.label}. ${listing.tested.reason}`;
     meta.appendChild(played);
   }
 
@@ -332,7 +327,11 @@ async function drawCatalogue(): Promise<View> {
     const more = document.createElement("button");
     more.className = "small-btn";
     more.textContent = `Show ${Math.min(CATALOGUE_PAGE, view.total - view.shown.length)} more`;
-    more.onclick = () => store.setCatalogueFilter({ limit: choice.limit + CATALOGUE_PAGE });
+    more.onclick = () => {
+      // The next Tab goes to the first of the new ones.
+      (grid.lastElementChild as HTMLElement).focus({ preventScroll: true });
+      store.setCatalogueFilter({ limit: choice.limit + CATALOGUE_PAGE });
+    };
     row.appendChild(more);
     content.appendChild(row);
   }

@@ -4,8 +4,7 @@ import { nameOf } from "./padNames";
 /// The pad button that opens a toy's menu over a game, by the name on it.
 /// One button opens every toy's menu.
 export async function menuButtonName(): Promise<string> {
-  const place = await portalButton();
-  return place === "Guide" ? "Home" : nameOf("generic", place);
+  return nameOf("generic", await portalButton());
 }
 
 let recording = false;

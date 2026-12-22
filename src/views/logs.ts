@@ -7,15 +7,9 @@ import {
   type PlaySession,
 } from "../api";
 import { button, row, section } from "../components/settingRow";
-import { momentText } from "../playTime";
+import { momentText, playTimeText } from "../playTime";
 import { logSettings } from "./settings";
 import { emptyState, type View } from "./view";
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-}
 
 const ENDING: Record<PlaySession["ending"], { label: string; tone: string }> = {
   stopped: { label: "Stopped from Omoio", tone: "" },
@@ -47,9 +41,7 @@ function sessionCard(session: PlaySession): HTMLElement {
       <div>
         <div class="session-title"></div>
         <div class="session-meta">
-          <span class="id">${session.title_id}</span>
-          <span>· ${momentText(Number(session.started))}</span>
-          <span>· played ${formatDuration(session.seconds)}</span>
+          <span class="id">${session.title_id}</span> · ${momentText(Number(session.started))} · played ${playTimeText(session.seconds)}
         </div>
       </div>
       <span class="session-ending ${ending.tone}">${ending.label}</span>

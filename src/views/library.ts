@@ -51,7 +51,7 @@ function gameCard(game: Game, mixed: boolean): HTMLElement {
     <div class="card-name"></div>
     <div class="card-facts">
       <span class="card-when">${game.last_played ? whenLabel(game.last_played) : "Not played yet"}</span>
-      <span class="card-time">${playedFor(game)}</span>
+      ${playedFor(game) && `<span class="card-time">· ${playedFor(game)}</span>`}
     </div>
   `;
   // Set through textContent so a game's own title can never be markup.
@@ -208,6 +208,9 @@ function draw(): View {
     first.onclick = openImportSheet;
     empty.appendChild(first);
     page.append(empty);
+  } else if (games.length === 1 && last && !query) {
+    // It has the whole page above to itself.
+    return view;
   } else if (shown.length === 0) {
     page.append(emptyState(`No games match "${query}"`, "Try a different name or title ID."));
   } else {
@@ -217,7 +220,7 @@ function draw(): View {
     head.querySelector("h1")!.textContent = only ? `${CONSOLE_SHORT[only]} games` : "All games";
     const size = sizeText(shown.reduce((sum, game) => sum + game.size_bytes, 0));
     head.querySelector(".view-sub")!.textContent = [
-      `${shown.length} ${shown.length === 1 ? "game" : "games"}`,
+      query ? `${shown.length} ${shown.length === 1 ? "match" : "matches"}` : `${shown.length} ${shown.length === 1 ? "game" : "games"}`,
       size,
     ]
       .filter(Boolean)

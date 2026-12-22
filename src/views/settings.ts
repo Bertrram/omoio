@@ -30,6 +30,7 @@ import {
 import { menuButtonName, pickMenuButton } from "../components/menuButton";
 import { updateControls } from "../components/omoioUpdate";
 import { button, confirming, factRow, row, savesTo, section, select, toggle, value } from "../components/settingRow";
+import lucideLicence from "../icons/LUCIDE-LICENSE.txt?raw";
 import { store, type SettingsPage } from "../state";
 import type { View } from "./view";
 
@@ -231,7 +232,20 @@ async function aboutPage(): Promise<HTMLElement[]> {
   omoio.right.append(omoio.right.querySelector(".small-btn")!);
   const auto = row("Update Omoio automatically", "Looks when it starts and every few hours. When off, only when you check.");
   auto.right.append(toggle(settings.auto_update, setAutoUpdate));
-  return [section(null, omoio.row, auto.row)];
+
+  const icons = row("Icons", "The icons are Lucide's, used under the ISC licence.");
+  const licence = document.createElement("pre");
+  licence.className = "session-list licence";
+  licence.textContent = lucideLicence;
+  licence.hidden = true;
+  const read = button("Read the licence", (b) => {
+    licence.hidden = !licence.hidden;
+    b.textContent = licence.hidden ? "Read the licence" : "Hide the licence";
+  });
+  icons.right.append(read);
+  // In the row itself, so it opens in a search too.
+  icons.row.append(licence);
+  return [section(null, omoio.row, auto.row, icons.row)];
 }
 
 async function filesPage(): Promise<HTMLElement[]> {

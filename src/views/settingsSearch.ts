@@ -36,7 +36,16 @@ async function build(): Promise<HTMLElement> {
   const content = document.createElement("div");
   content.className = "hw";
   content.append(section("Pages", ...entries.map(pageRow)));
-  const pages = await Promise.all(entries.map(async (entry) => ({ entry, rows: await rowsOf(entry) })));
+  const pages = await Promise.all(
+    entries.map(async (entry) => ({
+      entry,
+      // One page that can't be read leaves the others to look through.
+      rows: await rowsOf(entry).catch((err: unknown): HTMLElement[] => {
+        console.warn(`Couldn't search ${entry.label}:`, err);
+        return [];
+      }),
+    }))
+  );
   for (const { entry, rows } of pages) {
     if (rows.length === 0) continue;
     const card = section(entry.label, ...rows);
@@ -54,16 +63,18 @@ async function build(): Promise<HTMLElement> {
 }
 
 /// Kept while the search is on screen, so a row being used stays the same row
-/// as the words change around it.
-let shown: { from: unknown[]; content: HTMLElement } | null = null;
+/// as the words change around it. `content` comes once it is built, and words
+/// typed until then wait for the same one.
+let shown: { from: unknown[]; built: Promise<HTMLElement>; content?: HTMLElement } | null = null;
 
 export async function renderSettingsSearch(): Promise<View> {
   const { settingsSearch, emulators, rpcs3Version, firmwareVersion } = store.get();
-  const from = [emulators, rpcs3Version, firmwareVersion];
-  if (!shown?.content.isConnected || from.some((value, at) => value !== shown!.from[at])) {
-    shown = { from, content: await build() };
+  const from = [emulators, rpcs3Version, firmwareVersion, store.redraws];
+  if (!shown || shown.content?.isConnected === false || from.some((value, at) => value !== shown!.from[at])) {
+    shown = { from, built: build() };
   }
-  const { content } = shown;
+  const asked = shown;
+  const content = (asked.content = await asked.built);
 
   const words = settingsSearch.toLowerCase().split(/\s+/).filter(Boolean);
   let found = 0;

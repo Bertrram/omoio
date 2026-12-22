@@ -117,9 +117,11 @@ class Store {
     return this.state;
   }
 
+  /// Controllers opens on the layout for every game. A game's own page asks
+  /// for that game's after.
   setView(view: ViewId): void {
-    if (view === this.state.view && !this.state.settingsSearch) return;
-    this.state = { ...this.state, view, settingsSearch: "" };
+    if (view === this.state.view && !this.state.settingsSearch && !this.state.controllerScope) return;
+    this.state = { ...this.state, view, settingsSearch: "", controllerScope: "" };
     this.notify();
   }
 
@@ -180,9 +182,14 @@ class Store {
     this.notify();
   }
 
+  /// How many times that has been asked for, for a page kept as it is while
+  /// nothing it was drawn from changes.
+  redraws = 0;
+
   /// Redraw without anything having changed. The catalogue needs it after
   /// fetching the list, where the state is the same but the answer is not.
   redraw(): void {
+    this.redraws++;
     this.notify();
   }
 

@@ -18,7 +18,7 @@ export interface Place {
 /// the library changes under it. `leave` closes what Escape closes. Ctrl+F
 /// is main.ts's, as for every page.
 export function place(view: ViewId, name: string, arrived: () => void, leave: () => void): Place {
-  const root = node("div", "collection gone");
+  const root = node("div", `collection ${view} gone`);
   const rail = node("nav", "rail");
   rail.setAttribute("aria-label", name);
   const head = node("div", "rail-head");
@@ -41,17 +41,40 @@ export function place(view: ViewId, name: string, arrived: () => void, leave: ()
 
   document.addEventListener("keydown", (event) => {
     if (!shown || event.defaultPrevented || document.querySelector(".scrim")) return;
-    const search = head.querySelector("input");
-    if (event.key === "Escape") {
-      if (search && search.value && document.activeElement === search) {
-        search.value = "";
-        search.dispatchEvent(new Event("input"));
-      } else {
-        leave();
-      }
-    }
+    if (event.key === "Escape" && !clearSearch()) leave();
   });
   return { root, head, list, stage, drawer };
+}
+
+/// Empties the search the keyboard is in, and says whether there was anything
+/// in it.
+export function clearSearch(): boolean {
+  const box = document.activeElement;
+  if (!(box instanceof HTMLInputElement) || !box.closest(".search") || !box.value) return false;
+  box.value = "";
+  box.dispatchEvent(new Event("input"));
+  return true;
+}
+
+/// Draws something again without the keyboard losing its place: what had the
+/// focus is found again by the game, figure or setting it belongs to and by
+/// what it says.
+export function keepFocus(box: HTMLElement, draw: () => void): void {
+  const had = document.activeElement as HTMLElement | null;
+  const name = had && had !== box && box.contains(had) ? focusName(had) : null;
+  draw();
+  if (!name || box.contains(document.activeElement)) return;
+  const all = [...box.querySelectorAll<HTMLElement>("button, a, input, select, [tabindex]")].map((each) => ({ each, own: focusName(each) }));
+  const again = all.find(({ own }) => own.of === name.of && own.says === name.says) ?? (name.of ? all.find(({ own }) => own.of === name.of) : undefined);
+  again?.each.focus({ preventScroll: true });
+}
+
+function focusName(item: HTMLElement): { of: string; says: string } {
+  const near = item.closest<HTMLElement>("[data-key], [data-game], .setting");
+  return {
+    of: near?.dataset.key ?? near?.dataset.game ?? near?.querySelector(".setting-k")?.textContent ?? "",
+    says: item.getAttribute("aria-label") ?? item.textContent ?? "",
+  };
 }
 
 /// Makes a list or a grid of buttons one Tab stop, with the arrows moving

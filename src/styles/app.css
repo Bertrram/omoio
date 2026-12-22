@@ -396,6 +396,7 @@ button {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 .rail-n {
   color: var(--dim);
@@ -455,6 +456,16 @@ button {
   color: var(--ink);
 }
 
+/* A low window has room for every page under Settings. */
+@media (max-height: 680px) {
+  .rail-item {
+    height: 32px;
+  }
+  .rail-h {
+    padding-top: var(--s3);
+  }
+}
+
 /* One of a few, side by side. Five consoles take two lines. */
 .seg {
   display: flex;
@@ -501,7 +512,7 @@ button {
   flex: none;
   min-height: 34px;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s4);
   margin: var(--s5) var(--s5) var(--s4);
 }
@@ -832,11 +843,17 @@ button {
 }
 .pick input {
   flex: none;
+  appearance: none;
   width: 20px;
   height: 20px;
-  accent-color: var(--brand);
-  color-scheme: dark;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
+  background: var(--void);
   outline: none;
+}
+.pick input:checked {
+  border-color: var(--brand);
+  background: var(--brand) var(--tick) center / 14px no-repeat;
 }
 .pick span {
   display: block;
@@ -969,8 +986,6 @@ button {
   letter-spacing: -0.01em;
 }
 .session-meta {
-  display: flex;
-  gap: 6px;
   margin-top: 3px;
   font-size: var(--fs-small);
   color: var(--dim);
@@ -1073,6 +1088,13 @@ button {
 .set-card .setting {
   min-height: 64px;
   padding: var(--s3) var(--s4);
+}
+.setting:has(> .licence) {
+  flex-wrap: wrap;
+}
+.setting > .licence {
+  flex-basis: 100%;
+  margin: 0;
 }
 /* The last row on show, whatever a search has hidden after it. */
 .set-card > .setting:nth-last-child(1 of :not(.gone, [hidden])) {
@@ -1458,7 +1480,7 @@ button {
 .hero-behind > div {
   position: absolute;
   inset: 0;
-  opacity: 0.45;
+  opacity: 0.75;
 }
 .hero-behind > .arriving {
   animation: hero-in var(--t-ambient) ease;
@@ -1468,27 +1490,27 @@ button {
     opacity: 0;
   }
 }
-/* Larger than the hero, so the blur doesn't fade out at its edges. */
+/* Much larger than the hero, so a round logo with nothing around it spreads
+   its colours over all of it rather than ending in the middle. */
 .hero-behind svg,
 .hero-behind img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(26px) saturate(1.3);
-  transform: scale(1.18);
+  filter: blur(56px) saturate(1.4);
+  transform: scale(1.7);
 }
 .game-hero::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(
-    to top,
-    var(--void),
-    color-mix(in srgb, var(--void) 62%, transparent) 60%,
-    color-mix(in srgb, var(--void) 40%, transparent)
-  );
+  /* Dark under the words and at the foot, and the picture's own light to the
+     right of them. */
+  background:
+    linear-gradient(to top, var(--void), transparent 75%),
+    linear-gradient(to right, color-mix(in srgb, var(--void) 72%, transparent) 40%, transparent 90%);
 }
 .hero-art {
   position: relative;
@@ -1655,8 +1677,12 @@ button {
   grid-template-columns: minmax(0, 1fr) 312px;
   align-items: start;
   gap: var(--s4) var(--s5);
-  max-width: 1280px;
   padding: var(--s5);
+}
+@media (min-width: 1600px) {
+  .game-cols {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
 }
 /* A game with no files yet has nothing for the first column. */
 .game-cols:not(:has(> :first-child > .set-card:not(.gone))) {
@@ -1847,6 +1873,11 @@ button {
   grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
   gap: 22px 16px;
 }
+@media (min-width: 1600px) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+}
 .card {
   display: block;
   width: 100%;
@@ -1943,7 +1974,7 @@ img.cover-behind {
 .card-facts {
   display: flex;
   align-items: baseline;
-  gap: var(--s2);
+  gap: var(--s1);
   margin-top: 1px;
   color: var(--mute);
   font-size: var(--fs-small);
@@ -2031,14 +2062,6 @@ img.cover-behind {
 }
 .meta > * {
   flex: none;
-}
-.meta .id {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--mono);
-  font-size: var(--fs-label);
 }
 .meta .region {
   font-family: var(--mono);
@@ -2342,11 +2365,6 @@ body:has(.emu-updating) .omoio-update {
   text-align: center;
   margin-top: 8px;
   line-height: 1.5;
-}
-/* A size or a count in a note is a machine fact. */
-.note .n {
-  color: var(--mute);
-  font-family: var(--mono);
 }
 .note:empty {
   display: none;
@@ -3010,8 +3028,23 @@ body:has(.emu-updating) .omoio-update {
   color: var(--mute);
 }
 .key-speed input {
+  appearance: none;
   width: 180px;
-  accent-color: var(--brand);
+  height: 20px;
+  background: none;
+}
+.key-speed input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--edge);
+}
+.key-speed input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--brand-lit);
 }
 .key-speed-value {
   min-width: 4ch;
@@ -3183,8 +3216,9 @@ body:has(.emu-updating) .omoio-update {
   flex: none;
   width: 48px;
   height: 48px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line2);
   border-radius: 11px;
+  background: var(--raise2);
 }
 .emu-badge img {
   width: 76%;

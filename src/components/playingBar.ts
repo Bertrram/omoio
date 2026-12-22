@@ -3,6 +3,7 @@ import {
   openPortalMenu,
   padsConnected,
   portalButton as menuPadButton,
+  setBigPicture,
   setGameFullscreen,
   stopGame,
   type Playing,
@@ -37,6 +38,7 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
       <button class="btn gone" id="open-portal" title="Insert or Tab on the keyboard opens and closes it too.">
         ${icon("toy-brick")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">Insert</span>
       </button>
+      <button class="btn" id="to-big-picture" aria-label="Big Picture" title="Big Picture, with the game still running. View and Menu together on the pad do the same.">${icon("tv")}</button>
       <button class="btn" id="toggle-fullscreen"><span></span><span class="cap">F11</span></button>
       <button class="btn danger" id="stop-game">Stop</button>
     </div>
@@ -74,6 +76,7 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
       showPlayingNote(typeof err === "string" ? err : menu.failed);
     }
   };
+  bar.querySelector<HTMLButtonElement>("#to-big-picture")!.onclick = () => void setBigPicture(true);
   const fullscreenButton = bar.querySelector<HTMLButtonElement>("#toggle-fullscreen")!;
   const fullscreenLabel = fullscreenButton.querySelector("span")!;
   fullscreenButton.onclick = async () => {
@@ -117,11 +120,9 @@ function playedFor(ms: number): string {
 }
 
 /// The pad button that opens the menu, as it is printed on the pad in hand.
-/// The home button carries a logo, so it is named.
 async function showMenuKey(cap: HTMLElement): Promise<void> {
   const [button, pads] = await Promise.all([menuPadButton(), padsConnected()]).catch(() => [null, []] as const);
   if (!button) cap.remove();
-  else if (button === "Guide") cap.textContent = "Home";
   else cap.innerHTML = capFace(pads[0]?.family ?? "generic", button);
 }
 

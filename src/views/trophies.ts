@@ -1,7 +1,8 @@
 import { gameTrophies, type Game, type Trophies, type Trophy } from "../api";
 import { fitCovers, pictureOf } from "../components/art";
 import { icon } from "../components/icons";
-import { place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
+import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
+import { rawgCredit } from "../components/rawgCredit";
 import {
   hasTrophies,
   HIDDEN_TROPHY,
@@ -217,7 +218,14 @@ function matches(row: Row): Won[] {
   );
 }
 
-function drawStage(): void {
+/// `top` for another page, which starts at its top.
+function drawStage(top = true): void {
+  const at = stage.scrollTop;
+  keepFocus(stage, fillStage);
+  stage.scrollTop = top ? 0 : at;
+}
+
+function fillStage(): void {
   if (query) {
     const found = rows.flatMap(matches).sort(newestFirst);
     stage.replaceChildren(
@@ -230,22 +238,22 @@ function drawStage(): void {
     const row = rows.find(({ game }) => game.title_id === open);
     stage.replaceChildren(...(row ? gameStage(row) : everyGame()));
   }
-  stage.scrollTop = 0;
 }
 
 function drawRail(): void {
   const words = query.toLowerCase();
   const some = rows.filter((row) => !words || row.game.title.toLowerCase().includes(words) || matches(row).length > 0).sort(inOrder);
-  const total = rows.flatMap(all).filter(({ trophy }) => trophy.unlocked).length;
-  // A game's page can ask for it before anything is read.
-  if (read && !rows.some(({ game }) => game.title_id === open)) open = null;
-  list.replaceChildren(
-    ...(rows.length > 0 ? [railItem(icon("trophy"), "Every game", String(total), open === null, () => openGame(null))] : []),
+  const every = rows.flatMap(all);
+  const total = `${every.filter(({ trophy }) => trophy.unlocked).length}/${every.length}`;
+  const items = [
+    ...(rows.length > 0 ? [railItem(icon("trophy"), "Every game", total, open === null, () => openGame(null))] : []),
     ...(some.length > 0 ? [node("div", "rail-h", "Your PS3 games")] : []),
     ...some.map((row) =>
       railItem(cover(row.game, "thumb"), row.game.title, count(row), row.game.title_id === open, () => openGame(row.game.title_id))
-    )
-  );
+    ),
+  ];
+  keepFocus(list, () => list.replaceChildren(...items));
+  foot.classList.toggle("gone", !rows.some(({ game }) => game.cover_source === "rawg"));
   stopInRail(list.querySelector<HTMLElement>("[aria-current]") ?? list.querySelector<HTMLElement>("button") ?? undefined);
 }
 
@@ -266,22 +274,36 @@ let asked = 0;
 /// Read again each time the page comes up, since the game may have given
 /// one. What is on the screen stays until the answers are there.
 async function arrived(): Promise<void> {
+  hide();
   const ask = ++asked;
   const games = (store.get().games ?? []).filter((game) => game.console === "ps3" && game.set_up);
   const found = await Promise.all(
     games.map(async (game): Promise<Row> => ({ game, trophies: await gameTrophies(game.title_id).catch(() => null) }))
   );
   if (ask !== asked) return;
-  const before = JSON.stringify(rows);
+  const before = JSON.stringify([rows, open]);
   rows = found.filter(({ trophies }) => !trophies || hasTrophies(trophies));
+  // A game's page can ask for its trophies before they are read, so only
+  // here is it known that a game has none.
+  if (!rows.some(({ game }) => game.title_id === open)) open = null;
   const first = !read;
   read = true;
-  if (!first && JSON.stringify(rows) === before) return;
+  if (!first && JSON.stringify([rows, open]) === before) return;
   drawRail();
-  drawStage();
+  drawStage(first);
 }
 
-const { root, head, list, stage } = place("trophies", "Trophies", () => void arrived(), () => pressed.clear());
+/// Hides the hidden trophies pressed again.
+function hide(): void {
+  if (pressed.size === 0) return;
+  pressed.clear();
+  drawStage(false);
+}
+
+const { root, head, list, stage } = place("trophies", "Trophies", () => void arrived(), hide);
+const foot = node("div", "rail-foot gone");
+foot.append(rawgCredit());
+list.after(foot);
 const stopInRail = roving(list);
 head.append(
   searchField("Search trophies", (text) => {

@@ -25,7 +25,7 @@ function hardware({ cpu, gpu, memory, display }: HardwareInfo): HTMLElement {
       gpu?.name ?? "Not detected",
       gpu ? `${bytesToGB(gpu.dedicated_memory_bytes)} GB` : ""
     ),
-    fact("Memory", `${bytesToGB(memory.total_bytes)} GB`),
+    fact("Memory", "", `${bytesToGB(memory.total_bytes)} GB`),
     fact(
       "Display",
       display ? `${display.width} × ${display.height}` : "Not detected",

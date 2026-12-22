@@ -1,6 +1,7 @@
 import { CONSOLE_SHORT, type Console, type Game } from "../api";
 import { pictureOf } from "./art";
 import { icon } from "./icons";
+import { keepFocus } from "./place";
 import { rawgCredit } from "./rawgCredit";
 import { moveWithArrows } from "./sidebar";
 import { byPlay, LIBRARY_SORTS, type LibrarySort } from "../playTime";
@@ -83,7 +84,9 @@ export function renderLibraryRail(): HTMLElement {
       heading.textContent = games.length > 0 && shown.length === 0 ? "No match" : "Your games";
       if (games.length === 0) heading.classList.add("gone");
       const twice = ownedTwice(games);
-      list.replaceChildren(every, heading, ...shown.map((game) => gameItem(game, twice.has(plain(game)))));
+      keepFocus(list, () =>
+        list.replaceChildren(every, heading, ...shown.map((game) => gameItem(game, twice.has(plain(game)))))
+      );
     }
 
     const items = [...list.querySelectorAll<HTMLButtonElement>(".rail-item")];

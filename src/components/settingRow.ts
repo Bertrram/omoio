@@ -123,8 +123,14 @@ export function confirming(label: string, confirm: string, run: () => Promise<vo
     }
     armed = false;
     b.disabled = true;
-    await run();
-    b.textContent = "Done";
+    try {
+      await run();
+      b.textContent = "Done";
+    } catch (err) {
+      console.warn(`Couldn't finish "${label}":`, err);
+      b.textContent = "That didn't work. Try again";
+      b.disabled = false;
+    }
   });
   b.classList.add("danger");
   return b;

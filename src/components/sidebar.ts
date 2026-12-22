@@ -107,7 +107,7 @@ export const RAIL: [string, Entry[]][] = [
         label: "About and updates",
         icon: "info",
         hint: "Which Omoio this is, and newer ones",
-        words: "version release",
+        words: "version release icons licence lucide",
       },
     ],
   ],

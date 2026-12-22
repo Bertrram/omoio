@@ -12,8 +12,6 @@ import {
   gameUpdates,
   listGames,
   refreshCompatibility,
-  getFigurePictures,
-  onFigurePictures,
   removeGame,
   revealFolder,
   stopFigurePictures,
@@ -24,6 +22,7 @@ import {
   type Toy,
 } from "../api";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
+import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
 import { icon, type IconName } from "./icons";
 import type { CatalogueSelection } from "../state";
 import { openGameSettings } from "./gameSettingsSheet";
@@ -34,15 +33,21 @@ import { menuButtonName, pickMenuButton } from "./menuButton";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { PLAY, startsWith } from "./startGame";
-import { hasTrophies, trophyNote, trophyPicture, trophyProgress } from "../trophies";
+import { hasTrophies, TROPHIES_UNREAD, trophyNote, trophyPicture, trophyProgress } from "../trophies";
 import { openUpdates } from "./updatesSheet";
-import { playTimeText, whenLabel } from "../playTime";
+import { playTimeText, whenLabel, whenText } from "../playTime";
 import { sizeText } from "../sizeText";
 import { store, type AppState } from "../state";
 import { openTrophies } from "../views/trophies";
 
 function row(label: string, value: string, tone = ""): string {
   return `<div class="row"><span class="row-k">${label}</span><span class="row-v ${tone}">${value}</span></div>`;
+}
+
+/// "2021-05-01" in a compatibility list, as Omoio writes every other day.
+function reportedOn(day: string): string {
+  const then = new Date(`${day}T00:00`);
+  return Number.isNaN(then.getTime()) ? day : whenText(then);
 }
 
 /// A row's name, and under it what pressing it is for.
@@ -276,6 +281,9 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const list = body.querySelector<HTMLElement>("#detail-list-card")!;
   const listNote = body.querySelector<HTMLElement>("#detail-list-note")!;
   const reveal = body.querySelector<HTMLButtonElement>("#detail-reveal")!;
+  // An answer can come once another game's page is up in this one's place.
+  body.dataset.game = game.title_id;
+  const left = () => body.dataset.game !== game.title_id;
   const valueOf = (id: string) => body.querySelector<HTMLElement>(`#detail-${id} .d-row-v`)!;
 
   // Only what this game's emulator can do. A row with nothing behind it is
@@ -294,8 +302,8 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   settingsTop.classList.toggle("gone", !offers.settings || !game.set_up);
   controls.classList.toggle("gone", !game.set_up);
   controls.onclick = () => {
-    store.setControllerScope(game.title_id);
     store.setView("controller");
+    store.setControllerScope(game.title_id);
   };
 
   if (!game.set_up) {
@@ -425,91 +433,42 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     pictures.querySelector<HTMLElement>(".d-row-h")!.textContent = menu.pictures;
     const picturesBar = pictures.querySelector<HTMLElement>(".d-row-bar")!;
     const picturesFill = pictures.querySelector<HTMLElement>(".d-row-fill")!;
-    const showPictures = (count: number) => {
-      picturesValue.className = count > 0 ? "d-row-v" : "d-row-v ask";
-      picturesValue.textContent = count > 0 ? `${count} pictures` : "Get pictures";
-      pictures.title = count > 0 ? "Read them again" : "";
-      picturesNote.textContent = "";
-    };
-    const countPictures = () =>
-      figurePictures(game.title_id)
-        .then((found) => found.names.length)
-        .catch(() => 0);
-    void countPictures().then(showPictures);
-
+    // On the PS3 Omoio copies a disc image's few files itself; elsewhere the
+    // emulator's own tool makes the copy.
+    const copier = game.console === "ps3" ? "Omoio" : EMULATOR_OF[game.console];
+    let count = 0;
     // A disc image can't be read as it is. The first press says what a
     // temporary copy would take; pressing again makes it, and it is gone
     // again once the pictures are read.
-    const gigabytes = (bytes: number) => `${Math.ceil(bytes / 2 ** 30)} GB`;
-    const sayWithSizes = (parts: (string | number)[]) => {
-      picturesNote.replaceChildren(
-        ...parts.map((part) => {
-          if (typeof part === "string") return document.createTextNode(part);
-          const size = document.createElement("span");
-          size.className = "n";
-          size.textContent = gigabytes(part);
-          return size;
-        })
-      );
-    };
-    let reading = false;
-    let copyAgreed = false;
-    pictures.onclick = async () => {
-      if (reading) {
-        await stopFigurePictures();
-        return;
-      }
-      reading = true;
-      const copy = copyAgreed;
-      copyAgreed = false;
-      picturesValue.className = "d-row-v";
-      picturesValue.innerHTML = `<span class="pct"></span><span class="d-key">Stop</span>`;
-      const pct = picturesValue.querySelector<HTMLElement>(".pct")!;
-      // On the PS3 Omoio copies a disc image's few files itself; elsewhere the
-      // emulator's own tool makes the copy.
-      const copier = game.console === "ps3" ? "Omoio" : EMULATOR_OF[game.console];
-      picturesNote.textContent = copy ? `${copier} is making a temporary copy of the game…` : "Reading the pictures from your game…";
-      picturesFill.style.width = "0%";
-      picturesBar.classList.remove("gone");
-      const unlisten = onFigurePictures((progress) => {
-        if (progress.title_id !== game.title_id || progress.of === 0) return;
-        const done = Math.round((progress.done / progress.of) * 100);
-        picturesFill.style.width = `${done}%`;
-        pct.textContent = `${done}%`;
+    const draw = () => {
+      const read = figureRead(game.title_id);
+      const offered = copyOffered(read);
+      if (read.got !== null) count = read.got;
+      picturesBar.classList.toggle("gone", !read.running);
+      picturesFill.style.width = `${read.percent}%`;
+      picturesValue.className = read.running || (count > 0 && !offered) ? "d-row-v" : "d-row-v ask";
+      picturesValue.textContent = offered ? "Make a copy" : count > 0 ? `${count} pictures` : "Get pictures";
+      pictures.title = count > 0 && !read.running && !offered ? "Read them again" : "";
+      picturesNote.textContent = read.said;
+      if (read.running) {
+        picturesValue.innerHTML = `<span class="pct">${read.percent}%</span><span class="d-key">Stop</span>`;
         picturesNote.textContent =
-          progress.step === "copy" ? `${copier} is making a temporary copy of the game…` : "Reading the pictures from your game…";
-      });
-      try {
-        const got = await getFigurePictures(game.title_id, copy);
-        if ("pictures" in got) {
-          showPictures(got.pictures);
-        } else {
-          showPictures(await countPictures());
-          const { need, free } = got.copy;
-          if (free >= need) {
-            copyAgreed = true;
-            picturesValue.className = "d-row-v ask";
-            picturesValue.textContent = "Make a copy";
-            sayWithSizes([
-              `Make a temporary copy to read the pictures from? The pictures can't be read from the game as it's stored, so ${copier} copies what holds them. That needs `,
-              need,
-              " for a few minutes, and ",
-              free,
-              " is free. Omoio deletes the copy afterwards, and your game stays as it is.",
-            ]);
-          } else {
-            sayWithSizes(["Reading the pictures needs ", need, " free for a few minutes, and ", free, " is free. Free some room first."]);
-          }
-        }
-      } catch (err) {
-        showPictures(await countPictures());
-        picturesNote.textContent = typeof err === "string" ? err : "Couldn't read the pictures. Try again.";
-      } finally {
-        reading = false;
-        picturesBar.classList.add("gone");
-        void unlisten.then((stopListening) => stopListening());
+          read.step === "copy" ? `${copier} is making a temporary copy of the game…` : "Reading the pictures from your game…";
+      } else if (read.copy) {
+        const [need, free] = [gigabytes(read.copy.need), gigabytes(read.copy.free)];
+        picturesNote.textContent = offered
+          ? `Make a temporary copy to read the pictures from? The pictures can't be read from the game as it's stored, so ${copier} copies what holds them. That needs ${need} for a few minutes, and ${free} is free. Omoio deletes the copy afterwards, and your game stays as it is.`
+          : `Reading the pictures needs ${need} free for a few minutes, and ${free} is free. Free some room first.`;
       }
     };
+    followRead(pictures, draw);
+    void figurePictures(game.title_id)
+      .then((found) => {
+        count = found.names.length;
+        draw();
+      })
+      .catch(() => {});
+    pictures.onclick = () => void (figureRead(game.title_id).running ? stopFigurePictures() : readFigures(game.title_id));
   }
   startsWith(play, note, game);
 
@@ -527,8 +486,12 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     });
 
   const showSaves = async () => {
-    const [hasSaves, backups] = await gameSaves(game.title_id);
-    valueOf("saves").textContent = !hasSaves
+    const found = await gameSaves(game.title_id).catch(() => null);
+    if (left()) return;
+    const [hasSaves, backups] = found ?? [true, []];
+    valueOf("saves").textContent = !found
+      ? "Couldn't be read"
+      : !hasSaves
       ? "None yet"
       : backups.length === 0
         ? "Not backed up"
@@ -544,16 +507,16 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   // and no Nintendo game does.
   const trophyCard = body.querySelector<HTMLElement>("#detail-trophies")!;
   const showTrophies = async () => {
-    const trophies = await gameTrophies(game.title_id);
-    if (!hasTrophies(trophies)) return;
+    const trophies = await gameTrophies(game.title_id).catch(() => null);
+    if (left() || (trophies && !hasTrophies(trophies))) return;
     trophyCard.classList.remove("gone");
     const inside = trophyCard.querySelector<HTMLElement>(".card-b")!;
     const all = trophyCard.querySelector<HTMLButtonElement>("#detail-trophies-all")!;
     all.onclick = () => openTrophies(game.title_id);
-    if (trophies.sets.length === 0) {
+    if (!trophies?.sets.length) {
       all.classList.add("gone");
       inside.innerHTML = `<div class="note plain"></div>`;
-      inside.querySelector(".note")!.textContent = trophyNote(trophies);
+      inside.querySelector(".note")!.textContent = trophies ? trophyNote(trophies) : TROPHIES_UNREAD;
       return;
     }
     const { text, percent } = trophyProgress(trophies);
@@ -586,17 +549,13 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const getList = body.querySelector<HTMLButtonElement>("#detail-compat-get")!;
   const showCompat = async () => {
     const result = await gameCompatibility(game.title_id);
+    if (left()) return;
     badge.textContent = result.label;
     badge.className = `status ${result.tone}`;
     compat.classList.remove("gone");
     runs.classList.remove("gone");
     compatNote.textContent = result.explanation;
-    if (result.checked) {
-      const checked = document.createElement("span");
-      checked.className = "mono";
-      checked.textContent = result.checked;
-      compatNote.append(" Last reported ", checked, ".");
-    }
+    if (result.checked) compatNote.append(` Last reported ${reportedOn(result.checked)}.`);
     // Only offered when it would do something: the list is missing, or old
     // enough that a game's result may have moved on.
     getList.classList.toggle("gone", !result.stale);
@@ -624,7 +583,8 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   }
 
   const showPackCount = async () => {
-    const packs = await communityPacks(game.title_id);
+    const packs = await communityPacks(game.title_id).catch(() => null);
+    if (!packs || left()) return;
     const value = valueOf("packs");
     // Not downloaded yet, the row offers it rather than reporting a lack.
     // Packs that come with the emulator can't be downloaded on their own.
@@ -640,10 +600,12 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const showSettingsCount = async () => {
     try {
       const { chosen } = await gameSettings(game.title_id);
+      if (left()) return;
       const changed = Object.keys(chosen).length;
       settingsRow.disabled = settingsTop.disabled = false;
       valueOf("settings").textContent = changed === 0 ? "Default" : `${changed} changed`;
     } catch (err) {
+      if (left()) return;
       // A Wii U disc image's settings are filed under an id only known once
       // the game has run, which the message says.
       settingsRow.disabled = settingsTop.disabled = true;
@@ -756,7 +718,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   if (release && listing.features.compatibility) {
     void gameCompatibility(release.title_id).then((compat) => {
       if (compat.checked && compat.label === listing.status.label) {
-        compatNote.textContent = `${listing.status.explanation} Last reported ${compat.checked}.`;
+        compatNote.textContent = `${listing.status.explanation} Last reported ${reportedOn(compat.checked)}.`;
       }
     });
   }

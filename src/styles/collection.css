@@ -14,16 +14,25 @@
   container-type: inline-size;
   overflow-y: auto;
   padding: var(--s5);
-  scroll-padding: var(--s5);
+  scroll-padding: 76px var(--s5) var(--s5);
   scrollbar-width: thin;
   scrollbar-color: var(--line2) transparent;
 }
 .collection.with-drawer .stage {
   margin-right: var(--drawer);
 }
+/* Stays in reach while the page under it goes. */
 .collection .stage-h {
-  align-items: center;
-  margin: 0 0 var(--s4);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: calc(-1 * var(--s5)) calc(-1 * var(--s5)) 0;
+  padding: var(--s5) var(--s5) var(--s4);
+  background: var(--void);
+}
+/* Lines of text wider than this are hard to follow across. */
+.trophies .stage > :not(.stage-h) {
+  max-width: 1100px;
 }
 .collection .stage-h .select {
   margin-left: auto;
@@ -156,6 +165,17 @@
   object-fit: contain;
 }
 
+@container (min-width: 1200px) {
+  .fig-hero {
+    height: 260px;
+    background: radial-gradient(48% 150% at 66% 60%, var(--glow), var(--panel));
+  }
+  .fig-hero-art {
+    width: 340px;
+    height: 340px;
+    margin-right: 22%;
+  }
+}
 /* No room beside the drawer in a small window. */
 @container (max-width: 520px) {
   .fig-hero {
@@ -246,6 +266,11 @@
 .fig-art.not img {
   filter: grayscale(0.6);
   opacity: 0.5;
+}
+/* A page with nothing saved has nothing to stand back from. */
+.figs:not(:has(> .fig:not(.not))) .fig-art.not img {
+  filter: grayscale(0.35);
+  opacity: 0.7;
 }
 .fig-art.not > svg {
   color: var(--dim);
@@ -561,6 +586,12 @@
   border-radius: var(--r-l);
   background: var(--panel);
 }
+.tro-cover,
+.tro-thumb {
+  background: var(--raise);
+  outline: 1px solid var(--line2);
+  outline-offset: -1px;
+}
 .tro-cover {
   flex: none;
   position: relative;
@@ -752,10 +783,9 @@ button.tro:active {
 }
 .tro-when {
   flex: none;
-  width: 96px;
+  width: 124px;
   color: var(--mute);
-  font-family: var(--mono);
-  font-size: var(--fs-label);
+  font-size: var(--fs-small);
   text-align: right;
 }
 .tro.not .tro-when {

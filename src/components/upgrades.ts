@@ -1,8 +1,6 @@
 import "../styles/upgrades.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
-  getFigurePictures,
-  onFigurePictures,
   skylanderUpgrades,
   stopFigurePictures,
   type SkylanderUpgrade,
@@ -13,6 +11,7 @@ import { nearest } from "../bigpicture/focus";
 import { image, node } from "../menu/dom";
 import { playTimeText } from "../playTime";
 import { skylanderElement, skylanderPicture } from "../skylanders";
+import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
 import { icon } from "./icons";
 
 /// A Skylander's upgrades as a page of their own, as the game's upgrade menu
@@ -123,59 +122,28 @@ export function upgradeLanded(el: HTMLElement): void {
   page.querySelector(".up-say")!.replaceChildren(head, ...(one.description ? [text] : []));
 }
 
-/// What to do once a game's pictures have been got: draw the page now on
-/// show again.
-let read: () => void = () => {};
-/// The line that offers to get them, one for each game, kept while a read
-/// goes on so that a page drawn anew still has it.
-const offers = new Map<string, HTMLElement>();
-
-function offer({ title_id: id, title, again }: NonNullable<SkylanderUpgrades["read_from"]>, nav: boolean): HTMLElement {
-  const kept = offers.get(id);
-  if (kept) return kept;
+/// Offers to get a game's pictures, and `again` once they are there.
+function offer({ title_id: id, title, again: older }: NonNullable<SkylanderUpgrades["read_from"]>, again: () => void, nav: boolean): HTMLElement {
   const line = node("div", "up-offer");
-  const words = node("p", "", again ? `Get the pictures from ${title} again to see what these upgrades are.` : `Get the pictures from ${title} to see what these upgrades are.`);
+  const words = node("p", "");
   words.setAttribute("role", "status");
-  const label = again ? "Get pictures again" : "Get pictures";
-  const button = node("button", `small-btn${nav ? " nav" : ""}`, label);
+  const button = node("button", `small-btn${nav ? " nav" : ""}`);
   button.dataset.key = "upgrade:get";
   line.append(words, button);
-
-  const size = (bytes: number) => `${Math.ceil(bytes / 2 ** 30)} GB`;
-  let reading = false;
-  let copy = false;
-  button.onclick = async () => {
-    if (reading) return stopFigurePictures();
-    reading = true;
-    offers.set(id, line);
-    const agreed = copy;
-    copy = false;
-    button.textContent = "Stop";
-    const say = (step: "copy" | "read", done: string) => {
-      words.textContent = `${step === "copy" ? "Making a temporary copy of the game…" : "Reading the pictures from your game…"} ${done}`;
-    };
-    say(agreed ? "copy" : "read", "");
-    const stopListening = onFigurePictures(({ title_id: which, step, done, of }) => {
-      if (which === id && of > 0) say(step, `${Math.round((done / of) * 100)}%`);
-    });
-    try {
-      const got = await getFigurePictures(id, agreed);
-      if ("pictures" in got) {
-        offers.delete(id);
-        return read();
-      }
-      const { need, free } = got.copy;
-      copy = free >= need;
-      words.textContent = `The pictures can't be read from the game as it's stored. A temporary copy needs ${size(need)} for a few minutes, and ${size(free)} is free.`;
-      button.textContent = copy ? "Make a copy" : label;
-    } catch (err) {
-      words.textContent = typeof err === "string" ? err : "Couldn't read the pictures. Try again.";
-      button.textContent = label;
-    } finally {
-      reading = false;
-      void stopListening.then((stop) => stop());
-    }
-  };
+  let was = figureRead(id).got;
+  followRead(line, () => {
+    const read = figureRead(id);
+    if (read.got !== null && was === null) return again();
+    was = read.got;
+    const label = older ? "Get pictures again" : "Get pictures";
+    button.textContent = read.running ? "Stop" : copyOffered(read) ? "Make a copy" : label;
+    words.textContent = read.running
+      ? `${read.step === "copy" ? "Making a temporary copy of the game…" : "Reading the pictures from your game…"} ${read.percent}%`
+      : read.copy
+        ? `The pictures can't be read from the game as it's stored. A temporary copy needs ${gigabytes(read.copy.need)} for a few minutes, and ${gigabytes(read.copy.free)} is free.`
+        : read.said || `Get the pictures from ${title}${older ? " again" : ""} to see what these upgrades are.`;
+  });
+  button.onclick = () => void (figureRead(id).running ? stopFigurePictures() : readFigures(id));
   return line;
 }
 
@@ -199,7 +167,6 @@ export async function findUpgrades(figure: UsedSkylander): Promise<Found | null>
 export function upgradesPage({ figure, known }: Found, again: () => void, nav = false): HTMLElement {
   const page = node("section", "up");
   page.setAttribute("aria-label", `${figure.name}'s upgrades`);
-  read = again;
   const of = (kind: SkylanderUpgrade["kind"], side: Side | null = null) => known.upgrades.filter((one) => one.kind === kind && one.path === side);
   const { path } = figure;
 
@@ -255,7 +222,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   say.setAttribute("aria-live", "polite");
   const body = node("div", "up-tree");
   body.append(top, fork, ways);
-  page.append(head, ...(known.read_from ? [offer(known.read_from, nav)] : []), body, say);
+  page.append(head, ...(known.read_from ? [offer(known.read_from, again, nav)] : []), body, say);
 
   const cards = [...body.querySelectorAll<HTMLElement>(".up-one")];
   const first = body.querySelector<HTMLElement>(FIRST)!;

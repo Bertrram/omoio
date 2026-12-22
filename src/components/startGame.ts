@@ -6,14 +6,34 @@ import { store } from "../state";
 /// What goes inside every Play button.
 export const PLAY = `${icon("play")}<span>Play</span>`;
 
+/// The game being started, which can take a while with an emulator to set up,
+/// and every Play button there is. A page drawn again or left meanwhile has
+/// another button for the same game.
+let starting: string | null = null;
+let plays: WeakRef<HTMLButtonElement>[] = [];
+
+function showStarting(play: HTMLButtonElement): void {
+  const now = starting !== null && play.dataset.starts === starting;
+  play.disabled = now || play.dataset.ready !== "true";
+  play.querySelector("span")!.textContent = now ? "Starting…" : "Play";
+}
+
+function setStarting(titleId: string | null): void {
+  starting = titleId;
+  plays = plays.filter((each) => each.deref());
+  for (const each of plays) showStarting(each.deref()!);
+}
+
 /// Makes `play` start a game, with everything that can come before it: a
 /// warning when nobody can answer the game, the firmware a PS3 game needs,
 /// and what went wrong. All of it is said in `note`. The library and a game's
 /// page both start games through here. With `askedAbove` the page asks for the
 /// firmware already, so the note does only once a start has failed.
 export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Game, askedAbove = false): void {
-  const label = play.querySelector("span")!;
-  play.disabled = !game.available;
+  play.dataset.starts = game.title_id;
+  play.dataset.ready = String(game.available);
+  plays.push(new WeakRef(play));
+  showStarting(play);
 
   // A PS3 game won't start without the firmware, so that is said before Play
   // is pressed, with the way to add it right here. Only once RPCS3 is there,
@@ -32,14 +52,15 @@ export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Gam
   }
 
   const start = async () => {
-    play.disabled = true;
-    label.textContent = "Starting…";
+    setStarting(game.title_id);
     note.textContent = "";
     try {
       await launchGame(game.title_id);
       store.setSelected(null);
     } catch (err) {
-      note.textContent = typeof err === "string" ? err : "Couldn't start this game.";
+      const why = typeof err === "string" ? err : "Couldn't start this game.";
+      note.textContent = why;
+      if (!note.isConnected) store.setNotice(why);
       // The firmware can go missing or be removed outside Omoio, which leaves
       // the version read at startup behind. Asking again after a failed start
       // still shows the way to add it.
@@ -48,8 +69,7 @@ export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Gam
         if (store.get().firmwareVersion !== null) store.setFirmwareVersion(null);
       }
     } finally {
-      label.textContent = "Play";
-      play.disabled = false;
+      setStarting(null);
     }
   };
 

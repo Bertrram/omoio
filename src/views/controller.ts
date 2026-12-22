@@ -503,14 +503,11 @@ export async function renderController(): Promise<View> {
   head.className = "pad-top";
   const status = document.createElement("div");
   status.className = "pad-status";
-  const plugged = view.players.filter((p) => p.connected).length;
   status.textContent = !view.saved
     ? "Nothing saved yet. Pressing Play sets up these four players."
     : scope && !view.own
       ? "This game uses the layout for every game. Changing a button gives it its own."
-      : plugged === 0
-        ? "No pads plugged in. Each player waits for theirs."
-        : `${plugged} of ${view.players.length} players have their pad plugged in.`;
+      : "";
 
   const actions = document.createElement("div");
   actions.className = "row-actions";

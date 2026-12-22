@@ -546,9 +546,10 @@ function ask(next: Question): void {
   yes.textContent = next.confirm;
   const no = navButton("bp-btn", "question:no", closeModal);
   no.textContent = "Cancel";
-  actions.append(yes, no);
+  actions.append(no, yes);
   card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
-  openModal(card, { cancel: closeModal }, yes);
+  // On Cancel, so a press meant for the screen before answers nothing.
+  openModal(card, { cancel: closeModal }, no);
 }
 
 function pick(title: string, choices: Choice[], chosen: string): Promise<string | null> {
@@ -1180,11 +1181,12 @@ function render(entering: boolean): void {
 /// What the screens are drawn from, so a change elsewhere in the app that
 /// doesn't touch them never redraws them.
 function drawnFrom(): string {
-  const { games: all, playing, suspended, rpcs3Version, firmwareVersion } = store.get();
+  const { games: all, playing, suspended, showsSkylanders, rpcs3Version, firmwareVersion } = store.get();
   return JSON.stringify([
     all?.map((game) => [game.title_id, game.title, game.cover, game.available, game.set_up, game.played_seconds]),
     playing?.title_id,
     suspended,
+    showsSkylanders,
     quitting,
     rpcs3Version,
     firmwareVersion,
@@ -1290,7 +1292,9 @@ export function renderBigPicture(): HTMLElement {
     refused = message;
   });
 
-  void onGameStopped(() => {
+  void onGameStopped((stopped) => {
+    // The game before, stopped to make room for the one starting.
+    if (starting && stopped.title_id !== starting.title_id) return;
     const cancelled = stopping;
     const why = refused;
     refused = null;

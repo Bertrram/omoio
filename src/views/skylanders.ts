@@ -13,7 +13,7 @@ import {
   type Villain,
 } from "../api";
 import { icon } from "../components/icons";
-import { place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
+import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
 import { openUpgrades } from "../components/upgrades";
 import { image, node, svg } from "../menu/dom";
@@ -156,7 +156,7 @@ function inOrder(a: Entry, b: Entry): number {
   const rank = ({ used: [best], figure, villain }: Entry): number => {
     if (sort === "time") return -(best?.seconds ?? -1);
     if (sort === "level") return -(best?.experience ?? -1);
-    if (sort === "used") return best?.last_used ? -new Date(...best.last_used).getTime() : 0;
+    if (sort === "used") return best?.last_used ? -dayOf(best.last_used).getTime() : 0;
     if (sort === "element") return ELEMENTS.findIndex(([element]) => element === (figure ?? villain)?.element) + 1 || ELEMENTS.length + 1;
     return 0;
   };
@@ -168,7 +168,11 @@ function inOrder(a: Entry, b: Entry): number {
 }
 
 function lastUsed({ last_used: day }: UsedSkylander): string | null {
-  return day && whenText(new Date(day[0], day[1] - 1, day[2]));
+  return day && whenText(dayOf(day));
+}
+
+function dayOf([year, month, day]: [number, number, number]): Date {
+  return new Date(year, month - 1, day);
 }
 
 /// "Level 12 · 2 h 5 min".
@@ -370,12 +374,13 @@ function details(entry: Entry): HTMLElement[] {
 function fillDrawer(entry: Entry): void {
   const at = drawer.scrollTop;
   drawer.setAttribute("aria-label", entry.name);
-  drawer.replaceChildren(...details(entry));
+  keepFocus(drawer, () => drawer.replaceChildren(...details(entry)));
   drawer.scrollTop = at;
 }
 
 function show(entry: Entry | null): void {
   if (entry?.key !== open) file = null;
+  const was = open;
   open = entry?.key ?? null;
   // Its button is about to go with the drawer.
   const had = drawer.contains(document.activeElement);
@@ -388,6 +393,9 @@ function show(entry: Entry | null): void {
   for (const each of stage.querySelectorAll<HTMLElement>(".fig")) {
     each.setAttribute("aria-pressed", String(each.dataset.key === open));
   }
+  // The tiles are laid out anew beside the drawer, which can take the one
+  // picked, or the one just closed, off the screen.
+  stage.querySelector(`.fig[data-key="${CSS.escape(entry?.key ?? was ?? "")}"]`)?.scrollIntoView({ block: "nearest" });
   if (had) (entry ? drawer.querySelector<HTMLElement>(".fig-close") : stage.querySelector<HTMLElement>('.fig[tabindex="0"]'))?.focus();
 }
 
@@ -405,17 +413,23 @@ function drawRail(): void {
     return [
       railItem(mark, label, text, of === section, () => {
         section = of;
+        drawKept();
         drawStage(true);
       }),
     ];
   };
   const elements = [...ELEMENTS, ["kaos", "Kaos"] as const].flatMap(([id, label]) => item(id, symbol(id), label));
   const also = ALSO.flatMap(([kind, label]) => item(kind, kindMark(kind), label));
-  if (section !== "every" && count(section)[1] === 0) section = "every";
-  list.replaceChildren(
-    ...item("every", icon("layout-grid"), "Every element"),
-    ...(elements.length > 0 ? [node("div", "rail-h", "Elements"), ...elements] : []),
-    ...(also.length > 0 ? [node("div", "rail-h", "Also"), ...also] : [])
+  if (section !== "every" && count(section)[1] === 0) {
+    section = "every";
+    drawKept();
+  }
+  keepFocus(list, () =>
+    list.replaceChildren(
+      ...item("every", icon("layout-grid"), "Every element"),
+      ...(elements.length > 0 ? [node("div", "rail-h", "Elements"), ...elements] : []),
+      ...(also.length > 0 ? [node("div", "rail-h", "Also"), ...also] : [])
+    )
   );
   stopInRail(list.querySelector<HTMLElement>("[aria-current]") ?? undefined);
 }
@@ -444,7 +458,6 @@ function drawStage(top: boolean): void {
       select("Sort", SKYLANDER_SORTS, sort, (next) => {
         sort = next;
         drawStage(true);
-        stage.querySelector<HTMLElement>(".stage-h select")?.focus();
       })
     );
   }
@@ -465,7 +478,7 @@ function drawStage(top: boolean): void {
   else if (saved === 0 && kept !== "not")
     parts.push(emptyState("No figures saved yet", "Open the portal menu in a Skylanders game and pick a character. It is saved here."));
   else parts.push(emptyState("Every one is saved", "There is nothing here you don't have."));
-  stage.replaceChildren(...parts);
+  keepFocus(stage, () => stage.replaceChildren(...parts));
   stage.scrollTop = top ? 0 : at;
 }
 
@@ -481,6 +494,26 @@ function drawGames(): void {
       drawRail();
       drawStage(true);
     })
+  );
+}
+
+/// Which of them to show. A villain is caught rather than saved.
+function drawKept(): void {
+  const word = section === "villain" ? "caught" : "saved";
+  keptSpot.replaceChildren(
+    segmented<Kept>(
+      "Show",
+      [
+        ["all", "All"],
+        ["saved", word === "caught" ? "Caught" : "Saved"],
+        ["not", `Not ${word}`],
+      ],
+      kept,
+      (next) => {
+        kept = next;
+        drawStage(true);
+      }
+    )
   );
 }
 
@@ -510,25 +543,15 @@ async function arrived(): Promise<void> {
 const { root, head, list, stage, drawer } = place("skylanders", "Skylanders", () => void arrived(), () => show(null));
 const stopInRail = roving(list);
 const gameSpot = node("div", "rail-game");
+const keptSpot = node("div", "");
 head.append(
   searchField("Search Skylanders", (text) => {
     query = text;
     drawStage(true);
   }),
   gameSpot,
-  segmented<Kept>(
-    "Show",
-    [
-      ["all", "All"],
-      ["saved", "Saved"],
-      ["not", "Not saved"],
-    ],
-    kept,
-    (next) => {
-      kept = next;
-      drawStage(true);
-    }
-  )
+  keptSpot
 );
+drawKept();
 
 export const skylandersPlace = root;

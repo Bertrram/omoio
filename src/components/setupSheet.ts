@@ -64,21 +64,21 @@ export async function openSetupIfNeeded(): Promise<void> {
   requestAnimationFrame(() => scrim.classList.add("on"));
 
   const ended = new Map<Step, Ended>();
-  for (const step of steps) {
-    // Without a PS3 game among them its two steps go once that is known.
-    if (step.ps3 && !chosen.has("ps3")) continue;
-    const shown = steps.filter((one) => !one.ps3 || ended.size === 0 || chosen.has("ps3"));
-    list.replaceChildren(...shown.map((one, at) => stepItem(one.name, at + 1, one === step ? "now" : ended.get(one))));
-    body.replaceChildren();
-    body.scrollTop = 0;
-    ended.set(step, await step.run(body));
-  }
-
   try {
+    for (const step of steps) {
+      // Without a PS3 game among them its two steps go once that is known.
+      if (step.ps3 && !chosen.has("ps3")) continue;
+      const shown = steps.filter((one) => !one.ps3 || ended.size === 0 || chosen.has("ps3"));
+      list.replaceChildren(...shown.map((one, at) => stepItem(one.name, at + 1, one === step ? "now" : ended.get(one))));
+      body.replaceChildren();
+      body.scrollTop = 0;
+      ended.set(step, await step.run(body));
+    }
     await finishSetup();
   } catch (err) {
     // Asked again next time, which beats a sheet that can't be left.
-    console.error("Couldn't remember that set-up is done:", err);
+    console.error("Couldn't finish setting up:", err);
+    store.setNotice("Couldn't finish setting up. What is missing is listed here, and Omoio asks again next time it starts.");
   }
   app.inert = false;
   scrim.classList.remove("on");

@@ -33,18 +33,11 @@ type Emulator = {
   /// The emulator's own icon, unchanged from its project. Each keeps its
   /// project's licence; src/icons/emulators/NOTICE.md says whose and which.
   icon: string;
-  /// One hue per family, so the grid reads by maker and kind at a glance.
-  hue: number;
   needs?: string;
   /// The console Omoio runs it for, when Omoio can install it. Dolphin is
   /// known by the Wii, the first of its two.
   runs?: Console;
 };
-
-const SONY_HOME = 222;
-const SONY_HANDHELD = 190;
-const NINTENDO_HOME = 352;
-const NINTENDO_HANDHELD = 268;
 
 /// The most starred emulators on GitHub, counted on 11 September 2026.
 /// Stars are the one measure of popularity anyone can check, which is why they
@@ -56,25 +49,21 @@ const NINTENDO_HANDHELD = 268;
 /// games already decrypted, and a PS4 game someone bought is locked to Sony's
 /// keys (Bertram dropped it, 2 October 2026).
 const EMULATORS: Emulator[] = [
-  { name: "RPCS3", console: "PlayStation 3", icon: rpcs3Icon, hue: SONY_HOME, runs: "ps3" },
-  { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, hue: SONY_HOME, needs: "Your own BIOS" },
-  { name: "Dolphin", console: "Wii and GameCube", icon: dolphinIcon, hue: NINTENDO_HOME, runs: "wii" },
-  { name: "PPSSPP", console: "PSP", icon: ppssppIcon, hue: SONY_HANDHELD },
-  { name: "DuckStation", console: "PlayStation", icon: duckstationIcon, hue: SONY_HOME, needs: "Your own BIOS" },
-  { name: "Cemu", console: "Wii U", icon: cemuIcon, hue: NINTENDO_HOME, runs: "wiiu" },
-  { name: "mGBA", console: "Game Boy Advance", icon: mgbaIcon, hue: NINTENDO_HANDHELD },
-  { name: "Vita3K", console: "PS Vita", icon: vita3kIcon, hue: SONY_HANDHELD, needs: "Your own firmware" },
-  { name: "melonDS", console: "Nintendo DS", icon: melondsIcon, hue: NINTENDO_HANDHELD },
+  { name: "RPCS3", console: "PlayStation 3", icon: rpcs3Icon, runs: "ps3" },
+  { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, needs: "Your own BIOS" },
+  { name: "Dolphin", console: "Wii and GameCube", icon: dolphinIcon, runs: "wii" },
+  { name: "PPSSPP", console: "PSP", icon: ppssppIcon },
+  { name: "DuckStation", console: "PlayStation", icon: duckstationIcon, needs: "Your own BIOS" },
+  { name: "Cemu", console: "Wii U", icon: cemuIcon, runs: "wiiu" },
+  { name: "mGBA", console: "Game Boy Advance", icon: mgbaIcon },
+  { name: "Vita3K", console: "PS Vita", icon: vita3kIcon, needs: "Your own firmware" },
+  { name: "melonDS", console: "Nintendo DS", icon: melondsIcon },
 ];
 
-/// The emulator's icon on a faint tile in its family's colour, so the grid
-/// still reads by maker and kind at a glance. The colours are worked out from
-/// the hue, the same way the library's placeholder art is.
+/// The emulator's icon on one plain tile, so the icons bring the colour.
 function badge(emulator: Emulator): HTMLElement {
   const tile = document.createElement("div");
   tile.className = "emu-badge";
-  tile.style.background = `radial-gradient(circle at 50% 35%, hsl(${emulator.hue} 55% 30% / 0.55), hsl(${emulator.hue} 60% 12% / 0.35))`;
-  tile.style.borderColor = `hsl(${emulator.hue} 55% 42% / 0.4)`;
   const icon = document.createElement("img");
   icon.src = emulator.icon;
   // The name sits right beside it, so the picture says nothing more.
@@ -197,6 +186,7 @@ async function dolphinRows(): Promise<HTMLElement[]> {
         store.redraw();
       } catch (err) {
         account.say(failed(err));
+      } finally {
         b.disabled = false;
       }
     })

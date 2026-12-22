@@ -27,9 +27,10 @@ import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
 import { watchForDroppedGames } from "./components/dropZone";
-import { store, type ViewId } from "./state";
+import { store, type AppState, type ViewId } from "./state";
+import { clearSearch, keepFocus } from "./components/place";
 import { renderTitlebar } from "./components/titlebar";
-import { isSettings, renderSidebar } from "./components/sidebar";
+import { isSettings, RAIL, renderSidebar } from "./components/sidebar";
 import { gameOnPage, renderDetail, renderGamePage } from "./components/detail";
 import { renderLibraryRail } from "./components/libraryRail";
 import { renderCatalogueRail } from "./components/catalogueRail";
@@ -45,7 +46,7 @@ import { renderSystem } from "./views/system";
 import { renderLogs } from "./views/logs";
 import { renderSettings } from "./views/settings";
 import { renderSettingsSearch } from "./views/settingsSearch";
-import type { View } from "./views/view";
+import { emptyState, type View } from "./views/view";
 
 /// Every view drawn afresh when something changes. Skylanders and trophies
 /// are places of their own, which keep themselves up to date.
@@ -95,6 +96,26 @@ app.append(renderTitlebar(), shell, renderBigPicture());
 
 let renderToken = 0;
 let pageShown: string | null = null;
+/// What the page of settings on screen was drawn from. Games coming in change
+/// none but Files, and drawing the others again would take what is being
+/// typed in them.
+let settingsFrom: unknown[] | null = null;
+/// The game just left, whose tile gets the keyboard back.
+let gameLeft: string | null = null;
+/// Where the keyboard was when Big Picture opened.
+let beforeBigPicture: HTMLElement | null = null;
+
+/// A page that couldn't be drawn, with the way to try again.
+function failedPage({ view, settingsPage }: AppState): View {
+  const entry = RAIL.flatMap(([, entries]) => entries).find((one) => one.view === view && (!one.page || one.page === settingsPage));
+  const content = emptyState("Couldn't show this page", "Something it needs didn't answer.");
+  const again = document.createElement("button");
+  again.className = "btn";
+  again.textContent = "Try again";
+  again.onclick = () => store.redraw();
+  content.append(again);
+  return { title: entry?.label ?? "Catalogue", subtitle: "", content };
+}
 
 store.subscribe((state) => {
   // Big Picture draws its own screens over all of this, so the desktop is
@@ -102,8 +123,15 @@ store.subscribe((state) => {
   document.body.classList.toggle("bp-on", state.bigPicture);
   if (state.bigPicture) {
     renderToken++;
+    settingsFrom = null;
+    beforeBigPicture ??= document.activeElement as HTMLElement | null;
     return;
   }
+  // Only from Big Picture itself, which is hidden by now.
+  if (beforeBigPicture && !state.playing && (document.activeElement === document.body || document.activeElement?.closest(".bp"))) {
+    beforeBigPicture.focus({ preventScroll: true });
+  }
+  beforeBigPicture = null;
 
   // While a game runs, its picture covers everything below the bar at the
   // top, which holds the controls for it.
@@ -111,6 +139,8 @@ store.subscribe((state) => {
   main.classList.toggle("gone", state.playing !== null || !draw);
   if (state.playing || !draw) {
     renderToken++;
+    settingsFrom = null;
+    if (state.playing) gameLeft = state.playing.title_id;
     content.replaceChildren();
     return;
   }
@@ -121,14 +151,24 @@ store.subscribe((state) => {
 
   const search = isSettings(state.view) ? state.settingsSearch.trim() : "";
   const token = ++renderToken;
-  Promise.resolve(search ? renderSettingsSearch() : draw()).then((view) => {
+  const from =
+    state.view === "settings" && !search
+      ? [state.settingsPage, store.redraws, state.settingsPage === "files" && state.games]
+      : null;
+  if (from && settingsFrom?.every((value, at) => value === from[at])) return;
+  const show = (view: View) => {
     if (token !== renderToken || store.get().playing) return;
+    settingsFrom = from;
     viewTitle.textContent = view.title;
     viewSub.textContent = view.subtitle;
     stageHead.classList.toggle("gone", Boolean(view.bare));
     content.classList.toggle("bare", Boolean(view.bare));
     // The library hands back the same page when nothing in it changed.
-    if (content.firstChild !== view.content) content.replaceChildren(view.content);
+    if (content.firstChild !== view.content) keepFocus(content, () => content.replaceChildren(view.content));
+    if (gameLeft && document.activeElement === document.body) {
+      content.querySelector<HTMLElement>(`.card[data-game="${CSS.escape(gameLeft)}"]`)?.focus({ preventScroll: true });
+    }
+    gameLeft = null;
     // A page opens at its top, and so does the catalogue narrowed another
     // way. Redrawing the one on screen leaves it where it was scrolled to.
     const page = search
@@ -140,7 +180,14 @@ store.subscribe((state) => {
           : state.view;
     if (page !== pageShown) content.scrollTop = 0;
     pageShown = page;
-  });
+  };
+  Promise.resolve()
+    .then(() => (search ? renderSettingsSearch() : draw()))
+    .then(show)
+    .catch((err: unknown) => {
+      console.error(`Couldn't draw ${state.view}:`, err);
+      show(failedPage(state));
+    });
 });
 
 // The keys leave a game, Big Picture and an open sheet alone, and a page
@@ -157,7 +204,7 @@ document.addEventListener("keydown", (event) => {
     if (!search) return;
     event.preventDefault();
     search.select();
-  } else if (event.key === "Escape") {
+  } else if (event.key === "Escape" && !clearSearch()) {
     if (view === "library") store.setSelected(null);
     if (view === "catalogue") store.setCatalogueSelected(null);
   }

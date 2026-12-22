@@ -271,8 +271,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     if (menus.length > 0 && controllers) {
       const known = controllers;
       const current = h("span", "bp-row-value bp-caps");
-      // Called the Home button in every line about it, whatever the pad prints.
-      current.innerHTML = known.portal === "Guide" ? cap("Guide").replace("Guide", "Home") : cap(known.portal);
+      current.innerHTML = cap(known.portal);
       // "Portal and base menus" for a library with more than one.
       const names = together(menus.map((menu) => menu.short));
       const label = menus.length === 1 ? menus[0].label : `${names.charAt(0).toUpperCase()}${names.slice(1)} menus`;
