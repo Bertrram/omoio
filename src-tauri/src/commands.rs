@@ -122,10 +122,23 @@ pub fn get_games_folder(app: AppHandle) -> Result<Option<String>, String> {
         .map(|p| p.to_string_lossy().into_owned()))
 }
 
+/// Not a folder inside Omoio's own, which go with it when it is uninstalled.
 #[tauri::command]
 pub fn set_games_folder(app: AppHandle, path: String) -> Result<(), String> {
-    let file = settings_path(&app)?;
-    Settings::edit(&file, |settings| settings.games_folder = Some(PathBuf::from(path)))
+    let path = PathBuf::from(path);
+    let local = app.path().local_data_dir().map_err(|e| e.to_string())?;
+    if is_inside(&path, &local.join("Omoio")) || is_inside(&path, &omoio_data_dir(&app)?) {
+        return Err("That's one of Omoio's own folders, which go when it's uninstalled. Choose another one.".to_string());
+    }
+    Settings::edit(&settings_path(&app)?, |settings| settings.games_folder = Some(path))
+}
+
+fn is_inside(folder: &Path, own: &Path) -> bool {
+    // As Windows has them: capitals don't matter, and a folder may be a link
+    // to another.
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let lower = |path: PathBuf| PathBuf::from(path.to_string_lossy().to_lowercase());
+    lower(real(folder)).starts_with(lower(real(own)))
 }
 
 #[tauri::command]
@@ -2395,4 +2408,37 @@ pub fn stop_figure_pictures() {
 #[tauri::command]
 pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
     crate::pads::held(&device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_games_folder_is_never_one_that_goes_with_omoio() {
+        let dir = std::env::temp_dir().join(format!("omoio-own-folder-{}", std::process::id()));
+        let own = dir.join("Omoio");
+        std::fs::create_dir_all(own.join("Games")).unwrap();
+        std::fs::create_dir_all(dir.join("Omoio games")).unwrap();
+        assert!(is_inside(&own, &own));
+        assert!(is_inside(&own.join("Games"), &own));
+        assert!(is_inside(&dir.join("OMOIO").join("games"), &own));
+        assert!(!is_inside(&dir.join("Omoio games"), &own));
+        assert!(!is_inside(&dir, &own));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The install folder is one the user can type, so the uninstaller may
+    /// only empty folders Omoio makes, each by its name.
+    #[test]
+    fn the_uninstaller_never_empties_a_folder_that_may_hold_games() {
+        let hooks = include_str!("../installer-hooks.nsh");
+        let emptied: Vec<&str> = hooks.lines().map(str::trim).filter(|line| line.starts_with("RMDir /r")).collect();
+        assert!(emptied.len() > 5);
+        for line in emptied {
+            let folder = line.trim_start_matches("RMDir /r ").trim_matches('"');
+            let inside = folder.strip_prefix(r"$LOCALAPPDATA\Omoio\").or(folder.strip_prefix(r"$APPDATA\Omoio\"));
+            assert!(inside.is_some_and(|name| !name.is_empty() && !name.contains(['\\', '*', '.'])), "{line}");
+        }
+    }
 }

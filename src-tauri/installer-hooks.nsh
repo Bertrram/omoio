@@ -88,16 +88,36 @@ FunctionEnd
 ; The emulators hold the games' own saves (RPCS3's dev_hdd0, Cemu's
 ; portable\mlc01) and the user's Wii U keys, so they go only with the user's
 ; other things, when the checkbox that already exists is ticked. Left unticked,
-; they stay for a reinstall to find. Their games are never touched: those live
-; wherever they put them, and Omoio only ever referenced them.
+; they stay for a reinstall to find.
+;
+; The user's games are never touched. The install folder is one the user can
+; type, and a games folder can be made inside it, so what goes goes by name:
+; each folder and file here is one Omoio makes. The emulators are always in
+; $LOCALAPPDATA\Omoio, wherever Omoio itself was installed. An RMDir without
+; /r removes a folder only once it is empty.
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
 
     ${If} $DeleteAppDataCheckboxState = 1
-      RMDir /r "$INSTDIR"
-      RMDir /r "$APPDATA\Omoio"
+      RMDir /r "$LOCALAPPDATA\Omoio\rpcs3"
+      RMDir /r "$LOCALAPPDATA\Omoio\cemu"
+      RMDir /r "$LOCALAPPDATA\Omoio\dolphin"
+      RMDir /r "$LOCALAPPDATA\Omoio\tools"
+      RMDir /r "$LOCALAPPDATA\Omoio\picture-copy"
+      RMDir "$LOCALAPPDATA\Omoio"
+      RMDir "$INSTDIR"
+
+      RMDir /r "$APPDATA\Omoio\covers"
+      RMDir /r "$APPDATA\Omoio\figure-pictures"
+      RMDir /r "$APPDATA\Omoio\figures"
+      RMDir /r "$APPDATA\Omoio\logs"
+      RMDir /r "$APPDATA\Omoio\saves"
+      Delete "$APPDATA\Omoio\*.json"
+      Delete "$APPDATA\Omoio\*.json.*"
+      Delete "$APPDATA\Omoio\picture-copy.txt"
+      RMDir "$APPDATA\Omoio"
     ${EndIf}
   ${EndIf}
 !macroend
