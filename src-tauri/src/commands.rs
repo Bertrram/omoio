@@ -235,6 +235,7 @@ pub async fn import_archive(
             }
         }
 
+        archive::clear_partial(&games_folder);
         let needed = archive::unpacked_size(&source, kind).map_err(unreadable_archive)?;
         let free = free_space(&games_folder);
         if free.is_some_and(|free| free < needed) {
@@ -248,10 +249,9 @@ pub async fn import_archive(
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .ok_or("That file has no name.")?;
-        let dest = archive::free_folder(&games_folder, &name);
 
         let mut last_sent = 0u64;
-        let outcome = archive::extract(&source, kind, &dest, &cancel, &mut |done| {
+        let outcome = archive::unpack(&source, kind, &games_folder, &name, &cancel, &mut |done| {
             // One event per percent rather than per chunk: 3900 files would
             // otherwise flood the interface with redundant redraws.
             let step = (needed / 100).max(1);
@@ -260,13 +260,10 @@ pub async fn import_archive(
                 emit_import_progress(&app, "unpacking", done, needed);
             }
         })
-        .map_err(|e| {
-            let _ = std::fs::remove_dir_all(&dest);
-            unreadable_archive(e)
-        })?;
-        if outcome.is_err() {
+        .map_err(unreadable_archive)?;
+        let Ok(dest) = outcome else {
             return Err("cancelled".to_string());
-        }
+        };
 
         emit_import_progress(&app, "identifying", needed, needed);
         let game = match crate::backends::identify(&dest) {

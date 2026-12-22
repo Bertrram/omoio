@@ -182,7 +182,7 @@ fn find_dump_root(picked: &Path) -> Option<PathBuf> {
     let mut candidate = None;
     for entry in std::fs::read_dir(picked).ok()?.flatten() {
         let path = entry.path();
-        if path.is_dir() && sfo_path(&path).is_some() {
+        if path.is_dir() && !crate::archive::is_partial(&path) && sfo_path(&path).is_some() {
             // Only unambiguous when there is exactly one dump inside.
             if candidate.is_some() {
                 return None;
@@ -773,7 +773,9 @@ pub fn find_dumps(
         };
         for entry in entries.flatten() {
             match entry.file_type() {
-                Ok(kind) if kind.is_dir() => stack.push((entry.path(), depth + 1)),
+                Ok(kind) if kind.is_dir() && !crate::archive::is_partial(&entry.path()) => {
+                    stack.push((entry.path(), depth + 1));
+                }
                 Ok(kind) if kind.is_file() && crate::backends::is_game_file(&entry.file_name().to_string_lossy()) => {
                     found(&entry.path());
                     dumps.push(entry.path());

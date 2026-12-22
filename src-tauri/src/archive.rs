@@ -4,6 +4,7 @@
 //! stops when asked. Stopping leaves nothing behind: a half-unpacked game is
 //! not something the user should have to clean up.
 
+use crate::core::files::move_folder;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -118,8 +119,78 @@ fn read_within(path: &Path, kind: Kind, name: &str, most_ahead: u64) -> Option<V
 #[derive(Debug)]
 pub struct Cancelled;
 
+/// What the folder an archive is unpacked into is called until all of it is
+/// out. A part of a game can hold everything an import looks for, so one left
+/// by Omoio being closed half way must never be taken for a whole game.
+const PARTIAL: &str = ".omoio-part";
+
+pub fn is_partial(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| name.to_string_lossy().ends_with(PARTIAL))
+}
+
+fn partial(folder: &Path) -> PathBuf {
+    let mut name = folder.file_name().unwrap_or_default().to_os_string();
+    name.push(PARTIAL);
+    folder.with_file_name(name)
+}
+
+/// Unpacks into a folder of its own in `parent`, named after the archive,
+/// and gives that folder once everything is in it.
+pub fn unpack(
+    path: &Path,
+    kind: Kind,
+    parent: &Path,
+    name: &str,
+    cancel: &Arc<AtomicBool>,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Result<PathBuf, Cancelled>, String> {
+    let dest = free_folder(parent, name);
+    let part = partial(&dest);
+    std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+    let in_use = hold(&part);
+    let outcome = extract(path, kind, &part, cancel, progress);
+    drop(in_use);
+    let outcome = match outcome {
+        Ok(Ok(())) => move_folder(&part, &dest).map(|()| Ok(dest)).map_err(|why| why.to_string()),
+        Ok(Err(cancelled)) => Ok(Err(cancelled)),
+        Err(why) => Err(why),
+    };
+    if !matches!(outcome, Ok(Ok(_))) {
+        let _ = std::fs::remove_dir_all(extended_length(&part));
+    }
+    outcome
+}
+
+/// Removes what an unpacking that Omoio was closed in the middle of left in
+/// `parent`. One another Omoio is still filling can't be renamed (`hold`),
+/// and is left.
+pub fn clear_partial(parent: &Path) {
+    for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        let left = entry.path();
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || !is_partial(&left) {
+            continue;
+        }
+        let going = partial(&left);
+        if std::fs::rename(&left, &going).is_ok() {
+            let _ = std::fs::remove_dir_all(extended_length(&going));
+        }
+    }
+}
+
+/// Keeps a folder from being renamed or removed while this is open.
+fn hold(folder: &Path) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE};
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(folder)
+        .ok()
+}
+
 /// Unpacks into `dest`, calling `progress` with bytes written so far.
-pub fn extract(
+fn extract(
     path: &Path,
     kind: Kind,
     dest: &Path,
@@ -306,14 +377,15 @@ pub fn extended_length(path: &Path) -> PathBuf {
 /// A folder in `parent` to unpack an archive called `name` into that nothing
 /// uses yet: the name itself, then "name (2)", "name (3)" and so on. One
 /// game's versions for two consoles often come in archives named alike.
-pub fn free_folder(parent: &Path, name: &str) -> PathBuf {
+fn free_folder(parent: &Path, name: &str) -> PathBuf {
+    let free = |folder: &PathBuf| !folder.exists() && !partial(folder).exists();
     let first = parent.join(name);
-    if !first.exists() {
+    if free(&first) {
         return first;
     }
     (2..)
         .map(|n| parent.join(format!("{name} ({n})")))
-        .find(|folder| !folder.exists())
+        .find(free)
         .unwrap_or(first)
 }
 
@@ -509,6 +581,55 @@ mod tests {
 
         assert_eq!(read_small(&path, Kind::Zip, "Game/PS3_GAME/PARAM.SFO").as_deref(), Some(&b"sfo"[..]));
         assert_eq!(read_small(&path, Kind::Zip, "Game/PS3_GAME/ICON0.PNG"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_part_of_a_game_is_never_taken_for_a_whole_one() {
+        use std::io::Write;
+        let dir = scratch("unpack");
+        let path = dir.join("Game.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for file in ["PS3_GAME/PARAM.SFO", "PS3_GAME/USRDIR/EBOOT.BIN", "PS3_GAME/USRDIR/DATA.BIN"] {
+            zip.start_file(file, options).unwrap();
+            zip.write_all(&[7; 4096]).unwrap();
+        }
+        zip.finish().unwrap();
+        let games = dir.join("games");
+        let found = || crate::import::find_dumps(&games, &AtomicBool::new(false), &mut |_| {});
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        // What is on disk while it unpacks is what a power cut would leave.
+        let mut looked = 0;
+        let dest = unpack(&path, Kind::Zip, &games, "Game", &cancel, &mut |_| {
+            looked += 1;
+            assert_eq!(found(), Vec::<PathBuf>::new());
+            clear_partial(&games);
+        });
+        assert!(looked > 0);
+        let dest = dest.unwrap().unwrap();
+        assert_eq!(dest, games.join("Game"));
+        assert!(dest.join("PS3_GAME").join("USRDIR").join("DATA.BIN").is_file());
+        assert_eq!(found(), [dest.clone()]);
+
+        // One left by Omoio closing half way goes, and nothing else does.
+        let left = games.join("Other.omoio-part");
+        std::fs::create_dir_all(left.join("PS3_GAME")).unwrap();
+        std::fs::write(left.join("PS3_GAME").join("PARAM.SFO"), b"x").unwrap();
+        assert_eq!(found(), [dest.clone()]);
+        clear_partial(&games);
+        assert_eq!(std::fs::read_dir(&games).unwrap().count(), 1);
+
+        // Damaged, or stopped on the way, it leaves nothing.
+        let mut damaged = std::fs::read(&path).unwrap();
+        damaged[40..60].fill(0xff);
+        let broken = dir.join("Broken.zip");
+        std::fs::write(&broken, damaged).unwrap();
+        assert!(unpack(&broken, Kind::Zip, &games, "Broken", &cancel, &mut |_| {}).is_err());
+        cancel.store(true, Ordering::Relaxed);
+        assert!(unpack(&path, Kind::Zip, &games, "Game", &cancel, &mut |_| {}).unwrap().is_err());
+        assert_eq!(std::fs::read_dir(&games).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
