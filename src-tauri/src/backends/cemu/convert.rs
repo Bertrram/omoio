@@ -85,6 +85,7 @@ pub fn make_wua(
 ) -> Result<(), String> {
     let folder = disc.parent().ok_or("This game isn't where it was. Reconnect the drive it's on.")?;
     let before = std::fs::read_to_string(settings).map_err(|_| "Couldn't read Cemu's settings.".to_string())?;
+    let alone = images_under(folder) < 2;
     let ours = format!("<GamePaths>\n        <Entry>{}</Entry>\n    </GamePaths>", escaped(&folder.to_string_lossy()));
     let mut text = with_game_paths(&before, &ours);
     // The Title Manager's labels are found by their English names.
@@ -94,7 +95,7 @@ pub fn make_wua(
     std::fs::write(settings, text).map_err(|_| "Couldn't change Cemu's settings.".to_string())?;
     let started = super::command(exe).spawn().map_err(|_| "Couldn't start Cemu.".to_string());
     let result = started.and_then(|mut cemu| {
-        let made = convert(cemu.id(), title, into, progress, cancel);
+        let made = convert(cemu.id(), title, alone, into, progress, cancel);
         quit(&mut cemu);
         made
     });
@@ -105,7 +106,14 @@ pub fn make_wua(
     result
 }
 
-fn convert(pid: u32, wanted: &str, into: &Path, progress: &dyn Fn(u32), cancel: &AtomicBool) -> Result<(), String> {
+fn convert(
+    pid: u32,
+    wanted: &str,
+    alone: bool,
+    into: &Path,
+    progress: &dyn Fn(u32),
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let stopped = || cancel.load(Ordering::Relaxed);
     // Cemu starts off the screen, as the settings ask; its menu bar has the
     // Title Manager's command once the window is up.
@@ -124,7 +132,7 @@ fn convert(pid: u32, wanted: &str, into: &Path, progress: &dyn Fn(u32), cancel: 
         if stopped() {
             return Some(Err(STOPPED.to_string()));
         }
-        disc_row(&ui.rows(list), wanted).map(Ok)
+        disc_row(&ui.rows(list), wanted, alone).map(Ok)
     })
     .unwrap_or(Err("Cemu couldn't open the game. Play it once in Omoio, then try again.".to_string()))?;
     pick(list, row)?;
@@ -170,17 +178,33 @@ fn convert(pid: u32, wanted: &str, into: &Path, progress: &dyn Fn(u32), cancel: 
     }
 }
 
-/// The disc image's row: the one base title in disc image format, or when
-/// the folder holds several, the one named as the game is in the library.
-fn disc_row(rows: &[Vec<String>], wanted: &str) -> Option<usize> {
+/// The disc image's row: the one named as the game is in the library, or the
+/// only one listed when the folder holds no other image. Cemu lists the
+/// images one at a time as it reads them, so with several there the first is
+/// often another game's, and one whose key is missing never shows.
+fn disc_row(rows: &[Vec<String>], wanted: &str, alone: bool) -> Option<usize> {
     let is_disc = |row: &Vec<String>| {
         row.get(KIND).is_some_and(|kind| kind == BASE) && row.get(FORMAT).is_some_and(|format| format == DISC)
     };
-    let discs: Vec<usize> = (0..rows.len()).filter(|&at| is_disc(&rows[at])).collect();
-    match discs.as_slice() {
-        [only] => Some(*only),
-        _ => discs.into_iter().find(|&at| rows[at].get(NAME).is_some_and(|name| plain(name) == plain(wanted))),
-    }
+    let mut discs = (0..rows.len()).filter(|&at| is_disc(&rows[at]));
+    discs
+        .clone()
+        .find(|&at| rows[at].get(NAME).is_some_and(|name| plain(name) == plain(wanted)))
+        .or_else(|| discs.next().filter(|_| alone))
+}
+
+/// How many disc images there are in `folder` and the folders in it, which
+/// Cemu looks through too.
+fn images_under(folder: &Path) -> usize {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => images_under(&entry.path()),
+            _ => usize::from(
+                entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("wud") || e.eq_ignore_ascii_case("wux")),
+            ),
+        })
+        .sum()
 }
 
 /// Letters and digits only, in lower case, so "Skylanders - SuperChargers"
@@ -364,11 +388,32 @@ mod tests {
         let save = row("Skylanders SWAP Force", "save", "Save folder");
         let update = row("Skylanders SuperChargers", "update", "Folder");
         let disc = row("Skylanders SuperChargers", "base", "WUD");
-        assert_eq!(disc_row(&[save.clone(), update.clone(), disc.clone()], "anything"), Some(2));
+        assert_eq!(disc_row(&[save.clone(), update.clone(), disc.clone()], "anything", true), Some(2));
         let other = row("Skylanders Trap Team", "base", "WUD");
-        assert_eq!(disc_row(&[other.clone(), disc.clone()], "Skylanders - SuperChargers"), Some(1));
-        assert_eq!(disc_row(&[other, disc], "Some Other Game"), None);
-        assert_eq!(disc_row(&[save, update], "Skylanders SuperChargers"), None);
+        assert_eq!(disc_row(&[other.clone(), disc.clone()], "Skylanders - SuperChargers", false), Some(1));
+        assert_eq!(disc_row(&[other, disc], "Some Other Game", false), None);
+        assert_eq!(disc_row(&[save, update], "Skylanders SuperChargers", true), None);
+    }
+
+    /// SWAP Force, listed first, gave Trap Team its pictures.
+    #[test]
+    fn another_disc_listed_first_is_not_taken_for_the_game() {
+        let row = |name: &str| ["", name, BASE, "0", "EUR", DISC, "Game Paths"].map(String::from).to_vec();
+        let (swap_force, trap_team) = (row("Skylanders SWAP Force"), row("Skylanders Trap Team"));
+        assert_eq!(disc_row(std::slice::from_ref(&swap_force), "Skylanders Trap Team", false), None);
+        assert_eq!(disc_row(&[swap_force, trap_team], "Skylanders Trap Team", false), Some(1));
+    }
+
+    #[test]
+    fn disc_images_in_the_folders_inside_count() {
+        let dir = std::env::temp_dir().join(format!("omoio-images-under-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Trap Team")).unwrap();
+        std::fs::write(dir.join("SWAP Force.wux"), "").unwrap();
+        std::fs::write(dir.join("notes.txt"), "").unwrap();
+        assert_eq!(images_under(&dir), 1);
+        std::fs::write(dir.join("Trap Team").join("game.WUD"), "").unwrap();
+        assert_eq!(images_under(&dir), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Needs Cemu, a disc image with its key in Cemu's keys.txt, and room for
