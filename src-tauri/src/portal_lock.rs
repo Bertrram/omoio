@@ -191,14 +191,21 @@ pub async fn portal_guests() -> Vec<Guest> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
+
+    /// There is one portal in a process, so its tests take turns.
+    pub fn alone() -> MutexGuard<'static, ()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        ONE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// The host's menu picks a slot it believes is free while a friend's
     /// figure is on its way in, a thousand times at the same moment.
     #[test]
     fn two_who_put_a_figure_on_at_once_never_share_a_slot() {
+        let _alone = alone();
         // Omoio's own process number is no emulator's.
         let pid = std::process::id();
         let emulator = Arc::new(Mutex::new(vec![String::new(); 8]));

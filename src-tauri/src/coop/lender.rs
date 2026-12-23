@@ -11,7 +11,7 @@ use crate::core::figure_data::{self, SIZE};
 use crate::core::figures;
 use crate::core::portal_slots::{Owner, Placed};
 use crate::{duel_loans, portal_lock};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -39,21 +39,36 @@ pub(super) enum Lend {
     Off { over: bool },
 }
 
+/// The running game's portal and the folder the lent figures' files are in.
+trait Portal: Send {
+    /// The emulator's process.
+    fn running(&self) -> Result<u32, String>;
+    /// These three give what is on after it, by slot.
+    fn figures(&self) -> Result<Vec<String>, String>;
+    fn load(&self, slot: usize, file: &Path) -> Result<Vec<String>, String>;
+    fn clear(&self, slot: usize) -> Result<Vec<String>, String>;
+    /// Writes each side's files, over the ones before.
+    fn write(&self, files: &[Vec<[u8; SIZE]>; 2]) -> Result<[Vec<PathBuf>; 2], String>;
+    fn delete(&self);
+    /// Another figure is on, or none.
+    fn changed(&self);
+}
+
 pub(super) fn start(app: &AppHandle, friend: String, tell: Sender<Told>) -> Sender<Lend> {
     let (ask, asked) = channel();
-    let mut lender = Lender { app: app.clone(), friend, on: Vec::new() };
+    let mut lender = Lender { portal: Real(app.clone()), friend, on: Vec::new() };
     std::thread::spawn(move || lender.go_on(&asked, &tell));
     ask
 }
 
-struct Lender {
-    app: AppHandle,
+struct Lender<P> {
+    portal: P,
     friend: String,
     /// What is on the portal, or may be, by slot.
     on: Vec<(usize, PathBuf)>,
 }
 
-impl Lender {
+impl<P: Portal> Lender<P> {
     fn go_on(&mut self, asked: &Receiver<Lend>, tell: &Sender<Told>) {
         // Until when what didn't come off is tried again, and what for.
         let mut again: Option<(Instant, bool)> = None;
@@ -69,8 +84,7 @@ impl Lender {
                     if put.is_err() {
                         self.off(false);
                     }
-                    crate::portal_menu::take_front(&self.app);
-                    let _ = self.app.emit("portal-guests", ());
+                    self.portal.changed();
                     let _ = tell.send(Told::Lent(put));
                 }
                 Ok(Lend::Off { over }) => {
@@ -91,19 +105,20 @@ impl Lender {
     }
 
     fn put_on(&mut self, files: &[Vec<[u8; SIZE]>; 2]) -> Result<(), String> {
-        let (backend, pid) = crate::commands::running_emulator(&self.app)?;
+        let pid = self.portal.running()?;
+        let ours = &self.portal;
         let began = Instant::now();
         let done = portal_lock::with(pid, |portal| {
             portal.lent = true;
             portal.friend.clone_from(&self.friend);
-            let on = portal.read(|| backend.portal_figures(pid))?;
+            let on = portal.read(|| ours.figures())?;
             for slot in (0..on.len()).filter(|&slot| on.get(slot).is_some_and(|name| !name.is_empty())) {
-                portal.clear(slot, || backend.portal_clear(pid, slot))?;
+                portal.clear(slot, || ours.clear(slot))?;
             }
             self.on.clear();
             std::thread::sleep(LETS_GO);
             // Over the last match's, which are off now.
-            let paths = duel_loans::write(&self.app, files)?;
+            let paths = ours.write(files)?;
             let mut slots = 0..on.len();
             for (owner, (paths, figures)) in [Owner::Host, Owner::Friend].into_iter().zip(paths.into_iter().zip(files)) {
                 if owner == Owner::Friend {
@@ -114,10 +129,10 @@ impl Lender {
                     self.on.push((slot, file.clone()));
                     let id = figure_data::id(figure);
                     let placed = Placed { owner, file: file.clone(), id, variant: figure_data::variant(figure), kind: figures::kind(id) };
-                    portal.put(slot, placed, || backend.portal_load(pid, slot, &file))?;
+                    portal.put(slot, placed, || ours.load(slot, &file))?;
                 }
             }
-            let there = portal.read(|| backend.portal_figures(pid))?;
+            let there = portal.read(|| ours.figures())?;
             let all = self.on.iter().all(|(slot, _)| there.get(*slot).is_some_and(|name| !name.is_empty()));
             if all { Ok(()) } else { Err(NOT_ON.to_string()) }
         });
@@ -130,12 +145,13 @@ impl Lender {
     /// emulator still has one. Once it has closed there is nothing to take
     /// off.
     fn off(&mut self, over: bool) -> bool {
-        if let Ok((backend, pid)) = crate::commands::running_emulator(&self.app) {
+        if let Ok(pid) = self.portal.running() {
             let had = !self.on.is_empty();
+            let ours = &self.portal;
             portal_lock::with(pid, |portal| {
                 self.on.retain(|(slot, file)| {
                     let there = portal.slots.at(*slot).is_some_and(|placed| placed.file == *file);
-                    there && portal.clear(*slot, || backend.portal_clear(pid, *slot)).is_err()
+                    there && portal.clear(*slot, || ours.clear(*slot)).is_err()
                 });
                 if over {
                     portal.lent = false;
@@ -146,13 +162,51 @@ impl Lender {
             }
             if had {
                 std::thread::sleep(LETS_GO);
-                crate::portal_menu::take_front(&self.app);
-                let _ = self.app.emit("portal-guests", ());
+                self.portal.changed();
                 crate::omoio_log::line("duel: the lent figures are off");
             }
         }
         self.on.clear();
-        duel_loans::tidy(&self.app);
+        self.portal.delete();
         true
     }
 }
+
+struct Real(AppHandle);
+
+impl Portal for Real {
+    fn running(&self) -> Result<u32, String> {
+        crate::commands::running_emulator(&self.0).map(|(_, pid)| pid)
+    }
+
+    fn figures(&self) -> Result<Vec<String>, String> {
+        let (backend, pid) = crate::commands::running_emulator(&self.0)?;
+        backend.portal_figures(pid)
+    }
+
+    fn load(&self, slot: usize, file: &Path) -> Result<Vec<String>, String> {
+        let (backend, pid) = crate::commands::running_emulator(&self.0)?;
+        backend.portal_load(pid, slot, file)
+    }
+
+    fn clear(&self, slot: usize) -> Result<Vec<String>, String> {
+        let (backend, pid) = crate::commands::running_emulator(&self.0)?;
+        backend.portal_clear(pid, slot)
+    }
+
+    fn write(&self, files: &[Vec<[u8; SIZE]>; 2]) -> Result<[Vec<PathBuf>; 2], String> {
+        duel_loans::write(&self.0, files)
+    }
+
+    fn delete(&self) {
+        duel_loans::tidy(&self.0);
+    }
+
+    fn changed(&self) {
+        crate::portal_menu::take_front(&self.0);
+        let _ = self.0.emit("portal-guests", ());
+    }
+}
+
+#[cfg(test)]
+mod tests;
