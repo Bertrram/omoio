@@ -61,8 +61,16 @@ pub fn couldnt_open() {
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
 }
 
+#[cfg(not(test))]
 fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Omoio").join("logs"))
+}
+
+/// A test's lines go to the temporary folder: the code under test logs as it
+/// does in the app, and the player's own log isn't the place for it.
+#[cfg(test)]
+fn folder() -> Option<PathBuf> {
+    Some(std::env::temp_dir().join("omoio-test-logs").join(std::process::id().to_string()))
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -118,7 +126,15 @@ pub fn stamp(millis: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::stamp;
+    use super::{line, path, stamp};
+
+    #[test]
+    fn a_test_never_writes_to_the_players_own_log() {
+        let written = path().unwrap();
+        assert!(!written.starts_with(std::env::var_os("APPDATA").unwrap()));
+        line("written by a test");
+        assert!(std::fs::read_to_string(&written).unwrap().contains("written by a test"));
+    }
 
     #[test]
     fn times_are_written_in_utc() {
