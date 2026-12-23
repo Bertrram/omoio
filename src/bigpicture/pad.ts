@@ -163,6 +163,17 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         reset.textContent = "Reset buttons";
         bar.append(reset);
       }
+      // Up here rather than under the drawing: on a small screen that is out
+      // of sight, and a pad can only scroll to what it can point at.
+      bar.append(
+        h(
+          "p",
+          "bp-list-note bp-padpage-note",
+          player.connected
+            ? `Press anything on ${player.pad.name} and it lights up. Pick a label to give it another button.`
+            : `${player.pad.name} isn't plugged in. Labels choose from a list until it is.`
+        )
+      );
       page.append(bar);
 
       const rows: HTMLElement[] = [];
@@ -198,15 +209,6 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       }
       const { stage, press } = padStage(family, callouts);
       page.append(stage);
-      page.append(
-        h(
-          "p",
-          "bp-list-note bp-padpage-note",
-          player.connected
-            ? `Press anything on ${player.pad.name} and it lights up. Pick a label to give it another button.`
-            : `${player.pad.name} isn't plugged in. Labels choose from a list until it is.`
-        )
-      );
 
       // What is held on this player's pad lights on the drawing and on its
       // label, a few times a second, until the screen is drawn again.

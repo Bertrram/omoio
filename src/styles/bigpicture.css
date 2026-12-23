@@ -1607,7 +1607,7 @@ body.bp-on .bp {
   max-width: 92em;
   margin: 1.2em 0 0;
 }
-/* No wider, so that the line of help under it all still fits on a screen. */
+/* No wider, so that every label still fits on a screen. */
 .bp-padpage .pad-art-holder {
   max-width: 31em;
 }
@@ -1700,6 +1700,13 @@ body.bp-on .bp {
 }
 .bp-padpage-note {
   margin: 1.2em 0 0;
+}
+.bp-padpage-bar .bp-padpage-note {
+  flex: 1;
+  margin: 0;
+}
+.bp-padpage-bar .bp-btn {
+  flex: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .bp-padpage .pad-place.focused.pressed,
