@@ -17,6 +17,7 @@ pub mod packet;
 pub mod pad;
 pub mod rate;
 pub mod repair;
+pub mod short;
 pub mod words;
 
 use hmac::{Hmac, KeyInit, Mac};
