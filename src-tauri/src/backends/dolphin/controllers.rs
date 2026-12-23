@@ -1071,7 +1071,7 @@ fn taken(
     let set_up = named.or(source.map(|_| place))?;
     Some(format!(
         "Player {} is set up in Dolphin for this game, so your friend can't be player {number}. \
-         Set up the game's controllers on the Controller screen instead, then try again.",
+         Set up the game's controllers yourself in Settings, under Controllers, then try again.",
         set_up + 1
     ))
 }
@@ -1134,13 +1134,13 @@ fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bo
     }
     if first.pad.is_none() {
         return Some(
-            "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 on the Controller screen."
+            "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 in Settings, under Controllers."
                 .to_string(),
         );
     }
     Some(format!(
         "Dolphin can't use player 1's controller, {}, so the game won't answer it. \
-         Plug in an Xbox, PlayStation or Switch Pro controller, or choose another for player 1 on the Controller screen.",
+         Plug in an Xbox, PlayStation or Switch Pro controller, or choose another for player 1 in Settings, under Controllers.",
         first.pad.name
     ))
 }

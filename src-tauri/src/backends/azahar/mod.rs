@@ -304,7 +304,7 @@ impl super::EmulatorBackend for Azahar {
     fn launch(&self, app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
         let exe = install::exe_path(app)?;
         if !exe.is_file() {
-            return Err("Install Azahar from the Emulators screen first, then you can play.".to_string());
+            return Err("Install Azahar first, in Settings, under Emulators. Then you can play.".to_string());
         }
         if !game.path.exists() {
             return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());

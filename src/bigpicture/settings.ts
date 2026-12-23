@@ -302,7 +302,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
             if (next) await fetchCovers().catch(() => 0);
             store.setGames(await listGames());
           },
-          "Box art in place of the tiles Omoio draws."
+          "A picture from RAWG in place of the game's own."
         )
       );
     } else {
@@ -430,7 +430,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         }, "The button that opens it while playing. Insert or Tab on the keyboard does too.")
       );
     }
-    rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set under Settings, Controllers, with Layout for."));
+    rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set in Settings, under Controllers, with Layout for."));
     return rows;
   }
 

@@ -3,6 +3,7 @@ import { coopStartGame, padsConnected, portalButton, type Game } from "../api";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "../components/art";
 import { icon, MARK, type IconName } from "../components/icons";
 import { capFace } from "../components/padArt";
+import { rawgCredit } from "../components/rawgCredit";
 import { clearSearch, keepFocus } from "../components/place";
 import { asksFirst } from "../components/settingRow";
 import { startsWith } from "../components/startGame";
@@ -532,6 +533,7 @@ function drawSide(game: Game | undefined, title: string | undefined, words: stri
     }
     const under = node("div", "fr-side-words");
     under.append(node("div", "fr-side-title", title ?? game?.title ?? "Play a friend's game"), node("p", "fr-side-line"));
+    if (game?.cover_source === "rawg") under.append(rawgCredit());
     side.append(under);
   }
   side.querySelector(".fr-side-line")!.textContent = words;

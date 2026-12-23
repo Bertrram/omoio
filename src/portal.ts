@@ -3573,7 +3573,7 @@ async function show() {
     await loadOffers();
     await modes.opened();
     const late = await latePadNote().catch(() => null);
-    if (late) notify({ kind: "info", title: late, detail: "The Controller screen sets who plays on it." });
+    if (late) notify({ kind: "info", title: late, detail: "Choose who plays on it in Settings, under Controllers." });
   } finally {
     // Filled once, the menu draws itself from then on, a problem or not.
     if (!ready) {

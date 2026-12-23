@@ -4,6 +4,7 @@
 
 use super::release;
 use crate::backends::processes::{self, copies};
+use crate::backends::{not_unpacked, not_written, Temporary};
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
 use futures_util::StreamExt;
@@ -65,8 +66,10 @@ pub fn running(app: &AppHandle) -> bool {
 pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
     emit(&app, "checking", 0, 0);
     let dir = install_dir(&app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let not_written = |why: std::io::Error| not_written("Azahar", &why);
+    std::fs::create_dir_all(&dir).map_err(not_written)?;
     let archive = dir.join(release::FILE);
+    let _archive = Temporary(archive.clone());
 
     let request = crate::net::client().get(release::DOWNLOAD).header("User-Agent", "Omoio").send();
     let download = or_cancelled(&cancel, request)
@@ -77,49 +80,43 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         return Err("Azahar's download server isn't handing it out right now. Try again in a while.".to_string());
     }
     let total = download.content_length().unwrap_or(0);
-    let mut file = tokio::fs::File::create(&archive).await.map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::create(&archive).await.map_err(not_written)?;
     let mut stream = download.bytes_stream();
     let mut done: u64 = 0;
     let mut hasher = Sha256::new();
     loop {
         let Some(next) = or_cancelled(&cancel, stream.next()).await else {
-            drop(file);
-            let _ = std::fs::remove_file(&archive);
             return Err("cancelled".to_string());
         };
         let Some(chunk) = next else {
             break;
         };
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).await.map_err(not_written)?;
         hasher.update(&chunk);
         done += chunk.len() as u64;
         emit(&app, "downloading", done, total);
     }
-    file.flush().await.map_err(|e| e.to_string())?;
+    file.flush().await.map_err(not_written)?;
     drop(file);
 
     emit(&app, "verifying", 0, 1);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if got != release::SHA256 {
-        let _ = std::fs::remove_file(&archive);
         return Err("The Azahar download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
 
     if running(&app) {
-        let _ = std::fs::remove_file(&archive);
         return Err("Close Azahar first. It can't be replaced while it runs.".to_string());
     }
     emit(&app, "extracting", 0, 1);
     let (from, into) = (archive.clone(), dir.clone());
-    let unpacked = tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
+    tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
         .await
-        .map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&archive);
-    unpacked?;
+        .map_err(|e| e.to_string())??;
 
-    std::fs::create_dir_all(user_dir(&app)?).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(VERSION_FILE), release::VERSION).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(user_dir(&app)?).map_err(not_written)?;
+    std::fs::write(dir.join(VERSION_FILE), release::VERSION).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
     detect_version(&app).ok_or_else(|| "Azahar unpacked, but azahar.exe isn't where it should be.".to_string())
@@ -129,25 +126,25 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
 /// azahar.exe sits in Omoio's folder whatever the release. It carries nothing
 /// of the `user` folder, so settings and saves stay through an update.
 fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
-    let damaged = |_| "The Azahar download is damaged. Try again.".to_string();
-    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(damaged)?;
+    let failed = |why: std::io::Error| not_unpacked("Azahar", &why);
+    let file = std::fs::File::open(archive).map_err(failed)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|why| failed(why.into()))?;
     for at in 0..archive.len() {
-        let mut entry = archive.by_index(at).map_err(damaged)?;
+        let mut entry = archive.by_index(at).map_err(|why| failed(why.into()))?;
         // `enclosed_name` refuses any name that climbs out of the folder.
         let Some(inner) = entry.enclosed_name().map(|name| name.components().skip(1).collect::<PathBuf>()) else {
             continue;
         };
         let target = dest.join(inner);
         if entry.is_dir() {
-            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&target).map_err(failed)?;
             continue;
         }
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(failed)?;
         }
-        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        let mut out = std::fs::File::create(&target).map_err(failed)?;
+        std::io::copy(&mut entry, &mut out).map_err(failed)?;
     }
     Ok(())
 }

@@ -26,6 +26,7 @@ pub mod saves;
 mod trophies;
 pub mod updates;
 
+use super::{not_unpacked_7z, not_written, Temporary};
 use crate::core::library::is_plain_id;
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
@@ -210,6 +211,9 @@ fn read_version(exe: &Path) -> Option<String> {
     text.split_whitespace().nth(1).map(|s| s.to_string())
 }
 
+const REFUSED: &str = "GitHub isn't handing out RPCS3 right now. Try again in a while.";
+const NO_BUILD: &str = "The newest RPCS3 release has no Windows build yet. Try again in a while.";
+
 async fn latest_release(client: &reqwest::Client) -> Result<Release, String> {
     let response = client
         .get(RELEASES_API)
@@ -218,7 +222,8 @@ async fn latest_release(client: &reqwest::Client) -> Result<Release, String> {
         .await
         .map_err(|e| e.to_string())?;
     if !response.status().is_success() {
-        return Err(format!("GitHub returned {}", response.status()));
+        crate::omoio_log::line(&format!("RPCS3: GitHub answered {}", response.status()));
+        return Err(REFUSED.to_string());
     }
     response.json::<Release>().await.map_err(|e| e.to_string())
 }
@@ -237,41 +242,41 @@ pub async fn newest_version() -> Result<String, String> {
         .iter()
         .find_map(|asset| version_from_archive(&asset.name))
         .map(str::to_string)
-        .ok_or_else(|| "No Windows build found in the latest RPCS3 release".to_string())
+        .ok_or_else(|| NO_BUILD.to_string())
 }
 
 pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
     let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
-    let release = latest_release(&client).await?;
+    let release = or_cancelled(&cancel, latest_release(&client)).await.ok_or("cancelled")??;
 
     // Asked before the download, since RPCS3 is started once it is unpacked.
     if !crate::vc_runtime::present() {
         emit(&app, "runtime", 0, 0);
-        crate::vc_runtime::ensure_async().await?;
+        crate::vc_runtime::ensure(&cancel, |done, total| emit(&app, "runtime", done, total)).await?;
     }
 
     let archive = release
         .assets
         .iter()
         .find(|a| a.name.ends_with("_win64_msvc.7z"))
-        .ok_or("No Windows build found in the latest RPCS3 release")?;
+        .ok_or(NO_BUILD)?;
     let checksum_name = format!("{}.sha256", archive.name);
     let checksum_asset = release
         .assets
         .iter()
         .find(|a| a.name == checksum_name)
-        .ok_or("No checksum file found for the RPCS3 build")?;
+        .ok_or(NO_BUILD)?;
 
     let dest_dir = install_dir(&app)?;
-    std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dest_dir).map_err(|e| not_written("RPCS3", &e))?;
     remove_old_archives(&dest_dir);
     let archive_path = dest_dir.join(&archive.name);
+    let _archive_path = Temporary(archive_path.clone());
 
     download(&client, &archive.browser_download_url, &archive_path, &app, &cancel).await?;
     if cancel.load(Ordering::Relaxed) {
-        let _ = std::fs::remove_file(&archive_path);
         return Err("cancelled".to_string());
     }
 
@@ -287,10 +292,9 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         .map_err(|e| e.to_string())?
         .trim()
         .to_lowercase();
-    let actual = sha256_hex(&archive_path)?;
+    let actual = sha256_hex(&archive_path).map_err(|e| not_written("RPCS3", &e))?;
     if actual != expected {
-        let _ = std::fs::remove_file(&archive_path);
-        return Err("Downloaded file failed checksum verification".to_string());
+        return Err("The RPCS3 download wasn't the file its makers published. Try again.".to_string());
     }
 
     emit(&app, "extracting", 0, 1);
@@ -316,11 +320,10 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     })
     .await
     .map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&archive_path);
-    unpacked.map_err(|e| e.to_string())?;
+    unpacked.map_err(|e| not_unpacked_7z("RPCS3", e))?;
 
     let exe = exe_path(&app)?;
-    let version = read_version(&exe).ok_or("RPCS3 installed but did not report a version")?;
+    let version = read_version(&exe).ok_or("RPCS3 is unpacked, but didn't start. Another program, such as a virus scanner, may be in the way. Try again.")?;
     emit(&app, "done", 1, 1);
     Ok(version)
 }
@@ -361,19 +364,25 @@ async fn download(
         return Ok(());
     };
     let response = response.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        crate::omoio_log::line(&format!("RPCS3: the download answered {}", response.status()));
+        return Err(REFUSED.to_string());
+    }
+    let not_written = |why: std::io::Error| not_written("RPCS3", &why);
     let total = response.content_length().unwrap_or(0);
-    let mut file = tokio::fs::File::create(dest).await.map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::create(dest).await.map_err(not_written)?;
     let mut downloaded: u64 = 0;
     let mut stream = response.bytes_stream();
 
     while let Some(chunk) = or_cancelled(cancel, stream.next()).await.flatten() {
         let chunk = chunk.map_err(|e| e.to_string())?;
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).await.map_err(not_written)?;
         downloaded += chunk.len() as u64;
         emit(app, "downloading", downloaded, total);
     }
 
-    Ok(())
+    // The last chunk's error comes only here.
+    file.flush().await.map_err(not_written)
 }
 
 /// Archives an earlier update left behind when it stopped part way. Each is
@@ -401,13 +410,13 @@ fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
     );
 }
 
-fn sha256_hex(path: &Path) -> Result<String, String> {
+fn sha256_hex(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
-    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 8192];
     loop {
-        let n = file.read(&mut buffer).map_err(|e| e.to_string())?;
+        let n = file.read(&mut buffer)?;
         if n == 0 {
             break;
         }
@@ -771,7 +780,7 @@ impl super::EmulatorBackend for Rpcs3 {
     ) -> Result<super::Seat, String> {
         use crate::core::coop::turns::Way;
         if self.detect_version(app).is_none() {
-            return Err("Install RPCS3 from the Emulators screen first.".to_string());
+            return Err("Install RPCS3 first, in Settings, under Emulators.".to_string());
         }
         if controllers::plays_on_another_setup(app, &game.title_id) {
             return Err("This game uses a controller setup made in RPCS3, so Omoio can't add your friend to it. \

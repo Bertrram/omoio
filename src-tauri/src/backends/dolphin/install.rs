@@ -3,7 +3,7 @@
 //! folder, where it keeps everything of its own beside itself.
 
 use super::release;
-use crate::backends::processes;
+use crate::backends::{not_unpacked_7z, not_written, processes, Temporary};
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
 use futures_util::StreamExt;
@@ -80,11 +80,13 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     emit(&app, "checking", 0, 0);
     if !crate::vc_runtime::present() {
         emit(&app, "runtime", 0, 0);
-        crate::vc_runtime::ensure_async().await?;
+        crate::vc_runtime::ensure(&cancel, |done, total| emit(&app, "runtime", done, total)).await?;
     }
     let dir = install_dir(&app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let not_written = |why: std::io::Error| not_written("Dolphin", &why);
+    std::fs::create_dir_all(&dir).map_err(not_written)?;
     let archive = dir.join(release::FILE);
+    let _archive = Temporary(archive.clone());
 
     let request = crate::net::client().get(release::DOWNLOAD).header("User-Agent", "Omoio").send();
     let download = or_cancelled(&cancel, request)
@@ -95,49 +97,43 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         return Err("Dolphin's download server isn't handing it out right now. Try again in a while.".to_string());
     }
     let total = download.content_length().unwrap_or(0);
-    let mut file = tokio::fs::File::create(&archive).await.map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::create(&archive).await.map_err(not_written)?;
     let mut stream = download.bytes_stream();
     let mut done: u64 = 0;
     let mut hasher = Sha256::new();
     loop {
         let Some(next) = or_cancelled(&cancel, stream.next()).await else {
-            drop(file);
-            let _ = std::fs::remove_file(&archive);
             return Err("cancelled".to_string());
         };
         let Some(chunk) = next else {
             break;
         };
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).await.map_err(not_written)?;
         hasher.update(&chunk);
         done += chunk.len() as u64;
         emit(&app, "downloading", done, total);
     }
-    file.flush().await.map_err(|e| e.to_string())?;
+    file.flush().await.map_err(not_written)?;
     drop(file);
 
     emit(&app, "verifying", 0, 1);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if got != release::SHA256 {
-        let _ = std::fs::remove_file(&archive);
         return Err("The Dolphin download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
 
     if running(&app) {
-        let _ = std::fs::remove_file(&archive);
         return Err("Close Dolphin first. It can't be replaced while it runs.".to_string());
     }
     emit(&app, "extracting", 0, 1);
     let (from, into) = (archive.clone(), dir.clone());
-    let unpacked = tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
+    tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
         .await
-        .map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&archive);
-    unpacked?;
+        .map_err(|e| e.to_string())??;
 
-    std::fs::write(dir.join("portable.txt"), "").map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(VERSION_FILE), release::VERSION).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("portable.txt"), "").map_err(not_written)?;
+    std::fs::write(dir.join(VERSION_FILE), release::VERSION).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
     detect_version(&app).ok_or_else(|| "Dolphin unpacked, but Dolphin.exe isn't where it should be.".to_string())
@@ -158,7 +154,7 @@ fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
             _ => Ok(true),
         }
     })
-    .map_err(|_| "The Dolphin download is damaged. Try again.".to_string())
+    .map_err(|why| not_unpacked_7z("Dolphin", why))
 }
 
 /// Dolphin is a program with windows; without this every start of it from

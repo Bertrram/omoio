@@ -125,7 +125,7 @@ const MENU_CARD: Record<Toy, { name: string; pick: string; about: string; pictur
 };
 
 /// What to press when a Wii game asks you to move the remote.
-const WII_MOVES = "When a Wii game asks you to move the remote, press RB to shake it or RT to push it forward. If a game is played with the remote alone, held sideways, or by shaking the Nunchuk, choose that in Game settings.";
+const WII_MOVES = "When a Wii game asks you to move the remote, press the right bumper to shake it or the right trigger to push it forward. If a game is played with the remote alone, held sideways, or by shaking the Nunchuk, choose that in Game settings.";
 
 /// The library game whose page is open, if one is.
 export function gameOnPage({ view, selected, playing, games }: AppState): Game | undefined {

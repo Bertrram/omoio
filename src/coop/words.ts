@@ -107,9 +107,9 @@ export function driverLine(driver: Driver): string {
 
 export const GETTING_CODE = "Getting a code";
 export const SHORT_NOTE = "Works for one friend. Give it only to someone you know.";
-export const LONG_NOTE = "Send this to your friend in a private chat. It works once, for 10 minutes.";
+export const LONG_NOTE = "This code holds your internet address, so send it only to your friend, in a private chat. It works once, for 10 minutes.";
 export const LONG_BACK = "Your friend sends a code back. Copy it, then paste it here.";
-export const SERVER_NOTE = "Short codes use a small server of ours. Long codes don't.";
+export const SERVER_NOTE = "Short codes use a small server of ours, long codes don't. Over the internet, Omoio asks Cloudflare for your PC's address with either one.";
 export const HOME_ASK = "Is your friend in the same home?";
 export const HOME = "Play over your own network";
 export const HOME_ON = "This code works on your own network only.";
@@ -124,8 +124,10 @@ export function joinLeft(seconds: number): string {
 
 export function asksLines(state: CoopState): string[] {
   const name = friendName(state);
-  const sees = state.name ? `If you let ${name} in, you see each other's internet address.` : "If you let your friend in, you see each other's internet address.";
-  return [`${name} wants to join. Only let in someone you know.`, `${sees} Your friend also sees everything the game shows.`];
+  return [
+    `${name} wants to join. Only let in someone you know.`,
+    "Playing together shows you each other's internet address. Your friend also sees everything the game shows.",
+  ];
 }
 
 // ---- both controllers ----
@@ -165,7 +167,7 @@ export function notPressed(state: CoopState): string {
 // ---- joining ----
 
 export const JOIN_ASK = "Type the code your friend gave you.";
-export const JOIN_NOTE = "If you're let in, you and your friend will see each other's internet address.";
+export const JOIN_NOTE = "Joining shows you and your friend each other's internet address.";
 export const WAITING_IN = "Waiting for your friend to let you in";
 
 export function invitedTo(state: CoopState): string {

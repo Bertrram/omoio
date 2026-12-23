@@ -41,6 +41,12 @@ pub fn coop_state(app: AppHandle) -> CoopState {
     state(&app)
 }
 
+/// Whether joining a friend is offered in the library and in Big Picture.
+#[tauri::command]
+pub fn coop_joining() -> bool {
+    crate::core::coop::shown::joining()
+}
+
 /// What the friend would play this game with, or why they can't.
 #[tauri::command]
 pub async fn coop_check(app: AppHandle, title_id: String, way: Way) -> Result<Seat, String> {

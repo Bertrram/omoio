@@ -634,13 +634,13 @@ fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bo
     }
     if first.pad.is_none() {
         return Some(
-            "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 on the Controller screen."
+            "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 in Settings, under Controllers."
                 .to_string(),
         );
     }
     Some(format!(
         "Cemu can't use player 1's controller, {}, so the game won't answer it. \
-         Plug in an Xbox controller, or one that works as one, or choose another for player 1 on the Controller screen.",
+         Plug in an Xbox controller, or one that works as one, or choose another for player 1 in Settings, under Controllers.",
         first.pad.name
     ))
 }
@@ -1136,7 +1136,7 @@ mod tests {
         assert_eq!(stand_in(&players, &[dualsense()], &usable), players);
         let why = missing(&players, &[dualsense()], &usable).expect("player 1 has no pad in Cemu");
         assert!(why.starts_with("Cemu can't use player 1's controller, PS5 Controller,"), "{why}");
-        assert!(why.contains("Controller screen"), "{why}");
+        assert!(why.contains("under Controllers"), "{why}");
     }
 
     #[test]

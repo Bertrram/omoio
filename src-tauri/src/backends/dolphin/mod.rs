@@ -587,7 +587,7 @@ impl super::EmulatorBackend for Dolphin {
     ) -> Result<PathBuf, String> {
         let tool = install::tool_path(app)?;
         if !tool.is_file() {
-            return Err("Install Dolphin from the Emulators screen first.".to_string());
+            return Err("Install Dolphin first, in Settings, under Emulators.".to_string());
         }
         let files = copy::files_for(figures::game_from_title(&game.title));
         copy::extract(&tool, &game.path, &into.join("game"), files, progress, cancel)
@@ -727,7 +727,7 @@ impl super::EmulatorBackend for Dolphin {
     fn launch(&self, app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
         let exe = install::exe_path(app)?;
         if !exe.is_file() {
-            return Err("Install Dolphin from the Emulators screen first, then you can play.".to_string());
+            return Err("Install Dolphin first, in Settings, under Emulators. Then you can play.".to_string());
         }
         if !game.path.exists() {
             return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
@@ -815,7 +815,7 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
-        install::detect_version(app).ok_or("Install Dolphin from the Emulators screen first.")?;
+        install::detect_version(app).ok_or("Install Dolphin first, in Settings, under Emulators.")?;
         let own = crate::controllers::current(app, &game.title_id, &crate::pads::connected()).own;
         controllers::taken_in_dolphin(app, self.console, &game.title_id, way, own)?;
         super::friend::can_pass(app, &game.title_id, way)?;

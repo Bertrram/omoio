@@ -40,9 +40,10 @@ pub fn putting_on(pid: u32, figure: &Path) {
     portal().of(pid).touched(&file_name(figure));
 }
 
-pub fn put_on(app: &AppHandle, pid: u32, slot: usize, figure: &Path, names: &[String]) {
+/// `id` is the character it is, from before it went on: Dolphin keeps the file
+/// to itself while it is.
+pub fn put_on(pid: u32, slot: usize, figure: &Path, id: Option<u16>, names: &[String]) {
     let Some(name) = names.get(slot).filter(|name| !name.is_empty()) else { return };
-    let id = portal_menu::character_of(app, figure).map(|[id, _]| id);
     portal().of(pid).put_on(slot, &file_name(figure), id, name);
 }
 
@@ -277,7 +278,7 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
     let names = names.ok();
     if let Some(names) = &names {
         portal_menu::used(&app, &path);
-        put_on(&app, pid, slot, &figure, names);
+        put_on(pid, slot, &figure, Some(character.id), names);
     }
     Ok(StartedOver { path, names, old })
 }

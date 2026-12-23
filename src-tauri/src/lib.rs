@@ -162,6 +162,7 @@ pub fn run() {
             big_picture::start(app.handle());
             figure_pictures::tidy(app.handle());
             commands::tidy_unpacking(app.handle());
+            commands::count_missed_sessions(app.handle());
             commands::finish_moving_saves(app.handle());
             own_folders::mark(app.handle());
             controllers::put_back_left_behind(app.handle());
@@ -204,6 +205,7 @@ pub fn run() {
             coop::commands::coop_cancel,
             coop::commands::coop_start_game,
             coop::commands::coop_join,
+            coop::commands::coop_joining,
             coop::commands::coop_leave,
             coop::commands::coop_turn,
             coop::commands::coop_card,

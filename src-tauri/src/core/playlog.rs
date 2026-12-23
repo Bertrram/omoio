@@ -64,6 +64,10 @@ pub struct Session {
     /// to thousands of lines and a handful matter.
     pub problems: Vec<String>,
     pub log_file: String,
+    /// Its time is in the totals (playtime.rs), or is no play time. Not set in
+    /// a session from before Omoio kept totals.
+    #[serde(default)]
+    pub counted: bool,
     /// The emulator's exit code, when Omoio read one. Sessions kept before
     /// Omoio read it have none.
     #[serde(default)]
@@ -125,8 +129,9 @@ pub fn count_warnings(log: &str) -> usize {
 ///
 /// `applied` is what the user has already changed for this game, as display
 /// paths and values. An assistant that cannot see those will keep suggesting
-/// settings that are already set.
-pub fn troubleshooting_prompt(session: &Session, applied: &[(String, String)]) -> String {
+/// settings that are already set. `scale` is the Resolution Scale the game runs
+/// at, which Omoio may have set for every game.
+pub fn troubleshooting_prompt(session: &Session, applied: &[(String, String)], scale: Option<&str>) -> String {
     let mut out = String::new();
 
     out.push_str(
@@ -137,10 +142,10 @@ pub fn troubleshooting_prompt(session: &Session, applied: &[(String, String)]) -
     out.push_str(
         "I use Omoio, a launcher that manages RPCS3 for me. Before you advise anything:\n\n\
          - I never see the RPCS3 interface. Omoio starts the emulator and shows the game inside its own window, so RPCS3 menu paths are no use to me.\n\
-         - Every setting RPCS3 has is available to me in Omoio, per game. I open the game and press Change settings. There is a Common tab for the usual ones and an Advanced tab holding all of them, with a search box.\n\
+         - Every setting RPCS3 has is available to me in Omoio, per game. I open the game and press Game settings. There is a Common tab for the usual ones and an Advanced tab holding all of them, with a search box.\n\
          - Advanced lists settings under RPCS3's own names and sections. Name a setting exactly as RPCS3 names it, like \"Video / Vulkan / Asynchronous Texture Streaming\", and I can paste that straight into the search box.\n\
-         - Anything I change applies to this game alone. Anything I leave alone stays at RPCS3's own default.\n\
-         - I do not edit configuration files by hand, and I cannot swap in a different RPCS3 build. Omoio manages the emulator.\n\
+         - Anything I change applies to this game alone. Anything I leave alone follows what Omoio and RPCS3 set for it.\n\
+         - I do not edit configuration files by hand. I can go back to an earlier RPCS3 in Settings, under Emulators, if I have updated it, but I can't choose any other build.\n\
          - The game, the firmware and any updates are already installed. Do not tell me where to obtain any of them, and do not suggest anything involving decryption keys or copy protection.\n\n",
     );
 
@@ -182,12 +187,14 @@ pub fn troubleshooting_prompt(session: &Session, applied: &[(String, String)]) -
 
     out.push_str("\n## Settings already changed for this game\n\n");
     if applied.is_empty() {
-        out.push_str("None. This game is running on RPCS3's own defaults throughout.\n");
+        out.push_str("I haven't changed any setting for this game.\n");
     } else {
         for (path, value) in applied {
             out.push_str(&format!("- {path} = {value}\n"));
         }
-        out.push_str("\nEverything else is at RPCS3's default.\n");
+    }
+    if let Some(scale) = scale {
+        out.push_str(&format!("\nIt runs at Video / Resolution Scale = {scale}.\n"));
     }
 
     if session.problems.is_empty() {
@@ -266,9 +273,10 @@ Qt version: Compiled against Qt 6.11.2\n\
             exit_code: None,
             notes: Vec::new(),
             summary: None,
+            counted: true,
         };
         let applied = [("Video / Renderer".to_string(), "OpenGL".to_string())];
-        let prompt = troubleshooting_prompt(&session, &applied);
+        let prompt = troubleshooting_prompt(&session, &applied, Some("150"));
 
         assert!(prompt.contains("LittleBigPlanet 2"));
         assert!(prompt.contains("BCES00850"));
@@ -280,6 +288,7 @@ Qt version: Compiled against Qt 6.11.2\n\
         // Whatever has already been tried has to be in there, or the advice
         // comes back telling us to set what is already set.
         assert!(prompt.contains("Video / Renderer = OpenGL"));
+        assert!(prompt.contains("Video / Resolution Scale = 150"));
     }
 
     /// The prompt is worth little if the reader does not know that RPCS3's own
@@ -299,14 +308,15 @@ Qt version: Compiled against Qt 6.11.2\n\
             exit_code: None,
             notes: Vec::new(),
             summary: None,
+            counted: true,
         };
-        let prompt = troubleshooting_prompt(&session, &[]);
+        let prompt = troubleshooting_prompt(&session, &[], None);
 
         assert!(prompt.contains("Omoio"));
         assert!(prompt.contains("never see the RPCS3 interface"));
         assert!(prompt.contains("Advanced"));
         assert!(prompt.contains("one thing at a time"));
-        assert!(prompt.contains("running on RPCS3's own defaults"));
+        assert!(prompt.contains("I haven't changed any setting for this game."));
         // The setup has to come before the evidence, or it reads as an
         // afterthought and gets skimmed past.
         assert!(prompt.find("How my setup works") < prompt.find("it fell over"));
@@ -327,8 +337,9 @@ Qt version: Compiled against Qt 6.11.2\n\
             exit_code: None,
             notes: Vec::new(),
             summary: None,
+            counted: true,
         };
-        assert!(troubleshooting_prompt(&session, &[]).contains("logged no warnings or errors"));
+        assert!(troubleshooting_prompt(&session, &[], None).contains("logged no warnings or errors"));
     }
 
     #[test]

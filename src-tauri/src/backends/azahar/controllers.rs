@@ -227,7 +227,7 @@ pub fn values(players: &[Player], layout: &Layout) -> Vec<(&'static str, String,
 /// Why nobody could play, worded for the person about to press Play.
 pub fn missing_first_player(players: &[Player]) -> Option<String> {
     players.first().is_some_and(|first| first.pad.is_none()).then(|| {
-        "Player 1 has no controller, so the game won't answer anyone. Choose one for player 1 on the Controller screen."
+        "Player 1 has no controller, so the game won't answer anyone. Choose one for player 1 in Settings, under Controllers."
             .to_string()
     })
 }

@@ -65,7 +65,7 @@ export function renderLibraryRail(): HTMLElement {
     // Big Picture sorts the same library.
     sort.value = state.librarySort;
 
-    const inputs = [state.games, state.search, state.librarySort, state.libraryConsole];
+    const inputs = [state.games, state.search, state.librarySort, state.libraryConsole, state.joining];
     if (inputs.some((input, at) => input !== drawn[at])) {
       drawn = inputs;
       const { consoles, only, shown } = libraryGames();
@@ -92,7 +92,7 @@ export function renderLibraryRail(): HTMLElement {
       if (games.length === 0) heading.classList.add("gone");
       const twice = ownedTwice(games);
       keepFocus(list, () =>
-        list.replaceChildren(every, join, heading, ...shown.map((game) => gameItem(game, twice.has(plain(game)))))
+        list.replaceChildren(every, ...(state.joining ? [join] : []), heading, ...shown.map((game) => gameItem(game, twice.has(plain(game)))))
       );
     }
 

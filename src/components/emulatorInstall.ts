@@ -97,7 +97,7 @@ export async function installEmulator(kind: Console, job: Job = "install", insta
   const unlisten = await how.progress(({ stage, bytes, total }) => {
     // The last word is the install's own answer, below.
     if (stage === "done") return;
-    const share = stage === "downloading" && total > 0;
+    const share = (stage === "downloading" || stage === "runtime") && total > 0;
     at(STAGE[stage], share ? Math.min(100, Math.round((bytes / total) * 100)) : null);
   });
   let said = "";

@@ -686,6 +686,11 @@ body.bp-on .bp {
   margin-right: auto;
   display: flex;
   align-items: center;
+  gap: 2em;
+}
+.bp-hints-left .rawg-credit {
+  margin: 0;
+  font-size: inherit;
 }
 .bp-hint {
   display: inline-flex;

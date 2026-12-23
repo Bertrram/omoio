@@ -22,6 +22,21 @@ const OWN_FIGURES: bool = false;
 /// in `SHOWN` yet.
 const SHOW_ALL: &str = "OMOIO_FRIEND_EVERYWHERE";
 
+fn is_shown(console: Console, way: Way) -> bool {
+    shows_all() || SHOWN.contains(&(console, way))
+}
+
+fn shows_all() -> bool {
+    cfg!(debug_assertions) && std::env::var_os(SHOW_ALL).is_some()
+}
+
+/// Whether joining a friend is offered: once any console is, whichever games
+/// this player has, since the game is the friend's. What the code is for isn't
+/// asked, so a friend whose newer Omoio offers more consoles can be joined.
+pub fn joining() -> bool {
+    shows_all() || !SHOWN.is_empty()
+}
+
 /// What a game's page says about playing it with a friend.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct WithFriend {
@@ -34,9 +49,7 @@ pub struct WithFriend {
 /// `None` while the game's console offers no way. `portal` is whether the
 /// game has Omoio's menu for a Skylanders portal.
 pub fn with_friend(console: Console, title: &str, portal: bool) -> Option<WithFriend> {
-    let all = cfg!(debug_assertions) && std::env::var_os(SHOW_ALL).is_some();
-    let ways: Vec<Way> =
-        [Way::Two, Way::Turns].into_iter().filter(|&way| all || SHOWN.contains(&(console, way))).collect();
+    let ways: Vec<Way> = [Way::Two, Way::Turns].into_iter().filter(|&way| is_shown(console, way)).collect();
     offered(ways, TRIED, console, title, OWN_FIGURES && portal)
 }
 
@@ -65,6 +78,12 @@ mod tests {
     #[test]
     fn a_console_nobody_has_proven_offers_nothing() {
         assert_eq!(offered(Vec::new(), TRIED, Console::WiiU, "Any game", true), None);
+    }
+
+    #[test]
+    fn joining_is_offered_exactly_when_some_console_is() {
+        let some = SHOWN.iter().any(|(console, _)| with_friend(*console, "Any game", false).is_some());
+        assert_eq!(joining(), some || shows_all());
     }
 
     #[test]

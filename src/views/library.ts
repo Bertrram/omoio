@@ -259,11 +259,14 @@ function draw(): View {
     first.className = "btn solid";
     first.textContent = "Import game";
     first.onclick = openImportSheet;
-    const join = document.createElement("button");
-    join.className = "btn";
-    join.textContent = JOIN;
-    join.onclick = openJoin;
-    empty.append(first, " ", join);
+    empty.append(first);
+    if (store.get().joining) {
+      const join = document.createElement("button");
+      join.className = "btn";
+      join.textContent = JOIN;
+      join.onclick = openJoin;
+      empty.append(" ", join);
+    }
     page.append(empty);
   } else if (games.length === 1 && last && !query) {
     // It has the whole page above to itself.

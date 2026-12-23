@@ -34,6 +34,46 @@ use tauri::AppHandle;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
+/// A file an install needs only while it runs, deleted however it ends, so a
+/// failed one doesn't go on filling the drive. Made before the file is
+/// opened, so the file is closed again by then.
+pub struct Temporary(pub PathBuf);
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// What an install says when a file of the emulator's couldn't be written.
+/// Windows' own words go to Omoio's log.
+pub fn not_written(emulator: &str, why: &std::io::Error) -> String {
+    crate::omoio_log::line(&format!("{emulator}: couldn't write its files: {why}"));
+    if why.kind() == std::io::ErrorKind::StorageFull {
+        "The drive Omoio is on is full. Free some room and try again.".to_string()
+    } else {
+        "Couldn't write the files. Another program, such as a virus scanner, may be in the way. Try again.".to_string()
+    }
+}
+
+/// The same for unpacking, which can also find the archive damaged. Only
+/// Windows gives an error a number: the zip and 7z readers' own have none.
+pub fn not_unpacked(emulator: &str, why: &std::io::Error) -> String {
+    if why.raw_os_error().is_some() {
+        return not_written(emulator, why);
+    }
+    crate::omoio_log::line(&format!("{emulator}: couldn't unpack the download: {why}"));
+    format!("The {emulator} download is damaged. Try again.")
+}
+
+/// The same for a .7z, whose reader wraps what Windows said.
+pub fn not_unpacked_7z(emulator: &str, why: sevenz_rust2::Error) -> String {
+    match why {
+        sevenz_rust2::Error::Io(why, _) | sevenz_rust2::Error::FileOpen(why, _) => not_unpacked(emulator, &why),
+        other => not_unpacked(emulator, &std::io::Error::other(other.to_string())),
+    }
+}
+
 /// What a console says that a friend can't play along on.
 pub const NO_FRIENDS_YET: &str = "Playing with a friend doesn't work on this console yet.";
 
@@ -1035,6 +1075,21 @@ fn consoles<'a>(names: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_drive_and_a_blocked_file_are_not_the_connections_fault() {
+        let windows = std::io::Error::from_raw_os_error;
+        assert!(not_written("Cemu", &windows(112)).contains("is full"));
+        assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::Io(windows(112), "".into())).contains("is full"));
+        assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::FileOpen(windows(32), String::new())).contains("virus scanner"));
+        let short = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+        assert_eq!(not_unpacked("Azahar", &short), "The Azahar download is damaged. Try again.");
+        assert!(not_unpacked_7z("Dolphin", sevenz_rust2::Error::ChecksumVerificationFailed).contains("damaged"));
+        // Only a whole sentence is shown as it is (emulatorInstall.ts).
+        for said in [not_written("Cemu", &windows(5)), not_unpacked("Cemu", &windows(225))] {
+            assert!(said.ends_with('.') && !said.contains("os error"), "{said}");
+        }
+    }
 
     #[test]
     fn the_usrdir_folder_of_a_ps3_game_is_told_what_to_import() {

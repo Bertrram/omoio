@@ -606,11 +606,8 @@ fn unpack_archive(
     // For an archive inside another, the outer one's files are on the drive
     // already, so what is free is what is left for the game.
     let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
-    if crate::core::files::free_space(games_folder).is_some_and(|free| free < needed) {
-        return Err(format!(
-            "This game needs {} GB unpacked and the drive has less than that free.",
-            needed / 1024u64.pow(3)
-        ));
+    if let Some(free) = crate::core::files::free_space(games_folder).filter(|free| *free < needed) {
+        return Err(no_room(needed, free));
     }
 
     let name = source
@@ -643,6 +640,26 @@ fn unpack_archive(
             Err(FILES_IN_USE.to_string())
         }
     }
+}
+
+/// What an archive that doesn't fit is told. What it needs is rounded up and
+/// what is free down, so the two never look the same.
+fn no_room(needed: u64, free: u64) -> String {
+    let size = |bytes: u64, up: bool| {
+        let (unit, name) = if bytes < 1 << 30 { (1u64 << 20, "MB") } else { (1 << 30, "GB") };
+        let tenths = u128::from(bytes) * 10;
+        let unit = u128::from(unit);
+        let tenths = if up { tenths.div_ceil(unit) } else { tenths / unit };
+        match tenths % 10 {
+            0 => format!("{} {name}", tenths / 10),
+            rest => format!("{}.{rest} {name}", tenths / 10),
+        }
+    };
+    format!(
+        "This game needs {} unpacked, and the drive your games folder is on has {} free. Free some room, or choose another folder in Settings.",
+        size(needed, true),
+        size(free, false)
+    )
 }
 
 const NO_GAMES_FOLDER: &str =
@@ -741,6 +758,23 @@ fn cover_for(
 }
 
 fn entry(app: &AppHandle, game: Game) -> GameEntry {
+    let played = played_totals(app).get(&game.title_id).copied().unwrap_or_default();
+    entry_with(app, game, played)
+}
+
+/// Adds what was played in an earlier Omoio, before a game can add to the
+/// totals here.
+pub fn count_missed_sessions(app: &AppHandle) {
+    if let Err(why) = omoio_data_dir(app).and_then(|dir| crate::core::playtime::catch_up(&dir)) {
+        crate::omoio_log::line(&format!("couldn't add earlier sessions to the play time: {why}"));
+    }
+}
+
+fn played_totals(app: &AppHandle) -> crate::core::playtime::Totals {
+    omoio_data_dir(app).and_then(|dir| crate::core::playtime::read(&dir)).unwrap_or_default()
+}
+
+fn entry_with(app: &AppHandle, game: Game, played: crate::core::playtime::Played) -> GameEntry {
     let (cover, cover_source) = cover_for(app, &game);
     let backend = crate::backends::for_console(game.console);
     let mut features = backend.map(|backend| backend.features()).unwrap_or_default();
@@ -751,11 +785,6 @@ fn entry(app: &AppHandle, game: Game) -> GameEntry {
         Some(backend) => backend.running_version(app, &game),
         None => game.running_version().map(str::to_string),
     };
-    let played = omoio_data_dir(app)
-        .and_then(|dir| crate::core::playtime::read(&dir))
-        .ok()
-        .and_then(|totals| totals.get(&game.title_id).copied())
-        .unwrap_or_default();
     let own_portal = has_own_portal(app, &game);
     let portal_menu =
         !own_portal && crate::core::figures::offers_portal_menu(features, game.console, &game.title);
@@ -906,7 +935,11 @@ pub fn catalogue(
 #[tauri::command]
 pub fn list_games(app: AppHandle) -> Result<Vec<GameEntry>, String> {
     let library = Library::load(&library_path(&app)?);
-    Ok(library.games().iter().cloned().map(|g| entry(&app, g)).collect())
+    // Read once: the file is parsed whole each time, which adds up over a
+    // big library.
+    let totals = played_totals(&app);
+    let played = |game: &Game| totals.get(&game.title_id).copied().unwrap_or_default();
+    Ok(library.games().iter().map(|game| entry_with(&app, game.clone(), played(game))).collect())
 }
 
 /// Said once over the library when loading it had to keep a copy of the file
@@ -1221,7 +1254,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // An emulator installed before Omoio put the runtime in first can't start
     // without it.
     if backend.needs_vc_runtime() {
-        crate::vc_runtime::ensure()?;
+        tauri::async_runtime::block_on(crate::vc_runtime::ensure(&Default::default(), |_, _| {}))?;
     }
 
     // A Wii U disc image imported before Omoio read its product code goes by
@@ -1295,7 +1328,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     if unwritten {
         let message = format!(
             "Couldn't give {} Omoio's controller layout, so the game may not answer your controller. \
-             Check the Controller screen, then start the game again.",
+             Check Controllers in Settings, then start the game again.",
             backend.name()
         );
         let app = app.clone();
@@ -1340,7 +1373,7 @@ impl crate::start_game::Steps for ToStart<'_> {
         self.unwritten = crate::controllers::before_launch(self.app, self.backend, &self.game.title_id).is_err();
         if self.unwritten && crate::coop::is_seated(self.app) {
             return Err(
-                "Couldn't give your friend a controller in this game, so it wasn't started. Check the Controller screen, then try again."
+                "Couldn't give your friend a controller in this game, so it wasn't started. Check Controllers in Settings, then try again."
                     .to_string(),
             );
         }
@@ -1577,7 +1610,10 @@ pub fn session_prompt(app: AppHandle, log_file: String) -> Result<String, String
         .map(|(key, value)| (key.split('\n').collect::<Vec<_>>().join(" / "), value))
         .collect();
 
-    Ok(crate::report::without_addresses(&playlog::troubleshooting_prompt(session, &applied)))
+    // Omoio sets this one for every game, to fit the screen and the card.
+    let scale = rpcs3::game_config::in_use(&app, &session.title_id).remove(rpcs3::game_config::RESOLUTION);
+
+    Ok(crate::report::without_addresses(&playlog::troubleshooting_prompt(session, &applied, scale.as_deref())))
 }
 
 #[tauri::command]
@@ -2855,6 +2891,8 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     crate::portal_menu::back_up(&app, Path::new(&figure));
     crate::portal_menu::correct(&app, Path::new(&figure));
     crate::figure_notes::putting_on(pid, Path::new(&figure));
+    // Before it goes on: Dolphin keeps the file to itself while it is.
+    let character = crate::portal_menu::character_of(&app, Path::new(&figure));
     let path = figure.clone();
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || {
@@ -2865,10 +2903,10 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
-    let which = crate::portal_menu::in_log(crate::portal_menu::character_of(&app, Path::new(&figure)));
+    let which = crate::portal_menu::in_log(character);
     note_portal(&app, &format!("put {which} on slot {slot}"), asked, &names);
     let names = names?;
-    crate::figure_notes::put_on(&app, pid, slot, Path::new(&figure), &names);
+    crate::figure_notes::put_on(pid, slot, Path::new(&figure), character.map(|[id, _]| id), &names);
     crate::portal_menu::used(&app, &figure);
     Ok(names)
 }
@@ -3105,7 +3143,7 @@ pub async fn portal_create(
         crate::figure_notes::putting_on(pid, &file);
     }
     let names = names?;
-    crate::figure_notes::put_on(&app, pid, slot, &file, &names);
+    crate::figure_notes::put_on(pid, slot, &file, Some(made.id), &names);
     let path = file.to_string_lossy().into_owned();
     crate::portal_menu::used(&app, &path);
     Ok(Made { names, path })
@@ -3371,6 +3409,16 @@ pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_that_does_not_fit_is_told_both_sizes() {
+        const MB: u64 = 1 << 20;
+        let said = no_room(700 * MB, 600 * MB + 1);
+        assert!(said.contains("needs 700 MB unpacked") && said.contains("has 600 MB free"), "{said}");
+        let (needed, free) = ((7.84 * 1024.0) as u64 * MB, (7.83 * 1024.0) as u64 * MB);
+        let said = no_room(needed, free);
+        assert!(said.contains("needs 7.9 GB unpacked") && said.contains("has 7.8 GB free"), "{said}");
+    }
 
     #[test]
     fn the_games_folder_is_never_one_that_goes_with_omoio() {
