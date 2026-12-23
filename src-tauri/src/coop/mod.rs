@@ -29,7 +29,9 @@ use crate::core::console::Console;
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::words::{Phase, Why};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::AppHandle;
 
 /// Why the picture or sound can't be sent.
@@ -69,23 +71,35 @@ impl Trouble {
 /// waits for it to end.
 pub struct Running {
     stop: Arc<AtomicBool>,
+    /// Nothing is ever said over it. It is gone when the work is.
+    ended: Receiver<()>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
+
+/// How long is waited at most. Windows and the drivers have never come back
+/// from some calls, and Omoio must be able to go on after a game all the same.
+/// The picture and the sound together fit in the three seconds of `wind_down`.
+const ENDS: Duration = Duration::from_millis(1_200);
 
 impl Running {
     /// Starts `work`, which ends soon after what it is given turns true.
     pub fn start(work: impl FnOnce(&AtomicBool) + Send + 'static) -> Running {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
-        let thread = std::thread::spawn(move || work(&stopping));
-        Running { stop, thread: Some(thread) }
+        let (end, ended) = channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let _end = end;
+            work(&stopping);
+        });
+        Running { stop, ended, thread: Some(thread) }
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
+        let hangs = matches!(self.ended.recv_timeout(ENDS), Err(RecvTimeoutError::Timeout));
+        if let Some(thread) = self.thread.take().filter(|_| !hangs) {
             let _ = thread.join();
         }
     }
@@ -127,7 +141,18 @@ pub fn visiting(_app: &AppHandle) -> Option<Visiting> {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::time::Instant;
+
+    #[test]
+    fn work_that_hangs_is_waited_for_only_so_long() {
+        let (_never, waits) = channel::<()>();
+        let running = Running::start(move |_| {
+            let _ = waits.recv();
+        });
+        let began = Instant::now();
+        drop(running);
+        assert!((ENDS..ENDS * 2).contains(&began.elapsed()), "{:?}", began.elapsed());
+    }
 
     #[test]
     fn dropping_what_runs_stops_it_and_waits() {

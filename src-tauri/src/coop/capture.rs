@@ -56,6 +56,9 @@ const HUNG: Duration = Duration::from_secs(2);
 /// One that worked this long before it failed is tried again before the next.
 const WORKED: Duration = Duration::from_secs(30);
 
+/// How long the end of a capture is waited for. It takes a few milliseconds.
+const CLOSES: Duration = Duration::from_millis(500);
+
 /// How the picture is doing, for both players to be told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -562,9 +565,20 @@ impl Grab {
 }
 
 impl Drop for Grab {
+    /// Closes it on a thread of its own. When the window's program has only
+    /// just ended Windows sometimes never comes back from this, and this thread
+    /// has to end all the same.
     fn drop(&mut self) {
-        let _ = self.session.Close();
-        let _ = self.pool.Close();
+        let (session, pool, item) = (self.session.clone(), self.pool.clone(), self._item.clone());
+        let (end, ended) = channel::<()>();
+        std::thread::spawn(move || {
+            let _end = end;
+            let _ = session.Close();
+            let _ = pool.Close();
+            // Letting go of them may wait for the same thing.
+            drop((session, pool, item));
+        });
+        let _ = ended.recv_timeout(CLOSES);
     }
 }
 
