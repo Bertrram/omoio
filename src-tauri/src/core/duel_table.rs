@@ -280,11 +280,13 @@ pub struct Table {
     since: Option<Instant>,
     /// What there was to choose then.
     waits: Option<(Stage, u8, [bool; 2])>,
+    /// Since when the figures lent for this round are on.
+    lent: Option<(u8, Instant)>,
 }
 
 impl Table {
     pub fn new(me: Side) -> Table {
-        Table { me, duel: None, secret: None, told: 0, since: None, waits: None }
+        Table { me, duel: None, secret: None, told: 0, since: None, waits: None, lent: None }
     }
 
     /// Does what this player pressed, and gives what is said of it.
@@ -375,19 +377,31 @@ impl Table {
     pub fn again(&mut self) -> Vec<Bytes256> {
         match (self.me, &self.duel) {
             (Side::Host, None) => vec![Word::None { id: [0; 16] }.write()],
+            // Given up while the line was gone.
+            (Side::Host, Some(duel)) if duel.view(None).phase == Phase::Over(Outcome::Lost) => vec![Word::None { id: *duel.id() }.write()],
             (Side::Host, Some(_)) => self.offer().into_iter().chain(self.have()).collect(),
             // The host speaks first.
             (Side::Guest, _) => Vec::new(),
         }
     }
 
-    /// What time alone brings. While the line isn't `up` nobody's time runs.
+    /// What time alone brings. While the line isn't `up` nobody's time runs,
+    /// but for the lent figures', which are on all the same.
     pub fn look(&mut self, now: Instant, up: bool) -> Vec<Bytes256> {
         let waits = self.duel.as_ref().map(|duel| {
             let view = duel.view(Some(self.me));
             let stage = stage(view.phase);
             (stage, view.round, if stage == Stage::Banning { view.banned } else { view.picked })
         });
+        self.lent = match waits {
+            Some((Stage::Fighting, round, _)) if self.me == Side::Host => self.lent.filter(|(lent, _)| *lent == round).or(Some((round, now))),
+            _ => None,
+        };
+        if self.lent.is_some_and(|(_, since)| now.saturating_duration_since(since) >= FIGHT_LASTS) {
+            let Some(duel) = &mut self.duel else { return Vec::new() };
+            duel.lose();
+            return vec![Word::None { id: *duel.id() }.write()];
+        }
         if waits != self.waits || !up || self.since.is_none() {
             (self.waits, self.since) = (waits, Some(now));
             return Vec::new();
@@ -398,11 +412,6 @@ impl Table {
             return Vec::new();
         }
         let press = match stage {
-            Stage::Fighting => {
-                let Some(duel) = &mut self.duel else { return Vec::new() };
-                duel.lose();
-                return vec![Word::None { id: *duel.id() }.write()];
-            }
             _ if limit == SILENT => {
                 if let Some(duel) = &mut self.duel {
                     duel.lose();
@@ -426,7 +435,6 @@ impl Table {
             (Stage::Banning, false, _) if self.me == Side::Guest => Some(OFFER_LASTS),
             (Stage::Banning | Stage::Picking, false, true) => Some(CHOOSES_IN),
             (Stage::Banning | Stage::Picking, true, false) => Some(SILENT),
-            (Stage::Fighting, ..) if self.me == Side::Host => Some(FIGHT_LASTS),
             _ => None,
         }
     }
@@ -472,7 +480,7 @@ impl Table {
             _ => (None, None),
         };
         let cards = |hand: &Vec<u16>| hand.iter().copied().map(Card::new).collect();
-        let left = self.limit().filter(|limit| ![SILENT, FIGHT_LASTS].contains(limit)).zip(self.since);
+        let left = self.limit().filter(|limit| *limit != SILENT).zip(self.since);
         Some(Shown {
             game: duel.terms().game(),
             format: duel.terms().format(),

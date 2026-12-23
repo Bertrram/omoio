@@ -258,6 +258,34 @@ fn a_fight_nobody_ends_is_over_for_both_after_a_while() {
     assert_eq!((two.sees(HOST).end, two.sees(FRIEND).end), (Some(End::Lost), Some(End::Lost)));
 }
 
+/// The figures stay on while the line is gone, so their time goes on too.
+#[test]
+fn a_line_that_comes_and_goes_gives_a_fight_no_more_time() {
+    let mut two = Two::fighting(Format::TwoRandom);
+    for _ in 0..14 {
+        two.wait(50);
+        two.cut = true;
+        two.wait(10);
+        two.mend();
+    }
+    assert!(two.tables[HOST].is_fighting());
+    two.wait(30);
+    two.cut = true;
+    two.wait(40);
+    assert!(!two.tables[HOST].is_fighting(), "also with nobody there");
+    assert_eq!(two.sees(FRIEND).stage, Stage::Fighting);
+    two.mend();
+    assert_eq!((two.sees(HOST).end, two.sees(FRIEND).end), (Some(End::Lost), Some(End::Lost)));
+
+    // Each fight has its own time.
+    let mut two = Two::fighting(Format::TwoRandom);
+    two.wait(10 * 60);
+    two.press(FRIEND, Press::Answer(Answer::Lost)).unwrap();
+    two.lend();
+    two.wait(10 * 60);
+    assert!(two.tables[HOST].is_fighting());
+}
+
 #[test]
 fn a_host_who_has_no_duel_any_more_ends_the_friends() {
     let mut two = Two::rolled(Format::TwoRandom);
