@@ -37,6 +37,7 @@ mod toy_menu;
 mod upgrades;
 mod vc_runtime;
 mod whats_new;
+mod window_place;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -56,6 +57,9 @@ pub fn run() {
             use tauri::{Manager, WindowEvent};
             let app = window.app_handle();
             let session = app.state::<session::Session>();
+            if matches!(event, WindowEvent::CloseRequested { .. }) && window.label() == "main" {
+                window_place::keep(app);
+            }
             match event {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                     if let Some(main) = app.get_webview_window("main") {
@@ -136,6 +140,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             omoio_log::opened();
+            // First, so Big Picture fills the screen Omoio was on.
+            window_place::restore(app.handle());
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
             big_picture::start(app.handle());

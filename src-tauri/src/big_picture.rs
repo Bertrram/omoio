@@ -54,6 +54,9 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
         session.hide_game();
         crate::portal_menu::close(app);
     }
+    if on {
+        crate::window_place::keep(app);
+    }
     ON.store(on, Ordering::Relaxed);
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
     if on {

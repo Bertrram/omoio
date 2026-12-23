@@ -53,6 +53,9 @@ pub struct Settings {
     /// never again; both answers stay changeable in Settings.
     #[serde(default)]
     pub set_up: bool,
+    /// Where Omoio's window was (window_place.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowPlace>,
     /// The version whose news the player was last shown (whats_new.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen_version: Option<String>,
@@ -160,6 +163,17 @@ pub struct Settings {
     pub unopened: bool,
 }
 
+/// Omoio's window when it is neither maximised nor minimised, in real pixels,
+/// and whether it was maximised.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowPlace {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub maximized: bool,
+}
+
 fn on() -> bool {
     true
 }
@@ -195,6 +209,7 @@ impl Default for Settings {
             show_skylanders: true,
             keep_sessions: default_keep_sessions(),
             set_up: false,
+            window: None,
             seen_version: None,
             tuned: false,
             tuned_scale: None,
@@ -300,6 +315,7 @@ mod tests {
             show_skylanders: false,
             keep_sessions: 5,
             set_up: true,
+            window: Some(WindowPlace { x: -1700, y: 100, width: 1280, height: 820, maximized: true }),
             seen_version: Some("0.5.0".to_string()),
             tuned: true,
             tuned_scale: Some(200),
@@ -332,6 +348,7 @@ mod tests {
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
         assert!(!loaded.copy_saves_after_play);
+        assert_eq!(loaded.window, settings.window);
         assert_eq!(loaded.seen_version.as_deref(), Some("0.5.0"));
         assert!(loaded.show_fps);
         assert_eq!(loaded.fps_kept["rpcs3"], "Medium");

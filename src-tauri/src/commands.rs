@@ -141,9 +141,13 @@ fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends::EmulatorBa
 /// ends it at once, whatever it is in the middle of, which can leave an
 /// emulator half replaced.
 #[tauri::command]
-pub fn restart_blocked(state: State<'_, InstallState>) -> Option<String> {
-    let what = state.busy(crate::figure_pictures::copying())?;
-    Some(format!("Omoio is {what}. Restart when that is done."))
+pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option<String> {
+    if let Some(what) = state.busy(crate::figure_pictures::copying()) {
+        return Some(format!("Omoio is {what}. Restart when that is done."));
+    }
+    // The installer ends Omoio without its window ever being closed.
+    crate::window_place::keep(&app);
+    None
 }
 
 #[tauri::command]
@@ -1083,6 +1087,8 @@ pub async fn make_shortcut(app: AppHandle, title_id: String) -> Result<(), Strin
 /// (`Session::stop`).
 #[tauri::command]
 pub async fn launch_game(app: AppHandle, title_id: String) -> Result<(), String> {
+    // A game can end with Omoio, or with the PC.
+    crate::window_place::keep(&app);
     tauri::async_runtime::spawn_blocking(move || launch(app, &title_id))
         .await
         .map_err(|e| e.to_string())?
