@@ -366,7 +366,8 @@ struct Host {
     keys: Keys,
     friend: Fingerprint,
     name: String,
-    no_way: NoWay,
+    /// What is said if the two never reach each other.
+    no_way: String,
     let_in: f64,
     rate: Rate,
     setting: Arc<Mutex<Setting>>,
@@ -710,7 +711,11 @@ impl Play {
             let _ = tell.send(Told::Started(session, picture, sound(pid, out)));
         });
         let name = reply.name.as_str().to_string();
-        let no_way = NoWay::why(invite.place, (invite.router, &invite.at), (reply.router, &reply.at));
+        let why = NoWay::why(invite.place, (invite.router, &invite.at), (reply.router, &reply.at));
+        let mut no_way = why.words(&name);
+        if invite.place == Place::Elsewhere && why != NoWay::SameNetwork {
+            no_way += " If you both use the same VPN, such as Tailscale, choose In this home.";
+        }
         let pad = Pad { number: None, heard: Instant::now(), rests: true, pressed: Vec::new() };
         self.stage = Stage::Hosting(Host { path: Arc::new(way.path), line: way.line, keys, friend: reply.key, name: name.clone(), no_way, let_in, rate, setting, sent, epoch: 0, connected: 0, tries: 0, up: false, down: None, pad, figures: 0, running: Vec::new(), game });
         self.hosting(&format!("Connecting to {name}"));
@@ -948,7 +953,7 @@ impl Play {
                     let _ = host.game.pad.write_all(&AT_REST);
                 }
                 if host.connected == 0 && now_ms() - host.let_in > GIVE_UP.as_secs_f64() * 1000.0 {
-                    let words = format!("{} If you both use the same VPN, such as Tailscale, choose In this home.", host.no_way.words(&host.name));
+                    let words = host.no_way.clone();
                     return self.idle(&words);
                 }
                 (host.name.clone(), host.down)
