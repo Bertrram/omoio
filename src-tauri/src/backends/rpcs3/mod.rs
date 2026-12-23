@@ -474,7 +474,11 @@ impl super::EmulatorBackend for Rpcs3 {
     /// written before RPCS3 starts, which is when it reads it. A file that
     /// couldn't be written leaves the portal to RPCS3's windows, so the game
     /// starts all the same.
+    ///
+    /// A friend's pad is plugged in first: RPCS3 reads none that Omoio could
+    /// serve it, and a start without the friend is no start.
     fn prepare(&self, app: &AppHandle, game: &crate::core::library::Game) -> Result<(), String> {
+        crate::coop::plug_in(app, &game.title_id)?;
         let skylanders =
             crate::core::figures::is_skylanders(&game.title) && !crate::own_portal::picked(app, &game.title_id);
         if exe_path(app)?.exists() {

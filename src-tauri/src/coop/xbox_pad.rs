@@ -33,7 +33,7 @@ use crate::pad_driver::{self, call};
 use crate::{omoio_log, pads};
 use std::fs::File;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use windows::core::HRESULT;
@@ -216,8 +216,7 @@ impl Pad {
 /// The friend's pad for one PS3 game, or the one two players pass between
 /// them. In until this is dropped, which takes it out and waits for it.
 pub struct XboxPad {
-    _playing: Running,
-    is_in: Arc<AtomicBool>,
+    playing: Running,
 }
 
 impl XboxPad {
@@ -226,7 +225,6 @@ impl XboxPad {
     /// RPCS3 the friend on this pad, and after the last game has ended. An
     /// error is for the host to read, and no pad is in then. Can take a few
     /// seconds, so never on the window's thread.
-    #[allow(dead_code, reason = "no session asks yet")]
     pub fn for_game(app: &AppHandle, title_id: &str, seating: &Seating) -> Result<XboxPad, String> {
         let players = crate::controllers::about_to_play(app, title_id);
         // RPCS3 reads the host's own pads and keyboard itself, so there is
@@ -243,29 +241,24 @@ impl XboxPad {
         hear_of_sleep();
         let pad = Pad::plug_in()?;
         let feed = Feed::start(source).map_err(|why| failed("can't be played", why))?;
-        let is_in = Arc::new(AtomicBool::new(true));
-        let says = is_in.clone();
-        Ok(XboxPad { _playing: Running::start(move |stop| play(pad, feed, &says, stop)), is_in })
+        Ok(XboxPad { playing: Running::start(move |stop| play(pad, feed, stop)) })
     }
 
-    /// Whether the pad is in. Not while Windows sleeps, nor once it has gone
-    /// for good: the driver was removed, or another pad took its slot in the
-    /// meantime.
-    #[allow(dead_code, reason = "no session asks yet")]
-    pub fn is_in(&self) -> bool {
-        self.is_in.load(Ordering::Relaxed)
+    /// Whether the pad has gone for good: the driver was removed, or another
+    /// pad took its slot while Windows slept.
+    pub fn is_gone(&self) -> bool {
+        self.playing.has_ended()
     }
 }
 
-/// Plays `feed` on `pad` until `stop`.
-fn play(pad: Pad, mut feed: Feed, is_in: &AtomicBool, stop: &AtomicBool) {
+/// Plays `feed` on `pad` until `stop`, or until the pad has gone for good.
+fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool) {
     let slot = pad.slot.0;
     let mut pad = Some(pad);
     let mut last = Instant::now();
     let mut taken_at = last;
     while !stop.load(Ordering::Relaxed) {
         if ASLEEP.load(Ordering::SeqCst) {
-            is_in.store(false, Ordering::Relaxed);
             pad = None;
             std::thread::sleep(Duration::from_millis(20));
             continue;
@@ -275,7 +268,6 @@ fn play(pad: Pad, mut feed: Feed, is_in: &AtomicBool, stop: &AtomicBool) {
             if pad.is_none() {
                 return;
             }
-            is_in.store(true, Ordering::Relaxed);
             last = Instant::now();
             taken_at = last;
             continue;
@@ -288,7 +280,6 @@ fn play(pad: Pad, mut feed: Feed, is_in: &AtomicBool, stop: &AtomicBool) {
             taken_at = now;
         } else if now.saturating_duration_since(taken_at) > SHOWS_WITHIN {
             omoio_log::line("The friend's controller has gone: the driver takes nothing for it");
-            is_in.store(false, Ordering::Relaxed);
             return;
         }
         std::thread::sleep(EVERY);
@@ -401,6 +392,7 @@ fn failed(what: &str, why: impl std::fmt::Display) -> String {
 mod tests {
     use super::*;
     use crate::core::coop::pad::{write, FriendPad};
+    use std::sync::Arc;
     use std::io::{BufRead, BufReader};
     use std::process::{Child, Command, Stdio};
 
@@ -495,13 +487,12 @@ mod tests {
         unsafe { on_power(std::ptr::null(), 4, std::ptr::null()) };
         println!("out for a sleep after {:?}", asleep.elapsed());
         assert_eq!(pads::apart(), None);
-        assert!(!whole.is_in());
         assert!(back_to(before));
         unsafe { on_power(std::ptr::null(), 18, std::ptr::null()) };
         let awake = Instant::now();
-        assert!((0..3).any(|_| shows(|| whole.is_in())));
+        assert!((0..3).any(|_| shows(|| pads::apart() == Some(slot))));
         println!("back after {:?}", awake.elapsed());
-        assert_eq!(pads::apart(), Some(slot));
+        assert!(!whole.is_gone());
         let leaving = Instant::now();
         drop(whole);
         println!("stopped and out after {:?}", leaving.elapsed());

@@ -14,7 +14,7 @@ pub(super) use real::{start, Kind};
 use super::capture::View;
 use super::meeting::{HostSays, Press};
 use super::path::Heard;
-use super::peer::Said;
+use super::peer::{Said, Tries};
 use super::{hold, unreadable, Trouble, INVITE_LASTS, SLOW_MS, WAITS};
 use crate::core::console::Console;
 use crate::core::coop::address::{NoWay, GIVE_UP};
@@ -28,10 +28,6 @@ use crate::core::pad_state::PadState;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// How many connections are tried before the PC at the other end is taken not
-/// to be the friend's.
-const TRIES: u32 = 3;
 
 /// A line that was gone this long gets a new connection when it is back. One
 /// over a shorter gap goes on by itself.
@@ -70,6 +66,8 @@ pub(super) enum Told {
     Game(Game),
     /// Someone else changed whose turn it is.
     Look,
+    /// The pad plugged in for the friend has gone from the game for good.
+    PadGone,
     /// Ends the session, and says when that is done.
     End(Why, Sender<()>),
 }
@@ -140,7 +138,7 @@ struct Linked {
     since: Instant,
     rate: Rate,
     epoch: u16,
-    tries: u32,
+    tries: Tries,
     /// The way between the two PCs is open, and since when it isn't.
     up: bool,
     down: Option<Instant>,
@@ -255,6 +253,15 @@ impl<P: Parts> Host<P> {
                 self.game = game;
             }
             Told::Look => {}
+            Told::PadGone => {
+                let name = self.state.name.as_deref().unwrap_or("your friend");
+                let whose = match self.about.way {
+                    Way::Two => format!("{name}'s controller"),
+                    Way::Turns => "The controller you share".to_string(),
+                };
+                let text = format!("{whose} isn't in the game any more. Stop the game, then invite {name} again.");
+                self.state.problem = Some(Problem { text, can: Vec::new() });
+            }
             Told::End(why, done) => {
                 self.over(Some(why), None);
                 let _ = done.send(());
@@ -304,7 +311,7 @@ impl<P: Parts> Host<P> {
             since: now,
             rate,
             epoch: 0,
-            tries: 0,
+            tries: Tries::default(),
             up: false,
             down: None,
             here: false,
@@ -344,11 +351,14 @@ impl<P: Parts> Host<P> {
     /// Makes a connection, or one more, over a way that is open.
     fn connect(&mut self, now: Instant) {
         let Stage::Linked(linked) = &mut self.stage else { return };
-        if linked.tries >= TRIES {
-            let text = format!("The PC that answered isn't {}'s, so Omoio sent it nothing. Try again with a new code.", linked.name);
+        if !linked.tries.another(now) {
+            let text = if linked.ever {
+                format!("The connection to {} broke off again and again. Try again with a new code.", linked.name)
+            } else {
+                format!("The PC that answered isn't {}'s, so Omoio sent it nothing. Try again with a new code.", linked.name)
+            };
             return self.over(None, Some(Problem { text, can: vec![Can::Again] }));
         }
-        linked.tries += 1;
         linked.epoch = linked.epoch.wrapping_add(1);
         linked.here = false;
         if linked.ever {
@@ -365,7 +375,7 @@ impl<P: Parts> Host<P> {
             return;
         }
         match said {
-            Said::Connected => linked.tries = 0,
+            Said::Connected => linked.tries.connected(now),
             // Straight to `FriendPad`, without waiting for this thread.
             Said::Pad(_) => {}
             Said::Ctl(text) => {
@@ -381,6 +391,11 @@ impl<P: Parts> Host<P> {
                 self.state.problem = Some(Problem { text, can: Vec::new() });
             }
             Said::View(_) => {}
+            Said::CutOff(why) => {
+                crate::omoio_log::line(&format!("a friend was cut off: {why}"));
+                let text = format!("{}'s PC sent more than Omoio does, so Omoio ended the session.", linked.name);
+                self.over(None, Some(Problem { text, can: vec![Can::Again] }));
+            }
             Said::Closed(_) => {
                 self.parts.disconnect();
                 linked.here = false;

@@ -118,6 +118,11 @@ impl Try {
 
     fn arrives(&mut self) {
         self.tell(Told::Heard(Heard::Up { rtt_us: 1 }));
+        self.greets();
+    }
+
+    /// The connection that was made comes to be.
+    fn greets(&mut self) {
         let epoch = self.epoch();
         self.tell(Told::Said(epoch, Said::Connected));
         self.says(FromFriend::Hello { v: VERSION, name: "Someone else".into() });
@@ -304,6 +309,46 @@ fn a_stranger_who_answers_is_tried_three_times_and_gets_nothing() {
     assert!(one.is_over());
     assert!(one.problem().0.contains("isn't Mia's"));
     assert!(one.said().is_empty());
+}
+
+#[test]
+fn a_line_that_breaks_off_at_once_each_time_isnt_made_for_ever() {
+    let mut one = Try::ready(Way::Two);
+    for _ in 1..3 {
+        let epoch = one.epoch();
+        one.tell(Told::Said(epoch, Said::Closed("gone")));
+        one.greets();
+    }
+    let epoch = one.epoch();
+    one.tell(Told::Said(epoch, Said::Closed("gone")));
+    assert_eq!(one.problem().0, "The connection to Mia broke off again and again. Try again with a new code.");
+    assert!(one.is_over());
+}
+
+#[test]
+fn a_line_that_held_a_while_is_made_again_however_often_it_breaks() {
+    let mut one = Try::ready(Way::Two);
+    for _ in 0..8 {
+        one.wait(11_000);
+        let epoch = one.epoch();
+        one.tell(Told::Said(epoch, Said::Closed("gone")));
+        one.greets();
+    }
+    assert!(!one.is_over());
+}
+
+/// Making the connection again would let the flood go on.
+#[test]
+fn a_friend_who_is_cut_off_isnt_connected_again() {
+    let mut one = Try::playing(Way::Turns);
+    one.turns.lock().unwrap().pass(Turn::Friend);
+    one.did();
+    let epoch = one.epoch();
+    one.tell(Told::Said(epoch, Said::CutOff("too much")));
+    assert!(one.is_over());
+    assert_eq!(one.did(), ["end"]);
+    assert_eq!(one.turns.lock().unwrap().now(), Turn::Host);
+    assert_eq!(one.problem(), ("Mia's PC sent more than Omoio does, so Omoio ended the session.".into(), vec![Can::Again]));
 }
 
 #[test]
@@ -557,4 +602,18 @@ fn the_thread_ends_with_the_session() {
     ended.recv_timeout(Duration::from_secs(5)).unwrap();
     thread.join().unwrap();
     assert!(tell.send(Told::Look).is_err());
+}
+
+#[test]
+fn the_host_is_told_once_when_the_friends_pad_has_gone_and_the_session_goes_on() {
+    for (way, whose) in [(Way::Two, "Mia's controller"), (Way::Turns, "The controller you share")] {
+        let mut one = Try::playing(way);
+        one.tell(Told::PadGone);
+        let (text, _) = one.problem();
+        assert!(text.starts_with(whose) && text.ends_with("invite Mia again."), "{text}");
+        let shown = one.fake.0.lock().unwrap().states.len();
+        one.tell(Told::PadGone);
+        assert_eq!(one.fake.0.lock().unwrap().states.len(), shown);
+        assert!(one.state().step == Step::Playing);
+    }
 }

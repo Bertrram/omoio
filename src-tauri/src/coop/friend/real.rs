@@ -155,7 +155,13 @@ async fn open(
         };
         // After `Told::Linked` would do as well: the host's PC knows nothing
         // of this one until it has the reply.
-        std::thread::spawn(move || heard.iter().try_for_each(|heard: Heard| tell.send(Told::Heard(heard))));
+        // WebRTC's own packets go to whoever holds the connection (`hand_to`).
+        // One from before there is a connection is for nobody, and may not
+        // pile up here.
+        std::thread::spawn(move || {
+            let mut words = heard.iter().filter(|heard: &Heard| !matches!(heard, Heard::Packet(_)));
+            words.try_for_each(|heard| tell.send(Told::Heard(heard)))
+        });
         way.put(path, ());
         Ok((linked, reply))
     });

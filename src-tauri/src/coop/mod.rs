@@ -111,6 +111,11 @@ impl Running {
         });
         Running { stop, ended, thread: Some(thread) }
     }
+
+    /// Whether the work has ended by itself.
+    fn has_ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(|thread| thread.is_finished())
+    }
 }
 
 impl Drop for Running {
@@ -297,6 +302,14 @@ struct Seated {
     place: Sitting,
     game: Now,
     taken_at: Option<Instant>,
+    /// The friend's pad, for an emulator that reads only what is plugged in.
+    plugged: Option<xbox_pad::XboxPad>,
+}
+
+impl Seated {
+    fn new(title_id: &str, place: Sitting) -> Seated {
+        Seated { title_id: title_id.to_string(), place, game: Now::NotOn, taken_at: None, plugged: None }
+    }
 }
 
 /// What a press on the menu button does, and what it does to the turn.
@@ -471,7 +484,7 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
         let mut on = hold(&coop.on);
         let sitting = on.host.as_ref().filter(|host| ready && host.title_id == game.title_id).map(|host| host.place.clone());
         if let Some(place) = sitting {
-            on.seat = Some(Seated { title_id: game.title_id.clone(), place, game: Now::NotOn, taken_at: None });
+            on.seat = Some(Seated::new(&game.title_id, place));
             on.game(Now::Starting);
             drop(on);
             strip::open(app);
@@ -479,6 +492,22 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
         }
     }
     end(app, Why::GameEnded);
+    Ok(())
+}
+
+/// Plugs in the friend's pad for the game about to start, when there is a
+/// friend, for an emulator that can't be served one. Before the players are
+/// seated, since RPCS3 is told the pad's slot, and not on the window's
+/// thread: Windows can take seconds to make it.
+pub fn plug_in(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    let Some(seating) = seating(app) else { return Ok(()) };
+    // One served for a game before this has the keyboard, which only one pad
+    // can be played from.
+    crate::dsu::stop();
+    let plugged = xbox_pad::XboxPad::for_game(app, title_id, &seating)?;
+    if let Some(seat) = hold(&app.state::<Coop>().on).seat.as_mut() {
+        seat.plugged = Some(plugged);
+    }
     Ok(())
 }
 
@@ -493,7 +522,10 @@ pub fn put_away(app: &AppHandle) {
         on.game(Now::NotOn);
         on.seat.take()
     };
-    if seat.is_some() {
+    if let Some(seat) = seat {
+        // Out before the host's players go back, one of whom may have been
+        // waiting on its slot.
+        drop(seat);
         // Served from before the friend was in the emulator's files, so it is
         // stopped even when `put_back` has nothing to do.
         crate::dsu::stop();
@@ -554,6 +586,9 @@ pub fn phase(app: &AppHandle, phase: Phase) {
     let now = on.seat.as_ref().map(|seat| seat.game);
     if let Some(Now::On { window, pid, .. }) = now {
         on.game(Now::On { window, pid, phase });
+    }
+    if on.seat.as_ref().and_then(|seat| seat.plugged.as_ref()).is_some_and(|pad| pad.is_gone()) {
+        let _ = on.tell_host(host::Told::PadGone);
     }
 }
 
