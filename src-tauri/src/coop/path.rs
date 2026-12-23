@@ -29,10 +29,12 @@ use crate::core::coop::packet::{self, Body, Signed, What};
 use crate::core::coop::rate::{Line, Rate};
 use crate::core::coop::repair::{Guard, Mender};
 use crate::core::coop::Side;
+use super::heard::Says;
+pub use super::heard::{Heard, Hears};
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -90,6 +92,10 @@ const SETUP_AT_MOST: Duration = Duration::from_secs(1);
 /// it is there soon and a whole picture still doesn't come all at once.
 const FASTER: u64 = 4;
 
+/// The most signed packets that are taken in a second. Two PCs that ask each
+/// other at sixteen addresses each send 700 at first, and 200 in play.
+const SIGNED: u32 = 1_000;
+
 /// The most frames that wait to be sent.
 const WAITING: usize = 32;
 
@@ -100,19 +106,6 @@ pub struct Found {
     /// Empty when nothing told this PC its outside address.
     pub at: Vec<SocketAddr>,
     pub router: Router,
-}
-
-/// What comes over the path.
-pub enum Heard {
-    /// A packet of WebRTC's own, from the address the signed probe proved.
-    Packet(Vec<u8>),
-    /// The other side's name and password for connection `epoch`.
-    Setup { epoch: u16, ufrag: String, pass: String },
-    /// The way is open, or open again.
-    Up { rtt_us: u32 },
-    Down,
-    Line(Line),
-    Bye,
 }
 
 /// What the path sends through: this PC's network, or one made up for a test.
@@ -144,7 +137,7 @@ struct Shared {
     waiting: Condvar,
     kbps: AtomicU32,
     take: Mutex<Option<Take>>,
-    heard: Mutex<Sender<Heard>>,
+    says: Says,
     stop: AtomicBool,
 }
 
@@ -159,6 +152,8 @@ struct Now {
     reached_at: Instant,
     counter: u64,
     heard_counter: u64,
+    /// The signed packets in the second that began then.
+    signed: (Instant, u32),
     known: Vec<Known>,
     route: Option<SocketAddr>,
     /// The friend's side: where the host says its way is, until that is seen to
@@ -210,21 +205,22 @@ impl Path {
     /// Opens the socket and finds this PC's addresses. Nothing goes to the
     /// other PC until `reach`. Elsewhere it asks `SERVER`, and takes some
     /// seconds when that doesn't answer; at home it asks no one.
-    pub fn open(place: Place) -> Result<(Path, Found, Receiver<Heard>), String> {
+    pub fn open(place: Place) -> Result<(Path, Found, Hears), String> {
         Path::open_over(place, |network| network)
     }
 
     /// `open`, over what `lay` makes of this PC's network. The try-out
     /// program lays a worse line over it.
-    pub fn open_over(place: Place, lay: impl FnOnce(Arc<dyn Wire>) -> Arc<dyn Wire>) -> Result<(Path, Found, Receiver<Heard>), String> {
+    pub fn open_over(place: Place, lay: impl FnOnce(Arc<dyn Wire>) -> Arc<dyn Wire>) -> Result<(Path, Found, Hears), String> {
         let wire = lay(Arc::new(outside::Outside::open()?));
         let servers = if place == Place::Elsewhere { servers() } else { Vec::new() };
         Path::open_on(wire, place, &servers)
     }
 
     /// `open` on a network of the caller's.
-    pub fn open_on(wire: Arc<dyn Wire>, place: Place, servers: &[SocketAddr]) -> Result<(Path, Found, Receiver<Heard>), String> {
-        let (heard, hears) = channel();
+    pub fn open_on(wire: Arc<dyn Wire>, place: Place, servers: &[SocketAddr]) -> Result<(Path, Found, Hears), String> {
+        let says = Says::default();
+        let hears = says.hears();
         let began = Instant::now();
         let mut asked = Vec::new();
         for server in servers {
@@ -238,6 +234,7 @@ impl Path {
             reached_at: began,
             counter: 0,
             heard_counter: 0,
+            signed: (began, 0),
             known: Vec::new(),
             route: None,
             picked: None,
@@ -268,7 +265,7 @@ impl Path {
             waiting: Condvar::new(),
             kbps: AtomicU32::new(Rate::new(place).total_kbps()),
             take: Mutex::new(None),
-            heard: Mutex::new(heard),
+            says,
             stop: AtomicBool::new(false),
         });
         let mut threads = Vec::new();
@@ -417,7 +414,7 @@ impl Shared {
     }
 
     fn say(&self, heard: Heard) {
-        let _ = hold(&self.heard).send(heard);
+        self.says.say(heard);
     }
 
     fn send_alone(&self, packet: &[u8], to: SocketAddr) {
@@ -473,6 +470,15 @@ impl Shared {
             return;
         }
         let Some(signed) = packet::read(packet, &key, other).filter(|signed| signed.counter > now.heard_counter) else { return };
+        // Counted only once it is known to be the other side's, so a stranger
+        // can't use up what it may send.
+        if now.signed.0.elapsed() >= Duration::from_secs(1) {
+            now.signed = (Instant::now(), 0);
+        }
+        now.signed.1 += 1;
+        if now.signed.1 > SIGNED {
+            return;
+        }
         now.heard_counter = signed.counter;
         match signed.body {
             Body::Probe { what: What::Bye, .. } => {
@@ -992,8 +998,8 @@ mod tests {
 
     struct Two {
         world: Arc<World>,
-        host: (Path, Found, Receiver<Heard>),
-        friend: (Path, Found, Receiver<Heard>),
+        host: (Path, Found, Hears),
+        friend: (Path, Found, Hears),
     }
 
     fn two(host: Kind, friend: Kind) -> Two {
@@ -1020,7 +1026,7 @@ mod tests {
     }
 
     /// What `heard` says next that `wanted` takes, within `within`.
-    fn next<T>(heard: &Receiver<Heard>, within: Duration, wanted: impl Fn(Heard) -> Option<T>) -> Option<T> {
+    fn next<T>(heard: &Hears, within: Duration, wanted: impl Fn(Heard) -> Option<T>) -> Option<T> {
         let until = Instant::now() + within;
         while let Ok(one) = heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
             if let Some(found) = wanted(one) {
@@ -1030,11 +1036,11 @@ mod tests {
         None
     }
 
-    fn up(heard: &Receiver<Heard>, within: Duration) -> bool {
+    fn up(heard: &Hears, within: Duration) -> bool {
         next(heard, within, |heard| matches!(heard, Heard::Up { .. }).then_some(())).is_some()
     }
 
-    fn packet(heard: &Receiver<Heard>) -> Option<Vec<u8>> {
+    fn packet(heard: &Hears) -> Option<Vec<u8>> {
         next(heard, Duration::from_millis(400), |heard| if let Heard::Packet(packet) = heard { Some(packet) } else { None })
     }
 
@@ -1280,6 +1286,41 @@ mod tests {
         assert_eq!(left.iter().filter(|one| one.pc == 0).count(), usize::from(GOODBYES), "but the goodbyes go out");
     }
 
+    /// C20: a friend holds the key, so what they sign is limited as well.
+    #[test]
+    fn a_friend_who_signs_far_too_much_is_not_answered_for_all_of_it() {
+        let two = two(port_only(false), port_only(false));
+        two.join();
+        let friend = two.friend.1.at[0];
+        let began = Instant::now();
+        two.world.left();
+        for turn in 0..20_000 {
+            let body = match turn % 2 {
+                0 => Body::Probe { what: What::Ask, sent: 0, echo: turn },
+                _ => Body::Report { received: 1, mended: 0, lost: 0, delay_us: 1 },
+            };
+            two.world.slip_in(0, friend, &signed(Side::Friend, 1_000_000 + turn, body));
+        }
+        until_quiet(&two.world);
+        let seconds = began.elapsed().as_secs() as usize + 1;
+        let sent = two.world.left().iter().filter(|one| one.pc == 0).count();
+        assert!(sent > 100 && sent <= (SIGNED as usize + 60) * (seconds + 1), "{sent} in {seconds} s");
+        let mut reports = 0;
+        while let Ok(heard) = two.host.2.try_recv() {
+            reports += usize::from(matches!(heard, Heard::Line(_)));
+        }
+        assert!(reports <= 1, "{reports} waited");
+    }
+
+    /// Waits until everything that was put in front of the host is taken.
+    fn until_quiet(world: &World) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while world.waits(0) > 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
     #[test]
     fn the_set_up_comes_once_for_each_connection_and_a_goodbye_ends_it() {
         let two = two(port_only(false), port_only(false));
@@ -1287,7 +1328,7 @@ mod tests {
         two.host.0.setup(1, "host", pass);
         two.friend.0.setup(1, "frnd", pass);
         two.reach();
-        let setup = |heard: &Receiver<Heard>| next(heard, TWO_SECONDS, |heard| if let Heard::Setup { epoch, ufrag, pass } = heard { Some((epoch, ufrag, pass)) } else { None });
+        let setup = |heard: &Hears| next(heard, TWO_SECONDS, |heard| if let Heard::Setup { epoch, ufrag, pass } = heard { Some((epoch, ufrag, pass)) } else { None });
         assert_eq!(setup(&two.host.2), Some((1, "frnd".into(), pass.into())));
         assert_eq!(setup(&two.friend.2), Some((1, "host".into(), pass.into())));
         two.host.0.setup(2, "next", pass);

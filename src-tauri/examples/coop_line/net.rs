@@ -280,6 +280,11 @@ impl World {
         std::mem::take(&mut self.state.lock().unwrap().left)
     }
 
+    /// How many packets PC `pc` hasn't taken yet.
+    pub fn waits(&self, pc: usize) -> usize {
+        self.state.lock().unwrap().pcs[pc].inbox.len()
+    }
+
     /// Puts a packet in front of a PC as if its router had let it in.
     pub fn slip_in(&self, pc: usize, from: SocketAddr, packet: &[u8]) {
         self.state.lock().unwrap().pcs[pc].inbox.push_back((packet.to_vec(), from));

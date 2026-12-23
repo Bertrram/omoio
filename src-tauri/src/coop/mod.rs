@@ -18,6 +18,7 @@
 pub mod away;
 pub mod capture;
 pub mod encode;
+pub mod heard;
 pub mod path;
 pub mod peer;
 pub mod relay;
