@@ -167,7 +167,7 @@ function reportRow(latest: PlaySession | undefined): HTMLElement {
       latest
         ? "A report is one text file with your last session's log, Omoio's log, your versions and your hardware."
         : "A report is one text file with Omoio's log, your versions and your hardware."
-    } Your name, your folders and anything that looks like a key are taken out of it.`
+    } Your name, your folders, internet addresses and anything that looks like a key are taken out of it.`
   );
   right.append(button("Save a report", (b) => report(latest, b)));
   return line;

@@ -6,6 +6,7 @@ mod big_picture;
 mod collection;
 mod commands;
 mod controllers;
+pub mod coop;
 mod cursor;
 mod dsu;
 pub mod core;
@@ -40,6 +41,8 @@ mod upgrades;
 mod vc_runtime;
 mod whats_new;
 mod window_place;
+#[cfg(test)]
+mod window_commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -176,6 +179,7 @@ pub fn run() {
             commands::set_game_settings,
             commands::set_picture,
             commands::set_smooth,
+            commands::coop_check,
             commands::stop_game,
             commands::playing_game,
             commands::first_start,

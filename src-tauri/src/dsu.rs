@@ -33,6 +33,7 @@
 //!   would leave Cemu thinking the sticks rest at their far corner, so a
 //!   data packet at rest goes before every port answer.
 
+pub use crate::core::pad_state::PadState;
 use crate::keyboard_pad::{self, Aim};
 use crate::raw_input;
 use std::net::{SocketAddr, UdpSocket};
@@ -75,28 +76,6 @@ const FORGET_AFTER: Duration = Duration::from_secs(5);
 /// pose, motion/Mahony.h lines 10 to 14, against `integrate_motion`,
 /// DSUControllerProvider.cpp lines 435 to 441, which turns y and z round).
 const REST_ACCEL: [f32; 3] = [0.0, -1.0, 0.0];
-
-/// A pad's state as one packet carries it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PadState {
-    /// Sixteen buttons, numbered as `keyboard_pad::Output::Button`: the
-    /// first packet byte from bit 0, then the second from bit 8.
-    pub buttons: u16,
-    /// Left stick across and up, right stick across and up, 128 at rest.
-    pub sticks: [u8; 4],
-    /// Turning, pitch, yaw and roll, in degrees a second.
-    pub gyro: [f32; 3],
-}
-
-impl PadState {
-    pub fn rest() -> Self {
-        PadState {
-            buttons: 0,
-            sticks: [128; 4],
-            gyro: [0.0; 3],
-        }
-    }
-}
 
 /// CRC-32 as the protocol and Cemu take it: the common one, polynomial
 /// 0xEDB88320, reflected, starting and ending inverted (util/crypto/
@@ -502,6 +481,7 @@ mod tests {
         let state = PadState {
             buttons: 1 << 14 | 1 << 4,
             sticks: [255, 0, 128, 200],
+            triggers: [0; 2],
             gyro: [1.5, -2.0, 0.0],
         };
         let packet = data_answer(9, 42, &state, 123_456);

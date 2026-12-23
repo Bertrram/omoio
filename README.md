@@ -519,7 +519,9 @@ licence; [the notice beside them](src/icons/emulators/NOTICE.md) lists which.
 
 ## Build
 
-Needs Rust, Node 20 or newer, and the Tauri prerequisites for Windows.
+Needs Rust, Node 20 or newer, CMake, and the Tauri prerequisites for Windows.
+The Visual Studio Build Tools have CMake with them. If it isn't on your PATH, set
+`CMAKE` to where its `cmake.exe` is.
 
 ```
 npm install
