@@ -26,6 +26,7 @@ pub mod state;
 pub mod stopped;
 pub mod turns;
 pub mod words;
+pub mod xbox_report;
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;

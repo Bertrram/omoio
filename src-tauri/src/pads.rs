@@ -178,7 +178,6 @@ const NO_SLOT: usize = usize::MAX;
 /// given to a player or heard as this PC's own. Said before Omoio next looks
 /// at the pads, so before `controllers::before_launch`, and taken back once
 /// the pad is out.
-#[allow(dead_code, reason = "no such pad is plugged in yet")]
 pub fn keep_apart(slot: Option<usize>) {
     APART.store(slot.unwrap_or(NO_SLOT), Ordering::SeqCst);
 }
