@@ -481,6 +481,14 @@ fn still_running(pid: u32) -> bool {
 /// Omoio over a game, or losing power, costs a minute of it at most.
 const COUNT_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// Set when a game ended and what was played of it couldn't be added.
+static UNKEPT_PLAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether that happened, once, for the library to say.
+pub fn take_unkept_play() -> bool {
+    UNKEPT_PLAY.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Says whether it was added, so what wasn't is added the next time.
 fn add_play(app: &AppHandle, title_id: &str, seconds: u64, at: std::time::SystemTime) -> bool {
     let at = at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -1186,7 +1194,9 @@ fn keep_session_log(
     // Before the session goes in sessions.json, which the totals start from
     // when they have no file yet, so it can't be counted from there as well.
     if let Some(seconds) = ended.uncounted().filter(|_| refusal.is_none()) {
-        add_play(app, &ended.playing.title_id, seconds, ended_at);
+        if !add_play(app, &ended.playing.title_id, seconds, ended_at) {
+            UNKEPT_PLAY.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
     let ours = refusal.is_some() || ended.stopped_by_us;
     // A refused game's log is still worth reading: RPCS3 logs why it

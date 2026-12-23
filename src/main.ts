@@ -202,6 +202,10 @@ store.subscribe((state) => {
     });
 });
 
+function searchShown(): HTMLInputElement | null {
+  return [...app.querySelectorAll<HTMLInputElement>(".search input")].find((box) => box.offsetParent) ?? null;
+}
+
 // The keys leave a game, Big Picture and an open sheet alone, and a page
 // that is itself waiting for a key has taken it before it gets here.
 document.addEventListener("keydown", (event) => {
@@ -212,11 +216,13 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     store.openSettings("general");
   } else if (ctrl && event.key.toLowerCase() === "f") {
-    const search = [...app.querySelectorAll<HTMLInputElement>(".search input")].find((box) => box.offsetParent);
+    const search = searchShown();
     if (!search) return;
     event.preventDefault();
     search.select();
-  } else if (event.key === "Escape" && !clearSearch()) {
+  } else if (event.key === "Escape" && !clearSearch() && !(isSettings(view) && clearSearch(searchShown()))) {
+    // What a search in Settings found is the whole page, so it is left from
+    // anywhere on it.
     if (view === "library") store.setSelected(null);
     if (view === "catalogue") store.setCatalogueSelected(null);
   }

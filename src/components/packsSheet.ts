@@ -9,6 +9,7 @@ import {
   type Pack,
   type Packs,
 } from "../api";
+import { openSheet } from "./sheet";
 
 const STAGE: Record<InstallProgress["stage"], string> = {
   checking: "Finding the newest packs…",
@@ -106,23 +107,13 @@ function packRow(pack: Pack, change: (on: boolean, choices: Record<string, strin
 }
 
 export async function openPacks(titleId: string, title: string, console: Console, onChanged: () => void): Promise<void> {
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet wide";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
+  const { sheet, close: takeAway } = openSheet("Community packs", close, "wide");
 
   let downloading = false;
   function close() {
     if (downloading) void cancelCommunity();
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
+    takeAway();
   }
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
 
   const head = document.createElement("div");
   head.innerHTML = `<div class="sheet-h">Community packs</div><div class="sheet-p"></div>`;

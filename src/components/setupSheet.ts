@@ -16,6 +16,7 @@ import { chooseFirmware, FIRMWARE_BAR, firmwareFailed, openSonyPage } from "./fi
 import { icon } from "./icons";
 import { openImportSheet } from "./importSheet";
 import { row, select } from "./settingRow";
+import { openSheet } from "./sheet";
 
 /// What a step came to. One that is skipped turns up again in the library, in
 /// the card for what is left to set up.
@@ -47,21 +48,12 @@ export async function openSetupIfNeeded(): Promise<void> {
   ];
   let importNext = false;
 
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  scrim.innerHTML = `
-    <div class="sheet setup" role="dialog" aria-modal="true" aria-labelledby="setup-h">
-      <ol class="setup-steps"></ol>
-      <div class="setup-body"></div>
-    </div>
-  `;
-  const list = scrim.querySelector<HTMLElement>(".setup-steps")!;
-  const body = scrim.querySelector<HTMLElement>(".setup-body")!;
-  // Nothing behind the sheet can be reached with the keyboard meanwhile.
-  const app = document.querySelector<HTMLElement>("#app")!;
-  app.inert = true;
-  document.body.append(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
+  // Left only by its own buttons.
+  const { sheet, close } = openSheet("Set up Omoio", () => {}, "setup");
+  sheet.setAttribute("aria-labelledby", "setup-h");
+  sheet.innerHTML = `<ol class="setup-steps"></ol><div class="setup-body"></div>`;
+  const list = sheet.querySelector<HTMLElement>(".setup-steps")!;
+  const body = sheet.querySelector<HTMLElement>(".setup-body")!;
 
   const ended = new Map<Step, Ended>();
   try {
@@ -80,9 +72,7 @@ export async function openSetupIfNeeded(): Promise<void> {
     console.error("Couldn't finish setting up:", err);
     store.setNotice("Couldn't finish setting up. What is missing is listed here, and Omoio asks again next time it starts.");
   }
-  app.inert = false;
-  scrim.classList.remove("on");
-  setTimeout(() => scrim.remove(), 200);
+  close();
   if (importNext) openImportSheet();
 }
 

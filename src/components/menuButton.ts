@@ -1,10 +1,15 @@
 import { padsHeld, portalButton, setPortalButton } from "../api";
 import { nameOf } from "./padNames";
 
-/// The pad button that opens a toy's menu over a game, by the name on it.
-/// One button opens every toy's menu.
+/// The pad button that opens a toy's menu over a game, and what a keycap
+/// says for it after "Press". One button opens every toy's menu.
+export async function menuButton(): Promise<{ place: string; name: string }> {
+  const place = await portalButton();
+  return { place, name: place === "LS" ? "Left stick" : place === "RS" ? "Right stick" : nameOf("generic", place) };
+}
+
 export async function menuButtonName(): Promise<string> {
-  return nameOf("generic", await portalButton());
+  return (await menuButton()).name;
 }
 
 let recording = false;

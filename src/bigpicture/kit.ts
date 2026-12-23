@@ -34,6 +34,9 @@ export interface Question {
   other?: { label: string; run: () => void };
   /// Whether a game starts from it, so the emulators aren't updated meanwhile.
   starts?: boolean;
+  /// Whether the highlight starts on `confirm` rather than on Cancel: for
+  /// something to read before what was pressed goes on, with nothing to lose.
+  goesOn?: boolean;
   /// The running game it is about. The question goes when that game stops.
   about?: string;
 }

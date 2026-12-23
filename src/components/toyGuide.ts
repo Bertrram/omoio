@@ -1,6 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getSettings, portalButton, setToyGuideSeen, type Toy } from "../api";
-import { nameOf } from "./padNames";
+import { pressName } from "./padNames";
+import { openSheet } from "./sheet";
 
 /// What a player needs to know before their first game of each toy, shown
 /// once as they press Play and again from the game's page. It comes before
@@ -25,7 +26,7 @@ function guideFor(toy: Toy, button: string): ToyGuide {
         title: "You don't need the toys to play",
         steps: [
           opens("portal menu"),
-          "Pick a character and it goes on the portal, with its progress saved.",
+          "Pick a character and it goes on the portal, with its progress saved. In a game mode, the menu shows the ones drawn for you.",
           TAKE_OFF,
           "For two players, have both controllers in before you press Play, then put a second figure on.",
         ],
@@ -54,7 +55,7 @@ function guideFor(toy: Toy, button: string): ToyGuide {
 
 export async function toyGuide(toy: Toy): Promise<ToyGuide> {
   const place = await portalButton().catch(() => "Guide");
-  return guideFor(toy, place === "Guide" ? "the home button" : nameOf("generic", place));
+  return guideFor(toy, pressName(place));
 }
 
 /// Read since Omoio opened, so a settings file that can't be written never
@@ -91,12 +92,8 @@ export function closeToyGuide(): void {
 /// only being read again.
 export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
   const { title, steps } = await toyGuide(toy);
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet";
-  sheet.setAttribute("role", "dialog");
-  sheet.setAttribute("aria-label", title);
+  closeToyGuide();
+  const { sheet, close: takeAway } = openSheet(title, () => close());
   if (play) sheet.dataset.startWaits = "";
   const heading = document.createElement("div");
   heading.className = "sheet-h";
@@ -109,21 +106,11 @@ export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
     sheet.append(line);
   }
 
-  closeToyGuide();
   const close = () => {
     if (closeOpen === close) closeOpen = null;
-    document.removeEventListener("keydown", onKey);
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
-  };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape") close();
+    takeAway();
   };
   closeOpen = close;
-  document.addEventListener("keydown", onKey);
-  scrim.onclick = (event) => {
-    if (event.target === scrim) close();
-  };
 
   const actions = document.createElement("div");
   actions.className = "sheet-actions";
@@ -145,8 +132,5 @@ export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
   };
   actions.append(done);
   sheet.append(actions);
-  scrim.append(sheet);
-  document.body.append(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
   done.focus();
 }

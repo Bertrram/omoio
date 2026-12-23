@@ -10,6 +10,7 @@ import {
   type UpdateProgress,
 } from "../api";
 import { store } from "../state";
+import { openSheet } from "./sheet";
 
 /// Whether version `a` comes after `b`, piece by piece as numbers, the same
 /// way the backend compares them: 01.10 comes after 01.09.
@@ -48,24 +49,14 @@ export async function openUpdates(
   // The version the game's own files are, which is where a first update
   // starts from.
   const shipped = store.get().games?.find((g) => g.title_id === titleId)?.version ?? "";
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet wide";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
+  const { sheet, close: takeAway } = openSheet("Official updates", close, "wide");
 
   let busy = false;
   let startedAt = 0;
   function close() {
     if (busy) return;
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
+    takeAway();
   }
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
 
   function showProgress(target: GameUpdate, progress: UpdateProgress | null) {
     const pct =

@@ -690,6 +690,14 @@ button {
   transform: scale(0.98) translateY(8px);
   transition: transform var(--t-leave) var(--ease-out);
 }
+/* Has the focus itself only until something in it does. */
+.sheet:focus {
+  outline: none;
+}
+/* Waits under Big Picture, which has no use for a mouse's sheets. */
+body.bp-on .scrim {
+  display: none;
+}
 /* Arriving takes a moment longer than leaving: a sheet that has been
    dismissed should get out of the way at once. */
 .scrim.on .sheet {

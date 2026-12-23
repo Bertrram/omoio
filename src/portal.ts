@@ -455,6 +455,14 @@ function readPortal(names: string[]) {
   slotFiles = names.map((name, slot) => (name && slotFiles[slot]?.name === name ? slotFiles[slot] : null));
 }
 
+/// What the figure in `slot` is called: as its tile is, by the saved figure
+/// Omoio put there, or else as the emulator names it. Two of one Skylander
+/// have the same name there, whatever their files are called.
+function calledIn(slot: number): string {
+  const path = slotFiles[slot]?.path;
+  return mine.find((figure) => figure.path === path)?.name ?? onPortal[slot];
+}
+
 /// The slot Omoio put the file at `path` in, or -1.
 function slotOfFile(path: string | undefined): number {
   return path ? slotFiles.findIndex((file) => file?.path === path) : -1;
@@ -1287,10 +1295,14 @@ function renderHead(): HTMLElement {
   let frame: HTMLElement | null = null;
   on.forEach((figure, index) => {
     const known = offers.find((offer) => offer.name === figure.name);
+    const called = calledIn(figure.slot);
+    // Two that go by one name are told apart by their files' names.
+    const twins = on.filter((other) => calledIn(other.slot) === called).length > 1;
+    const file = slotFiles[figure.slot];
     const button = node("button", zone === "portal" && index === chip ? "portal-chip sel" : "portal-chip");
     button.append(
       mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)),
-      node("span", "", calledIn(figure.slot))
+      node("span", "", twins && file ? fileName(file.path) : called)
     );
     if (unmanned && holds(figure.slot, "vehicle")) {
       const alone = node("span", "portal-chip-alone");
@@ -2563,7 +2575,7 @@ async function change(saying: Notice, job: () => Promise<Outcome>, said: (names:
     }
     done = true;
     working = null;
-    notify(said(onPortal));
+    notify(said(onPortal.map((_, slot) => calledIn(slot))));
   } catch (err) {
     working = null;
     notify(problem(err, "That didn't work. Try again."));
@@ -2582,7 +2594,7 @@ function freeSlot(): number {
 
 async function takeOffSlot(slot: number, name: string): Promise<boolean> {
   const picture = pictureNamed(name);
-  const called = calledIn(slot);
+  const called = calledIn(slot) || name;
   const done = await change(
     { kind: "working", title: `Taking ${called} off…`, picture },
     async () => ({ names: await portalClear(slot) }),
@@ -2646,12 +2658,12 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
     already(there);
     return true;
   }
-  const leaving = kind === "vehicle" ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
+  const leavingNames = kind === "vehicle" ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
   const slot = await makeRoom(kind);
   if (slot < 0) return false;
   const picture = [pictureOf(offer?.id ?? figure?.id, offer?.variant ?? figure?.variant)];
   const blank = !figure && kind === "crystal";
-  const detail = cameOff(leaving) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
+  const detail = cameOff(leavingNames) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
   let done = false;
   if (own) {
     done = await change(

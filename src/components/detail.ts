@@ -17,6 +17,7 @@ import {
   listLanguages,
   makeShortcut,
   onSavesCopied,
+  pendingUpdates,
   refreshCompatibility,
   removeGame,
   revealFolder,
@@ -40,7 +41,7 @@ import { asksFirst, button } from "./settingRow";
 import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
-import { menuButtonName, pickMenuButton } from "./menuButton";
+import { menuButton, pickMenuButton } from "./menuButton";
 import { pickMode } from "./modesSheet";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
@@ -246,7 +247,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     <div class="hero-meta">
       <span>${CONSOLE_SHORT[game.console]}</span>
       <span class="mono" id="detail-id"></span>
-      <span class="mono">${sizeText(game.size_bytes)}</span>
+      <span class="mono">${game.available || game.drive_away ? sizeText(game.size_bytes) : ""}</span>
       <span class="mono" id="detail-version"></span>
       <span class="status gone" id="detail-compat-badge"></span>
     </div>
@@ -298,7 +299,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
               </button>
             </div>
             <div class="note plain" id="detail-pictures-note" role="status"></div>
-            <div class="note plain">If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.</div>
+            <div class="note plain gone" id="detail-game-bar">If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.</div>
             <details class="more"><summary>${icon("chevron-right")}<span></span></summary><p id="detail-portal-about"></p></details>
           </div>
         </section>
@@ -397,9 +398,11 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     // Players were told to reconnect a drive with nothing unplugged that
     // they knew of, so the page says where Omoio looked, and takes the game
     // where it is now instead of a second import.
-    note.textContent = game.looked_in
-      ? `Omoio can't find this game on ${game.looked_in}. Reconnect that drive, or show Omoio where the game is now.`
-      : "Omoio can't find this game. Reconnect its drive, or show Omoio where the game is now.";
+    note.textContent = !game.looked_in
+      ? "Omoio can't find this game. Reconnect its drive, or show Omoio where the game is now."
+      : game.drive_away
+        ? `Omoio can't find this game on ${game.looked_in}. Reconnect that drive, or show Omoio where the game is now.`
+        : `Omoio can't find this game on ${game.looked_in}. If you moved it, show Omoio where it is now.`;
     reveal.classList.add("gone");
     const findIt = document.createElement("button");
     findIt.className = "btn solid";
@@ -490,8 +493,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     if (!game.figure_pictures) body.querySelector("#detail-pictures")!.classList.add("gone");
 
     const showKey = async () => {
-      const name = await menuButtonName();
+      const { place, name } = await menuButton();
       for (const shown of body.querySelectorAll(".menu-key")) shown.textContent = name;
+      // Windows takes only the home button for itself.
+      body.querySelector("#detail-game-bar")!.classList.toggle("gone", place !== "Guide");
     };
     void showKey();
 
@@ -580,6 +585,14 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const updateValue = valueOf("update");
   updateValue.classList.add("mono");
   updateValue.textContent = running ?? "unknown";
+  if (offers.updates) {
+    void pendingUpdates()
+      .then(([, waiting]) => {
+        const newer = waiting.find((each) => each.title_id === game.title_id);
+        if (newer && !left()) body.querySelector("#detail-update .d-row-h")!.textContent = `Version ${newer.newest} is out`;
+      })
+      .catch(() => {});
+  }
   const reload = async () => store.setGames(await listGames());
   body.querySelector<HTMLButtonElement>("#detail-update")!.onclick = () =>
     openUpdates(game.title_id, game.title, running, () => {

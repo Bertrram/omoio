@@ -31,13 +31,19 @@ pub struct Backup {
     /// Omoio took it by itself after a game (auto_saves.rs) and may remove
     /// it. Every other copy is the player's and stays until they delete it.
     pub automatic: bool,
+    /// What the game had saved when another copy was put in its place, kept
+    /// so that can be undone.
+    pub replaced: bool,
 }
 
 /// The empty file directly in a copy's folder that says Omoio took it by
 /// itself. Saves lie in folders there, so nothing takes it for one, and a
 /// copy without it is always the player's: every one made before Omoio took
 /// any by itself, and any whose mark got lost.
-const AUTOMATIC: &str = "omoio-automatic";
+pub(crate) const AUTOMATIC: &str = "omoio-automatic";
+
+/// The same for a copy taken as another was put back.
+const REPLACED: &str = "omoio-replaced";
 
 pub(crate) fn backups_dir(app: &AppHandle, title_id: &str) -> Result<PathBuf, String> {
     let data = app.path().data_dir().map_err(|e| e.to_string())?;
@@ -157,6 +163,44 @@ struct Label {
     game: String,
     title: String,
     made: u64,
+    /// Every file of the saves as it was when they were taken out. A copy on
+    /// a stick pulled too soon, or in a cloud folder still on its way, looks
+    /// whole, and putting it back would take what it lacks out of the game.
+    files: Vec<Held>,
+}
+
+/// One file of the saves in a copy.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct Held {
+    /// From the copy's folder, with `/` between the names.
+    path: String,
+    bytes: u64,
+    sha256: String,
+}
+
+/// The files of the saves in a copy, in order. Only its folders hold saves:
+/// what lies beside them is Omoio's.
+fn held_in(copy: &Path) -> std::io::Result<Vec<Held>> {
+    use sha2::{Digest, Sha256};
+    let mut found = Vec::new();
+    let mut folders = vec![(copy.to_path_buf(), String::new())];
+    while let Some((folder, inside)) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let path = format!("{inside}{}", entry.file_name().to_string_lossy());
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                folders.push((entry.path(), format!("{path}/")));
+            } else if kind.is_file() && !inside.is_empty() {
+                // Saves are small enough to read whole.
+                let bytes = std::fs::read(entry.path())?;
+                let sha256 = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+                found.push(Held { path, bytes: bytes.len() as u64, sha256 });
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// Copies a backup into a folder of its own in `into`, a folder the user
@@ -167,8 +211,9 @@ pub fn take_out(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, mad
         game: backend.save_id(app, game).ok_or(NO_ID)?,
         title: game.title.clone(),
         made,
+        files: Vec::new(),
     };
-    take_out_in(&backups_dir(app, &game.title_id)?, &label, into)
+    take_out_in(&backups_dir(app, &game.title_id)?, label, into)
 }
 
 /// Brings in a copy taken out of Omoio, here or on another PC, as one more
@@ -183,7 +228,8 @@ pub fn bring_in(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, fro
 
 const NO_ID: &str = "Omoio doesn't know this game's own id yet, which its saves go by. Start the game once, then try again.";
 
-fn take_out_in(backups: &Path, label: &Label, into: &Path) -> Result<String, String> {
+/// Fills in the files of `label` as it goes.
+fn take_out_in(backups: &Path, mut label: Label, into: &Path) -> Result<String, String> {
     let from = backups.join(label.made.to_string());
     if !from.is_dir() {
         return Err("That backup isn't there any more.".into());
@@ -197,8 +243,13 @@ fn take_out_in(backups: &Path, label: &Label, into: &Path) -> Result<String, Str
     let folder = into.join(name.trim());
     let copied = copy_whole(&from, &folder).and_then(|()| {
         // Taken out by the player, it is theirs from here on.
-        let _ = std::fs::remove_file(folder.join(AUTOMATIC));
-        let text = serde_json::to_string_pretty(label).map_err(|e| e.to_string())?;
+        for mark in [AUTOMATIC, REPLACED] {
+            let _ = std::fs::remove_file(folder.join(mark));
+        }
+        // Of the copy Omoio keeps, so a drive that wrote something else is
+        // found out as the copy is brought in.
+        label.files = held_in(&from).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string_pretty(&label).map_err(|e| e.to_string())?;
         std::fs::write(folder.join(LABEL), text).map_err(|e| e.to_string())
     });
     if let Err(why) = copied {
@@ -209,6 +260,9 @@ fn take_out_in(backups: &Path, label: &Label, into: &Path) -> Result<String, Str
     }
     Ok(folder.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
+
+const NOT_WHOLE: &str = "Some files in that copy are missing or damaged, so nothing was brought in. Copy the whole folder \
+     again from where you took it out, then try again.";
 
 /// `belongs` says whether a save in a part, by the part's name, can be the
 /// game's.
@@ -241,7 +295,7 @@ fn bring_in_from(
         }
     }
     if saves == 0 {
-        return Err("There are no saves in that folder.".into());
+        return Err(if label.files.is_empty() { "There are no saves in that folder." } else { NOT_WHOLE }.into());
     }
 
     let mut made = label.made.min(now());
@@ -249,19 +303,30 @@ fn bring_in_from(
         made += 1;
     }
     // Under a name `list` passes over until all of it is here.
-    let coming = backups.join("coming");
+    let coming = backups.join(COMING);
     let _ = std::fs::remove_dir_all(&coming);
     let brought = parts
         .iter()
         .try_for_each(|part| copy_whole(part, &coming.join(part.file_name().unwrap_or_default())))
-        .and_then(|()| move_folder(&coming, &backups.join(made.to_string())).map_err(|e| e.to_string()));
-    if let Err(why) = brought {
+        .and_then(|()| held_in(&coming).map_err(|e| e.to_string()));
+    // A copy that stopped on the way says nothing about the files.
+    let whole = brought.as_ref().map_or(true, |came| label.files.iter().all(|file| came.contains(file)));
+    let kept = brought.and_then(|_| match whole {
+        true => move_folder(&coming, &backups.join(made.to_string())).map_err(|e| e.to_string()),
+        false => Err("files are missing or aren't as they were taken out".into()),
+    });
+    if let Err(why) = kept {
         let _ = std::fs::remove_dir_all(&coming);
         crate::omoio_log::line(&format!("couldn't bring saves in: {why}"));
-        return Err("Couldn't copy those saves in. Check that the drive is still there, then try again.".into());
+        return Err(if whole {
+            "Couldn't copy those saves in. Check that the drive is still there, then try again."
+        } else {
+            NOT_WHOLE
+        }
+        .into());
     }
     let (bytes, saves) = measure(&backups.join(made.to_string()));
-    Ok(Backup { made, bytes, saves, automatic: false })
+    Ok(Backup { made, bytes, saves, automatic: false, replaced: false })
 }
 
 /// Copies a folder and makes sure all of it came: `copy_tree` passes over
@@ -276,18 +341,22 @@ fn copy_whole(from: &Path, to: &Path) -> Result<(), String> {
 
 /// Copies the saves in `folders` into a new backup among `backups`.
 fn take(folders: &[SaveFolder], backups: &Path) -> Result<Option<Backup>, String> {
+    take_marked(folders, backups, None)
+}
+
+fn take_marked(folders: &[SaveFolder], backups: &Path, mark: Option<&str>) -> Result<Option<Backup>, String> {
     if folders.iter().all(|folder| folder.saves.is_empty()) {
         return Ok(None);
     }
-    take_as(folders, backups, false, &|| Ok(())).map(Some).map_err(|_| COULDNT_COPY.to_string())
+    take_as(folders, backups, mark, &|| Ok(())).map(Some).map_err(|_| COULDNT_COPY.to_string())
 }
 
-/// `take` for saves that are there, marked as Omoio's own when `automatic`.
+/// `take` for saves that are there, with `mark` beside them.
 /// `still_good` is asked once every save is copied and can call it off.
 pub(crate) fn take_as(
     folders: &[SaveFolder],
     backups: &Path,
-    automatic: bool,
+    mark: Option<&str>,
     still_good: &dyn Fn() -> Result<(), String>,
 ) -> Result<Backup, String> {
     let made = next_name(backups, now());
@@ -299,14 +368,20 @@ pub(crate) fn take_as(
         still_good()?;
         // In before the name, so a copy of Omoio's is never listed as the
         // player's.
-        if automatic {
-            std::fs::write(part.join(AUTOMATIC), "").map_err(|e| e.to_string())?;
+        if let Some(mark) = mark {
+            std::fs::write(part.join(mark), "").map_err(|e| e.to_string())?;
         }
         move_folder(&part, &backups.join(made.to_string())).map_err(|e| e.to_string())?;
         Ok(bytes)
     });
     match filled {
-        Ok(bytes) => Ok(Backup { made, bytes, saves: folders.iter().map(|folder| folder.saves.len()).sum(), automatic }),
+        Ok(bytes) => Ok(Backup {
+            made,
+            bytes,
+            saves: folders.iter().map(|folder| folder.saves.len()).sum(),
+            automatic: mark == Some(AUTOMATIC),
+            replaced: mark == Some(REPLACED),
+        }),
         Err(why) => {
             let _ = std::fs::remove_dir_all(&part);
             Err(why)
@@ -321,6 +396,32 @@ pub(crate) fn take_as(
 fn next_name(backups: &Path, now: u64) -> u64 {
     list_in(backups).first().map_or(now, |newest| now.max(newest.made + 1))
 }
+
+/// Clears the copies that were being made or removed when Omoio ended, of
+/// every game. Asked once as Omoio starts, before it makes any.
+pub fn tidy(app: &AppHandle) {
+    let Ok(data) = app.path().data_dir() else {
+        return;
+    };
+    for backups in std::fs::read_dir(data.join("Omoio").join("saves")).into_iter().flatten().flatten() {
+        sweep(&backups.path());
+        let _ = std::fs::remove_dir_all(backups.path().join(COMING));
+    }
+}
+
+/// Clears one game's. Nobody else may be making one meanwhile.
+pub(crate) fn sweep(backups: &Path) {
+    let entries = std::fs::read_dir(backups).into_iter().flatten().flatten();
+    for path in entries.map(|entry| entry.path()) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if name.strip_suffix(".part").is_some_and(|made| made.parse::<u64>().is_ok()) {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// What a copy is called while it is being brought in.
+const COMING: &str = "coming";
 
 /// What a copy is called while it is being made or removed.
 pub(crate) fn part_named(backups: &Path, made: u64) -> PathBuf {
@@ -352,7 +453,8 @@ pub(crate) fn list_in(backups: &Path) -> Vec<Backup> {
         .filter_map(|e| {
             let made = e.file_name().to_string_lossy().parse().ok()?;
             let (bytes, saves) = measure(&e.path());
-            Some(Backup { made, bytes, saves, automatic: e.path().join(AUTOMATIC).is_file() })
+            let marked = |mark: &str| e.path().join(mark).is_file();
+            Some(Backup { made, bytes, saves, automatic: marked(AUTOMATIC), replaced: marked(REPLACED) })
         })
         .collect();
     found.sort_by(|a, b| b.made.cmp(&a.made));
@@ -411,7 +513,7 @@ fn restore_in(
             swaps.push(Swap { fresh: beside(&target, "omoio-part"), kept, target, replaced });
         }
     }
-    take(now, backups)?;
+    take_marked(now, backups, Some(REPLACED))?;
     let undone = match swap_in(note, swaps) {
         Ok(()) => return Ok(()),
         Err(undone) => undone,
@@ -895,9 +997,9 @@ mod tests {
     fn taken_out(tree: &Tree) -> PathBuf {
         tree.file("backups/100/00000001/BLES01234/DATA.BIN", b"level 20");
         tree.file("backups/100/00000001/BLES01234-AUTO/deep/DATA.BIN", b"auto");
-        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro: A Game".into(), made: 100 };
+        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro: A Game".into(), made: 100, files: Vec::new() };
         std::fs::create_dir_all(tree.0.join("usb")).unwrap();
-        let name = take_out_in(&tree.0.join("backups"), &label, &tree.0.join("usb")).unwrap();
+        let name = take_out_in(&tree.0.join("backups"), label, &tree.0.join("usb")).unwrap();
         assert_eq!(name, "Spyro A Game saves 1970-01-01");
         tree.0.join("usb").join(name)
     }
@@ -914,7 +1016,7 @@ mod tests {
 
         let brought = bring_in_from(&out, &other_pc, Console::Ps3, "BLES01234", &mine).unwrap();
 
-        assert_eq!(brought, Backup { made: 100, bytes: 12, saves: 2, automatic: false });
+        assert_eq!(brought, Backup { made: 100, bytes: 12, saves: 2, automatic: false, replaced: false });
         assert_eq!(list_in(&other_pc), [brought]);
         assert_eq!(tree.read("other/100/00000001/BLES01234/DATA.BIN"), b"level 20");
         assert_eq!(tree.read("other/100/00000001/BLES01234-AUTO/deep/DATA.BIN"), b"auto");
@@ -922,9 +1024,47 @@ mod tests {
         // Beside the ones already there, never over them, and out again
         // under a name of its own.
         assert_eq!(bring_in_from(&out, &other_pc, Console::Ps3, "BLES01234", &mine).unwrap().made, 101);
-        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro: A Game".into(), made: 100 };
-        let again = take_out_in(&tree.0.join("backups"), &label, &tree.0.join("usb")).unwrap();
+        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro: A Game".into(), made: 100, files: Vec::new() };
+        let again = take_out_in(&tree.0.join("backups"), label, &tree.0.join("usb")).unwrap();
         assert_eq!(again, "Spyro A Game saves 1970-01-01 (2)");
+    }
+
+    #[test]
+    fn a_copy_with_a_file_missing_or_changed_is_not_brought_in() {
+        let bring = |tree: &Tree, out: &Path| bring_in_from(out, &tree.0.join("other"), Console::Ps3, "BLES01234", &mine);
+        let spoil: [(&str, fn(&Path)); 5] = [
+            ("a file", |out| std::fs::remove_file(out.join("00000001/BLES01234-AUTO/deep/DATA.BIN")).unwrap()),
+            ("a whole save", |out| std::fs::remove_dir_all(out.join("00000001/BLES01234")).unwrap()),
+            ("every save", |out| std::fs::remove_dir_all(out.join("00000001")).unwrap()),
+            ("cut short", |out| std::fs::write(out.join("00000001/BLES01234/DATA.BIN"), b"level").unwrap()),
+            // As long as it was, as a cloud folder's stand-in is.
+            ("other bytes", |out| std::fs::write(out.join("00000001/BLES01234/DATA.BIN"), [0; 8]).unwrap()),
+        ];
+        for (what, spoil) in spoil {
+            let tree = Tree::new("not-whole");
+            let out = taken_out(&tree);
+            spoil(&out);
+            assert_eq!(bring(&tree, &out), Err(NOT_WHOLE.to_string()), "{what}");
+            assert!(list_in(&tree.0.join("other")).is_empty() && !tree.has("other/coming"), "{what}");
+        }
+        // Something Windows or a cloud service left beside them is no harm.
+        let tree = Tree::new("more-than-whole");
+        let out = taken_out(&tree);
+        std::fs::write(out.join("desktop.ini"), b"").unwrap();
+        std::fs::write(out.join("00000001/BLES01234/Thumbs.db"), b"").unwrap();
+        assert!(bring(&tree, &out).is_ok());
+    }
+
+    #[test]
+    fn what_a_restore_replaced_can_be_told_from_the_other_copies() {
+        let tree = Tree::new("replaced");
+        tree.file("backups/100/EUR/a.gci", b"old");
+        tree.file("card/a.gci", b"now");
+        let now = [tree.folder("EUR", "card", &["a.gci"])];
+        let (card, backups) = (tree.0.join("card"), tree.0.join("backups"));
+        restore_in(&tree.0.join("note.json"), &backups, 100, &now, &|_| Some(card.clone()), &by_name, &any).unwrap();
+        assert_eq!(list_in(&backups).iter().map(|copy| copy.replaced).collect::<Vec<_>>(), [true, false]);
+        assert_eq!(std::fs::read_dir(&card).unwrap().count(), 1, "the mark isn't among the saves");
     }
 
     #[test]
@@ -1161,7 +1301,7 @@ mod tests {
         tree.file("backups/100/00000001/BLES01234/DATA.BIN", b"level 20");
         tree.file("backups/100/omoio-automatic", b"");
         let backups = tree.0.join("backups");
-        assert_eq!(list_in(&backups), [Backup { made: 100, bytes: 8, saves: 1, automatic: true }]);
+        assert_eq!(list_in(&backups), [Backup { made: 100, bytes: 8, saves: 1, automatic: true, replaced: false }]);
 
         // Put back, it isn't among the saves.
         let home = tree.0.join("savedata");
@@ -1170,8 +1310,8 @@ mod tests {
 
         // Taken out and brought in again, the copy is the player's.
         std::fs::create_dir_all(tree.0.join("usb")).unwrap();
-        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro".into(), made: 100 };
-        let out = tree.0.join("usb").join(take_out_in(&backups, &label, &tree.0.join("usb")).unwrap());
+        let label = Label { console: Console::Ps3, game: "BLES01234".into(), title: "Spyro".into(), made: 100, files: Vec::new() };
+        let out = tree.0.join("usb").join(take_out_in(&backups, label, &tree.0.join("usb")).unwrap());
         assert!(!out.join(AUTOMATIC).exists());
         assert!(!bring_in_from(&out, &tree.0.join("other"), Console::Ps3, "BLES01234", &mine).unwrap().automatic);
 

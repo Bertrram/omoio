@@ -767,6 +767,7 @@ fn entry(app: &AppHandle, game: Game) -> GameEntry {
         // A folder for most games, a single file for a Wii U disc image.
         available: game.is_set_up() && game.path.exists(),
         looked_in: (game.is_set_up() && !game.path.exists()).then(|| crate::core::types::where_it_was(&game.path)),
+        drive_away: game.is_set_up() && !game.path.exists() && crate::core::types::drive_is_away(&game.path),
         cover,
         cover_source,
         features,
@@ -911,13 +912,25 @@ pub fn list_games(app: AppHandle) -> Result<Vec<GameEntry>, String> {
 /// Said once over the library when loading it had to keep a copy of the file
 /// or take one back, so a list that came back short is never a mystery.
 #[tauri::command]
-pub fn library_notice() -> Option<&'static str> {
-    Library::take_notice().map(|kept| match kept {
+pub fn library_notice() -> Option<String> {
+    let list = Library::take_notice().map(|kept| match kept {
         Kept::Restored => "Your game list was missing, so Omoio brought it back from the copy it kept.",
         Kept::Partly => "Omoio couldn't read part of your game list, so it kept a copy and loaded what it could.",
         Kept::Whole => "Omoio couldn't read your game list, so it kept a copy and started a new one.",
         Kept::Unopened => "Omoio couldn't open your game list, so none of it shows for now. It's left as it was. Restart Omoio to see your games.",
-    })
+    });
+    let settings = Settings::take_notice().then_some(
+        "Part of Omoio's settings couldn't be read. It kept a copy of them, and what it couldn't read is back to how it was at first. \
+         Look through Settings.",
+    );
+    let played = crate::session::take_unkept_play().then_some(
+        "Omoio couldn't save how long you just played. Check that the drive with Omoio's data has room. Omoio's log says what went wrong.",
+    );
+    let said: Vec<&str> = [list, settings, played].into_iter().flatten().collect();
+    for words in &said {
+        crate::omoio_log::line(&format!("said: {words}"));
+    }
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 /// Every console's compatibility list, from the copies Omoio keeps. A list
@@ -1162,7 +1175,12 @@ pub fn finish_moving_saves(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         // Why not is in Omoio's log, and it is tried again before a game
         // starts.
-        let _ = move_saves(app, || Ok(())).await;
+        let saves = app.clone();
+        let _ = move_saves(app, move || {
+            crate::saves::tidy(&saves);
+            Ok(())
+        })
+        .await;
     });
 }
 
@@ -3542,18 +3560,29 @@ mod tests {
         assert!(!archive::is_partial(Path::new("D:\\")));
     }
 
-    /// Every address in the pages that open one in the browser.
-    fn links_in(folder: &Path, found: &mut Vec<String>) {
+    /// Every page's code in `folder`, with the name of its file.
+    fn pages_in(folder: &Path, found: &mut Vec<(String, String)>) {
         for path in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
             if path.is_dir() {
-                links_in(&path, found);
+                pages_in(&path, found);
             } else if path.extension().is_some_and(|extension| extension == "ts") {
-                let page = std::fs::read_to_string(&path).unwrap();
-                if page.contains("openUrl(") {
-                    found.extend(page.split('"').filter(|text| text.starts_with("https://")).map(str::to_string));
-                }
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                found.push((name, std::fs::read_to_string(&path).unwrap()));
             }
         }
+    }
+
+    fn pages() -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        pages_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../src"), &mut found);
+        found
+    }
+
+    /// A sheet of its own making is one the keyboard can't be used in.
+    #[test]
+    fn every_sheet_opens_the_way_the_keyboard_can_use() {
+        let made: Vec<String> = pages().into_iter().filter(|(_, page)| page.contains(r#""scrim""#)).map(|(name, _)| name).collect();
+        assert_eq!(made, ["sheet.ts"]);
     }
 
     /// Tauri opens only what the capability lists, and says nothing to the
@@ -3566,7 +3595,9 @@ mod tests {
         let opens = |url: &str| allowed.iter().any(|one| one.strip_suffix('*').map_or(url == *one, |start| url.starts_with(start)));
 
         let mut links: Vec<String> = crate::backends::all().iter().filter_map(|backend| backend.catalogue_source()).map(|(_, url)| url.to_string()).collect();
-        links_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../src"), &mut links);
+        for (_, page) in pages().iter().filter(|(_, page)| page.contains("openUrl(")) {
+            links.extend(page.split('"').filter(|text| text.starts_with("https://")).map(str::to_string));
+        }
         assert!(links.iter().any(|link| link.ends_with("/omoio/releases")), "the pages were read: {links:?}");
         for link in links {
             assert!(opens(&link), "{link}");

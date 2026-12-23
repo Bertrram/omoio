@@ -22,6 +22,7 @@ import {
 } from "../api";
 import { store } from "../state";
 import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
+import { openSheet } from "./sheet";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
@@ -70,13 +71,7 @@ export function importDropped(paths: string[]): void {
 }
 
 function sheet(dropped?: string[]): void {
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
+  const { sheet, close: takeAway } = openSheet("Import a game", close);
 
   /// What was in the library before, which tells what came in.
   const before = new Set((store.get().games ?? []).map((game) => game.title_id));
@@ -92,19 +87,8 @@ function sheet(dropped?: string[]): void {
       answer = null;
       cancel(false);
     }
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
+    takeAway();
   }
-
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
-  document.addEventListener("keydown", function onKey(e) {
-    if (e.key === "Escape" && !busy) {
-      document.removeEventListener("keydown", onKey);
-      close();
-    }
-  });
 
   /// The last step: the figures' own pictures for a game that came in with a
   /// menu for its toys, asked once and for one game, since they are read one
@@ -261,7 +245,7 @@ function sheet(dropped?: string[]): void {
 
     return new Promise((resolve) => {
       answer = (importIt) => {
-        sheet.removeAttribute("role");
+        sheet.setAttribute("role", "dialog");
         sheet.removeAttribute("aria-labelledby");
         sheet.removeAttribute("aria-describedby");
         resolve(importIt);

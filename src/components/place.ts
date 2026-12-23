@@ -46,10 +46,9 @@ export function place(view: ViewId, name: string, arrived: () => void, leave: ()
   return { root, head, list, stage, drawer };
 }
 
-/// Empties the search the keyboard is in, and says whether there was anything
-/// in it.
-export function clearSearch(): boolean {
-  const box = document.activeElement;
+/// Empties the search the keyboard is in, or the one given, and says whether there
+/// was anything in it.
+export function clearSearch(box: Element | null = document.activeElement): boolean {
   if (!(box instanceof HTMLInputElement) || !box.closest(".search") || !box.value) return false;
   box.value = "";
   box.dispatchEvent(new Event("input"));
@@ -64,12 +63,22 @@ export function keepFocus(box: HTMLElement, draw: () => void): void {
   const name = had && had !== box && box.contains(had) ? focusName(had) : null;
   draw();
   if (!name || box.contains(document.activeElement)) return;
-  const all = [...box.querySelectorAll<HTMLElement>("button, a, input, select, [tabindex]")].map((each) => ({ each, own: focusName(each) }));
-  const again = all.find(({ own }) => own.of === name.of && own.says === name.says) ?? (name.of ? all.find(({ own }) => own.of === name.of) : undefined);
-  again?.each.focus({ preventScroll: true });
+  findFocus(box, name)?.focus({ preventScroll: true });
 }
 
-function focusName(item: HTMLElement): { of: string; says: string } {
+/// What `focusName` said of something in `box` before it was drawn anew.
+export function findFocus(box: HTMLElement, name: FocusName): HTMLElement | undefined {
+  const all = [...box.querySelectorAll<HTMLElement>("button, a, input, select, [tabindex]")].map((each) => ({ each, own: focusName(each) }));
+  const again = all.find(({ own }) => own.of === name.of && own.says === name.says) ?? (name.of ? all.find(({ own }) => own.of === name.of) : undefined);
+  return again?.each;
+}
+
+export interface FocusName {
+  of: string;
+  says: string;
+}
+
+export function focusName(item: HTMLElement): FocusName {
   const near = item.closest<HTMLElement>("[data-key], [data-game], .setting");
   return {
     of: near?.dataset.key ?? near?.dataset.game ?? near?.querySelector(".setting-k")?.textContent ?? "",

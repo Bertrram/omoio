@@ -412,6 +412,7 @@ async function showToyGuide(game: Game, run: () => void): Promise<void> {
     text: steps.join("\n"),
     confirm: "Play",
     starts: true,
+    goesOn: true,
     run: () => {
       toyGuideRead(toy);
       run();
@@ -759,7 +760,7 @@ function ask(next: Question): void {
   actions.append(yes);
   card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
   // On Cancel, so a press meant for the screen before answers nothing.
-  openModal(card, { cancel: closeModal, about: next.about }, no ?? yes);
+  openModal(card, { cancel: closeModal, about: next.about }, next.goesOn ? yes : (no ?? yes));
 }
 
 function pick(title: string, choices: Choice[], chosen: string, note?: string): Promise<string | null> {
@@ -972,7 +973,8 @@ function drawHints(): void {
     shown.push(hint("South", "Select"), hint("East", "Close"));
   } else {
     const deeper = stack.length > 1 || top()?.section !== "home";
-    shown.push(hint("South", current?.dataset.hint ?? "Select"));
+    const off = current?.getAttribute("aria-disabled") === "true";
+    shown.push(hint("South", off ? "" : (current?.dataset.hint ?? "Select")));
     if (deeper) shown.push(hint("East", "Back"));
     else if (source === "keyboard") shown.push(hint("East", "Menu"));
     const tabName = top()?.tab ? top().tabName?.() : null;
@@ -1268,10 +1270,13 @@ function libraryGames(): Game[] {
 
 function gamePage(titleId: string, section: Section): Screen {
   let trophies: Trophies = { sets: [], waiting: false, missing: false };
+  /// Play, or the first thing on the page that can be pressed when it can't.
+  let landing = "game:primary";
   const screen: Screen = {
     section,
-    first: () => "game:primary",
+    first: () => landing,
     draw() {
+      landing = "game:primary";
       const page = h("div", "bp-screen bp-scroll bp-page");
       const game = gameById(titleId);
       if (!game) {
@@ -1375,7 +1380,9 @@ function gamePage(titleId: string, section: Section): Screen {
       const note = !game.set_up
         ? "Import this game's files from the desktop to play it."
         : !game.available
-          ? "Connect the drive this game is on to play it."
+          ? game.drive_away
+            ? "Connect the drive this game is on to play it."
+            : "This game's files aren't where they were. Show Omoio where they are now with Find game on the desktop."
           : needsFirmware(game)
             ? "Add PS3 firmware from the desktop to play it. It goes in under Settings, Emulators."
             : running && !game.features.quiet_behind
@@ -1432,6 +1439,7 @@ function gamePage(titleId: string, section: Section): Screen {
       if (playable(game) && family) notes.append(chordNote("while you play brings you back here."));
 
       info.append(meta, h("h1", "bp-page-title", game.title), actions);
+      if (!running && !playable(game)) landing = extras.querySelector<HTMLElement>(".nav:not(.gone)")?.dataset.key ?? landing;
       if (extras.childElementCount > 0) info.append(extras);
       info.append(notes);
       page.append(art, info);

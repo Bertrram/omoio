@@ -275,7 +275,8 @@ function draw(): View {
     head.className = "library-h";
     head.innerHTML = `<h1></h1><span class="view-sub"></span>`;
     head.querySelector("h1")!.textContent = only ? `${CONSOLE_SHORT[only]} games` : "All games";
-    const size = sizeText(shown.reduce((sum, game) => sum + game.size_bytes, 0));
+    // What a game took before its files went is no room it takes now.
+    const size = sizeText(shown.reduce((sum, game) => sum + (game.available || game.drive_away ? game.size_bytes : 0), 0));
     head.querySelector(".view-sub")!.textContent = [
       query ? `${shown.length} ${shown.length === 1 ? "match" : "matches"}` : `${shown.length} ${shown.length === 1 ? "game" : "games"}`,
       size,
