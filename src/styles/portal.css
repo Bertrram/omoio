@@ -1496,6 +1496,11 @@ body {
   pointer-events: none;
 }
 
+/* What sits on the picture's corners goes over the green frame. */
+.portal-car-art > :is(.portal-star, .portal-car-face, .portal-sensei-villain, .portal-sensei-saved) {
+  z-index: 1;
+}
+
 .portal-car.on .portal-car-art::after {
   box-shadow: inset 0 0 0 3px var(--go);
 }

@@ -1629,6 +1629,8 @@ button {
 .start-says .link-btn {
   font-size: 13px;
   font-weight: 600;
+  /* Two answers side by side stay two; wrapped, the second starts at the edge. */
+  margin-right: var(--s3);
 }
 
 /* ---------- a game's page ---------- */
