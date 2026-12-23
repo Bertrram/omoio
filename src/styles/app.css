@@ -1555,7 +1555,8 @@ button {
   font-size: var(--fs-hero);
   font-weight: 650;
   letter-spacing: -0.025em;
-  line-height: 1.1;
+  /* Any lower and the box cuts the tails off the last line's letters. */
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 .hero-name:focus {
