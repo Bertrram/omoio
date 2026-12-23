@@ -3,6 +3,7 @@ import "../styles/bigpicture.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  coopStartGame,
   figurePictures,
   gameCompatibility,
   gameTrophies,
@@ -17,6 +18,7 @@ import {
   padsConnected,
   padInput,
   padsHeld,
+  portalButton,
   resumeGame,
   setBigPicture,
   setStartInBigPicture,
@@ -41,6 +43,9 @@ import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
+import * as friend from "../coop/session";
+import { JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
+import { friendScreen, type FriendAround } from "./friend";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
 import { PAUSES_THE_RUN } from "../components/modesSheet";
@@ -49,6 +54,7 @@ import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
 import { keycap } from "./keys";
+import { capFace } from "../components/padArt";
 import { showButtonsAs } from "../components/padNames";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
 import { skylandersScreen } from "./skylanders";
@@ -413,15 +419,16 @@ async function showToyGuide(game: Game, run: () => void): Promise<void> {
   });
 }
 
-function start(game: Game): Promise<void> {
-  return whileStarting(() => askThenBegin(game));
+/// `launch` starts it another way than Play does.
+function start(game: Game, launch?: () => Promise<void>): Promise<void> {
+  return whileStarting(() => askThenBegin(game, launch));
 }
 
 /// A game with part of it gone, or that nobody can answer, says so first and
 /// starts only if asked to.
-async function askThenBegin(game: Game): Promise<void> {
+async function askThenBegin(game: Game, launch?: () => Promise<void>): Promise<void> {
   if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
-    return showToyGuide(game, () => void start(game));
+    return showToyGuide(game, () => void start(game, launch));
   }
   if (await picturesToOffer(game)) {
     return ask({
@@ -432,7 +439,7 @@ async function askThenBegin(game: Game): Promise<void> {
         label: "Start without them",
         run: () => {
           picturesAnswered(game.title_id);
-          void start(game);
+          void start(game, launch);
         },
       },
       starts: true,
@@ -443,13 +450,13 @@ async function askThenBegin(game: Game): Promise<void> {
     });
   }
   const warning = await launchWarning(game.title_id).catch(() => null);
-  if (!warning) return begin(game);
+  if (!warning) return begin(game, launch);
   ask({
     title: warning.title,
     text: warning.text,
     confirm: "Start anyway",
     starts: true,
-    run: () => void begin(game),
+    run: () => void begin(game, launch),
   });
 }
 
@@ -472,14 +479,14 @@ async function readPictures(game: Game): Promise<void> {
   });
 }
 
-async function begin(game: Game): Promise<void> {
+async function begin(game: Game, launch = () => launchGame(game.title_id)): Promise<void> {
   starting = game;
   startingWhy = "";
   stopping = false;
   refused = null;
   drawStarting();
   try {
-    await whileStarting(() => launchGame(game.title_id));
+    await whileStarting(launch);
     // Starting a game ends the one before it, and the new one is on screen.
     if (store.get().playing) store.setPlaying(null);
     store.setBigPicture({ on: true, suspended: false });
@@ -535,6 +542,41 @@ async function resume(): Promise<void> {
   // The game takes a button still held down as a press of its own.
   await untilLetGo();
   await resumeGame();
+}
+
+// ---- playing with a friend ----
+
+/// The menu button as it is printed on the pad in hand, or its key.
+let menuFace = "Tab";
+
+async function readMenuFace(): Promise<void> {
+  const place = await portalButton().catch(() => null);
+  menuFace = family && place ? capFace(family, place) : "Tab";
+}
+
+const aroundFriend: FriendAround = {
+  menuFace: () => menuFace,
+  start: (game) => void start(game, coopStartGame),
+  resume: () => void resume(),
+};
+
+/// The friend screen while it is open.
+let friendPage: Screen | null = null;
+
+function openFriend(game: Game | null): void {
+  if (game) friend.host(game);
+  else friend.openJoin();
+  void readMenuFace();
+  friendPage = friendScreen(kit, aroundFriend, top().section);
+  open(friendPage);
+}
+
+/// Big Picture on the friend screen, over the running game.
+export async function friendAsked(game: Game): Promise<void> {
+  await setBigPicture(true);
+  store.setBigPicture({ on: true, suspended: store.get().playing !== null });
+  await arriving;
+  if (showing) openFriend(game);
 }
 
 /// The Skylanders game modes: starts the game if it isn't running, and opens
@@ -1081,6 +1123,9 @@ function moreRow(): HTMLElement {
     ],
     ["system", "System", "Computer and emulators", "cpu", () => openSettings("system")],
   ];
+  if (friend.side() !== "host" || !friend.isOn()) {
+    cards.unshift(["join", JOIN, friend.isOn() ? "Joining a friend" : "Type their code", "user-round", () => openFriend(null)]);
+  }
   if (store.get().showsSkylanders) {
     cards.unshift(["skylanders", "Skylanders", "Levels and time played", "person-standing", () => open(skylandersScreen(kit, cap))]);
   }
@@ -1265,6 +1310,21 @@ function gamePage(titleId: string, section: Section): Screen {
         actions.append(quit);
       }
 
+      const now = friend.session();
+      const theirs = friend.isHosting(game);
+      if (theirs || (game.friend && playable(game) && !running)) {
+        const button = navButton("bp-btn big", "game:friend", () => openFriend(game));
+        button.dataset.game = titleId;
+        button.dataset.hint = "Open";
+        button.textContent = theirs ? (friend.inGame() ? `Playing with ${friendName(now)}` : sessionLine(now)) : PLAY_WITH;
+        actions.append(button);
+      } else if (running && game.friend && friend.goneSaid()) {
+        const button = navButton("bp-btn big", "game:friend", () => openFriend(game));
+        button.dataset.game = titleId;
+        button.textContent = "Invite again";
+        actions.append(button);
+      }
+
       // Only what this game's emulator offers, as on the desktop.
       const extras = h("div", "bp-page-actions bp-page-extras");
       const offers: [boolean, string, string, () => Screen][] = [
@@ -1390,6 +1450,7 @@ function render(entering: boolean): void {
   const scrolled = entering
     ? []
     : [...screenHost.querySelectorAll<HTMLElement>(".bp-scroll")].map((el) => el.scrollTop);
+  friend.onShow("tv", screen === friendPage);
   root.classList.toggle("hero", stack.length === 1 && screen.section === "home");
   drawTop();
   const el = screen.draw();
@@ -1418,6 +1479,8 @@ function drawnFrom(): string {
     quitting,
     rpcs3Version,
     firmwareVersion,
+    friend.session(),
+    friend.goneSaid(),
   ]);
 }
 
@@ -1506,10 +1569,22 @@ export function renderBigPicture(): HTMLElement {
     if (showing) void readPads();
   }, 4000);
 
+  friend.follow(() => {
+    if (!showing || starting) return;
+    // More of it is on its own screen than the others say.
+    if (top() === friendPage || drawnFrom() !== drawnFor) render(false);
+  });
+  window.setInterval(() => {
+    const left = friend.secondsLeft();
+    if (!showing || left === undefined) return;
+    for (const each of screenHost.querySelectorAll<HTMLElement>("[data-left]")) each.textContent = joinLeft(left);
+  }, 1000);
+
   let wasSuspended = false;
   store.subscribe((state) => {
     if (!state.bigPicture) {
       showing = false;
+      friend.onShow("tv", false);
       menuOpen = false;
       menu.classList.remove("open");
       wasSuspended = false;
