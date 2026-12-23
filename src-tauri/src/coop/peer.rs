@@ -76,8 +76,39 @@ pub enum Said {
     Ctl(String),
     /// How the picture is doing on this PC.
     View(View),
-    /// The connection has ended, and why, for the log.
+    /// The connection has ended, and why, for the log. A new one may be made.
     Closed(&'static str),
+    /// It was ended because the friend's side sent what no page of Omoio's
+    /// does. The session ends with it: a new one would only go the same way.
+    CutOff(&'static str),
+}
+
+/// How often in a row a connection is made that doesn't last.
+const TRIES: u32 = 3;
+const LASTED: Duration = Duration::from_secs(10);
+
+/// Counts the connections of a session, so that one that breaks off again and
+/// again isn't made for ever.
+#[derive(Default)]
+pub struct Tries {
+    made: u32,
+    connected: Option<Instant>,
+}
+
+impl Tries {
+    pub fn connected(&mut self, now: Instant) {
+        self.connected = Some(now);
+    }
+
+    /// Whether another may be made after the last one. The count starts over
+    /// after one that lasted a while, not one that only came to be.
+    pub fn another(&mut self, now: Instant) -> bool {
+        if self.connected.take().is_some_and(|since| now.duration_since(since) >= LASTED) {
+            self.made = 0;
+        }
+        self.made += 1;
+        self.made <= TRIES
+    }
 }
 
 /// Where the picture and sound go. `Peer` is one, a test's own another.
@@ -282,11 +313,14 @@ fn credentials() -> Result<IceCreds, String> {
 }
 
 /// Why the connection's thread stops.
-struct Over(&'static str);
+enum Over {
+    Ended(&'static str),
+    CutOff(&'static str),
+}
 
 impl From<RtcError> for Over {
     fn from(why: RtcError) -> Over {
-        Over(match why {
+        Over::Ended(match why {
             RtcError::RemoteSdp(_) => "the other side's certificate isn't the one in its code",
             RtcError::Dtls(_) => "the encryption couldn't be set up",
             _ => "WebRTC gave up",
@@ -354,7 +388,7 @@ impl Link {
             let done = match to_do.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(task) => self.take(task),
                 Err(RecvTimeoutError::Timeout) => self.rtc.handle_input(Input::Timeout(Instant::now())).map_err(Over::from),
-                Err(RecvTimeoutError::Disconnected) => Err(Over("this side ended it")),
+                Err(RecvTimeoutError::Disconnected) => Err(Over::Ended("this side ended it")),
             };
             if let Err(over) = done {
                 break over;
@@ -365,7 +399,12 @@ impl Link {
         if self.rtc.close().is_ok() {
             let _ = self.pump(None);
         }
-        let _ = self.said.try_send(Said::Closed(ended.0));
+        // This one is waited with until there is room for it, since a session
+        // that never hears of it would go on without a connection.
+        let _ = self.said.send(match ended {
+            Over::Ended(why) => Said::Closed(why),
+            Over::CutOff(why) => Said::CutOff(why),
+        });
     }
 
     fn take(&mut self, task: Task) -> Result<(), Over> {
@@ -491,8 +530,8 @@ impl Link {
                     }
                 }
             }
-            Event::IceConnectionStateChange(IceConnectionState::Disconnected) => return Err(Over("the page stopped answering")),
-            Event::Closed => return Err(Over("the page ended it")),
+            Event::IceConnectionStateChange(IceConnectionState::Disconnected) => return Err(Over::Ended("the page stopped answering")),
+            Event::Closed => return Err(Over::Ended("the page ended it")),
             _ => {}
         }
         Ok(())
@@ -510,7 +549,7 @@ impl Link {
         let before = if too_much && past == 1 { second.before + 1 } else { 0 };
         self.second = Second { began: Instant::now(), pads: 0, words: 0, before };
         if before >= TOO_MUCH {
-            Err(Over("the other side sent far too much"))
+            Err(Over::CutOff("the other side sent far too much"))
         } else {
             Ok(())
         }
@@ -827,7 +866,7 @@ mod tests {
             for what in said.try_iter() {
                 match what {
                     Said::Pad(_) => heard += 1,
-                    Said::Closed(why) => ended = Some(why),
+                    Said::CutOff(why) => ended = Some(why),
                     _ => {}
                 }
             }
@@ -838,6 +877,28 @@ mod tests {
         assert!(seconds <= 8, "{seconds}");
         // The second it began in and the one it ended in may not be whole.
         assert!(heard <= PADS * (seconds + 1), "{heard} in {seconds} s");
+    }
+
+    #[test]
+    fn a_connection_that_never_lasts_is_not_made_for_ever() {
+        let began = Instant::now();
+        let after = |seconds| began + Duration::from_secs(seconds);
+        let mut tries = Tries::default();
+        assert!((0..TRIES).all(|_| tries.another(began)));
+        assert!(!tries.another(began));
+
+        let mut tries = Tries::default();
+        for turn in 0..u64::from(TRIES) {
+            assert!(tries.another(after(turn * 6)));
+            tries.connected(after(turn * 6));
+        }
+        assert!(!tries.another(after(18)), "one that comes to be and is ended five seconds later counts too");
+
+        let mut tries = Tries::default();
+        for turn in 0..50 {
+            assert!(tries.another(after(turn * 20)), "after ones that lasted");
+            tries.connected(after(turn * 20));
+        }
     }
 
     #[test]
@@ -942,6 +1003,6 @@ mod tests {
         assert!(page.run(&peer, LONG, |_| said.try_iter().count() == 0 && peer.shared.packets.load(Ordering::Relaxed) == 0));
         // Whether the connection still stands or was ended, the thread that
         // holds it hasn't panicked: it still takes what it is given.
-        assert!(peer.tasks.try_send(Task::Packet(Vec::new())).is_ok() || said.try_iter().any(|what| matches!(what, Said::Closed(_))));
+        assert!(peer.tasks.try_send(Task::Packet(Vec::new())).is_ok() || said.try_iter().any(|what| matches!(what, Said::Closed(_) | Said::CutOff(_))));
     }
 }

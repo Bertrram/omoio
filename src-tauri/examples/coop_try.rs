@@ -25,7 +25,7 @@
 use omoio_lib::coop::capture::{picture_by, View};
 use omoio_lib::coop::encode::{makers, Encoded, Maker};
 use omoio_lib::coop::path::{Heard, Path};
-use omoio_lib::coop::peer::{Keys, Out, Peer, Said};
+use omoio_lib::coop::peer::{Keys, Out, Peer, Said, Tries};
 use omoio_lib::coop::sound::sound;
 use omoio_lib::coop::{relay, Running, Trouble};
 use omoio_lib::core::console::Console;
@@ -69,10 +69,8 @@ const LOOK: Look = Look { at: (20, 20), size: (1280, 720), framed: true, sharp: 
 const INVITE_LASTS: Duration = Duration::from_secs(600);
 /// How long a friend who is gone is waited for.
 const WAITS: Duration = Duration::from_secs(60);
-/// A connection is made anew once the way was gone this long, and this many
-/// times when none ever comes to be.
+/// A connection is made anew once the way was gone this long.
 const ANEW: Duration = Duration::from_secs(5);
-const TRIES: u32 = 3;
 
 fn main() {
     // This program has no console, so what it prints is for whoever started
@@ -375,7 +373,7 @@ struct Host {
     epoch: u16,
     /// Connections that came to be, and tries since the last.
     connected: u32,
-    tries: u32,
+    tries: Tries,
     up: bool,
     down: Option<Instant>,
     pad: Pad,
@@ -717,7 +715,7 @@ impl Play {
             no_way += " If you both use the same VPN, such as Tailscale, choose In this home.";
         }
         let pad = Pad { number: None, heard: Instant::now(), rests: true, pressed: Vec::new() };
-        self.stage = Stage::Hosting(Host { path: Arc::new(way.path), line: way.line, keys, friend: reply.key, name: name.clone(), no_way, let_in, rate, setting, sent, epoch: 0, connected: 0, tries: 0, up: false, down: None, pad, figures: 0, running: Vec::new(), game });
+        self.stage = Stage::Hosting(Host { path: Arc::new(way.path), line: way.line, keys, friend: reply.key, name: name.clone(), no_way, let_in, rate, setting, sent, epoch: 0, connected: 0, tries: Tries::default(), up: false, down: None, pad, figures: 0, running: Vec::new(), game });
         self.hosting(&format!("Connecting to {name}"));
     }
 
@@ -804,11 +802,13 @@ impl Play {
     /// Makes a connection, or one more, over a path that is open.
     fn connect(&mut self) {
         let Stage::Hosting(host) = &mut self.stage else { return };
-        if host.tries >= TRIES {
-            let words = format!("The PC that answered isn't {}'s by the reply, so nothing was sent to it. Make a new invite.", host.name);
+        if !host.tries.another(Instant::now()) {
+            let words = match host.connected {
+                0 => format!("The PC that answered isn't {}'s by the reply, so nothing was sent to it. Make a new invite.", host.name),
+                _ => format!("The connection to {} broke off again and again. Make a new invite.", host.name),
+            };
             return self.idle(&words);
         }
-        host.tries += 1;
         host.epoch += 1;
         *host.sent.peer.lock().unwrap() = None;
         match Peer::start(host.path.clone(), &host.keys, &host.friend, host.epoch) {
@@ -836,7 +836,7 @@ impl Play {
         match said {
             Said::Connected => {
                 host.connected += 1;
-                host.tries = 0;
+                host.tries.connected(Instant::now());
                 self.playing();
                 self.note(format!("connected {epoch}"));
             }
@@ -845,6 +845,11 @@ impl Play {
             Said::View(View::Ended(_)) => self.idle("The test picture was closed."),
             Said::View(View::Slow) => self.hosting("Your graphics card can't encode video, so the picture goes at 30 a second."),
             Said::View(_) => {}
+            Said::CutOff(why) => {
+                let words = format!("{}'s PC sent more than Omoio does, so the session was ended.", host.name);
+                self.note(format!("cut off: {why}"));
+                self.idle(&words);
+            }
             Said::Closed(why) => {
                 *host.sent.peer.lock().unwrap() = None;
                 let up = host.up;
