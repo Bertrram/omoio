@@ -2898,7 +2898,6 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     // Before it goes on: Dolphin keeps the file to itself while it is.
     let character = crate::portal_menu::character_of(&app, Path::new(&figure));
     let path = figure.clone();
-    let character = crate::portal_menu::character_of(&app, Path::new(&figure));
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || {
         let file = Path::new(&path);
