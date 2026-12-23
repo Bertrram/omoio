@@ -31,10 +31,6 @@
   padding: var(--s5) var(--s5) var(--s4);
   background: var(--void);
 }
-/* Lines of text wider than this are hard to follow across. */
-.trophies .stage > :not(.stage-h) {
-  max-width: 1100px;
-}
 .collection .stage-h .select {
   margin-left: auto;
 }
@@ -673,6 +669,20 @@
   border-radius: var(--r-l);
   background: var(--panel);
   overflow: hidden;
+}
+/* Two across where a row over the whole width would leave a trophy far from
+   what is said about it. */
+@container (min-width: 1200px) {
+  .tro-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tro-list > .tro:nth-child(2) {
+    border-top: none;
+  }
+  .tro-list > .tro:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
 }
 .tro {
   width: 100%;
