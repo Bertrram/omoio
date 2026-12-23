@@ -1,10 +1,13 @@
 import {
   gameSettings,
   setGameSettings,
+  setPicture,
   settingsToCome,
   type ChosenSettings,
   type GameOption,
+  type Picture,
 } from "../api";
+import { segmented } from "./place";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: "Picture",
@@ -25,11 +28,20 @@ let defaultLabel = "Default";
 /// Said where a game's prepared graphics are cleared.
 export const GRAPHICS_COME_BACK = "The game makes them again. It may stutter the first time you play each part.";
 
-/// What the choice above the settings stands on. A size picked further down
-/// is neither of its two.
-export function pictureSize(lighter: string, chosen: string | undefined): string {
-  if (chosen === undefined) return "Standard";
-  return chosen === lighter ? "Lighter" : `${chosen}%`;
+export const PICTURE_NAMES = { original: "Original", fits: "Fits your screen", best: "Best" };
+
+/// What the picture stands on with these settings chosen, by its value.
+export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
+  return picture.key === null ? picture.now : chosen[picture.key] ?? picture.standard;
+}
+
+/// The name and the line about it for that value. One the player set
+/// elsewhere is none of the choices, and is left until one is picked.
+export function pictureWords(picture: Picture, value: string): { name: string; hint: string; what: string } {
+  const choice = picture.choices.find((each) => each.value === value);
+  if (choice) return { name: PICTURE_NAMES[choice.id], hint: choice.hint, what: choice.what };
+  const size = value === picture.now ? `${picture.now_size}, a` : "A";
+  return { name: "Your own", hint: `${size} size you set yourself. It stays until you pick another.`, what: "" };
 }
 
 function control(
@@ -185,7 +197,7 @@ export async function openGameSettings(
   onSaved: () => void
 ): Promise<void> {
   const settings = await gameSettings(titleId);
-  const { emulator, options, chosen: saved, reasons, common_groups, lighter } = settings;
+  const { emulator, options, chosen: saved, reasons, common_groups, picture } = settings;
   defaultLabel = `${emulator} default`;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
@@ -223,32 +235,41 @@ export async function openGameSettings(
     showSize();
   }
 
-  const size = document.createElement("select");
-  size.className = "select";
-  size.setAttribute("aria-label", "Picture size");
+  /// Picked here and not saved yet, where the picture isn't one of the
+  /// settings below.
+  let sizePicked: string | null = null;
+  const sizeRow = document.createElement("div");
+  sizeRow.className = "setting picture";
+  sizeRow.innerHTML = `<div><div class="setting-k">Picture</div><div class="setting-hint"></div><div class="setting-path"></div></div>`;
   /// Follows the resolution when it is changed further down.
   function showSize() {
-    if (!lighter) return;
-    const now = pictureSize(lighter.value, chosen[lighter.key]);
-    const names = ["Standard", "Lighter"];
-    if (!names.includes(now)) names.push(now);
-    size.replaceChildren(...names.map((name) => new Option(name, name, false, name === now)));
+    if (!picture) return;
+    const now = sizePicked ?? pictureNow(picture, chosen);
+    const { name, hint, what } = pictureWords(picture, now);
+    sizeRow.querySelector(".setting-hint")!.textContent = hint;
+    sizeRow.querySelector(".setting-path")!.textContent = what;
+    const names = picture.choices.map((choice): [string, string] => [choice.value, PICTURE_NAMES[choice.id]]);
+    if (!names.some(([value]) => value === now)) names.push([now, name]);
+    const had = sizeRow.querySelector<HTMLElement>(".seg");
+    const focused = had?.contains(document.activeElement);
+    had?.remove();
+    const choices = segmented("Picture", names, now, pickSize);
+    sizeRow.append(choices);
+    // Drawn anew under the key that picked it.
+    if (focused) choices.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   }
-  if (lighter) {
-    const row = document.createElement("div");
-    row.className = "setting";
-    const said = document.createElement("div");
-    said.innerHTML = `<div class="setting-k">Picture size</div><div class="setting-hint"></div>`;
-    said.querySelector<HTMLElement>(".setting-hint")!.textContent = lighter.hint;
-    row.append(said, size);
-    sheet.appendChild(row);
-    size.onchange = () => {
-      if (size.value === "Standard") delete chosen[lighter.key];
-      else chosen[lighter.key] = lighter.value;
+  function pickSize(value: string) {
+    const key = picture!.key;
+    if (key === null) {
+      sizePicked = value;
+    } else {
+      if (value === picture!.standard) delete chosen[key];
+      else chosen[key] = value;
       fillPanes();
-      refreshCount();
-    };
+    }
+    refreshCount();
   }
+  if (picture) sheet.appendChild(sizeRow);
 
   const tabs = document.createElement("div");
   tabs.className = "tabs";
@@ -283,7 +304,7 @@ export async function openGameSettings(
   noMatch.className = "sheet-p gone";
   noMatch.textContent = "No setting by that name.";
   let advanced: ReturnType<typeof groupInto> = [];
-  /// Built again when the picture size is picked above, so the resolution in
+  /// Built again when the picture is picked above, so the resolution in
   /// them says the same.
   function fillPanes() {
     commonPane.replaceChildren();
@@ -354,6 +375,7 @@ export async function openGameSettings(
     failed.classList.add("gone");
     try {
       await setGameSettings(titleId, settings);
+      if (sizePicked !== null && settings === chosen) await setPicture(titleId, sizePicked);
     } catch (err) {
       failed.textContent = typeof err === "string" ? err : otherwise;
       failed.classList.remove("gone");

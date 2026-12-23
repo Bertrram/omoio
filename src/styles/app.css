@@ -1289,6 +1289,13 @@ button {
 .sheet-search {
   padding: 10px 0 4px;
 }
+/* Three names side by side need more room than a list or a switch. */
+.setting.picture {
+  align-items: center;
+}
+.setting.picture .seg {
+  flex: none;
+}
 /* RPCS3's own name for the setting, so advice written about RPCS3 can be
    followed literally. Machine data, so mono. */
 .setting-path {

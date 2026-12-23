@@ -22,6 +22,7 @@ pub mod language;
 pub mod library;
 pub mod loan;
 pub mod pad_layout;
+pub mod picture;
 pub mod picked;
 pub mod playlog;
 pub mod playtime;

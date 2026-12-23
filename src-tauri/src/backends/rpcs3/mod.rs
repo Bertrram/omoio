@@ -679,7 +679,7 @@ impl super::EmulatorBackend for Rpcs3 {
                 .map(|(key, reason)| (key.to_string(), reason.to_string()))
                 .collect(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
-            lighter: game_config::lighter(app, &game.title_id),
+            picture: crate::hardware::screen(app).and_then(|screen| game_config::picture(app, &game.title_id, &screen)),
         })
     }
 

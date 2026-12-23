@@ -603,8 +603,7 @@ impl super::EmulatorBackend for Dolphin {
             chosen,
             reasons: Default::default(),
             common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
-            // Its Resolution is the first setting, and counts in whole steps.
-            lighter: None,
+            picture: crate::hardware::screen(app).and_then(|screen| game_config::picture(app, &game.title_id, &screen)),
         })
     }
 

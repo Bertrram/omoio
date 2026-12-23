@@ -1294,6 +1294,14 @@ pub fn set_game_settings(
     crate::own_portal::keep(&app, &title_id, portal)
 }
 
+/// Draws a game at one of the sizes offered, where that isn't one of its
+/// settings.
+#[tauri::command]
+pub fn set_picture(app: AppHandle, title_id: String, value: String) -> Result<(), String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    backend.set_picture(&app, &game, &value)
+}
+
 /// A game in the library and the emulator that runs it.
 pub(crate) fn game_and_emulator(
     app: &AppHandle,

@@ -412,8 +412,21 @@ export interface GameSettings {
   reasons: Record<string, string>;
   /// The groups the Common tab shows, in order.
   common_groups: string[];
-  /// A smaller picture for a PC the game is slow on: `key` set to `value`.
-  lighter: { key: string; value: string; hint: string } | null;
+  /// How large the game is drawn, as one choice above the settings.
+  picture: Picture | null;
+}
+
+export interface Picture {
+  /// The setting it is, among `options`. Null where it isn't one, and
+  /// `setPicture` sets it.
+  key: string | null;
+  /// What that setting is worth while nothing is chosen for it.
+  standard: string;
+  /// One of the choices' values, or another the player set.
+  now: string;
+  /// How large that is, "1920 x 1080".
+  now_size: string;
+  choices: { id: "original" | "fits" | "best"; value: string; hint: string; what: string }[];
 }
 
 /// The one setting that is Omoio's own rather than the emulator's.
@@ -427,6 +440,11 @@ export function settingsToCome(settings: GameSettings): boolean {
 
 export function gameSettings(titleId: string): Promise<GameSettings> {
   return invoke("game_settings", { titleId });
+}
+
+/// For a `Picture` that isn't one of the game's settings.
+export function setPicture(titleId: string, value: string): Promise<void> {
+  return invoke("set_picture", { titleId, value });
 }
 
 /// How many bytes of the graphics made ready for a game can be cleared.

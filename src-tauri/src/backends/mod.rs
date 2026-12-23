@@ -465,6 +465,12 @@ pub trait EmulatorBackend: Sync {
         Ok(())
     }
 
+    /// Draws a game at one of the sizes `game_settings` offers, by its value,
+    /// where the picture isn't one of the game's settings.
+    fn set_picture(&self, _app: &AppHandle, _game: &Game, _value: &str) -> Result<(), String> {
+        Err("This emulator's picture is one of the game's settings.".to_string())
+    }
+
     /// The emulator's own settings for one game, for the settings sheet.
     fn game_settings(&self, _app: &AppHandle, _game: &Game) -> Result<GameSettings, String> {
         Err("This emulator has no settings of its own for a game.".to_string())

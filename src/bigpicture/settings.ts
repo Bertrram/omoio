@@ -29,6 +29,7 @@ import {
   setGameSettings,
   setCommunityPack,
   setHideMenuFromCapture,
+  setPicture,
   setPortalButton,
   setRegion,
   setStartInBigPicture,
@@ -43,6 +44,7 @@ import {
   type HardwareInfo,
   type LanguageChoice,
   type Packs,
+  type Picture,
   type RegionChoice,
   type SaveBackup,
   type Settings,
@@ -50,7 +52,7 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { GRAPHICS_COME_BACK, GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
+import { GRAPHICS_COME_BACK, GROUP_TITLES, PICTURE_NAMES, pictureNow, pictureWords } from "../components/gameSettingsSheet";
 import { aboutCopies } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
@@ -516,26 +518,23 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         list.append(h("p", "bp-list-note", "Changes take effect the next time the game starts."));
       }
       if (language) list.append(languageRow(kit, screen, language.settings, language.languages));
-      const lighter = known.lighter;
-      if (lighter) {
-        const now = known.chosen[lighter.key];
+      const picture = known.picture;
+      if (picture) {
+        const now = pictureNow(picture, known.chosen);
+        const { name, hint } = pictureWords(picture, now);
         list.append(
           row(
-            "opt:lighter",
-            "Picture size",
-            pictureSize(lighter.value, now),
+            "opt:picture",
+            "Picture",
+            name,
             async () => {
-              const picked = await kit.pick(
-                "Picture size",
-                [
-                  { value: "", label: "Standard" },
-                  { value: lighter.value, label: "Lighter" },
-                ],
-                now ?? ""
-              );
-              if (picked !== null && picked !== (now ?? "")) await save(known, lighter.key, picked);
+              const choices = picture.choices.map(({ id, value, hint }) => ({ value, label: PICTURE_NAMES[id], about: hint }));
+              const picked = await kit.pick("Picture", choices, now);
+              if (picked === null || picked === now) return;
+              if (picture.key !== null) await save(known, picture.key, picked === picture.standard ? "" : picked);
+              else await drawAt(picture, picked);
             },
-            lighter.hint
+            hint
           )
         );
       }
@@ -631,6 +630,17 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
     const picked = await kit.pick(option.label, choices, current);
     if (picked === null || picked === current) return;
     await save(settings, option.key, picked);
+  }
+
+  /// For a picture that isn't one of the settings.
+  async function drawAt(picture: Picture, value: string): Promise<void> {
+    try {
+      await setPicture(game.title_id, value);
+      picture.now = value;
+    } catch (err) {
+      kit.say(problem(err, "Couldn't set the picture."));
+    }
+    kit.redraw(screen);
   }
 
   async function save(settings: GameSettings, key: string, picked: string): Promise<void> {

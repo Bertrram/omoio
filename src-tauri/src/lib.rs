@@ -165,6 +165,7 @@ pub fn run() {
             commands::make_shortcut,
             commands::game_settings,
             commands::set_game_settings,
+            commands::set_picture,
             commands::stop_game,
             commands::playing_game,
             commands::first_start,

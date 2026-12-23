@@ -7,6 +7,7 @@
 //! in Dolphin itself stays.
 
 use super::ini;
+use crate::core::picture::{card_limit, Screen, Size, Sizes};
 use crate::core::toys::Toy;
 use std::path::Path;
 
@@ -221,15 +222,41 @@ const EFB_HEIGHT: u32 = 528;
 /// 3 GB at 2, under 6 GB at 3, under 10 GB at 4. The caps are Omoio's
 /// judgement, the same steps it uses for RPCS3's picture.
 pub fn scale_for(width: u32, height: u32, graphics_memory: u64) -> u32 {
-    const GB: u64 = 1 << 30;
-    let fits = width.div_ceil(EFB_WIDTH).max(height.div_ceil(EFB_HEIGHT)).max(1);
-    let cap = match graphics_memory {
-        m if m < 3 * GB => 2,
-        m if m < 6 * GB => 3,
-        m if m < 10 * GB => 4,
-        _ => u32::MAX,
-    };
-    fits.min(cap)
+    covers(width, height).min(cap(graphics_memory))
+}
+
+fn covers(width: u32, height: u32) -> u32 {
+    width.div_ceil(EFB_WIDTH).max(height.div_ceil(EFB_HEIGHT)).max(1)
+}
+
+fn cap(graphics_memory: u64) -> u32 {
+    card_limit(graphics_memory, [2, 3, 4, u32::MAX])
+}
+
+/// How large Dolphin draws at a scale, by the name the Resolution setting
+/// has for it (game_config.rs).
+pub fn size(scale: u32) -> Size {
+    Size {
+        value: format!("{scale}x"),
+        width: EFB_WIDTH * scale,
+        height: EFB_HEIGHT * scale,
+        what: format!("Internal resolution {scale}x"),
+    }
+}
+
+/// Larger than the screen is up to twice what covers it, and six times the
+/// console's at most, which is what a 4K screen takes.
+pub fn sizes(screen: &Screen) -> Sizes {
+    let fits = covers(screen.width, screen.height);
+    let larger = (fits * 2).min(6).max(fits);
+    let cap = cap(screen.graphics_memory);
+    Sizes {
+        original: size(1),
+        original_is: "the console's own size",
+        fits: size(fits.min(cap)),
+        best: size(larger.min(cap)),
+        held: cap < larger,
+    }
 }
 
 /// Sets the Internal Resolution in GFX.ini for this screen, unless one is
@@ -268,6 +295,22 @@ mod tests {
         assert_eq!(scale_for(3840, 2160, 4 * GB), 3);
         assert_eq!(scale_for(3840, 2160, 8 * GB), 4);
         assert_eq!(scale_for(1280, 720, 2 * GB), 2, "a cap never raises the scale");
+    }
+
+    #[test]
+    fn the_three_sizes_go_by_the_screen_and_the_card() {
+        let at = |width, height, gib: u64| {
+            let choices = sizes(&Screen { width, height, graphics_memory: gib * GB }).choices().unwrap_or_default();
+            choices.into_iter().map(|choice| choice.value).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(at(1280, 720, 16), "1x 2x 4x");
+        assert_eq!(at(1920, 1080, 16), "1x 3x 6x");
+        assert_eq!(at(2560, 1440, 20), "1x 4x 6x");
+        assert_eq!(at(3840, 2160, 16), "1x 6x");
+        assert_eq!(at(3440, 1440, 16), "1x 6x", "a wide screen takes more to cover");
+        assert_eq!(at(2560, 1440, 8), "1x 4x");
+        assert_eq!(at(1920, 1080, 4), "1x 3x");
+        assert_eq!(at(3840, 2160, 2), "1x 2x");
     }
 
     #[test]

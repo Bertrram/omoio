@@ -1644,7 +1644,7 @@ impl super::EmulatorBackend for Cemu {
             reasons: std::collections::BTreeMap::new(),
             common_groups: ["Graphics", "CPU", "General", "Controls"].map(String::from).to_vec(),
             // Cemu draws at the Wii U's own size unless a pack is switched on.
-            lighter: None,
+            picture: crate::hardware::screen(app).and_then(|screen| packs::picture(app, &title_id, &screen)),
         })
     }
 
@@ -1893,6 +1893,11 @@ impl super::EmulatorBackend for Cemu {
         change: &crate::core::community::PackChange,
     ) -> Result<(), String> {
         packs::set(app, title_id_for(app, game).as_deref(), change)
+    }
+
+    fn set_picture(&self, app: &AppHandle, game: &Game, value: &str) -> Result<(), String> {
+        let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
+        packs::set_picture(app, &title_id, value)
     }
 
     fn refresh_community<'a>(
