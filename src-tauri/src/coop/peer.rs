@@ -19,6 +19,10 @@
 //! doesn't measure how long the trip is and takes it for a tenth of a second,
 //! which is how long it then waits before it asks for a lost piece again.
 //!
+//! The page sends a pad when it changes, with 5 ms at least between two, and
+//! once more when none went for 8 ms. A controller may change 1,000 times a
+//! second, and the host takes 250 (`PADS`).
+//!
 //! The page sends no pad while more than two wait to go out (`bufferedAmount`).
 //! They pile up while the line is gone, and would all come at once after it:
 //! presses from seconds ago, and more than the host takes, so that it hears
@@ -185,12 +189,16 @@ const SAYING: usize = 256 * 1024;
 const PACKETS: usize = 512;
 const QUEUE: usize = 1_024;
 
-/// How much a friend may send in a second. A page sends 125 pads and each
-/// change besides, and a few messages a minute.
+/// How much a friend may send in a second. A page sends up to 200 pads, and a
+/// few messages a minute. This many pads at once are taken after a pause, as
+/// when the line stood still.
 const PADS: u32 = 250;
+const PADS_AT_ONCE: f32 = 50.0;
 const WORDS: u32 = 10;
 
-/// A friend who sends too much this many seconds in a row is cut off.
+/// A friend who sends this many pads, or more words than may be, for this many
+/// seconds in a row is cut off.
+const PADS_TOO_MANY: u32 = 2 * PADS;
 const TOO_MUCH: u32 = 5;
 
 enum Task {
@@ -342,6 +350,8 @@ struct Link {
     /// What is sent a second time, and when.
     again: VecDeque<(Instant, Vec<u8>)>,
     second: Second,
+    /// How many pads are taken now, and since when that is so.
+    takes: (f32, Instant),
 }
 
 /// What the friend has sent in this second.
@@ -375,7 +385,8 @@ impl Link {
         }
         let (pad, ctl) = describe(&mut rtc.direct_api());
         let second = Second { began: now, pads: 0, words: 0, before: 0 };
-        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), again: VecDeque::new(), second }
+        let takes = (PADS_AT_ONCE, now);
+        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), again: VecDeque::new(), second, takes }
     }
 
     fn go_on(mut self, to_do: Receiver<Task>) {
@@ -517,7 +528,7 @@ impl Link {
                 self.second.pads += 1;
                 self.count()?;
                 // Sixteen bytes, as core/coop/pad.rs lays them out.
-                if data.binary && data.data.len() == 16 && self.second.pads <= PADS {
+                if data.binary && data.data.len() == 16 && self.takes_pad() {
                     let _ = self.said.try_send(Said::Pad(data.data));
                 }
             }
@@ -537,6 +548,18 @@ impl Link {
         Ok(())
     }
 
+    /// Whether one more pad is taken. They are let through evenly, so that one
+    /// who sends too many has a pad that is a little late and not one that
+    /// stands still for the rest of each second.
+    fn takes_pad(&mut self) -> bool {
+        let now = Instant::now();
+        let (left, since) = self.takes;
+        let left = (left + now.duration_since(since).as_secs_f32() * PADS as f32).min(PADS_AT_ONCE);
+        let taken = left >= 1.0;
+        self.takes = (if taken { left - 1.0 } else { left }, now);
+        taken
+    }
+
     /// Starts a new second when it is time, and cuts off a friend who keeps
     /// sending too much.
     fn count(&mut self) -> Result<(), Over> {
@@ -545,7 +568,7 @@ impl Link {
         if past == 0 {
             return Ok(());
         }
-        let too_much = second.pads > PADS || second.words > WORDS;
+        let too_much = second.pads > PADS_TOO_MANY || second.words > WORDS;
         let before = if too_much && past == 1 { second.before + 1 } else { 0 };
         self.second = Second { began: Instant::now(), pads: 0, words: 0, before };
         if before >= TOO_MUCH {
@@ -877,6 +900,32 @@ mod tests {
         assert!(seconds <= 8, "{seconds}");
         // The second it began in and the one it ended in may not be whole.
         assert!(heard <= PADS * (seconds + 1), "{heard} in {seconds} s");
+    }
+
+    /// A controller at 250 Hz, whose page repeats each state besides.
+    #[test]
+    fn a_page_that_sends_half_again_too_many_pads_plays_on_evenly() {
+        let (peer, said, mut page) = joined();
+        let pad = page.pad;
+        let (began, mut written) = (Instant::now(), 0);
+        let mut heard = Vec::new();
+        page.run(&peer, Duration::from_secs(7), |page| {
+            while f64::from(written) < began.elapsed().as_secs_f64() * 375.0 {
+                page.write(pad, true, &[7; 16]);
+                written += 1;
+            }
+            for what in said.try_iter() {
+                match what {
+                    Said::Pad(_) => heard.push(Instant::now()),
+                    Said::Closed(why) | Said::CutOff(why) => panic!("{why}"),
+                    _ => {}
+                }
+            }
+            false
+        });
+        assert!((1_600..=1_810).contains(&heard.len()), "{} of {written}", heard.len());
+        let longest = heard.windows(2).map(|two| two[1] - two[0]).max().unwrap();
+        assert!(longest < Duration::from_millis(300), "{longest:?}");
     }
 
     #[test]

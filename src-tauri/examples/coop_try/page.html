@@ -202,7 +202,10 @@ function figureCame({ slot, version, figure }) {
   said({ t: 'have', slot, version });
 }
 
-// The keyboard and the first controller, sent on each change and every 8 ms.
+// The keyboard and the first controller, sent on each change with 5 ms between
+// two at least, and again when none went for 8 ms.
+const APART = 5, REPEATS = 8;
+let sentAt = -REPEATS, waits = 0;
 const KEYS = { ArrowUp: 4, ArrowRight: 5, ArrowDown: 6, ArrowLeft: 7, KeyS: 14, Space: 14, KeyD: 13, KeyA: 15, KeyW: 12, KeyQ: 10, KeyE: 11, Enter: 3, Backspace: 0 };
 const FROM_PAD = [14, 13, 15, 12, 10, 11, 8, 9, 0, 3, 1, 2, 4, 6, 7, 5];
 const HOLDS = 14;
@@ -210,6 +213,12 @@ const keys = new Set();
 let number = 0, holds = false;
 const sentPads = [];
 function sendPad() {
+  clearTimeout(waits);
+  const early = sentAt + APART - performance.now();
+  if (early > 0) {
+    waits = setTimeout(sendPad, early);
+    return;
+  }
   // While the line is gone they would pile up, and the host would get every
   // old press at once when it is back.
   if (pad?.readyState !== 'open' || pad.bufferedAmount > 32) return;
@@ -227,9 +236,13 @@ function sendPad() {
   [6, 7].forEach((trigger, at) => bytes.setUint8(12 + at, Math.round(255 * (player?.buttons[trigger]?.value ?? 0))));
   if (measuring) sentPads.push([number, performance.now() + offset]);
   number++;
+  sentAt = performance.now();
   pad.send(bytes);
 }
-setInterval(sendPad, 8);
+setInterval(() => {
+  // A timer comes a little early at times.
+  if (performance.now() - sentAt > REPEATS - 1) sendPad();
+}, REPEATS);
 const hold = (on) => { holds = on; sendPad(); };
 document.addEventListener('keydown', (event) => {
   if ($('#play').hidden || !(event.code in KEYS) || event.target.tagName === 'BUTTON') return;
