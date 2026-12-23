@@ -729,8 +729,9 @@ button {
   grid-template-columns: 220px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 760px;
-  /* As tall as its tallest step, so it stays still from one to the next. */
-  min-height: 436px;
+  /* As tall as its tallest step, four emulators downloading, so it stays still
+     from one to the next. */
+  height: 500px;
   max-height: calc(100vh - 48px);
   padding: 0;
   overflow: hidden;
