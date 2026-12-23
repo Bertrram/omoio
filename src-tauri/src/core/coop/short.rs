@@ -44,11 +44,13 @@ impl Short {
         Ok(Short { room, secret: drawn.map(|byte| character(u16::from(byte))) })
     }
 
-    /// The code in `typed`, whatever its case, spaces and dashes.
+    /// The code in `typed`, whatever its case and whatever stands between or
+    /// around its letters and digits: spaces, dashes, the full stop of the
+    /// sentence it came in, or marks that can't be seen.
     pub fn read(typed: &str) -> Result<Short, Mistyped> {
         let mut values = [0; LENGTH];
         let mut length = 0;
-        for typed in typed.chars().filter(|c| !c.is_whitespace() && !dash(*c)) {
+        for typed in typed.chars().filter(|c| c.is_alphanumeric()) {
             let value = value(typed).ok_or(Mistyped::Character)?;
             *values.get_mut(length).ok_or(Mistyped::Length)? = value;
             length += 1;
@@ -109,11 +111,6 @@ fn value(typed: char) -> Option<u16> {
         other => other,
     };
     ALPHABET.iter().position(|c| char::from(*c) == known).and_then(|at| u16::try_from(at).ok())
-}
-
-/// The dashes a chat or a phone's keyboard may put for the plain one.
-fn dash(c: char) -> bool {
-    matches!(c, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}')
 }
 
 fn double(value: u16) -> u16 {

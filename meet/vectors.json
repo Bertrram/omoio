@@ -701,6 +701,26 @@
       "code": "001-000-01J"
     },
     {
+      "typed": "KHQ-4MP-2X1.",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "\"KHQ-4MP-2X1\"",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "`KHQ-4MP-2X1`",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "**KHQ_4MP_2X1**",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "​﻿‎KHQ-4MP-2X1​",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
       "typed": "uuu-uuu-uuh",
       "code": "VVV-VVV-VVH"
     }
@@ -739,17 +759,22 @@
     {
       "typed": "KHQ-4MP-2X!",
       "refused": true,
-      "why": "character"
+      "why": "length"
     },
     {
       "typed": "KHQ-4MP-2X.",
       "refused": true,
-      "why": "character"
+      "why": "length"
     },
     {
       "typed": "KHQ-4_P-2X1",
       "refused": true,
-      "why": "character"
+      "why": "length"
+    },
+    {
+      "typed": "Code: KHQ-4MP-2X1",
+      "refused": true,
+      "why": "length"
     },
     {
       "typed": "KHQ-4MP-2XÅ",
@@ -769,7 +794,7 @@
     {
       "typed": "KHQ-4MP-2X\u0000",
       "refused": true,
-      "why": "character"
+      "why": "length"
     },
     {
       "typed": "KHQ-4MP-2X2",
