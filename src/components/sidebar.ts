@@ -142,7 +142,7 @@ export function moveWithArrows(list: HTMLElement): void {
 /// rebuilding it would take the focus out of the search box.
 export function renderSidebar(): HTMLElement {
   const rail = document.createElement("nav");
-  rail.className = "rail";
+  rail.className = "rail settings-rail";
   rail.setAttribute("aria-label", "Settings");
   rail.innerHTML = `
     <div class="rail-head">

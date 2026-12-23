@@ -460,10 +460,10 @@ button {
 
 /* A low window has room for every page under Settings. */
 @media (max-height: 680px) {
-  .rail-item {
+  .settings-rail .rail-item {
     height: 32px;
   }
-  .rail-h {
+  .settings-rail .rail-h {
     padding-top: var(--s3);
   }
 }
