@@ -371,8 +371,8 @@ impl Path {
         }
     }
 
-    /// Tells the other side this one is leaving. Dropping the path right
-    /// after still says it.
+    /// Tells the other side this one is leaving, and takes and sends nothing
+    /// else from here on. Dropping the path right after still says it.
     pub fn bye(&self) {
         let mut now = self.shared.now();
         if now.signs.is_some() && !now.left {
@@ -440,7 +440,7 @@ impl Shared {
             Some(&(packet::DATA | packet::REPAIR)) => {
                 {
                     let now = self.now();
-                    if now.route != Some(from) {
+                    if now.left || now.route != Some(from) {
                         return;
                     }
                 }
@@ -713,9 +713,9 @@ impl Now {
         self.route.is_none() || self.seen_at.elapsed() >= QUIET
     }
 
-    /// Where WebRTC's packets go, while there is a way.
+    /// Where WebRTC's packets go, while there is a way and no one has left.
     fn way(&self) -> Option<SocketAddr> {
-        self.route.filter(|_| self.up)
+        self.route.filter(|_| self.up && !self.left)
     }
 
     fn know(&mut self, at: SocketAddr, place: Place) {
@@ -1259,6 +1259,25 @@ mod tests {
         assert!(up(&two.host.2, Duration::from_secs(1)) && up(&two.friend.2, Duration::from_secs(1)));
         two.host.0.send(b"\x80again");
         assert_eq!(packet(&two.friend.2), Some(b"\x80again".to_vec()));
+    }
+
+    /// A removed friend's Omoio may not listen to the goodbye.
+    #[test]
+    fn after_a_goodbye_nothing_is_taken_and_nothing_sent() {
+        let two = two(port_only(false), port_only(false));
+        two.join();
+        let friend = two.friend.1.at[0];
+        two.host.0.bye();
+        two.world.left();
+        for turn in 0..20u8 {
+            two.world.slip_in(0, friend, &[packet::DATA, 0, 200, turn, 0x80, turn]);
+            two.host.0.send(b"\x80sound");
+            two.host.0.send_frame(vec![b"\x80picture".to_vec()], 5);
+        }
+        assert_eq!(packet(&two.host.2), None);
+        let left = two.world.left();
+        assert_eq!(data(&left, 0), 0);
+        assert_eq!(left.iter().filter(|one| one.pc == 0).count(), usize::from(GOODBYES), "but the goodbyes go out");
     }
 
     #[test]
