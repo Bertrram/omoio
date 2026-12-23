@@ -154,6 +154,8 @@ fn line_named(name: &str) -> Way {
         "wide" => Way { kbps: 14_000.0, buffer_ms: 300.0, ..far },
         "narrow" => Way { kbps: 4_000.0, buffer_ms: 300.0, ..far },
         "cut" => Way { cut: true, ..Default::default() },
+        // One that carries so many kbit/s and loses nothing, as `at6000`.
+        _ if name.starts_with("at") => Way { kbps: name[2..].parse().unwrap(), buffer_ms: 300.0, ..far },
         _ => panic!("no line is called {name}"),
     }
 }
