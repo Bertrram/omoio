@@ -15,8 +15,9 @@
 //! | Channels | mid `d`, `pad` is 0, unordered and never resent, `ctl` is 1 |
 //! | Extensions | 2 send time, 3 transport number, 4 mid, 6 playout delay, for the picture |
 //!
-//! The page adds `a=rtcp-fb:114 rrtr` to its own description, or it never
-//! learns how long the trip is and asks for a lost piece again too late.
+//! The picture's part also says `a=rtcp-xr:rcvr-rtt=all`. Without it the page
+//! doesn't measure how long the trip is and takes it for a tenth of a second,
+//! which is how long it then waits before it asks for a lost piece again.
 //!
 //! One thread holds the connection and everything reaches it as a `Task`. The
 //! addresses WebRTC sees are made up, since the path knows the real ones and
@@ -127,8 +128,8 @@ const PACKET: usize = 1_200;
 const DTLS: std::ops::RangeInclusive<u8> = 20..=63;
 
 /// A piece of a picture that was lost and is sent again goes twice, this far
-/// apart so that no short run of losses takes both. The page asks again only
-/// after a tenth of a second, and by the second time the picture has frozen.
+/// apart so that no short run of losses takes both. Asking once more takes the
+/// page another trip there and back, and the picture stands still for it.
 const APART: Duration = Duration::from_millis(10);
 
 /// What str0m is told for that. It leaves out the 32 bytes that go in front
