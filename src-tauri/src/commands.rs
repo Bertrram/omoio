@@ -22,7 +22,7 @@ pub fn get_hardware_info() -> HardwareInfo {
 #[derive(Default)]
 pub struct InstallState {
     cancel: Arc<AtomicBool>,
-    cancel_import: Arc<AtomicBool>,
+    pub(crate) cancel_import: Arc<AtomicBool>,
     cancel_update: Arc<AtomicBool>,
     cancel_compat: Arc<AtomicBool>,
     cancel_cemu: Arc<AtomicBool>,

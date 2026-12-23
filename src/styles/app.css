@@ -3509,6 +3509,12 @@ body:has(.emu-updating) .omoio-update {
   mask: center / contain no-repeat;
 }
 
+/* ---------- the import sheet ---------- */
+
+.sheet-p .short {
+  color: var(--warn);
+}
+
 /* ---------- what's new ---------- */
 
 .news {

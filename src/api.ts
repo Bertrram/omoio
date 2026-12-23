@@ -628,6 +628,18 @@ export function importArchive(path: string): Promise<Game> {
 }
 
 /// Before the first of a new import's calls: a Cancel from then on counts.
+/// What the archives among several files need unpacked, in bytes. Null with
+/// no archive among them. `free` is null when Windows doesn't say.
+export interface ImportRoom {
+  needed: number;
+  free: number | null;
+  unknown: number;
+}
+
+export function importRoom(paths: string[]): Promise<ImportRoom | null> {
+  return invoke("import_room", { paths });
+}
+
 export function beginImport(): Promise<void> {
   return invoke("begin_import");
 }

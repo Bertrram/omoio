@@ -19,6 +19,7 @@ mod own_folders;
 mod own_portal;
 mod prepared_graphics;
 pub mod import;
+mod import_room;
 mod net;
 mod pads;
 mod figure_pictures;
@@ -319,6 +320,7 @@ pub fn run() {
             commands::import_archive,
             commands::cancel_import,
             commands::begin_import,
+            import_room::import_room,
             commands::restart_blocked,
             commands::big_picture,
             commands::set_big_picture,
