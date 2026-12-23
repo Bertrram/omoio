@@ -64,6 +64,21 @@ pub const OFFICIAL: Release = Release {
 /// build installed. A pad stays named while such a Cemu waits to be updated.
 const BUILT_FROM: [&str; 2] = ["2.6", "2.6-1"];
 
+/// The first of Omoio's builds of v2.6, by the number after the dash, that
+/// drops a pad's packet for a place past the eighth or from a sender it
+/// didn't ask (`reader_thread`, DSUControllerProvider.cpp, branch
+/// 050-dsu-slots). Those before it, and Cemu's own v2.6, write past the end
+/// of a list for such a packet, so a friend's pad never goes near them. The
+/// build tagged v2.6-3 must have that commit in it.
+pub const CHECKS_PADS: u32 = 3;
+
+/// Which of Omoio's builds of v2.6 the Cemu installed is, by the version
+/// `detect_version` reports. `None` for any other Cemu.
+pub fn omoios_build(installed: &str) -> Option<u32> {
+    let installed = installed.trim();
+    installed.strip_prefix('v').unwrap_or(installed).strip_prefix("2.6-")?.parse().ok()
+}
+
 impl Release {
     /// The tag as `detect_version` reports a version, without the `v`.
     pub fn version(&self) -> &'static str {
@@ -142,6 +157,16 @@ mod tests {
         assert!(is_newer_release(version(), "2.6-1"), "and so is Omoio's earlier build");
         assert!(!is_newer_release(version(), "2.6-2"), "the checked release is kept");
         assert!(!is_newer_release(version(), "2.7"), "a newer Cemu is never taken back");
+    }
+
+    #[test]
+    fn omoios_builds_are_told_from_cemus_own() {
+        assert_eq!(omoios_build("2.6-2"), Some(2));
+        assert_eq!(omoios_build("v2.6-10"), Some(10));
+        assert_eq!(omoios_build(version()), Some(2), "what everyone gets is one of them");
+        for other in ["2.6", "2.7", "2.6.1", "2.0-94", "2.6-", "2.6-3-dirty", ""] {
+            assert_eq!(omoios_build(other), None, "{other}");
+        }
     }
 
     #[test]

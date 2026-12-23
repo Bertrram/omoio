@@ -27,6 +27,8 @@ mod start_game;
 mod switch_pro;
 mod toy_menu;
 mod vc_runtime;
+#[cfg(test)]
+mod window_commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -125,6 +127,7 @@ pub fn run() {
             commands::make_shortcut,
             commands::game_settings,
             commands::set_game_settings,
+            commands::coop_check,
             commands::stop_game,
             commands::playing_game,
             commands::first_start,

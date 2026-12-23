@@ -1692,6 +1692,15 @@ impl super::EmulatorBackend for Cemu {
         detect_version(app)
     }
 
+    fn takes_a_friend(&self, installed: Option<&str>) -> Result<(), String> {
+        let installed = installed.ok_or("Install Cemu from the Emulators screen first.")?;
+        match release::omoios_build(installed) {
+            Some(build) if build >= release::CHECKS_PADS => Ok(()),
+            Some(_) => Err("Playing with a friend needs a newer Cemu. Update it on the Emulators screen.".to_string()),
+            None => Err("Playing with a friend needs Omoio's own Cemu. Switch to it on the Emulators screen.".to_string()),
+        }
+    }
+
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {
         install_dir(app).ok().map(|dir| dir.join("portable").join("log.txt"))
     }

@@ -1,7 +1,8 @@
 //! One file to send when asking for help: which versions, which hardware,
-//! one session's log and Omoio's own. The user's names, folders and
-//! anything shaped like a key are taken out of all of it (`clean`), and
-//! Omoio's settings and Cemu's keys file are never read into it.
+//! one session's log and Omoio's own. The user's names, folders, internet
+//! addresses and anything shaped like a key are taken out of all of it
+//! (`clean`), and Omoio's settings and Cemu's keys file are never read into
+//! it.
 
 use crate::core::playlog::Session;
 use std::path::{Path, PathBuf};
@@ -124,7 +125,7 @@ fn clean(text: &str, mine: &Mine) -> String {
         for secret in &mine.secrets {
             line = line.replace(secret, "<key>");
         }
-        line = without_keys(&line);
+        line = without_addresses(&without_keys(&line));
         for name in &mine.names {
             line = without_name(&line, name);
         }
@@ -265,6 +266,89 @@ fn without_keys(line: &str) -> String {
     out
 }
 
+/// Every internet address in a text, with its port when it has one: a log
+/// may hold this PC's or a friend's. A version of four numbers, 0.3.6.1, is
+/// written the same way and goes too.
+pub fn without_addresses(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut at, mut kept) = (0, 0);
+    while at < bytes.len() {
+        let Some(len) = address(bytes, at) else {
+            at += 1;
+            continue;
+        };
+        out.push_str(&text[kept..at]);
+        out.push_str("<address>");
+        at += len;
+        kept = at;
+    }
+    out.push_str(&text[kept..]);
+    out
+}
+
+/// How long the internet address that starts here is, with its port.
+fn address(text: &[u8], at: usize) -> Option<usize> {
+    let bracketed = text[at] == b'[';
+    let len = match ipv4(text, at) {
+        Some(len) => len,
+        None if bracketed => {
+            let len = ipv6(text, at + 1)?;
+            (text.get(at + 1 + len) == Some(&b']')).then_some(len + 2)?
+        }
+        // An IPv6 address holds colons itself, so only one in brackets is
+        // written with a port.
+        None => return ipv6(text, at),
+    };
+    let port = &text[at + len..];
+    let digits = port.iter().skip(1).take_while(|b| b.is_ascii_digit()).count();
+    Some(if port.first() == Some(&b':') && digits > 0 { len + 1 + digits } else { len })
+}
+
+/// Four numbers up to 255 with a dot between, which end there.
+fn ipv4(text: &[u8], at: usize) -> Option<usize> {
+    if at > 0 && text[at - 1].is_ascii_digit() {
+        return None;
+    }
+    let mut end = at;
+    for part in 0..4 {
+        if part > 0 {
+            (text.get(end) == Some(&b'.')).then_some(())?;
+            end += 1;
+        }
+        let digits = text[end..].iter().take_while(|b| b.is_ascii_digit()).count();
+        let number = text[end..end + digits].iter().fold(0u32, |n, b| n.saturating_mul(10).saturating_add(u32::from(b - b'0')));
+        (1..=3).contains(&digits).then_some(())?;
+        (number <= 255).then_some(())?;
+        end += digits;
+    }
+    Some(end - at)
+}
+
+/// The longest IPv6 address from here to the end of a word, and the network
+/// it is on (`%12`) when that is written after it.
+fn ipv6(text: &[u8], at: usize) -> Option<usize> {
+    /// Eight groups, the last two as an IPv4 address.
+    const LONGEST: usize = 45;
+    let in_word = |at: usize| text.get(at).is_some_and(u8::is_ascii_alphanumeric);
+    if at > 0 && in_word(at - 1) {
+        return None;
+    }
+    let part = |b: &&u8| b.is_ascii_hexdigit() || b":.".contains(b);
+    let run = text[at..].iter().take(LONGEST).take_while(part).count();
+    let written = std::str::from_utf8(&text[at..at + run]).ok()?;
+    // Cheap to rule out: most of a log is words, times and numbers.
+    if !written.contains("::") && written.matches(':').count() < 6 {
+        return None;
+    }
+    let len = (2..=run).rev().find(|&len| {
+        let found = &written[..len];
+        !in_word(at + len) && found.contains(|c: char| c != ':') && found.parse::<std::net::Ipv6Addr>().is_ok()
+    })?;
+    let zone = text[at + len..].iter().skip(1).take_while(|b| b.is_ascii_alphanumeric()).count();
+    Some(if text.get(at + len) == Some(&b'%') { len + 1 + zone } else { len })
+}
+
 /// A name wherever it stands as a word, in any case.
 fn without_name(line: &str, name: &str) -> String {
     let part_of_word = |c: char| c.is_alphanumeric() || c == '_';
@@ -386,6 +470,75 @@ mod tests {
         assert_eq!(cleaned("00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff"), "<key>");
         assert_eq!(cleaned("GET /games?key=not-hex-rawg-key&x"), "GET /games?key=<key>&x");
         assert_eq!(cleaned("mac 00:11:22:33:44:55"), "mac 00:11:22:33:44:55");
+    }
+
+    #[test]
+    fn no_internet_address_is_left() {
+        for (line, want) in [
+            ("asked 203.0.113.7, then 198.51.100.24:3478.", "asked <address>, then <address>."),
+            ("from 192.168.1.14:51820 to 10.0.0.1", "from <address> to <address>"),
+            ("ip=203.0.113.7;x203.0.113.7/24 203.000.113.007", "ip=<address>;x<address>/24 <address>"),
+            ("http://203.0.113.7:8080/a", "http://<address>/a"),
+            ("203.0.113.7.", "<address>."),
+            ("at 2001:db8::8a2e:370:7334, gone", "at <address>, gone"),
+            ("at:2001:DB8:0:0:8:800:200C:417A: gone", "at:<address>: gone"),
+            ("[2001:db8::1]:51820 and [fe80::1%12]:80", "<address> and <address>"),
+            ("fe80::1c2d:3e4f%eth0 fd00::", "<address> <address>"),
+            ("::ffff:203.0.113.7 (::1)", "<address> (<address>)"),
+            ("2001:db8:1:2:3:4:203.0.113.7", "<address>"),
+            ("SocketAddr { V6([2001:db8::1]:443) }", "SocketAddr { V6(<address>) }"),
+            ("æ203.0.113.7ø", "æ<address>ø"),
+            // Written the same way as an address.
+            ("Omoio 0.3.6.1", "Omoio <address>"),
+        ] {
+            assert_eq!(cleaned(line), want);
+            assert_eq!(without_addresses(line), want, "Copy");
+        }
+    }
+
+    #[test]
+    fn what_isnt_an_address_stays() {
+        for line in [
+            "RPCS3 v0.0.43-20395, Cemu 2.6-2, Dolphin 2609a, Omoio 0.5.0",
+            "Operating system: Windows, Major: 10, Minor: 0, Build: 26300, 10.0.26300.1 driver 32.0.15.7688",
+            "[12:34:56.789] 0:00:02.546755 {PPU[0x1000000] Thread (main_thread)}",
+            "mac 00:11:22:33:44:55, 1:2:3, 16:9",
+            "std::vector, Cafe::GX2, Dvd::Read(), :: and a::open",
+            "PPU-0123456789abcdef0123456789abcdef01234567",
+            "1.2.3 1.2.3.4000 256.1.1.1",
+            "[1] [::] 5.",
+            "",
+        ] {
+            assert_eq!(without_addresses(line), line);
+        }
+        assert_eq!(without_addresses("1.2.3.4\r\n\n5"), "<address>\r\n\n5", "the lines are kept as they are");
+    }
+
+    /// Every way of writing an address Rust has, for many addresses.
+    #[test]
+    fn any_address_goes_however_it_is_written() {
+        use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+        let mut seed = 0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835_u128;
+        for n in 0..20_000u32 {
+            seed = seed.wrapping_mul(0x2360_ED05_1FC6_5DA4_4385_DF64_9FCC_F645).wrapping_add(1);
+            // Some groups all zero, as in most real addresses.
+            let bits = (0..8).fold(seed, |bits, group| if n >> group & 1 == 1 { bits & !(0xffff << (group * 16)) } else { bits });
+            let (four, six) = (Ipv4Addr::from((seed >> 64) as u32), Ipv6Addr::from(bits));
+            if six.is_unspecified() {
+                continue;
+            }
+            let port = (seed >> 100) as u16;
+            for written in [
+                four.to_string(),
+                SocketAddr::from((four, port)).to_string(),
+                six.to_string(),
+                six.to_string().to_uppercase(),
+                SocketAddr::from((six, port)).to_string(),
+                six.segments().map(|group| format!("{group:04x}")).join(":"),
+            ] {
+                assert_eq!(without_addresses(&format!("to {written}, sent")), "to <address>, sent", "{written}");
+            }
+        }
     }
 
     #[test]

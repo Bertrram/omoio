@@ -186,7 +186,7 @@ function omoioLogRow(latest: PlaySession | undefined): HTMLElement {
   reportButton.onclick = () => report(latest, reportButton);
   const kept = document.createElement("div");
   kept.className = "setting-hint";
-  kept.textContent = "Your name, your folders and anything that looks like a key are taken out of it.";
+  kept.textContent = "Your name, your folders, internet addresses and anything that looks like a key are taken out of it.";
   help.append(reportButton, kept);
   row.append(button, help);
   return row;
