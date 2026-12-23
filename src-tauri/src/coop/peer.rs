@@ -80,10 +80,14 @@ pub enum Said {
     Ctl(String),
     /// How the picture is doing on this PC.
     View(View),
-    /// The connection has ended, and why, for the log. A new one may be made.
+    /// The connection has ended, and why, for the log. A new one may be made,
+    /// as often as `Tries` says. A page that closes a channel or says too long
+    /// a text ends up here too. One that does so after more than ten seconds
+    /// each time is connected again each time, which costs a handshake.
     Closed(&'static str),
-    /// It was ended because the friend's side sent what no page of Omoio's
-    /// does. The session ends with it: a new one would only go the same way.
+    /// It was ended because the friend's side sent far too much or opened a
+    /// channel of its own. The session ends with it: a new one would only go
+    /// the same way.
     CutOff(&'static str),
 }
 
@@ -158,11 +162,6 @@ const FRIEND: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 0
 const PICTURE: u8 = 114;
 const PICTURE_AGAIN: u8 = 115;
 const SOUND: u8 = 111;
-
-/// The most WebRTC puts in one packet. With the path's envelope and IPv6 it
-/// comes to 1,254 bytes, which every home connection carries whole.
-#[cfg(test)]
-const PACKET: usize = 1_200;
 
 /// A piece of a picture that was lost and is sent again goes twice, this far
 /// apart so that no short run of losses takes both. Asking once more takes the
@@ -639,6 +638,10 @@ mod tests {
     use std::collections::HashSet;
     use std::sync::mpsc::{channel, Sender};
 
+    /// The most WebRTC puts in one packet. With the path's envelope and IPv6 it
+    /// comes to 1,254 bytes, which every home connection carries whole.
+    const PACKET: usize = 1_200;
+
     #[test]
     fn each_session_has_a_certificate_of_its_own_that_webrtc_names_the_same_way() {
         let (one, other) = (Keys::new().unwrap(), Keys::new().unwrap());
@@ -920,6 +923,36 @@ mod tests {
         assert!(seconds <= 8, "{seconds}");
         // The second it began in and the one it ended in may not be whole.
         assert!(heard <= PADS * (seconds + 1), "{heard} in {seconds} s");
+    }
+
+    /// Each round is a flood that no one has to look at, then one pad. What is
+    /// over the limit of a second is let go unopened, or a flood would keep
+    /// this PC busy for the five seconds until it ends the connection.
+    #[test]
+    fn packets_over_the_limit_of_a_second_are_never_opened() {
+        // The first goes over the number of packets and far from the bytes, the
+        // second the other way round.
+        for (many, long) in [(400, 1), (30, PACKET)] {
+            let (peer, said, mut page) = joined();
+            let pad = page.pad;
+            let began = Instant::now();
+            let (mut written, mut heard) = (0u8, 0);
+            while began.elapsed() < Duration::from_secs(3) {
+                for _ in 0..many {
+                    peer.take(&vec![0; long]);
+                }
+                // The pad must not be one there was no room for.
+                while peer.shared.packets.load(Ordering::Relaxed) > 0 {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                written += 1;
+                assert!(page.write(pad, true, &[written; 16]));
+                page.run(&peer, Duration::from_millis(50), |_| false);
+                // One that was let go is sent again, and may be heard later.
+                heard += u8::from(said.try_iter().any(|what| matches!(what, Said::Pad(pad) if pad == [written; 16])));
+            }
+            assert!(heard > 0 && heard < written / 2, "{many} packets of {long}: {heard} of {written} pads heard");
+        }
     }
 
     /// How the connection ended, if it has.
