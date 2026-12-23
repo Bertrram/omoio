@@ -35,7 +35,7 @@ import {
 } from "../api";
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
-import { icon, type IconName } from "../components/icons";
+import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
@@ -69,11 +69,6 @@ interface Modal {
   /// Recording a button: every press belongs to it.
   capture?: boolean;
 }
-
-const MARK = `<svg viewBox="0 0 1254 1254" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
-  <path d="M342 222l-60 26-40 27-16 27-6 24v610l6 24 16 27 40 27 61 26-14-24-9-30-1-30V282l1-30 9-30z"/>
-  <path d="M396 205l-30 29-10 40v686l10 40 30 29 56 12h439l56-12 45-29 30-40 11-40v-82h-49l-25-5-16-21v-95l16-21 25-5h49V404h-52l-25-5-16-21v-95l16-21 25-5h52v-77l-11-40-30-40-45-29-56-12H452zM575 429h20l33 12 249 147 22 26 8 30v17l-8 30-22 26-249 147-33 12h-20l-33-12-22-26-8-30V475l8-30 22-26z"/>
-</svg>`;
 
 /// The narrowest picture shown sharp behind a game, in its own pixels.
 const SHARP_WIDTH = 1280;
