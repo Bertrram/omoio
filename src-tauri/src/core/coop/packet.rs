@@ -7,7 +7,7 @@
 //! | C0 data | u8 0, u16 group, payload | no, WebRTC protects it |
 //! | C1 repair | u8 count, u16 group, XOR of every (u16 length, payload) | no |
 //! | C2 probe | u8 what, u8 side, u8 0, u64 counter, u64 sent, u64 echo | yes |
-//! | C3 report | u8 side, u16 0, u64 counter, u16 received, u16 mended, u16 lost, i32 delay change | yes |
+//! | C3 report | u8 side, u16 0, u64 counter, u16 received, u16 mended, u16 lost, i32 delay change, u32 kbit/s | yes |
 //! | C4 set-up | u8 side, u16 epoch, u64 counter, u8 length and ufrag, u8 length and password | yes |
 //!
 //! Numbers are little-endian. In the XOR a shorter payload counts as filled
@@ -54,9 +54,9 @@ pub enum Body {
     /// won't do for that: whoever is asked at one address could work out what
     /// was sent to another, and say it with that other as the sender.
     Probe { what: What, sent: u64, echo: u64 },
-    /// Packets since the last report, and how much longer they took to come
-    /// than they did then, in microseconds.
-    Report { received: u16, mended: u16, lost: u16, delay_us: i32 },
+    /// Packets since the last report, how much longer they took to come than
+    /// they did then, in microseconds, and how fast they came.
+    Report { received: u16, mended: u16, lost: u16, delay_us: i32, kbps: u32 },
     /// The WebRTC name and password of the side that sends it. `epoch` goes
     /// up each time the connection is made anew.
     Setup { epoch: u16, ufrag: String, pass: String },
@@ -102,13 +102,14 @@ pub fn write(packet: &Signed, key: &[u8; 32]) -> Vec<u8> {
             out.extend(sent.to_le_bytes());
             out.extend(echo.to_le_bytes());
         }
-        Body::Report { received, mended, lost, delay_us } => {
+        Body::Report { received, mended, lost, delay_us, kbps } => {
             out.extend([REPORT, side, 0, 0]);
             out.extend(counter);
             for count in [received, mended, lost] {
                 out.extend(count.to_le_bytes());
             }
             out.extend(delay_us.to_le_bytes());
+            out.extend(kbps.to_le_bytes());
         }
         Body::Setup { epoch, ufrag, pass } => {
             out.extend([SETUP, side]);
@@ -159,7 +160,7 @@ pub fn read(packet: &[u8], key: &[u8; 32], from: Side) -> Option<Signed> {
         }
         REPORT => {
             let [received, mended, lost] = [rest.bytes()?, rest.bytes()?, rest.bytes()?].map(u16::from_le_bytes);
-            Body::Report { received, mended, lost, delay_us: i32::from_le_bytes(rest.bytes()?) }
+            Body::Report { received, mended, lost, delay_us: i32::from_le_bytes(rest.bytes()?), kbps: u32::from_le_bytes(rest.bytes()?) }
         }
         SETUP => {
             let (ufrag, pass) = (rest.text()?, rest.text()?);

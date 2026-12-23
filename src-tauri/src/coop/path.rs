@@ -170,6 +170,8 @@ struct Now {
     ours: Option<Ours>,
     epoch: Option<(u16, Instant)>,
     reported_at: Instant,
+    /// The bytes that came since then.
+    came: usize,
     counts_from: Instant,
     /// The shortest trip since the last report and in it, by two clocks that
     /// don't agree, so only the difference means anything.
@@ -248,6 +250,7 @@ impl Path {
             ours: None,
             epoch: None,
             reported_at: began,
+            came: 0,
             counts_from: began,
             trip: None,
             trip_before: None,
@@ -436,10 +439,11 @@ impl Shared {
         match packet.first() {
             Some(&(packet::DATA | packet::REPAIR)) => {
                 {
-                    let now = self.now();
+                    let mut now = self.now();
                     if now.left || now.route != Some(from) {
                         return;
                     }
+                    now.came += packet.len();
                 }
                 let whole = hold(&self.mender).take(packet);
                 let mut take = hold(&self.take);
@@ -499,10 +503,10 @@ impl Shared {
                     self.ask(&mut now, from);
                 }
             }
-            Body::Report { received, mended, lost, delay_us } => {
+            Body::Report { received, mended, lost, delay_us, kbps } => {
                 if side == Side::Host && now.route == Some(from) {
                     let all = (f32::from(received) + f32::from(mended) + f32::from(lost)).max(1.0);
-                    self.say(Heard::Line(Line { lost: f32::from(lost) / all, mended: f32::from(mended) / all, delay_up_us: delay_us }));
+                    self.say(Heard::Line(Line { lost: f32::from(lost) / all, mended: f32::from(mended) / all, delay_up_us: delay_us, kbps }));
                 }
             }
             Body::Setup { epoch, ufrag, pass } => {
@@ -646,8 +650,8 @@ impl Shared {
                     self.ask(now, route);
                 }
                 if due(Some(now.reported_at), REPORT_EVERY) {
-                    now.reported_at = Instant::now();
                     self.report(now, route);
+                    now.reported_at = Instant::now();
                 }
             }
             _ => {}
@@ -664,6 +668,7 @@ impl Shared {
     fn report(&self, now: &mut Now, route: SocketAddr) {
         let count = hold(&self.mender).count();
         let trip = now.trip.take();
+        let kbps = std::mem::take(&mut now.came) as u128 * 8_000 / now.reported_at.elapsed().as_micros().max(1);
         // The trip is left as it was at the last report that was sent, so the
         // next one says how much longer it has got over both.
         if Instant::now() < now.counts_from {
@@ -675,7 +680,7 @@ impl Shared {
         };
         now.trip_before = trip.or(now.trip_before);
         let short = |count: u32| count.min(u32::from(u16::MAX)) as u16;
-        self.sign(now, Body::Report { received: short(count.received), mended: short(count.mended), lost: short(count.lost), delay_us }, route);
+        self.sign(now, Body::Report { received: short(count.received), mended: short(count.mended), lost: short(count.lost), delay_us, kbps: kbps.min(u128::from(u32::MAX)) as u32 }, route);
     }
 
     /// Sends the frames that wait, their packets spread over a little time.
@@ -1146,7 +1151,7 @@ mod tests {
             Body::Setup { epoch: 9, ufrag: "evil".into(), pass: "abcdefghijklmnopqrstuvwx".into() },
             Body::Probe { what: What::Bye, sent: 0, echo: 0 },
             Body::Probe { what: What::Ask, sent: 0, echo: 0 },
-            Body::Report { received: 0, mended: 0, lost: 9, delay_us: 0 },
+            Body::Report { received: 0, mended: 0, lost: 9, delay_us: 0, kbps: 0 },
         ].into_iter().enumerate() {
             all.push(packet::write(&Signed { side: Side::Friend, counter: u64::MAX - 9 + at as u64, body }, &[8; 32]));
         }
@@ -1300,7 +1305,7 @@ mod tests {
         for turn in 0..20_000 {
             let body = match turn % 2 {
                 0 => Body::Probe { what: What::Ask, sent: 0, echo: turn },
-                _ => Body::Report { received: 1, mended: 0, lost: 0, delay_us: 1 },
+                _ => Body::Report { received: 1, mended: 0, lost: 0, delay_us: 1, kbps: 5 },
             };
             two.world.slip_in(0, friend, &signed(Side::Friend, 1_000_000 + turn, body));
         }

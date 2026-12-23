@@ -106,6 +106,7 @@ fn signed(from: &Value) -> Signed {
             mended: number(from, "mended") as u16,
             lost: number(from, "lost") as u16,
             delay_us: from["delay_us"].as_i64().unwrap() as i32,
+            kbps: number(from, "kbps") as u32,
         },
         "setup" => Body::Setup {
             epoch: number(from, "epoch") as u16,

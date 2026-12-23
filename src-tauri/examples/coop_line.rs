@@ -354,7 +354,7 @@ fn path_send(path: &Path, packets: Vec<Vec<u8>>, k: usize) {
 }
 
 fn path_line(lost: f32, delay_up_us: i32) -> omoio_lib::core::coop::rate::Line {
-    omoio_lib::core::coop::rate::Line { lost, mended: 0.0, delay_up_us }
+    omoio_lib::core::coop::rate::Line { lost, mended: 0.0, delay_up_us, kbps: 0 }
 }
 
 /// The longest time between two whole frames, in ms.
@@ -579,7 +579,7 @@ fn fuzz(for_how_long: Duration) {
     }));
     let good: Vec<Vec<u8>> = [
         Body::Probe { what: What::Ask, sent: 5, echo: 6 },
-        Body::Report { received: 1, mended: 2, lost: 3, delay_us: -4 },
+        Body::Report { received: 1, mended: 2, lost: 3, delay_us: -4, kbps: 5 },
         Body::Setup { epoch: 1, ufrag: "abcd".into(), pass: "abcdefghijklmnopqrstuvwx".into() },
     ].into_iter().map(|body| packet::write(&Signed { side: Side::Host, counter: 1, body }, &KEY)).collect();
     let packets = run("signed packets", Box::new(move |next| {
