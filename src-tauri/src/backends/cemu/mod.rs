@@ -22,10 +22,12 @@ use crate::core::console::{Console, Features};
 use crate::core::files::{change_list, read_list};
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
+use crate::core::picture::{Picture, Screen};
 use crate::core::settings::Settings;
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
+use crate::prepared_graphics::{Prepared};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -1305,6 +1307,47 @@ fn write_first_settings(portable: &Path) -> std::io::Result<()> {
     crate::core::files::replace(&path, FIRST_SETTINGS)
 }
 
+/// Why the game most likely won't start: a folder without a program. Cemu
+/// takes the .rpx its cos.xml names, or else the first one in `code`
+/// (`CafeSystem::LoadMainExecutable`, Cafe/CafeSystem.cpp, Omoio's Cemu v2.6,
+/// read 23 December 2026). Another form is one file.
+fn missing_file(path: &Path) -> Option<String> {
+    if !path.is_dir() {
+        return super::empty_image(path);
+    }
+    let programs = match std::fs::read_dir(path.join("code")) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(super::no_program("program")),
+        Err(_) => return None,
+    };
+    let mut programs = programs
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("rpx")));
+    // One Windows won't tell of may be a whole one.
+    let has_one = programs.any(|file| super::holds_bytes(&file) != Some(false));
+    (!has_one).then(|| super::no_program("program"))
+}
+
+/// The files Cemu's own Remove shader caches removes for a title
+/// (`_getCachesPaths`, gui/wxgui/components/wxGameList.cpp lines 66 to 83,
+/// Omoio's Cemu v2.6), for a title id as `title_id_for` gives it.
+fn prepared_graphics(portable: &Path, title_id: &str) -> Prepared {
+    if !crate::core::library::is_plain_id(title_id) {
+        return Prepared::default();
+    }
+    let folder = portable.join("shaderCache");
+    let parts = [
+        ("driver/vk", ""),
+        ("precompiled", "_spirv"),
+        ("precompiled", "_gl"),
+        ("transferable", "_shaders"),
+        ("transferable", "_vkpipeline"),
+    ];
+    let parts = parts.map(|(kind, what)| folder.join(kind).join(format!("{title_id}{what}.bin")));
+    Prepared { folder, parts: parts.to_vec() }
+}
+
 /// Cemu is a GUI program; without this every start of it from Omoio would
 /// flash a console window over whatever the user is looking at.
 fn command(exe: &Path) -> std::process::Command {
@@ -1317,6 +1360,21 @@ fn command(exe: &Path) -> std::process::Command {
     }
     cmd
 }
+
+/// Cemu's overlay as a counter of frames a second: where on the screen it is,
+/// 0 for nowhere and 1 for the top left, and whether it has the frames in it
+/// (`XMLConfigParser` for `Overlay`, config/CemuConfig.cpp lines 225 to 237
+/// and 488 to 498, Omoio's Cemu v2.6). An overlay that is somewhere is one
+/// the player set up, whatever it shows.
+const COUNTER: crate::fps_counter::Counter = crate::fps_counter::Counter {
+    name: "cemu",
+    is_on: |text| setting(text, &OVERLAY, "Position").is_some_and(|place| place.trim() != "0"),
+    had: |text| setting(text, &OVERLAY, "FPS").unwrap_or_else(|| "true".to_string()),
+    turn_on: |text| set_setting(&set_setting(text, &OVERLAY, "Position", "1"), &OVERLAY, "FPS", "true"),
+    put_back: |text, had| set_setting(&set_setting(text, &OVERLAY, "Position", "0"), &OVERLAY, "FPS", had),
+};
+
+const OVERLAY: [&str; 2] = ["Graphic", "Overlay"];
 
 pub struct Cemu;
 
@@ -1462,6 +1520,17 @@ impl super::EmulatorBackend for Cemu {
         own_picture(&game.path).or_else(|| played_picture(app, game))
     }
 
+    fn missing_file(&self, game: &Game) -> Option<String> {
+        missing_file(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &Game) -> Prepared {
+        match (title_id_for(app, game), install_dir(app)) {
+            (Some(title_id), Ok(dir)) => prepared_graphics(&dir.join("portable"), &title_id),
+            _ => Prepared::default(),
+        }
+    }
+
     fn prepare(&self, app: &AppHandle, game: &Game) -> Result<(), String> {
         let Ok(dir) = install_dir(app) else {
             return Ok(());
@@ -1495,6 +1564,7 @@ impl super::EmulatorBackend for Cemu {
                 portal::know_kept_names(&data.join("Omoio").join(crate::core::figures::characters_file(Console::WiiU)));
             }
         }
+        crate::fps_counter::prepare(app, &portable.join("settings.xml"), &COUNTER);
         packs::apply(app);
         // Cemu asks for a served pad only as it starts.
         controllers::serve_keyboard(app, game);
@@ -1591,7 +1661,8 @@ impl super::EmulatorBackend for Cemu {
             reasons: std::collections::BTreeMap::new(),
             common_groups: ["Graphics", "CPU", "General", "Controls"].map(String::from).to_vec(),
             // Cemu draws at the Wii U's own size unless a pack is switched on.
-            lighter: None,
+            picture: None,
+            smooth: packs::smooth(app, &title_id),
         })
     }
 
@@ -1842,6 +1913,19 @@ impl super::EmulatorBackend for Cemu {
         packs::set(app, title_id_for(app, game).as_deref(), change)
     }
 
+    fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
+        packs::picture(app, &title_id_for(app, game)?, screen)
+    }
+
+    fn set_picture(&self, app: &AppHandle, game: &Game, value: &str) -> Result<(), String> {
+        let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
+        packs::set_picture(app, &title_id, value)
+    }
+
+    fn set_smooth(&self, app: &AppHandle, game: &Game, on: bool) -> Result<(), String> {
+        packs::set_smooth(app, &title_id_for(app, game).ok_or(NOT_PLAYED_YET)?, on)
+    }
+
     fn refresh_community<'a>(
         &'a self,
         app: &'a AppHandle,
@@ -1858,6 +1942,41 @@ impl super::EmulatorBackend for Cemu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_frame_counter_leaves_the_rest_of_cemus_settings() {
+        let file = |place: &str, fps: &str| {
+            format!(
+                "<content>\n<Graphic>\n<VSync>0</VSync>\n<Overlay>\n<Position>{place}</Position>\n<TextColor>4294967295</TextColor>\n\
+                 <FPS>{fps}</FPS>\n<DrawCalls>false</DrawCalls>\n</Overlay>\n<Notification>\n<Position>1</Position>\n</Notification>\n</Graphic>\n</content>\n"
+            )
+        };
+        crate::fps_counter::check(&COUNTER, &file("0", "true"), &file("3", "true"));
+        crate::fps_counter::check(&COUNTER, &file("0", "false"), &file("6", "false"));
+    }
+
+    #[test]
+    fn only_this_titles_prepared_graphics_go() {
+        let tree = crate::prepared_graphics::testing::Tree::new("cemu", &[
+            "shaderCache/driver/vk/0005000010140400.bin",
+            "shaderCache/precompiled/0005000010140400_spirv.bin",
+            "shaderCache/precompiled/0005000010140400_gl.bin",
+            "shaderCache/transferable/0005000010140400_shaders.bin",
+            "shaderCache/transferable/0005000010140400_vkpipeline.bin",
+            "shaderCache/transferable/0005000010181f00_shaders.bin",
+            "shaderCache/driver/nvidia/GLCache/a/b/c.bin",
+            "mlc01/usr/save/00050000/10140400/user/80000001/a.dat",
+        ]);
+        for no_id in ["", "..", "../../mlc01"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(prepared_graphics(&tree.0, "0005000010140400").clear(), Ok(20));
+        assert_eq!(tree.left(), [
+            "mlc01/usr/save/00050000/10140400/user/80000001/a.dat",
+            "shaderCache/driver/nvidia/GLCache/a/b/c.bin",
+            "shaderCache/transferable/0005000010181f00_shaders.bin",
+        ]);
+    }
 
     #[test]
     fn a_games_vsync_is_written_and_cemus_own_put_back_after() {

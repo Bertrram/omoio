@@ -2,6 +2,7 @@
 //! emulator. Which settings there are, and where they live, is each
 //! emulator's own business; this is only the shape they are shown in.
 
+use super::picture::{Picture, Smooth};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -38,15 +39,9 @@ pub struct GameSettings {
     pub reasons: BTreeMap<String, String>,
     /// The groups the Common tab shows, in order.
     pub common_groups: Vec<String>,
-    /// The one choice above the settings, where the emulator has it.
-    pub lighter: Option<Lighter>,
-}
-
-/// A smaller picture for a PC the game is slow on: `key` set to `value`.
-/// Left alone, the picture is as Omoio sized it for the machine.
-#[derive(Serialize)]
-pub struct Lighter {
-    pub key: String,
-    pub value: String,
-    pub hint: String,
+    /// The one choice above the settings, where the emulator has it. Added
+    /// by the command, which knows the screen.
+    pub picture: Option<Picture>,
+    /// The switch for 60 frames a second, where a pack offers it.
+    pub smooth: Option<Smooth>,
 }

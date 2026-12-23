@@ -5,6 +5,7 @@ pub mod controllers;
 mod dimensions;
 pub mod firmware;
 pub mod fixes;
+mod fps;
 pub mod game_config;
 mod image_copy;
 pub use image_copy::{encrypted as image_encrypted, ENCRYPTED as ENCRYPTED_IMAGE};
@@ -25,8 +26,10 @@ pub mod saves;
 mod trophies;
 pub mod updates;
 
+use crate::core::library::is_plain_id;
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
+use crate::prepared_graphics::{folders_named, Prepared};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -56,6 +59,19 @@ struct Asset {
 pub fn install_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let local_data = app.path().local_data_dir().map_err(|e| e.to_string())?;
     Ok(local_data.join("Omoio").join("rpcs3"))
+}
+
+/// Every `shaders_cache` in the game's cache, which is what RPCS3's own
+/// Remove Shader Cache removes (`remove_shader_cache`,
+/// rpcs3qt/game_list_actions.cpp lines 1240 to 1288, RPCS3/rpcs3 c365ea7).
+/// The `ppu-` folders beside them are the game's own program made ready,
+/// which takes minutes, and stay.
+fn prepared_graphics(install: &Path, title_id: &str) -> Prepared {
+    if !is_plain_id(title_id) {
+        return Prepared::default();
+    }
+    let folder = install.join("cache");
+    Prepared { parts: folders_named(&folder.join(title_id), "shaders_cache"), folder }
 }
 
 fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -445,6 +461,14 @@ impl super::EmulatorBackend for Rpcs3 {
         }
     }
 
+    fn missing_file(&self, game: &crate::core::library::Game) -> Option<String> {
+        launch::missing_file(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &crate::core::library::Game) -> Prepared {
+        install_dir(app).map(|dir| prepared_graphics(&dir, &game.title_id)).unwrap_or_default()
+    }
+
     /// RPCS3's portal server on for a Skylanders game, unless it is played on
     /// the player's own portal (own_portal.rs), and off for any other,
     /// written before RPCS3 starts, which is when it reads it. A file that
@@ -454,7 +478,9 @@ impl super::EmulatorBackend for Rpcs3 {
         let skylanders =
             crate::core::figures::is_skylanders(&game.title) && !crate::own_portal::picked(app, &game.title_id);
         if exe_path(app)?.exists() {
-            let _ = portal_ipc::get_ready(&install_dir(app)?.join("config"), skylanders);
+            let config = install_dir(app)?.join("config");
+            let _ = portal_ipc::get_ready(&config, skylanders);
+            crate::fps_counter::prepare(app, &config.join("config.yml"), &fps::COUNTER);
         }
         #[cfg(windows)]
         if skylanders {
@@ -656,8 +682,13 @@ impl super::EmulatorBackend for Rpcs3 {
                 .map(|(key, reason)| (key.to_string(), reason.to_string()))
                 .collect(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
-            lighter: game_config::lighter(app, &game.title_id),
+            picture: None,
+            smooth: None,
         })
+    }
+
+    fn picture(&self, app: &AppHandle, game: &crate::core::library::Game, screen: &crate::core::picture::Screen) -> Option<crate::core::picture::Picture> {
+        game_config::picture(app, &game.title_id, screen)
     }
 
     fn set_game_settings(
@@ -851,6 +882,27 @@ impl super::EmulatorBackend for Rpcs3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_games_prepared_graphics_go_and_its_program_stays() {
+        let tree = crate::prepared_graphics::testing::Tree::new("rpcs3", &[
+            "cache/BLES01234/ppu-a-EBOOT.BIN/v7-kusa.obj.gz",
+            "cache/BLES01234/ppu-a-EBOOT.BIN/shaders_cache/raw/1.fp",
+            "cache/BLES01234/ppu-a-EBOOT.BIN/shaders_cache/pipelines/VK/v1.95/1.bin",
+            "cache/BLES01234/ppu-b-EBOOT.BIN/shaders_cache/raw/2.fp",
+            "cache/BLES09999/ppu-a-EBOOT.BIN/shaders_cache/raw/1.fp",
+            "cache/ppu-c-liblv2.sprx/v7.obj.gz",
+        ]);
+        for no_id in ["", "..", "BLES01234/..", "BLES0"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(prepared_graphics(&tree.0, "BLES01234").clear(), Ok(12));
+        assert_eq!(tree.left(), [
+            "cache/BLES01234/ppu-a-EBOOT.BIN/v7-kusa.obj.gz",
+            "cache/BLES09999/ppu-a-EBOOT.BIN/shaders_cache/raw/1.fp",
+            "cache/ppu-c-liblv2.sprx/v7.obj.gz",
+        ]);
+    }
 
     #[test]
     fn a_builds_version_is_read_from_its_archive_name() {

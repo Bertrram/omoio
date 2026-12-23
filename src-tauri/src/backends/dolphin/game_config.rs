@@ -15,6 +15,7 @@
 
 use super::{ini, packs};
 use crate::core::game_settings::{Chosen, Setting};
+use crate::core::picture::{Picture, Screen};
 use tauri::AppHandle;
 
 /// A setting on offer. Each choice is the word the sheet shows and what is
@@ -121,13 +122,16 @@ impl Offered {
 /// in hex, such as `MSAA = 0x00000004`, when a setting is changed in its own
 /// window (`ValueToString(u32)`, Common/StringUtil.cpp), and reads both.
 fn same(found: &str, offered: &str) -> bool {
-    let number = |text: &str| match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        Some(hex) => u32::from_str_radix(hex, 16).ok(),
-        None => text.parse().ok(),
-    };
     match (number(found), number(offered)) {
         (Some(found), Some(offered)) => found == offered,
         _ => found.eq_ignore_ascii_case(offered),
+    }
+}
+
+fn number(text: &str) -> Option<u32> {
+    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
     }
 }
 
@@ -187,6 +191,34 @@ pub fn read(app: &AppHandle, title_id: &str) -> Result<Chosen, String> {
     Ok(chosen_in(&packs::own_file(app, id)?))
 }
 
+/// How large this game is drawn, as one choice over its Resolution. `None`
+/// where the screen and the card leave nothing to choose.
+pub fn picture(app: &AppHandle, title_id: &str, screen: &Screen) -> Option<Picture> {
+    let own = packs::own_file(app, super::controllers::game_id(title_id)?).ok()?;
+    let every = ini::read(&super::install::user_dir(app).ok()?.join("Config").join("GFX.ini")).ok()?;
+    picture_of(&own, &every, screen)
+}
+
+/// From the game's own file and the GFX.ini of every game.
+fn picture_of(own: &str, every: &str, screen: &Screen) -> Option<Picture> {
+    let resolution = &OFFERED[0];
+    let (section, key) = (resolution.section, resolution.keys[0]);
+    // Without either Dolphin draws at the console's own size.
+    let every = ini::get(every, "Settings", key).and_then(|value| number(&value)).unwrap_or(1);
+    let own = ini::get(own, section, key).and_then(|value| number(&value));
+    let size = super::settings::size(own.unwrap_or(every));
+    // One of Dolphin's that isn't on offer stays when the setting is left on
+    // default (`with`), so what is left alone is that.
+    let kept = own.filter(|own| !resolution.choices.contains(&format!("{own}x").as_str()));
+    Some(Picture {
+        key: Some(resolution.id()),
+        standard: super::settings::size(kept.unwrap_or(every)).value,
+        now_size: format!("{} x {}", size.width, size.height),
+        now: size.value,
+        choices: super::settings::sizes(screen).choices()?,
+    })
+}
+
 pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
     let id = super::controllers::game_id(title_id).ok_or(NOT_SAVED)?;
     let before = packs::own_file(app, id)?;
@@ -220,6 +252,28 @@ mod tests {
                 let picked = chosen(&[(&offered.id(), choice)]);
                 assert_eq!(chosen_in(&with("", &picked)), picked);
             }
+        }
+    }
+
+    #[test]
+    fn the_picture_is_the_games_own_or_the_one_for_every_game() {
+        let screen = Screen { width: 2560, height: 1440, graphics_memory: 20 << 30 };
+        let picture = |own: &str, every: &str| picture_of(own, every, &screen).unwrap();
+        let every = "[Settings]\nInternalResolution = 4\n";
+        let own = |scale: &str| format!("[Video_Settings]\nInternalResolution = {scale}\n");
+        let is = |picture: &Picture| picture.choices.iter().find(|choice| choice.value == picture.now).map(|c| c.id);
+        assert_eq!(is(&picture("", every)), Some("fits"));
+        assert_eq!(is(&picture("", "")), Some("original"));
+        assert_eq!(is(&picture(&own("0x00000006"), every)), Some("best"));
+        assert_eq!(picture(&own("2"), every).now_size, "1280 x 1056");
+        assert_eq!(is(&picture(&own("2"), every)), None);
+        // One set in Dolphin that the setting doesn't offer: picking a
+        // choice has to write it, since default leaves that one alone.
+        let odd = picture(&own("12"), every);
+        assert_eq!((is(&odd), odd.standard.as_str()), (None, "12x"));
+        // Every choice is one the setting has.
+        for choice in &odd.choices {
+            assert!(OFFERED[0].choices.contains(&choice.value.as_str()), "{}", choice.value);
         }
     }
 

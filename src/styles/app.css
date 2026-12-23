@@ -1289,6 +1289,13 @@ button {
 .sheet-search {
   padding: 10px 0 4px;
 }
+/* Three names side by side need more room than a list or a switch. */
+.setting.picture {
+  align-items: center;
+}
+.setting.picture .seg {
+  flex: none;
+}
 /* RPCS3's own name for the setting, so advice written about RPCS3 can be
    followed literally. Machine data, so mono. */
 .setting-path {
@@ -2468,6 +2475,10 @@ body:has(.emu-updating) .omoio-update {
 .d-row:focus-visible {
   outline-offset: -2px;
 }
+/* One with a button of its own, which is what is pressed. */
+.d-row.still {
+  background: var(--panel);
+}
 .d-row[disabled] {
   color: var(--dim);
   pointer-events: none;
@@ -3496,4 +3507,32 @@ body:has(.emu-updating) .omoio-update {
 .sky-symbol {
   background: var(--tint);
   mask: center / contain no-repeat;
+}
+
+/* ---------- a game's settings ---------- */
+
+.setting.frames .cfg-v {
+  white-space: nowrap;
+}
+
+/* ---------- the import sheet ---------- */
+
+.sheet-p .short {
+  color: var(--warn);
+}
+
+/* ---------- what's new ---------- */
+
+.news {
+  margin: 12px 0 4px;
+  padding: 0;
+  list-style: none;
+  color: var(--mute);
+  line-height: 1.5;
+}
+.news li {
+  padding: 10px 0;
+}
+.news li + li {
+  border-top: 1px solid var(--line);
 }

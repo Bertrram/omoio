@@ -144,6 +144,11 @@
   /* Keycaps, controls, and cards, art and sheets. */
   --r-s: 5px;
   --r: 7px;
+
+  /* How much larger everything in Big Picture is, by its Text size. */
+  --bp-text: 1;
+  --bp-text-large: 1.15;
+  --bp-text-larger: 1.3;
   --r-l: 12px;
 
   /* The top bar, the list on the left and a detail on the right. A running

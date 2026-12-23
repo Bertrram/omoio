@@ -21,6 +21,7 @@ use crate::core::console::{Console, Features};
 use crate::core::ctr;
 use crate::core::library::Game;
 use crate::core::pad_layout::{Pad, Player};
+use crate::prepared_graphics::{files_where, Prepared};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -257,6 +258,14 @@ impl super::EmulatorBackend for Azahar {
         saves::is_save_of(&game.path, kept_as, save)
     }
 
+    fn missing_file(&self, game: &Game) -> Option<String> {
+        super::empty_image(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &Game) -> Prepared {
+        install::user_dir(app).map(|user| prepared_graphics(&user, &game.title_id)).unwrap_or_default()
+    }
+
     fn button_names(&self) -> &'static [(&'static str, &'static str)] {
         &controllers::NAMES
     }
@@ -356,11 +365,55 @@ impl super::EmulatorBackend for Azahar {
     }
 }
 
+/// The files Azahar's own Delete OpenGL Shader Cache and Delete Vulkan Shader
+/// Cache remove for a title, by its 16 digits (`ForEachOpenGLCacheFile` and
+/// `ForEachVulkanCacheFile`, citra_qt/game_list.cpp lines 670 to 710, Azahar
+/// 2127.1.1, read 23 December 2026). A game without a title id has a name
+/// of Omoio's own, which none of them go by.
+fn prepared_graphics(user: &Path, title_id: &str) -> Prepared {
+    if title_id.len() != 16 || !title_id.chars().all(|digit| digit.is_ascii_hexdigit()) {
+        return Prepared::default();
+    }
+    let id = title_id.to_ascii_uppercase();
+    let folder = user.join("shaders");
+    let (opengl, vulkan) = (folder.join("opengl"), folder.join("vulkan"));
+    let mut parts = vec![opengl.join("transferable").join(format!("{id}.bin"))];
+    parts.extend(["separable", "conventional"].map(|kind| opengl.join("precompiled").join(kind).join(format!("{id}.bin"))));
+    parts.extend(["vs", "fs", "gs", "pl"].map(|kind| vulkan.join("transferable").join(format!("{id}_{kind}.vkch"))));
+    let named = format!("{id}-");
+    parts.extend(files_where(&vulkan.join("pipeline"), |name| name.starts_with(&named) && name.ends_with(".bin")));
+    Prepared { folder, parts }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::backends::EmulatorBackend;
     use crate::core::ctr::tests::{card, package, program, TITLE};
+
+    #[test]
+    fn only_this_titles_prepared_graphics_go() {
+        let tree = crate::prepared_graphics::testing::Tree::new("azahar", &[
+            "shaders/opengl/transferable/00040000000FF0A0.bin",
+            "shaders/opengl/precompiled/separable/00040000000FF0A0.bin",
+            "shaders/opengl/precompiled/conventional/00040000000FF0A0.bin",
+            "shaders/opengl/transferable/0004000000001234.bin",
+            "shaders/vulkan/transferable/00040000000FF0A0_vs.vkch",
+            "shaders/vulkan/transferable/00040000000FF0A0_pl.vkch",
+            "shaders/vulkan/transferable/0004000000001234_vs.vkch",
+            "shaders/vulkan/pipeline/00040000000FF0A0-10DE2684.bin",
+            "shaders/vulkan/pipeline/0004000000001234-10DE2684.bin",
+        ]);
+        for no_id in ["", "..", "My game", "00040000000FF0A"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(prepared_graphics(&tree.0, "00040000000ff0a0").clear(), Ok(24));
+        assert_eq!(tree.left(), [
+            "shaders/opengl/transferable/0004000000001234.bin",
+            "shaders/vulkan/pipeline/0004000000001234-10DE2684.bin",
+            "shaders/vulkan/transferable/0004000000001234_vs.vkch",
+        ]);
+    }
 
     #[test]
     fn a_game_is_found_by_what_is_in_its_file() {

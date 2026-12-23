@@ -22,7 +22,7 @@ pub fn get_hardware_info() -> HardwareInfo {
 #[derive(Default)]
 pub struct InstallState {
     cancel: Arc<AtomicBool>,
-    cancel_import: Arc<AtomicBool>,
+    pub(crate) cancel_import: Arc<AtomicBool>,
     cancel_update: Arc<AtomicBool>,
     cancel_compat: Arc<AtomicBool>,
     cancel_cemu: Arc<AtomicBool>,
@@ -141,9 +141,13 @@ fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends::EmulatorBa
 /// ends it at once, whatever it is in the middle of, which can leave an
 /// emulator half replaced.
 #[tauri::command]
-pub fn restart_blocked(state: State<'_, InstallState>) -> Option<String> {
-    let what = state.busy(crate::figure_pictures::copying())?;
-    Some(format!("Omoio is {what}. Restart when that is done."))
+pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option<String> {
+    if let Some(what) = state.busy(crate::figure_pictures::copying()) {
+        return Some(format!("Omoio is {what}. Restart when that is done."));
+    }
+    // The installer ends Omoio without its window ever being closed.
+    crate::window_place::keep(&app);
+    None
 }
 
 #[tauri::command]
@@ -256,6 +260,23 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
 pub fn set_start_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
     Settings::edit(&file, |settings| settings.start_fullscreen = on)
+}
+
+/// Whether Omoio copies a game's saves each time it was played.
+#[tauri::command]
+pub fn set_copy_saves_after_play(app: AppHandle, on: bool) -> Result<(), String> {
+    Settings::edit(&settings_path(&app)?, |settings| settings.copy_saves_after_play = on)
+}
+
+/// Whether games show their frames a second, from their next start.
+#[tauri::command]
+pub fn set_show_fps(app: AppHandle, on: bool) -> Result<(), String> {
+    Settings::edit(&settings_path(&app)?, |settings| settings.show_fps = on)
+}
+
+#[tauri::command]
+pub fn set_big_picture_text(app: AppHandle, size: String) -> Result<(), String> {
+    Settings::edit(&settings_path(&app)?, |settings| settings.big_picture_text = size)
 }
 
 #[tauri::command]
@@ -582,7 +603,7 @@ fn unpack_archive(
     // For an archive inside another, the outer one's files are on the drive
     // already, so what is free is what is left for the game.
     let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
-    if free_space(games_folder).is_some_and(|free| free < needed) {
+    if crate::core::files::free_space(games_folder).is_some_and(|free| free < needed) {
         return Err(format!(
             "This game needs {} GB unpacked and the drive has less than that free.",
             needed / 1024u64.pow(3)
@@ -613,7 +634,7 @@ fn unpack_archive(
         }
         Ok(Err(archive::Cancelled)) => Err("cancelled".to_string()),
         Err(archive::Failure::Archive(why)) => Err(unreadable_archive(why)),
-        Err(archive::Failure::Drive(why)) => Err(not_written(&why, free_space(games_folder))),
+        Err(archive::Failure::Drive(why)) => Err(not_written(&why, crate::core::files::free_space(games_folder))),
         Err(archive::Failure::InUse(why)) => {
             crate::omoio_log::line(&format!("Import: couldn't name the unpacked folder: {why}"));
             Err(FILES_IN_USE.to_string())
@@ -683,30 +704,6 @@ fn emit_import_progress(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
             total,
         },
     );
-}
-
-#[cfg(windows)]
-fn free_space(path: &Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-
-    // The folder may not exist yet, so ask about the nearest parent that does.
-    let mut probe = path;
-    while !probe.exists() {
-        probe = probe.parent()?;
-    }
-    let wide: Vec<u16> = probe.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut available = 0u64;
-    unsafe {
-        GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut available), None, None).ok()?;
-    }
-    Some(available)
-}
-
-#[cfg(not(windows))]
-fn free_space(_path: &Path) -> Option<u64> {
-    None
 }
 
 /// The game's own picture, kept under our own folder. A game imported before
@@ -1050,18 +1047,30 @@ fn found_again(library: &[Game], title_id: &str, mut found: Game) -> Option<Game
     Some(Game { title_id: had.title_id.clone(), title, update_version: had.update_version.clone(), ..found })
 }
 
-/// Why the game would start with nobody answering player 1, asked before
-/// Play so the person can plug a pad in, or start it anyway. `None` when all
-/// is well.
-#[tauri::command]
-pub fn launch_warning(app: AppHandle, title_id: String) -> Option<String> {
+/// What to ask before a game starts, with a way to start it anyway.
+#[derive(serde::Serialize)]
+pub struct LaunchWarning {
+    pub title: &'static str,
+    pub text: String,
+}
+
+/// Why the game would start with part of it gone, or else with nobody
+/// answering player 1, asked before Play so the person can put it right, or
+/// start it anyway. `None` when all is well. Off the window's thread, since
+/// the game may be on a drive that has to wake up.
+#[tauri::command(async)]
+pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning> {
     let game = Library::load(&library_path(&app).ok()?)
         .games()
         .iter()
         .find(|g| g.title_id == title_id)
         .cloned()?;
     let backend = crate::backends::for_console(game.console)?;
+    if let Some(text) = backend.missing_file(&game) {
+        return Some(LaunchWarning { title: "Part of the game is missing", text });
+    }
     crate::controllers::launch_warning(&app, backend, &game.title_id)
+        .map(|text| LaunchWarning { title: "No controller for player 1", text })
 }
 
 /// The game Omoio was started for, by a shortcut or the command line, handed
@@ -1083,6 +1092,8 @@ pub async fn make_shortcut(app: AppHandle, title_id: String) -> Result<(), Strin
 /// (`Session::stop`).
 #[tauri::command]
 pub async fn launch_game(app: AppHandle, title_id: String) -> Result<(), String> {
+    // A game can end with Omoio, or with the PC.
+    crate::window_place::keep(&app);
     tauri::async_runtime::spawn_blocking(move || launch(app, &title_id))
         .await
         .map_err(|e| e.to_string())?
@@ -1108,6 +1119,22 @@ async fn move_saves<T: Send + 'static>(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Takes the copies games that ended are owed, in the same turn as anything
+/// else that moves saves. Asked from auto_saves.rs's own thread.
+pub fn take_owed_saves(app: &AppHandle) {
+    let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Taken as the next game started, most likely.
+    if !crate::auto_saves::owed() {
+        return;
+    }
+    let state = app.state::<InstallState>();
+    let _moving = Marked::begin(&state.moving_saves);
+    // A backup half put back is not a save to copy.
+    if crate::saves::finish(app).is_ok() {
+        crate::auto_saves::take_owed(app, true);
+    }
 }
 
 /// Finishes a backup's way back that Omoio ended in the middle of, on a
@@ -1180,6 +1207,13 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // One game at a time: starting another ends the one already running, with
     // its play time and its log kept before this one takes its place.
     crate::session::end_game(&app);
+    // Its saves are copied now, before this game can write to them: the
+    // thread that would is waiting for this turn to end.
+    if crate::auto_saves::owed() {
+        let state = app.state::<InstallState>();
+        let _moving = Marked::begin(&state.moving_saves);
+        crate::auto_saves::take_owed(&app, false);
+    }
     // Any the game before still held open as it ended.
     crate::duel_loans::tidy(&app);
     // The known fixes for this game go in before it starts, each only once,
@@ -1259,6 +1293,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 pub fn game_settings(app: AppHandle, title_id: String) -> Result<crate::core::game_settings::GameSettings, String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
     let mut settings = backend.game_settings(&app, &game)?;
+    settings.picture = hardware::screen(&app).and_then(|screen| backend.picture(&app, &game, &screen));
     crate::own_portal::add(&app, backend.features(), &game, &mut settings);
     Ok(settings)
 }
@@ -1275,6 +1310,21 @@ pub fn set_game_settings(
     let portal = crate::own_portal::take(&mut chosen);
     backend.set_game_settings(&app, &game, &chosen)?;
     crate::own_portal::keep(&app, &title_id, portal)
+}
+
+/// Draws a game at one of the sizes offered, where that isn't one of its
+/// settings.
+#[tauri::command]
+pub fn set_picture(app: AppHandle, title_id: String, value: String) -> Result<(), String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    backend.set_picture(&app, &game, &value)
+}
+
+/// Switches a game's pack for 60 frames a second on or off.
+#[tauri::command]
+pub fn set_smooth(app: AppHandle, title_id: String, on: bool) -> Result<(), String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    backend.set_smooth(&app, &game, on)
 }
 
 /// A game in the library and the emulator that runs it.
@@ -1880,12 +1930,7 @@ pub async fn install_update(
     // not load on it. Told to back up and given no way to, people would not.
     // A failure here is not a reason to refuse the update; the updates sheet
     // says so and the update goes ahead.
-    let backed_up =
-        game_and_emulator(&app, &title_id).and_then(|(backend, game)| {
-            refuse_while_open(&app, backend)?;
-            crate::saves::back_up(&app, backend, &game)
-        });
-    if let Err(e) = backed_up {
+    if let Err(e) = back_up_saves(app.clone(), title_id.clone()).await {
         crate::omoio_log::line(&format!("couldn't back up the saves of {title_id} before its update: {e}"));
         let _ = app.emit("saves-backup-failed", ());
     }
@@ -1932,12 +1977,13 @@ fn note_update(file: &Path, title_id: &str, version: String) -> Result<(), Strin
     })
 }
 
-/// Whether the game has saved anything, and the copies kept of its saves.
+/// Whether the game has saved anything, the copies kept of its saves, and
+/// why Omoio didn't take one after it was last played, if it couldn't.
 #[tauri::command]
-pub fn game_saves(app: AppHandle, title_id: String) -> (bool, Vec<crate::saves::Backup>) {
+pub fn game_saves(app: AppHandle, title_id: String) -> (bool, Vec<crate::saves::Backup>, Option<&'static str>) {
     let has_saves = game_and_emulator(&app, &title_id)
         .is_ok_and(|(backend, game)| crate::saves::has_saves(&app, backend, &game));
-    (has_saves, crate::saves::list(&app, &title_id))
+    (has_saves, crate::saves::list(&app, &title_id), crate::auto_saves::why_not(&title_id))
 }
 
 /// The game's trophies, for its page. Off the window's thread, since a disc
@@ -1990,6 +2036,40 @@ pub async fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Resul
         crate::saves::restore(&app, backend, &game, made)
     })
     .await
+}
+
+/// How much of the graphics a game's emulator prepared for it can be
+/// cleared, 0 for none.
+#[tauri::command(async)]
+pub fn prepared_graphics(app: AppHandle, title_id: String) -> u64 {
+    game_and_emulator(&app, &title_id).map(|(backend, game)| backend.prepared_graphics(&app, &game).size()).unwrap_or(0)
+}
+
+/// Clears them, and says how much that was. No game starts meanwhile.
+#[tauri::command(async)]
+pub fn clear_prepared_graphics(app: AppHandle, title_id: String) -> Result<u64, String> {
+    let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    let name = backend.name();
+    if is_playing_on(&app, backend) || backend.is_running(&app) {
+        return Err(format!("Close {name} first. It is using these files."));
+    }
+    backend.prepared_graphics(&app, &game).clear().map_err(|in_use| match in_use {
+        true => format!("Some files are in use. Close {name} and try again."),
+        false => "Couldn't clear all of them. Restart the PC, then try again.".to_string(),
+    })
+}
+
+/// Makes a copy Omoio took after playing the player's own. In the same turn
+/// as the copies are taken, since that is when Omoio removes its oldest.
+#[tauri::command]
+pub async fn keep_backup(app: AppHandle, title_id: String, made: u64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::saves::keep(&app, &title_id, made)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2054,7 +2134,11 @@ pub fn needs_setup(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn finish_setup(app: AppHandle) -> Result<(), String> {
     let file = settings_path(&app)?;
-    Settings::edit(&file, |settings| settings.set_up = true)
+    // What is new in the version someone starts with is all of it.
+    Settings::edit(&file, |settings| {
+        settings.set_up = true;
+        settings.seen_version = Some(crate::whats_new::RUNNING.to_string());
+    })
 }
 
 #[derive(serde::Serialize)]

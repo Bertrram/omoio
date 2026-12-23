@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod covers;
+mod auto_saves;
 mod backends;
 mod big_picture;
 mod collection;
@@ -17,10 +18,14 @@ mod leftovers;
 mod omoio_log;
 mod own_folders;
 mod own_portal;
+mod prepared_graphics;
 pub mod import;
+mod import_room;
 mod net;
+mod pad_battery;
 mod pads;
 mod figure_pictures;
+mod fps_counter;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
@@ -34,6 +39,8 @@ mod switch_pro;
 mod toy_menu;
 mod upgrades;
 mod vc_runtime;
+mod whats_new;
+mod window_place;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -53,6 +60,9 @@ pub fn run() {
             use tauri::{Manager, WindowEvent};
             let app = window.app_handle();
             let session = app.state::<session::Session>();
+            if matches!(event, WindowEvent::CloseRequested { .. }) && window.label() == "main" {
+                window_place::keep(app);
+            }
             match event {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                     if let Some(main) = app.get_webview_window("main") {
@@ -133,6 +143,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             omoio_log::opened();
+            // First, so Big Picture fills the screen Omoio was on.
+            window_place::restore(app.handle());
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
             big_picture::start(app.handle());
@@ -164,6 +176,8 @@ pub fn run() {
             commands::make_shortcut,
             commands::game_settings,
             commands::set_game_settings,
+            commands::set_picture,
+            commands::set_smooth,
             commands::stop_game,
             commands::playing_game,
             commands::first_start,
@@ -189,6 +203,9 @@ pub fn run() {
             commands::back_up_saves,
             commands::restore_saves,
             commands::forget_backup,
+            commands::keep_backup,
+            commands::prepared_graphics,
+            commands::clear_prepared_graphics,
             commands::take_out_backup,
             commands::bring_in_backup,
             commands::get_account,
@@ -197,6 +214,8 @@ pub fn run() {
             commands::set_region,
             commands::list_languages,
             commands::set_game_language,
+            whats_new::whats_new_due,
+            whats_new::whats_new_seen,
             commands::needs_setup,
             commands::finish_setup,
             commands::pending_updates,
@@ -297,6 +316,8 @@ pub fn run() {
             commands::toypad_lights,
             commands::get_settings,
             commands::set_start_fullscreen,
+            commands::set_copy_saves_after_play,
+            commands::set_show_fps,
             commands::set_keep_sessions,
             commands::get_places,
             commands::reveal_folder,
@@ -308,11 +329,13 @@ pub fn run() {
             commands::import_archive,
             commands::cancel_import,
             commands::begin_import,
+            import_room::import_room,
             commands::restart_blocked,
             commands::big_picture,
             commands::set_big_picture,
             commands::resume_game,
             commands::set_start_in_big_picture,
+            commands::set_big_picture_text,
             commands::set_hide_menu_from_capture,
             commands::set_toy_guide_seen,
             commands::set_auto_update,
@@ -321,6 +344,7 @@ pub fn run() {
             commands::set_show_skylanders,
             commands::shows_skylanders,
             commands::pads_connected,
+            pad_battery::pad_batteries,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {

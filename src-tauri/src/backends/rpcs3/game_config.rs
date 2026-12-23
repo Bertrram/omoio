@@ -32,7 +32,8 @@ use tauri::AppHandle;
 /// one rather than on any kind of punctuation.
 const SEP: &str = "\n";
 
-pub use crate::core::game_settings::{Chosen, Lighter, Setting};
+pub use crate::core::game_settings::{Chosen, Setting};
+use crate::core::picture::{Picture, Screen};
 
 /// Starts the line that says what a file has from RPCS3's database, as JSON.
 /// A comment, which RPCS3's reader (yaml-cpp) passes over.
@@ -86,7 +87,7 @@ const fn switch(
 /// each of these keys exists in the installed build.
 const CURATED: &[Curated] = &[
     choice("Video", "Renderer", "Renderer", "Vulkan suits nearly everything. OpenGL is worth trying when a game will not draw.", &["Vulkan", "OpenGL", "Null"]),
-    number("Video", "Resolution Scale", "Resolution scale", "Percent of native. Above 100 sharpens the picture and costs GPU.", 50, 300),
+    number("Video", "Resolution Scale", "Resolution scale", "Percent of native. Above 100 sharpens the picture and costs GPU. If a game is as slow at 50, the processor is what holds it back.", 50, 300),
     choice("Video", "Frame limit", "Frame limit", "Some games misbehave when they run faster than they expect.", &["Off", "30", "50", "60", "120", "Display", "Auto", "PS3 Native", "Infinite"]),
     choice("Video", "VSync Mode", "VSync", "Stops tearing at the cost of a little latency.", &["Disabled", "Adaptive", "Full"]),
     choice("Video", "Aspect ratio", "Aspect ratio", "What the game is told the screen shape is.", &["16:9", "4:3"]),
@@ -178,33 +179,29 @@ pub fn catalogue(app: &AppHandle) -> Vec<Setting> {
         .collect()
 }
 
-/// The smaller picture for this game: the PS3's own size where the picture is
-/// drawn larger, half of it where it isn't. `None` before RPCS3 has written
-/// its settings, and for a game whose size Omoio sets to fix it.
-pub fn lighter(app: &AppHandle, title_id: &str) -> Option<Lighter> {
+/// How large this game is drawn, as one choice over the scale. `None` before
+/// RPCS3 has written its settings, for a game whose scale Omoio sets to fix
+/// it, and where the screen and the card leave nothing to choose.
+pub fn picture(app: &AppHandle, title_id: &str, screen: &Screen) -> Option<Picture> {
     if super::fixes::setting_reasons(title_id).iter().any(|(key, _)| *key == RESOLUTION) {
         return None;
     }
-    let text = std::fs::read_to_string(defaults_path(app).ok()?).ok()?;
-    let standard: u32 = entries(&text).into_iter().find(|(key, _)| key == RESOLUTION)?.1.parse().ok()?;
-    lighter_than(standard)
+    let shipped = std::fs::read_to_string(defaults_path(app).ok()?).ok()?;
+    // RPCS3's database counts for a game without a value of its own.
+    let standard = database(app, title_id).and_then(|mut database| database.remove(RESOLUTION));
+    let standard = standard.or_else(|| Some(entries(&shipped).into_iter().find(|(key, _)| key == RESOLUTION)?.1))?;
+    picture_of(standard, read(app, title_id).remove(RESOLUTION), screen)
 }
 
-fn lighter_than(standard: u32) -> Option<Lighter> {
-    let value = match standard {
-        101.. => 100,
-        51..=100 => 50,
-        _ => return None,
-    };
-    let size = |scale: u32| format!("{} x {}", 1280 * scale / 100, 720 * scale / 100);
-    Some(Lighter {
-        key: RESOLUTION.to_string(),
-        value: value.to_string(),
-        hint: format!(
-            "Lighter draws the picture at {} instead of {}, which is less work for the graphics card. If the game is as slow after, the processor is what holds it back.",
-            size(value),
-            size(standard)
-        ),
+fn picture_of(standard: String, own: Option<String>, screen: &Screen) -> Option<Picture> {
+    let now = own.unwrap_or_else(|| standard.clone());
+    let size = super::graphics::size(now.parse().ok()?);
+    Some(Picture {
+        key: Some(RESOLUTION.to_string()),
+        standard,
+        now,
+        now_size: format!("{} x {}", size.width, size.height),
+        choices: super::graphics::sizes(screen).choices()?,
     })
 }
 
@@ -526,13 +523,18 @@ mod tests {
     }
 
     #[test]
-    fn lighter_is_a_step_below_what_the_machine_draws() {
-        let to = |standard| lighter_than(standard).map(|lighter| lighter.value);
-        assert_eq!(to(300).as_deref(), Some("100"));
-        assert_eq!(to(150).as_deref(), Some("100"));
-        assert_eq!(to(100).as_deref(), Some("50"));
-        assert_eq!(to(50), None);
-        assert!(lighter_than(200).unwrap().hint.contains("1280 x 720 instead of 2560 x 1440"));
+    fn a_scale_picked_before_stays_what_it_was() {
+        let screen = Screen { width: 2560, height: 1440, graphics_memory: 20 << 30 };
+        let picture = |own: Option<&str>| picture_of("200".to_string(), own.map(str::to_string), &screen).unwrap();
+        let is = |picture: &Picture| picture.choices.iter().find(|choice| choice.value == picture.now).map(|c| c.id);
+        // Left alone, the one Omoio sized for the machine.
+        assert_eq!(is(&picture(None)), Some("fits"));
+        // What Lighter wrote up to 0.4.0.
+        assert_eq!(is(&picture(Some("100"))), Some("original"));
+        assert_eq!(is(&picture(Some("50"))), None);
+        assert_eq!(picture(Some("50")).now_size, "640 x 360");
+        assert_eq!(is(&picture(Some("300"))), Some("best"));
+        assert_eq!(picture_of("not a number".to_string(), None, &screen), None);
     }
 
     #[test]

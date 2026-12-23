@@ -8,6 +8,7 @@ import {
   importArchive,
   importCheck,
   importGame,
+  importRoom,
   listGames,
   onImportProgress,
   onScanProgress,
@@ -20,6 +21,7 @@ import {
   type ScanResult,
 } from "../api";
 import { store } from "../state";
+import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
@@ -49,6 +51,11 @@ function formatGB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
+/// Room there is, rounded down, where `gigabytes` rounds up what is needed.
+function wholeGB(bytes: number): string {
+  return `${Math.floor(bytes / 1024 ** 3)} GB`;
+}
+
 export function openImportSheet(): void {
   sheet();
 }
@@ -70,6 +77,9 @@ function sheet(dropped?: string[]): void {
   scrim.appendChild(sheet);
   document.body.appendChild(scrim);
   requestAnimationFrame(() => scrim.classList.add("on"));
+
+  /// What was in the library before, which tells what came in.
+  const before = new Set((store.get().games ?? []).map((game) => game.title_id));
 
   /// Set while the warning waits for an answer, so closing the sheet any
   /// way, Escape or a click outside, answers it as Cancel.
@@ -96,6 +106,35 @@ function sheet(dropped?: string[]): void {
     }
   });
 
+  /// The last step: the figures' own pictures for a game that came in with a
+  /// menu for its toys, asked once and for one game, since they are read one
+  /// game at a time. Closing the sheet another way isn't an answer.
+  async function offerPictures() {
+    const came = (store.get().games ?? []).filter((game) => !before.has(game.title_id));
+    const game = await firstToOffer(came);
+    if (!game) return close();
+    sheet.innerHTML = `
+      <div class="sheet-h">Get the figures' own pictures?</div>
+      <div class="sheet-p">Omoio reads them from your copy of <span class="offered-game"></span>. It downloads a small reader first. Without them the menu shows Omoio's own drawings.</div>
+      <div class="sheet-actions">
+        <button class="btn ghost" id="pictures-no">Not now</button>
+        <button class="btn solid" id="pictures-yes">Get pictures</button>
+      </div>
+    `;
+    sheet.querySelector<HTMLElement>(".offered-game")!.textContent = game.title;
+    const get = sheet.querySelector<HTMLButtonElement>("#pictures-yes")!;
+    sheet.querySelector<HTMLButtonElement>("#pictures-no")!.onclick = () => {
+      answeredAtImport(game.title_id);
+      close();
+    };
+    get.onclick = () => {
+      answeredAtImport(game.title_id);
+      close();
+      readOnPage(game.title_id);
+    };
+    get.focus();
+  }
+
   function showChoices(note?: string) {
     busy = false;
     sheet.innerHTML = `
@@ -117,7 +156,7 @@ function sheet(dropped?: string[]): void {
 
   /// `counter` is set only when more than one thing was dropped, so a single
   /// import does not get a needless "1 of 1".
-  function showProgress(progress: ImportProgress, counter = "") {
+  function showProgress(progress: ImportProgress, counter = "", room = "") {
     const pct =
       progress.stage === "unpacking" && progress.total > 0
         ? Math.min(100, Math.round((progress.bytes / progress.total) * 100))
@@ -128,6 +167,7 @@ function sheet(dropped?: string[]): void {
         : `Unpacking… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
     sheet.innerHTML = `
       <div class="sheet-h">Importing${counter ? ` ${counter}` : ""}</div>
+      ${room ? `<div class="sheet-p">${room}</div>` : ""}
       <div class="progress-row" style="margin-top:14px">
         <div class="progress-label">
           <span>${label}</span>
@@ -261,7 +301,7 @@ function sheet(dropped?: string[]): void {
     const list = sheet.querySelector<HTMLElement>(".warn-list")!;
     for (const warning of warnings) list.appendChild(warningItem(warning));
     const done = sheet.querySelector<HTMLButtonElement>("#warn-done")!;
-    done.onclick = close;
+    done.onclick = () => void offerPictures();
     done.focus();
   }
 
@@ -406,6 +446,7 @@ function sheet(dropped?: string[]): void {
         ? ""
         : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
       result.cancelled ? "Stopped early." : "",
+      result.added > 0 ? "Your games stay where they are." : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {
       showWarnings("Games added", lines, result.warnings);
@@ -420,7 +461,7 @@ function sheet(dropped?: string[]): void {
         <button class="btn solid" id="scan-done">Done</button>
       </div>
     `;
-    sheet.querySelector<HTMLButtonElement>("#scan-done")!.onclick = close;
+    sheet.querySelector<HTMLButtonElement>("#scan-done")!.onclick = () => void offerPictures();
   }
 
   async function pickScan() {
@@ -459,7 +500,7 @@ function sheet(dropped?: string[]): void {
       if (warnings.length > 0) {
         showWarnings("Game added", [], warnings);
       } else {
-        close();
+        await offerPictures();
       }
     } catch (err) {
       busy = false;
@@ -473,11 +514,39 @@ function sheet(dropped?: string[]): void {
     }
   }
 
+  /// Asked when the archives together need more room than there is. Each one
+  /// is still checked by itself, so those that fit go in.
+  function importsWhatFits(needed: number, free: number): Promise<boolean> {
+    busy = false;
+    sheet.innerHTML = `
+      <div class="sheet-h">Not enough room for all of them</div>
+      <div class="sheet-p">These games need ${gigabytes(needed)} unpacked, and <span class="short">${wholeGB(free)}</span> is free.</div>
+      <div class="sheet-actions">
+        <button class="btn ghost" id="room-back">Back</button>
+        <button class="btn solid" id="room-go">Import what fits</button>
+      </div>
+    `;
+    return new Promise((resolve) => {
+      answer = resolve;
+      sheet.querySelector<HTMLButtonElement>("#room-back")!.onclick = () => {
+        answer = null;
+        resolve(false);
+        showChoices();
+      };
+      const go = sheet.querySelector<HTMLButtonElement>("#room-go")!;
+      go.onclick = () => {
+        answer = null;
+        resolve(true);
+      };
+      go.focus();
+    });
+  }
+
   /// Imports what was dropped, one at a time so a failure part way through
   /// still leaves everything before it in the library. One game gets its
   /// warning before it is imported; several are not stopped for one by one,
   /// and what may not run well is said once at the end, as a scan does.
-  async function runDropped(dropped: string[]) {
+  async function runDropped(dropped: string[]): Promise<void> {
     // Anything that is not an archive goes to the emulators to read, so a
     // file they cannot take gets their reason rather than a general one.
     const kindOf = async (path: string) =>
@@ -501,22 +570,27 @@ function sheet(dropped?: string[]): void {
     }
 
     busy = true;
+    showProgress({ stage: "identifying", bytes: 0, total: 0 });
     await beginImport();
+    const kinds = await Promise.all(paths.map(kindOf));
+    if (kinds.includes("archive")) {
+      const why = await noGamesFolder();
+      if (why !== null) return showChoices(why);
+    }
+    const room = await importRoom(paths).catch(() => null);
+    const free = room?.free ?? null;
+    if (room && free !== null && room.needed > free && !(await importsWhatFits(room.needed, free))) return;
+    busy = true;
+    const needs = !room || room.needed === 0 ? "" : `${gigabytes(room.needed)} needed${free === null ? "" : `, ${wholeGB(free)} free`}`;
     const counter = (at: number) => `${at + 1} of ${paths.length}`;
     let added = 0;
     let problem = "";
     const warnings: ImportWarning[] = [];
 
     for (const [at, path] of paths.entries()) {
-      const kind = await kindOf(path);
-      const why = kind === "archive" ? await noGamesFolder() : null;
-      if (why !== null) {
-        problem ||= why;
-        break;
-      }
-
-      showProgress({ stage: kind === "archive" ? "unpacking" : "identifying", bytes: 0, total: 0 }, counter(at));
-      const unlisten = await onImportProgress((progress) => showProgress(progress, counter(at)));
+      const kind = kinds[at];
+      showProgress({ stage: kind === "archive" ? "unpacking" : "identifying", bytes: 0, total: 0 }, counter(at), needs);
+      const unlisten = await onImportProgress((progress) => showProgress(progress, counter(at), needs));
       try {
         const game = await (kind === "archive" ? importArchive(path) : importGame(path));
         added += 1;
@@ -539,10 +613,7 @@ function sheet(dropped?: string[]): void {
       showWarnings(added === 1 ? "Game added" : "Games added", [count, problem].filter(Boolean), warnings);
       return;
     }
-    if (added > 0 && !problem) {
-      close();
-      return;
-    }
+    if (added > 0 && !problem) return offerPictures();
     showChoices(problem || "Nothing was imported.");
   }
 

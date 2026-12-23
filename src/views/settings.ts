@@ -15,6 +15,8 @@ import {
   listRegions,
   revealFolder,
   setAutoUpdate,
+  setCopySavesAfterPlay,
+  setShowFps,
   setCovers,
   setGameLanguage,
   setGamesFolder,
@@ -30,6 +32,7 @@ import {
 } from "../api";
 import { menuButtonName, pickMenuButton } from "../components/menuButton";
 import { updateControls } from "../components/omoioUpdate";
+import { openReleases, openWhatsNew } from "../components/whatsNew";
 import { button, confirming, factRow, row, savesTo, section, select, toggle, value } from "../components/settingRow";
 import lucideLicence from "../icons/LUCIDE-LICENSE.txt?raw";
 import { store, type SettingsPage } from "../state";
@@ -57,6 +60,12 @@ async function generalPage(): Promise<HTMLElement[]> {
 
   const bigPicture = row("Open Omoio in Big Picture", "For a PC under a TV. It fills the screen and works with a controller.");
   bigPicture.right.append(toggle(settings.start_in_big_picture, setStartInBigPicture));
+
+  const copies = row("Copy saves after playing", "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed.");
+  copies.right.append(toggle(settings.copy_saves_after_play, setCopySavesAfterPlay));
+
+  const frames = row("Show frames per second", "A small counter in the corner of the game. Counts from the next start. Not for 3DS games.");
+  frames.right.append(toggle(settings.show_fps, setShowFps));
 
   const games = row("Games folder", "Where archives are unpacked. Other games stay where they are.");
   const folder = value(places.games_folder ?? "Not chosen yet");
@@ -130,7 +139,7 @@ async function generalPage(): Promise<HTMLElement[]> {
   }
 
   return [
-    section("Playing", fullscreen.row, bigPicture.row, games.row),
+    section("Playing", fullscreen.row, bigPicture.row, copies.row, frames.row, games.row),
     section("Name, region and language", name.row, region.row, language.row),
   ];
 }
@@ -262,6 +271,9 @@ async function aboutPage(): Promise<HTMLElement[]> {
   const auto = row("Update Omoio automatically", "Looks when it starts and every few hours. When off, only when you check.");
   auto.right.append(toggle(settings.auto_update, setAutoUpdate));
 
+  const news = row("What's new", "In this version, and in every one before it.");
+  news.right.append(button("All releases", openReleases), button("See what's new", openWhatsNew));
+
   const icons = row("Icons", "The icons are Lucide's, used under the ISC licence.");
   const licence = document.createElement("pre");
   licence.className = "session-list licence";
@@ -274,7 +286,7 @@ async function aboutPage(): Promise<HTMLElement[]> {
   icons.right.append(read);
   // In the row itself, so it opens in a search too.
   icons.row.append(licence);
-  return [section(null, omoio.row, auto.row, icons.row)];
+  return [section(null, omoio.row, auto.row, news.row, icons.row)];
 }
 
 async function filesPage(): Promise<HTMLElement[]> {

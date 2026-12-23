@@ -1,10 +1,15 @@
 import {
   gameSettings,
   setGameSettings,
+  setPicture,
+  setSmooth,
   settingsToCome,
   type ChosenSettings,
   type GameOption,
+  type Picture,
 } from "../api";
+import { segmented } from "./place";
+import { row, toggle, value } from "./settingRow";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: "Picture",
@@ -22,11 +27,25 @@ const DEFAULT = "";
 /// "RPCS3 default", "Cemu default": named for the emulator of the open sheet.
 let defaultLabel = "Default";
 
-/// What the choice above the settings stands on. A size picked further down
-/// is neither of its two.
-export function pictureSize(lighter: string, chosen: string | undefined): string {
-  if (chosen === undefined) return "Standard";
-  return chosen === lighter ? "Lighter" : `${chosen}%`;
+/// Said where a game's prepared graphics are cleared.
+export const GRAPHICS_COME_BACK = "The game makes them again. It may stutter the first time you play each part.";
+
+export const SIXTY = "60 frames a second";
+
+export const PICTURE_NAMES = { original: "Original", fits: "Fits your screen", best: "Best" };
+
+/// What the picture stands on with these settings chosen, by its value.
+export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
+  return picture.key === null ? picture.now : chosen[picture.key] ?? picture.standard;
+}
+
+/// The name and the line about it for that value. One the player set
+/// elsewhere is none of the choices, and is left until one is picked.
+export function pictureWords(picture: Picture, value: string): { name: string; hint: string; what: string } {
+  const choice = picture.choices.find((each) => each.value === value);
+  if (choice) return { name: PICTURE_NAMES[choice.id], hint: choice.hint, what: choice.what };
+  const size = value === picture.now ? `${picture.now_size}, a` : "A";
+  return { name: "Your own", hint: `${size} size you set yourself. It stays until you pick another.`, what: "" };
 }
 
 function control(
@@ -182,7 +201,7 @@ export async function openGameSettings(
   onSaved: () => void
 ): Promise<void> {
   const settings = await gameSettings(titleId);
-  const { emulator, options, chosen: saved, reasons, common_groups, lighter } = settings;
+  const { emulator, options, chosen: saved, reasons, common_groups, picture, smooth } = settings;
   defaultLabel = `${emulator} default`;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
@@ -215,36 +234,62 @@ export async function openGameSettings(
   const changedCount = document.createElement("span");
   changedCount.className = "cfg-v";
   function refreshCount() {
-    const n = Object.keys(chosen).length;
+    const picked = [sizePicked !== null && sizePicked !== picture?.now, smoothPicked !== null && smoothPicked !== (smooth?.now === "on")];
+    const n = Object.keys(chosen).length + picked.filter(Boolean).length;
     changedCount.textContent = n === 0 ? "Nothing changed" : `${n} changed`;
     showSize();
   }
 
-  const size = document.createElement("select");
-  size.className = "select";
-  size.setAttribute("aria-label", "Picture size");
+  /// Picked here and not saved yet, where the picture isn't one of the
+  /// settings below.
+  let sizePicked: string | null = null;
+  const sizeRow = document.createElement("div");
+  sizeRow.className = "setting picture";
+  sizeRow.innerHTML = `<div><div class="setting-k">Picture</div><div class="setting-hint"></div><div class="setting-path"></div></div>`;
   /// Follows the resolution when it is changed further down.
   function showSize() {
-    if (!lighter) return;
-    const now = pictureSize(lighter.value, chosen[lighter.key]);
-    const names = ["Standard", "Lighter"];
-    if (!names.includes(now)) names.push(now);
-    size.replaceChildren(...names.map((name) => new Option(name, name, false, name === now)));
+    if (!picture) return;
+    const now = sizePicked ?? pictureNow(picture, chosen);
+    const { name, hint, what } = pictureWords(picture, now);
+    sizeRow.querySelector(".setting-hint")!.textContent = hint;
+    sizeRow.querySelector(".setting-path")!.textContent = what;
+    const names = picture.choices.map((choice): [string, string] => [choice.value, PICTURE_NAMES[choice.id]]);
+    if (!names.some(([value]) => value === now)) names.push([now, name]);
+    const had = sizeRow.querySelector<HTMLElement>(".seg");
+    const focused = had?.contains(document.activeElement);
+    had?.remove();
+    const choices = segmented("Picture", names, now, pickSize);
+    sizeRow.append(choices);
+    // Drawn anew under the key that picked it.
+    if (focused) choices.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   }
-  if (lighter) {
-    const row = document.createElement("div");
-    row.className = "setting";
-    const said = document.createElement("div");
-    said.innerHTML = `<div class="setting-k">Picture size</div><div class="setting-hint"></div>`;
-    said.querySelector<HTMLElement>(".setting-hint")!.textContent = lighter.hint;
-    row.append(said, size);
-    sheet.appendChild(row);
-    size.onchange = () => {
-      if (size.value === "Standard") delete chosen[lighter.key];
-      else chosen[lighter.key] = lighter.value;
+  function pickSize(value: string) {
+    const key = picture!.key;
+    if (key === null) {
+      sizePicked = value;
+    } else {
+      if (value === picture!.standard) delete chosen[key];
+      else chosen[key] = value;
       fillPanes();
-      refreshCount();
-    };
+    }
+    refreshCount();
+  }
+  if (picture) sheet.appendChild(sizeRow);
+
+  let smoothPicked: boolean | null = null;
+  if (smooth) {
+    const frames = row(SIXTY, smooth.about);
+    frames.right.append(
+      smooth.now === "own"
+        ? value("Set in Community packs")
+        : toggle(smooth.now === "on", async (on) => {
+            smoothPicked = on;
+            refreshCount();
+          })
+    );
+    frames.right.querySelector(".switch")?.setAttribute("aria-label", SIXTY);
+    frames.row.classList.add("frames");
+    sheet.appendChild(frames.row);
   }
 
   const tabs = document.createElement("div");
@@ -280,7 +325,7 @@ export async function openGameSettings(
   noMatch.className = "sheet-p gone";
   noMatch.textContent = "No setting by that name.";
   let advanced: ReturnType<typeof groupInto> = [];
-  /// Built again when the picture size is picked above, so the resolution in
+  /// Built again when the picture is picked above, so the resolution in
   /// them says the same.
   function fillPanes() {
     commonPane.replaceChildren();
@@ -351,6 +396,11 @@ export async function openGameSettings(
     failed.classList.add("gone");
     try {
       await setGameSettings(titleId, settings);
+      // Neither is one of the settings, so putting those back leaves them.
+      if (settings === chosen) {
+        if (sizePicked !== null) await setPicture(titleId, sizePicked);
+        if (smoothPicked !== null) await setSmooth(titleId, smoothPicked);
+      }
     } catch (err) {
       failed.textContent = typeof err === "string" ? err : otherwise;
       failed.classList.remove("gone");

@@ -8,12 +8,15 @@ import {
   communityPacks,
   gameSaves,
   gameSettings,
+  clearPreparedGraphics,
+  preparedGraphics,
   gameTrophies,
   gameUpdates,
   getSettings,
   listGames,
   listLanguages,
   makeShortcut,
+  onSavesCopied,
   refreshCompatibility,
   removeGame,
   revealFolder,
@@ -30,7 +33,8 @@ import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
 import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
 import { icon, type IconName } from "./icons";
 import type { CatalogueSelection } from "../state";
-import { openGameSettings } from "./gameSettingsSheet";
+import { GRAPHICS_COME_BACK, openGameSettings } from "./gameSettingsSheet";
+import { asksFirst, button } from "./settingRow";
 import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
@@ -43,7 +47,7 @@ import { hasTrophies, TROPHIES_UNREAD, trophyNote, trophyPicture, trophyProgress
 import { openToyGuide } from "./toyGuide";
 import { openUpdates } from "./updatesSheet";
 import { playTimeText, whenLabel, whenText } from "../playTime";
-import { sizeText } from "../sizeText";
+import { fileSize, sizeText } from "../sizeText";
 import { isStarting } from "../starts";
 import { store, type AppState } from "../state";
 import { openGameLanguage } from "../views/settings";
@@ -133,6 +137,12 @@ let pressPlay: () => Promise<void> = async () => {};
 export function playSelected(): Promise<void> {
   return pressPlay();
 }
+
+/// Counts the copies again on the page that is open.
+let copiesChanged: { titleId: string; show: () => void } | null = null;
+void onSavesCopied((titleId) => {
+  if (copiesChanged?.titleId === titleId) copiesChanged.show();
+});
 
 let slidesIn = false;
 
@@ -297,6 +307,9 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             ${listRow("packs", "puzzle", "Community packs", "Fixes and extras other players made")}
             ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
             ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
+            <div class="d-row still gone" id="detail-prepared">
+              ${icon("brush-cleaning", "d-ico")}${rowWords("Prepared graphics", "Clear them if the picture is wrong or the game crashes while loading")}<span class="d-row-v"></span>
+            </div>
           </div>
           <div class="note plain" id="detail-list-note" role="status"></div>
         </section>
@@ -583,8 +596,32 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           : `${backups.length} copies`;
   };
   if (offers.saves && game.set_up) void showSaves();
+  copiesChanged = { titleId: game.title_id, show: () => void showSaves() };
   body.querySelector<HTMLButtonElement>("#detail-saves")!.onclick = () =>
     openSaves(game, showSaves);
+
+  // Out until the emulator has made some.
+  const prepared = body.querySelector<HTMLElement>("#detail-prepared")!;
+  const showPrepared = async () => {
+    const bytes = await preparedGraphics(game.title_id).catch(() => 0);
+    if (left() || bytes === 0) return;
+    prepared.classList.remove("gone");
+    prepared.querySelector(".d-row-v")!.textContent = fileSize(bytes);
+    const clear = button("Clear", () => {});
+    clear.setAttribute("aria-label", "Clear prepared graphics");
+    asksFirst(clear, "Click again to clear", "Clearing…", async () => {
+      try {
+        const cleared = await clearPreparedGraphics(game.title_id);
+        listNote.textContent = `Cleared ${fileSize(cleared)}. ${GRAPHICS_COME_BACK}`;
+        prepared.classList.add("gone");
+      } catch (err) {
+        listNote.textContent = typeof err === "string" ? err : "Couldn't clear the prepared graphics.";
+        throw err;
+      }
+    });
+    prepared.append(clear);
+  };
+  if (game.set_up) void showPrepared();
 
   // Out until the game turns out to have any, which not every PS3 game does
   // and no Nintendo game does.

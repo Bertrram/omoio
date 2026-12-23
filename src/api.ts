@@ -223,9 +223,10 @@ export function launchGame(titleId: string): Promise<void> {
   return invoke("launch_game", { titleId });
 }
 
-/// Why the game would start with nobody answering player 1, asked before
-/// Play. Null when all is well.
-export function launchWarning(titleId: string): Promise<string | null> {
+/// Why the game would start with part of it gone, or with nobody answering
+/// player 1, asked before Play. The text says it all on its own. Null when
+/// all is well.
+export function launchWarning(titleId: string): Promise<{ title: string; text: string } | null> {
   return invoke("launch_warning", { titleId });
 }
 
@@ -411,8 +412,25 @@ export interface GameSettings {
   reasons: Record<string, string>;
   /// The groups the Common tab shows, in order.
   common_groups: string[];
-  /// A smaller picture for a PC the game is slow on: `key` set to `value`.
-  lighter: { key: string; value: string; hint: string } | null;
+  /// How large the game is drawn, as one choice above the settings.
+  picture: Picture | null;
+  /// The switch for 60 frames a second, where a community pack offers it.
+  /// "own" is on with choices only Community packs changes. `about` is its
+  /// makers' own words, which say what goes wrong with it.
+  smooth: { now: "off" | "on" | "own"; about: string } | null;
+}
+
+export interface Picture {
+  /// The setting it is, among `options`. Null where it isn't one, and
+  /// `setPicture` sets it.
+  key: string | null;
+  /// What that setting is worth while nothing is chosen for it.
+  standard: string;
+  /// One of the choices' values, or another the player set.
+  now: string;
+  /// How large that is, "1920 x 1080".
+  now_size: string;
+  choices: { id: "original" | "fits" | "best"; value: string; hint: string; what: string }[];
 }
 
 /// The one setting that is Omoio's own rather than the emulator's.
@@ -428,6 +446,25 @@ export function gameSettings(titleId: string): Promise<GameSettings> {
   return invoke("game_settings", { titleId });
 }
 
+/// For a `Picture` that isn't one of the game's settings.
+export function setPicture(titleId: string, value: string): Promise<void> {
+  return invoke("set_picture", { titleId, value });
+}
+
+export function setSmooth(titleId: string, on: boolean): Promise<void> {
+  return invoke("set_smooth", { titleId, on });
+}
+
+/// How many bytes of the graphics made ready for a game can be cleared.
+export function preparedGraphics(titleId: string): Promise<number> {
+  return invoke("prepared_graphics", { titleId });
+}
+
+/// Clears them, and says how much that was.
+export function clearPreparedGraphics(titleId: string): Promise<number> {
+  return invoke("clear_prepared_graphics", { titleId });
+}
+
 export function setGameSettings(titleId: string, chosen: ChosenSettings): Promise<void> {
   return invoke("set_game_settings", { titleId, chosen });
 }
@@ -437,6 +474,10 @@ export interface Settings {
   start_fullscreen: boolean;
   /// Open Omoio in Big Picture, for a PC under a TV.
   start_in_big_picture: boolean;
+  /// Copy a game's saves each time it was played.
+  copy_saves_after_play: boolean;
+  show_fps: boolean;
+  big_picture_text: BigPictureText;
   /// Look for and download new versions of Omoio without being asked.
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
@@ -468,12 +509,36 @@ export function getSettings(): Promise<Settings> {
   return invoke("get_settings");
 }
 
+/// Whether this version of Omoio has news its player hasn't been shown.
+export function whatsNewDue(): Promise<boolean> {
+  return invoke("whats_new_due");
+}
+
+export function whatsNewSeen(): Promise<void> {
+  return invoke("whats_new_seen");
+}
+
 export function setStartFullscreen(on: boolean): Promise<void> {
   return invoke("set_start_fullscreen", { on });
 }
 
+/// How large Big Picture is drawn. Anything else is "standard".
+export type BigPictureText = "standard" | "large" | "larger";
+
+export function setBigPictureText(size: BigPictureText): Promise<void> {
+  return invoke("set_big_picture_text", { size });
+}
+
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
+}
+
+export function setShowFps(on: boolean): Promise<void> {
+  return invoke("set_show_fps", { on });
+}
+
+export function setCopySavesAfterPlay(on: boolean): Promise<void> {
+  return invoke("set_copy_saves_after_play", { on });
 }
 
 export function setToyGuideSeen(toy: Toy): Promise<void> {
@@ -571,6 +636,18 @@ export function importArchive(path: string): Promise<Game> {
 }
 
 /// Before the first of a new import's calls: a Cancel from then on counts.
+/// What the archives among several files need unpacked, in bytes. Null with
+/// no archive among them. `free` is null when Windows doesn't say.
+export interface ImportRoom {
+  needed: number;
+  free: number | null;
+  unknown: number;
+}
+
+export function importRoom(paths: string[]): Promise<ImportRoom | null> {
+  return invoke("import_room", { paths });
+}
+
 export function beginImport(): Promise<void> {
   return invoke("begin_import");
 }
@@ -789,10 +866,25 @@ export interface SaveBackup {
   /// Not always one: a game can keep several save folders, or several
   /// files on a GameCube memory card.
   saves: number;
+  /// Omoio took it after the game was played, and removes it once there are
+  /// enough newer ones.
+  automatic: boolean;
 }
 
-export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[]]> {
+/// Whether the game has saved anything, the copies kept, and why Omoio took
+/// none after it was last played, if it couldn't.
+export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
   return invoke("game_saves", { titleId });
+}
+
+/// Omoio copied a game's saves after it was played.
+export function onSavesCopied(handler: (titleId: string) => void): Promise<UnlistenFn> {
+  return listen<string>("saves-copied", (event) => handler(event.payload));
+}
+
+/// Makes a copy Omoio took the player's own, so Omoio never removes it.
+export function keepBackup(titleId: string, made: number): Promise<void> {
+  return invoke("keep_backup", { titleId, made });
 }
 
 export interface Trophy {
@@ -1121,6 +1213,12 @@ export function padsHeld(): Promise<string[]> {
 }
 
 /// The pads plugged in right now.
+/// The pads low on battery by name, and those of them not told of before.
+/// Only Xbox-style ones say.
+export function padBatteries(): Promise<{ low: string[]; news: string[] }> {
+  return invoke("pad_batteries");
+}
+
 export function padsConnected(): Promise<Pad[]> {
   return invoke("pads_connected");
 }

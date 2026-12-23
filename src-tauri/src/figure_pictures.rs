@@ -23,6 +23,7 @@
 use crate::backends::EmulatorBackend;
 use crate::core::console::{Console, Features};
 use crate::core::figures;
+use crate::core::files::free_space;
 use crate::core::infinity::InfinityGame;
 use crate::core::library::{is_plain_id, Game, Library};
 use crate::core::settings::Settings;
@@ -284,16 +285,6 @@ fn copy_places(app: &AppHandle, game: &Game) -> Vec<PathBuf> {
     let own = local_dir(app).ok().map(|dir| dir.join(COPY_FOLDER));
     let beside = game.path.parent().map(|dir| dir.join(COPY_BESIDE));
     own.into_iter().chain(beside).collect()
-}
-
-/// The room free on the drive a folder is on, whether or not the folder is
-/// there yet.
-fn free_space(folder: &Path) -> Option<u64> {
-    let there = folder.ancestors().find(|dir| dir.is_dir())?;
-    let path = windows::core::HSTRING::from(there);
-    let mut free = 0u64;
-    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&path, Some(&mut free), None, None) }.ok()?;
-    Some(free)
 }
 
 fn gigabytes(bytes: u64) -> String {

@@ -26,12 +26,14 @@ import {
   setGameFullscreen,
   showsSkylanders,
 } from "./api";
-import { playAsked, renderBigPicture } from "./bigpicture/bigPicture";
+import { playAsked, renderBigPicture, sayOverBigPicture } from "./bigpicture/bigPicture";
+import { watchPadBatteries } from "./components/padBattery";
 import { showButtonsAs } from "./components/padNames";
 import { dropFirstStart, noticeStarting, showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
+import { showWhatsNewOnce } from "./components/whatsNew";
 import { watchForDroppedGames } from "./components/dropZone";
 import { whileStarting } from "./starts";
 import { store, type AppState, type ViewId } from "./state";
@@ -320,7 +322,11 @@ void openSetupIfNeeded()
     return turn;
   })
   .catch((err) => console.warn("Couldn't start the game asked for:", err))
+  .then(() => showWhatsNewOnce(sayOverBigPicture))
+  .catch((err) => console.warn("Couldn't show what's new:", err))
   .then(() => updateEmulatorsInBackground());
+
+watchPadBatteries();
 
 // Dragging a game onto the window imports it, the same as the Import button.
 void watchForDroppedGames();

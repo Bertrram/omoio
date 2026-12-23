@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import {
   backUpSaves,
+  clearPreparedGraphics,
   controllerView,
   emulatorVersions,
   fetchCovers,
@@ -11,25 +12,34 @@ import {
   getHardwareInfo,
   getSettings,
   listGames,
+  keepBackup,
   listLanguages,
   listRegions,
   portalButton,
+  preparedGraphics,
   cancelCommunity,
   onCommunityProgress,
+  onSavesCopied,
   refreshCommunity,
   restoreSaves,
+  setBigPictureText,
   setButtonsShownAs,
+  setCopySavesAfterPlay,
   setCovers,
   setGameLanguage,
   setGameSettings,
   setCommunityPack,
   setHideMenuFromCapture,
+  setPicture,
   setPortalButton,
   setRegion,
+  setShowFps,
+  setSmooth,
   setStartInBigPicture,
   settingsToCome,
   EMULATOR_OF,
   type Account,
+  type BigPictureText,
   type ControllerView,
   type EmulatorVersion,
   type Game,
@@ -38,6 +48,7 @@ import {
   type HardwareInfo,
   type LanguageChoice,
   type Packs,
+  type Picture,
   type RegionChoice,
   type SaveBackup,
   type Settings,
@@ -45,8 +56,10 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
+import { GRAPHICS_COME_BACK, GROUP_TITLES, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
 import { aboutCopies } from "../components/savesSheet";
+import { fileSize } from "../sizeText";
+import { WHATS_NEW } from "../components/whatsNew";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
 import {
   HIDDEN_TROPHY,
@@ -74,6 +87,12 @@ const TOY_MENUS: { toy: Toy; label: string; short: string; opens: string }[] = [
   { toy: "skylanders", label: "Skylanders portal menu", short: "portal", opens: "the portal menu during a Skylanders game" },
   { toy: "infinity", label: "Disney Infinity base menu", short: "base", opens: "the base menu during a Disney Infinity game" },
   { toy: "toypad", label: "LEGO Dimensions Toy Pad menu", short: "Toy Pad", opens: "the Toy Pad menu during a LEGO Dimensions game" },
+];
+
+const TEXT_SIZES: Choice[] = [
+  { value: "standard", label: "Standard" },
+  { value: "large", label: "Large" },
+  { value: "larger", label: "Larger" },
 ];
 
 /// "a", "a and b", "a, b and c".
@@ -227,10 +246,50 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           settings.start_in_big_picture = next;
         },
         "Starts on this screen, for a PC under a TV."
+      ),
+      row(
+        "gen:text",
+        "Text size",
+        (TEXT_SIZES.find((size) => size.value === settings.big_picture_text) ?? TEXT_SIZES[0]).label,
+        async () => {
+          const picked = await kit.pick("Text size", TEXT_SIZES, settings.big_picture_text);
+          if (picked === null || picked === settings.big_picture_text) return;
+          try {
+            await setBigPictureText(picked as BigPictureText);
+            settings.big_picture_text = picked as BigPictureText;
+            kit.resize(settings.big_picture_text);
+          } catch (err) {
+            kit.say(problem(err, "Couldn't save that setting."));
+          }
+          kit.redraw(screen);
+        },
+        "For a small screen, or a TV far away."
       )
     );
 
-    rows.push(heading("Games"));
+    rows.push(
+      heading("Games"),
+      switchRow(
+        "gen:copies",
+        "Copy saves after playing",
+        settings.copy_saves_after_play,
+        async (next) => {
+          await setCopySavesAfterPlay(next);
+          settings.copy_saves_after_play = next;
+        },
+        "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed."
+      ),
+      switchRow(
+        "gen:fps",
+        "Show frames per second",
+        settings.show_fps,
+        async (next) => {
+          await setShowFps(next);
+          settings.show_fps = next;
+        },
+        "A small counter in the corner of the game. Counts from the next start. Not for 3DS games."
+      )
+    );
     if (settings.rawg_key) {
       rows.push(
         switchRow(
@@ -416,13 +475,31 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     }
     rows.push(row("sys:firmware", "PS3 firmware", store.get().firmwareVersion ?? "Not installed"));
     rows.push(heading("Omoio"), row("sys:omoio", "Version", version));
+    const news = row("sys:news", "What's new", "", () => kit.open(newsScreen()), "In this version of Omoio.");
+    news.dataset.hint = "Open";
+    rows.push(news);
     return rows;
   }
 
   return screen;
 }
 
+/// Each line is a row, so the highlight brings the whole list into view.
+function newsScreen(): Screen {
+  return {
+    section: "settings",
+    first: () => "news:0",
+    draw() {
+      const { page, list } = listPage("Settings", WHATS_NEW.title);
+      list.append(...WHATS_NEW.lines.map((line, at) => row(`news:${at}`, line, "")));
+      return page;
+    },
+  };
+}
+
 // ---- a game's own settings ----
+
+type Smooth = NonNullable<GameSettings["smooth"]>;
 
 /// The values a number can be set to from a list. The step is the smallest
 /// of a few round ones that keeps the list short enough to scroll.
@@ -450,6 +527,8 @@ function shown(option: GameOption, value: string | undefined, fallback: string):
 
 export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Screen {
   let data: GameSettings | null = null;
+  /// How many bytes of prepared graphics can be cleared.
+  let graphics = 0;
   let language: { settings: Settings; languages: LanguageChoice[] } | null = null;
   let failed = "";
   let asked = false;
@@ -457,6 +536,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
   const screen: Screen = {
     section,
     first: () => {
+      if (data?.picture) return "opt:picture";
       const option = data && common(data)[0];
       return option ? `opt:${option.key}` : "opt:none";
     },
@@ -469,9 +549,11 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       if (!data) {
         if (!asked) {
           asked = true;
-          Promise.all([gameSettings(game.title_id), getSettings(), listLanguages()])
-            .then(([found, settings, languages]) => {
+          const made = preparedGraphics(game.title_id).catch(() => 0);
+          Promise.all([gameSettings(game.title_id), getSettings(), listLanguages(), made])
+            .then(([found, settings, languages, bytes]) => {
               data = found;
+              graphics = bytes;
               language = { settings, languages };
             })
             .catch((err) => (failed = problem(err, "Couldn't read this game's settings.")))
@@ -494,28 +576,32 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         list.append(h("p", "bp-list-note", "Changes take effect the next time the game starts."));
       }
       if (language) list.append(languageRow(kit, screen, language.settings, language.languages));
-      const lighter = known.lighter;
-      if (lighter) {
-        const now = known.chosen[lighter.key];
+      const picture = known.picture;
+      if (picture) {
+        const now = pictureNow(picture, known.chosen);
+        const { name, hint } = pictureWords(picture, now);
         list.append(
           row(
-            "opt:lighter",
-            "Picture size",
-            pictureSize(lighter.value, now),
+            "opt:picture",
+            "Picture",
+            name,
             async () => {
-              const picked = await kit.pick(
-                "Picture size",
-                [
-                  { value: "", label: "Standard" },
-                  { value: lighter.value, label: "Lighter" },
-                ],
-                now ?? ""
-              );
-              if (picked !== null && picked !== (now ?? "")) await save(known, lighter.key, picked);
+              const choices = picture.choices.map(({ id, value, hint }) => ({ value, label: PICTURE_NAMES[id], about: hint }));
+              const picked = await kit.pick("Picture", choices, now);
+              if (picked === null || picked === now) return;
+              if (picture.key !== null) await save(known, picture.key, picked === picture.standard ? "" : picked);
+              else await drawAt(picture, picked);
             },
-            lighter.hint
+            hint
           )
         );
+      }
+      const smooth = known.smooth;
+      if (smooth?.now === "own") {
+        list.append(row("opt:smooth", SIXTY, "Set in Community packs", () => kit.open(packsScreen(kit, game, section))));
+      } else if (smooth) {
+        const on = smooth.now === "on";
+        list.append(row("opt:smooth", SIXTY, on ? "On" : "Off", () => (on ? runAt(smooth, false) : askSixty(smooth))));
       }
       let group = "";
       for (const option of options) {
@@ -556,9 +642,37 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
           )
         );
       }
+      if (graphics > 0) {
+        list.append(
+          row(
+            "opt:graphics",
+            "Prepared graphics",
+            fileSize(graphics),
+            clearGraphics,
+            "Clear them if the picture is wrong or the game crashes while loading."
+          )
+        );
+      }
       return page;
     },
   };
+
+  function clearGraphics(): void {
+    kit.ask({
+      title: "Clear prepared graphics?",
+      text: GRAPHICS_COME_BACK,
+      confirm: "Clear",
+      run: async () => {
+        try {
+          kit.say(`Cleared ${fileSize(await clearPreparedGraphics(game.title_id))}.`);
+          graphics = 0;
+        } catch (err) {
+          kit.say(problem(err, "Couldn't clear the prepared graphics."));
+        }
+        kit.redraw(screen);
+      },
+    });
+  }
 
   /// The settings the desktop shows under Common, in the emulator's order of
   /// groups, less those that need a keyboard.
@@ -581,6 +695,32 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
     const picked = await kit.pick(option.label, choices, current);
     if (picked === null || picked === current) return;
     await save(settings, option.key, picked);
+  }
+
+  /// What its makers say goes wrong with it comes first.
+  function askSixty(smooth: Smooth): void {
+    kit.ask({ title: `Run it at ${SIXTY}?`, text: smooth.about, confirm: "Switch on", run: () => runAt(smooth, true) });
+  }
+
+  async function runAt(smooth: Smooth, on: boolean): Promise<void> {
+    try {
+      await setSmooth(game.title_id, on);
+      smooth.now = on ? "on" : "off";
+    } catch (err) {
+      kit.say(problem(err, "Couldn't switch that pack."));
+    }
+    kit.redraw(screen);
+  }
+
+  /// For a picture that isn't one of the settings.
+  async function drawAt(picture: Picture, value: string): Promise<void> {
+    try {
+      await setPicture(game.title_id, value);
+      picture.now = value;
+    } catch (err) {
+      kit.say(problem(err, "Couldn't set the picture."));
+    }
+    kit.redraw(screen);
   }
 
   async function save(settings: GameSettings, key: string, picked: string): Promise<void> {
@@ -752,8 +892,15 @@ function formatBytes(bytes: number): string {
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
 
+/// Reads the copies again on the screen that shows a game's.
+let copiesShown: { titleId: string; read: () => Promise<void> } | null = null;
+void onSavesCopied((titleId) => {
+  if (copiesShown?.titleId === titleId) void copiesShown.read();
+});
+
 export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
-  let saves: [boolean, SaveBackup[]] | null = null;
+  let saves: [boolean, SaveBackup[], string | null] | null = null;
+  let afterPlay = false;
   let asked = false;
   let working = false;
   let restoring: number | null = null;
@@ -771,10 +918,11 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
         list.append(h("div", "bp-quiet", "Reading…"));
         return page;
       }
-      const [hasSaves, backups] = saves;
+      const [hasSaves, backups, notTaken] = saves;
       list.append(
-        h("p", "bp-list-note", aboutCopies(EMULATOR_OF[game.console], game.features.updates))
+        h("p", "bp-list-note", aboutCopies(EMULATOR_OF[game.console], game.features.updates, afterPlay))
       );
+      if (notTaken) list.append(h("p", "bp-list-note", notTaken));
       const now = row("save:now", "Back up now", working ? "Copying…" : "", async () => {
         if (working) return;
         if (store.get().playing?.title_id === game.title_id) {
@@ -800,8 +948,25 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       list.append(heading(backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`));
       for (const backup of backups) {
         list.append(
-          row(`save:${backup.made}`, momentText(backup.made), restoring === backup.made ? "Putting it back…" : `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
+          row(`save:${backup.made}`, momentText(backup.made), restoring === backup.made ? "Putting it back…" : `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, async () => {
             if (restoring !== null) return;
+            // One Omoio took can also be made the player's.
+            if (backup.automatic) {
+              const choices: Choice[] = [
+                { value: "back", label: "Put it back" },
+                { value: "keep", label: "Keep", about: "Omoio never removes it then." },
+              ];
+              const picked = await kit.pick(momentText(backup.made), choices, "");
+              if (picked === null) return;
+              if (picked === "keep") {
+                try {
+                  await keepBackup(game.title_id, backup.made);
+                } catch (err) {
+                  kit.say(problem(err, "Couldn't keep that copy."));
+                }
+                return read();
+              }
+            }
             if (store.get().playing?.title_id === game.title_id) {
               kit.say("Quit the game first, then put the copy back.");
               return;
@@ -824,19 +989,22 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
                 await read();
               },
             });
-          })
+          }, backup.automatic ? "After playing" : undefined)
         );
       }
       return page;
     },
   };
 
+  copiesShown = { titleId: game.title_id, read };
   async function read(): Promise<void> {
     try {
-      saves = await gameSaves(game.title_id);
+      const [found, settings] = await Promise.all([gameSaves(game.title_id), getSettings()]);
+      saves = found;
+      afterPlay = settings.copy_saves_after_play;
     } catch (err) {
       kit.say(problem(err, "Couldn't read the saved games."));
-      saves = [false, []];
+      saves = [false, [], null];
     }
     kit.redraw(screen);
   }

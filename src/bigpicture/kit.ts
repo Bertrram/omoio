@@ -1,6 +1,8 @@
 /// What every Big Picture screen is built from, and what a screen may ask of
 /// Big Picture around it.
 
+import type { BigPictureText } from "../api";
+
 export type Section = "home" | "library" | "settings";
 
 export interface Screen {
@@ -27,6 +29,9 @@ export interface Question {
   confirm: string;
   /// Left out when there is only something to read, which has no Cancel.
   run?: () => void;
+  /// What the other button says and does, in place of Cancel. Going back
+  /// still only closes the question.
+  other?: { label: string; run: () => void };
   /// Whether a game starts from it, so the emulators aren't updated meanwhile.
   starts?: boolean;
   /// The running game it is about. The question goes when that game stops.
@@ -53,6 +58,8 @@ export interface Kit {
   /// pad. Null if none came.
   record(title: string, text: string, device?: string): Promise<string | null>;
   say(text: string): void;
+  /// Draws all of Big Picture at another text size.
+  resize(size: BigPictureText): void;
 }
 
 export function h<K extends keyof HTMLElementTagNameMap>(

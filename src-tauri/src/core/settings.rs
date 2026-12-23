@@ -17,6 +17,21 @@ pub struct Settings {
     /// Open Omoio in Big Picture, for a machine that lives under a TV.
     #[serde(default)]
     pub start_in_big_picture: bool,
+    /// Copy a game's saves each time it was played (auto_saves.rs).
+    #[serde(default = "on")]
+    pub copy_saves_after_play: bool,
+    /// How large Big Picture is drawn: "standard", "large" or "larger".
+    /// Anything else is shown as standard.
+    #[serde(default = "default_big_picture_text")]
+    pub big_picture_text: String,
+    /// The emulators' own counter of frames a second over every game
+    /// (fps_counter.rs).
+    #[serde(default)]
+    pub show_fps: bool,
+    /// What each emulator's counter was set to before Omoio turned it on, by
+    /// emulator, put back once it is off again and then forgotten.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fps_kept: std::collections::BTreeMap<String, String>,
     /// Look for and download new versions of Omoio without being asked.
     #[serde(default = "on")]
     pub auto_update: bool,
@@ -42,6 +57,12 @@ pub struct Settings {
     /// never again; both answers stay changeable in Settings.
     #[serde(default)]
     pub set_up: bool,
+    /// Where Omoio's window was (window_place.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowPlace>,
+    /// The version whose news the player was last shown (whats_new.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_version: Option<String>,
     /// Set once Omoio has sized RPCS3's picture for this machine. It happens
     /// once, so a scale the user picks afterwards is never put back. Kept
     /// from before each emulator was sized on its own, so RPCS3 is not sized
@@ -146,6 +167,17 @@ pub struct Settings {
     pub unopened: bool,
 }
 
+/// Omoio's window when it is neither maximised nor minimised, in real pixels,
+/// and whether it was maximised.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowPlace {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub maximized: bool,
+}
+
 fn on() -> bool {
     true
 }
@@ -161,6 +193,10 @@ fn default_keep_sessions() -> usize {
     20
 }
 
+fn default_big_picture_text() -> String {
+    "standard".to_string()
+}
+
 fn default_portal_button() -> String {
     "Guide".to_string()
 }
@@ -171,6 +207,10 @@ impl Default for Settings {
             games_folder: None,
             start_fullscreen: false,
             start_in_big_picture: false,
+            copy_saves_after_play: true,
+            big_picture_text: default_big_picture_text(),
+            show_fps: false,
+            fps_kept: Default::default(),
             auto_update: true,
             auto_update_emulators: true,
             official_cemu: false,
@@ -178,6 +218,8 @@ impl Default for Settings {
             show_skylanders: true,
             keep_sessions: default_keep_sessions(),
             set_up: false,
+            window: None,
+            seen_version: None,
             tuned: false,
             tuned_scale: None,
             tuned_for: Vec::new(),
@@ -272,6 +314,10 @@ mod tests {
             games_folder: Some(PathBuf::from("D:\\PS3")),
             start_fullscreen: true,
             start_in_big_picture: true,
+            copy_saves_after_play: false,
+            big_picture_text: "larger".to_string(),
+            show_fps: true,
+            fps_kept: [("rpcs3".to_string(), "Medium".to_string())].into(),
             auto_update: false,
             auto_update_emulators: false,
             official_cemu: true,
@@ -279,6 +325,8 @@ mod tests {
             show_skylanders: false,
             keep_sessions: 5,
             set_up: true,
+            window: Some(WindowPlace { x: -1700, y: 100, width: 1280, height: 820, maximized: true }),
+            seen_version: Some("0.5.0".to_string()),
             tuned: true,
             tuned_scale: Some(200),
             tuned_for: vec!["Dolphin".to_string()],
@@ -309,6 +357,12 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
+        assert!(!loaded.copy_saves_after_play);
+        assert_eq!(loaded.window, settings.window);
+        assert_eq!(loaded.big_picture_text, "larger");
+        assert_eq!(loaded.seen_version.as_deref(), Some("0.5.0"));
+        assert!(loaded.show_fps);
+        assert_eq!(loaded.fps_kept["rpcs3"], "Medium");
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
         assert!(loaded.hide_menu_from_capture);
         assert_eq!(loaded.toy_guides_seen, ["skylanders"]);
@@ -356,6 +410,7 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
+        assert!(loaded.copy_saves_after_play, "on until switched off");
         assert!(!loaded.hide_menu_from_capture);
         assert!(loaded.toy_guides_seen.is_empty());
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
