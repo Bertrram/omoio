@@ -22,6 +22,10 @@
 //!
 //! What only a session does isn't there: the card, the strip, and the
 //! controller coming back by itself from a friend who fell silent.
+//!
+//! In an Omoio that joins a friend, the same file is that player's own pad,
+//! whatever window is in front. Two of them on one PC can then play a whole
+//! session: only one window has the front, and some emulators need it.
 
 use super::{hold, Coop, Seated, Sitting};
 use crate::core::coop::pad;
@@ -168,29 +172,53 @@ pub(super) fn sit(app: &AppHandle, game: &Game) -> Result<(), String> {
     let place = Sitting { way, pad: Arc::default(), turns: Arc::default() };
     hold(&app.state::<Coop>().on).seat = Some(Seated::new(&game.title_id, place.clone()));
     let app = app.clone();
-    std::thread::spawn(move || play(&app, &file, &place));
+    std::thread::spawn(move || play(&app, file, &place));
     Ok(())
 }
 
-/// Until the game has ended and the place in it with it.
-fn play(app: &AppHandle, file: &std::path::Path, place: &Sitting) {
-    let (mut script, mut text, mut looked) = (Script::default(), String::new(), None::<Instant>);
-    let mut number = 0u32;
-    while hold(&app.state::<Coop>().on).seat.as_ref().is_some_and(|seat| Arc::ptr_eq(&seat.place.pad, &place.pad)) {
-        let now = Instant::now();
-        if looked.is_none_or(|looked| now.saturating_duration_since(looked) >= LOOK_EVERY) {
-            looked = Some(now);
+/// The file, played from the top each time what is in it changes.
+pub(super) struct Played {
+    file: PathBuf,
+    text: String,
+    script: Script,
+    looked: Option<Instant>,
+}
+
+impl Played {
+    fn new(file: PathBuf) -> Played {
+        Played { file, text: String::new(), script: Script::default(), looked: None }
+    }
+
+    /// For the player who joins, when a file is their pad.
+    pub fn as_own_pad() -> Option<Played> {
+        file().map(Played::new)
+    }
+
+    /// The pad now, or nothing while the script is silent.
+    pub fn pad(&mut self, now: Instant, pass: impl FnMut(Turn)) -> Option<PadState> {
+        if self.looked.is_none_or(|looked| now.saturating_duration_since(looked) >= LOOK_EVERY) {
+            self.looked = Some(now);
             // One that is being written is read at the next look.
-            let new = std::fs::read_to_string(file).unwrap_or_else(|_| text.clone());
-            if new != text {
-                text = new;
-                script = Script::new(read(&text).unwrap_or_else(|why| {
+            let new = std::fs::read_to_string(&self.file).unwrap_or_else(|_| self.text.clone());
+            if new != self.text {
+                self.text = new;
+                self.script = Script::new(read(&self.text).unwrap_or_else(|why| {
                     say(&format!("doesn't understand the script: {why}"));
                     Vec::new()
                 }));
             }
         }
-        let state = script.play(now, |to| hold(&place.turns).pass(to), |step| say(&format!("{step:?}")));
+        self.script.play(now, pass, |step| say(&format!("{step:?}")))
+    }
+}
+
+/// Until the game has ended and the place in it with it.
+fn play(app: &AppHandle, file: PathBuf, place: &Sitting) {
+    let mut script = Played::new(file);
+    let mut number = 0u32;
+    while hold(&app.state::<Coop>().on).seat.as_ref().is_some_and(|seat| Arc::ptr_eq(&seat.place.pad, &place.pad)) {
+        let now = Instant::now();
+        let state = script.pad(now, |to| hold(&place.turns).pass(to));
         if let Some(state) = state {
             number = number.wrapping_add(1);
             place.pad.hear(&pad::write(&state, false, number), now);

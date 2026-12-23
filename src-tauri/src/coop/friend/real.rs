@@ -357,6 +357,8 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
     let (mut told, mut told_at) = (PadState::rest(), Instant::now());
     let (mut last, mut was, mut number) = (Instant::now(), false, 0u32);
     let mut keys = crate::portal_menu::MenuKeys::default();
+    #[cfg(debug_assertions)]
+    let mut script = crate::coop::scripted::Played::as_own_pad();
     while !stop.load(Ordering::Relaxed) {
         if looked.is_none_or(|looked| looked.elapsed() >= LOOK_UP_EVERY) {
             let (now, button) = (player(app), crate::portal_menu::button(app));
@@ -386,6 +388,11 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
         was = held;
 
         let state = hands.read(last.elapsed(), in_front);
+        #[cfg(debug_assertions)]
+        let (state, in_front) = match &mut script {
+            Some(script) => (script.pad(Instant::now(), |_| {}).unwrap_or_else(PadState::rest), true),
+            None => (state, in_front),
+        };
         last = Instant::now();
         if state.is_pressed() {
             pressed();
