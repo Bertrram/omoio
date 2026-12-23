@@ -578,29 +578,40 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
         .map_err(|_| "Couldn't save the controller settings.".to_string())
 }
 
-/// Leaves the PS button bound to nothing on every pad in the profile RPCS3
-/// reads for `title_id` (`cfg_input::load`, pad_config.cpp lines 130 to
-/// 158): for a game with a toy whose menu opens on that button, and for any
-/// game with a friend in it. RPCS3 opens
-/// its own Home menu on any press bound to "PS Button" while a game runs
-/// (`pad_thread::operator()`, rpcs3/Input/pad_thread.cpp lines 701 to 742,
-/// RPCS3/rpcs3 10714e5, read 9 December 2026), and opening it tells the
-/// game the system menu is open (`send_open_home_menu_cmds`, line 977), so
+/// Takes the PS button off the pads in the profile RPCS3 reads for `title_id`
+/// (`cfg_input::load`, pad_config.cpp lines 130 to 158): off the Guide button
+/// before every game, and with `wholly` off any button a player gave it, for a
+/// game with a toy whose menu opens on Guide and for any game with a friend in
+/// it. RPCS3 opens its own Home menu on any press bound to "PS Button" while a
+/// game runs (`pad_thread::operator()`, rpcs3/Input/pad_thread.cpp lines 701
+/// to 742, RPCS3/rpcs3 10714e5, read 9 December 2026), and opening it tells
+/// the game the system menu is open (`send_open_home_menu_cmds`, line 977), so
 /// the one press opened Omoio's menu and paused the game under RPCS3's
-/// (lunmunman's log, Giants, December 2026). RPCS3 has no setting to keep
-/// its Home menu shut (`cfg_root`, Emu/system_config.h, has only "Pause
-/// Emulation During Home Menu"), so the button is left unbound, as RPCS3
-/// itself writes a button with nothing on it. A PS3 game has no use of its
-/// own for the PS button: on a PS3 it opens the system's menu. A keyboard
-/// player's keys are left as they are, as the menu opens on its own key.
-/// Before every game the layout is written afresh (controllers.rs,
-/// `before_launch`), so the button comes back for any other game.
-pub fn leave_ps_button_to_omoio(app: &AppHandle, title_id: &str) {
+/// (lunmunman's log, Giants, December 2026).
+///
+/// Every game, because View and Menu held together, which take any game to
+/// Big Picture, opened RPCS3's Home menu too, and the game came back under it
+/// (Giants with the portal menu on another button, RPCS3 0.0.44-20783, 23
+/// December 2026). Why they count as the PS button there isn't known: the
+/// profile had it on Guide alone, which is all RPCS3's source reads then. The
+/// two together are RPCS3's own other way to press it (`init_config`,
+/// xinput_pad_handler.cpp line 104), for a profile that leaves the button out.
+///
+/// RPCS3 has no setting to keep its Home menu shut (`cfg_root`,
+/// Emu/system_config.h, has only "Pause Emulation During Home Menu"), so the
+/// button is left with nothing on it, as RPCS3 itself writes one. A PS3 game
+/// has no use of its own for the PS button: on a PS3 it opens the system's
+/// menu. Shift+F10 still opens RPCS3's, and so does another button the player
+/// gave it. A keyboard player's keys are left as they are, as Omoio's menu
+/// opens on its own key. Before every game the layout is written afresh
+/// (controllers.rs, `before_launch`), so what a player chose is back for the
+/// next one.
+pub fn leave_ps_button_to_omoio(app: &AppHandle, title_id: &str, wholly: bool) {
     let scope = if read_profile(app, title_id).is_some() { title_id } else { "" };
     let (Some(text), Ok(path)) = (read_profile(app, scope), profile_path(app, scope)) else {
         return;
     };
-    let updated = without_ps_button(&text);
+    let updated = without_ps_button(&text, wholly);
     if updated != text {
         let _ = replace(&path, updated);
     }
@@ -629,18 +640,20 @@ fn picks_another(picks: &str, title_id: &str) -> bool {
     pick(title_id).or_else(|| pick("global")).is_some_and(|name| name != "Default")
 }
 
-fn without_ps_button(profile: &str) -> String {
+fn without_ps_button(profile: &str, wholly: bool) -> String {
     // Each line keeps its own ending, so a file with Windows line endings
     // keeps them.
-    let mut keyboard = false;
+    let mut handler = String::new();
     profile
         .split_inclusive('\n')
         .map(|line| {
             let ending = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            if let Some(handler) = line.trim().strip_prefix("Handler:") {
-                keyboard = handler.trim() == "Keyboard";
+            if let Some(named) = line.trim().strip_prefix("Handler:") {
+                handler = named.trim().to_string();
             }
-            if !keyboard && line.trim_start().starts_with("PS Button:") {
+            let taken = handler != "Keyboard"
+                && read_value(line, "PS Button").is_some_and(|on| wholly || from_handler(&on, &handler) == "Guide");
+            if taken {
                 format!("    PS Button: \"\"{ending}")
             } else {
                 line.to_string()
@@ -815,12 +828,29 @@ mod tests {
     fn the_ps_button_is_left_to_omoio_on_pads_only() {
         let profile = "Player 1 Input:\n  Handler: XInput\n  Device: \"XInput Pad #1\"\n  Config:\n    Start: \"Start\"\n    PS Button: \"Guide\"\n\
                        Player 2 Input:\n  Handler: Keyboard\n  Device: \"Keyboard\"\n  Config:\n    PS Button: \"Y\"\n";
-        let freed = without_ps_button(profile);
+        let freed = without_ps_button(profile, true);
         assert!(freed.contains("    Start: \"Start\"\n    PS Button: \"\"\nPlayer 2"), "{freed}");
         assert!(freed.contains("    PS Button: \"Y\"\n"), "the keyboard player's key stays: {freed}");
-        assert_eq!(without_ps_button(&freed), freed);
+        assert_eq!(without_ps_button(&freed, true), freed);
         let windows = profile.replace('\n', "\r\n");
-        assert_eq!(without_ps_button(&windows), freed.replace('\n', "\r\n"));
+        assert_eq!(without_ps_button(&windows, true), freed.replace('\n', "\r\n"));
+    }
+
+    /// Whatever kind of pad, and however its handler spells Guide.
+    #[test]
+    fn guide_never_opens_rpcs3s_own_menu_but_a_button_picked_for_it_does() {
+        let on = |button: &str| BTreeMap::from([("Guide".to_string(), button.to_string())]);
+        let ps = |player: Player, wholly: bool| {
+            let text = without_ps_button(&profile_text(&[player], &[dualsense()], &us), wholly);
+            read_value(&sections(&text)[0], "PS Button").unwrap()
+        };
+        let pads = [pad("XInput", "XInput Pad #1"), pad("SDL", "Some Pad 1"), dualsense().pad];
+        for each in pads {
+            assert_eq!(ps(Player::on(each.clone()), false), "", "{}", each.handler);
+            let picked = Player::with_buttons(each.clone(), on("RS"));
+            assert_ne!(ps(picked.clone(), false), "", "{}", each.handler);
+            assert_eq!(ps(picked, true), "", "{}", each.handler);
+        }
     }
 
     /// The players one start is given with a friend on the XInput slot
@@ -832,7 +862,7 @@ mod tests {
         let host = [dualsense().pad, pad("XInput", "XInput Pad #1"), Pad::none(), Pad::none()].map(Player::on);
         let devices = |players: &[Player]| -> Vec<(String, String)> {
             let text = profile_text(players, &[dualsense()], &us);
-            sections(&without_ps_button(&text))
+            sections(&without_ps_button(&text, true))
                 .iter()
                 .map(|section| {
                     assert_eq!(read_value(section, "PS Button").as_deref(), Some(""));

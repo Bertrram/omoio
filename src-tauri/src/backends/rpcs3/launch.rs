@@ -405,12 +405,11 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     // Spawned rather than waited on, so Omoio stays usable while the game runs.
     let toy = toys::plugged_in(Console::Ps3, &game.title_id, &game.title);
     // On the player's own portal too, where the button opens Omoio's note.
-    // With a friend in the game it is Omoio's in every game, for the card
-    // about the session, and a press of theirs may never stop the host's
-    // game under RPCS3's own menu.
-    if crate::coop::seating(app).is_some() || toy.is_some() && crate::portal_menu::button(app) == "Guide" {
-        super::controllers::leave_ps_button_to_omoio(app, &game.title_id);
-    }
+    // With a friend in the game no button is RPCS3's in any game: Guide opens
+    // the card about the session, and a press of theirs may never stop the
+    // host's game under RPCS3's own menu.
+    let wholly = crate::coop::seating(app).is_some() || toy.is_some() && crate::portal_menu::button(app) == "Guide";
+    super::controllers::leave_ps_button_to_omoio(app, &game.title_id, wholly);
     // On the player's own portal RPCS3 has no window or server of its own to
     // be filled: it finds the real one by itself (own_portal.rs).
     let toy = toy.filter(|_| !crate::own_portal::picked(app, &game.title_id));
