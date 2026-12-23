@@ -341,10 +341,11 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
         }
     }
     let mut seated = SEATED.lock().unwrap_or_else(PoisonError::into_inner);
-    // Left from a game whose own end didn't manage it, perhaps on another
-    // console, whose files this start doesn't write.
-    // The pads being served are this game's by now.
+    // The pads being served by now are this game's, so what is left from the
+    // last one no longer stops them.
     *seated = false;
+    // Its own end may not have managed it, and on another console this start
+    // wouldn't write those files.
     let _ = put_back_now(app, &mut seated);
     let friend = crate::coop::seating(app).map(|seating| (seating.way, friends_pad(seating.way)));
     let noted = match &friend {

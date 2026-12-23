@@ -1122,7 +1122,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_players_packet_is_what_it_has_always_been() {
-        // Made by the version before there were seats, for these arguments.
+        // Written out by hand from where each thing sat before there were seats.
         let state = PadState { gyro: [1.5, -2.0, 0.0], ..holding(1 << 14 | 1 << 9 | 1) };
         let mut plain = [0u8; 100];
         plain[..8].copy_from_slice(&[b'D', b'S', b'U', b'S', 0xE9, 3, 84, 0]);
