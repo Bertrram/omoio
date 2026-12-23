@@ -17,7 +17,9 @@
 //! still be listed, so its set is known, and shows once RPCS3 has unpacked it.
 //!
 //! Which sets are a game's is remembered in Omoio's folder, so its trophies
-//! still show while the drive the game is on is unplugged.
+//! still show while the drive the game is on is unplugged. For a game whose
+//! files went before Omoio remembered that, the set's own title tells: it is
+//! the game's name (`by_title`).
 
 use crate::core::trophies::{self, Trophies};
 use crate::core::{iso9660, library::Game};
@@ -114,6 +116,27 @@ fn remembered(file: &Path, game: &Game, mut found: Vec<Set>) -> Vec<Set> {
     found
 }
 
+/// The set in RPCS3's folder titled as `game` is, for one with nothing left
+/// to say which is its own. None of another game's in `file`, and none when
+/// two have that title, as nothing tells them apart.
+fn by_title(file: &Path, unpacked: &Path, game: &Game) -> Option<Set> {
+    // A set can have marks in its title that the game's own lacks.
+    let plain = |title: &str| title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let known: BTreeMap<String, Vec<String>> =
+        std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let wanted = plain(&game.title);
+    let mut same = std::fs::read_dir(unpacked).ok()?.flatten().filter_map(|entry| {
+        let id = entry.file_name().to_string_lossy().into_owned();
+        if !trophies::is_set_id(&id) || known.values().flatten().any(|taken| *taken == id) {
+            return None;
+        }
+        let set = trophies::read_set(&id, &std::fs::read(entry.path().join("TROPCONF.SFM")).ok()?)?;
+        (!wanted.is_empty() && plain(&set.title) == wanted).then_some(Set { id, file: None, at: 0 })
+    });
+    let found = same.next()?;
+    same.next().is_none().then_some(found)
+}
+
 /// The files with a set's words, for a player whose games are in `language`:
 /// that language's, or else the set's own, as RPCS3 picks one.
 fn words(language: Option<&str>) -> Vec<String> {
@@ -164,7 +187,11 @@ fn places(app: &AppHandle, game: &Game) -> Option<(PathBuf, Vec<Set>)> {
     let unpacked = hdd.join("home").join(super::account::USER).join("trophy");
     let known = app.path().data_dir().ok()?.join("Omoio").join("trophy-sets.json");
     let found = sets(&hdd.join("game").join(&game.title_id), &game.path);
-    Some((unpacked, remembered(&known, game, found)))
+    let mut found = remembered(&known, game, found);
+    if found.is_empty() && !game.path.exists() {
+        found.extend(by_title(&known, &unpacked, game));
+    }
+    Some((unpacked, found))
 }
 
 /// Remembers the game's sets as it starts, while its files are surely there,
@@ -294,6 +321,30 @@ mod tests {
     }
 
     #[test]
+    fn a_game_gone_before_its_set_was_remembered_has_the_one_of_its_name() {
+        let root = temp("by-title");
+        let (known, unpacked) = (root.join("sets.json"), root.join("trophy"));
+        let mut game = Game::not_set_up(crate::core::console::Console::Ps3, "BLES00001".into(), "BITS & Pieces\u{2122}".into());
+        game.path = root.join("gone");
+        let found = |game: &Game| by_title(&known, &unpacked, game).map(|set| set.id);
+        assert_eq!(found(&game), None);
+        write(unpacked.join(ID).join("TROPCONF.SFM"), SFM.as_bytes());
+        write(unpacked.join(ID).join("TROPUSR.DAT"), &tropusr(&[(0, None), (1, Some(1_791_378_980))]));
+        assert_eq!(found(&game).as_deref(), Some(ID));
+        let set = by_title(&known, &unpacked, &game).unwrap();
+        assert!(read_in(&unpacked, &[set], None).sets[0].trophies[1].unlocked);
+        assert_eq!(found(&Game { title: "Bits".into(), ..game.clone() }), None);
+
+        // Another game's own, or one of two with that title.
+        std::fs::write(&known, format!(r#"{{"BLES00002":["{ID}"]}}"#)).unwrap();
+        assert_eq!(found(&game), None);
+        std::fs::remove_file(&known).unwrap();
+        write(unpacked.join("NPWR00002_00/TROPCONF.SFM"), SFM.as_bytes());
+        assert_eq!(found(&game), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn every_game_language_has_its_number() {
         for picked in &language::LANGUAGES {
             let name = language::rpcs3(picked.id).unwrap();
@@ -306,6 +357,18 @@ mod tests {
     /// Reads a real game's trophies and changes nothing: OMOIO_RPCS3 is
     /// RPCS3's folder, OMOIO_GAME the game's folder or .iso, and
     /// OMOIO_TITLE_ID its title id.
+    #[test]
+    #[ignore = "needs a real RPCS3 and the name of a game played in it"]
+    fn a_real_game_that_is_gone_has_its_trophies_by_name() {
+        let from = |name: &str| std::env::var(name).unwrap();
+        let unpacked = Path::new(&from("OMOIO_RPCS3")).join("dev_hdd0/home").join(super::super::account::USER).join("trophy");
+        let game = Game::not_set_up(crate::core::console::Console::Ps3, "NONE00000".into(), from("OMOIO_TITLE"));
+        let found = by_title(Path::new("not there"), &unpacked, &game).unwrap();
+        for set in read_in(&unpacked, &[found], None).sets {
+            println!("{} {}: {} of {}", set.id, set.title, set.trophies.iter().filter(|trophy| trophy.unlocked).count(), set.trophies.len());
+        }
+    }
+
     #[test]
     #[ignore = "needs a real game"]
     fn a_real_games_trophies_are_read() {
