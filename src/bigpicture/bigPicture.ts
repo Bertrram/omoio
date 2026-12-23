@@ -942,7 +942,7 @@ function drawTop(): void {
   if (playing) {
     const now = navButton("bp-now", "top:now", () => openGame(playing.title_id));
     now.dataset.game = playing.title_id;
-    now.append(h("span", "bp-now-dot"), h("span", "", playing.title));
+    now.append(h("span", "bp-now-dot"), h("span", "", friend.inGame() ? `${playing.title} · ${friendName(friend.session())}` : playing.title));
     right.append(now);
   }
   tick();
@@ -1094,6 +1094,7 @@ function nowPlaying(): HTMLElement | null {
   if (game) fillArt(art, game);
   const words = h("div", "bp-now-words");
   words.append(h("div", "bp-now-label", "Now playing"), h("div", "bp-now-title", playing.title));
+  if (friend.inGame()) words.append(h("div", "bp-now-friend", sessionLine(friend.session())));
   const actions = h("div", "bp-now-actions");
   const resumeButton = navButton("bp-btn primary", "now:resume", () => void resume(), "now");
   resumeButton.innerHTML = `${icon("play")}<span>Resume</span>`;

@@ -455,6 +455,11 @@
   flex: 0 1 auto;
   min-width: 0;
 }
+/* A note takes what the buttons leave, or Stop would end up under the
+   window's own buttons. */
+.playing-note:not(:empty):has(~ .playing-actions .playing-friend:not(.gone)) {
+  flex-basis: 0;
+}
 .playing-actions > .btn {
   flex: none;
 }
@@ -490,7 +495,21 @@
 .playing-turn .short {
   display: none;
 }
+/* What went wrong is said in full before a key's name or a long label is. */
+.playing-note:not(:empty) ~ .playing-actions:has(.playing-turn:not(.gone)) {
+  .cap,
+  .long {
+    display: none;
+  }
+  .short {
+    display: inline;
+  }
+  .playing-friend {
+    max-width: 120px;
+  }
+}
 @media (max-width: 1159px) {
+  .playing-actions:has(.playing-friend:not(.gone)) .cap,
   .playing-turn .long {
     display: none;
   }
@@ -550,33 +569,30 @@
 /* ---------- the line over the game ---------- */
 #strip {
   position: fixed;
-  top: 24px;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  max-width: calc(100vw - 48px);
-  min-height: 46px;
+  inset: 16px 16px auto;
+  width: fit-content;
+  margin-inline: auto;
   padding: 8px 18px;
   border-radius: var(--r-l);
   background: var(--glass);
   color: var(--ink);
-  font: 600 18px/1.35 var(--ui);
-  white-space: pre-wrap;
+  font: 600 18px/28px var(--ui);
+  text-align: center;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   opacity: 0;
-  transform: translate(-50%, -8px);
+  transform: translateY(-8px);
   transition:
     opacity var(--t-leave) var(--ease-out),
     transform var(--t-leave) var(--ease-out);
 }
 #strip.on {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: none;
 }
 #strip .fr-key {
-  flex: none;
-  min-width: 28px;
-  height: 28px;
+  min-width: 26px;
+  height: 26px;
   font-size: 14px;
 }
 html:has(> body > #strip),
@@ -691,6 +707,17 @@ body:has(> #strip) {
 .bp-fr-left {
   color: var(--mute);
   font-family: var(--mono);
+}
+.bp-page-actions + .bp-fr-left {
+  display: block;
+  margin-top: 1.2em;
+}
+.bp-now-friend {
+  margin-top: 0.25em;
+  overflow: hidden;
+  color: var(--mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bp-fr-pads {
   display: grid;
