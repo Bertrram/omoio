@@ -107,12 +107,15 @@ function told(message: ToPage) {
       change({ pad: message.family !== null });
       drawBar();
       break;
-    case "figures":
+    case "figures": {
+      // Comes again with every version of a figure, in the middle of play.
+      const said = message.said !== figures.said;
       figures = message;
       if (card?.menu) card.menu.told(message);
-      else if (message.said && !visit.ended) note(message.said);
+      else if (said && message.said && !visit.ended) note(message.said);
       if (visit.ended) draw();
       break;
+    }
     case "duel":
       toldDuel(message.now);
       break;
