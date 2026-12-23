@@ -40,7 +40,7 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
       <button class="btn gone" id="open-portal" title="Insert or Tab on the keyboard opens and closes it too.">
         ${icon("toy-brick")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">Insert</span>
       </button>
-      <button class="btn" id="to-big-picture" aria-label="Big Picture" title="Big Picture, with the game still running. View and Menu together on the pad do the same.">${icon("tv")}</button>
+      <button class="btn" id="to-big-picture" aria-label="Big Picture" title="Big Picture, with the game still running. View and Menu together on the pad do the same.">${icon("tv")}<span class="wide-only">Big Picture</span></button>
       <button class="btn" id="toggle-fullscreen"><span></span><span class="cap">F11</span></button>
       <button class="btn danger" id="stop-game">Stop</button>
     </div>
