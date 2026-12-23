@@ -31,6 +31,7 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -94,6 +95,7 @@ pub fn picture_by(
     // thread, so it is all made there too.
     let running = Running::start(move |stop| {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        go_first();
         // Windows otherwise wakes a waiting thread only every 16 ms, which is
         // as long as a picture lasts.
         unsafe { timeBeginPeriod(1) };
@@ -107,6 +109,13 @@ pub fn picture_by(
         unsafe { timeEndPeriod(1) };
     });
     started.recv().unwrap_or(Err(Trouble::NoCapture)).map(|()| running)
+}
+
+/// Lets this thread go before the game's when all of the processor is in use,
+/// or the friend's picture stops for as long as it waits. It needs only a few
+/// milliseconds of each picture.
+pub(super) fn go_first() {
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
 }
 
 /// Whether `window` is one of process `pid`'s. A window that has closed is
@@ -514,9 +523,6 @@ impl Grab {
             let at_us = frame.SystemRelativeTime()?.Duration as u64 / 10;
             newest = Some(Shot { frame, part: RECT::default(), at_us });
         }
-        if minimised(self.window) {
-            newest = None;
-        }
         if let Some(shot) = &mut newest {
             let content = shot.frame.ContentSize()?;
             let drawn = (self.size.Width.min(content.Width), self.size.Height.min(content.Height));
@@ -527,6 +533,11 @@ impl Grab {
                 self.pool.Recreate(&self.for_capture, FORMAT, POOL, content)?;
                 self.size = content;
             }
+        }
+        // Last, since a window that is minimised while the above looks at it
+        // has no inside any more.
+        if minimised(self.window) {
+            newest = None;
         }
         // A graphics card that was reset gives no error here, only nothing.
         unsafe { self.device.GetDeviceRemovedReason()? };

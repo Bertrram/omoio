@@ -23,7 +23,7 @@
 //! addresses WebRTC sees are made up, since the path knows the real ones and
 //! they may change while a game is played.
 
-use super::capture::View;
+use super::capture::{go_first, View};
 use super::encode::Encoded;
 use super::path::Path;
 use crate::core::coop::code::Fingerprint;
@@ -197,7 +197,10 @@ impl Peer {
         let (said, heard) = sync_channel(QUEUE);
         let shared = Arc::new(Shared::default());
         let link = Link::new(way, keys, *friend, ours, said.clone(), shared.clone());
-        std::thread::spawn(move || link.go_on(to_do));
+        std::thread::spawn(move || {
+            go_first();
+            link.go_on(to_do);
+        });
         Ok((Peer { tasks, shared, said }, heard))
     }
 

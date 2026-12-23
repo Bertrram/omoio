@@ -454,7 +454,9 @@ fn measure(page: &WebviewWindow, said: &Page, name: &str, seconds: u64, soft: bo
     let took = (clock_ms() - from) / 1000.0;
     println!("PC load {}", load.end());
     report(&measured, seconds as f64);
-    println!("captured to encoded         {} ms", middle(hosting.seen.encoded.lock().unwrap().clone()));
+    let encoded = hosting.seen.encoded.lock().unwrap().clone();
+    println!("pictures encoded            {:.1} a second", encoded.len() as f64 / took);
+    println!("captured to encoded         {} ms", middle(encoded));
     println!("pads heard                  {:.0} a second", (hosting.seen.pads.load(Relaxed) - pads) as f64 / took);
     let settings = hosting.seen.settings.lock().unwrap();
     if let Some((_, kbps, setting)) = settings.last() {

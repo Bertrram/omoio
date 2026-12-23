@@ -9,6 +9,7 @@
 //! Media Foundation is looked up as it is needed. Windows N comes without it,
 //! and Omoio itself has to start there too.
 
+use super::capture::go_first;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -327,6 +328,7 @@ impl Encoder {
         let (tell, stopped) = (self.tell.clone(), self.stopped.clone());
         std::thread::spawn(move || {
             let its = its;
+            go_first();
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             while !stopped.load(Ordering::Relaxed) {
                 let told = next(&its.events, &its.mft);
