@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { momentText } from "../playTime";
 import { asksFirst } from "./settingRow";
+import { openSheet } from "./sheet";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -32,18 +33,17 @@ export function aboutCopies(emulator: string, beforeUpdates: boolean, afterPlay:
   return beforeUpdates ? `Omoio takes a copy before every update. ${stay}` : stay;
 }
 
+/// Why Omoio took this copy by itself, if it did.
+export function copiedWhen(backup: SaveBackup): string | undefined {
+  return backup.replaced ? "Before a copy was put back" : backup.automatic ? "After playing" : undefined;
+}
+
 export async function openSaves(game: Game, onChanged: () => void): Promise<void> {
   const titleId = game.title_id;
   const afterPlay = await getSettings().then((settings) => settings.copy_saves_after_play).catch(() => false);
   // A copy is taken before an update only where Omoio installs updates.
   const beforeUpdates = game.features.updates;
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet wide";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
+  const { sheet, close: takeAway } = openSheet("Saved games", close, "wide");
 
   // One taken for the last time it was played can still be on its way.
   const copied = onSavesCopied((id) => {
@@ -53,13 +53,9 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
   let busy = false;
   function close() {
     if (busy) return;
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
+    takeAway();
     void copied.then((stop) => stop());
   }
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
 
   const head = document.createElement("div");
   head.innerHTML = `
@@ -147,9 +143,9 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     when.textContent = momentText(backup.made);
     const detail = document.createElement("div");
     detail.className = "setting-path";
-    detail.textContent = `${formatSize(backup.bytes)} · ${
-      backup.saves === 1 ? "1 save" : `${backup.saves} saves`
-    }${backup.automatic ? " · After playing" : ""}`;
+    detail.textContent = [formatSize(backup.bytes), backup.saves === 1 ? "1 save" : `${backup.saves} saves`, copiedWhen(backup)]
+      .filter(Boolean)
+      .join(" · ");
     left.append(when, detail);
 
     const right = document.createElement("div");

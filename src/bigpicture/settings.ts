@@ -57,7 +57,7 @@ import {
 } from "../api";
 import { icon } from "../components/icons";
 import { GRAPHICS_COME_BACK, GROUP_TITLES, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
-import { aboutCopies } from "../components/savesSheet";
+import { aboutCopies, copiedWhen } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
 import { WHATS_NEW } from "../components/whatsNew";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
@@ -536,6 +536,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
   const screen: Screen = {
     section,
     first: () => {
+      if (data && common(data).length > 0 && language) return "gen:language";
       if (data?.picture) return "opt:picture";
       const option = data && common(data)[0];
       return option ? `opt:${option.key}` : "opt:none";
@@ -989,7 +990,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
                 await read();
               },
             });
-          }, backup.automatic ? "After playing" : undefined)
+          }, copiedWhen(backup))
         );
       }
       return page;

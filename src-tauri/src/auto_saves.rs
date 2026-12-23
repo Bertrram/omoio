@@ -185,7 +185,7 @@ enum Taken {
 /// Takes one copy of what `now` finds, and removes Omoio's own oldest ones
 /// past the limits once it is in place.
 fn take(now: &dyn Fn() -> Vec<SaveFolder>, backups: &Path, free: Option<u64>, limits: &Limits) -> Taken {
-    sweep(backups);
+    saves::sweep(backups);
     let folders = now();
     let before = fingerprint(&folders);
     if folders.iter().all(|folder| folder.saves.is_empty()) {
@@ -208,25 +208,13 @@ fn take(now: &dyn Fn() -> Vec<SaveFolder>, backups: &Path, free: Option<u64>, li
         changed.set(fingerprint(&now()) != before);
         if changed.get() { Err("changed".to_string()) } else { Ok(()) }
     };
-    match saves::take_as(&folders, backups, true, &still_good) {
+    match saves::take_as(&folders, backups, Some(saves::AUTOMATIC), &still_good) {
         Ok(copy) => {
             prune(backups, copy.made, limits);
             Taken::Copied(copy)
         }
         Err(_) if changed.get() => Taken::Changed,
         Err(why) => Taken::Failed(why),
-    }
-}
-
-/// Clears copies that were being made or removed when Omoio ended. Nobody
-/// else makes one while this has the turn.
-fn sweep(backups: &Path) {
-    let entries = std::fs::read_dir(backups).into_iter().flatten().flatten();
-    for path in entries.map(|entry| entry.path()) {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        if name.strip_suffix(".part").is_some_and(|made| made.parse::<u64>().is_ok()) {
-            let _ = std::fs::remove_dir_all(&path);
-        }
     }
 }
 

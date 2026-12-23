@@ -79,6 +79,8 @@ export interface Game {
   /// Where an unavailable game was looked for: its drive and its folder or
   /// file's name, never the whole path.
   looked_in: string | null;
+  /// Whether that drive is out, rather than the game gone from it.
+  drive_away: boolean;
   /// Cached copy of the dump's own ICON0.PNG, or null if it had none.
   cover: string | null;
   /// False for a game noted from the catalogue that has no files yet. Not the
@@ -869,6 +871,8 @@ export interface SaveBackup {
   /// Omoio took it after the game was played, and removes it once there are
   /// enough newer ones.
   automatic: boolean;
+  /// What the game had before another copy was put back.
+  replaced: boolean;
 }
 
 /// Whether the game has saved anything, the copies kept, and why Omoio took
