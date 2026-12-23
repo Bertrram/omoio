@@ -337,6 +337,42 @@ body {
   color: var(--go);
 }
 
+/* The star of a favourite, in the one corner nothing else is in. */
+.portal-star {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--glass);
+  color: var(--warn);
+}
+
+.portal-star svg {
+  width: 19px;
+  height: 19px;
+}
+
+.portal-star g {
+  fill: currentColor;
+}
+
+.portal-car-art .portal-star {
+  bottom: -5px;
+  left: -6px;
+  width: 20px;
+  height: 20px;
+  background: var(--panel);
+}
+
+.portal-car-art .portal-star svg {
+  width: 13px;
+  height: 13px;
+}
+
 .portal-badge.picked {
   color: var(--brand-text);
 }
@@ -2143,6 +2179,19 @@ body {
    Close" when the menu names the keys. */
 .portal-or {
   margin-right: 7px;
+}
+
+button.portal-hint {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.portal-hint:hover {
+  color: var(--ink);
 }
 
 .portal-hint kbd {

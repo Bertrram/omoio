@@ -1183,6 +1183,9 @@ export interface Figure {
   casing: Casing | null;
   /// The villain a Trap Team trap holds, read from the trap's own data.
   holds: Trapped | null;
+  favourite: boolean;
+  /// On the running game's portal at some time since the game started.
+  been_on: boolean;
 }
 
 export interface Trapped {
@@ -1247,6 +1250,49 @@ export function figureCopies(path: string): Promise<FigureCopy[]> {
 /// is now is kept as a copy.
 export function restoreFigure(path: string, copy: string): Promise<void> {
   return invoke("restore_figure", { path, copy });
+}
+
+/// Stars a saved figure, or takes the star away.
+export function favouriteFigure(path: string, on: boolean): Promise<void> {
+  return invoke("favourite_figure", { path, on });
+}
+
+/// Gives a saved figure's file another name. Resolves to its new path.
+export function renameFigure(path: string, name: string): Promise<string> {
+  return invoke("rename_figure", { path, name });
+}
+
+/// Has a new figure of `character` made in the place of a saved one, which
+/// goes to the Recycle Bin, and puts it on the portal in `slot`. `names` is
+/// null when it was made but isn't on, and `kept` what the old one is called
+/// when the Recycle Bin didn't take it.
+export function startFigureOver(path: string, slot: number, character: Character): Promise<{ path: string; names: string[] | null; kept: string | null }> {
+  return invoke("start_figure_over", { path, slot, character });
+}
+
+/// The Skylanders to offer to bring back, the best first: the file of each,
+/// or a swapper's two.
+export function lastFigure(): Promise<string[][]> {
+  return invoke("last_figure");
+}
+
+/// A swapper put together of two Skylanders' halves, each an id and variant.
+export interface SwapperPair {
+  top: [number, number];
+  bottom: [number, number];
+}
+
+/// The mixed swappers, the one put on last first.
+export function swapperPairs(): Promise<SwapperPair[]> {
+  return invoke("swapper_pairs");
+}
+
+export function notePair(pair: SwapperPair): Promise<void> {
+  return invoke("note_pair", { pair });
+}
+
+export function forgetPair(pair: SwapperPair): Promise<void> {
+  return invoke("forget_pair", { pair });
 }
 
 /// The figures on the running game's portal, by slot, empty where none is.
