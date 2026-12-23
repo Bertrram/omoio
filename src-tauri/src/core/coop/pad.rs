@@ -18,8 +18,9 @@
 use crate::core::pad_state::PadState;
 use std::time::{Duration, Instant};
 
-/// How long without a packet before the friend's pad is at rest.
-pub const SILENCE: Duration = Duration::from_millis(250);
+/// How long without a packet before the friend's pad is at rest. The game must
+/// have it at rest within 250 ms, and whoever asks finds out up to 25 later.
+pub const SILENCE: Duration = Duration::from_millis(220);
 
 pub fn write(state: &PadState, rest: bool, number: u32) -> [u8; 16] {
     todo!()
