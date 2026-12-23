@@ -100,9 +100,11 @@ function gameCard(game: Game, mixed: boolean): HTMLElement {
 /// kept as it is while that game is being started.
 let carryOn: { titleId: string; key: string; element: HTMLElement } | null = null;
 
-function hero(game: Game, setUp: boolean): HTMLElement {
+/// `waits` is when the card above asks for something the game needs, which is
+/// then what to press first.
+function hero(game: Game, setUp: boolean, waits: boolean): HTMLElement {
   const { rpcs3Version, firmwareVersion } = store.get();
-  const key = JSON.stringify([game, setUp, rpcs3Version, firmwareVersion, new Date().toDateString()]);
+  const key = JSON.stringify([game, setUp, waits, rpcs3Version, firmwareVersion, new Date().toDateString()]);
   if (carryOn && (carryOn.key === key || (carryOn.titleId === game.title_id && isStarting()))) return carryOn.element;
 
   const element = document.createElement("div");
@@ -119,7 +121,7 @@ function hero(game: Game, setUp: boolean): HTMLElement {
           <span class="mono">${playedFor(game)}</span>
         </div>
         <div class="hero-go">
-          <button class="play">${PLAY}</button>
+          <button class="play${waits ? " quiet" : ""}">${PLAY}</button>
           <button class="btn hero-open">Open game page</button>
         </div>
       </div>
@@ -135,13 +137,22 @@ function hero(game: Game, setUp: boolean): HTMLElement {
   return element;
 }
 
+function installed(runs: string): boolean {
+  return store.get().emulators?.some((one) => EMULATOR_OF[one.console] === runs && one.version) ?? false;
+}
+
+/// Whether `game` can't start before something is set up.
+function waitsForSetUp(game: Game): boolean {
+  return !installed(EMULATOR_OF[game.console]) || (game.console === "ps3" && store.get().firmwareVersion === null);
+}
+
 /// What still has to be there before a game can be played, or null when
 /// nothing is missing. The emulators are asked about at start, and until they
-/// answer there is nothing to say.
-function setUpCard(games: Game[]): HTMLElement | null {
+/// answer there is nothing to say. `leads` when nothing else on the page is
+/// to be pressed first.
+function setUpCard(games: Game[], leads: boolean): HTMLElement | null {
   const { emulators, firmwareVersion } = store.get();
   if (!emulators) return null;
-  const installed = (runs: string) => emulators.some((one) => EMULATOR_OF[one.console] === runs && one.version);
   const rows: HTMLElement[] = [];
 
   for (const { console: kind, games: what } of EMULATORS) {
@@ -174,7 +185,7 @@ function setUpCard(games: Game[]): HTMLElement | null {
   }
   // What comes first is the one to press.
   const next = rows[0].querySelector(".small-btn");
-  if (next) next.className = "btn solid";
+  if (next && leads) next.className = "btn solid";
   const card = section("Finish setting up", ...rows);
   card.classList.add("set-up");
   card.classList.toggle("alone", games.length === 0);
@@ -231,13 +242,13 @@ function draw(): View {
     content.appendChild(banner);
   }
 
-  const setUp = query || only ? null : setUpCard(games);
-  if (setUp) content.append(setUp);
-
   const last = games
     .filter((game) => game.last_played && game.available)
     .reduce<Game | null>((best, game) => (best && best.last_played >= game.last_played ? best : game), null);
-  if (last && !query && !only) content.append(hero(last, setUp !== null));
+  const waits = last !== null && waitsForSetUp(last);
+  const setUp = query || only ? null : setUpCard(games, !last || waits);
+  if (setUp) content.append(setUp);
+  if (last && !query && !only) content.append(hero(last, setUp !== null, setUp !== null && waits));
 
   if (games.length === 0) {
     if (setUp) return view;

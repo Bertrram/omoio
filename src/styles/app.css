@@ -1875,12 +1875,12 @@ button {
 }
 /* What is left to set up, over everything else in the library. */
 .set.set-up {
-  max-width: 760px;
   margin: 0;
   padding: var(--s5) var(--s5) var(--s2);
 }
 /* With nothing else in the library it has the page to itself. */
 .set.set-up.alone {
+  max-width: 760px;
   margin: 12vh auto 0;
 }
 /* Below the card the picture has no edge of the page to begin at. */
@@ -2368,6 +2368,12 @@ body:has(.emu-updating) .omoio-update {
 .play:active {
   transform: scale(0.97);
 }
+/* Something else on the page comes first. */
+.play.quiet {
+  background: var(--raise);
+  border: 1px solid var(--line2);
+  color: var(--ink);
+}
 /* A game with no files, or on a drive that is out. The button has to look as
    dead as it is, or it reads as a fault when nothing happens. */
 .play[disabled] {
@@ -2378,6 +2384,9 @@ body:has(.emu-updating) .omoio-update {
 @media (hover: hover) and (pointer: fine) {
   .play:hover {
     background: var(--brand-press);
+  }
+  .play.quiet:hover {
+    background: var(--raise2);
   }
 }
 .play svg {
