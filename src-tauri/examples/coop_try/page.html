@@ -1,0 +1,165 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Omoio connection test</title>
+<style>
+  body { margin: 0; background: #0b0e14; color: #e6eaf2; font: 14px system-ui; }
+  main { max-width: 640px; margin: 40px auto; display: grid; gap: 12px; }
+  main[hidden], video[hidden] { display: none; }
+  textarea { height: 90px; background: #181d2a; color: inherit; border: 1px solid #323a4e; border-radius: 7px; padding: 8px; font: 11px monospace; }
+  button { font: inherit; color: inherit; background: #1e2434; border: 1px solid #323a4e; border-radius: 7px; padding: 8px 14px; margin-right: 8px; }
+  video { display: block; width: 100vw; height: 100vh; }
+  #pad { font: 11px monospace; color: #7b8598; }
+  #pad.on { color: #2ed37e; }
+</style>
+<main>
+  <div>Two people each start this. One makes an invite, the other pastes it and sends the reply back. You will see each other's internet address.</div>
+  <div><button data-do="elsewhere">Make an invite</button><button data-do="home">Make one for this home</button></div>
+  <textarea spellcheck="false" placeholder="Paste a code here"></textarea>
+  <div><button data-do="paste">Use the pasted code</button><button data-do="copy">Copy my code</button></div>
+  <div id="state"></div>
+  <div id="pad">The other player's controller</div>
+</main>
+<video hidden muted autoplay playsinline></video>
+<script>
+const $ = (one) => document.querySelector(one);
+const say = (what, body = {}) => fetch('/' + what, { method: 'POST', body: JSON.stringify(body) }).then((answer) => answer.json());
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+window.onerror = (message, _file, line) => { say('log', { line: message + ' at ' + line }); };
+window.onunhandledrejection = (event) => { say('log', { line: String(event.reason?.stack || event.reason) }); };
+
+// What the player does.
+let code = '';
+document.onclick = async (event) => {
+  const what = event.target.dataset?.do;
+  if (what === 'copy') await navigator.clipboard.writeText(code);
+  else if (what) say(what, { text: $('textarea').value });
+};
+function show(state) {
+  if (state.code) { code = state.code; $('textarea').value = code; $('textarea').select(); }
+  if (state.text) $('#state').textContent = state.text;
+}
+function light(bytes) {
+  const on = bytes.slice(6, 8).some(Boolean) || bytes.slice(8, 12).some((stick) => Math.abs(stick - 128) > 30);
+  $('#pad').className = on ? 'on' : '';
+  $('#pad').textContent = on ? 'The other player presses ' + bytes.slice(6, 14).join(' ') : 'The other player\'s controller is at rest';
+}
+
+// The description of the host's side, as the table in src/coop/peer.rs has it.
+function offer({ port, ufrag, pass, fingerprint }) {
+  const each = (mid, media) => ['c=IN IP4 0.0.0.0', 'a=mid:' + mid, 'a=ice-ufrag:' + ufrag, 'a=ice-pwd:' + pass, 'a=fingerprint:sha-256 ' + fingerprint, 'a=setup:actpass',
+    ...(media ? ['a=rtcp-mux', 'a=sendonly', 'a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time', 'a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01', 'a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid', 'a=msid:' + mid + ' ' + mid] : [])];
+  return ['v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=group:BUNDLE v a d',
+    'm=video 9 UDP/TLS/RTP/SAVPF 114 115', ...each('v', true), 'a=extmap:6 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay', 'a=rtcp-rsize', 'a=rtcp-xr:rcvr-rtt=all',
+    'a=rtpmap:114 H264/90000', 'a=fmtp:114 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d0020', 'a=rtcp-fb:114 nack', 'a=rtcp-fb:114 nack pli',
+    'a=rtpmap:115 rtx/90000', 'a=fmtp:115 apt=114', 'a=ssrc-group:FID 1001 1002', 'a=ssrc:1001 cname:o', 'a=ssrc:1002 cname:o',
+    `a=candidate:1 1 udp 2130706431 127.0.0.1 ${port} typ host`,
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111', ...each('a', true), 'a=rtpmap:111 opus/48000/2', 'a=fmtp:111 minptime=10;useinbandfec=1;stereo=1', 'a=ssrc:1003 cname:o',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', ...each('d', false), 'a=sctp-port:5000', 'a=max-message-size:16384', ''].join('\r\n');
+}
+
+let pc = null, pad = null, ctl = null;
+async function open(with_) {
+  pc?.close();
+  const began = performance.now();
+  const mine = pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle', certificates: [await certificate] });
+  mine.onconnectionstatechange = () => say('log', { line: `page ${mine.connectionState} after ${Math.round(performance.now() - began)} ms` });
+  mine.ontrack = ({ receiver, track }) => {
+    receiver.jitterBufferTarget = 0;
+    if (track.kind !== 'video') return;
+    const video = $('video');
+    video.srcObject = new MediaStream([track]);
+    video.play();
+  };
+  pad = mine.createDataChannel('pad', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+  ctl = mine.createDataChannel('ctl', { negotiated: true, id: 1 });
+  ctl.onmessage = ({ data }) => { const said = JSON.parse(data); if (said.t === 'pong') pongs.push(performance.now() - said.at); };
+  await mine.setRemoteDescription({ type: 'offer', sdp: offer(with_) });
+  await mine.setLocalDescription();
+  const of = (name) => mine.localDescription.sdp.match(new RegExp(`a=${name}:(\\S+)`))[1];
+  say('answer', { epoch: with_.epoch, ufrag: of('ice-ufrag'), pass: of('ice-pwd') });
+}
+const certificate = RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+certificate.then((made) => say('fingerprint', { hex: made.getFingerprints()[0].value }));
+
+// The keyboard and the first controller, sent on each change and every 8 ms.
+const keys = new Set();
+const KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyS', 'KeyD', 'KeyA', 'KeyW', 'Enter', 'Escape'];
+document.addEventListener('keydown', (event) => { if (pad && KEYS.includes(event.code)) { keys.add(event.code); event.preventDefault(); } });
+document.addEventListener('keyup', (event) => keys.delete(event.code));
+let number = 0;
+setInterval(() => {
+  if (pad?.readyState !== 'open') return;
+  const bytes = new DataView(new ArrayBuffer(16)), player = [...navigator.getGamepads()].find(Boolean);
+  let buttons = KEYS.reduce((all, key, at) => all | (keys.has(key) << at), 0);
+  player?.buttons.slice(0, 16).forEach((button, at) => { buttons |= button.pressed << at; });
+  bytes.setUint8(0, 1);
+  bytes.setUint32(2, number++, true);
+  bytes.setUint16(6, buttons, true);
+  for (let at = 0; at < 4; at++) bytes.setUint8(8 + at, Math.round(127.5 + 127.5 * (player?.axes[at] ?? 0)));
+  pad.send(bytes);
+}, 8);
+
+function showPicture(on) { document.querySelector('main').hidden = on; $('video').hidden = !on; }
+
+// Measuring. Each picture carries the time it was drawn, in tenths of a
+// millisecond by the host's clock.
+const pongs = [];
+let offset = 0;
+async function measure(seconds) {
+  showPicture(true);
+  const video = $('video');
+  const trips = [];
+  for (let turn = 0; turn < 60; turn++) {
+    const asked = performance.now(), { ms } = await say('clock'), now = performance.now();
+    trips.push([now - asked, ms - (asked + now) / 2]);
+    await sleep(5);
+  }
+  trips.sort((one, other) => one[0] - other[0]);
+  offset = trips[0][1];
+  const canvas = new OffscreenCanvas(512, 56), sees = canvas.getContext('2d', { willReadFrequently: true, alpha: false }),
+    grain = new OffscreenCanvas(128, 72).getContext('2d', { willReadFrequently: true, alpha: false });
+  const pictures = [], each = [];
+  let on = true, counts = false, colours = null;
+  const seen = (now, { height, expectedDisplayTime }) => {
+    if (!on) return;
+    video.requestVideoFrameCallback(seen);
+    const scale = height / 720;
+    sees.drawImage(video, 0, 0, 512 * scale, 16 * scale, 0, 0, 512, 16);
+    if (!colours && height === 720) {
+      sees.drawImage(video, 640, 8, 240, 40, 0, 16, 240, 40);
+      colours = [0, 1, 2, 3, 4, 5].map((at) => [...sees.getImageData(at * 40 + 20, 36, 1, 1).data].slice(0, 3));
+    }
+    const row = sees.getImageData(0, 8, 512, 1).data;
+    let drawn = 0;
+    for (let bit = 0; bit < 32; bit++) if (row[(bit * 16 + 8) * 4 + 1] > 128) drawn = (drawn | (1 << bit)) >>> 0;
+    if (counts) pictures.push([now + offset, now + offset - drawn / 10, height, expectedDisplayTime + offset - drawn / 10]);
+  };
+  video.requestVideoFrameCallback(seen);
+  const trip = async () => [...(await pc.getStats()).values()].find((one) => one.type === 'remote-outbound-rtp' && one.kind === 'video')?.roundTripTime;
+  const stats = async () => [...(await pc.getStats()).values()].find((one) => one.type === 'inbound-rtp' && one.kind === 'video') ?? {};
+  // How much is left of the grain in the middle, of the 37 it is drawn with.
+  const detail = () => {
+    grain.drawImage(video, video.videoWidth * 384 / 1280, video.videoHeight / 2 - 36 * video.videoHeight / 720, video.videoWidth / 10, video.videoHeight / 10, 0, 0, 128, 72);
+    const all = grain.getImageData(0, 0, 128, 72).data.filter((_, at) => at % 4 === 1), mean = all.reduce((sum, one) => sum + one, 0) / all.length;
+    return Math.sqrt(all.reduce((sum, one) => sum + (one - mean) ** 2, 0) / all.length) / 37 * 100;
+  };
+  // Reading pictures back is slow to start.
+  detail();
+  await sleep(1500);
+  counts = true;
+  pongs.length = 0;
+  const first = await stats();
+  let before = first;
+  for (let second = 0; second < seconds; second++) {
+    await sleep(1000);
+    if (ctl?.readyState === 'open') ctl.send(JSON.stringify({ t: 'ping', n: second, at: performance.now() }));
+    const now = await stats();
+    each.push([performance.now() + offset, detail(), now.frameHeight, (now.bytesReceived - before.bytesReceived) * 8 / 1000]);
+    before = now;
+  }
+  on = false;
+  const change = (name) => (before[name] ?? 0) - (first[name] ?? 0);
+  await say('measured', { trip: await trip(), pictures, each, pongs, colours, clockTrip: trips[0][0], decoder: before.decoderImplementation, decodeMs: change('totalDecodeTime') / change('framesDecoded') * 1000,
+    held: change('jitterBufferDelay') / change('jitterBufferEmittedCount') * 1000, dropped: change('framesDropped'), freezes: change('freezeCount'), asked: change('pliCount'), nacks: change('nackCount'), keys: change('keyFramesDecoded') });
+}
+</script>
