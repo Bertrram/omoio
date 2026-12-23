@@ -38,7 +38,7 @@ pub const PASS: std::ops::RangeInclusive<usize> = 22..=64;
 pub enum What {
     /// Is this way open?
     Ask = 1,
-    /// It is, with the ask's `sent` in `echo`.
+    /// It is, with the ask's `echo` in its own.
     Answer = 2,
     /// This way is the one the host uses from now on.
     Chosen = 3,
@@ -48,7 +48,11 @@ pub enum What {
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Body {
-    /// Times are in microseconds by the sender's own clock.
+    /// `sent` is when, in microseconds by the sender's own clock. `echo` is a
+    /// number by chance that only the PC it is sent to gets to know, and in an
+    /// answer it is the one from the packet that is answered. A clock's time
+    /// won't do for that: whoever is asked at one address could work out what
+    /// was sent to another, and say it with that other as the sender.
     Probe { what: What, sent: u64, echo: u64 },
     /// Packets since the last report, and how much longer they took to come
     /// than they did then, in microseconds.
