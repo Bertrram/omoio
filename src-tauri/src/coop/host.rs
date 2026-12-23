@@ -22,7 +22,7 @@ use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, Line, Problem, Step, Who};
-use crate::core::coop::turns::{Turn, Turns, Way};
+use crate::core::coop::turns::{Turn, Turns, Way, TAKEN_BACK_AFTER};
 use crate::core::coop::words::{self, FromFriend, FromHost, Phase, Why, VERSION};
 use crate::core::pad_state::PadState;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -526,7 +526,15 @@ impl<P: Parts> Host<P> {
         // Before the game is on, the friend tries the pad.
         self.pad.hush(on.is_some() && phase != Phase::Playing);
 
-        let turn = hold(&self.turns).now();
+        let turn = {
+            let mut turns = hold(&self.turns);
+            // A pad that says nothing is one nobody plays with, though the
+            // line is up. It is the host's from then on.
+            if turns.now() == Turn::Friend && self.pad.quiet_for(now).is_none_or(|quiet| quiet >= TAKEN_BACK_AFTER) {
+                turns.pass(Turn::Host);
+            }
+            turns.now()
+        };
         let turns = self.about.way == Way::Turns && on.is_some();
         self.state.turn = turns.then_some(turn);
         if turn == Turn::Friend || linked.asked.is_some_and(|asked| now.saturating_duration_since(asked) >= ASKS_AGAIN) {

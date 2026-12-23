@@ -262,7 +262,6 @@ static SEATED: Mutex<bool> = Mutex::new(false);
 /// Cemu and Dolphin write their own files as they close. Does nothing when no
 /// friend was in it. When it fails it is done at the next start of a game or
 /// of Omoio.
-#[allow(dead_code, reason = "no session asks yet")]
 pub fn put_back(app: &AppHandle) -> Result<(), String> {
     let mut seated = SEATED.lock().unwrap_or_else(PoisonError::into_inner);
     put_back_now(app, &mut seated)
@@ -291,7 +290,6 @@ fn put_back_now(app: &AppHandle, seated: &mut bool) -> Result<(), String> {
 
 /// `put_back` as Omoio starts, for a friend Omoio was ended with. An emulator
 /// still running from then is waited for, on a thread of its own.
-#[allow(dead_code, reason = "no session asks yet")]
 pub fn put_back_left_behind(app: &AppHandle) {
     let Some(backend) =
         seat_note(app).ok().and_then(|note| FriendSeat::read(&note)).and_then(|seat| crate::backends::for_console(seat.console))

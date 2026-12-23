@@ -166,6 +166,13 @@ impl Try {
         matches!(self.host.stage, Stage::Over)
     }
 
+    /// The host passes the controller to a friend whose pad is heard.
+    fn passes(&mut self) {
+        self.pad.hear(&pad::write(&PadState::rest(), false, 1), self.now);
+        self.turns.lock().unwrap().pass(Turn::Friend);
+        self.tell(Told::Look);
+    }
+
     /// The friend holds a button.
     fn presses(&self, number: u32) -> bool {
         let state = PadState { buttons: 1, ..PadState::rest() };
@@ -367,8 +374,7 @@ fn the_controller_goes_to_the_friend_and_back() {
     one.says(FromFriend::GiveBack {});
     one.says(FromFriend::AskTurn {});
     assert!(one.state().asked);
-    one.turns.lock().unwrap().pass(Turn::Friend);
-    one.tell(Told::Look);
+    one.passes();
     assert!(one.state().turn == Some(Turn::Friend) && !one.state().asked);
     one.says(FromFriend::GiveBack {});
     assert_eq!(one.state().turn, Some(Turn::Host));
@@ -384,6 +390,26 @@ fn the_controller_goes_to_the_friend_and_back() {
 }
 
 #[test]
+fn a_friend_whose_pad_goes_silent_gives_the_controller_back() {
+    let mut one = Try::playing(Way::Turns);
+    one.passes();
+    one.wait(2_900);
+    assert_eq!(one.state().turn, Some(Turn::Friend));
+    one.wait(100);
+    assert_eq!(one.state().turn, Some(Turn::Host));
+    assert!(one.said().contains(&FromHost::Turn { now: Turn::Host }));
+    // Heard again, it is still the host's.
+    one.pad.hear(&pad::write(&PadState::rest(), false, 2), one.now);
+    one.wait(50);
+    assert_eq!(one.state().turn, Some(Turn::Host));
+
+    let mut never = Try::playing(Way::Turns);
+    never.turns.lock().unwrap().pass(Turn::Friend);
+    never.tell(Told::Look);
+    assert_eq!(never.state().turn, Some(Turn::Host), "a pad that was never heard gets no turn");
+}
+
+#[test]
 fn two_players_have_no_turns() {
     let mut one = Try::playing(Way::Two);
     one.says(FromFriend::AskTurn {});
@@ -394,7 +420,7 @@ fn two_players_have_no_turns() {
 #[test]
 fn a_line_that_goes_gives_the_controller_back_and_waits_a_minute() {
     let mut one = Try::playing(Way::Turns);
-    one.turns.lock().unwrap().pass(Turn::Friend);
+    one.passes();
     one.tell(Told::Heard(Heard::Down));
     let state = one.state();
     assert!(state.step == Step::Waiting && state.line == Some(Line::Lost) && state.seconds_left == Some(60));

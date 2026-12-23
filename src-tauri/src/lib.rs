@@ -163,6 +163,7 @@ pub fn run() {
             commands::tidy_unpacking(app.handle());
             commands::finish_moving_saves(app.handle());
             own_folders::mark(app.handle());
+            controllers::put_back_left_behind(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

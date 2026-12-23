@@ -469,17 +469,23 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
 }
 
 /// The game's emulator has ended, or never started, so what it was given for
-/// the friend goes: no pad is served or plugged in for them any more. A
-/// friend whose game never came waits for it to be started again.
+/// the friend goes: no pad is served or plugged in for them any more, and the
+/// host's own players are back in its files. A friend whose game never came
+/// waits for it to be started again.
 pub fn put_away(app: &AppHandle) {
-    let had = {
+    let seat = {
         let coop = app.state::<Coop>();
         let mut on = hold(&coop.on);
         on.game(Now::NotOn);
-        on.seat.take().is_some()
+        on.seat.take()
     };
-    if had {
+    if seat.is_some() {
+        // Served from before the friend was in the emulator's files, so it is
+        // stopped even when `put_back` has nothing to do.
         crate::dsu::stop();
+        if let Err(err) = crate::controllers::put_back(app) {
+            crate::omoio_log::line(&format!("The players from before a friend joined aren't back: {err}"));
+        }
         strip::close(app);
     }
 }
