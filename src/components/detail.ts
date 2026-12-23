@@ -293,7 +293,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           <h2 class="card-h">This game</h2>
           <div class="d-list" id="detail-list">
             ${listRow("settings", "settings-2", "Game settings", "Picture, sound and speed, for this game only")}
-            ${listRow("language", "sliders-horizontal", "Game language", "One choice for every game, in Settings")}
+            ${listRow("language", "languages", "Game language", "One choice for every game, in Settings")}
             ${listRow("packs", "puzzle", "Community packs", "Fixes and extras other players made")}
             ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
             ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
@@ -319,7 +319,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         <section class="set-card">
           <div class="d-list">
             <button class="d-row" id="detail-reveal">${icon("folder-open", "d-ico")}${rowWords("Show files")}</button>
-            <button class="d-row" id="detail-shortcut">${icon("play", "d-ico")}${rowWords("Make a desktop shortcut", "Starts this game straight from the desktop")}</button>
+            <button class="d-row" id="detail-shortcut">${icon("external-link", "d-ico")}${rowWords("Make a desktop shortcut", "Starts this game straight from the desktop")}</button>
             <button class="d-row" id="detail-remove">${icon("trash-2", "d-ico")}${rowWords("Remove from library", game.set_up ? "The game's files stay where they are" : "")}</button>
           </div>
         </section>
