@@ -1,0 +1,161 @@
+/// The rows every page under Settings is made of: a name and what it is for
+/// on the left, the control on the right, and how a change went under the
+/// name.
+export interface SettingRow {
+  row: HTMLElement;
+  right: HTMLElement;
+  /// `field` is outlined while what was said is about something wrong with it.
+  say(text: string, field?: HTMLElement): void;
+}
+
+/// A row whose second line is a machine's facts, such as an id or a path.
+export function factRow(label: string, facts: string): SettingRow {
+  const made = row(label, facts);
+  made.row.classList.add("facts");
+  return made;
+}
+
+export function row(label: string, hint = ""): SettingRow {
+  const row = document.createElement("div");
+  row.className = "setting";
+  row.innerHTML = `
+    <div>
+      <div class="setting-k"></div>
+      <div class="setting-hint"></div>
+      <div class="setting-said" role="status"></div>
+    </div>
+    <div class="row-actions"></div>
+  `;
+  row.querySelector(".setting-k")!.textContent = label;
+  row.querySelector(".setting-hint")!.textContent = hint;
+  const said = row.querySelector<HTMLElement>(".setting-said")!;
+  return {
+    row,
+    right: row.querySelector<HTMLElement>(".row-actions")!,
+    say(text, field) {
+      said.textContent = text;
+      said.classList.toggle("bad", field !== undefined);
+      if (field) field.setAttribute("aria-invalid", "true");
+      else row.querySelector("[aria-invalid]")?.removeAttribute("aria-invalid");
+    },
+  };
+}
+
+/// Puts a field in its row, saves it as it changes and says how that went.
+export function savesTo(
+  { right, say }: SettingRow,
+  field: HTMLInputElement | HTMLSelectElement,
+  save: () => Promise<unknown>,
+  failed: string
+): void {
+  field.onchange = async () => {
+    try {
+      await save();
+      say("Saved");
+    } catch (err) {
+      say(typeof err === "string" ? err : failed, field);
+    }
+  };
+  right.append(field);
+}
+
+export function select(options: { value: string; label: string }[], chosen: string): HTMLSelectElement {
+  const field = document.createElement("select");
+  field.className = "select";
+  field.append(...options.map(({ value, label }) => new Option(label, value, false, value === chosen)));
+  return field;
+}
+
+/// Goes back to where it was when the change can't be made.
+export function toggle(on: boolean, onChange: (next: boolean) => Promise<void>): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.setAttribute("role", "switch");
+  button.innerHTML = `<span class="switch-dot"></span>`;
+  let state = on;
+  const show = (next: boolean) => {
+    state = next;
+    button.className = state ? "switch on" : "switch";
+    button.setAttribute("aria-checked", String(state));
+  };
+  show(on);
+  button.onclick = async () => {
+    show(!state);
+    try {
+      await onChange(state);
+    } catch (err) {
+      console.warn("Couldn't save a setting:", err);
+      show(!state);
+    }
+  };
+  return button;
+}
+
+export function value(text: string): HTMLElement {
+  const el = document.createElement("span");
+  el.className = "cfg-v";
+  el.textContent = text;
+  return el;
+}
+
+export function button(label: string, run: (b: HTMLButtonElement) => Promise<void> | void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.className = "small-btn";
+  b.textContent = label;
+  b.onclick = () => run(b);
+  return b;
+}
+
+/// Anything that undoes something asks once more in the same button, so a
+/// misplaced click never costs anything.
+export function confirming(label: string, confirm: string, run: () => Promise<void>): HTMLButtonElement {
+  let armed = false;
+  const b = button(label, async () => {
+    if (!armed) {
+      armed = true;
+      b.textContent = confirm;
+      setTimeout(() => {
+        if (armed) {
+          armed = false;
+          b.textContent = label;
+        }
+      }, 4000);
+      return;
+    }
+    armed = false;
+    b.disabled = true;
+    try {
+      await run();
+      b.textContent = "Done";
+    } catch (err) {
+      console.warn(`Couldn't finish "${label}":`, err);
+      b.textContent = "That didn't work. Try again";
+      b.disabled = false;
+    }
+  });
+  // The second click of a double-click, before the question can be read.
+  b.addEventListener("click", (event) => event.detail > 1 && event.stopImmediatePropagation(), { capture: true });
+  b.classList.add("danger");
+  return b;
+}
+
+/// Rows in a card. A page with one card has said its name already, so that
+/// card has no heading of its own.
+export function section(title: string | null, ...children: HTMLElement[]): HTMLElement {
+  const sec = document.createElement("section");
+  sec.className = "set";
+  if (title) {
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    sec.appendChild(heading);
+  }
+  const card = document.createElement("div");
+  card.className = "set-card";
+  card.append(...children);
+  // A switch, a list or a box is announced by the name of its row.
+  for (const each of card.querySelectorAll<HTMLElement>(".setting")) {
+    const name = each.querySelector(".setting-k")!.textContent!;
+    each.querySelector(".switch, select, input")?.setAttribute("aria-label", name);
+  }
+  sec.appendChild(card);
+  return sec;
+}

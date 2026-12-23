@@ -44,15 +44,21 @@ import {
   type Toy,
   type Trophies,
 } from "../api";
+import { icon } from "../components/icons";
 import { GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
 import {
   HIDDEN_TROPHY,
-  trophyFacts,
+  trophyBar,
+  trophyGrade,
+  trophyGrades,
   trophyGroups,
   trophyNote,
   trophyPicture,
-} from "../components/trophiesSheet";
+  trophyProgress,
+  trophyWhen,
+} from "../trophies";
+import { momentText } from "../playTime";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
@@ -363,7 +369,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         }, "The button that opens it while playing. Insert or Tab on the keyboard does too.")
       );
     }
-    rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set on the Controller screen, under Layout for."));
+    rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set under Settings, Controllers, with Layout for."));
     return rows;
   }
 
@@ -734,15 +740,6 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
 
 // ---- saved games ----
 
-function formatWhen(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const mb = bytes / 1024 ** 2;
@@ -798,7 +795,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       list.append(heading(backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`));
       for (const backup of backups) {
         list.append(
-          row(`save:${backup.made}`, formatWhen(backup.made), `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
+          row(`save:${backup.made}`, momentText(backup.made), `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
             if (store.get().playing?.title_id === game.title_id) {
               kit.say("Quit the game first, then put the copy back.");
               return;
@@ -850,6 +847,9 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
     draw() {
       const { page, list } = listPage(game.title, "Trophies");
       list.append(h("p", "bp-list-note", trophyNote(trophies)));
+      if (groups.length > 0) {
+        list.append(trophyBar(trophyProgress(trophies).percent), trophyGrades(trophies.sets.flatMap((set) => set.trophies)));
+      }
       for (const group of groups) {
         list.append(heading(group.heading));
         for (const trophy of group.trophies) {
@@ -861,11 +861,19 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
             if (!pressed.delete(key)) pressed.add(key);
             kit.redraw(screen);
           };
-          const line = row(key, name, trophyFacts(trophy), secret ? press : undefined, detail);
-          const art = shown ? trophyPicture(game.title_id, group.set, trophy) : h("span");
-          art.className = "bp-row-art";
+          const line = row(key, name, trophyWhen(trophy), secret ? press : undefined, detail);
+          const art = h("span", "bp-row-art");
+          const drawn = () => (art.innerHTML = icon(shown ? "trophy" : "lock"));
+          if (shown) {
+            const own = trophyPicture(game.title_id, group.set, trophy);
+            own.onerror = drawn;
+            art.append(own);
+          } else {
+            drawn();
+          }
           line.classList.toggle("locked", !trophy.unlocked);
           line.prepend(art);
+          if (trophy.grade) line.lastElementChild!.before(trophyGrade(trophy.grade));
           list.append(line);
         }
       }

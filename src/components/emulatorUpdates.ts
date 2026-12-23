@@ -1,54 +1,7 @@
-import {
-  cancelAzaharInstall,
-  cancelCemuInstall,
-  cancelDolphinInstall,
-  cancelRpcs3Install,
-  emulatorUpdates,
-  getSettings,
-  installAzahar,
-  installCemu,
-  installDolphin,
-  installRpcs3,
-  onAzaharInstallProgress,
-  onCemuInstallProgress,
-  onDolphinInstallProgress,
-  onRpcs3InstallProgress,
-  playingGame,
-  type Console,
-  type EmulatorUpdate,
-  type InstallProgress,
-} from "../api";
+import { emulatorUpdates, getSettings, playingGame, type EmulatorUpdate } from "../api";
 import { startWaits } from "../starts";
 import { store } from "../state";
-
-/// Dolphin runs both of its consoles from one install.
-const dolphin = { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall };
-
-/// The same install each emulator gets the first time, so an update is
-/// downloaded, checked and unpacked exactly like a fresh one.
-const INSTALL: Record<
-  Console,
-  {
-    install: () => Promise<string>;
-    progress: (handler: (progress: InstallProgress) => void) => Promise<() => void>;
-    cancel: () => Promise<void>;
-  }
-> = {
-  ps3: { install: installRpcs3, progress: onRpcs3InstallProgress, cancel: cancelRpcs3Install },
-  wiiu: { install: installCemu, progress: onCemuInstallProgress, cancel: cancelCemuInstall },
-  wii: dolphin,
-  gamecube: dolphin,
-  n3ds: { install: installAzahar, progress: onAzaharInstallProgress, cancel: cancelAzaharInstall },
-};
-
-const STAGE: Record<InstallProgress["stage"], string> = {
-  checking: "Starting",
-  runtime: "Installing Microsoft's Visual C++ runtime",
-  downloading: "Downloading",
-  verifying: "Checking the download",
-  extracting: "Unpacking",
-  done: "Done",
-};
+import { INSTALL, STAGE } from "./emulatorInstall";
 
 /// Updates the emulators without asking, once each time Omoio starts, unless
 /// Settings says not to.

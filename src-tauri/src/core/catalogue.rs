@@ -389,7 +389,10 @@ pub fn pick(listings: Vec<Listing>, filter: &Filter) -> (usize, Vec<Listing>) {
             2
         };
         let runs = if best_first { tone_rank(l.status.tone) } else { 0 };
-        (rank, runs, name)
+        // Quotes, dots and hashes sort before every letter, and would fill the
+        // first screen with names nobody looks for.
+        let sign = !name.starts_with(char::is_alphanumeric);
+        (rank, runs, sign, name)
     });
 
     let total = found.len();
@@ -594,6 +597,14 @@ mod tests {
     fn a_name_starting_with_the_search_comes_first() {
         let (_, found) = pick(shelf(), &Filter { query: "rain".into(), ..Default::default() });
         assert_eq!(names(&found), ["Rain", "Heavy Rain"]);
+    }
+
+    #[test]
+    fn a_name_starting_with_a_sign_comes_after_the_rest() {
+        let mut all = shelf();
+        all[0].name = "\"Angry\" Birds".into();
+        let (_, found) = pick(all, &Filter::default());
+        assert_eq!(names(&found).last().unwrap(), &"\"Angry\" Birds");
     }
 
     #[test]

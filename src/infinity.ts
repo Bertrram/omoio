@@ -19,6 +19,7 @@ import {
   type ToyGame,
   type ToyOffer,
 } from "./api";
+import { lines } from "./components/icons";
 import { node, svg } from "./menu/dom";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Move } from "./menu/input";
 import { notice, notify, problem, type Notice } from "./menu/notices";
@@ -51,38 +52,37 @@ const COLUMNS = 4;
 type Piece = "character" | "play_set" | "round_disc" | "hex_disc";
 
 /// Each kind of piece, with the words for it, the heading of its group in
-/// the list, the order groups come in, and Omoio's own drawing of it until
-/// it has pictures: a figure on its stand, a Play Set's hexagon with a
-/// castle in it, and the two shapes of Power Disc.
+/// the list, the order groups come in, and the icon it has until
+/// Omoio has its picture.
 const PIECES: Record<Piece, { words: string; group: string; order: number; shape: string }> = {
   character: {
     words: "Character",
     group: "Characters",
     order: 0,
-    shape: `<circle cx="12" cy="5.4" r="3.2" fill="currentColor"/><path d="M8 17.6v-6.4a4 4 0 0 1 8 0v6.4z" fill="currentColor"/><ellipse cx="12" cy="20" rx="7.2" ry="2.1" fill="currentColor" opacity=".55"/>`,
+    shape: lines("user-round"),
   },
   play_set: {
     words: "Play Set",
     group: "Play Sets",
     order: 1,
-    shape: `<path d="M12 2.2 20.5 7.1v9.8L12 21.8 3.5 16.9V7.1z" fill="currentColor" opacity=".28"/><path d="M12 2.2 20.5 7.1v9.8L12 21.8 3.5 16.9V7.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.8 16.6v-5.4h1.7v1.5h1.4V9.2h2.2v3.5h1.4v-1.5h1.7v5.4z" fill="currentColor"/>`,
+    shape: lines("castle"),
   },
   hex_disc: {
     words: "Power Disc",
     group: "Hexagonal Power Discs",
     order: 2,
-    shape: `<path fill-rule="evenodd" d="M7 3.3h10l5 8.7-5 8.7H7L2 12zM8.6 6.1 5.2 12l3.4 5.9h6.8l3.4-5.9-3.4-5.9z" fill="currentColor"/><path d="M9.7 8h4.6l2.3 4-2.3 4H9.7L7.4 12z" fill="currentColor"/>`,
+    shape: lines("hexagon"),
   },
   round_disc: {
     words: "Power Disc",
     group: "Round Power Discs",
     order: 3,
-    shape: `<path fill-rule="evenodd" d="M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 2.4a7.1 7.1 0 1 0 0 14.2 7.1 7.1 0 0 0 0-14.2z" fill="currentColor"/><circle cx="12" cy="12" r="5.2" fill="currentColor"/>`,
+    shape: lines("disc"),
   },
 };
 
 /// A figure the player brought, which Omoio doesn't know until it is on.
-const UNKNOWN = `<rect x="3.5" y="3.5" width="17" height="17" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.9v.5M12 17h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`;
+const UNKNOWN = lines("circle-question-mark");
 
 /// The base's nine places, in the emulators' order and by their names:
 /// Cemu's (src/gui/EmulatedUSBDevices/EmulatedUSBDeviceFrame.cpp:110 to
@@ -114,7 +114,7 @@ const SPOTS: { name: string; full: string; where: string; takes: string; piece: 
 const HEX_EDGE = `<polygon class="toy-edge" points="50,4 90,27 90,73 50,96 10,73 10,27"/>`;
 const ROUND_EDGE = `<circle class="toy-edge" cx="50" cy="50" r="45"/>`;
 
-const BADGE_ON = `<path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+const BADGE_ON = lines("check");
 
 const GAMES: Record<NonNullable<ToyGame["game"]>, string> = {
   one: "Disney Infinity",
@@ -589,6 +589,7 @@ async function choose() {
   if (!entry) return;
   const target = place;
   const before = places[target] ?? "";
+  const picture = [pictureOf(numberOf(entry))];
   const now = placeOf(entry);
   if (now === target) return already(target);
   const where = SPOTS[target].where;
@@ -596,21 +597,21 @@ async function choose() {
     const file = entry.file;
     if (now >= 0 && !(await takeOffPlace(now))) return;
     await change(
-      { kind: "working", title: `Putting ${file.name} ${where}…` },
+      { kind: "working", title: `Putting ${file.name} ${where}…`, picture },
       async () => ({ names: await toyLoad(target, file.path), place: target, path: file.path }),
-      (names) => ({ kind: "done", title: `${names[target] || file.name} is ${where}`, detail: cameOff(before, names[target]) })
+      (names) => ({ kind: "done", title: `${names[target] || file.name} is ${where}`, detail: cameOff(before, names[target]), picture })
     );
   } else if (entry.offer) {
     // One already on, from a file the player brought, isn't made again.
     if (now >= 0) return already(now);
     const offer = entry.offer;
     await change(
-      { kind: "working", title: `Making ${offer.name}…`, detail: "A new figure, kept for next time." },
+      { kind: "working", title: `Making ${offer.name}…`, detail: "A new figure, kept for next time.", picture },
       async () => {
         const made = await toyCreate(target, offer.number, offer.series);
         return { names: made.places, place: target, path: made.path };
       },
-      (names) => ({ kind: "done", title: `${names[target] || offer.name} is ${where}`, detail: cameOff(before, names[target]) })
+      (names) => ({ kind: "done", title: `${names[target] || offer.name} is ${where}`, detail: cameOff(before, names[target]), picture })
     );
   }
 }

@@ -172,7 +172,7 @@ pub fn folder(app: &AppHandle) -> Result<PathBuf, String> {
 
 /// Whether a file is one of the player's figures. One Omoio lent for a duel
 /// isn't, wherever it was copied to.
-fn is_figure(path: &Path) -> bool {
+pub(crate) fn is_figure(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(e)))
@@ -424,7 +424,11 @@ pub struct UsedSkylander {
 /// for how far it has come. What each is comes from its own file, so ones
 /// the user brought are in it too.
 pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
-    let pictures = crate::figure_pictures::from_every_game(app);
+    let Ok(data) = data_dir(app) else {
+        return Vec::new();
+    };
+    let library = crate::core::library::Library::load(&data.join("library.json"));
+    let (pictures, symbols) = crate::collection::pictures(&data, library.games());
     let files = folder(app).ok().and_then(|dir| std::fs::read_dir(dir).ok());
     files
         .into_iter()
@@ -445,10 +449,10 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
                 kind: figures::kind(id),
                 class: figures::class(id),
                 half: figures::half(id),
-                picture: crate::figure_pictures::of_figure(&pictures, id, variant).cloned(),
+                picture: crate::collection::picture(&pictures, id, variant),
                 symbol: element.and_then(|element| {
                     let name = serde_json::to_value(element).ok()?;
-                    pictures.get(&format!("element-{}", name.as_str()?)).cloned()
+                    symbols.get(&format!("element-{}", name.as_str()?)).cloned()
                 }),
                 progress,
             })
@@ -870,7 +874,7 @@ pub fn characters(
     // Dolphin's does (backends/dolphin/portal.rs, `characters`): those, and
     // the ones read from the other emulators' makers beside them.
     let listed = listed.unwrap_or_default();
-    match from_the_others(app, &own) {
+    match from_the_others(&data_dir(app)?, &own) {
         Ok(others) => Ok(merge([listed, others].into_iter())),
         Err(_) if !listed.is_empty() => Ok(listed),
         Err(why) => Err(why),
@@ -879,8 +883,8 @@ pub fn characters(
 
 /// The characters kept from every other emulator's maker, each once by its
 /// number, in the order of the files' names.
-fn from_the_others(app: &AppHandle, own: &str) -> Result<Vec<Character>, String> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(data_dir(app)?)
+pub(crate) fn from_the_others(data: &Path, own: &str) -> Result<Vec<Character>, String> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(data)
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default();
     files.retain(|file| {
@@ -922,12 +926,16 @@ pub fn new_figure(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     Ok(dir.join(figures::free_name(name, |file| dir.join(file).exists())))
 }
 
-/// Remembers a figure as just used, so the menu lists it first.
+/// Remembers a figure as just used, so the menu lists it first, and the game
+/// it was used in, whose names its upgrades then have.
 pub fn used(app: &AppHandle, figure: &str) {
     let (Ok(dir), Some(name)) = (data_dir(app), Path::new(figure).file_name()) else {
         return;
     };
     let name = name.to_string_lossy().into_owned();
+    if let Some(playing) = app.state::<Session>().playing() {
+        crate::upgrades::used_in(&dir, &name, &playing.title_id);
+    }
     let file = dir.join("settings.json");
     let _ = Settings::edit(&file, |settings| {
         settings.recent_figures.retain(|known| *known != name);
@@ -1037,13 +1045,14 @@ fn open(app: &AppHandle) -> Result<(), String> {
         .skip_taskbar(true)
         .resizable(false)
         .content_protected(hidden_from_capture(app))
+        .focused(true)
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-    *BUILT_FOR.lock().unwrap() = Some(toy);
     cover_screen(app, &window)?;
     window.show().map_err(|e| e.to_string())?;
     let _ = window.set_focus();
+    *BUILT_FOR.lock().unwrap() = Some(toy);
     crate::session::quiet_game(app);
     Ok(())
 }

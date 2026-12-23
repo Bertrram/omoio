@@ -672,7 +672,7 @@ const RPCS3_BOOT_ERRORS: [(&[&str], &str); 4] = [
     ),
     (
         &["required firmware version is higher"],
-        "This game needs newer PS3 system software than RPCS3 has. Install a newer one on the System screen.",
+        "This game needs newer PS3 system software than RPCS3 has. Install a newer one in Settings, under Emulators.",
     ),
     (
         &["Failed to boot update"],

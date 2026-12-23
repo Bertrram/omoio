@@ -24,7 +24,8 @@ use crate::backends::EmulatorBackend;
 use crate::core::console::{Console, Features};
 use crate::core::figures;
 use crate::core::infinity::InfinityGame;
-use crate::core::library::{is_plain_id, Game};
+use crate::core::library::{is_plain_id, Game, Library};
+use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
 use crate::leftovers;
 use sha2::{Digest, Sha256};
@@ -39,6 +40,11 @@ use tauri::{AppHandle, Emitter, Manager};
 const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.4.0/omoio-portraits.exe";
 const READER_SHA256: &str = "5d507d2d47f67b29ed63fab25401e56f78b12d1f49d5734eb10d3ec727464926";
 const READER: &str = "omoio-portraits.exe";
+/// Whether the reader at `READER_URL` writes each Skylander's upgrades too
+/// (upgrades.rs) and takes the language for them. v0.4.0 does neither, and
+/// stops at an argument it doesn't know. The one after it does both, so this
+/// goes true together with its address and fingerprint.
+pub const READS_UPGRADES: bool = false;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
@@ -109,19 +115,17 @@ pub struct Pictures {
     /// Each picture's name without `.png`: `<id>-<variant>`, the variant as
     /// four hex digits.
     names: Vec<String>,
-    /// Badges this game lacks that another of the user's games had, by name,
-    /// with the file: Giants keeps the Giant badge, and a Giant goes on
-    /// Trap Team's portal too.
+    /// What this game has no picture of and another of the user's games had,
+    /// by name, with the file: Trap Team's portal takes the bottom halves of
+    /// SWAP Force's Skylanders and the Giants, and has a picture of neither,
+    /// nor of the elements.
     elsewhere: BTreeMap<String, String>,
     /// Whether there are none yet and the reader can get them from this game,
     /// so the menu and the page say where to.
     to_get: bool,
 }
 
-/// A badge for a kind of figure, which every game shows the same way.
-const BADGE: &str = "class-";
-
-fn png_names(folder: &Path) -> Vec<String> {
+pub(crate) fn png_names(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder)
         .map(|entries| {
             entries
@@ -136,47 +140,20 @@ fn png_names(folder: &Path) -> Vec<String> {
 pub fn pictures(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Result<Pictures, String> {
     let folder = folder(app, title_id)?;
     let names = png_names(&folder);
-    let mut elsewhere = BTreeMap::new();
-    let others = folder.parent().and_then(|all| std::fs::read_dir(all).ok());
-    for other in others.into_iter().flatten().flatten().map(|entry| entry.path()) {
-        for name in png_names(&other).into_iter().filter(|name| name.starts_with(BADGE) && !names.contains(name)) {
-            let file = other.join(format!("{name}.png"));
-            elsewhere.entry(name).or_insert_with(|| file.to_string_lossy().into_owned());
-        }
-    }
+    let data = data_dir(app)?;
+    let library = Library::load(&data.join("library.json"));
+    let (figures, others) = crate::collection::pictures(&data, library.games());
+    let elsewhere = figures
+        .into_iter()
+        .chain(others)
+        .filter(|(name, _)| !names.contains(name))
+        .map(|(name, file)| (name, file.to_string_lossy().into_owned()))
+        .collect();
     Ok(Pictures {
         folder: folder.to_string_lossy().into_owned(),
         to_get: names.is_empty() && game.is_some_and(|game| copies_for(game) && !locked(game)),
         names,
         elsewhere,
-    })
-}
-
-/// Every picture Omoio has read out of any of the user's games, by name,
-/// for a page that belongs to no one game. Where several games have one, it
-/// is the one of the game with the most, so most of them match.
-pub fn from_every_game(app: &AppHandle) -> BTreeMap<String, PathBuf> {
-    let all = data_dir(app).map(|dir| dir.join("figure-pictures")).and_then(|dir| std::fs::read_dir(dir).map_err(|e| e.to_string()));
-    let mut games: Vec<(PathBuf, Vec<String>)> =
-        all.into_iter().flatten().flatten().map(|entry| (entry.path(), png_names(&entry.path()))).collect();
-    games.sort_by_key(|(_, names)| names.len());
-    games
-        .into_iter()
-        .flat_map(|(folder, names)| names.into_iter().map(move |name| (name.clone(), folder.join(format!("{name}.png")))))
-        .collect()
-}
-
-/// A figure's picture among them: its own, or its plain version's, or any
-/// version's, as the portal menu picks it. A Creation Crystal's variant is
-/// its casing, so for one only its own will do.
-pub fn of_figure(pictures: &BTreeMap<String, PathBuf>, id: u16, variant: u16) -> Option<&PathBuf> {
-    let own = pictures.get(&format!("{id}-{variant:04x}"));
-    if crate::core::imaginators::is_crystal(id) {
-        return own;
-    }
-    own.or_else(|| {
-        let any = format!("{id}-");
-        pictures.range(any.clone()..).next().filter(|(name, _)| name.starts_with(&any)).map(|(_, file)| file)
     })
 }
 
@@ -426,12 +403,35 @@ impl Drop for Copying {
     }
 }
 
+static READING: AtomicBool = AtomicBool::new(false);
+
+/// A game's pictures being got, until this is dropped. One at a time, since
+/// `RUNNING` and `CANCEL` belong to a single read and a second one would
+/// leave the first with no way to be stopped.
+struct Reading;
+
+impl Reading {
+    fn begin() -> Result<Self, String> {
+        if READING.swap(true, Ordering::Relaxed) {
+            return Err("Omoio is already getting a game's figure pictures. Try again when that is done.".to_string());
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READING.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Reads the figures' pictures out of the game and keeps them, in place of
 /// any from before, and says how many there are. Progress goes out as
 /// `figure-pictures` events. A game whose own files can't be read gets a
 /// temporary copy first, once `copy` says the user agreed to it, and the
 /// copy is deleted again whatever happens.
 pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Game, copy: bool) -> Result<Got, String> {
+    let _reading = Reading::begin()?;
     // The reader takes a PS3 game's folder only. A plain disc image is
     // copied from (backends/rpcs3/image_copy.rs); an encrypted one can't be
     // read without its key, so the reader isn't fetched for nothing.
@@ -466,15 +466,36 @@ pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Ga
     .map_err(|e| e.to_string())?
 }
 
+/// The language to read the upgrades' texts in: the one games start in, or
+/// English, as the rest of Omoio is, where the player picked none or no
+/// Skylanders game has it. By the reader's names (its README, "Upgrades").
+fn upgrade_language(picked: Option<&str>) -> &'static str {
+    match picked {
+        Some("de") => "de",
+        Some("fr") => "fr",
+        Some("es") => "es",
+        Some("it") => "it",
+        Some("nl") => "nl",
+        Some("da") => "da",
+        Some("sv") => "sv",
+        Some("no") => "no",
+        Some("fi") => "fi",
+        Some("pt-pt" | "pt-br") => "pt",
+        _ => "en",
+    }
+}
+
 fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
     let fresh = folder.with_extension("new");
     let _ = std::fs::remove_dir_all(&fresh);
+    let picked = data_dir(app).ok().and_then(|dir| Settings::load(&dir.join("settings.json")).game_language);
     let mut child = run(reader)
         .arg("pictures")
         .arg(copy)
         .arg(&fresh)
+        .args(READS_UPGRADES.then(|| upgrade_language(picked.as_deref())))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -508,6 +529,9 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         let said = said.trim();
         return Err(if said.is_empty() { "Couldn't read the pictures out of the game." } else { said }.to_string());
     }
+    if READS_UPGRADES {
+        crate::upgrades::note_none(game, &fresh);
+    }
     let _ = std::fs::remove_dir_all(folder);
     std::fs::rename(&fresh, folder).map_err(|_| "Couldn't keep the pictures in Omoio's folder.".to_string())?;
     Ok(written)
@@ -526,18 +550,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_figure_gets_its_own_picture_or_its_plain_ones() {
-        let names = ["1-1801", "16-0000", "16-1801", "160-0000", "680-0002"];
-        let pictures = names.map(|name| (name.to_string(), PathBuf::from(name))).into();
-        let of = |id, variant| of_figure(&pictures, id, variant).and_then(|file| file.to_str());
-        assert_eq!(of(16, 0x1801), Some("16-1801"));
-        assert_eq!(of(16, 0x2805), Some("16-0000"));
-        assert_eq!(of(1, 0), Some("1-1801"));
-        assert_eq!(of(17, 0), None);
-        assert_eq!(of(680, 3), None, "a crystal's variant is its casing");
-    }
-
-    #[test]
     fn only_plain_ids_become_folders() {
         assert!(is_plain_id("WUD87E51FD0F7F95"));
         assert!(is_plain_id("0005000010140400"));
@@ -546,8 +558,33 @@ mod tests {
     }
 
     #[test]
+    fn the_first_reader_with_upgrades_switches_them_on() {
+        assert_eq!(READS_UPGRADES, !READER_URL.contains("/v0.4.0/"));
+    }
+
+    #[test]
+    fn upgrades_are_read_in_the_language_games_start_in() {
+        // The reader's own names for them.
+        let reads = ["en", "fr", "de", "es", "it", "nl", "da", "sv", "no", "fi", "pt", "es-mx"];
+        for language in &crate::core::language::LANGUAGES {
+            assert!(reads.contains(&upgrade_language(Some(language.id))), "{}", language.id);
+        }
+        assert_eq!(upgrade_language(Some("da")), "da");
+        assert_eq!(upgrade_language(Some("ja")), "en", "no Skylanders game has it");
+        assert_eq!(upgrade_language(None), "en");
+    }
+
+    #[test]
     fn the_fingerprint_is_sha256_in_hex() {
         assert_eq!(fingerprint(b"hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    }
+
+    #[test]
+    fn one_game_s_pictures_are_read_at_a_time() {
+        let first = Reading::begin().unwrap();
+        assert!(Reading::begin().is_err());
+        drop(first);
+        assert!(Reading::begin().is_ok(), "a refused read leaves the way free too");
     }
 
     #[test]

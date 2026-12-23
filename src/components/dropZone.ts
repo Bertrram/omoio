@@ -1,4 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { icon } from "./icons";
 import { importDropped, importing } from "./importSheet";
 import { store } from "../state";
 
@@ -12,9 +13,7 @@ export async function watchForDroppedGames(): Promise<void> {
   overlay.className = "drop-over";
   overlay.innerHTML = `
     <div class="drop-card">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-        <path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>
-      </svg>
+      ${icon("download")}
       <div class="drop-t">Drop to import</div>
       <div class="drop-s">A game folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.</div>
     </div>

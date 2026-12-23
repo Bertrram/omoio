@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { UsedSkylander } from "./api";
-import { image, node, svg } from "./menu/dom";
+import { centreHalf, image, node, svg } from "./menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { playTimeText, whenText } from "./playTime";
 
@@ -31,11 +31,11 @@ export function sortSkylanders(all: UsedSkylander[], sort: SkylanderSort): UsedS
   return [...all].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
-function dayOf([year, month, day]: [number, number, number]): Date {
+export function dayOf([year, month, day]: [number, number, number]): Date {
   return new Date(year, month - 1, day);
 }
 
-/// Its own picture from the player's game, or else Omoio's drawing of its
+/// Its own picture from the player's game, or else the icon of its
 /// element, in the element's colour.
 export function skylanderPicture(figure: UsedSkylander): HTMLElement {
   const spot = node("span", `sky-art tint-${figure.element ?? "none"}`);
@@ -47,6 +47,7 @@ export function skylanderPicture(figure: UsedSkylander): HTMLElement {
   const picture = image(convertFileSrc(figure.picture));
   picture.loading = "lazy";
   picture.onerror = () => (spot.innerHTML = drawing);
+  if (figure.half) centreHalf(picture, figure.half);
   spot.appendChild(picture);
   return spot;
 }
@@ -80,34 +81,14 @@ export function skylanderFacts(figure: UsedSkylander): [string, string][] {
   return facts.filter((fact): fact is [string, string] => fact[1] !== null);
 }
 
-/// The upgrades it can buy and whether each is bought, by the order the
-/// game's own list has them in: the figure keeps no names.
-export function skylanderUpgrades(figure: UsedSkylander): [string, string][] {
-  const { upgrades, path } = figure;
-  if (!upgrades) return [];
-  const list = (label: string, bought: boolean[]): [string, string][] =>
-    bought.map((has, at) => [`${label} ${at + 1}`, has ? "Bought" : "Not bought"]);
-  const side = { left: "Left path", right: "Right path" };
-  const wowPow = figure.class === "sensei" || figure.class === "villain_sensei" ? "Sky-Chi" : "Wow Pow";
-  return [
-    ["Upgrade path", path ? side[path] : "Not chosen yet"],
-    ...list("Upgrade", upgrades.basic),
-    ...(path ? list(`${side[path]} upgrade`, upgrades.path) : []),
-    ...(path && upgrades.other_path.includes(true)
-      ? list(`${side[path === "left" ? "right" : "left"]} upgrade`, upgrades.other_path)
-      : []),
-    ["Soul Gem", upgrades.soul_gem ? "Bought" : "Not bought"],
-    // Only the later games sell it, so not having one says nothing.
-    ...(upgrades.wow_pow ? [[wowPow, "Bought"] as [string, string]] : []),
-  ];
-}
-
 /// Why something a player would look for isn't there.
 export function skylanderNote(figure: UsedSkylander): string | null {
   if (figure.half === "bottom") return "A SWAP Force Skylander's level, gold and time are kept in its top half.";
   if (figure.kind === "crystal") return "Omoio can't read an Imaginator's level or upgrades yet.";
   return null;
 }
+
+export const SKYLANDERS_UNREAD = "Couldn't read your Skylanders.";
 
 export const NO_SKYLANDERS = [
   "No Skylanders used yet",

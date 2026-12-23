@@ -1,5 +1,5 @@
-import type { BigPictureState, Console, Game, Listing, Playing, UsedSkylander } from "./api";
-import type { LibrarySort } from "./playTime";
+import type { BigPictureState, Console, EmulatorVersion, Game, Listing, Playing } from "./api";
+import { LIBRARY_SORTS, type LibrarySort } from "./playTime";
 
 /// A catalogue title opened in the side panel.
 export interface CatalogueSelection {
@@ -20,9 +20,13 @@ export interface CatalogueChoice {
   limit: number;
 }
 
+/// Every game, from A to Z.
+export const NO_FILTER = { console: null, region: "", runs: "", hideDemos: false, sort: "" };
+
 export type ViewId =
   | "library"
   | "skylanders"
+  | "trophies"
   | "catalogue"
   | "homebrew"
   | "controller"
@@ -32,8 +36,21 @@ export type ViewId =
   | "logs"
   | "settings";
 
-interface AppState {
+/// The pages under Settings that views/settings.ts draws. The others there,
+/// such as Controllers, are views of their own.
+export type SettingsPage = "general" | "toys" | "covers" | "files" | "about";
+
+export interface AppState {
   view: ViewId;
+  /// The page shown while `view` is "settings".
+  settingsPage: SettingsPage;
+  /// The search over every page under Settings.
+  settingsSearch: string;
+  /// Whether Skylanders is among the places, asked of the backend.
+  showsSkylanders: boolean;
+  /// Which emulators are installed. `undefined` until they have been looked
+  /// for.
+  emulators: EmulatorVersion[] | undefined;
   /// `undefined` until the first check comes back. `null` means it came back
   /// and there is nothing installed, which reads very differently.
   rpcs3Version: string | null | undefined;
@@ -46,8 +63,6 @@ interface AppState {
   /// The one console the library shows, or every console.
   libraryConsole: Console | null;
   librarySort: LibrarySort;
-  /// The Skylander open in the side panel, if any.
-  skylander: UsedSkylander | null;
   /// The catalogue has its own, over every PS3 game rather than yours.
   catalogueQuery: string;
   /// What the catalogue is narrowed to and sorted by.
@@ -69,9 +84,6 @@ interface AppState {
   bigPicture: boolean;
   /// The running game is off the screen, waiting behind Big Picture.
   suspended: boolean;
-  /// How many times a redraw was asked for, so what is drawn only when it
-  /// changed is drawn again too.
-  redraws: number;
 }
 
 type Listener = (state: AppState) => void;
@@ -83,22 +95,18 @@ type Listener = (state: AppState) => void;
 class Store {
   private state: AppState = {
     view: "library",
+    settingsPage: "general",
+    settingsSearch: "",
+    showsSkylanders: false,
+    emulators: undefined,
     rpcs3Version: undefined,
     firmwareVersion: undefined,
     games: undefined,
     search: "",
     libraryConsole: null,
-    librarySort: "usual",
-    skylander: null,
+    librarySort: LIBRARY_SORTS.find(({ value }) => value === localStorage.getItem("library-sort"))?.value ?? "last",
     catalogueQuery: "",
-    catalogueFilter: {
-      console: null,
-      region: "",
-      runs: "",
-      hideDemos: false,
-      sort: "",
-      limit: CATALOGUE_PAGE,
-    },
+    catalogueFilter: { ...NO_FILTER, limit: CATALOGUE_PAGE },
     controllerScope: "",
     catalogueSelected: null,
     notice: null,
@@ -109,7 +117,6 @@ class Store {
     selected: null,
     bigPicture: false,
     suspended: false,
-    redraws: 0,
   };
   private listeners = new Set<Listener>();
 
@@ -117,9 +124,35 @@ class Store {
     return this.state;
   }
 
+  /// Controllers opens on the layout for every game. A game's own page asks
+  /// for that game's after.
   setView(view: ViewId): void {
-    if (view === this.state.view) return;
-    this.state = { ...this.state, view };
+    if (view === this.state.view && !this.state.settingsSearch && !this.state.controllerScope) return;
+    this.state = { ...this.state, view, settingsSearch: "", controllerScope: "" };
+    this.notify();
+  }
+
+  openSettings(settingsPage: SettingsPage): void {
+    const { view, settingsPage: shown, settingsSearch } = this.state;
+    if (view === "settings" && settingsPage === shown && !settingsSearch) return;
+    this.state = { ...this.state, view: "settings", settingsPage, settingsSearch: "" };
+    this.notify();
+  }
+
+  setSettingsSearch(settingsSearch: string): void {
+    this.state = { ...this.state, settingsSearch };
+    this.notify();
+  }
+
+  /// A place that is gone can't be the one on screen.
+  setShowsSkylanders(showsSkylanders: boolean): void {
+    const view = !showsSkylanders && this.state.view === "skylanders" ? "library" : this.state.view;
+    this.state = { ...this.state, showsSkylanders, view };
+    this.notify();
+  }
+
+  setEmulators(emulators: EmulatorVersion[]): void {
+    this.state = { ...this.state, emulators };
     this.notify();
   }
 
@@ -151,19 +184,19 @@ class Store {
   }
 
   setLibrarySort(librarySort: LibrarySort): void {
+    localStorage.setItem("library-sort", librarySort);
     this.state = { ...this.state, librarySort };
     this.notify();
   }
 
-  setSkylander(skylander: UsedSkylander | null): void {
-    this.state = { ...this.state, skylander };
-    this.notify();
-  }
+  /// How many times that has been asked for, for a page kept as it is while
+  /// nothing it was drawn from changes.
+  redraws = 0;
 
   /// Redraw without anything having changed. The catalogue needs it after
   /// fetching the list, where the state is the same but the answer is not.
   redraw(): void {
-    this.state = { ...this.state, redraws: this.state.redraws + 1 };
+    this.redraws++;
     this.notify();
   }
 

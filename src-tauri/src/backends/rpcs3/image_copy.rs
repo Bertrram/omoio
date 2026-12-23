@@ -27,6 +27,7 @@ fn files_for(game: Game) -> Option<&'static [&'static str]> {
             "USRDIR/misc/ui_collection_champions.bld",
             "USRDIR/misc/ui_cardgame_handselect_streaming.bld",
             "USRDIR/level/level_008_islandtown.bld",
+            "USRDIR/permanent/global.bld",
         ],
         Game::SwapForce => &["PARAM.SFO", "USRDIR/archives/characterillustrations.pak"],
         Game::TrapTeam => &[
@@ -37,6 +38,40 @@ fn files_for(game: Game) -> Option<&'static [&'static str]> {
         ],
         _ => return None,
     })
+}
+
+/// Where the games whose upgrades the reader knows keep the characters: what
+/// each one's upgrades are, and their icons.
+const CHARACTERS: [&str; 3] = ["PS3_GAME", "USRDIR", "character"];
+
+/// The files in it the reader reads for the upgrades (its src/upgrades.rs,
+/// `Characters::find`): each character's two archives, the shortest named of
+/// those with its number, and the prices in Trap Team. That is 1.9 GB of the
+/// folder's 2.7 in Giants and 2.7 of 6.0 in Trap Team. The rest are the same
+/// characters in other colours, enemies, scenes, and the villains, which
+/// have numbers from 1000 on as the swappers' bottoms do, but no `_bot`.
+fn characters(image: &mut (impl Read + Seek), game: Game) -> Vec<String> {
+    if !matches!(game, Game::Giants | Game::TrapTeam) {
+        return Vec::new();
+    }
+    let mut names = iso9660::names(image, &CHARACTERS);
+    let stems: Vec<String> = names.iter().map(|name| stem(name)).collect();
+    names.retain(|name| {
+        let own = stem(name);
+        let bottom = own.ends_with("_bot");
+        let numbered = own
+            .split_once('_')
+            .and_then(|(number, _)| number.parse::<u16>().ok())
+            .is_some_and(|number| bottom || !(1000..2000).contains(&number));
+        let scene = own.ends_with("_musicmini") || own.ends_with("_stream");
+        let variant = stems.iter().any(|plain| own.strip_prefix(plain.as_str()).is_some_and(|rest| rest.starts_with('_')));
+        own == "init_setup" || (numbered && !scene && !variant)
+    });
+    names
+}
+
+fn stem(name: &str) -> String {
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_ascii_lowercase()
 }
 
 /// What a player is told for an image whose files are encrypted.
@@ -51,16 +86,22 @@ pub fn encrypted(image: &Path) -> bool {
 }
 
 /// The files of `game` that are in the image, each with where it lies.
-fn found(image: &mut (impl Read + Seek), game: Game) -> Option<Vec<(&'static str, iso9660::Entry)>> {
-    let found: Vec<_> = files_for(game)?
-        .iter()
-        .filter_map(|&path| {
-            let names: Vec<&str> = std::iter::once("PS3_GAME").chain(path.split('/')).collect();
-            iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry))
-        })
-        .collect();
+fn found(image: &mut (impl Read + Seek), game: Game) -> Option<Vec<(String, iso9660::Entry)>> {
+    let mut find = |path: String| {
+        let names: Vec<&str> = std::iter::once("PS3_GAME").chain(path.split('/')).collect();
+        iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry))
+    };
+    let mut found: Vec<_> = files_for(game)?.iter().filter_map(|&path| find(path.to_string())).collect();
     // PARAM.SFO and at least one file with pictures.
-    (found.len() >= 2).then_some(found)
+    if found.len() < 2 {
+        return None;
+    }
+    for name in characters(image, game) {
+        let path = format!("USRDIR/character/{name}");
+        let names: Vec<&str> = CHARACTERS.into_iter().chain([name.as_str()]).collect();
+        found.extend(iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry)));
+    }
+    Some(found)
 }
 
 /// The room the copy takes, `None` when the image isn't one to copy from.
@@ -83,7 +124,7 @@ pub fn make(image: &Path, game: Game, into: &Path, progress: &dyn Fn(u32), cance
     let mut done = 0u64;
     let mut buffer = vec![0u8; 1 << 20];
     for (path, entry) in files {
-        let to = folder.join("PS3_GAME").join(path);
+        let to = folder.join("PS3_GAME").join(&path);
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).map_err(|_| CANT.to_string())?;
         }
@@ -117,6 +158,40 @@ mod tests {
         assert!([Game::Spyro, Game::Giants, Game::SwapForce, Game::TrapTeam]
             .iter()
             .all(|&game| files_for(game).is_some_and(|files| files[0] == "PARAM.SFO")));
+    }
+
+    #[test]
+    fn an_image_of_giants_gives_each_characters_own_archives_too() {
+        let mut disc = std::io::Cursor::new(crate::core::ps3_image::tests::disc(&[
+            ("PS3_GAME/PARAM.SFO", b"sfo"),
+            ("PS3_GAME/USRDIR/misc/ui_collection_champions.bld", b"pictures"),
+            ("PS3_GAME/USRDIR/permanent/global.bld", b"prices"),
+            ("PS3_GAME/USRDIR/character/900_someone.bld", b"script"),
+            ("PS3_GAME/USRDIR/character/900_Someone.arc", b"icons"),
+            ("PS3_GAME/USRDIR/character/900_someone_dark.arc", b"the same in dark"),
+            ("PS3_GAME/USRDIR/character/900_musicmini.bld", b"music"),
+            ("PS3_GAME/USRDIR/character/an_enemy.bld", b"enemy"),
+            ("PS3_GAME/USRDIR/character/1000_a_villain.bld", b"villain"),
+            ("PS3_GAME/USRDIR/character/1000_someone_bot.bld", b"half"),
+            ("PS3_GAME/USRDIR/character/3099_another.bld", b"script"),
+            ("PS3_GAME/USRDIR/character/init_setup.bld", b"prices"),
+        ]));
+        let mut names: Vec<String> = found(&mut disc, Game::Giants).unwrap().into_iter().map(|(path, _)| path).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "PARAM.SFO",
+                "USRDIR/character/1000_someone_bot.bld",
+                "USRDIR/character/3099_another.bld",
+                "USRDIR/character/900_Someone.arc",
+                "USRDIR/character/900_someone.bld",
+                "USRDIR/character/init_setup.bld",
+                "USRDIR/misc/ui_collection_champions.bld",
+                "USRDIR/permanent/global.bld",
+            ]
+        );
+        assert!(characters(&mut disc, Game::SwapForce).is_empty(), "the reader knows none of its upgrades");
     }
 
     #[test]

@@ -18,10 +18,10 @@ export function isStarting(): boolean {
 }
 
 /// Whether a start is under way, or waits for its player's answer to
-/// something on screen, which is marked with `data-start-waits`. The game's
-/// panel keeps what it held when hidden.
+/// something on screen, which is marked with `data-start-waits`. A game's
+/// page and the library keep what they held when hidden.
 export function startWaits(): boolean {
   if (isStarting()) return true;
   const marked = document.querySelectorAll("[data-start-waits]");
-  return [...marked].some((element) => !element.closest(".detail.hidden"));
+  return [...marked].some((element) => !element.closest(".gone"));
 }

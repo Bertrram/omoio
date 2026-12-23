@@ -30,6 +30,13 @@
   border-top: 1px solid var(--line);
 }
 
+/* As with the portal's columns (portal.css). */
+@media (max-width: 1200px) {
+  .toy-body {
+    zoom: 0.75;
+  }
+}
+
 /* ---- the base ---- */
 
 /* The hexagon above, Player One's pad and Player Two's below it, each with
@@ -485,7 +492,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  /* Clear of the ring around the place picked. */
+  gap: 8px;
   width: calc(var(--size) + 14px);
   padding: 0;
   background: none;
@@ -642,3 +650,17 @@
 .toy-minifigure { --tint: var(--ink); }
 .toy-vehicle { --tint: var(--brand-text); }
 .toy-blank_tag { --tint: var(--brand-lit); }
+
+/* A minifigure's own tile while Omoio has no picture of it. */
+.toy-made {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+/* From its left edge, where the initials are. */
+.toy-made svg {
+  display: block;
+  height: 100%;
+  aspect-ratio: 16 / 9;
+}

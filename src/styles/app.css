@@ -3,6 +3,10 @@
   margin: 0;
   padding: 0;
 }
+/* Whatever a rule gives a thing to be laid out with, hidden means gone. */
+[hidden] {
+  display: none !important;
+}
 html,
 body {
   height: 100%;
@@ -11,7 +15,7 @@ body {
   background: var(--void);
   color: var(--ink);
   font-family: var(--ui);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
@@ -24,15 +28,112 @@ button {
   cursor: pointer;
 }
 :focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 3px;
+  border-radius: var(--r-s);
 }
+/* Movement goes, fades and changes of colour stay. */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition-property: opacity, color, background-color, border-color !important;
   }
+}
+
+/* ---------- buttons ---------- */
+.btn,
+.small-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  background: var(--raise);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-fast) ease,
+    color var(--t-fast) ease,
+    transform var(--t-press) var(--ease-out);
+}
+.btn:active,
+.small-btn:active {
+  transform: scale(0.97);
+}
+.btn.solid {
+  background: var(--brand);
+  border-color: transparent;
+  color: var(--on-brand);
+}
+.btn[disabled],
+.small-btn[disabled] {
+  background: var(--raise);
+  border-color: var(--line2);
+  color: var(--dim);
+  pointer-events: none;
+}
+.small-btn.wide {
+  display: flex;
+  width: 100%;
+}
+.btn.danger,
+.small-btn.danger {
+  color: var(--bad-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover,
+  .small-btn:hover {
+    background: var(--raise2);
+  }
+  .btn.solid:hover {
+    background: var(--brand-press);
+  }
+}
+
+/* ---------- fields ---------- */
+.select,
+.number,
+.text-in {
+  height: 34px;
+  padding: 0 10px;
+  background: var(--void);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.select {
+  padding-right: 30px;
+  appearance: none;
+  background: var(--void) var(--chevron) no-repeat right 9px center / 14px;
+  text-overflow: ellipsis;
+}
+.select option {
+  background: var(--raise);
+}
+.select:focus,
+.number:focus,
+.text-in:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+.number {
+  width: 84px;
+  font-family: var(--mono);
+}
+.text-in.search {
+  width: 100%;
+}
+.text-in::placeholder {
+  color: var(--dim);
 }
 
 /* ---------- app shell ---------- */
@@ -42,207 +143,362 @@ button {
   flex-direction: column;
 }
 
-.titlebar {
-  height: 38px;
-  flex: 0 0 38px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
+.top {
+  height: var(--bar);
+  flex: none;
   display: flex;
   align-items: center;
-  padding-left: 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding-left: var(--s4);
   user-select: none;
+}
+.top-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.mark {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+/* The bar's own text is part of what moves the window. */
+.top .mark,
+.top .wordmark span {
+  pointer-events: none;
 }
 .wordmark {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  gap: var(--s2);
+  margin-right: var(--s4);
+  font-size: 15px;
+  font-weight: 650;
 }
-.wordmark svg {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
-.tb-spacer {
-  flex: 1;
-}
-.tb-big {
+.places {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  margin-right: 8px;
-  padding: 0 11px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r);
+  height: 100%;
+  gap: 2px;
+}
+.place {
+  position: relative;
+  height: 100%;
+  padding: 0 var(--s3);
   color: var(--mute);
-  font-size: 12px;
   font-weight: 600;
-  transition:
-    background-color 0.12s,
-    color 0.12s,
-    border-color 0.12s,
-    transform 0.12s var(--ease-out);
+  transition: color var(--t-fast) ease;
 }
-.tb-big svg {
-  width: 14px;
-  height: 14px;
+.place:active {
+  background: var(--hover);
 }
-.tb-big:hover {
-  background: var(--raise);
-  border-color: var(--brand);
+.place[aria-current] {
   color: var(--ink);
 }
-.tb-big:active {
-  transform: scale(0.96);
+.place[aria-current]::after {
+  content: "";
+  position: absolute;
+  left: var(--s3);
+  right: var(--s3);
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--brand);
+}
+.place:focus-visible,
+.rail-item:focus-visible {
+  outline-offset: -2px;
+}
+.top-actions {
+  margin-left: auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.top-pad {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r);
+  color: var(--mute);
+  font-size: var(--fs-small);
+  transition:
+    background-color var(--t-fast) ease,
+    color var(--t-fast) ease;
+}
+.top-pad .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--go);
+}
+.top-pad-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.top-pad.none,
+.top-pad.none .ico {
+  color: var(--dim);
+}
+.top-pad:active {
+  background: var(--held);
+}
+.top-win {
+  display: flex;
+  height: 100%;
+  margin-left: var(--s2);
 }
 .tb-btn {
   width: 44px;
-  height: 38px;
+  height: 100%;
   display: grid;
   place-items: center;
   color: var(--mute);
-  transition: background 0.12s, color 0.12s;
+  transition:
+    background-color var(--t-fast) ease,
+    color var(--t-fast) ease;
 }
-.tb-btn:hover {
-  background: var(--raise);
-  color: var(--ink);
+.tb-btn:focus-visible {
+  outline-offset: -2px;
 }
-.tb-btn.close:hover {
-  background: var(--close);
-  color: var(--on-brand);
+.tb-btn .ico {
+  width: 14px;
+  height: 14px;
 }
-.tb-btn svg {
-  width: 10px;
-  height: 10px;
+@media (hover: hover) and (pointer: fine) {
+  .place:hover,
+  .top-pad:hover,
+  .tb-btn:hover {
+    color: var(--ink);
+  }
+  .top-pad:hover,
+  .tb-btn:hover {
+    background: var(--hover);
+  }
+  .tb-btn.close:hover {
+    background: var(--close);
+    color: var(--on-brand);
+  }
+}
+@media (max-width: 1159px) {
+  .wide-only {
+    display: none;
+  }
+  .top-btn {
+    width: 34px;
+    padding: 0;
+  }
 }
 
+/* The side panel waits outside the right edge, which mustn't count as page. */
 .shell {
   position: relative;
+  overflow: clip;
   flex: 1;
   display: flex;
   min-height: 0;
 }
 
-/* ---------- sidebar ---------- */
-.side {
-  width: 212px;
-  flex: 0 0 212px;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
+/* ---------- rail ---------- */
+.rail {
+  width: var(--rail);
+  flex: none;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 10px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
 }
-.nav-label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+.rail-head {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3) var(--s3) var(--s2);
+}
+/* What the catalogue is narrowed to, each under its name. */
+.rail-fields {
+  display: grid;
+  gap: var(--s3);
+  overflow-y: auto;
+  padding: var(--s1) var(--s3) var(--s4);
+}
+.rail-field {
+  display: grid;
+  gap: var(--s1);
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+.rail-fields .link-btn {
+  justify-self: start;
+  padding: var(--s1) 0;
+}
+.rail-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.rail-foot {
+  padding: var(--s2) var(--s4);
+  border-top: 1px solid var(--line);
+}
+.rail-foot .rawg-credit {
+  margin: 0;
+}
+.rail-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 var(--s2) var(--s3);
+  scroll-padding: var(--s2);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+.rail-h {
+  padding: var(--s4) var(--s2) 6px;
   color: var(--dim);
-  padding: 0 8px;
-  margin: 16px 0 6px;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
-.nav-label:first-child {
-  margin-top: 2px;
-}
-.nav-item {
+.rail-item {
+  position: relative;
   width: 100%;
+  height: 38px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 8px;
+  padding: 0 var(--s2);
   border-radius: var(--r);
   color: var(--mute);
+  font-size: 13px;
   text-align: left;
-  transition:
-    background 0.12s,
-    color 0.12s,
-    transform 0.12s var(--ease-out);
 }
-.nav-item:active {
-  transform: scale(0.98);
+/* Two lines, as the ends are what tells one Skylanders game from another. */
+.rail-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
-.nav-item:hover {
+.rail-n {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  font-weight: 400;
+}
+.thumb {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 27px;
+  overflow: hidden;
+  border-radius: 4px;
   background: var(--raise);
+}
+.thumb svg,
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* No files here, or on a drive that is out. */
+.rail-item.off {
+  color: var(--dim);
+}
+.rail-item.off .thumb {
+  opacity: 0.45;
+  filter: saturate(0.35);
+}
+.rail-item[aria-current] {
+  background: var(--brand-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.rail-item[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--s2));
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--brand);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rail-item:hover {
+    color: var(--ink);
+  }
+  .rail-item:not([aria-current]):hover {
+    background: var(--hover);
+  }
+}
+.rail-item:not([aria-current]):active {
+  background: var(--held);
   color: var(--ink);
 }
-.nav-item.on {
-  background: var(--brand-soft);
-  color: var(--brand-text);
-}
-.nav-item.on .nav-ico {
-  color: var(--brand);
-}
-/* While a game runs. Marked rather than disabled, so the keyboard still
-   reaches them and a screen reader says they can't be used. */
-.nav-item[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: default;
-}
-.nav-item[aria-disabled="true"]:hover {
-  background: none;
-  color: var(--mute);
-}
-.nav-item[aria-disabled="true"]:active {
-  transform: none;
-}
-.nav-note {
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--dim);
-  padding: 10px 8px 0;
-}
-.nav-ico {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
-  color: var(--dim);
+
+/* A low window has room for every page under Settings. */
+@media (max-height: 680px) {
+  .rail-item {
+    height: 32px;
+  }
+  .rail-h {
+    padding-top: var(--s3);
+  }
 }
 
-.side-foot {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.stat {
+/* One of a few, side by side. Five consoles take two lines. */
+.seg {
   display: flex;
-  justify-content: space-between;
-  padding: 3px 8px;
-  font-size: 11px;
-}
-.stat span:first-child {
-  color: var(--dim);
-}
-.stat span:last-child {
-  font-family: var(--mono);
-  color: var(--mute);
-}
-.import-btn {
-  width: 100%;
-  margin-top: 10px;
-  padding: 9px;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  background: var(--void);
+  border: 1px solid var(--line);
   border-radius: var(--r);
-  background: var(--brand);
-  color: var(--on-brand);
+}
+.seg button {
+  flex: 1 0 auto;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 4px;
+  color: var(--mute);
+  font-size: var(--fs-small);
   font-weight: 600;
-  font-size: 12.5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  transition: transform 0.1s ease-out, background 0.12s;
+  white-space: nowrap;
+  transition: color var(--t-fast) ease;
 }
-.import-btn:hover {
-  background: var(--brand-lit);
+.seg button:active {
+  background: var(--hover);
 }
-.import-btn:active {
-  transform: scale(0.975);
+.seg button[aria-pressed="true"] {
+  background: var(--raise2);
+  box-shadow: 0 0 0 1px var(--line2);
+  color: var(--ink);
 }
-.import-btn svg {
-  width: 14px;
-  height: 14px;
+@media (hover: hover) and (pointer: fine) {
+  .seg button:hover {
+    color: var(--ink);
+  }
 }
 
 /* ---------- main ---------- */
@@ -252,50 +508,57 @@ button {
   display: flex;
   flex-direction: column;
 }
-.topbar {
-  height: 52px;
-  flex: 0 0 52px;
-  border-bottom: 1px solid var(--line);
+.stage-h {
+  flex: none;
+  min-height: 34px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 18px;
+  gap: var(--s4);
+  margin: var(--s5) var(--s5) var(--s4);
 }
 .view-title {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--fs-title);
+  font-weight: 650;
   letter-spacing: -0.01em;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .view-sub {
-  font-size: 11.5px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--dim);
   font-family: var(--mono);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .search {
-  margin-left: auto;
   position: relative;
-  width: 250px;
 }
 .search input {
   width: 100%;
-  padding: 6.5px 10px 6.5px 30px;
-  background: var(--raise);
-  border: 1px solid var(--line);
+  height: 34px;
+  padding: 0 10px 0 32px;
+  background: var(--void);
+  border: 1px solid var(--edge);
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .search input::placeholder {
   color: var(--dim);
 }
 .search input:focus {
   outline: none;
-  border-color: var(--brand);
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
 }
 .search svg {
   position: absolute;
-  left: 9px;
+  left: 10px;
   top: 50%;
   transform: translateY(-50%);
   width: 13px;
@@ -306,14 +569,19 @@ button {
 .content {
   flex: 1;
   overflow-y: auto;
-  padding: 18px;
+  padding: 0 var(--s5) var(--s5);
+  scroll-padding: var(--s2);
+}
+/* A page with its own heading, out to the edges. */
+.content.bare {
+  padding: 0;
 }
 .content::-webkit-scrollbar {
   width: 10px;
 }
 .content::-webkit-scrollbar-thumb {
   background: var(--line2);
-  border-radius: 5px;
+  border-radius: var(--r-s);
   border: 3px solid var(--void);
 }
 
@@ -322,13 +590,16 @@ button {
   padding: 70px 20px;
 }
 .empty-t {
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .empty-s {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--dim);
   margin-top: 5px;
+}
+.empty .btn {
+  margin-top: var(--s4);
 }
 
 /* ---------- content sections ---------- */
@@ -336,85 +607,21 @@ button {
   margin-top: 20px;
 }
 .sec-h {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
   margin-bottom: 8px;
 }
 
 .hw {
-  max-width: 660px;
-}
-.hw-row {
-  display: grid;
-  grid-template-columns: 78px 1fr auto;
-  gap: 14px;
-  align-items: baseline;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
-}
-.hw-row:last-child {
-  border-bottom: none;
-}
-.hw-k {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.hw-v {
-  font-size: 13px;
-  font-weight: 550;
-}
-.hw-n {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--mute);
-  text-align: right;
-}
-
-.cfg-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6.5px 0;
-  border-bottom: 1px solid var(--line);
-}
-.cfg-row:last-child {
-  border-bottom: none;
-}
-.cfg-k {
-  font-size: 12.5px;
-  color: var(--mute);
+  max-width: 760px;
 }
 .cfg-v {
   font-family: var(--mono);
-  font-size: 11.5px;
-}
-.small-btn {
-  padding: 5px 11px;
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  font-size: 11.5px;
-  color: var(--mute);
-  transition:
-    background 0.12s,
-    color 0.12s,
-    transform 0.12s var(--ease-out);
-}
-.small-btn:hover {
-  background: var(--raise);
-  color: var(--ink);
-}
-.small-btn:active {
-  transform: scale(0.97);
-}
-.small-btn[disabled] {
-  opacity: 0.5;
-  pointer-events: none;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-row {
@@ -427,7 +634,7 @@ button {
 .progress-label {
   display: flex;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
   margin-bottom: 6px;
 }
@@ -438,18 +645,21 @@ button {
 .progress {
   height: 6px;
   border-radius: 3px;
-  background: var(--raise);
+  background: var(--raise2);
   overflow: hidden;
 }
 .progress-fill {
   height: 100%;
   background: var(--brand);
-  transition: width 0.15s ease-out;
+  transition: width var(--t-leave) linear;
 }
 .progress-error {
-  font-size: 11.5px;
-  color: var(--mute);
+  font-size: var(--fs-small);
+  color: var(--bad-text);
   margin-top: 8px;
+}
+.progress-error:empty {
+  display: none;
 }
 
 /* ---------- import sheet ---------- */
@@ -462,7 +672,7 @@ button {
   place-items: center;
   z-index: 20;
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity var(--t-leave);
 }
 .scrim.on {
   opacity: 1;
@@ -472,25 +682,25 @@ button {
   max-width: calc(100vw - 48px);
   background: var(--panel);
   border: 1px solid var(--line2);
-  border-radius: 12px;
+  border-radius: var(--r-l);
   padding: 22px;
   box-shadow: 0 24px 60px -12px rgb(var(--shadow) / 0.8);
-  transform: scale(0.97) translateY(6px);
-  transition: transform 0.15s var(--ease-out);
+  transform: scale(0.98) translateY(8px);
+  transition: transform var(--t-leave) var(--ease-out);
 }
 /* Arriving takes a moment longer than leaving: a sheet that has been
    dismissed should get out of the way at once. */
 .scrim.on .sheet {
   transform: none;
-  transition-duration: 0.24s;
+  transition-duration: var(--t-enter);
 }
 .sheet-h {
-  font-size: 16px;
+  font-size: var(--fs-head);
   font-weight: 650;
   letter-spacing: -0.015em;
 }
 .sheet-p {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
   margin-top: 4px;
   line-height: 1.5;
@@ -500,50 +710,195 @@ button {
   gap: 9px;
   margin-top: 18px;
 }
-.btn {
+.sheet-actions .btn {
   flex: 1;
-  padding: 9px;
-  border-radius: var(--r);
-  font-size: 12.5px;
-  font-weight: 600;
-  text-align: center;
-  transition: background 0.12s, transform 0.1s;
 }
-.btn:active {
-  transform: scale(0.98);
+
+/* ---------- first set-up ---------- */
+.sheet.setup {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: 760px;
+  /* As tall as its tallest step, so it stays still from one to the next. */
+  min-height: 436px;
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  overflow: hidden;
 }
-.btn.ghost {
-  border: 1px solid var(--line2);
+.setup-steps {
+  display: grid;
+  align-content: start;
+  gap: var(--s1);
+  padding: var(--s5) var(--s4);
+  background: var(--void);
+  border-right: 1px solid var(--line);
+  list-style: none;
+}
+.setup-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
   color: var(--mute);
+  font-size: 13px;
 }
-.btn.ghost:hover {
-  background: var(--raise);
+.setup-steps .now {
   color: var(--ink);
+  font-weight: 650;
 }
-.btn.solid {
+.setup-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  font: 650 11px/1 var(--mono);
+}
+.setup-n .ico {
+  width: 12px;
+  height: 12px;
+}
+.now .setup-n {
   background: var(--brand);
+  border-color: var(--brand);
   color: var(--on-brand);
 }
-.btn.solid:hover {
-  background: var(--brand-lit);
+.done .setup-n {
+  background: var(--go);
+  border-color: var(--go);
+  color: var(--on-console);
 }
-.btn[disabled] {
-  opacity: 0.45;
-  pointer-events: none;
+.setup-skipped {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: var(--fs-small);
+}
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s5);
+  overflow-y: auto;
+}
+.setup-h {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+/* It takes the focus to be read out, not to be used. */
+.setup-h:focus {
+  outline: none;
+}
+.setup-mid {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+.setup-mid .setting {
+  padding: var(--s3) 0;
+}
+.setup-mid .setting:last-child {
+  border-bottom: none;
+}
+.setup-mid .setting > .row-actions {
+  flex: none;
+  padding: 0;
+}
+.setup-mid .text-in,
+.setup-mid .select {
+  width: 200px;
+}
+.setup-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: auto;
+  padding-top: var(--s5);
+}
+.setup-foot .btn {
+  min-width: 120px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  background: var(--raise);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.pick:has(:checked) {
+  background: var(--brand-soft);
+  border-color: var(--brand-lit);
+}
+.pick:active {
+  background: var(--raise2);
+}
+.pick:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.pick input {
+  flex: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
+  background: var(--void);
+  outline: none;
+}
+.pick input:checked {
+  border-color: var(--brand);
+  background: var(--brand) var(--tick) center / 14px no-repeat;
+}
+.pick span {
+  display: block;
+}
+.setup-tasks {
+  display: grid;
+  gap: var(--s2);
+  counter-reset: task;
+  list-style: none;
+}
+.setup-tasks li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  counter-increment: task;
+  font-size: 13px;
+}
+.setup-tasks li::before {
+  content: counter(task);
+  color: var(--mute);
+  font-family: var(--mono);
+}
+.setup-tasks li > span {
+  flex: 1;
+}
+.setup-tasks .small-btn {
+  min-width: 150px;
 }
 
 /* Said before a game that may not run well is imported, and listed after a
    scan. The better version is marked in the colour of Playable. */
 .warn-kicker {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--warn);
   margin-bottom: 6px;
 }
 .warn-console {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
   margin-top: 2px;
 }
@@ -557,7 +912,7 @@ button {
   border: 1px solid var(--line);
   border-left: 2px solid var(--go);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink);
 }
 .warn-list-h {
@@ -590,33 +945,33 @@ button {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 .warn-item-console {
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-weight: 400;
   color: var(--dim);
 }
 .warn-item-p {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .warn-item-better {
   margin-top: 6px;
   padding-left: 8px;
   border-left: 2px solid var(--go);
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--ink);
 }
 
 /* ---------- session logs ---------- */
 .session {
-  background: var(--raise);
+  background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--r);
-  padding: 13px 15px;
+  border-radius: var(--r-l);
+  padding: 14px var(--s4);
   margin-bottom: 12px;
 }
 .session-head {
@@ -626,24 +981,22 @@ button {
   gap: 16px;
 }
 .session-title {
-  font-size: 13.5px;
+  font-size: var(--fs-base);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .session-meta {
-  display: flex;
-  gap: 6px;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 .session-meta .id {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
 }
 .session-ending {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .session-ending.go {
@@ -654,7 +1007,7 @@ button {
 }
 .session-summary {
   margin-top: 9px;
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .session-list {
@@ -662,9 +1015,9 @@ button {
   padding: 10px 11px;
   background: var(--void);
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-s);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
   line-height: 1.6;
   color: var(--mute);
   max-height: 260px;
@@ -677,9 +1030,9 @@ button {
   display: block;
   margin-bottom: 2px;
   font-family: var(--ui);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -704,16 +1057,134 @@ button {
 .setting:last-child {
   border-bottom: none;
 }
+.set {
+  margin-top: var(--s5);
+}
+.set:nth-child(1 of :not([hidden])) {
+  margin-top: 0;
+}
+.set h2 {
+  margin-bottom: 10px;
+  font-size: var(--fs-head);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+/* In a search, the way to the page a row is on. */
+.set-link {
+  color: var(--brand-text);
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+  .set-link:hover {
+    text-decoration: underline;
+  }
+}
+.set-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+}
+.set-card .setting {
+  min-height: 64px;
+  padding: var(--s3) var(--s4);
+}
+.setting:has(> .licence) {
+  flex-wrap: wrap;
+}
+.setting > .licence {
+  flex-basis: 100%;
+  margin: 0;
+}
+/* The last row on show, whatever a search has hidden after it. */
+.set-card > .setting:nth-last-child(1 of :not(.gone, [hidden])) {
+  border-bottom: none;
+}
+.set-card .setting > :first-child {
+  min-width: 0;
+}
+.set-card .setting-k {
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+/* Ids, versions, sizes and paths under a name. */
+.setting.facts .setting-hint {
+  color: var(--dim);
+  font-family: var(--mono);
+}
+.set-card .row-actions {
+  flex: none;
+  max-width: 60%;
+  justify-content: flex-end;
+  padding: 0;
+}
+.set-card .row-actions .row-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+/* Under the buttons, and no wider than they are. */
+.row-actions > .progress-error {
+  width: 0;
+  min-width: 100%;
+  margin-top: 0;
+  font-size: var(--fs-small);
+}
+.set-card .row-actions > .progress-error {
+  text-align: right;
+}
+.set-card > .d-row {
+  background: none;
+  border-top: 1px solid var(--line);
+}
+.set-card > .d-row:nth-child(1 of :not([hidden])) {
+  border-top: none;
+  border-top-left-radius: var(--r-l);
+  border-top-right-radius: var(--r-l);
+}
+.set-card > .d-row:nth-last-child(1 of :not([hidden])) {
+  border-bottom-left-radius: var(--r-l);
+  border-bottom-right-radius: var(--r-l);
+}
+@media (hover: hover) and (pointer: fine) {
+  .set-card > .d-row:hover {
+    background: var(--hover);
+  }
+}
+.set-card > .d-row:active {
+  background: var(--held);
+}
+.set-card .select,
+.set-card .text-in {
+  width: 232px;
+}
 .setting-k {
   font-size: 13px;
   font-weight: 550;
 }
 .setting-hint {
-  font-size: 11.5px;
-  color: var(--dim);
+  font-size: var(--fs-small);
+  color: var(--mute);
   margin-top: 3px;
   line-height: 1.45;
   max-width: 460px;
+  overflow-wrap: anywhere;
+}
+.setting-hint:empty,
+.setting-said:empty {
+  display: none;
+}
+/* How a change went. */
+.setting-said {
+  margin-top: 3px;
+  color: var(--ink);
+  font-size: var(--fs-small);
+}
+.setting-said.bad {
+  color: var(--bad-text);
+}
+[aria-invalid="true"] {
+  border-color: var(--bad-text);
 }
 /* A select is as wide as its longest option, which left the controls in a
    ragged column. Fixing the width lines them up; the full text is still there
@@ -725,73 +1196,44 @@ button {
   text-overflow: ellipsis;
 }
 .cfg-v.path {
-  max-width: 320px;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .switch {
-  width: 38px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--raise2);
-  border: 1px solid var(--line2);
-  padding: 0;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--void);
+  border: 1px solid var(--edge);
+  padding: 0 3px;
   display: flex;
   align-items: center;
-  transition: background 0.14s, border-color 0.14s;
+  transition:
+    background-color var(--t-fast) ease,
+    border-color var(--t-fast) ease;
 }
 .switch-dot {
   width: 16px;
   height: 16px;
   border-radius: 50%;
   background: var(--mute);
-  margin-left: 2px;
-  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.3, 1), background 0.14s;
+  transition:
+    transform var(--t-ui) var(--ease-out),
+    background-color var(--t-fast) ease;
 }
 .switch.on {
   background: var(--brand);
   border-color: var(--brand);
 }
 .switch.on .switch-dot {
-  transform: translateX(16px);
+  transform: translateX(18px);
   background: var(--on-brand);
 }
 
-.select {
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  color: var(--ink);
-  font: inherit;
-  font-size: 11.5px;
-  padding: 5px 8px;
-}
-.select:focus {
-  outline: none;
-  border-color: var(--brand);
-}
-.number {
-  width: 84px;
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  color: var(--ink);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  padding: 5px 8px;
-}
-.number:focus {
-  outline: none;
-  border-color: var(--brand);
-}
-.small-btn.wide {
-  display: block;
-  width: 100%;
-  text-align: center;
-}
 
 /* The per-game settings sheet is tall; the list scrolls, the buttons do not. */
 .sheet.wide {
@@ -817,49 +1259,31 @@ button {
   border-bottom: 2px solid transparent;
   color: var(--mute);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-small);
   padding: 7px 10px;
   margin-bottom: -1px;
 }
-.tab:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    color: var(--ink);
+  }
 }
 .tab.on {
   color: var(--ink);
   border-bottom-color: var(--brand);
 }
 .tab:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .sheet-search {
   padding: 10px 0 4px;
 }
-.text-in {
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  color: var(--ink);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  padding: 5px 8px;
-}
-.text-in:focus {
-  outline: none;
-  border-color: var(--brand);
-}
-.text-in.search {
-  width: 100%;
-  font-family: inherit;
-  font-size: 12.5px;
-  padding: 8px 10px;
-}
 /* RPCS3's own name for the setting, so advice written about RPCS3 can be
    followed literally. Machine data, so mono. */
 .setting-path {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
   color: var(--dim);
   margin-top: 3px;
 }
@@ -902,7 +1326,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pack-choice .select {
@@ -921,7 +1345,7 @@ button {
 }
 .status {
   display: inline-block;
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-weight: 600;
   padding: 3px 9px;
   border-radius: 999px;
@@ -939,7 +1363,7 @@ button {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 .status.bad {
-  color: var(--bad);
+  color: var(--bad-text);
   border-color: color-mix(in srgb, var(--bad) 45%, transparent);
   background: color-mix(in srgb, var(--bad) 12%, transparent);
 }
@@ -971,126 +1395,516 @@ button {
 }
 .sheet-foot .btn {
   flex: 0 0 auto;
-  padding: 9px 18px;
+  padding: 0 18px;
 }
 
 /* ---------- trophies ---------- */
-.trophy-progress {
-  flex: none;
-  margin: 12px 0 4px;
-}
-.trophy-h {
-  margin-top: 16px;
-}
-.trophy {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 9px 4px;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink);
-  text-align: left;
-}
-.trophy-art {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 5px;
-  background: var(--raise);
-}
-.trophy.locked .trophy-art {
-  filter: grayscale(1);
-  opacity: 0.5;
-}
-.trophy.locked .setting-k {
-  color: var(--mute);
-}
-.trophy-words {
-  flex: 1;
-  min-width: 0;
-}
-.trophy-words > span {
-  display: block;
-}
-.trophy-facts {
-  flex: none;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--mute);
-}
-button.trophy:hover {
-  background: var(--raise);
-}
-button.trophy:active {
-  background: var(--raise2);
-}
-button.trophy:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: -2px;
-}
 
 /* ---------- playing ---------- */
 .playing-bar {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
 }
 .playing-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin-left: 2px;
   border-radius: 50%;
   background: var(--go);
-  flex: 0 0 7px;
 }
 .playing-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  flex: 0 10 auto;
+  min-width: 90px;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.playing-time {
+  flex: none;
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+}
+/* Three lines at most, so a long note never makes the bar taller than the
+   room the game leaves it. All of it is in the tooltip. */
 .playing-note {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  font-size: 12px;
-  line-height: 1.4;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   color: var(--warn);
+  font-size: var(--fs-small);
+  line-height: 1.25;
+}
+/* The name gives way to a note, which says what to do about a problem. */
+.playing-note:not(:empty) {
+  flex-basis: 440px;
+}
+@media (max-width: 1159px) {
+  .playing-note:not(:empty) ~ .playing-actions .cap {
+    display: none;
+  }
 }
 .playing-actions {
-  margin-left: auto;
+  flex: none;
   display: flex;
-  gap: 8px;
+  gap: var(--s2);
 }
-.small-btn.danger:hover {
+
+/* ---------- a game's hero ---------- */
+/* The game's picture over a blurred copy of itself, so a small icon from a
+   dump looks as good as a large cover. */
+.game-hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 228px;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s5);
+  padding: var(--s5);
+  overflow: hidden;
+}
+.hero-behind {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+}
+.hero-behind > div {
+  position: absolute;
+  inset: 0;
+  opacity: 0.75;
+}
+.hero-behind > .arriving {
+  animation: hero-in var(--t-ambient) ease;
+}
+@keyframes hero-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Much larger than the hero, so a round logo with nothing around it spreads
+   its colours over all of it rather than ending in the middle. */
+.hero-behind svg,
+.hero-behind img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(56px) saturate(1.4);
+  transform: scale(1.7);
+}
+.game-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* Dark under the words and at the foot, and the picture's own light to the
+     right of them. */
+  background:
+    linear-gradient(to top, var(--void), transparent 75%),
+    linear-gradient(to right, color-mix(in srgb, var(--void) 72%, transparent) 40%, transparent 90%);
+}
+.hero-art {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: 304px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--r-l);
   background: var(--raise);
-  color: var(--bad-text);
-  border-color: var(--bad-line);
+  box-shadow:
+    0 18px 40px -14px rgb(var(--shadow) / 0.85),
+    0 0 0 1px var(--line2);
+}
+.hero-art svg,
+.hero-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hero-words {
+  flex: 1;
+  min-width: 0;
+}
+/* Two lines at most, so a long name never pushes the buttons out. */
+.hero-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin: 2px 0 6px;
+  overflow: hidden;
+  font-size: var(--fs-hero);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.hero-name:focus {
+  outline: none;
+}
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  color: var(--mute);
+  font-size: 13px;
+}
+.hero-meta > :empty {
+  display: none;
+}
+.mono {
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hero-go {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+.hero-go .play {
+  width: auto;
+  min-width: 168px;
+  margin: 0;
+  padding: 0 var(--s5);
+}
+.hero-open {
+  height: 46px;
+}
+@media (max-width: 1159px) {
+  .hero-art {
+    width: 240px;
+  }
+}
+/* What starting the game came up against, right under the button. */
+.start-says {
+  margin: var(--s4) var(--s5) 0;
+  padding: var(--s3) var(--s4);
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-l);
+}
+.start-says:has(> .note:empty) {
+  display: none;
+}
+.start-says .note {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+.start-says .btn {
+  margin-top: var(--s3);
+}
+.start-says .link-btn {
+  color: var(--brand-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ---------- a game's page ---------- */
+.game-page {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+  /* The bar that stays at the top never covers what Tab moves to. */
+  scroll-padding-top: 90px;
+}
+.game-body.enter {
+  animation: page-in var(--t-ui) var(--ease-out);
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.playbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--s5);
+  padding: 14px var(--s5);
+  background: var(--panel);
+  border-block: 1px solid var(--line);
+}
+.playbar .play {
+  flex: none;
+  width: auto;
+  min-width: 168px;
+  margin: 0;
+  padding: 0 var(--s5);
+}
+.playbar-end {
+  display: flex;
+  gap: var(--s2);
+  margin-left: auto;
+}
+.fact {
+  white-space: nowrap;
+}
+.fact-k {
+  display: block;
+  color: var(--dim);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.fact-v {
+  font-weight: 600;
+}
+.fact-v.mono {
+  font-size: 13px;
+}
+.game-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 312px;
+  align-items: start;
+  gap: var(--s4) var(--s5);
+  padding: var(--s5);
+}
+@media (min-width: 1600px) {
+  .game-cols {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+}
+/* A game with no files yet has nothing for the first column. */
+.game-cols:not(:has(> :first-child > .set-card:not(.gone))) {
+  grid-template-columns: minmax(0, 760px);
+}
+.game-cols > :not(:has(> .set-card:not(.gone))) {
+  display: none;
+}
+.game-cols .set-card {
+  overflow: hidden;
+}
+.game-cols .set-card:not(.gone) ~ .set-card {
+  margin-top: var(--s4);
+}
+.card-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 14px var(--s4) var(--s2);
+  font-size: var(--fs-head);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.card-h .link-btn {
+  margin-left: auto;
+  color: var(--brand-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.card-b {
+  padding: 0 var(--s4) var(--s4);
+}
+.game-cols .note {
+  margin: 0;
+  color: var(--mute);
+  font-size: 13px;
+}
+.game-cols .note + .note {
+  margin-top: var(--s3);
+}
+/* Right in the card, below its rows or its heading. */
+.set-card > .note,
+#detail-menu > .note {
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+.set-card > .setting + .note {
+  border-top: none;
+}
+.set-card > .note + .note,
+#detail-menu > .note + .note {
+  margin-top: 0;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s3);
+  padding: var(--s1) var(--s4) var(--s4);
+  list-style: none;
+  counter-reset: step;
+}
+.steps li {
+  padding: var(--s3);
+  background: var(--raise);
+  border-radius: var(--r);
+  font-size: 13px;
+  counter-increment: step;
+}
+.steps li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: var(--s1);
+  color: var(--brand-text);
+  font: 650 var(--fs-small) / 1.45 var(--mono);
+}
+.steps .d-key {
+  margin: 0 2px;
+  vertical-align: middle;
+}
+.more {
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.more summary {
+  padding: var(--s3) var(--s4);
+  color: var(--brand-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.more summary:focus-visible {
+  outline-offset: -2px;
+}
+.more p {
+  padding: 0 var(--s4) var(--s4);
+  color: var(--mute);
+  line-height: 1.55;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s2);
+  color: var(--mute);
+}
+.bar-track {
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--raise2);
+}
+.bar-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+.last-trophy {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 7px 0;
+}
+.last-trophy img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r);
+  background: var(--raise);
+  object-fit: cover;
+}
+.last-trophy .d-row-k {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.last-trophy:last-child {
+  padding-bottom: 0;
+}
+@media (max-width: 1159px) {
+  .playbar {
+    gap: var(--s4);
+  }
+  .playbar .play {
+    min-width: 128px;
+  }
+  .game-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- library grid ---------- */
+.library {
+  padding: var(--s4) var(--s5) var(--s5);
+}
+.library:first-child {
+  padding-top: var(--s5);
+}
+.library-h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s4);
+  margin-bottom: 10px;
+}
+.library-h h1 {
+  font-size: var(--fs-head);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+/* What is left to set up, over everything else in the library. */
+.set.set-up {
+  max-width: 760px;
+  margin: 0;
+  padding: var(--s5) var(--s5) var(--s2);
+}
+/* With nothing else in the library it has the page to itself. */
+.set.set-up.alone {
+  margin: 12vh auto 0;
+}
+/* Below the card the picture has no edge of the page to begin at. */
+.set-up + div .hero-behind {
+  mask-image: linear-gradient(to bottom, transparent, var(--void) 45%);
+}
+.content.bare > div > .notice {
+  margin: var(--s5) var(--s5) 0;
+}
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
   gap: 22px 16px;
+}
+@media (min-width: 1600px) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
 }
 .card {
   display: block;
   width: 100%;
   min-width: 0;
   text-align: left;
-  border-radius: var(--r);
+  border-radius: var(--r-l);
 }
+.card:focus-visible {
+  border-radius: var(--r-l);
+}
+/* On its own layer, or its tags show through a sheet's scrim. */
 .art {
   position: relative;
+  isolation: isolate;
   aspect-ratio: 16 / 9;
-  border-radius: var(--r);
+  border-radius: var(--r-l);
   overflow: hidden;
   border: 1px solid var(--line);
   background: var(--raise);
   transition:
-    transform 0.16s var(--ease-out),
-    border-color 0.16s,
-    box-shadow 0.16s;
+    transform var(--t-leave) var(--ease-out),
+    border-color var(--t-leave),
+    box-shadow var(--t-leave);
 }
 .art svg,
 .art img {
@@ -1124,6 +1938,7 @@ img.cover-behind {
 /* Pressing sinks the tile a touch, on the way down rather than on release. */
 .card:active .art {
   transform: scale(0.98);
+  transition-duration: var(--t-press);
 }
 /* The game open in the side panel. */
 .card.on .art {
@@ -1134,7 +1949,7 @@ img.cover-behind {
    lifted until the next one. */
 @media (hover: hover) and (pointer: fine) {
   .card:hover .art {
-    transform: translateY(-2px);
+    transform: translateY(-3px);
     border-color: var(--line2);
     box-shadow: 0 10px 24px -10px rgb(var(--shadow) / 0.8);
   }
@@ -1145,9 +1960,9 @@ img.cover-behind {
       0 10px 24px -10px rgb(var(--shadow) / 0.8);
   }
   .card:hover:active .art {
-    transform: translateY(-1px) scale(0.98);
+    transform: scale(0.98);
   }
-  .card.ghost:hover .art {
+  .card.ghost:hover .art > :is(img, svg) {
     opacity: 0.7;
     filter: saturate(0.7);
   }
@@ -1157,18 +1972,35 @@ img.cover-behind {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-weight: 600;
-  letter-spacing: -0.01em;
+}
+.card-facts {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1);
+  margin-top: 1px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.card-when {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-time {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 /* A catalogue tile carries its Add button underneath. */
 .card > .small-btn {
   margin-top: 8px;
 }
 /* A game with no files, or on a drive that is out, stays visible but reads as
-   out of reach. */
-.card.ghost .art {
-  opacity: 0.42;
+   out of reach. The tag that says why keeps its colour. */
+.card.ghost .art > :is(img, svg) {
+  opacity: 0.45;
   filter: saturate(0.35);
 }
 .card.ghost .card-name {
@@ -1180,7 +2012,7 @@ img.cover-behind {
   left: 8px;
   padding: 2.5px 6px;
   border-radius: 4px;
-  font-size: 9.5px;
+  font-size: var(--fs-label);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1201,7 +2033,7 @@ img.cover-behind {
   right: 8px;
   padding: 2.5px 7px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--fs-label);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1231,24 +2063,16 @@ img.cover-behind {
   gap: 8px;
   min-width: 0;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
   white-space: nowrap;
 }
 .meta > * {
   flex: none;
 }
-.meta .id {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--mono);
-  font-size: 10.5px;
-}
 .meta .region {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: var(--fs-label);
   padding: 1px 4px;
   border: 1px solid var(--line2);
   border-radius: 3px;
@@ -1265,16 +2089,15 @@ img.cover-behind {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.card-actions {
-  margin-top: 4px;
-}
 .link-btn {
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
-  transition: color 0.12s;
+  transition: color var(--t-fast);
 }
-.link-btn:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .link-btn:hover {
+    color: var(--ink);
+  }
 }
 
 /* Emulator updates start on their own, so they sit in a corner rather than
@@ -1291,7 +2114,7 @@ img.cover-behind {
   background: var(--panel);
   border: 1px solid var(--line2);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
 }
 .emu-updating .link-btn {
@@ -1314,7 +2137,7 @@ img.cover-behind {
   border: 1px solid var(--line2);
   border-radius: var(--r);
   box-shadow: 0 16px 40px -12px rgb(var(--shadow) / 0.7);
-  animation: omoio-update-in 0.24s var(--ease-out);
+  animation: omoio-update-in var(--t-enter) var(--ease-out);
 }
 .omoio-update[hidden],
 body:has(.scrim) .omoio-update,
@@ -1336,7 +2159,7 @@ body:has(.emu-updating) .omoio-update {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--mute);
 }
@@ -1347,7 +2170,7 @@ body:has(.emu-updating) .omoio-update {
   margin-top: 10px;
 }
 .update-said {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 
@@ -1358,7 +2181,7 @@ body:has(.emu-updating) .omoio-update {
   border: 1px solid var(--line);
   border-left: 2px solid var(--warn);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
 }
 
@@ -1401,20 +2224,20 @@ body:has(.emu-updating) .omoio-update {
    would lay the whole grid out again on every frame. Leaving is quicker
    than arriving. */
 .shell.with-detail .main {
-  margin-right: 352px;
+  margin-right: var(--drawer);
 }
 .detail {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
-  width: 352px;
+  width: var(--drawer);
   background: var(--panel);
   border-left: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   transition:
-    transform 0.26s var(--ease-drawer),
+    transform var(--t-enter) var(--ease-drawer),
     visibility 0s;
 }
 .detail.hidden {
@@ -1422,8 +2245,8 @@ body:has(.emu-updating) .omoio-update {
   visibility: hidden;
   pointer-events: none;
   transition:
-    transform 0.18s var(--ease-out),
-    visibility 0s 0.18s;
+    transform var(--t-leave) var(--ease-out),
+    visibility 0s var(--t-leave);
 }
 .d-hero {
   position: relative;
@@ -1448,15 +2271,17 @@ body:has(.emu-updating) .omoio-update {
   z-index: 2;
   width: 24px;
   height: 24px;
-  border-radius: 5px;
+  border-radius: var(--r-s);
   display: grid;
   place-items: center;
   background: var(--glass-soft);
   backdrop-filter: blur(6px);
   color: var(--mute);
 }
-.d-close:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .d-close:hover {
+    color: var(--ink);
+  }
 }
 .d-close svg {
   width: 11px;
@@ -1491,7 +2316,7 @@ body:has(.emu-updating) .omoio-update {
   pointer-events: none;
 }
 .d-title {
-  font-size: 19px;
+  font-size: var(--fs-title);
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -1499,64 +2324,51 @@ body:has(.emu-updating) .omoio-update {
 .d-sub {
   margin-top: 4px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
-}
-.d-played {
-  margin-top: 4px;
-  font-size: 11.5px;
-  color: var(--mute);
-}
-.d-played:empty {
-  display: none;
 }
 .play {
   width: 100%;
+  height: 46px;
   margin: 14px 0 4px;
-  padding: 11px;
   border-radius: var(--r);
   background: var(--brand);
   color: var(--on-brand);
-  font-weight: 650;
-  font-size: 13.5px;
+  font-weight: 700;
+  font-size: var(--fs-head);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  transition: transform 0.1s ease-out, background 0.12s;
+  gap: var(--s2);
+  transition:
+    background-color var(--t-fast) ease,
+    transform var(--t-press) var(--ease-out);
+}
+.play:active {
+  transform: scale(0.97);
 }
 /* A game with no files, or on a drive that is out. The button has to look as
    dead as it is, or it reads as a fault when nothing happens. */
 .play[disabled] {
-  background: var(--raise2);
+  background: var(--raise);
   color: var(--dim);
   pointer-events: none;
 }
-.play:hover {
-  background: var(--brand-lit);
-}
-.play:active {
-  transform: scale(0.98);
-}
-.play[disabled] {
-  opacity: 0.4;
-  pointer-events: none;
+@media (hover: hover) and (pointer: fine) {
+  .play:hover {
+    background: var(--brand-press);
+  }
 }
 .play svg {
   width: 13px;
   height: 13px;
 }
 .note {
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--dim);
   text-align: center;
   margin-top: 8px;
   line-height: 1.5;
-}
-/* A size or a count in a note is a machine fact. */
-.note .n {
-  color: var(--mute);
-  font-family: var(--mono);
 }
 .note:empty {
   display: none;
@@ -1573,11 +2385,11 @@ body:has(.emu-updating) .omoio-update {
 }
 .row-k {
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 .row-v {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
 }
 .row-v.words {
   font-family: var(--ui);
@@ -1586,20 +2398,6 @@ body:has(.emu-updating) .omoio-update {
 .row-v.warn {
   color: var(--warn);
 }
-/* The name, and how well it runs beside it. */
-.d-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-.d-name {
-  min-width: 0;
-}
-.d-head .status {
-  flex: none;
-  margin-top: 2px;
-}
 /* Everything a game offers, one row each, with where it stands on the right.
    The hairlines are the list showing through the gaps, so a row left out
    never leaves a doubled line or a stray one at the end. */
@@ -1607,87 +2405,110 @@ body:has(.emu-updating) .omoio-update {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-top: 14px;
   background: var(--line);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  overflow: hidden;
+  border-top: 1px solid var(--line);
+}
+.d-list:first-child {
+  border-top: none;
 }
 .d-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: var(--s3);
   width: 100%;
-  padding: 11px 12px;
-  background: var(--raise);
+  min-height: 54px;
+  padding: 9px var(--s4);
+  background: var(--panel);
   color: var(--ink);
-  font-size: 12.5px;
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
-.d-row:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .d-row:hover {
+    background: var(--raise);
+  }
 }
 /* At once on press, and eased only on the way back. */
 .d-row:active {
-  background: var(--line);
+  background: var(--raise2);
   transition: none;
 }
 .d-row:focus-visible {
-  outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
 .d-row[disabled] {
   color: var(--dim);
   pointer-events: none;
 }
-.d-ico {
-  width: 16px;
-  height: 16px;
+.d-ico,
+.d-row > .ico {
+  width: 18px;
+  height: 18px;
   flex: none;
   color: var(--mute);
 }
-.d-row-k {
+.d-words {
   flex: 1;
   min-width: 0;
+}
+.d-row-k,
+.d-row-h {
+  display: block;
+}
+.d-row-k {
+  font-weight: 600;
+}
+.d-row-h {
+  color: var(--mute);
+  font-size: var(--fs-small);
 }
 .d-row-v {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--mute);
   white-space: nowrap;
 }
 .d-row-v.mono,
 .d-row-v .pct {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 /* Something the row would do rather than something it reports. */
 .d-row-v.ask {
   color: var(--brand-text);
 }
-.d-chev {
+.d-chev,
+.d-row > .ico:last-child {
   width: 12px;
   height: 12px;
   flex: none;
   margin-left: -4px;
   color: var(--dim);
 }
-/* A button or an action, drawn as a key on the right of its row. */
+/* A button, drawn as a key. */
 .d-key {
-  padding: 3px 8px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 var(--s2);
   background: var(--raise2);
   border: 1px solid var(--line2);
-  border-radius: 5px;
+  border-bottom-width: 2px;
+  border-radius: var(--r-s);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--fs-small);
+  font-weight: 650;
   white-space: nowrap;
 }
+.d-key:empty {
+  visibility: hidden;
+}
 .d-key.on {
-  border-color: var(--brand);
+  border-color: var(--brand-lit);
   color: var(--brand-text);
 }
 /* Progress along the foot of the row doing the work. */
@@ -1704,47 +2525,11 @@ body:has(.emu-updating) .omoio-update {
   width: 0;
   height: 100%;
   background: var(--brand);
-  transition: width 0.2s linear;
-}
-.d-group-h {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 22px;
-}
-.d-group-h .sec-h {
-  flex: 1;
-  margin: 0;
-}
-.d-group-h ~ .d-list {
-  margin-top: 8px;
+  transition: width var(--t-leave) linear;
 }
 #detail-compat .link-btn {
   margin-left: 6px;
 }
-.d-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  align-items: center;
-  margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.d-foot .link-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-}
-.d-foot .link-btn svg {
-  width: 13px;
-  height: 13px;
-}
-#detail-remove {
-  margin-left: auto;
-}
-
 /* A second way in, kept quieter than the two main choices. */
 .sheet-alt {
   display: flex;
@@ -1753,22 +2538,17 @@ body:has(.emu-updating) .omoio-update {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--dim);
 }
 
-/* A destructive action that has asked for confirmation. */
-.small-btn.danger {
-  color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
-}
 
 /* The catalogue's cards carry an action, and its status sits with the id. */
 .card .small-btn.wide {
   margin-top: 8px;
 }
 .status.tiny {
-  font-size: 9.5px;
+  font-size: var(--fs-label);
   padding: 1px 6px;
   font-weight: 500;
 }
@@ -1784,7 +2564,7 @@ body:has(.emu-updating) .omoio-update {
   background: var(--scrim);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s;
+  transition: opacity var(--t-fast);
 }
 .drop-over.on {
   opacity: 1;
@@ -1804,46 +2584,13 @@ body:has(.emu-updating) .omoio-update {
 }
 .drop-t {
   margin-top: 10px;
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .drop-s {
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--dim);
-}
-
-/* Catalogue filters. Console will sit alongside region here once there is a
-   second console to choose between. */
-.filters {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-.chip {
-  padding: 4px 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 11.5px;
-  color: var(--mute);
-  transition:
-    background 0.12s,
-    color 0.12s,
-    border-color 0.12s,
-    transform 0.12s var(--ease-out);
-}
-.chip:active {
-  transform: scale(0.96);
-}
-.chip:hover {
-  background: var(--raise);
-  color: var(--ink);
-}
-.chip.on {
-  background: var(--brand-soft);
-  border-color: var(--brand);
-  color: var(--brand-text);
 }
 
 /* ---------- controller ---------- */
@@ -1861,11 +2608,11 @@ body:has(.emu-updating) .omoio-update {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pad-scope .select {
-  max-width: 220px;
+  max-width: 290px;
 }
 
 /* The four players as tabs, each saying whose pad it is and whether that
@@ -1887,11 +2634,13 @@ body:has(.emu-updating) .omoio-update {
   border-radius: var(--r);
   text-align: left;
   transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease;
+    background-color var(--t-fast) ease,
+    border-color var(--t-fast) ease;
 }
-.player-tab:hover {
-  border-color: var(--line2);
+@media (hover: hover) and (pointer: fine) {
+  .player-tab:hover {
+    border-color: var(--line2);
+  }
 }
 .player-tab:active {
   background: var(--raise2);
@@ -1902,7 +2651,7 @@ body:has(.emu-updating) .omoio-update {
   border-color: var(--brand);
 }
 .player-tab:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .player-num {
@@ -1924,7 +2673,7 @@ body:has(.emu-updating) .omoio-update {
   min-width: 0;
 }
 .player-tab-name {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink);
 }
@@ -1933,7 +2682,7 @@ body:has(.emu-updating) .omoio-update {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .player-tab-pad-name {
@@ -1959,9 +2708,37 @@ body:has(.emu-updating) .omoio-update {
 .pad-board {
   margin-top: 10px;
   padding: 14px 18px 16px;
-  background: var(--raise);
+  background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--r);
+  border-radius: var(--r-l);
+}
+.pad-moves {
+  margin: 14px 0 0;
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 2;
+}
+.pad-moves .cap {
+  vertical-align: middle;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: -6px 0 var(--s2);
+  color: var(--mute);
+  font-size: 13px;
+  font-weight: 600;
+}
+.back .ico {
+  width: 14px;
+  height: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .back:hover {
+    color: var(--ink);
+  }
 }
 .pad-board-head {
   display: flex;
@@ -1977,7 +2754,7 @@ body:has(.emu-updating) .omoio-update {
   align-items: center;
   gap: 7px;
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pad-board-foot {
@@ -1986,12 +2763,12 @@ body:has(.emu-updating) .omoio-update {
   justify-content: space-between;
   gap: 16px;
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .pad-board-foot .link-btn {
   flex: none;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
 }
 
 /* The drawing in the middle, labels in a column either side and a row
@@ -2050,11 +2827,11 @@ body:has(.emu-updating) .omoio-update {
   fill: none;
   stroke: var(--line2);
   stroke-width: 1;
-  transition: stroke 0.12s ease;
+  transition: stroke var(--t-fast) ease;
 }
 .pad-lead-dot {
   fill: var(--line2);
-  transition: fill 0.12s ease;
+  transition: fill var(--t-fast) ease;
 }
 .pad-lead.lit {
   stroke: var(--brand);
@@ -2071,7 +2848,7 @@ body:has(.emu-updating) .omoio-update {
 /* Buttons that sit together on the pad are labelled together. */
 .pad-callout.box {
   padding: 4px;
-  background: var(--panel);
+  background: var(--raise);
   border: 1px solid var(--line);
   border-radius: 9px;
 }
@@ -2083,9 +2860,9 @@ body:has(.emu-updating) .omoio-update {
   padding: 4px 7px 4px 5px;
   border-radius: 6px;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
 /* On the left the key sits next to the line, so it comes last. */
 .pad-callout.left > * {
@@ -2093,9 +2870,11 @@ body:has(.emu-updating) .omoio-update {
   padding: 4px 5px 4px 7px;
   text-align: right;
 }
-.pad-place:hover,
-.pad-group:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .pad-place:hover,
+  .pad-group:hover {
+    background: var(--raise2);
+  }
 }
 .pad-place:active,
 .pad-group:active {
@@ -2105,7 +2884,7 @@ body:has(.emu-updating) .omoio-update {
 .pad-place:focus-visible,
 .pad-group:focus-visible,
 .pad-dir:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .pad-words {
@@ -2126,7 +2905,7 @@ body:has(.emu-updating) .omoio-update {
 .pad-console {
   margin-right: 1px;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: var(--fs-label);
 }
 .pad-group .pad-console {
   margin: 0;
@@ -2144,13 +2923,13 @@ body:has(.emu-updating) .omoio-update {
   gap: 2px;
   min-width: 26px;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 var(--s2);
   background: var(--raise2);
   border: 1px solid var(--line2);
   border-bottom-width: 2px;
-  border-radius: 6px;
+  border-radius: var(--r-s);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-weight: 650;
   white-space: nowrap;
   transition:
@@ -2198,12 +2977,14 @@ body:has(.emu-updating) .omoio-update {
   padding: 5px 6px;
   border-radius: 6px;
   color: var(--mute);
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
-.pad-dir:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .pad-dir:hover {
+    background: var(--raise2);
+  }
 }
 .pad-dir:active {
   background: var(--line);
@@ -2220,18 +3001,33 @@ body:has(.emu-updating) .omoio-update {
   align-items: center;
   gap: 10px;
   margin-top: 14px;
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
 }
 .key-speed input {
+  appearance: none;
   width: 180px;
-  accent-color: var(--brand);
+  height: 20px;
+  background: none;
+}
+.key-speed input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--edge);
+}
+.key-speed input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--brand-lit);
 }
 .key-speed-value {
   min-width: 4ch;
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 /* Kept on the page while empty, so a screen reader hears what it says once
    it says something, and the list below doesn't move when it does. */
@@ -2262,19 +3058,21 @@ body:has(.emu-updating) .omoio-update {
   padding: 5px 6px;
   border-radius: 6px;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-align: left;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--t-fast) ease;
 }
-.key-place:hover {
-  background: var(--raise2);
+@media (hover: hover) and (pointer: fine) {
+  .key-place:hover {
+    background: var(--raise2);
+  }
 }
 .key-place:active {
   background: var(--line);
   transition: none;
 }
 .key-place:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .key-place.listening {
@@ -2288,7 +3086,7 @@ body:has(.emu-updating) .omoio-update {
 }
 .key-or {
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 .key-mouse {
   flex: none;
@@ -2380,50 +3178,24 @@ body:has(.emu-updating) .omoio-update {
 /* Ink reads both on the trigger and on the trigger lit up. */
 .pad-art .pad-label {
   fill: var(--ink);
-  font-size: 10px;
+  font-size: var(--fs-label);
   font-weight: 650;
 }
 .pad-art .pad-face {
   fill: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-small);
   font-weight: 700;
-}
-/* The small question mark that opens an explanation, such as the portal
-   menu's in a game's panel. */
-.help-dot {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  background: transparent;
-  border: 1px solid var(--line2);
-  border-radius: 50%;
-  color: var(--mute);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.help-dot:hover,
-.help-dot[aria-expanded="true"] {
-  border-color: var(--brand);
-  color: var(--ink);
-}
-.help-dot:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
 }
 /* ---------- emulators ---------- */
-.emu {
-  max-width: 980px;
-}
 .emu-badge {
   display: grid;
   place-items: center;
   flex: none;
-  border: 1px solid transparent;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line2);
+  border-radius: 11px;
+  background: var(--raise2);
 }
 .emu-badge img {
   width: 76%;
@@ -2431,58 +3203,41 @@ body:has(.emu-updating) .omoio-update {
   object-fit: contain;
   filter: drop-shadow(0 1px 4px rgb(var(--shadow) / 0.5));
 }
-.emu-badge.big {
-  width: 64px;
-  height: 64px;
-  border-radius: 14px;
-}
-.emu-badge.small {
-  width: 48px;
-  height: 48px;
-  border-radius: 11px;
-}
-.emu-hero {
+/* An installed emulator, at the top of the card with what it has to set. */
+.emu-head {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 16px;
-  background: var(--raise);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
+  gap: 14px;
+  padding: 14px var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.emu-head:last-child {
+  border-bottom: none;
 }
 .emu-text {
   flex: 1;
   min-width: 0;
 }
 .emu-name {
-  font-size: 13.5px;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
-.emu-hero + .emu-hero {
-  margin-top: 10px;
-}
-.emu-hero .emu-name {
-  font-size: 15px;
+.emu-head .emu-name {
+  font-size: var(--fs-head);
+  font-weight: 650;
 }
 .emu-sub {
-  font-size: 12px;
+  font-size: var(--fs-small);
   color: var(--mute);
   margin-top: 2px;
 }
 .emu-needs {
-  font-size: 11px;
+  font-size: var(--fs-small);
   color: var(--dim);
   margin-top: 4px;
 }
-.emu-side {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 .emu-ver {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--dim);
+  color: var(--mute);
 }
 .emu-grid {
   display: grid;
@@ -2497,7 +3252,14 @@ body:has(.emu-updating) .omoio-update {
   padding: 14px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--r);
+  border-radius: var(--r-l);
+}
+.emu-card .install {
+  justify-items: start;
+  margin-top: var(--s2);
+}
+.emu-card .install-said {
+  text-align: left;
 }
 .emu-soon {
   position: absolute;
@@ -2506,7 +3268,7 @@ body:has(.emu-updating) .omoio-update {
   padding: 2px 7px;
   border: 1px solid var(--line2);
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--fs-label);
   color: var(--dim);
 }
 
@@ -2514,7 +3276,7 @@ body:has(.emu-updating) .omoio-update {
 .rawg-credit {
   display: inline-block;
   margin-top: 14px;
-  font-size: 11px;
+  font-size: var(--fs-small);
 }
 .d-art .rawg-credit {
   position: absolute;
@@ -2527,36 +3289,38 @@ body:has(.emu-updating) .omoio-update {
   z-index: 2;
 }
 
-/* Installing an emulator from its card on the Emulators screen. */
-.emu-text > .small-btn {
-  margin-top: 8px;
-}
-.emu-progress {
-  margin-top: 8px;
-  padding: 0;
-  border-bottom: none;
-}
-
-/* ---------- catalogue filters ---------- */
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-  margin-bottom: 16px;
-}
-.filter-group {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+/* Installing an emulator: a button, or how far it has come. */
+.install {
+  display: grid;
+  justify-items: end;
   gap: 6px;
 }
-.filter-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--dim);
-  margin-right: 2px;
+.install-bar {
+  display: grid;
+  width: 232px;
+  max-width: 100%;
 }
+.install-bar .link-btn {
+  justify-self: end;
+  margin-top: 6px;
+}
+.install-said {
+  max-width: 260px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+.install-said:empty {
+  display: none;
+}
+.firmware-bar {
+  flex: 1;
+  min-width: 232px;
+  padding: 0;
+  border: none;
+}
+
+/* ---------- filters ---------- */
 .missing-row {
   display: flex;
   align-items: center;
@@ -2567,7 +3331,7 @@ body:has(.emu-updating) .omoio-update {
   background: var(--raise);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--mute);
 }
 .list-getter {
@@ -2599,52 +3363,11 @@ body:has(.emu-updating) .omoio-update {
   gap: 4px 16px;
   margin-top: 14px;
 }
+.credits .rawg-credit {
+  margin: 0;
+}
 
 /* ---------- Skylanders ---------- */
-.sky-list {
-  display: grid;
-  gap: 4px;
-}
-.sky-row {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 96px 72px 112px;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  padding: 6px 14px 6px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r);
-  text-align: left;
-  transition: background-color 0.12s;
-}
-.sky-row:hover {
-  background: var(--raise);
-}
-.sky-row:active {
-  background: var(--raise2);
-  transition: none;
-}
-.sky-row.on {
-  background: var(--brand-soft);
-  border-color: var(--brand);
-}
-.sky-name {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sky-fact {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--mute);
-  text-align: right;
-}
-.shell.with-detail .sky-row {
-  grid-template-columns: 46px minmax(0, 1fr) 84px 60px 104px;
-  gap: 8px;
-}
-
 /* A Skylander's picture on its element's colour, and its element with the
    symbol in that colour, sized by whatever they are put in. */
 .sky-art {
@@ -2684,14 +3407,4 @@ body:has(.emu-updating) .omoio-update {
 .sky-symbol {
   background: var(--tint);
   mask: center / contain no-repeat;
-}
-.d-art .sky-art {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: auto;
-  border-radius: 0;
-}
-.d-art .sky-art svg {
-  width: auto;
-  height: 56%;
 }

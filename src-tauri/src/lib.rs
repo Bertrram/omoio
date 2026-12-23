@@ -2,6 +2,7 @@ pub mod archive;
 pub mod covers;
 mod backends;
 mod big_picture;
+mod collection;
 mod commands;
 mod controllers;
 mod cursor;
@@ -29,6 +30,7 @@ mod sony_pad;
 mod start_game;
 mod switch_pro;
 mod toy_menu;
+mod upgrades;
 mod vc_runtime;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -232,6 +234,8 @@ pub fn run() {
             commands::portal_figures,
             commands::portal_load,
             commands::portal_clear,
+            commands::skylanders_collection,
+            commands::skylander_upgrades,
             commands::figure_pictures,
             commands::get_figure_pictures,
             commands::stop_figure_pictures,
@@ -288,6 +292,8 @@ pub fn run() {
             commands::set_auto_update,
             commands::set_auto_update_emulators,
             commands::set_buttons_shown_as,
+            commands::set_show_skylanders,
+            commands::shows_skylanders,
             commands::pads_connected,
         ])
         .run(tauri::generate_context!())

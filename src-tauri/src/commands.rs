@@ -300,6 +300,25 @@ pub fn set_toy_guide_seen(app: AppHandle, toy: String) -> Result<(), String> {
     })
 }
 
+#[tauri::command]
+pub fn set_show_skylanders(app: AppHandle, on: bool) -> Result<(), String> {
+    Settings::edit(&settings_path(&app)?, |settings| settings.show_skylanders = on)
+}
+
+/// Whether Skylanders is among the places at the top and in Big Picture.
+#[tauri::command]
+pub fn shows_skylanders(app: AppHandle) -> Result<bool, String> {
+    let library = Library::load(&library_path(&app)?);
+    let games: Vec<(&str, &str)> =
+        library.games().iter().map(|game| (game.title_id.as_str(), game.title.as_str())).collect();
+    Ok(crate::core::toys::shows_skylanders(
+        Settings::load(&settings_path(&app)?).show_skylanders,
+        &games,
+        &crate::core::playtime::read(&omoio_data_dir(&app)?)?,
+        &list_sessions(app, None)?,
+    ))
+}
+
 /// Whether Big Picture is up, and whether a game is waiting behind it.
 #[tauri::command]
 pub fn big_picture(app: AppHandle) -> crate::big_picture::State {
@@ -3128,9 +3147,24 @@ pub async fn used_skylanders(app: AppHandle) -> Vec<crate::portal_menu::UsedSkyl
     crate::portal_menu::used_skylanders(&app)
 }
 
+/// One saved Skylander's upgrades by name, with their icons, each bought or
+/// not. By its file's name without the extension, as `used_skylanders` gives
+/// it. `None` for one with no upgrades to show.
+#[tauri::command]
+pub async fn skylander_upgrades(app: AppHandle, name: String) -> Result<Option<crate::upgrades::SkylanderUpgrades>, String> {
+    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, &name, crate::figure_pictures::READS_UPGRADES))
+}
+
 #[tauri::command]
 pub fn stop_figure_pictures() {
     crate::figure_pictures::stop();
+}
+
+/// Every Skylanders figure and which of them are saved, for the Skylanders
+/// page.
+#[tauri::command]
+pub async fn skylanders_collection(app: AppHandle) -> Result<crate::collection::Collection, String> {
+    Ok(crate::collection::collect(&omoio_data_dir(&app)?))
 }
 
 /// What is held on a pad right now, for lighting the drawing and recording a

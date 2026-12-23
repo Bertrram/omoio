@@ -15,7 +15,7 @@ export const FAMILY_NAMES: Record<PadFamily, Record<string, string>> = {
     RT: "RT",
     Back: "View",
     Start: "Menu",
-    Guide: "Guide",
+    Guide: "Home",
   },
   playstation: {
     South: "Cross",

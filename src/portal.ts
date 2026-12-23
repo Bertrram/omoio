@@ -38,12 +38,11 @@ import {
   type Terrain,
   type Villain,
 } from "./api";
-import adventureIcon from "./icons/adventures.svg";
-import itemIcon from "./icons/items.svg";
-import swapperIcon from "./icons/swappers.svg";
-import { image, node, svg } from "./menu/dom";
+import { centreHalf, image, node, svg } from "./menu/dom";
+import { lines } from "./components/icons";
 import { attachCopies, chooseCopy, choosingCopy, closeCopies, pressCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
+import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { getPicturesLine } from "./menu/pictures";
@@ -90,13 +89,6 @@ const KIND_NAMES: Partial<Record<FigureKind, string>> = {
   crystal: "Creation Crystal",
 };
 
-/// Omoio's own icons for the tabs without an element and for the figures of
-/// those kinds, drawn in the style of the game's element symbols: shapes,
-/// painted in the kind's colour as the symbols are in the element's.
-const ICONS = { item: itemIcon, adventure: adventureIcon, swapper: swapperIcon };
-
-type Icon = keyof typeof ICONS;
-
 /// SuperChargers' three terrains, Land first, since the game's own path
 /// needs only a Land vehicle (Game Informer and the Skylanders wiki's
 /// "Vehicles", read 7 October 2026). A vehicle goes on one, and a trophy is
@@ -120,75 +112,69 @@ const MOVEMENT_NAMES: Record<Movement, string> = {
   teleport: "Teleport",
 };
 
-/// Omoio's own drawing for the kinds that have no icon, and for
-/// SuperChargers' terrains: a tyre, waves and a plane, beside those of the
-/// elements (elements.ts).
+/// The icons for the kinds of figure and for SuperChargers' terrains, beside
+/// those of the elements (elements.ts).
 const MARKS: Record<string, string> = {
   ...ELEMENT_MARKS,
-  trap: `<path d="M12 2.5 17.5 9 12 17 6.5 9z" fill="currentColor"/><path d="M8 19.5h8M12 17v2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
-  villain: `<path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>`,
-  vehicle: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="m3.8 10.8 5.9.8m10.5-.8-5.9.8M12 14.4v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
-  land: `<circle cx="12" cy="12" r="7.64" fill="none" stroke="currentColor" stroke-width="4.4" stroke-dasharray="3.1 0.9"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>`,
-  sea: `<path d="M2.5 9.5q2.4-3 4.8 0t4.7 0 4.8 0 4.7 0M2.5 15.5q2.4-3 4.8 0t4.7 0 4.8 0 4.7 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
-  sky: `<path d="M12 2.2c.9 0 1.6 1.1 1.6 2.6v4.6l7.6 4.6v2.2l-7.6-2.4v4.1l2.3 1.8V22L12 21l-3.9 1v-2.3l2.3-1.8v-4.1l-7.6 2.4v-2.2l7.6-4.6V4.8c0-1.5.7-2.6 1.6-2.6z" fill="currentColor"/>`,
-  supercharged: `<path d="M13.6 2 4.8 13.4h6.1L9.6 22l9.6-12.2h-6.3z" fill="currentColor"/>`,
-  trophy: `<path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H4a3 3 0 0 0 3.3 4M17 5h3a3 3 0 0 1-3.3 4M12 13v4M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
-  special: `<path d="M12 2.5 14 10l7.5 2-7.5 2-2 7.5-2-7.5L2.5 12 10 10z" fill="currentColor"/>`,
-  search: `<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15.5 15.5 5.5 5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
-  // A Sensei as the knot of a belt.
-  sensei: `<path d="M2.5 8.5h19v4.5h-19z" fill="currentColor"/><path d="m10 12-3.2 9M14 12l3.2 9" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><rect x="8.8" y="6.8" width="6.4" height="8" rx="1.6" fill="currentColor"/>`,
+  ...KIND_MARKS,
+  land: lines("road"),
+  sea: lines("waves"),
+  sky: lines("plane"),
+  supercharged: lines("zap"),
+  sensei: lines("graduation-cap"),
+  swapper: lines("shuffle"),
+  special: lines("tag"),
+  search: lines("search"),
 };
 
 /// Imaginators' battle classes in the game's order, which it numbers 1 to
 /// 11 on an Imaginator (NefariousTechSupport's Runes notes on the figure
-/// format, read 7 October 2026), each with Omoio's own drawing until the
-/// game's symbol is read: a sword, a bow, a sight, a ninja's mask, a glove,
-/// a hammer, a staff, crossed sabres, a shield, a launcher, and Kaos's
-/// spiral for the class only he has.
+/// format, read 7 October 2026), each with an icon until the game's
+/// symbol is read.
 const BATTLE_CLASSES: Record<BattleClass, { words: string; shape: string }> = {
   knight: {
     words: "Knight",
-    shape: `<path d="M12 1.8 14.2 4.5V15H9.8V4.5z" fill="currentColor"/><path d="M6.5 15.4h11M12 15.4v4.4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21.2" r="1.7" fill="currentColor"/>`,
+    shape: lines("sword"),
   },
   bowslinger: {
     words: "Bowslinger",
-    shape: `<path d="M7 2.5c6.5 3.5 6.5 15.5 0 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M7 2.5v19" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m16 8.2 5.5 3.8-5.5 3.8z" fill="currentColor"/>`,
+    shape: lines("bow-arrow"),
   },
   quickshot: {
     words: "Quickshot",
-    shape: `<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2v5.5M12 16.5V22M2 12h5.5M16.5 12H22" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/>`,
+    shape: lines("crosshair"),
   },
   ninja: {
     words: "Ninja",
-    shape: `<path fill-rule="evenodd" d="M12 3a8 8 0 0 0-8 8v3a7 7 0 0 0 7 7h2a7 7 0 0 0 7-7v-3a8 8 0 0 0-8-8zM7.2 10.2h9.6a1.6 1.6 0 0 1 0 3.2H7.2a1.6 1.6 0 0 1 0-3.2z" fill="currentColor"/><path d="M19.6 8.6 22.5 6M20 11l3 .6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+    shape: lines("venetian-mask"),
   },
   brawler: {
     words: "Brawler",
-    shape: `<path fill-rule="evenodd" d="M8.5 2.5h6A6.5 6.5 0 0 1 21 9v3.5a5.5 5.5 0 0 1-5.5 5.5H9.5A5.5 5.5 0 0 1 4 12.5V7a4.5 4.5 0 0 1 4.5-4.5zM4 10.6h7.4a1 1 0 0 1 0 2H4z" fill="currentColor"/><rect x="7" y="19" width="10" height="3.2" rx="1" fill="currentColor"/><path d="M9.5 3v5.6M13.5 3v5.6" stroke="currentColor" stroke-width="1" opacity=".35"/>`,
+    shape: lines("hand-fist"),
   },
   smasher: {
     words: "Smasher",
-    shape: `<rect x="3.5" y="3" width="15" height="7" rx="1.5" fill="currentColor"/><path d="M11 10v11.2" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><path d="M18.5 4.5h2v4h-2" fill="currentColor"/>`,
+    shape: lines("hammer"),
   },
   sorcerer: {
     words: "Sorcerer",
-    shape: `<path d="M5.5 21.5 14 9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="6.5" r="3.6" fill="currentColor"/><path d="M5 4.5 6 7l2.5 1L6 9 5 11.5 4 9 1.5 8 4 7z" fill="currentColor"/>`,
+    shape: lines("wand"),
   },
   swashbuckler: {
     words: "Swashbuckler",
-    shape: `<path d="M4 3c5.5 3 10 9 13.8 15.5M20 3C14.5 6 10 12 6.2 18.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><path d="m15.2 19.6 4.6-2.4M8.8 19.6 4.2 17.2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>`,
+    shape: lines("anchor"),
   },
   sentinel: {
     words: "Sentinel",
-    shape: `<path fill-rule="evenodd" d="M12 2.2 20.5 5.4v6.2c0 5.2-3.6 8.9-8.5 10.3-4.9-1.4-8.5-5.1-8.5-10.3V5.4zM12 7.4l4.2 1.6v2.9c0 2.5-1.7 4.4-4.2 5.3-2.5-.9-4.2-2.8-4.2-5.3V9z" fill="currentColor"/>`,
+    shape: lines("shield-half"),
   },
   bazooker: {
     words: "Bazooker",
-    shape: `<path d="M2.8 15.2 16.6 6.4l2.4 3.7-13.8 8.8z" fill="currentColor"/><path d="m8.4 16.4 1.8 4.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M20.4 4.4 22 2.8M21.6 7.6h1.9M18.6 3.2V1.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`,
+    shape: lines("bomb"),
   },
   kaos: {
     words: "Kaos",
-    shape: `<path d="M10.5 12a1.5 1.5 0 0 1 3 0 3 3 0 0 1-6 0 4.5 4.5 0 0 1 9 0 6 6 0 0 1-12 0 7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+    shape: lines("crown"),
   },
 };
 
@@ -238,11 +224,9 @@ const SHELF = 4;
 const TAB_BADGES: Partial<Record<keyof typeof MARKS, string>> = { sensei: "class-sensei", crystal: "class-imaginator" };
 
 /// The kinds the games' checklists mark apart, with their names, where they
-/// sort in an element, and Omoio's own mark where it has one: Imaginators'
-/// Senseis first, with a belt, and the villains among them with horns, then
-/// SuperChargers, with a bolt, then Giants and Trap Masters, with a crown
-/// with a Traptanium crystal at its heart for a Trap Master, and Minis last,
-/// with a small figure in a ring.
+/// sort in an element, and an icon where the game may give none:
+/// Imaginators' Senseis first, then SuperChargers, then Giants and Trap
+/// Masters, and Minis last.
 const CLASSES: Record<FigureClass, { words: string; order: number; shape: string | null }> = {
   sensei: {
     words: "Sensei",
@@ -252,7 +236,7 @@ const CLASSES: Record<FigureClass, { words: string; order: number; shape: string
   villain_sensei: {
     words: "Villain Sensei",
     order: -2,
-    shape: `<path d="M5 3c-.6 4 .6 6.8 3.4 8.4M19 3c.6 4-.6 6.8-3.4 8.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path fill-rule="evenodd" d="M12 9a6.8 6.8 0 0 1 6.8 6.8c0 3.4-3 5.7-6.8 5.7s-6.8-2.3-6.8-5.7A6.8 6.8 0 0 1 12 9zM8.4 14.2l2.6 1.4-2.6 1zM15.6 14.2 13 15.6l2.6 1z" fill="currentColor"/>`,
+    shape: lines("angry"),
   },
   supercharger: {
     words: "SuperCharger",
@@ -267,22 +251,22 @@ const CLASSES: Record<FigureClass, { words: string; order: number; shape: string
   trap_master: {
     words: "Trap Master",
     order: 0,
-    shape: `<path d="M3 18.5h18l-1.4-10-4.4 4.2L12 4.5l-3.2 8.2-4.4-4.2z" fill="currentColor" opacity=".55"/><path d="M12 4.5 8.8 12.7l3.2 5.8 3.2-5.8z" fill="currentColor"/><rect x="3" y="19.5" width="18" height="2.2" rx="1.1" fill="currentColor"/>`,
+    shape: lines("axe"),
   },
   mini: {
     words: "Mini",
     order: 2,
-    shape: `<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9.6" r="2.6" fill="currentColor"/><path d="M7.9 17.2a4.1 4.1 0 0 1 8.2 0z" fill="currentColor"/>`,
+    shape: lines("shrink"),
   },
 };
 
 /// The corner of a tile says when its figure is on the portal, saved, or
 /// picked as a swapper's top, with a shape as well as words.
 const BADGES = {
-  on: ["On the portal", `<path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`],
-  saved: ["Saved", `<path d="M6 3h12v18l-6-4.5L6 21z" fill="currentColor"/>`],
-  picked: ["Top picked", `<path d="M12 3.5 20 13h-5v7.5H9V13H4z" fill="currentColor"/>`],
-  new: ["New", `<path d="M12 2.5 14 10l7.5 2-7.5 2-2 7.5-2-7.5L2.5 12 10 10z" fill="currentColor"/>`],
+  on: ["On the portal", lines("check")],
+  saved: ["Saved", lines("bookmark")],
+  picked: ["Top picked", lines("thumbs-up")],
+  new: ["New", lines("sparkle")],
 } as const;
 
 /// One tile: a saved figure, a character the emulator can make, or both when
@@ -303,8 +287,7 @@ interface Entry {
 interface Tab {
   label: string;
   element?: FigureElement;
-  icon?: Icon;
-  /// One of Omoio's own drawings, for a tab with neither element nor icon.
+  /// The icon of a tab without an element.
   mark?: keyof typeof MARKS;
   entries: Entry[];
   /// The villains tab, laid out as a collector's tray rather than a grid.
@@ -375,27 +358,32 @@ let made: MadeFigures | null = null;
 /// stops.
 let gettingPacks = false;
 /// The figures' pictures Omoio has read out of this game, by name, for each
-/// figure id the picture of its lowest variant, and the badges this game
-/// lacks that another of the user's games had.
+/// figure id the picture of its lowest variant, and those this game lacks
+/// that another of the user's games had.
 let pictures: {
   folder: string;
   names: Set<string>;
   firstOf: Map<number, string>;
   elsewhere: Record<string, string>;
   toGet: boolean;
+  firstElsewhere: Map<number, string>;
 } | null = null;
 
 /// A figure's picture, or its plain version's when its variant has none of
 /// its own, or failing that any version's: Trap Team names its pictures by
 /// the game's own variants, which Cemu's list doesn't give its Trap Masters.
-/// `null` when Omoio has no picture of it. A Creation Crystal's variant is
+/// One this game has no picture of, such as a SWAP Force bottom half in Trap
+/// Team, gets another game's the same way. `null` when Omoio has none. A Creation Crystal's variant is
 /// its casing, so another variant's picture would show the wrong one.
 function pictureOf(id: number | null | undefined, variant: number | null | undefined): string | null {
   if (id == null) return null;
   const four = (value: number) => value.toString(16).padStart(4, "0");
-  const own = fileOf(`${id}-${four(variant ?? 0)}`);
-  if (offers.some((offer) => offer.id === id && offer.kind === "crystal")) return own;
-  return own ?? fileOf(`${id}-0000`) ?? fileOf(pictures?.firstOf.get(id) ?? "");
+  const own = `${id}-${four(variant ?? 0)}`;
+  if (offers.some((offer) => offer.id === id && offer.kind === "crystal")) return fileOf(own);
+  const plain = `${id}-0000`;
+  const here = [own, plain].find((name) => pictures?.names.has(name)) ?? pictures?.firstOf.get(id);
+  if (here) return fileOf(here);
+  return fileOf(own) ?? fileOf(plain) ?? fileOf(pictures?.firstElsewhere.get(id) ?? "");
 }
 
 /// For each figure id, the name of its picture with the lowest variant.
@@ -409,7 +397,7 @@ function firstPictures(names: string[]): Map<number, string> {
 }
 
 /// One of the pictures Omoio read out of the game, by name, when it has it,
-/// or a badge from another of the user's games.
+/// or out of another of the user's games.
 function fileOf(name: string): string | null {
   if (!pictures) return null;
   if (pictures.names.has(name)) return convertFileSrc(`${pictures.folder}\\${name}.png`);
@@ -560,7 +548,7 @@ function classOf(entry: Entry): FigureClass | null {
 }
 
 /// A kind's mark: the game's own badge when Omoio has read it out of the
-/// game, Omoio's own drawing when not, or nothing.
+/// game, an icon when not, or nothing.
 function classMark(kind: FigureClass): HTMLElement | null {
   const badge = fileOf(`class-${kind}`);
   if (badge) return image(badge);
@@ -652,7 +640,7 @@ function buildTabs() {
       return bottom ? [{ name: baseName(top.name), element: top.element, kind: top.kind, swap: { top, bottom } }] : [];
     })
     .sort(byName);
-  const swapperTab: Tab = { label: "Swappers", icon: "swapper", entries: swappers.filter((each) => !each.swap?.top.same_look) };
+  const swapperTab: Tab = { label: "Swappers", mark: "swapper", entries: swappers.filter((each) => !each.swap?.top.same_look) };
   const editionRank = (each: Entry) => EDITION_ORDER.indexOf(editionOf(each)!);
   const specialTab: Tab = {
     label: "Special editions",
@@ -663,8 +651,7 @@ function buildTabs() {
   };
   const kindTab = (kind: FigureKind): Tab => ({
     label: KINDS.find(([each]) => each === kind)?.[1] ?? "",
-    icon: kindIcon(kind) ?? undefined,
-    mark: kind === "vehicle" || kind === "trophy" ? kind : undefined,
+    mark: kind,
     entries: usualLook.filter((offer) => offer.kind === kind).map(entry).sort(byName),
   });
   // SuperChargers' trophies in the order of the terrains, and Kaos's last.
@@ -881,25 +868,20 @@ function drawing(element: FigureElement | null, kind: FigureKind | null): string
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${MARKS[shape]}</svg>`;
 }
 
-/// The kinds of figure with an icon of their own.
-function kindIcon(kind: FigureKind | null): Icon | null {
-  return kind === "item" || kind === "adventure" ? kind : null;
-}
-
 /// The colour a figure is shown in: its element's, or its kind's icon's. A
 /// trophy has the colour of the races it is for, and the Kaos Trophy Kaos's.
 function tintOf(element: FigureElement | null, kind: FigureKind | null, terrain: Terrain | null = null): string {
   if (!element && kind === "trophy") return `tint-${terrain ?? "kaos"}`;
-  return `tint-${element ?? kindIcon(kind) ?? "none"}`;
+  return `tint-${element ?? (kind === "item" || kind === "adventure" ? kind : "none")}`;
 }
 
-/// Omoio's drawing of a terrain, in the terrain's colour.
+/// A terrain's icon, in the terrain's colour.
 function terrainMark(terrain: Terrain): string {
   return `<svg class="portal-terrain-mark tint-${terrain}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[terrain]}</svg>`;
 }
 
-/// A terrain's own symbol from the game when Omoio has read it, Omoio's
-/// drawing when not.
+/// A terrain's own symbol from the game when Omoio has read it, an
+/// icon when not.
 function terrainShape(into: HTMLElement, terrain: Terrain) {
   const source = fileOf(`terrain-${terrain}`);
   if (source) into.appendChild(painted(source, `tint-${terrain}`));
@@ -927,8 +909,7 @@ function cornerFace(id: number, className: string): HTMLElement {
   return corner;
 }
 
-/// A shape painted in a colour through it, as the game's element symbols
-/// and Omoio's own icons are.
+/// A shape painted in a colour through it, as the game's element symbols are.
 function painted(source: string, tint: string): HTMLElement {
   const shape = node("span", `portal-symbol ${tint}`);
   const mask = `url("${source}")`;
@@ -944,15 +925,10 @@ function symbol(element: FigureElement | null): HTMLElement | null {
   return source ? painted(source, `tint-${element}`) : null;
 }
 
-function icon(kind: Icon): HTMLElement {
-  return painted(ICONS[kind], `tint-${kind} portal-icon`);
-}
-
-/// An element's shape: the game's own symbol when Omoio has it, its drawing
-/// when not. A figure with no element gets its kind's icon or drawing.
+/// An element's shape: the game's own symbol when Omoio has it, an icon
+/// when not. A figure with no element gets its kind's.
 function emblem(into: HTMLElement, element: FigureElement | null, kind: FigureKind | null) {
-  const own = element ? null : kindIcon(kind);
-  const shape = own ? icon(own) : symbol(element);
+  const shape = symbol(element);
   if (shape) into.appendChild(shape);
   else into.insertAdjacentHTML("beforeend", drawing(element, kind));
 }
@@ -984,15 +960,23 @@ function artless(into: HTMLElement, entry: Entry) {
 
 /// The picture spot at the top of a tile, with its corner badge: the
 /// figure's own picture from the game when Omoio has it, its element's
-/// drawing when not. A swapper is its bottom with a top laid over it: its
+/// icon when not. A swapper is its bottom with a top laid over it: its
 /// own, or while a top is picked, that one, so each bottom shows the mix.
 function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
+  // A swapper's bottom half is numbered from 1000 and its top from 2000
+  // (`element` in src-tauri/src/core/figures.rs).
+  const id = entry.offer?.id ?? entry.figure?.id ?? 0;
+  const half = id % 1000 < 16 ? ([null, "bottom", "top"] as const)[Math.floor(id / 1000)] : null;
   const spot = node("span", `portal-art ${tintOf(entry.element, entry.kind, terrainOf(entry))}`);
   const sources = entry.swap
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
-    for (const source of sources) spot.appendChild(image(source!));
+    for (const source of sources) {
+      const drawn = image(source!);
+      if (half && !entry.swap) centreHalf(drawn, half);
+      spot.appendChild(drawn);
+    }
   } else {
     artless(spot, entry);
   }
@@ -1027,9 +1011,7 @@ function kindLine(entry: Entry): HTMLElement {
     emblem(line, entry.element, null);
     line.append(ELEMENT_NAMES.get(entry.element) ?? "");
   } else if (entry.kind) {
-    const own = kindIcon(entry.kind);
-    if (own) line.appendChild(icon(own));
-    else if (entry.kind in MARKS) line.insertAdjacentHTML("beforeend", svg(MARKS[entry.kind]));
+    if (entry.kind in MARKS) line.insertAdjacentHTML("beforeend", svg(MARKS[entry.kind]));
     line.append(KIND_NAMES[entry.kind] ?? "");
   }
   const kind = classOf(entry);
@@ -1064,7 +1046,7 @@ function drivesLine(entry: Entry): HTMLElement | null {
 }
 
 /// A battle class's symbol: the game's own white shape when Omoio has read
-/// it, painted in the text's colour, Omoio's drawing when not.
+/// it, painted in the text's colour, an icon when not.
 function battleMark(battle: BattleClass): HTMLElement {
   const source = fileOf(`class-${battle}`);
   if (source) return painted(source, "tint-ink portal-battle-shape");
@@ -1249,23 +1231,23 @@ function renderTabs(): HTMLElement {
   if (searching) return renderSearch();
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
+  bar.onscroll = fadeTabs;
   bar.setAttribute("role", "tablist");
   tabs.forEach((each, index) => {
     const button = node("button", index === tab ? "portal-tab sel" : "portal-tab");
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", String(index === tab));
-    // An element without the game's own symbol yet gets Omoio's drawing of
+    // An element without the game's own symbol yet gets an icon for
     // it, as its figures' tiles do, so every tab has a shape to go by.
     if (each.element) {
       const own = symbol(each.element);
       if (own) button.appendChild(own);
       else button.insertAdjacentHTML("beforeend", `<svg class="portal-tab-mark tint-${each.element}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[each.element]}</svg>`);
-    } else if (each.icon) button.appendChild(icon(each.icon));
-    else if (each.mark) {
+    } else if (each.mark) {
       const badge = TAB_BADGES[each.mark];
       const own = badge ? fileOf(badge) : null;
       if (own) button.appendChild(image(own)).className = "portal-tab-badge";
-      else button.insertAdjacentHTML("beforeend", `<svg class="portal-tab-mark ${each.mark}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[each.mark]}</svg>`);
+      else button.insertAdjacentHTML("beforeend", `<svg class="portal-tab-mark ${each.mark} tint-${each.mark}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[each.mark]}</svg>`);
     }
     button.append(each.label);
     button.onclick = () => showTab(index);
@@ -1334,9 +1316,9 @@ const SLOT = `<svg class="portal-slot" viewBox="0 0 24 24" aria-hidden="true"><p
 
 /// The shapes the tally's three counts go by, as well as by their words.
 const TALLY_SHAPES = {
-  trapped: `<path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z" fill="currentColor"/>`,
-  loose: `<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>`,
-  none: `<path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.6 2.2"/>`,
+  trapped: lines("gem"),
+  loose: lines("circle"),
+  none: lines("circle-dashed"),
 };
 
 /// The saved trap figure that holds a villain.
@@ -1523,7 +1505,7 @@ function renderTray(): HTMLElement {
     const tint = `tint-${column.element ?? "kaos"}`;
     const shown = node("div", `portal-tray-column ${tint}`);
     const name = node("div", "portal-tray-column-name");
-    if (column.element) emblem(name, column.element, null);
+    emblem(name, column.element ?? "kaos", null);
     name.append(column.label);
     const got = countVillains(column.villains.filter((villain) => villain.caught));
     const all = countVillains(column.villains);
@@ -2175,6 +2157,13 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
+/// Fades the ends of the tab bar with more tabs past them.
+function fadeTabs() {
+  const bar = root.querySelector<HTMLElement>(".portal-tabs")!;
+  bar.classList.toggle("more-before", bar.scrollLeft > 1);
+  bar.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+}
+
 /// Draws the whole menu again, keeping where the grid and tabs were
 /// scrolled so moving doesn't make the list jump.
 function render() {
@@ -2203,6 +2192,7 @@ function render() {
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel")
     ?.scrollIntoView({ block: "nearest" });
   panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  fadeTabs();
   drawHold();
   attachCopies(root);
 }
@@ -2995,6 +2985,7 @@ async function show() {
         firstOf: firstPictures(found.names),
         elsewhere: found.elsewhere,
         toGet: found.to_get,
+        firstElsewhere: firstPictures(Object.keys(found.elsewhere)),
       }))
       .catch(() => null);
     await refresh();

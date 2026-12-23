@@ -1,26 +1,26 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   addCemuKeys,
-  cancelAzaharInstall,
-  cancelCemuInstall,
-  cancelDolphinInstall,
   cemuKeys,
+  EMULATOR_OF,
   emulatorVersions,
-  installAzahar,
+  getSettings,
+  goBackRpcs3,
   installCemu,
-  installDolphin,
-  onAzaharInstallProgress,
-  onCemuInstallProgress,
-  onDolphinInstallProgress,
   openRetroAchievements,
+  previousRpcs3,
   retroAchievements,
+  setAutoUpdateEmulators,
   setRetroAchievements,
   type Console,
-  type InstallProgress,
+  type EmulatorVersion,
 } from "../api";
+import { installer } from "../components/emulatorInstall";
+import { updateEmulators } from "../components/emulatorUpdates";
+import { firmwareActions } from "../components/firmware";
 import { openOwnCemu } from "../components/ownCemuSheet";
+import { button, row, section, toggle, value } from "../components/settingRow";
 import { store } from "../state";
-import { toggle } from "./settings";
 import type { View } from "./view";
 import rpcs3Icon from "../icons/emulators/rpcs3.svg";
 import pcsx2Icon from "../icons/emulators/pcsx2.png";
@@ -39,18 +39,11 @@ type Emulator = {
   /// The emulator's own icon, unchanged from its project. Each keeps its
   /// project's licence; src/icons/emulators/NOTICE.md says whose and which.
   icon: string;
-  /// One hue per family, so the grid reads by maker and kind at a glance.
-  hue: number;
   needs?: string;
   /// The console Omoio runs it for, when Omoio can install it. Dolphin is
   /// known by the Wii, the first of its two.
   runs?: Console;
 };
-
-const SONY_HOME = 222;
-const SONY_HANDHELD = 190;
-const NINTENDO_HOME = 352;
-const NINTENDO_HANDHELD = 268;
 
 /// The most starred emulators on GitHub, counted on 11 September 2026.
 /// Stars are the one measure of popularity anyone can check, which is why they
@@ -64,35 +57,22 @@ const NINTENDO_HANDHELD = 268;
 /// left out too: it runs only games already decrypted, and a PS4 game someone
 /// bought is locked to Sony's keys (Bertram dropped it, 2 October 2026).
 const EMULATORS: Emulator[] = [
-  { name: "RPCS3", console: "PlayStation 3", icon: rpcs3Icon, hue: SONY_HOME, runs: "ps3" },
-  { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, hue: SONY_HOME, needs: "Your own BIOS" },
-  { name: "Dolphin", console: "Wii and GameCube", icon: dolphinIcon, hue: NINTENDO_HOME, runs: "wii" },
-  { name: "PPSSPP", console: "PSP", icon: ppssppIcon, hue: SONY_HANDHELD },
-  { name: "DuckStation", console: "PlayStation", icon: duckstationIcon, hue: SONY_HOME, needs: "Your own BIOS" },
-  { name: "Cemu", console: "Wii U", icon: cemuIcon, hue: NINTENDO_HOME, runs: "wiiu" },
-  { name: "mGBA", console: "Game Boy Advance", icon: mgbaIcon, hue: NINTENDO_HANDHELD },
-  { name: "Vita3K", console: "PS Vita", icon: vita3kIcon, hue: SONY_HANDHELD, needs: "Your own firmware" },
-  { name: "melonDS", console: "Nintendo DS", icon: melondsIcon, hue: NINTENDO_HANDHELD },
-  { name: "Azahar", console: "Nintendo 3DS", icon: azaharIcon, hue: NINTENDO_HANDHELD, runs: "n3ds" },
+  { name: "RPCS3", console: "PlayStation 3", icon: rpcs3Icon, runs: "ps3" },
+  { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, needs: "Your own BIOS" },
+  { name: "Dolphin", console: "Wii and GameCube", icon: dolphinIcon, runs: "wii" },
+  { name: "PPSSPP", console: "PSP", icon: ppssppIcon },
+  { name: "DuckStation", console: "PlayStation", icon: duckstationIcon, needs: "Your own BIOS" },
+  { name: "Cemu", console: "Wii U", icon: cemuIcon, runs: "wiiu" },
+  { name: "mGBA", console: "Game Boy Advance", icon: mgbaIcon },
+  { name: "Vita3K", console: "PS Vita", icon: vita3kIcon, needs: "Your own firmware" },
+  { name: "melonDS", console: "Nintendo DS", icon: melondsIcon },
+  { name: "Azahar", console: "Nintendo 3DS", icon: azaharIcon, runs: "n3ds" },
 ];
 
-const STAGE: Record<InstallProgress["stage"], string> = {
-  checking: "Finding the newest release…",
-  runtime: "Installing Microsoft's Visual C++ runtime…",
-  downloading: "Downloading…",
-  verifying: "Checking the download…",
-  extracting: "Unpacking…",
-  done: "Done",
-};
-
-/// The emulator's icon on a faint tile in its family's colour, so the grid
-/// still reads by maker and kind at a glance. The colours are worked out from
-/// the hue, the same way the library's placeholder art is.
-function badge(emulator: Emulator, size: "big" | "small"): HTMLElement {
+/// The emulator's icon on one plain tile, so the icons bring the colour.
+function badge(emulator: Emulator): HTMLElement {
   const tile = document.createElement("div");
-  tile.className = `emu-badge ${size}`;
-  tile.style.background = `radial-gradient(circle at 50% 35%, hsl(${emulator.hue} 55% 30% / 0.55), hsl(${emulator.hue} 60% 12% / 0.35))`;
-  tile.style.borderColor = `hsl(${emulator.hue} 55% 42% / 0.4)`;
+  tile.className = "emu-badge";
   const icon = document.createElement("img");
   icon.src = emulator.icon;
   // The name sits right beside it, so the picture says nothing more.
@@ -120,328 +100,233 @@ function text(emulator: Emulator): HTMLElement {
   return box;
 }
 
-/// The emulators this screen installs itself. RPCS3's installer sits with
-/// its firmware on the System screen.
-const INSTALLERS: Partial<
-  Record<
-    Console,
-    {
-      install: () => Promise<string>;
-      progress: (handler: (progress: InstallProgress) => void) => Promise<() => void>;
-      cancel: () => Promise<void>;
-    }
-  >
-> = {
-  wiiu: { install: () => installCemu(), progress: onCemuInstallProgress, cancel: cancelCemuInstall },
-  wii: { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall },
-  n3ds: { install: installAzahar, progress: onAzaharInstallProgress, cancel: cancelAzaharInstall },
-};
+function reinstallRow(kind: Console): HTMLElement {
+  const name = EMULATOR_OF[kind];
+  const again = row(`Reinstall ${name}`, `Replaces ${name} itself. Your games, saves and settings stay as they are.`);
+  again.right.append(installer(kind, "Reinstall"));
+  return again.row;
+}
 
-/// Installs an emulator where the button was, with progress and a way to
-/// stop. `again` is what the button says for one that is there already.
-function installer(
-  box: HTMLElement,
-  emulator: Emulator,
-  how: NonNullable<(typeof INSTALLERS)[Console]>,
-  again?: string
-): HTMLButtonElement {
-  const install = document.createElement("button");
-  install.className = "small-btn";
-  install.textContent = again ?? "Install to Omoio";
-  install.onclick = async () => {
-    const bar = document.createElement("div");
-    bar.className = "progress-row emu-progress";
-    bar.innerHTML = `
-      <div class="progress-label"><span class="stage"></span><span class="pct"></span></div>
-      <div class="progress"><div class="progress-fill" style="width:4%"></div></div>
-    `;
-    const stage = bar.querySelector<HTMLElement>(".stage")!;
-    const pct = bar.querySelector<HTMLElement>(".pct")!;
-    const fill = bar.querySelector<HTMLElement>(".progress-fill")!;
-    stage.textContent = STAGE.checking;
-    const stop = document.createElement("button");
-    stop.className = "link-btn";
-    stop.textContent = "Cancel";
-    stop.onclick = () => void how.cancel();
-    box.querySelector(".note")?.remove();
-    install.replaceWith(bar);
-    bar.after(stop);
-
-    const unlisten = await how.progress((progress) => {
-      stage.textContent = STAGE[progress.stage];
-      if (progress.stage === "downloading" && progress.total > 0) {
-        const done = Math.min(100, Math.round((progress.bytes / progress.total) * 100));
-        fill.style.width = `${done}%`;
-        pct.textContent = `${done}%`;
-      } else {
-        pct.textContent = "";
-      }
-    });
-    try {
-      await how.install();
-      store.redraw();
-    } catch (err) {
-      bar.remove();
-      stop.remove();
-      const note = document.createElement("div");
-      note.className = "note plain";
-      note.textContent =
-        err === "cancelled"
-          ? again
-            ? `Stopped. ${emulator.name} stays as it was.`
-            : "Stopped. Nothing was installed."
-          : typeof err === "string"
-            ? err
-            : `Couldn't install ${emulator.name}.`;
-      box.append(install, note);
-    } finally {
-      unlisten();
-    }
-  };
-  return install;
+/// RPCS3 and its firmware, put right here when either breaks, and the way
+/// back to an earlier RPCS3 for a game that got worse.
+async function rpcs3Rows(): Promise<HTMLElement[]> {
+  const [{ hold_rpcs3 }, previous] = await Promise.all([getSettings(), previousRpcs3()]);
+  const held = row("Update RPCS3", "You went back to this version. It stays until you press Update.");
+  held.right.append(installer("ps3", "Update"));
+  const again = hold_rpcs3 ? held.row : reinstallRow("ps3");
+  const back = previous.map((version, at) => {
+    const line = row(
+      at === 0 ? "Previous RPCS3" : "Older RPCS3",
+      at === 0
+        ? "For when a game got worse after an update. RPCS3 then stays at this version until you press Update."
+        : "For when the game was already worse in the previous one."
+    );
+    line.right.append(
+      value(version),
+      button("Go back", async (b) => {
+        b.disabled = true;
+        line.say("Going back…");
+        try {
+          store.setRpcs3Version(await goBackRpcs3(version));
+          store.setEmulators(await emulatorVersions());
+        } catch (err) {
+          line.say(typeof err === "string" ? err : "Couldn't go back.");
+          b.disabled = false;
+        }
+      })
+    );
+    return line.row;
+  });
+  const firmware = row("PS3 firmware", "Sony publishes it free. Download it yourself, then choose the file here.");
+  const { firmwareVersion } = store.get();
+  // Unknown for a moment at start, which isn't the same as missing.
+  if (firmwareVersion !== undefined) firmware.right.append(value(firmwareVersion ?? "Not installed"));
+  firmware.right.append(firmwareActions());
+  return [again, ...back, firmware.row];
 }
 
 /// Cemu reads a Wii U disc image with that disc's key, from a keys file the
 /// user brings. Omoio adds the file's keys where Cemu looks and nothing more.
-async function keysBlock(): Promise<HTMLElement> {
-  const box = document.createElement("div");
-  box.className = "emu-keys";
-  const said = document.createElement("span");
-  said.className = "cfg-v";
-  const show = (n: number) => {
-    said.textContent = n === 0 ? "No keys added" : n === 1 ? "1 key" : `${n} keys`;
-  };
-  show(await cemuKeys());
-
-  const add = document.createElement("button");
-  add.className = "small-btn";
-  add.textContent = "Add keys";
-  add.onclick = async () => {
-    const picked = await open({
-      multiple: false,
-      directory: false,
-      title: "Choose your keys file",
-      filters: [{ name: "Keys file", extensions: ["txt", "key", "keys"] }],
-    });
-    if (typeof picked !== "string") return;
-    try {
-      const added = await addCemuKeys(picked);
-      show(await cemuKeys());
-      if (added === 0) said.textContent += " · nothing new in that file";
-    } catch (err) {
-      said.textContent = typeof err === "string" ? err : "Couldn't add those keys.";
-    }
-  };
-
-  const actions = document.createElement("div");
-  actions.className = "row-actions";
-  actions.append(said, add);
-  const note = document.createElement("div");
-  note.className = "note plain";
-  note.textContent =
-    "For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you.";
-  box.append(actions, note);
-  return box;
-}
-
 /// Omoio's Cemu is its own, apart from any the user already has, so keys and
 /// saves in theirs don't show here until they are brought over.
-function ownCemuBlock(): HTMLElement {
-  const box = document.createElement("div");
-  box.className = "emu-keys";
-  const said = document.createElement("span");
-  said.className = "cfg-v";
-  said.textContent = "Have a Cemu of your own?";
-
-  const bring = document.createElement("button");
-  bring.className = "small-btn";
-  bring.textContent = "Bring over keys and saves";
-  bring.onclick = async () => {
-    const picked = await open({
-      multiple: false,
-      directory: true,
-      title: "Choose the folder your Cemu.exe is in",
-    });
-    if (typeof picked !== "string") return;
-    try {
-      await openOwnCemu(picked, () => store.redraw());
-      said.textContent = "Have a Cemu of your own?";
-    } catch (err) {
-      said.textContent = typeof err === "string" ? err : "Couldn't read that folder.";
-    }
-  };
-
-  const actions = document.createElement("div");
-  actions.className = "row-actions";
-  actions.append(said, bring);
-  box.appendChild(actions);
-  return box;
-}
-
-/// Omoio's own build of Cemu crashes as a game starts on some PCs, so the
-/// official one can take its place. Updates leave that choice alone.
-function whichCemuBlock(emulator: Emulator, official: boolean, chosen: boolean): HTMLElement {
-  const box = document.createElement("div");
-  box.className = "emu-keys";
-  const said = document.createElement("span");
-  said.className = "cfg-v";
-  said.textContent = official ? "Using the official Cemu" : "Does every Wii U game crash as it starts?";
-  const how = { ...INSTALLERS.wiiu!, install: () => installCemu(!official) };
-  const actions = document.createElement("div");
-  actions.className = "row-actions";
-  actions.append(
-    said,
-    installer(actions, emulator, how, official ? "Switch to Omoio's Cemu" : "Switch to the official Cemu")
+async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElement[]> {
+  const keys = row(
+    "Wii U disc keys",
+    "For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you."
   );
-  const note = document.createElement("div");
-  note.className = "note plain";
-  note.textContent = official
-    ? `${chosen ? "Omoio doesn't update it." : "Omoio puts its own in its place the next time it updates Cemu."} Your saves, keys and settings stay when you switch.`
-    : "Omoio normally uses its own version of Cemu. In the official one the portal menu is slower, Trap Team's portal makes no sound, and Imaginators' Mystery Chests and last two level pieces are missing. Your saves, keys and settings stay when you switch.";
-  box.append(actions, note);
-  return box;
+  const counted = (n: number) => (n === 0 ? "No keys added" : n === 1 ? "1 key" : `${n} keys`);
+  const count = value(counted(await cemuKeys()));
+  keys.right.append(
+    count,
+    button("Add keys", async () => {
+      const picked = await open({
+        multiple: false,
+        directory: false,
+        title: "Choose your keys file",
+        filters: [{ name: "Keys file", extensions: ["txt", "key", "keys"] }],
+      });
+      if (typeof picked !== "string") return;
+      try {
+        const added = await addCemuKeys(picked);
+        count.textContent = counted(await cemuKeys());
+        keys.say(added === 0 ? "Nothing new in that file." : "");
+      } catch (err) {
+        keys.say(typeof err === "string" ? err : "Couldn't add those keys.");
+      }
+    })
+  );
+
+  const own = row("A Cemu of your own", "Copies its keys and saves over to the Cemu in Omoio.");
+  own.right.append(
+    button("Bring over keys and saves", async () => {
+      const picked = await open({
+        multiple: false,
+        directory: true,
+        title: "Choose the folder your Cemu.exe is in",
+      });
+      if (typeof picked !== "string") return;
+      try {
+        await openOwnCemu(picked, () => store.redraw());
+        own.say("");
+      } catch (err) {
+        own.say(typeof err === "string" ? err : "Couldn't read that folder.");
+      }
+    })
+  );
+
+  // Omoio's own build of Cemu crashes as a game starts on some PCs, so the
+  // official one can take its place. Updates leave that choice alone.
+  const which = official
+    ? row(
+        "Using the official Cemu",
+        `${chosen ? "Omoio doesn't update it." : "Omoio puts its own in its place the next time it updates Cemu."} Your saves, keys and settings stay when you switch.`
+      )
+    : row(
+        "Does every Wii U game crash as it starts?",
+        "Omoio normally uses its own version of Cemu. In the official one the portal menu is slower, Trap Team's portal makes no sound, and Imaginators' Mystery Chests and last two level pieces are missing. Your saves, keys and settings stay when you switch."
+      );
+  which.right.append(
+    installer("wiiu", official ? "Switch to Omoio's Cemu" : "Switch to the official Cemu", "switch", () => installCemu(!official))
+  );
+  return [keys.row, own.row, which.row, reinstallRow("wiiu")];
 }
 
 /// Achievements for Wii and GameCube games are Dolphin's own, and so is the
 /// log in: Omoio opens Dolphin for it and never sees the password.
-async function achievementsBlock(): Promise<HTMLElement> {
-  const box = document.createElement("div");
-  box.className = "emu-keys";
+async function dolphinRows(): Promise<HTMLElement[]> {
   const { on, logged_in } = await retroAchievements();
-  const said = document.createElement("span");
-  said.className = "cfg-v";
-  said.textContent = on ? `RetroAchievements · ${logged_in ? "logged in" : "not logged in"}` : "RetroAchievements";
-  const failed = (err: unknown) => {
-    said.textContent = typeof err === "string" ? err : "Couldn't reach Dolphin.";
-  };
+  const failed = (err: unknown) => (typeof err === "string" ? err : "Couldn't reach Dolphin.");
+  const achievements = row("RetroAchievements", "Achievements for Wii and GameCube games.");
+  achievements.right.append(
+    toggle(on, async (next) => {
+      try {
+        await setRetroAchievements(next);
+        store.redraw();
+      } catch (err) {
+        achievements.say(failed(err));
+        throw err;
+      }
+    })
+  );
+  if (!on) return [achievements.row, reinstallRow("wii")];
 
-  const flip = toggle(on, async (next) => {
-    try {
-      await setRetroAchievements(next);
-      store.redraw();
-    } catch (err) {
-      flip.remove();
-      failed(err);
-    }
-  });
-  flip.setAttribute("aria-label", "RetroAchievements");
-  const actions = document.createElement("div");
-  actions.className = "row-actions";
-  actions.append(said, flip);
-  box.append(actions);
-  if (!on) return box;
+  const account = row(
+    "RetroAchievements account",
+    "You log in in Dolphin's own window, so Omoio never sees your password. Hardcore mode is on until you turn it off there, and with it most community packs do nothing."
+  );
+  account.right.append(
+    value(logged_in ? "Logged in" : "Not logged in"),
+    button(logged_in ? "Open in Dolphin" : "Log in with Dolphin", async (b) => {
+      b.disabled = true;
+      try {
+        await openRetroAchievements();
+        store.redraw();
+      } catch (err) {
+        account.say(failed(err));
+      } finally {
+        b.disabled = false;
+      }
+    })
+  );
+  return [achievements.row, account.row, reinstallRow("wii")];
+}
 
-  const logIn = document.createElement("button");
-  logIn.className = "small-btn";
-  logIn.textContent = logged_in ? "Open in Dolphin" : "Log in with Dolphin";
-  logIn.onclick = async () => {
-    logIn.disabled = true;
-    try {
-      await openRetroAchievements();
-      store.redraw();
-    } catch (err) {
-      failed(err);
-      logIn.disabled = false;
-    }
-  };
-  actions.append(logIn);
-  const note = document.createElement("div");
-  note.className = "note plain";
-  note.textContent =
-    "The log in is in Dolphin's own window, so Omoio never sees your password. Hardcore mode is on until you turn it off there, and with it most community packs do nothing.";
-  box.append(note);
-  return box;
+/// What each installed emulator has to set, under its name.
+const ROWS: Partial<Record<Console, (version: EmulatorVersion) => HTMLElement[] | Promise<HTMLElement[]>>> = {
+  ps3: rpcs3Rows,
+  wiiu: cemuRows,
+  wii: dolphinRows,
+  n3ds: () => [reinstallRow("n3ds")],
+};
+
+async function updateRow(): Promise<HTMLElement> {
+  const settings = await getSettings();
+  const auto = row(
+    "Update emulators automatically",
+    "Installs new versions when Omoio starts. When off, only when you press Update now."
+  );
+  auto.right.append(
+    button("Update now", async (b) => {
+      b.disabled = true;
+      auto.say("Checking…");
+      try {
+        auto.say((await updateEmulators(true)) ? "" : "No newer versions found");
+      } catch {
+        auto.say("Couldn't check for updates. Try again.");
+      }
+      b.disabled = false;
+    }),
+    toggle(settings.auto_update_emulators, setAutoUpdateEmulators)
+  );
+  return auto.row;
 }
 
 export async function renderEmulators(): Promise<View> {
   const versions = await emulatorVersions();
-  const versionOf = (runs?: string) => versions.find((v) => v.console === runs)?.version ?? null;
+  const installed = (runs?: Console) => versions.find((v) => v.console === runs && v.version);
   const content = document.createElement("div");
-  content.className = "emu";
+  content.className = "hw";
 
-  // What is already here, on its own, so it does not read as one of ten.
-  const mine = EMULATORS.filter((emulator) => versionOf(emulator.runs));
-  const heading = document.createElement("div");
-  heading.className = "sec-h";
-  heading.textContent = "In Omoio";
-  content.appendChild(heading);
-  if (mine.length === 0) {
-    const none = document.createElement("div");
-    none.className = "note plain";
-    none.textContent = "None yet. Install one below to play games for its console.";
-    content.appendChild(none);
-  }
+  const mine = EMULATORS.filter((emulator) => installed(emulator.runs));
   for (const emulator of mine) {
-    const card = document.createElement("div");
-    card.className = "emu-hero";
-    const words = text(emulator);
-    card.append(badge(emulator, "big"), words);
-    if (emulator.runs === "wiiu") {
-      const cemu = versions.find((v) => v.console === "wiiu");
-      words.append(await keysBlock(), ownCemuBlock(), whichCemuBlock(emulator, cemu?.official ?? false, cemu?.chosen ?? false));
-    }
-    if (emulator.runs === "wii") words.append(await achievementsBlock());
-    // RPCS3's is in Settings, beside its firmware.
-    const how = emulator.runs && INSTALLERS[emulator.runs];
-    if (how) {
-      const again = document.createElement("div");
-      again.className = "emu-keys";
-      const why = document.createElement("div");
-      why.className = "setting-hint";
-      why.textContent = `Reinstalling replaces ${emulator.name} itself. Your games, saves and settings stay as they are.`;
-      again.append(installer(again, emulator, how, "Reinstall"), why);
-      words.append(again);
-    }
-    const side = document.createElement("div");
-    side.className = "emu-side";
-    side.innerHTML = `<span class="status go">Installed</span><span class="emu-ver"></span>`;
-    side.querySelector<HTMLElement>(".emu-ver")!.textContent = versionOf(emulator.runs);
-    card.appendChild(side);
-    content.appendChild(card);
+    const head = document.createElement("div");
+    head.className = "emu-head";
+    const about = installed(emulator.runs)!;
+    const version = value(about.version!);
+    version.classList.add("emu-ver");
+    head.append(badge(emulator), text(emulator), version);
+    content.append(section(null, head, ...((await ROWS[emulator.runs!]?.(about)) ?? [])));
   }
+  if (mine.length > 0) content.append(section("Updates", await updateRow()));
 
-  const more = document.createElement("div");
-  more.className = "sec-h";
-  more.style.marginTop = "24px";
-  more.textContent = "More emulators";
-  content.appendChild(more);
-
-  const grid = document.createElement("div");
-  grid.className = "emu-grid";
-  for (const emulator of EMULATORS.filter((e) => !versionOf(e.runs))) {
+  // What isn't here yet. The first ones can be installed, the rest are to
+  // come.
+  const more = document.createElement("section");
+  more.className = "set";
+  more.innerHTML = `<h2></h2><div class="emu-grid"></div><div class="note plain"></div>`;
+  more.querySelector("h2")!.textContent = mine.length > 0 ? "More emulators" : "Install one to play games for its console";
+  const others = EMULATORS.filter((emulator) => !installed(emulator.runs));
+  for (const emulator of [...others.filter((one) => one.runs), ...others.filter((one) => !one.runs)]) {
     const card = document.createElement("div");
     card.className = "emu-card";
     const words = text(emulator);
-    card.append(badge(emulator, "small"), words);
-    const how = emulator.runs && INSTALLERS[emulator.runs];
-    if (how) {
-      words.appendChild(installer(words, emulator, how));
-    } else if (emulator.runs === "ps3") {
-      // RPCS3's installer sits with its firmware on the System screen.
-      const install = document.createElement("button");
-      install.className = "small-btn";
-      install.textContent = "Install to Omoio";
-      install.onclick = () => store.setView("system");
-      words.appendChild(install);
+    card.append(badge(emulator), words);
+    if (emulator.runs) {
+      words.append(installer(emulator.runs, `Install ${emulator.name}`));
     } else {
-      // Each gets its Install to Omoio button once its downloads and licence
-      // have been checked. Until then it says so, rather than showing a
-      // button that does nothing.
+      // Each gets its Install button once its downloads and licence have been
+      // checked. Until then it says so, rather than showing a button that
+      // does nothing.
       const soon = document.createElement("span");
       soon.className = "emu-soon";
       soon.textContent = "Coming";
-      card.appendChild(soon);
+      card.append(soon);
     }
-    grid.appendChild(card);
+    more.querySelector(".emu-grid")!.append(card);
   }
-  content.appendChild(grid);
-
-  const foot = document.createElement("div");
-  foot.className = "note plain";
-  foot.style.marginTop = "14px";
-  foot.textContent =
-    "Ordered by GitHub stars. Each one is added once its downloads and licence have been checked. The icons are the emulators' own, under their projects' licences.";
-  content.appendChild(foot);
+  more.querySelector(".note")!.textContent =
+    "Each one is added once its downloads and licence have been checked. The icons are the emulators' own, under their projects' licences.";
+  content.append(more);
 
   return { title: "Emulators", subtitle: `${mine.length} installed`, content };
 }

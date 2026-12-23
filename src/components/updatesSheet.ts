@@ -1,3 +1,4 @@
+import { sizeText } from "../sizeText";
 import {
   cancelUpdate,
   gameUpdates,
@@ -9,11 +10,6 @@ import {
   type UpdateProgress,
 } from "../api";
 import { store } from "../state";
-
-function formatSize(bytes: number): string {
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
 
 /// Whether version `a` comes after `b`, piece by piece as numbers, the same
 /// way the backend compares them: 01.10 comes after 01.09.
@@ -100,7 +96,7 @@ export async function openUpdates(
       ? ""
       : progress.installing
         ? `Installing version ${progress.version}…`
-        : `Downloading ${formatSize(progress.bytes)} of ${formatSize(progress.total)}`;
+        : `Downloading ${sizeText(progress.bytes)} of ${sizeText(progress.total)}`;
     sheet.querySelector<HTMLElement>("#update-left")!.textContent = progress
       ? timeLeft(startedAt, progress.bytes, progress.total)
       : "";
@@ -222,8 +218,8 @@ export async function openUpdates(
       );
       detail.textContent =
         needed.length > 1
-          ? `${needed.length} updates to install, ${formatSize(needed.reduce((sum, u) => sum + u.size, 0))} in all · needs firmware ${update.firmware}`
-          : `${formatSize(update.size)} · needs firmware ${update.firmware}`;
+          ? `${needed.length} updates to install, ${sizeText(needed.reduce((sum, u) => sum + u.size, 0))} in all · needs firmware ${update.firmware}`
+          : `${sizeText(update.size)} · needs firmware ${update.firmware}`;
       left.append(name, detail);
 
       const right = document.createElement("div");

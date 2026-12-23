@@ -1,10 +1,12 @@
 import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/app.css";
+import "./styles/collection.css";
 
 import {
   askedGame,
   bigPicture,
+  emulatorVersions,
   fetchCovers,
   getFirmwareVersion,
   getRpcs3Version,
@@ -22,21 +24,26 @@ import {
   onStartAsked,
   playingGame,
   setGameFullscreen,
+  showsSkylanders,
 } from "./api";
 import { playAsked, renderBigPicture } from "./bigpicture/bigPicture";
 import { showButtonsAs } from "./components/padNames";
-import { dropFirstStart, noticeStarting, renderPlayingBar, showPlayingNote } from "./components/playingBar";
+import { dropFirstStart, noticeStarting, showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
 import { watchForDroppedGames } from "./components/dropZone";
 import { whileStarting } from "./starts";
-import { store, type ViewId } from "./state";
+import { store, type AppState, type ViewId } from "./state";
+import { clearSearch, keepFocus } from "./components/place";
 import { renderTitlebar } from "./components/titlebar";
-import { renderSidebar } from "./components/sidebar";
-import { playSelected, renderDetail } from "./components/detail";
+import { isSettings, RAIL, renderSidebar } from "./components/sidebar";
+import { gameOnPage, playSelected, renderDetail, renderGamePage } from "./components/detail";
+import { renderLibraryRail } from "./components/libraryRail";
+import { renderCatalogueRail } from "./components/catalogueRail";
 import { renderLibrary } from "./views/library";
-import { renderSkylanders } from "./views/skylanders";
+import { skylandersPlace } from "./views/skylanders";
+import { trophiesPlace } from "./views/trophies";
 import { renderCatalogue } from "./views/catalogue";
 import { renderHomebrew } from "./views/homebrew";
 import { renderController } from "./views/controller";
@@ -45,11 +52,13 @@ import { renderUpdates } from "./views/updates";
 import { renderSystem } from "./views/system";
 import { renderLogs } from "./views/logs";
 import { renderSettings } from "./views/settings";
-import type { View } from "./views/view";
+import { renderSettingsSearch } from "./views/settingsSearch";
+import { emptyState, type View } from "./views/view";
 
-const VIEWS: Record<ViewId, () => View | Promise<View>> = {
+/// Every view drawn afresh when something changes. Skylanders and trophies
+/// are places of their own, which keep themselves up to date.
+const VIEWS: Partial<Record<ViewId, () => View | Promise<View>>> = {
   library: renderLibrary,
-  skylanders: renderSkylanders,
   catalogue: renderCatalogue,
   homebrew: renderHomebrew,
   controller: renderController,
@@ -62,57 +71,58 @@ const VIEWS: Record<ViewId, () => View | Promise<View>> = {
 
 const app = document.getElementById("app")!;
 
-const topbar = document.createElement("div");
-topbar.className = "topbar";
-topbar.innerHTML = `
-  <div>
-    <div class="view-title"></div>
-    <div class="view-sub"></div>
-  </div>
-  <div class="search">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-    <input type="text" placeholder="Search your games…" />
-  </div>
+const stageHead = document.createElement("div");
+stageHead.className = "stage-h";
+stageHead.innerHTML = `
+  <h1 class="view-title"></h1>
+  <div class="view-sub"></div>
 `;
-const viewTitle = topbar.querySelector<HTMLElement>(".view-title")!;
-const viewSub = topbar.querySelector<HTMLElement>(".view-sub")!;
-
-const searchBox = topbar.querySelector<HTMLInputElement>(".search input")!;
-
-// One box, searching whatever is on screen. The library holds a handful of
-// games and filters as you type; the catalogue holds thousands and is asked
-// once you pause, so the grid does not rebuild faster than it can be read.
-let searchDelay: number | undefined;
-searchBox.oninput = () => {
-  window.clearTimeout(searchDelay);
-  if (store.get().view === "catalogue") {
-    searchDelay = window.setTimeout(() => store.setCatalogueQuery(searchBox.value), 200);
-  } else {
-    store.setSearch(searchBox.value);
-  }
-};
+const viewTitle = stageHead.querySelector<HTMLElement>(".view-title")!;
+const viewSub = stageHead.querySelector<HTMLElement>(".view-sub")!;
 
 const content = document.createElement("div");
 content.className = "content";
 
 const main = document.createElement("main");
 main.className = "main";
-main.append(topbar, content);
+main.append(stageHead, content, renderGamePage());
 
 const shell = document.createElement("div");
 shell.className = "shell";
-shell.append(renderSidebar(), main, renderDetail());
+shell.append(
+  renderSidebar(),
+  renderLibraryRail(),
+  renderCatalogueRail(),
+  main,
+  skylandersPlace,
+  trophiesPlace,
+  renderDetail(),
+);
 
 app.append(renderTitlebar(), shell, renderBigPicture());
 
-const topbarNormal = [...topbar.children];
-
 let renderToken = 0;
-let searchingIn: ViewId | null = null;
-// What the top bar is currently showing. Putting the same children back is not
-// free: it takes the search box out of the document and returns it, which drops
-// focus, so typing a second letter was impossible.
-let barShowing: string | null = null;
+let pageShown: string | null = null;
+/// What the page of settings on screen was drawn from. Games coming in change
+/// none but Files, and drawing the others again would take what is being
+/// typed in them.
+let settingsFrom: unknown[] | null = null;
+/// The game just left, whose tile gets the keyboard back.
+let gameLeft: string | null = null;
+/// Where the keyboard was when Big Picture opened.
+let beforeBigPicture: HTMLElement | null = null;
+
+/// A page that couldn't be drawn, with the way to try again.
+function failedPage({ view, settingsPage }: AppState): View {
+  const entry = RAIL.flatMap(([, entries]) => entries).find((one) => one.view === view && (!one.page || one.page === settingsPage));
+  const content = emptyState("Couldn't show this page", "Something it needs didn't answer.");
+  const again = document.createElement("button");
+  again.className = "btn";
+  again.textContent = "Try again";
+  again.onclick = () => store.redraw();
+  content.append(again);
+  return { title: entry?.label ?? "Catalogue", subtitle: "", content };
+}
 
 store.subscribe((state) => {
   // Big Picture draws its own screens over all of this, so the desktop is
@@ -120,51 +130,100 @@ store.subscribe((state) => {
   document.body.classList.toggle("bp-on", state.bigPicture);
   if (state.bigPicture) {
     renderToken++;
+    settingsFrom = null;
+    beforeBigPicture ??= document.activeElement as HTMLElement | null;
     return;
   }
+  // Only from Big Picture itself, which is hidden by now.
+  if (beforeBigPicture && !state.playing && (document.activeElement === document.body || document.activeElement?.closest(".bp"))) {
+    beforeBigPicture.focus({ preventScroll: true });
+  }
+  beforeBigPicture = null;
 
-  // While a game runs, its picture covers the content area, so the top bar
-  // becomes the controls for it and the view underneath is left alone.
-  if (state.playing) {
-    if (barShowing !== state.playing.title_id) {
-      barShowing = state.playing.title_id;
-      topbar.replaceChildren(renderPlayingBar(state.playing));
-    }
+  // While a game runs, its picture covers everything below the bar at the
+  // top, which holds the controls for it.
+  const draw = VIEWS[state.view];
+  main.classList.toggle("gone", state.playing !== null || !draw);
+  if (state.playing || !draw) {
+    renderToken++;
+    settingsFrom = null;
+    if (state.playing) gameLeft = state.playing.title_id;
     content.replaceChildren();
     return;
   }
-  if (barShowing !== null) {
-    barShowing = null;
-    topbar.replaceChildren(...topbarNormal);
-  }
 
-  // Only when the view changes, so what is being typed is never overwritten.
-  if (state.view !== searchingIn) {
-    searchingIn = state.view;
-    const catalogue = state.view === "catalogue";
-    searchBox.placeholder = catalogue ? "Search every game…" : "Search your games…";
-    searchBox.value = catalogue ? state.catalogueQuery : state.search;
-    // Nothing else has a search, so the box goes away rather than sitting
-    // there doing nothing.
-    searchBox.parentElement!.classList.toggle(
-      "gone",
-      state.view !== "catalogue" && state.view !== "library"
-    );
-  }
+  // A game's own page takes the place of the library, which stays as it was
+  // underneath, scrolled where it was left.
+  content.classList.toggle("gone", gameOnPage(state) !== undefined);
 
+  const search = isSettings(state.view) ? state.settingsSearch.trim() : "";
   const token = ++renderToken;
-  Promise.resolve(VIEWS[state.view]()).then((view) => {
+  const from =
+    state.view === "settings" && !search
+      ? [state.settingsPage, store.redraws, state.settingsPage === "files" && state.games]
+      : null;
+  if (from && settingsFrom?.every((value, at) => value === from[at])) return;
+  const show = (view: View) => {
     if (token !== renderToken || store.get().playing) return;
+    settingsFrom = from;
     viewTitle.textContent = view.title;
     viewSub.textContent = view.subtitle;
-    content.replaceChildren(view.content);
-  });
+    stageHead.classList.toggle("gone", Boolean(view.bare));
+    content.classList.toggle("bare", Boolean(view.bare));
+    // The library hands back the same page when nothing in it changed.
+    if (content.firstChild !== view.content) keepFocus(content, () => content.replaceChildren(view.content));
+    if (gameLeft && document.activeElement === document.body) {
+      content.querySelector<HTMLElement>(`.card[data-game="${CSS.escape(gameLeft)}"]`)?.focus({ preventScroll: true });
+    }
+    gameLeft = null;
+    // A page opens at its top, and so does the catalogue narrowed another
+    // way. Redrawing the one on screen leaves it where it was scrolled to.
+    const page = search
+      ? `search ${search}`
+      : state.view === "settings"
+        ? state.settingsPage
+        : state.view === "catalogue"
+          ? JSON.stringify([state.catalogueQuery, { ...state.catalogueFilter, limit: 0 }])
+          : state.view;
+    if (page !== pageShown) content.scrollTop = 0;
+    pageShown = page;
+  };
+  Promise.resolve()
+    .then(() => (search ? renderSettingsSearch() : draw()))
+    .then(show)
+    .catch((err: unknown) => {
+      console.error(`Couldn't draw ${state.view}:`, err);
+      show(failedPage(state));
+    });
+});
+
+// The keys leave a game, Big Picture and an open sheet alone, and a page
+// that is itself waiting for a key has taken it before it gets here.
+document.addEventListener("keydown", (event) => {
+  const { playing, bigPicture: inBigPicture, view } = store.get();
+  if (event.defaultPrevented || playing || inBigPicture || document.querySelector(".scrim")) return;
+  const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey;
+  if (ctrl && event.key === ",") {
+    event.preventDefault();
+    store.openSettings("general");
+  } else if (ctrl && event.key.toLowerCase() === "f") {
+    const search = [...app.querySelectorAll<HTMLInputElement>(".search input")].find((box) => box.offsetParent);
+    if (!search) return;
+    event.preventDefault();
+    search.select();
+  } else if (event.key === "Escape" && !clearSearch()) {
+    if (view === "library") store.setSelected(null);
+    if (view === "catalogue") store.setCatalogueSelected(null);
+  }
 });
 
 const versionsRead = Promise.allSettled([
   getRpcs3Version().then((version) => store.setRpcs3Version(version)),
   getFirmwareVersion().then((version) => store.setFirmwareVersion(version)),
+  emulatorVersions().then((versions) => store.setEmulators(versions)),
 ]);
+const askSkylanders = () => void showsSkylanders().then((shown) => store.setShowsSkylanders(shown));
+askSkylanders();
 // Omoio's own updates wait for the library, so the first moments after the
 // window opens go to showing it.
 const gamesRead = listGames()
@@ -275,7 +334,10 @@ onGameStarted((playing) => {
   if (shown && shown.title !== playing.title) void listGames().then((games) => store.setGames(games));
 });
 // The ended game's play time is kept by then.
-void onSessionKept(() => void listGames().then((games) => store.setGames(games)));
+void onSessionKept(() => {
+  void listGames().then((games) => store.setGames(games));
+  askSkylanders();
+});
 onGameFullscreen((on) => store.setGameFullscreen(on));
 onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,

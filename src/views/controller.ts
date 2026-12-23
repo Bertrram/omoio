@@ -1,6 +1,7 @@
 import {
   controllerView,
   forgetController,
+  CONSOLE_SHORT,
   getSettings,
   padInput,
   padsHeld,
@@ -13,6 +14,7 @@ import {
   type Pad,
   type PlayerSetup,
 } from "../api";
+import { icon } from "../components/icons";
 import { capFace, partOf } from "../components/padArt";
 import {
   BUTTONS_AS,
@@ -32,6 +34,7 @@ import {
   SHOULDERS,
   assignInput,
   consoleWords,
+  groupTitle,
   padStage,
   type Callout,
 } from "../components/padStage";
@@ -92,6 +95,20 @@ function placeName(view: ControllerView, place: string): string {
   if (DIRECTION[place]) return nameOf("keyboard", place);
   const named = view.consoles.find((each) => each.buttons[place]);
   return named ? `${named.buttons[place]} on ${named.name}` : place;
+}
+
+/// Whether a place does anything on the consoles shown. For one game that is
+/// only its own, and the GameCube's pad, for one, has a single shoulder.
+function used(view: ControllerView, place: string): boolean {
+  return view.consoles.some((each) => each.buttons[place]);
+}
+
+/// What a button does, or pressing a stick, which is a button of its own on
+/// some consoles, the Wii's 2 among them.
+function pressWords(view: ControllerView, place: string): HTMLElement {
+  const words = consoleWords(view.consoles, place);
+  if (DIRECTION[place] && view.consoles.length > 1) words.prepend(`${DIRECTION[place]} `);
+  return words;
 }
 
 /// Gives a keyboard player's `place` this one input. Another place that had
@@ -159,7 +176,7 @@ function scopePicker(scope: string): HTMLElement {
   const select = document.createElement("select");
   select.className = "select";
   select.add(new Option("Every game", ""));
-  for (const game of games) select.add(new Option(game.title, game.title_id));
+  for (const game of games) select.add(new Option(`${game.title} (${CONSOLE_SHORT[game.console]})`, game.title_id));
   select.value = scope;
   select.onchange = () => store.setControllerScope(select.value);
   label.append(select);
@@ -187,6 +204,22 @@ function shownAsPicker(chosen: string, failed: (words: string) => void): HTMLEle
   };
   label.append(select);
   return label;
+}
+
+/// The remote's moves a Wii game asks for, on the buttons that make them
+/// (backends/dolphin/controllers.rs, `WII`), which `draw` puts on a keycap
+/// as this player has them.
+function wiiMoves(draw: (cap: HTMLElement, place: string) => void): HTMLElement {
+  const line = document.createElement("p");
+  line.className = "pad-moves";
+  const key = (place: string) => {
+    const el = document.createElement("span");
+    el.className = "cap";
+    draw(el, place);
+    return el;
+  };
+  line.append("When the game asks you to move the remote, press ", key("RB"), " to shake it or ", key("RT"), " to push it forward.");
+  return line;
 }
 
 /// One player as a tab: their number, their pad, and whether it is in.
@@ -354,7 +387,7 @@ function keyboardBoard(
     refocus = `key:${place}`;
     const next = { ...buttons };
     const emptied = giveKey(next, place, input);
-    if (emptied) told = `${placeName(view, emptied)} has nothing on it now. Pick it to give it a key.`;
+    if (emptied && used(view, emptied)) told = `${placeName(view, emptied)} has nothing on it now. Pick it to give it a key.`;
     void save(next);
   };
 
@@ -384,7 +417,7 @@ function keyboardBoard(
   function onMouse(event: MouseEvent): void {
     if (!listening) return;
     if (!content.isConnected) return stop();
-    // A click elsewhere, such as on the sidebar, does what it was meant to
+    // A click elsewhere, such as on the rail, does what it was meant to
     // and stops the wait.
     if (!(event.target instanceof Node) || !content.contains(event.target)) {
       stop();
@@ -454,9 +487,9 @@ function keyboardBoard(
     box.className = "key-group";
     const heading = document.createElement("div");
     heading.className = "sec-h";
-    heading.textContent = group.title;
+    heading.textContent = groupTitle(view.consoles, group);
     box.append(heading);
-    for (const place of group.places) {
+    for (const place of group.places.filter((each) => used(view, each))) {
       // Within a direction group the direction alone says enough, and a
       // stick's press says what it is on each console, as on a pad's list.
       const pressed = place === "LS" || place === "RS";
@@ -466,8 +499,7 @@ function keyboardBoard(
         words.className = "pad-words";
         words.textContent = DIRECTION[place];
       } else {
-        words = consoleWords(view.consoles, place);
-        if (pressed) words.prepend(`${DIRECTION[place]} `);
+        words = pressWords(view, place);
       }
       box.append(row(place, words));
     }
@@ -542,6 +574,14 @@ export async function renderController(): Promise<View> {
   const scope = store.get().controllerScope ?? "";
   const [view, settings] = await Promise.all([controllerView(scope), getSettings()]);
   showButtonsAs(settings.buttons_shown_as);
+  // With one game chosen, a button says only what it does there.
+  const game = (store.get().games ?? []).find((each) => each.title_id === scope);
+  if (game) view.consoles = view.consoles.filter((each) => each.console === game.console);
+  const shown = (content: HTMLElement): View => ({
+    title: game ? `Controls for ${game.title}` : "Controllers",
+    subtitle: subtitleOf(view),
+    content,
+  });
   if (shownPlayer >= view.players.length) shownPlayer = 0;
   const content = document.createElement("div");
   content.className = "controller";
@@ -555,14 +595,11 @@ export async function renderController(): Promise<View> {
   head.className = "pad-top";
   const status = document.createElement("div");
   status.className = "pad-status";
-  const plugged = view.players.filter((p) => p.connected).length;
   status.textContent = !view.saved
     ? "Nothing saved yet. Pressing Play sets up these four players."
     : scope && !view.own
       ? "This game uses the layout for every game. Changing a button gives it its own."
-      : plugged === 0
-        ? "No pads plugged in. Each player waits for theirs."
-        : `${plugged} of ${view.players.length} players have their pad plugged in.`;
+      : "";
 
   const actions = document.createElement("div");
   actions.className = "row-actions";
@@ -591,6 +628,14 @@ export async function renderController(): Promise<View> {
   };
   actions.appendChild(reset);
   head.append(status, actions);
+  // The library still has the game's page open when this was opened from it.
+  if (game && store.get().selected === scope) {
+    const back = document.createElement("button");
+    back.className = "back";
+    back.innerHTML = `${icon("arrow-left")}Back to the game`;
+    back.onclick = () => store.setView("library");
+    content.append(back);
+  }
   content.append(head, note);
   if ((store.get().games ?? []).some((game) => game.toy_menu)) content.append(menuButtonCheck());
   // Only with no controller to show: Steam and Omoio get along on most PCs.
@@ -669,10 +714,16 @@ export async function renderController(): Promise<View> {
   if (isKeyboard(pad)) {
     const layout = await keyboardLayout();
     const { parts, how } = keyboardBoard(view, scope, player, layout, boardHead, content, said);
-    board.append(boardHead, ...parts);
+    board.append(boardHead);
+    if (game?.console === "wii") {
+      board.append(
+        wiiMoves((cap, place) => (cap.textContent = keyNames(player.buttons[place] ?? "", layout).join(" or ") || "Nothing"))
+      );
+    }
+    board.append(...parts);
     content.append(board, how);
     restoreFocus(content);
-    return { title: "Controller", subtitle: subtitleOf(view), content };
+    return shown(content);
   }
   note.textContent = said ?? "";
 
@@ -684,7 +735,7 @@ export async function renderController(): Promise<View> {
     empty.textContent = `Player ${shownPlayer + 1} has no controller, so games see no one there. Pick a pad above to give them one.`;
     board.append(boardHead, empty);
     content.append(board, how);
-    return { title: "Controller", subtitle: subtitleOf(view), content };
+    return shown(content);
   }
 
   const save = async () => {
@@ -798,15 +849,15 @@ export async function renderController(): Promise<View> {
     first?.focus({ preventScroll: true });
   };
 
-  const callouts: Callout[] = SHOULDERS.map(([place, side]) => ({
+  const callouts: Callout[] = SHOULDERS.filter(([place]) => used(view, place)).map(([place, side]) => ({
     key: place,
     at: partOf(buttons[place]),
     side,
     rows: [target(place, "pad-place", consoleWords(view.consoles, place))],
   }));
   callouts.push(
-    { key: "face", at: "Face", side: "right", rows: FACE.map((place) => target(place, "pad-place", consoleWords(view.consoles, place))) },
-    { key: "middle", at: "Guide", side: "below", rows: MIDDLE.map((place) => target(place, "pad-place", consoleWords(view.consoles, place))) }
+    { key: "face", at: "Face", side: "right", rows: FACE.filter((place) => used(view, place)).map((place) => target(place, "pad-place", consoleWords(view.consoles, place))) },
+    { key: "middle", at: "Guide", side: "below", rows: MIDDLE.filter((place) => used(view, place)).map((place) => target(place, "pad-place", consoleWords(view.consoles, place))) }
   );
   for (const group of GROUPS) {
     const el = document.createElement("button");
@@ -817,7 +868,7 @@ export async function renderController(): Promise<View> {
     const words = document.createElement("span");
     words.className = "pad-words";
     words.innerHTML = `<span class="pad-word"></span><span class="pad-console">Directions</span>`;
-    words.querySelector(".pad-word")!.textContent = group.title;
+    words.querySelector(".pad-word")!.textContent = groupTitle(view.consoles, group);
     el.append(words);
     el.onclick = () => openDirections(group.key);
     callouts.push({ key: group.key, at: group.key, side: group.side, rows: [el] });
@@ -847,23 +898,24 @@ export async function renderController(): Promise<View> {
     box.dataset.group = group.key;
     const heading = document.createElement("div");
     heading.className = "sec-h";
-    heading.textContent = group.title;
+    heading.textContent = groupTitle(view.consoles, group);
     box.append(heading);
-    for (const place of group.places) {
+    for (const place of group.places.filter((each) => used(view, each))) {
       // A stick's press is a button of its own on some consoles, the Wii's 2
       // among them, so it says what it is on each.
       const pressed = place === "LS" || place === "RS";
-      const words = pressed ? consoleWords(view.consoles, place) : document.createElement("span");
+      const words = pressed ? pressWords(view, place) : document.createElement("span");
       words.className = "pad-words";
-      if (pressed) words.prepend(`${DIRECTION[place]} `);
-      else words.textContent = DIRECTION[place];
+      if (!pressed) words.textContent = DIRECTION[place];
       box.append(target(place, "pad-dir", words));
     }
     dirs.append(box);
   }
   paint();
 
-  board.append(boardHead, stage, foot, dirs);
+  board.append(boardHead);
+  if (game?.console === "wii") board.append(wiiMoves((cap, place) => (cap.innerHTML = capFace(family, buttons[place]))));
+  board.append(stage, foot, dirs);
   content.appendChild(board);
 
   content.appendChild(how);
@@ -914,6 +966,6 @@ export async function renderController(): Promise<View> {
     }
   }, player.connected ? 60 : 500);
 
-  return { title: "Controller", subtitle: subtitleOf(view), content };
+  return shown(content);
 }
 

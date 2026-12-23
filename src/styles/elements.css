@@ -12,3 +12,7 @@
 .tint-dark { --tint: var(--el-dark); }
 .tint-kaos { --tint: var(--el-kaos); }
 .tint-none { --tint: var(--mute); }
+
+/* Half a swapper on its own (centreHalf in src/menu/dom.ts). */
+.half-top { transform: scale(1.2) translateY(17%); }
+.half-bottom { transform: scale(1.2) translateY(-17%); }

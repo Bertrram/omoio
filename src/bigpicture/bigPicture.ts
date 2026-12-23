@@ -1,3 +1,4 @@
+import { sizeText } from "../sizeText";
 import "../styles/bigpicture.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -31,9 +32,10 @@ import {
 } from "../api";
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
-import { hasTrophies, trophyProgress } from "../components/trophiesSheet";
+import { icon, type IconName } from "../components/icons";
+import { hasTrophies, trophyProgress } from "../trophies";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
-import { byPlay, playedText, whenText, type LibrarySort } from "../playTime";
+import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
@@ -41,8 +43,8 @@ import { listen, untilLetGo, type Action, type Source } from "./input";
 import { keycap } from "./keys";
 import { showButtonsAs } from "../components/padNames";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
-import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, trophiesScreen, type Category } from "./settings";
 import { skylandersScreen } from "./skylanders";
+import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, trophiesScreen, type Category } from "./settings";
 
 /// Big Picture: Omoio for the sofa. The whole screen, big type, and every
 /// part of it reachable with the d-pad or left stick: the bottom face button
@@ -68,14 +70,6 @@ const MARK = `<svg viewBox="0 0 1254 1254" fill="currentColor" fill-rule="evenod
   <path d="M396 205l-30 29-10 40v686l10 40 30 29 56 12h439l56-12 45-29 30-40 11-40v-82h-49l-25-5-16-21v-95l16-21 25-5h49V404h-52l-25-5-16-21v-95l16-21 25-5h52v-77l-11-40-30-40-45-29-56-12H452zM575 429h20l33 12 249 147 22 26 8 30v17l-8 30-22 26-249 147-33 12h-20l-33-12-22-26-8-30V475l8-30 22-26z"/>
 </svg>`;
 
-const PLAY_ICON = `<svg viewBox="0 0 12 14" fill="currentColor" aria-hidden="true"><path d="M1.5 1.2 11 7l-9.5 5.8z"/></svg>`;
-const CHECK_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg>`;
-const PAD_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.4l-.9 4.3a2.3 2.3 0 0 1-4 1L14.6 16H9.4L7 17.7a2.3 2.3 0 0 1-4-1l-.9-4.3A4.5 4.5 0 0 1 7.5 7z"/><path d="M7.8 10v3.2M6.2 11.6h3.2"/><circle cx="15.6" cy="10.8" r=".6" fill="currentColor"/><circle cx="17.2" cy="12.6" r=".6" fill="currentColor"/></svg>`;
-const LIBRARY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8.5 4v16"/></svg>`;
-const SKYLANDERS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="7.5" r="3.9"/><path d="M6.3 15.9a6.3 6.3 0 0 1 11.4 0"/><ellipse cx="12" cy="18.3" rx="9" ry="2.7"/></svg>`;
-const SETTINGS_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="var(--raise)"/><circle cx="15" cy="12" r="2.2" fill="var(--raise)"/><circle cx="10" cy="17" r="2.2" fill="var(--raise)"/></svg>`;
-const SYSTEM_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></svg>`;
-
 /// The narrowest picture shown sharp behind a game, in its own pixels.
 const SHARP_WIDTH = 1280;
 
@@ -86,12 +80,6 @@ function fillArt(box: HTMLElement, game: Game): void {
     ? `<img class="cover" src="${convertFileSrc(game.cover)}" alt="" decoding="async">`
     : placeholderArt(game.title_id, game.title);
   fitCovers(box);
-}
-
-function formatSize(bytes: number): string {
-  if (bytes <= 0) return "";
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
 function reducedMotion(): boolean {
@@ -630,14 +618,16 @@ function ask(next: Question): void {
     next.run?.();
   });
   yes.textContent = next.confirm;
-  actions.append(yes);
+  let no: HTMLButtonElement | undefined;
   if (next.run) {
-    const no = navButton("bp-btn", "question:no", closeModal);
+    no = navButton("bp-btn", "question:no", closeModal);
     no.textContent = "Cancel";
     actions.append(no);
   }
+  actions.append(yes);
   card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
-  openModal(card, { cancel: closeModal }, yes);
+  // On Cancel, so a press meant for the screen before answers nothing.
+  openModal(card, { cancel: closeModal }, no ?? yes);
 }
 
 function pick(title: string, choices: Choice[], chosen: string): Promise<string | null> {
@@ -656,7 +646,7 @@ function pick(title: string, choices: Choice[], chosen: string): Promise<string 
       button.dataset.hint = "Choose";
       button.append(h("span", "", choice.label));
       if (on) {
-        button.insertAdjacentHTML("beforeend", CHECK_ICON);
+        button.insertAdjacentHTML("beforeend", icon("check"));
         ticked = button;
       }
       list.append(button);
@@ -782,7 +772,7 @@ function tick(): void {
 /// Which pads are plugged in, in the corner, as a console shows it.
 function drawPadBadge(): void {
   padBadge.classList.toggle("none", pads.length === 0);
-  padBadge.innerHTML = PAD_ICON;
+  padBadge.innerHTML = icon("gamepad-2");
   padBadge.append(
     h("span", "", pads.length === 0 ? "No controller" : pads.length === 1 ? pads[0].name : `${pads.length} controllers`)
   );
@@ -882,16 +872,18 @@ function tile(game: Game, group: string, withMeta: boolean): HTMLButtonElement {
   if (mixed) art.append(h("span", `console-tag ${game.console}`, CONSOLE_SHORT[game.console]));
   card.append(art, h("span", "bp-tile-name", game.title));
   if (withMeta) {
-    const meta = [mixed ? "" : CONSOLE_SHORT[game.console], game.set_up ? formatSize(game.size_bytes) : ""]
-      .filter(Boolean)
-      .join(" · ");
+    const played = game.last_played
+      ? [whenLabel(game.last_played), playTimeText(game.played_seconds)]
+      : [game.set_up ? "Not played yet" : ""];
+    const meta = [mixed ? "" : CONSOLE_SHORT[game.console], ...played].filter(Boolean).join(" · ");
     card.append(h("span", "bp-tile-meta", meta));
   }
   return card;
 }
 
 function consoles(): Console[] {
-  return [...new Set(games().map((game) => game.console))];
+  const have = new Set(games().map((game) => game.console));
+  return (Object.keys(CONSOLE_SHORT) as Console[]).filter((each) => have.has(each));
 }
 
 /// A row that slides along by itself rather than scrolling, with the wheel
@@ -924,9 +916,14 @@ function spotlight(titleId: string): void {
   const game = gameById(titleId);
   if (!spot || !game || spot.dataset.game === titleId) return;
   spot.dataset.game = titleId;
+  // Its name is large under the row now, so its tile leaves it out.
+  for (const each of screenHost.querySelectorAll<HTMLElement>(".bp-tile")) {
+    each.classList.toggle("told", each.dataset.game === titleId);
+  }
   const meta = h("div", "bp-spot-meta");
   meta.append(h("span", "", CONSOLE_SHORT[game.console]));
   if (game.last_played) meta.append(h("span", "", `Played ${whenText(new Date(game.last_played * 1000))}`));
+  if (game.played_seconds >= 60) meta.append(h("span", "", `${playTimeText(game.played_seconds)} in all`));
   // Room for a word or two here, so a game played in Omoio says only that;
   // its page gives the reason.
   const played = game.tested ? h("span", "bp-status go", game.tested.label) : null;
@@ -950,7 +947,7 @@ function nowPlaying(): HTMLElement | null {
   words.append(h("div", "bp-now-label", "Now playing"), h("div", "bp-now-title", playing.title));
   const actions = h("div", "bp-now-actions");
   const resumeButton = navButton("bp-btn primary", "now:resume", () => void resume(), "now");
-  resumeButton.innerHTML = `${PLAY_ICON}<span>Resume</span>`;
+  resumeButton.innerHTML = `${icon("play")}<span>Resume</span>`;
   resumeButton.dataset.hint = "Resume";
   const quit = navButton("bp-btn", "now:quit", quitGame, "now");
   quit.textContent = quitting ? "Quitting…" : "Quit game";
@@ -964,28 +961,25 @@ function nowPlaying(): HTMLElement | null {
   return banner;
 }
 
-/// The row of everything that isn't a game: the whole library, settings,
-/// controllers and this computer, as a console keeps them beside its games.
+/// The row of everything that isn't a game and has no place in the bar at
+/// the top.
 function moreRow(): HTMLElement {
-  const count = games().length;
-  const cards: [string, string, string, string, () => void][] = [
-    ["library", "Library", `${count} ${count === 1 ? "game" : "games"}`, LIBRARY_ICON, () => go("library")],
-    ["settings", "Settings", "Big Picture, covers, region", SETTINGS_ICON, () => openSettings("general")],
+  const cards: [string, string, string, IconName, () => void][] = [
     [
       "controllers",
       "Controllers",
       pads.length === 0 ? "None plugged in" : pads.length === 1 ? pads[0].name : `${pads.length} plugged in`,
-      PAD_ICON,
+      "gamepad-2",
       () => openSettings("controllers"),
     ],
-    ["system", "System", "Computer and emulators", SYSTEM_ICON, () => openSettings("system")],
+    ["system", "System", "Computer and emulators", "cpu", () => openSettings("system")],
   ];
-  if (games().some((game) => game.toy === "skylanders")) {
-    cards.splice(1, 0, ["skylanders", "Skylanders", "Levels, gold and time played", SKYLANDERS_ICON, () => open(skylandersScreen(kit, cap))]);
+  if (store.get().showsSkylanders) {
+    cards.unshift(["skylanders", "Skylanders", "Levels and time played", "person-standing", () => open(skylandersScreen(kit, cap))]);
   }
-  const items = cards.map(([id, title, sub, icon, run]) => {
+  const items = cards.map(([id, title, sub, mark, run]) => {
     const card = navButton("bp-card", `more:${id}`, run, "more");
-    card.innerHTML = `<span class="bp-card-icon">${icon}</span>`;
+    card.innerHTML = `<span class="bp-card-icon">${icon(mark)}</span>`;
     const words = h("span", "bp-card-words");
     words.append(h("span", "bp-card-title", title), h("span", "bp-card-sub", sub));
     card.append(words);
@@ -1036,19 +1030,10 @@ function home(): Screen {
 function homeGames(): Game[] {
   return games()
     .filter((game) => game.set_up)
-    .sort(
-      (a, b) =>
-        b.last_played - a.last_played || a.title.localeCompare(b.title)
-    );
+    .sort(byPlay("last"));
 }
 
 // ---- Library ----
-
-const SORTS: { value: LibrarySort; label: string }[] = [
-  { value: "usual", label: "Name" },
-  { value: "last", label: "Last played" },
-  { value: "most", label: "Most played" },
-];
 
 function library(): Screen {
   const screen: Screen = {
@@ -1069,11 +1054,11 @@ function library(): Screen {
       if (all.length > 1) {
         const { librarySort } = store.get();
         const sort = navButton("bp-btn", "library:sort", async () => {
-          const picked = await pick("Sort by", SORTS, librarySort);
+          const picked = await pick("Sort by", LIBRARY_SORTS, librarySort);
           if (picked) store.setLibrarySort(picked as LibrarySort);
           render(false);
         });
-        sort.textContent = `Sort: ${SORTS.find(({ value }) => value === librarySort)!.label}`;
+        sort.textContent = `Sort: ${LIBRARY_SORTS.find(({ value }) => value === librarySort)!.label}`;
         head.append(sort);
       }
       const kinds = consoles();
@@ -1122,7 +1107,7 @@ function library(): Screen {
 function libraryGames(): Game[] {
   return games()
     .filter((game) => !libraryConsole || game.console === libraryConsole)
-    .sort((a, b) => Number(b.set_up) - Number(a.set_up) || byPlay(store.get().librarySort)(a, b) || a.title.localeCompare(b.title));
+    .sort((a, b) => Number(b.set_up) - Number(a.set_up) || byPlay(store.get().librarySort)(a, b));
 }
 
 // ---- a game's page ----
@@ -1150,14 +1135,14 @@ function gamePage(titleId: string, section: Section): Screen {
       meta.append(h("span", "", CONSOLE_SHORT[game.console]), h("span", "bp-mono", game.title_id));
       const version = game.running_version;
       if (version) meta.append(h("span", "bp-mono", `v${version}`));
-      if (game.set_up && game.size_bytes > 0) meta.append(h("span", "bp-mono", formatSize(game.size_bytes)));
+      if (game.set_up && game.size_bytes > 0) meta.append(h("span", "bp-mono", sizeText(game.size_bytes)));
 
       const actions = h("div", "bp-page-actions");
       const primary = navButton("bp-btn primary big", "game:primary", () =>
         running ? void resume() : void play(game)
       );
       primary.dataset.game = titleId;
-      primary.innerHTML = `${PLAY_ICON}<span>${running ? "Resume" : "Play"}</span>`;
+      primary.innerHTML = `${icon("play")}<span>${running ? "Resume" : "Play"}</span>`;
       primary.dataset.hint = running ? "Resume" : "Play";
       if (!running && !playable(game)) primary.setAttribute("aria-disabled", "true");
       actions.append(primary);
@@ -1199,7 +1184,7 @@ function gamePage(titleId: string, section: Section): Screen {
           if (JSON.stringify(found) === JSON.stringify(trophies)) return;
           trophies = found;
           kit.redraw(screen);
-        });
+        }).catch((err: unknown) => console.warn("Couldn't read a game's trophies:", err));
       }
       if (hasTrophies(trophies)) {
         const shown = trophies;
@@ -1216,7 +1201,7 @@ function gamePage(titleId: string, section: Section): Screen {
         : !game.available
           ? "Connect the drive this game is on to play it."
           : needsFirmware(game)
-            ? "Add PS3 firmware from the desktop to play it. It goes in under System, PS3 firmware."
+            ? "Add PS3 firmware from the desktop to play it. It goes in under Settings, Emulators."
             : running && !game.features.quiet_behind
             ? "The game still hears the controller while Big Picture is open."
             : "";
@@ -1289,11 +1274,12 @@ function render(entering: boolean): void {
 /// What the screens are drawn from, so a change elsewhere in the app that
 /// doesn't touch them never redraws them.
 function drawnFrom(): string {
-  const { games: all, playing, suspended, rpcs3Version, firmwareVersion } = store.get();
+  const { games: all, playing, suspended, showsSkylanders, rpcs3Version, firmwareVersion } = store.get();
   return JSON.stringify([
     all?.map((game) => [game.title_id, game.title, game.cover, game.available, game.set_up, game.played_seconds]),
     playing?.title_id,
     suspended,
+    showsSkylanders,
     quitting,
     rpcs3Version,
     firmwareVersion,

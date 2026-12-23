@@ -447,6 +447,8 @@ export interface Settings {
   hide_menu_from_capture: boolean;
   /// The toys whose first-time guide has been shown.
   toy_guides_seen: Toy[];
+  /// Skylanders among the places at the top, once one has been played.
+  show_skylanders: boolean;
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -493,6 +495,16 @@ export function setButtonsShownAs(kind: string): Promise<void> {
 
 export function setAutoUpdateEmulators(on: boolean): Promise<void> {
   return invoke("set_auto_update_emulators", { on });
+}
+
+export function setShowSkylanders(on: boolean): Promise<void> {
+  return invoke("set_show_skylanders", { on });
+}
+
+/// Whether Skylanders is a place: one has been played, and it isn't switched
+/// off.
+export function showsSkylanders(): Promise<boolean> {
+  return invoke("shows_skylanders");
 }
 
 export interface BigPictureState {
@@ -1518,8 +1530,8 @@ export function toypadLights(): Promise<PadLight[] | null> {
 export interface FigurePictures {
   folder: string;
   names: string[];
-  /// Badges this game lacks that another of the user's games had, by name,
-  /// with the file.
+  /// What this game has no picture of and another of the user's games had,
+  /// by name, with the file.
   elsewhere: Record<string, string>;
   /// None yet, and they can be read from this game.
   to_get: boolean;
@@ -1565,6 +1577,65 @@ export interface UsedSkylander {
 
 export function usedSkylanders(): Promise<UsedSkylander[]> {
   return invoke("used_skylanders");
+}
+
+/// A name and what it is about, in the game's own words. A button in it is
+/// `{attack1}`, `{attack2}`, `{attack3}` or `{jump}`.
+export interface UpgradeWords {
+  name: string;
+  description: string;
+}
+
+export interface SkylanderUpgrade extends UpgradeWords {
+  kind: "basic" | "path" | "soul_gem" | "wow_pow";
+  path: "left" | "right" | null;
+  /// Its place among its kind, on its own path, from 1.
+  order: number;
+  /// In gold, and the file its icon is in. Null where the game has none.
+  price: number | null;
+  icon: string | null;
+  bought: boolean;
+}
+
+export interface SkylanderUpgrades {
+  /// The left path and the right.
+  paths: UpgradeWords[];
+  /// Empty when none of the games Omoio has read knows them.
+  upgrades: SkylanderUpgrade[];
+  /// While there are none: a game in the library to get them from. `again`
+  /// is one whose pictures were got before Omoio read the upgrades.
+  read_from: { title_id: string; title: string; again: boolean } | null;
+}
+
+/// What a saved Skylander's upgrades are, by its file's name. Null for one
+/// that has none to show.
+export function skylanderUpgrades(name: string): Promise<SkylanderUpgrades | null> {
+  return invoke("skylander_upgrades", { name });
+}
+
+/// A Skylanders figure on the Skylanders page, saved or not.
+export interface CollectedFigure extends Offer {
+  /// The games that read it, the oldest first.
+  games: SkylandersGame[];
+  /// Only the Wii U versions of those read it.
+  nintendo_only: boolean;
+  picture: string | null;
+  /// Its saved files by name, the last written first, each with when that
+  /// was, in seconds since the epoch.
+  saved: { name: string; at: number }[];
+}
+
+export interface SkylandersCollection {
+  /// The Skylanders games in the library, the oldest first.
+  games: SkylandersGame[];
+  figures: CollectedFigure[];
+  /// The pictures that are of no figure, by name: "element-air",
+  /// "class-giant", "villain-1001".
+  pictures: Record<string, string>;
+}
+
+export function skylandersCollection(): Promise<SkylandersCollection> {
+  return invoke("skylanders_collection");
 }
 
 /// What asking for the pictures came to: how many were kept, or, for a game
