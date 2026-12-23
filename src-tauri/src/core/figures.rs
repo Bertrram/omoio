@@ -360,9 +360,15 @@ pub fn series(variant: u16) -> Option<u8> {
 /// The year of a character's new pose, which its Wow Pow is for: 2012 for
 /// one from Giants, 2013 for SWAP Force and 2014 for Trap Team. Checked
 /// against every variant in RPCS3's figure list: each new pose of those years
-/// has a Wow Pow of its year in Trap Team's own data, and no other variant
-/// is one (22 December 2026).
+/// has a Wow Pow of its year in Trap Team's own data, but for Eon's Elites,
+/// which have the bit too (22 December 2026). Of those eight only Gill
+/// Grunt's character has one of 2014, and that is Tidal Wave Gill Grunt's.
 pub fn new_pose_year(variant: u16) -> Option<u16> {
+    // The variant's low byte is the figure's look.
+    const ELITE: u16 = 0x10;
+    if variant & 0xff == ELITE {
+        return None;
+    }
     let year = match variant_game(variant) {
         Game::Giants => 2012,
         Game::SwapForce => 2013,

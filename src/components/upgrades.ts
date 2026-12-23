@@ -79,6 +79,14 @@ function worded(text: string): (Node | string)[] {
   });
 }
 
+/// A Wow Pow's name without the words "Wow Pow", which the label over it
+/// has. The games' languages write them with a space or a hyphen, and then
+/// a hyphen, a dash or a colon.
+function powOwnName(name: string): string {
+  const own = name.replace(/^Wow[ -]Pow!?\s*[-–:]\s*/i, "");
+  return own.charAt(0).toUpperCase() + own.slice(1);
+}
+
 function card(one: SkylanderUpgrade, nav: boolean): HTMLButtonElement {
   const made = node("button", `up-one ${one.bought ? "on" : ""}${one.kind in KINDS ? " rare" : ""}${nav ? " nav" : ""}`);
   made.dataset.key = `upgrade:${one.kind}:${one.path ?? ""}:${one.order}`;
@@ -95,8 +103,7 @@ function card(one: SkylanderUpgrade, nav: boolean): HTMLButtonElement {
   const mark = node("span", "up-mark");
   mark.innerHTML = icon(one.bought ? "check" : "lock");
   spot.append(mark);
-  // The label over it says what it is already.
-  const name = one.kind === "wow_pow" ? one.name.replace(/^Wow Pow!?\s*-\s*/i, "") : one.name;
+  const name = one.kind === "wow_pow" ? powOwnName(one.name) : one.name;
   const state = one.bought ? "Bought" : one.price === null ? "Not bought" : gold(one.price);
   made.append(spot, node("b", "", name), node("small", "", state));
   about.set(made, one);
@@ -157,8 +164,17 @@ export interface Found {
 export async function findUpgrades(figure: UsedSkylander): Promise<Found | null> {
   if (!figure.upgrades) return null;
   const found = await skylanderUpgrades(figure.name).catch(() => null);
-  const known = found?.upgrades.length ? found : { ...numbered(figure), read_from: found?.read_from ?? null };
-  return { figure, known };
+  const byNumber = numbered(figure);
+  if (!found?.upgrades.length) return { figure, known: { ...byNumber, read_from: found?.read_from ?? null } };
+  const pow = (one: SkylanderUpgrade) => one.kind === "wow_pow";
+  const { path } = figure;
+  const upgrades = found.upgrades.map((one) =>
+    // The games read here sell nothing on the path not taken.
+    path && one.path && one.path !== path ? { ...one, price: null } : one
+  );
+  // One is bought, and the game read can't say which it is.
+  if (!upgrades.some(pow)) upgrades.push(...byNumber.upgrades.filter(pow));
+  return { figure, known: { ...found, upgrades } };
 }
 
 /// The page itself. `nav` marks what a pad can land on, for Big Picture;
