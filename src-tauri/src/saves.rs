@@ -67,7 +67,7 @@ pub fn list(app: &AppHandle, title_id: &str) -> Vec<Backup> {
 /// mis-click unrecoverable.
 pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made: u64) -> Result<(), String> {
     restore_in(
-        &moving_note(app)?,
+        &free_note(&notes_dir(app)?),
         &backups_dir(app, &game.title_id)?,
         made,
         &backend.save_folders(app, game),
@@ -77,16 +77,37 @@ pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made
     )
 }
 
-/// Where a backup on its way back is noted (`Moving`).
-fn moving_note(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio").join("moving-saves.json"))
+/// Where saves on their way in are noted (`Moving`).
+pub(crate) fn notes_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio"))
 }
 
-/// Finishes putting a backup back when Omoio ended in the middle of it.
-/// Asked before a game starts or a save is moved, so neither meets a save
-/// that is half in its place.
+const NOTE: &str = "moving-saves";
+
+/// One that isn't taken: another may wait for a drive that is away.
+fn free_note(dir: &Path) -> PathBuf {
+    let named = |n: u32| dir.join(if n == 1 { format!("{NOTE}.json") } else { format!("{NOTE}-{n}.json") });
+    (1..).map(named).find(|note| !note.exists()).unwrap_or_else(|| named(1))
+}
+
+/// Finishes every one noted in `dir`, and says why one couldn't be.
+fn finish_all(dir: &Path) -> Result<(), String> {
+    let is_note = |path: &PathBuf| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        name.starts_with(NOTE) && name.ends_with(".json")
+    };
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut notes: Vec<PathBuf> = entries.map(|entry| entry.path()).filter(is_note).collect();
+    notes.sort();
+    notes.iter().map(|note| finish_in(note)).fold(Ok(()), Result::and)
+}
+
+/// Finishes putting saves in their place when Omoio ended in the middle of
+/// it. Asked before a game starts or a save is moved, so neither meets a
+/// save that is half in its place. Saves on a drive that is away wait for
+/// it, and hold no other game back meanwhile.
 pub fn finish(app: &AppHandle) -> Result<(), String> {
-    finish_in(&moving_note(app)?).map_err(|why| {
+    finish_all(&notes_dir(app)?).map_err(|why| {
         crate::omoio_log::line(&format!("couldn't finish putting saves back: {why}"));
         "Omoio was closed while it put saves back, and another program keeps it from finishing. Close that program, \
          then try again."
@@ -404,8 +425,18 @@ impl Moving {
         }
     }
 
+    /// Whether a save is neither in its place nor beside it, as when the
+    /// drive it is on isn't there. Before the copies were all made one can be
+    /// missing, so only their folder tells.
+    fn is_away(&self) -> bool {
+        self.swaps.iter().any(|swap| {
+            let folder = swap.target.parent().is_some_and(Path::exists);
+            !folder || (self.copied && !swap.fresh.exists() && !swap.target.exists())
+        })
+    }
+
     /// Moves the old saves out and the new ones in, giving each move to
-    /// `moved`. A save whose copy is gone is in its place already.
+    /// `moved`. A save that is in its place has no copy left.
     fn swap(&self, mut moved: impl FnMut(&Path, &Path)) -> std::io::Result<()> {
         let mut step = |from: &Path, to: &Path| -> std::io::Result<()> {
             move_folder(from, to)?;
@@ -476,11 +507,18 @@ fn finish_in(note: &Path) -> Result<(), String> {
         Err(e) => return Err(e.to_string()),
     };
     if let Ok(moving) = serde_json::from_slice::<Moving>(&bytes) {
+        let away = moving.is_away();
         if moving.copied {
             moving.swap(|_, _| {}).map_err(|e| e.to_string())?;
             moving.drop_old();
         } else {
             moving.drop_copies();
+        }
+        // Moved nothing it couldn't see, and is asked again until the drive
+        // is back.
+        if away {
+            crate::omoio_log::line("saves on their way in wait for the drive they are on");
+            return Ok(());
         }
     }
     std::fs::remove_file(note).map_err(|e| e.to_string())
@@ -964,6 +1002,64 @@ mod tests {
             assert!(!note.exists());
             finish_in(&note).unwrap();
         }
+    }
+
+    /// The drive with the saves, or a folder on the way to them, is gone at
+    /// the next start, at each point Omoio could have ended.
+    #[test]
+    fn saves_on_a_drive_that_is_away_are_finished_once_it_is_back() {
+        for (copied, moved_out) in [(false, false), (true, false), (true, true)] {
+            let tree = Tree::new(&format!("restore-away-{copied}-{moved_out}"));
+            let notes = tree.0.join("Omoio");
+            let target = tree.0.join("drive/mlc/save/ONE");
+            tree.file("backup/ONE/DATA.BIN", b"old one");
+            tree.file("drive/mlc/save/ONE/DATA.BIN", b"now one");
+            let swap = Swap {
+                kept: tree.0.join("backup/ONE"),
+                fresh: beside(&target, "omoio-part"),
+                replaced: vec![target.clone()],
+                target: target.clone(),
+            };
+            let mut moving = Moving { copied, swaps: vec![swap] };
+            moving.note(&free_note(&notes), copied).unwrap();
+            moving.copy_in().unwrap();
+            if moved_out {
+                std::fs::rename(&target, beside(&target, ASIDE)).unwrap();
+            }
+            std::fs::rename(tree.0.join("drive"), tree.0.join("unplugged")).unwrap();
+
+            finish_all(&notes).unwrap();
+
+            assert!(tree.has("Omoio/moving-saves.json"), "kept until the drive is back");
+            assert_eq!(free_note(&notes), notes.join("moving-saves-2.json"), "another restore keeps a note of its own");
+            assert!(!tree.has("drive"), "nothing is made in its place");
+            std::fs::rename(tree.0.join("unplugged"), tree.0.join("drive")).unwrap();
+            finish_all(&notes).unwrap();
+
+            let expected: &[u8] = if copied { b"old one" } else { b"now one" };
+            assert_eq!(tree.read("drive/mlc/save/ONE/DATA.BIN"), expected);
+            assert_eq!(std::fs::read_dir(tree.0.join("drive/mlc/save")).unwrap().count(), 1, "nothing is left beside it");
+            assert!(!tree.has("Omoio/moving-saves.json"));
+        }
+    }
+
+    /// Another drive under the same letter: the folders are there, the save
+    /// and its copy are not.
+    #[test]
+    fn a_save_that_isnt_where_it_was_left_isnt_taken_for_finished() {
+        let tree = Tree::new("restore-other-drive");
+        let note = tree.0.join("moving-saves.json");
+        let target = tree.0.join("drive/ONE");
+        std::fs::create_dir_all(tree.0.join("drive")).unwrap();
+        let swap = Swap {
+            kept: tree.0.join("backup/ONE"),
+            fresh: beside(&target, "omoio-part"),
+            replaced: vec![target.clone()],
+            target,
+        };
+        Moving { copied: true, swaps: vec![swap] }.note(&note, true).unwrap();
+        finish_in(&note).unwrap();
+        assert!(note.exists());
     }
 
     #[test]
