@@ -6,9 +6,9 @@ import {
   removePackage,
   type InstalledPackage,
 } from "../api";
-import { confirming, factRow, section } from "../components/settingRow";
+import { button, confirming, factRow, row, section } from "../components/settingRow";
 import { store } from "../state";
-import { emptyState, type View } from "./view";
+import type { View } from "./view";
 
 function packageRow(installed: InstalledPackage): HTMLElement {
   const line = factRow(
@@ -32,6 +32,7 @@ function packageRow(installed: InstalledPackage): HTMLElement {
   return line.row;
 }
 
+// Players took this for something their games needed.
 const NOT_NEEDED = "You don't need this to play your games. It installs PS3 packages you already have.";
 
 export async function renderHomebrew(): Promise<View> {
@@ -39,17 +40,8 @@ export async function renderHomebrew(): Promise<View> {
 
   const content = document.createElement("div");
   content.className = "hw";
-  const note = document.createElement("div");
-  note.className = "note plain";
-  // Players took this for something their games needed.
-  const purpose = document.createElement("div");
-  purpose.className = "note plain";
-  purpose.textContent = NOT_NEEDED;
-
-  const install = document.createElement("button");
-  install.className = "small-btn";
-  install.textContent = "Install a package";
-  install.onclick = async () => {
+  const line = row("PS3 packages", `${NOT_NEEDED} Homebrew, demos and add-ons come as a .pkg file.`);
+  const install = button("Install a package", async () => {
     const picked = await open({
       multiple: false,
       directory: false,
@@ -59,36 +51,23 @@ export async function renderHomebrew(): Promise<View> {
 
     install.disabled = true;
     install.textContent = "Installing…";
-    note.textContent = "This takes a few seconds.";
+    line.say("This takes a few seconds.");
     try {
       await installPackage(picked);
-      note.textContent = "";
+      line.say("");
       store.redraw();
     } catch (err) {
-      note.textContent = typeof err === "string" ? err : "Couldn't install that package.";
+      line.say(typeof err === "string" ? err : "Couldn't install that package.");
     } finally {
       install.disabled = false;
       install.textContent = "Install a package";
     }
-  };
+  });
+  line.right.append(install);
+  content.append(section(null, line.row));
+  if (packages.length === 0) return { title: "Homebrew", subtitle: "Nothing installed", content };
 
-  if (packages.length === 0) {
-    const empty = emptyState(
-      "Nothing installed",
-      `${NOT_NEEDED} Pick a .pkg file to put it on the emulated console. Homebrew, demos and add-ons all install this way.`
-    );
-    install.style.marginTop = "14px";
-    empty.append(install, note);
-    content.appendChild(empty);
-    return { title: "Homebrew", subtitle: "Nothing installed", content };
-  }
-
-  const bar = document.createElement("div");
-  bar.className = "row-actions";
-  bar.style.marginTop = "14px";
-  bar.append(install, note);
-
-  content.append(purpose, section(null, ...packages.map(packageRow)), bar);
+  content.append(section("Installed", ...packages.map(packageRow)));
 
   const total = packages.reduce((sum, one) => sum + one.size_bytes, 0);
   const subtitle = `${packages.length} installed${total > 0 ? ` · ${sizeText(total)}` : ""}`;
