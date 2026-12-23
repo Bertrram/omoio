@@ -171,7 +171,7 @@ fn the_code_to_send_back_is_shown_until_the_host_has_it() {
 #[test]
 fn a_host_who_is_never_reached_is_given_up() {
     let mut one = Try::linked(None);
-    one.wait(34_900);
+    one.wait(28_900);
     assert!(!one.friend.over);
     one.wait(100);
     assert_eq!(one.problem(), "No way.");

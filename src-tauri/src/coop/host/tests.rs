@@ -282,10 +282,10 @@ fn someone_turned_away_reaches_nothing() {
 }
 
 #[test]
-fn two_pcs_that_never_meet_say_why_after_half_a_minute() {
+fn two_pcs_that_never_meet_say_why_within_half_a_minute() {
     let mut one = Try::new(Way::Two);
     one.link(Place::Elsewhere);
-    one.wait(29_900);
+    one.wait(23_900);
     assert!(!one.is_over());
     one.wait(100);
     let (text, can) = one.problem();

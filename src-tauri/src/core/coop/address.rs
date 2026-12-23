@@ -161,9 +161,10 @@ fn mapped(value: &[u8], id: &[u8; 12]) -> Option<SocketAddr> {
     Some(SocketAddr::new(ip.to_canonical(), port))
 }
 
-/// How long the two PCs try to reach each other before it is said that they
-/// can't.
-pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long the two PCs try to reach each other before the host reads that they
+/// can't. The friend's side waits five seconds more, and both have to know
+/// within 30. Over the internet a way that opens has done so within a second.
+pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(24);
 
 /// Why the two PCs can't reach each other, as far as Omoio can tell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
