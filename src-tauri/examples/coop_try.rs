@@ -1,7 +1,7 @@
 //! Playing with a friend without a game: a window with a moving picture is
 //! captured, encoded and sent to a page in another window, which sends its
-//! keyboard and controller back. It has its own app id and keeps nothing, so
-//! none of Omoio's data is touched.
+//! keyboard and controller back. It has its own app id and touches none of
+//! Omoio's data. The page's folder is in the temp folder until the next start.
 //!
 //!   cargo run --release --example coop_try -- [what] [line] [seconds] [how]
 //!
@@ -88,8 +88,7 @@ fn window(mode: Mode) {
     let say = Mutex::new(say);
     let mut said = Some(said);
     let mut mode = Some(mode);
-    let kept = std::env::temp_dir().join(format!("omoio-connection-test-{}", std::process::id()));
-    let data = kept.clone();
+    let data = folder();
     tauri::Builder::default()
         .register_uri_scheme_protocol("try", move |_, request| {
             let what = request.uri().path().trim_start_matches('/').to_string();
@@ -129,7 +128,20 @@ fn window(mode: Mode) {
         })
         .run(tauri::generate_context!("examples/coop_try/tauri.conf.json"))
         .unwrap();
-    let _ = std::fs::remove_dir_all(kept);
+}
+
+/// Where the page's browser keeps its things. It holds on to them until it has
+/// ended, so those of earlier runs are cleared here.
+fn folder() -> std::path::PathBuf {
+    const NAME: &str = "omoio-connection-test-";
+    let running = sysinfo::System::new_all();
+    for old in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let process = old.file_name().to_str().and_then(|name| name.strip_prefix(NAME)?.parse().ok());
+        if process.is_some_and(|process| running.process(sysinfo::Pid::from_u32(process)).is_none()) {
+            let _ = std::fs::remove_dir_all(old.path());
+        }
+    }
+    std::env::temp_dir().join(format!("{NAME}{}", std::process::id()))
 }
 
 fn tell(page: &WebviewWindow, what: &str, with: Value) {
@@ -328,10 +340,27 @@ fn homes(page: &WebviewWindow, said: &Page) {
     let name = Name::clean(&std::env::var("USERNAME").unwrap_or_default());
     let mut mine = None;
     let mut inviting: Option<Inviting> = None;
-    let mut hosting = None;
+    let mut hosting: Option<Host> = None;
     let mut visiting: Option<Friend> = None;
     let show = |text: String| tell(page, "show", json!({ "text": text }));
-    for (what, body) in said.iter() {
+    let mut waited: Option<(String, Instant)> = None;
+    loop {
+        if let (Some((name, since)), Some(hosting)) = (&waited, &hosting) {
+            let up = hosting.seen.connections.load(Relaxed) > 0;
+            if up {
+                show(format!("{name} is connected and sees the moving picture."));
+            } else if since.elapsed() > Duration::from_secs(30) {
+                show(format!("Couldn't connect to {name}. Try with {name} making the invite. On the same network, make one for this home."));
+            }
+            if up || since.elapsed() > Duration::from_secs(30) {
+                waited = None;
+            }
+        }
+        let (what, body) = match said.recv_timeout(Duration::from_millis(200)) {
+            Ok(said) => said,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         match what.as_str() {
             "log" => println!("{body}"),
             "fingerprint" => mine = fingerprint(&body),
@@ -367,7 +396,9 @@ fn homes(page: &WebviewWindow, said: &Page) {
                             let page = page.clone();
                             let light = move |bytes: Vec<u8>| tell(&page, "light", json!(bytes));
                             hosting = Some(host(made.end, made.keys, reply.key, made.invite.place, scene, false, light));
-                            show(format!("Connecting to {}. They will see the moving picture.", reply.name.as_str()));
+                            let name = reply.name.as_str().to_string();
+                            show(format!("Connecting to {name}"));
+                            waited = Some((name, Instant::now()));
                         }
                         Err(why) => {
                             show(format!("That isn't a reply to this invite ({why:?})."));
