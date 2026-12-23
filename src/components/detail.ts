@@ -32,6 +32,8 @@ import { addListing } from "./addListing";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
 import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
 import { icon, type IconName } from "./icons";
+import { openHost } from "../coop/screen";
+import { PLAY_WITH } from "../coop/words";
 import type { CatalogueSelection } from "../state";
 import { GRAPHICS_COME_BACK, openGameSettings } from "./gameSettingsSheet";
 import { asksFirst, button } from "./settingRow";
@@ -263,6 +265,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       <div class="fact" id="detail-last"><span class="fact-k">Last played</span><span class="fact-v"></span></div>
       <div class="fact" id="detail-time"><span class="fact-k">Play time</span><span class="fact-v mono"></span></div>
       <div class="fact gone" id="detail-trophies-fact"><span class="fact-k">Trophies</span><span class="fact-v mono"></span></div>
+      <button class="btn gone" id="detail-friend">${icon("user-round")}<span>${PLAY_WITH}</span></button>
       <div class="playbar-end">
         <button class="btn" id="detail-settings-top">${icon("settings-2")}Game settings</button>
         <button class="btn" id="detail-controls">${icon("gamepad-2")}Controls</button>
@@ -366,6 +369,9 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const controls = body.querySelector<HTMLButtonElement>("#detail-controls")!;
   settingsTop.classList.toggle("gone", !offers.settings || !game.set_up);
   controls.classList.toggle("gone", !game.set_up);
+  const friend = body.querySelector<HTMLButtonElement>("#detail-friend")!;
+  friend.classList.toggle("gone", !game.friend || !game.set_up || !game.available);
+  friend.onclick = () => openHost(game);
   controls.onclick = () => {
     store.setView("controller");
     store.setControllerScope(game.title_id);

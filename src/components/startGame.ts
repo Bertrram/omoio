@@ -19,7 +19,7 @@ let plays: WeakRef<HTMLButtonElement>[] = [];
 function showStarting(play: HTMLButtonElement): void {
   // One game at a time, so the others wait too.
   play.disabled = starting !== null || play.dataset.ready !== "true";
-  play.querySelector("span")!.textContent = starting === play.dataset.starts ? "Starting…" : "Play";
+  play.querySelector("span")!.textContent = starting === play.dataset.starts ? "Starting…" : (play.dataset.words ?? "Play");
 }
 
 function setStarting(titleId: string | null): void {
@@ -33,9 +33,17 @@ function setStarting(titleId: string | null): void {
 /// game is gone or nobody can answer it, the firmware a PS3 game needs, and what went wrong. All of
 /// it but the first is said in `note`. The library and a game's page both
 /// start games through here. With `askedAbove` the page asks for the firmware
-/// already, so the note does only once a start has failed. Returns what a
-/// press on `play` does.
-export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Game, askedAbove = false): () => Promise<void> {
+/// already, so the note does only once a start has failed. `other` starts the
+/// game another way once the questions are answered, with its own words on
+/// the button. Returns what a press on `play` does.
+export function startsWith(
+  play: HTMLButtonElement,
+  note: HTMLElement,
+  game: Game,
+  askedAbove = false,
+  other?: { words: string; launch: () => Promise<void> },
+): () => Promise<void> {
+  if (other) play.dataset.words = other.words;
   play.dataset.starts = game.title_id;
   play.dataset.ready = String(game.available);
   plays.push(new WeakRef(play));
@@ -61,7 +69,7 @@ export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Gam
     setStarting(game.title_id);
     note.textContent = "";
     try {
-      await launchGame(game.title_id);
+      await (other ? other.launch() : launchGame(game.title_id));
       store.setSelected(null);
       void noticeStarting();
     } catch (err) {

@@ -96,4 +96,33 @@ mod tests {
             r#"{"ways":["two","turns"],"tried":[["two","23 December 2026"]],"figures":false}"#
         );
     }
+
+    /// What a file says to the player: its quoted text, without comments.
+    fn quoted(text: &str) -> String {
+        let code: Vec<&str> = text.lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+        let code = code.join("\n");
+        let parts: Vec<&str> = code.split(['"', '`']).collect();
+        parts.into_iter().skip(1).step_by(2).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Playing with a friend is for any game, so only the files about a toy
+    /// speak of one.
+    #[test]
+    fn the_screens_speak_of_any_game() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("src");
+        let about_a_toy = |name: &str| name == "types.ts" || name.contains("toy") || name.contains("figure");
+        let mut files = vec![src.join("bigpicture").join("friend.ts")];
+        files.extend(std::fs::read_dir(src.join("coop")).unwrap().map(|entry| entry.unwrap().path()));
+        files.retain(|file| !about_a_toy(&file.file_name().unwrap().to_string_lossy()));
+        assert!(files.len() > 5, "{files:?}");
+        for file in files {
+            let said = quoted(&std::fs::read_to_string(&file).unwrap()).to_lowercase();
+            // Whole words: the menu window's own class names have one in them.
+            for word in said.split(|c: char| !c.is_alphanumeric() && c != '-') {
+                let toys = ["skylander", "skylanders", "figure", "figures"].contains(&word);
+                assert!(!toys && !said.contains("the portal"), "{} says {word:?}", file.display());
+            }
+        }
+        assert!(quoted(r#"let a = "On the portal"; // "not this"#).contains("On the portal"));
+    }
 }

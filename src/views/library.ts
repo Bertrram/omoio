@@ -8,6 +8,8 @@ import { openImportSheet } from "../components/importSheet";
 import { libraryGames } from "../components/libraryRail";
 import { button, row, section } from "../components/settingRow";
 import { PLAY, startsWith } from "../components/startGame";
+import { openJoin } from "../coop/screen";
+import { JOIN } from "../coop/words";
 import { playTimeText, whenLabel, whenText } from "../playTime";
 import { isStarting, whileStarting } from "../starts";
 import { store } from "../state";
@@ -257,7 +259,11 @@ function draw(): View {
     first.className = "btn solid";
     first.textContent = "Import game";
     first.onclick = openImportSheet;
-    empty.appendChild(first);
+    const join = document.createElement("button");
+    join.className = "btn";
+    join.textContent = JOIN;
+    join.onclick = openJoin;
+    empty.append(first, " ", join);
     page.append(empty);
   } else if (games.length === 1 && last && !query) {
     // It has the whole page above to itself.

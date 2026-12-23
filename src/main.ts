@@ -35,6 +35,7 @@ import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
 import { showWhatsNewOnce } from "./components/whatsNew";
 import { watchForDroppedGames } from "./components/dropZone";
+import { friendScreen } from "./coop/screen";
 import { whileStarting } from "./starts";
 import { store, type AppState, type ViewId } from "./state";
 import { clearSearch, keepFocus } from "./components/place";
@@ -57,8 +58,9 @@ import { renderSettings } from "./views/settings";
 import { renderSettingsSearch } from "./views/settingsSearch";
 import { emptyState, type View } from "./views/view";
 
-/// Every view drawn afresh when something changes. Skylanders and trophies
-/// are places of their own, which keep themselves up to date.
+/// Every view drawn afresh when something changes. Skylanders, trophies and
+/// playing with a friend are on screens of their own, which keep themselves
+/// up to date.
 const VIEWS: Partial<Record<ViewId, () => View | Promise<View>>> = {
   library: renderLibrary,
   catalogue: renderCatalogue,
@@ -98,6 +100,7 @@ shell.append(
   main,
   skylandersPlace,
   trophiesPlace,
+  friendScreen,
   renderDetail(),
 );
 
