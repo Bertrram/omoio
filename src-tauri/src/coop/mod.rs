@@ -27,6 +27,8 @@ pub mod meeting;
 pub mod path;
 pub mod peer;
 pub mod relay;
+#[cfg(debug_assertions)]
+mod scripted;
 pub mod sound;
 mod strip;
 pub mod visitors;
@@ -492,6 +494,8 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
         }
     }
     end(app, Why::GameEnded);
+    #[cfg(debug_assertions)]
+    scripted::sit(app, game)?;
     Ok(())
 }
 
