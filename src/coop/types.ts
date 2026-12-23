@@ -102,7 +102,7 @@ export type FromFriend =
   | { t: "make"; ask: number; id: number; variant: number }
   | { t: "off"; trip: string }
   | { t: "have"; trip: string; version: number }
-  | { t: "owed"; trip: string }
+  | { t: "owed"; mark: string }
   | { t: "ask-turn" }
   | { t: "give-back" }
   | { t: "delay"; ms: number }
@@ -122,6 +122,7 @@ export type FromHost =
   | { t: "no"; ask: number; why: Why }
   | { t: "version"; trip: string; version: number; last: boolean; figure: string }
   | { t: "gone"; trip: string }
+  | { t: "unknown"; mark: string }
   | { t: "made"; ask: number; figure: string }
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }

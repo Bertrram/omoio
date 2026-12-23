@@ -7,11 +7,14 @@
 //! has it exactly as it is here now, and no emulator has it open. All else
 //! stays, through the end of a session, a crash and a restart, until its
 //! owner is back and has it. A session that is on goes by the same rule.
+//!
+//! The names of the trips that are over stay in a list, since only by them can
+//! this PC prove to an owner who asks that it is the one they went to.
 
 use super::read;
 use crate::core::coop::words::{Bytes, Bytes1024, Bytes16};
 use crate::core::figure_data;
-use crate::core::files::replace;
+use crate::core::files::{change_list, read_list, replace};
 use crate::core::roster;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -19,6 +22,10 @@ use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+
+/// The trips there is nothing left of, the last to end at the end.
+const ENDED: &str = "ended.json";
+const MOST_ENDED: usize = 1_000;
 
 /// Held while a figure and its note come or go, so neither is ever taken for
 /// one without the other.
@@ -79,16 +86,35 @@ pub fn let_go(file: &Path) -> bool {
     if !is_there(file) {
         return remove(&note_of(file)).is_ok();
     }
-    let has = match note(file) {
-        Ok(note) => Some(note.has),
+    let note = match note(file) {
+        Ok(note) => Some(note),
         // Its note goes first, so this one was on its way out.
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return false,
     };
-    if has.is_some_and(|has| alone(file).is_none_or(|figure| sum(&figure) != has)) {
-        return false;
+    if let Some(Note { trip, has, .. }) = note {
+        if alone(file).is_none_or(|figure| sum(&figure) != has) || end(file, trip).is_err() {
+            return false;
+        }
     }
     remove(&note_of(file)).and_then(|()| remove(file)).is_ok()
+}
+
+/// Notes that the trip of `file` is over.
+fn end(file: &Path, trip: Bytes16) -> io::Result<()> {
+    change_list(&file.with_file_name(ENDED), |ended: &mut Vec<Bytes16>| {
+        let new = !ended.contains(&trip);
+        if new {
+            ended.drain(..(ended.len() + 1).saturating_sub(MOST_ENDED));
+            ended.push(trip);
+        }
+        new
+    })
+}
+
+/// The trip `is_it` is true of, if one that is over is.
+pub fn ended(folder: &Path, is_it: impl Fn(&Bytes16) -> bool) -> io::Result<Option<Bytes16>> {
+    Ok(read_list::<Vec<Bytes16>>(&folder.join(ENDED))?.into_iter().find(is_it))
 }
 
 /// Whether a file is there, or may be.
@@ -110,13 +136,13 @@ fn all(folder: &Path) -> io::Result<Vec<(PathBuf, io::Result<Note>)>> {
     Ok(figures.map(|file| (note(&file), file)).map(|(note, file)| (file, note)).collect())
 }
 
-/// The figure that went on this trip, if it is still here. An error when it
-/// may be, but its note can't be read now.
-pub fn find(folder: &Path, trip: &Bytes16) -> io::Result<Option<PathBuf>> {
+/// The figure whose trip `is_it` is true of, if it is still here, and that
+/// trip. An error when it may be, but its note can't be read now.
+pub fn find(folder: &Path, is_it: impl Fn(&Bytes16) -> bool) -> io::Result<Option<(PathBuf, Bytes16)>> {
     let mut unread = Ok(None);
     for (file, note) in all(folder)? {
         match note {
-            Ok(note) if note.trip == *trip => return Ok(Some(file)),
+            Ok(note) if is_it(&note.trip) => return Ok(Some((file, note.trip))),
             Err(error) if error.kind() != io::ErrorKind::NotFound => unread = Err(error),
             _ => {}
         }
@@ -148,6 +174,7 @@ pub fn tidy(folder: &Path) -> io::Result<()> {
                 let_go(&path);
                 Ok(())
             }
+            _ if path.file_name().is_some_and(|name| name == ENDED) => Ok(()),
             _ => {
                 let _turn = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
                 if is_there(&path.with_extension("sky")) { Ok(()) } else { remove(&path) }

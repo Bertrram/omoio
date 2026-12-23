@@ -185,6 +185,12 @@ fn current(data: &[u8; SIZE], ok: fn(&[u8; AREA]) -> bool) -> Option<[u8; AREA]>
     }
 }
 
+/// Whether anything a game wrote to the figure can be read, which holds for
+/// every kind once a game has.
+pub fn is_written(figure: &[u8; SIZE]) -> bool {
+    current(&decrypted(figure), head_ok).is_some()
+}
+
 /// Trap Team's traps: one id to an element, and 220 for Kaos's own.
 pub fn is_trap(id: u16) -> bool {
     (210..=220).contains(&id)

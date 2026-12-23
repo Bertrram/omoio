@@ -17,7 +17,8 @@ mod kept;
 pub(super) use kept::listed;
 
 use super::host;
-use crate::core::coop::words::{Bytes, Bytes1024, Bytes16, FromHost, Slot, Why};
+use crate::core::coop::code::Fingerprint;
+use crate::core::coop::words::{mark, Bytes, Bytes1024, Bytes16, Bytes32, FromHost, Slot, Why};
 use crate::core::figure_data::{self, SIZE};
 use crate::core::figures::{self, Kind};
 use crate::core::loan::is_loan;
@@ -58,10 +59,13 @@ const AT_FIRST: u32 = 40;
 /// What the session asks of the friend's figures.
 pub(super) enum Job {
     Put { ask: u32, trip: Bytes16, figure: Bytes1024 },
+    /// Says no to a figure.
+    Refuse { ask: u32, trip: Bytes16, why: Why },
     Off { trip: Bytes16 },
     Have { trip: Bytes16, version: u32 },
-    /// The friend asks for one from an earlier session.
-    Owed { trip: Bytes16 },
+    /// The friend asks for one from an earlier session, of the PC that goes by
+    /// `host` in this one.
+    Owed { mark: Bytes32, host: Fingerprint },
     /// The friend is on a new connection, and may have missed what was said
     /// on the last one.
     Again,
@@ -100,7 +104,8 @@ enum Place {
 }
 
 struct Visitor {
-    /// `None` for one from an earlier session.
+    /// `None` for one from an earlier session, and for one the friend was told
+    /// didn't go on.
     ask: Option<u32>,
     trip: Bytes16,
     slot: usize,
@@ -150,14 +155,26 @@ impl<P: Portal> Visitors<P> {
     pub fn put(&mut self, ask: u32, trip: Bytes16, figure: Bytes1024, now: Instant) {
         // Asked again on a new connection, since the answer was lost.
         if let Some(there) = self.all.iter().find(|one| one.trip == trip) {
-            return (self.say)(&FromHost::Done { ask, slot: there.slot as u8 });
+            return match there.ask {
+                Some(_) => (self.say)(&FromHost::Done { ask, slot: there.slot as u8 }),
+                None => self.refuse(ask, trip, Why::Failed, now),
+            };
         }
-        let word = match self.let_in(ask, trip, figure, now) {
-            Ok(slot) => FromHost::Done { ask, slot: slot as u8 },
-            Err(why) => FromHost::No { ask, why },
-        };
-        (self.say)(&word);
+        match self.let_in(ask, trip.clone(), figure, now) {
+            Ok(slot) => (self.say)(&FromHost::Done { ask, slot: slot as u8 }),
+            Err(why) => self.refuse(ask, trip, why, now),
+        }
         self.tell_portal();
+    }
+
+    /// Says no to a figure, and what there is of it here: nothing, or what a
+    /// game wrote before it came off again, which goes home like any other.
+    pub fn refuse(&mut self, ask: u32, trip: Bytes16, why: Why, now: Instant) {
+        (self.say)(&FromHost::No { ask, why });
+        match self.all.iter().position(|one| one.trip == trip) {
+            Some(at) => self.settle(at, now, true),
+            None => (self.say)(&FromHost::Gone { trip }),
+        }
     }
 
     fn let_in(&mut self, ask: u32, trip: Bytes16, figure: Bytes1024, now: Instant) -> Result<usize, Why> {
@@ -178,17 +195,24 @@ impl<P: Portal> Visitors<P> {
         }
         let file = self.folder.join(name().map_err(|_| Why::Failed)?);
         kept::write(&file, &self.friend, &trip, &figure).map_err(|_| Why::Failed)?;
-        let on = self.portal.put(&file, id, variant).inspect_err(|_| {
-            kept::let_go(&file);
-        })?;
+        let on = self.portal.put(&file, id, variant);
+        if on.is_err() && kept::let_go(&file) {
+            return on.map(|on| on.slot);
+        }
         self.look_off(now);
         self.all.push(Visitor {
-            ask: Some(ask),
+            ask: on.is_ok().then_some(ask),
             trip,
-            slot: on.slot,
+            slot: on.map_or(0, |on| on.slot),
             file,
-            place: if on.sure { Place::On } else { Place::Leaving { asked: 0, last: now } },
-            sure: on.sure,
+            place: match on {
+                Ok(On { sure: true, .. }) => Place::On,
+                Ok(_) => Place::Leaving { asked: 0, last: now },
+                // It was on for long enough that the game may have written to
+                // it.
+                Err(_) => Place::Off,
+            },
+            sure: on.map_or(true, |on| on.sure),
             seen: figure.clone(),
             since: now,
             sent: figure,
@@ -196,7 +220,7 @@ impl<P: Portal> Visitors<P> {
             last_said: None,
             has: 0,
         });
-        Ok(on.slot)
+        on.map(|on| on.slot)
     }
 
     pub fn off(&mut self, trip: &Bytes16, now: Instant) {
@@ -229,16 +253,21 @@ impl<P: Portal> Visitors<P> {
     }
 
     /// Finds what is left of a trip in an earlier session.
-    pub fn owed(&mut self, trip: Bytes16, now: Instant) {
-        if let Some(at) = self.all.iter().position(|one| one.trip == trip) {
+    pub fn owed(&mut self, asked: Bytes32, host: &Fingerprint, now: Instant) {
+        let is_it = |trip: &Bytes16| mark(trip, host) == asked;
+        if let Some(at) = self.all.iter().position(|one| is_it(&one.trip)) {
             return self.settle(at, now, true);
         }
-        let file = match kept::find(&self.folder, &trip) {
-            Ok(Some(file)) if !kept::let_go(&file) => file,
-            Ok(_) => return (self.say)(&FromHost::Gone { trip }),
-            // It may be here, so the friend asks again the next time.
-            Err(_) => return,
+        // Without an answer the friend asks again the next time, as when it may
+        // be here and can't be read now.
+        let Ok(there) = kept::find(&self.folder, is_it) else { return };
+        let Some((file, trip)) = there else {
+            let Ok(ended) = kept::ended(&self.folder, is_it) else { return };
+            return (self.say)(&ended.map_or(FromHost::Unknown { mark: asked }, |trip| FromHost::Gone { trip }));
         };
+        if kept::let_go(&file) {
+            return (self.say)(&FromHost::Gone { trip });
+        }
         if self.all.len() >= MOST + MOST_OWED {
             return;
         }
@@ -443,11 +472,12 @@ pub(super) fn start(app: &AppHandle, about: &host::About, friend: String, say: B
             let job = asked.recv_timeout(LOOK_EVERY);
             let now = Instant::now();
             match job {
-                Ok(Job::Put { ask, .. }) if ending.is_some() => (visitors.say)(&FromHost::No { ask, why: Why::GameEnded }),
+                Ok(Job::Put { ask, trip, .. }) if ending.is_some() => visitors.refuse(ask, trip, Why::GameEnded, now),
                 Ok(Job::Put { ask, trip, figure }) => visitors.put(ask, trip, figure, now),
+                Ok(Job::Refuse { ask, trip, why }) => visitors.refuse(ask, trip, why, now),
                 Ok(Job::Off { trip }) => visitors.off(&trip, now),
                 Ok(Job::Have { trip, version }) => visitors.have(&trip, version, now),
-                Ok(Job::Owed { trip }) => visitors.owed(trip, now),
+                Ok(Job::Owed { mark, host }) => visitors.owed(mark, &host, now),
                 Ok(Job::Again) => visitors.again(),
                 Ok(Job::End { stopping, hears }) => {
                     visitors.end(stopping, now);

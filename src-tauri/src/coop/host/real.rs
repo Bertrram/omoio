@@ -275,10 +275,13 @@ impl Parts for Real {
             };
             self.figures = visitors::start(&self.app, &self.about, friend.to_string(), Box::new(say), self.tell.clone());
         }
-        let ask = if let Job::Put { ask, .. } = &job { Some(*ask) } else { None };
+        let asked = if let Job::Put { ask, trip, .. } | Job::Refuse { ask, trip, .. } = &job { Some((*ask, trip.clone())) } else { None };
         let taken = self.figures.as_ref().is_some_and(|figures| figures.send(job).is_ok());
-        if let (false, Some(ask)) = (taken, ask) {
+        if let (false, Some((ask, trip))) = (taken, asked) {
             self.say(&FromHost::No { ask, why: Why::Failed });
+            if self.figures.is_none() {
+                self.say(&FromHost::Gone { trip });
+            }
         }
     }
 

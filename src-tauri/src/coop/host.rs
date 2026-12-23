@@ -166,6 +166,8 @@ enum Stage {
 /// The two PCs are to reach each other, or do.
 struct Linked {
     friend: Fingerprint,
+    /// What this PC goes by for the friend in this session.
+    me: Fingerprint,
     name: String,
     /// What is said if they never do.
     no_way: Problem,
@@ -487,6 +489,7 @@ impl<P: Parts> Host<P> {
         self.until = None;
         self.stage = Stage::Linked(Box::new(Linked {
             friend: reply.key,
+            me: invite.key,
             no_way: no_way(invite, reply, &name),
             name,
             since: now,
@@ -644,7 +647,7 @@ impl<P: Parts> Host<P> {
             }
             FromFriend::Put { ask, trip, figure } if self.about.figures => {
                 if !matches!(self.game, Game::On { .. }) {
-                    return self.parts.say(&FromHost::No { ask, why: Why::GameEnded });
+                    return self.refuse(ask, trip, Why::GameEnded);
                 }
                 self.brought = true;
                 let name = linked.name.clone();
@@ -659,20 +662,32 @@ impl<P: Parts> Host<P> {
                 self.parts.figures(&name, Job::Have { trip, version });
             }
             // From an earlier session, so it is theirs whatever is played now.
-            FromFriend::Owed { trip } => {
+            FromFriend::Owed { mark } => {
                 self.brought = true;
-                let name = linked.name.clone();
-                self.parts.figures(&name, Job::Owed { trip });
+                let (name, host) = (linked.name.clone(), linked.me);
+                self.parts.figures(&name, Job::Owed { mark, host });
             }
             FromFriend::Duel { b } if self.about.duels.is_some() => {
                 let words = self.duel.hear(&b.0);
                 self.say_duel(words);
             }
-            FromFriend::Put { ask, .. } | FromFriend::Make { ask, .. } => {
+            FromFriend::Put { ask, trip, .. } => self.refuse(ask, trip, Why::Failed),
+            FromFriend::Make { ask, .. } => {
                 self.parts.say(&FromHost::No { ask, why: Why::Failed });
             }
             FromFriend::Off { .. } | FromFriend::Have { .. } | FromFriend::Duel { .. } | FromFriend::Swap { .. } => {}
         }
+    }
+
+    /// Says no to what the friend brings, and that nothing of it is here. Who
+    /// looks after what they brought knows that, once there is something.
+    fn refuse(&mut self, ask: u32, trip: Bytes16, why: Why) {
+        if let (true, Stage::Linked(linked)) = (self.brought, &self.stage) {
+            let name = linked.name.clone();
+            return self.parts.figures(&name, Job::Refuse { ask, trip, why });
+        }
+        self.parts.say(&FromHost::No { ask, why });
+        self.parts.say(&FromHost::Gone { trip });
     }
 
     fn playing(&self) -> bool {

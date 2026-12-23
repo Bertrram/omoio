@@ -4,6 +4,7 @@
 //! None of these is `Debug`: they hold names, codes and figures, which must
 //! never reach a log.
 
+use super::code::Fingerprint;
 use super::turns::{Turn, Way};
 use crate::core::console::Console;
 use crate::core::figures::Character;
@@ -11,6 +12,7 @@ use crate::core::portal_slots::Owner;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use sha2::{Digest, Sha256};
 
 /// The longest message the host reads from a friend, and the longest it
 /// sends one, in bytes.
@@ -23,6 +25,8 @@ pub struct Bytes<const N: usize>(pub Box<[u8; N]>);
 
 /// The name one trip of a figure to the host goes by, and a PC's own.
 pub type Bytes16 = Bytes<16>;
+/// What a trip is asked for by (`mark`).
+pub type Bytes32 = Bytes<32>;
 /// A figure.
 pub type Bytes1024 = Bytes<1024>;
 /// A step of a duel (duel_link.rs).
@@ -75,9 +79,10 @@ pub enum FromFriend {
     Off { trip: Bytes16 },
     /// The version of a figure that the friend has kept.
     Have { trip: Bytes16, version: u32 },
-    /// Asks for what is left of a trip in an earlier session. The answer is
-    /// its last `Version`, or `Gone`.
-    Owed { trip: Bytes16 },
+    /// Asks for what is left of a trip in an earlier session, by its `mark`,
+    /// since a host who doesn't know the trip may not learn of it. The answer
+    /// is its last `Version`, or `Gone`, and `Unknown` from any other host.
+    Owed { mark: Bytes32 },
     /// Asks the host for the controller, in `Way::Turns`.
     AskTurn {},
     /// Gives it back.
@@ -119,12 +124,22 @@ pub enum FromHost {
     /// The friend's figure as the game has just written it. `last` once it is
     /// off the portal.
     Version { trip: Bytes16, version: u32, last: bool, figure: Bytes1024 },
-    /// Nothing of this trip is on the host's PC any more.
+    /// Nothing of this trip is on the host's PC any more. Its name is the
+    /// proof that this is the PC it went to.
     Gone { trip: Bytes16 },
+    /// This PC knows of no such trip.
+    Unknown { mark: Bytes32 },
     Made { ask: u32, figure: Bytes1024 },
     Duel { b: Bytes256 },
     Swap { code: String },
     Bye { why: Why },
+}
+
+/// What a trip is asked for by. The host's certificate is in it, so another
+/// host who is asked can't pass the question on as their own.
+pub fn mark(trip: &Bytes16, host: &Fingerprint) -> Bytes32 {
+    let sum = Sha256::new().chain_update(b"omoio owed").chain_update(trip.0.as_slice()).chain_update(host.0).finalize();
+    Bytes(Box::new(sum.into()))
 }
 
 /// The version of the words, said in `Hello` and `Welcome`.
@@ -210,7 +225,7 @@ mod tests {
             (FromFriend::Make { ask: 5, id: 16, variant: 0x1801 }, r#"{"t":"make","ask":5,"id":16,"variant":6145}"#.to_string()),
             (FromFriend::Off { trip: trip() }, format!(r#"{{"t":"off","trip":"{t64}"}}"#)),
             (FromFriend::Have { trip: trip(), version: 8 }, format!(r#"{{"t":"have","trip":"{t64}","version":8}}"#)),
-            (FromFriend::Owed { trip: trip() }, format!(r#"{{"t":"owed","trip":"{t64}"}}"#)),
+            (FromFriend::Owed { mark: Bytes(Box::new([6; 32])) }, format!(r#"{{"t":"owed","mark":"{}"}}"#, STANDARD.encode([6; 32]))),
             (FromFriend::AskTurn {}, r#"{"t":"ask-turn"}"#.to_string()),
             (FromFriend::GiveBack {}, r#"{"t":"give-back"}"#.to_string()),
             (FromFriend::Delay { ms: 62 }, r#"{"t":"delay","ms":62}"#.to_string()),
@@ -242,6 +257,7 @@ mod tests {
                 format!(r#"{{"t":"version","trip":"{t64}","version":8,"last":true,"figure":"{b64}"}}"#),
             ),
             (FromHost::Gone { trip: trip() }, format!(r#"{{"t":"gone","trip":"{t64}"}}"#)),
+            (FromHost::Unknown { mark: Bytes(Box::new([6; 32])) }, format!(r#"{{"t":"unknown","mark":"{}"}}"#, STANDARD.encode([6; 32]))),
             (FromHost::Made { ask: 5, figure: figure() }, format!(r#"{{"t":"made","ask":5,"figure":"{b64}"}}"#)),
             (FromHost::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromHost::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),

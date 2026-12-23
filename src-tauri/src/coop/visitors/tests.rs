@@ -24,6 +24,20 @@ pub(crate) fn trip(ask: u32) -> Bytes16 {
     Bytes(Box::new([ask as u8; 16]))
 }
 
+/// What the friend asks for a trip by, of a host who goes by `KEY`.
+fn asks(ask: u32) -> Bytes32 {
+    mark(&trip(ask), &KEY)
+}
+
+const KEY: Fingerprint = Fingerprint([9; 32]);
+
+/// Gives the figure `file` another trip.
+pub(crate) fn rename_trip(file: &Path, name: &Bytes16) {
+    let figure = read_at(file).unwrap();
+    kept::write(file, "Mia", name, &figure).unwrap();
+    std::fs::write(file, played(&figure, 1).0.as_slice()).unwrap();
+}
+
 pub(crate) fn version(ask: u32, version: u32, last: bool, figure: &Bytes1024) -> FromHost {
     FromHost::Version { trip: trip(ask), version, last, figure: figure.clone() }
 }
@@ -43,6 +57,9 @@ pub(crate) struct Fake(Arc<Mutex<(Slots, Vec<String>)>>, Arc<Mutex<Trouble>>);
 pub(crate) struct Trouble {
     /// A figure goes on, and nothing says that it did.
     pub silent: bool,
+    /// A figure goes on, the game writes this to it, and it comes off again
+    /// with an error.
+    pub fails: Option<u8>,
     /// How many times more a figure isn't let go of.
     pub holds_on: usize,
 }
@@ -71,6 +88,12 @@ impl Portal for Fake {
         id != 999
     }
     fn put(&mut self, file: &Path, id: u16, variant: u16) -> Result<On, Why> {
+        if let Some(mark) = self.trouble().fails.take() {
+            let mut figure = std::fs::read(file).unwrap();
+            figure[0x80] = mark;
+            std::fs::write(file, figure).unwrap();
+            return Err(Why::Failed);
+        }
         let mut all = self.0.lock().unwrap();
         let kind = figures::kind(id);
         let choice = all.0.choose(Owner::Friend, kind, &all.1)?;
@@ -146,7 +169,7 @@ impl Try {
     fn answer(&self) -> Result<u8, Why> {
         match self.said().as_slice() {
             [FromHost::Done { slot, .. }] => Ok(*slot),
-            [FromHost::No { why, .. }] => Err(*why),
+            [FromHost::No { why, .. }, FromHost::Gone { .. }] => Err(*why),
             _ => panic!("not one answer"),
         }
     }
@@ -156,7 +179,8 @@ impl Try {
     }
 
     fn all_files(&self) -> Vec<PathBuf> {
-        std::fs::read_dir(&self.folder).unwrap().map(|entry| entry.unwrap().path()).collect()
+        let files = std::fs::read_dir(&self.folder).unwrap().map(|entry| entry.unwrap().path());
+        files.filter(|file| file.file_name().unwrap() != "ended.json").collect()
     }
 
     /// The figures, once each has its note and no note is alone.
@@ -390,7 +414,7 @@ fn what_the_friend_never_got_waits_through_the_end_and_a_crash() {
         let best = played(&figure, 9);
         one.put(1, &figure);
         one.put(2, &bytes(made(4, 0)));
-        std::fs::write(kept::find(&one.folder, &trip(1)).unwrap().unwrap(), best.0.as_slice()).unwrap();
+        std::fs::write(kept::find(&one.folder, |name| *name == trip(1)).unwrap().unwrap().0, best.0.as_slice()).unwrap();
         if !crashes {
             one.visitors.end(false, one.now);
             assert!(one.visitors.is_home(false), "off the portal");
@@ -401,13 +425,16 @@ fn what_the_friend_never_got_waits_through_the_end_and_a_crash() {
         assert_eq!(kept::waits(&one.folder).unwrap(), "Mia's Spyro still has something to take home. It goes the next time you two play.");
 
         // Somebody else asks, and then for one there is nothing of.
-        one.visitors.owed(trip(7), one.now);
-        one.visitors.owed(trip(2), one.now);
-        assert!(one.said() == [FromHost::Gone { trip: trip(7) }, FromHost::Gone { trip: trip(2) }]);
+        one.visitors.owed(asks(7), &KEY, one.now);
+        one.visitors.owed(asks(2), &KEY, one.now);
+        assert!(one.said() == [FromHost::Unknown { mark: asks(7) }, FromHost::Gone { trip: trip(2) }]);
+        // Asked in words that were meant for another PC.
+        one.visitors.owed(asks(1), &Fingerprint([8; 32]), one.now);
+        assert!(one.said() == [FromHost::Unknown { mark: asks(1) }]);
 
         // An emulator has it open still.
         let held = hold(&one.files()[0]);
-        one.visitors.owed(trip(1), one.now);
+        one.visitors.owed(asks(1), &KEY, one.now);
         one.wait(200);
         assert!(one.said().is_empty() && one.visitors.is_home(true), "it holds nobody up");
         drop(held);
@@ -417,11 +444,29 @@ fn what_the_friend_never_got_waits_through_the_end_and_a_crash() {
         assert!(one.said() == [version(1, 1, true, &best)], "again, until it is kept");
         one.crash();
         assert_eq!(one.files().len(), 1);
-        one.visitors.owed(trip(1), one.now);
+        one.visitors.owed(asks(1), &KEY, one.now);
         one.have(1, 1);
         assert!(one.said().last() == Some(&FromHost::Gone { trip: trip(1) }));
         assert!(one.all_files().is_empty() && kept::waits(&one.folder).is_none());
     }
+}
+
+/// The game had it for a moment and wrote to it, and then it was off with an
+/// error.
+#[test]
+fn one_that_did_not_go_on_goes_home_with_what_the_game_wrote() {
+    let mut one = Try::new("failed");
+    let figure = bytes(made(4, 0));
+    one.portal.trouble().fails = Some(6);
+    one.put(1, &figure);
+    let (no, last) = (FromHost::No { ask: 1, why: Why::Failed }, version(1, 1, true, &played(&figure, 6)));
+    assert!(one.said() == [no.clone(), last.clone()]);
+    one.put(1, &figure);
+    assert!(one.said() == [no, last], "asked again on a new connection");
+    one.visitors.again();
+    assert!(one.said() == [version(1, 1, true, &played(&figure, 6))]);
+    one.have(1, 1);
+    assert!(one.said() == [FromHost::Gone { trip: trip(1) }] && one.files().is_empty());
 }
 
 /// The host's disk writes nothing more: a figure doesn't come in, and one
@@ -465,7 +510,7 @@ fn a_disk_that_refuses_to_write_loses_nothing_here() {
 fn one_that_may_be_on_comes_off_again_with_what_it_earned() {
     let mut one = Try::new("maybe");
     let figure = bytes(made(4, 0));
-    *one.portal.trouble() = Trouble { silent: true, holds_on: 45 };
+    *one.portal.trouble() = Trouble { silent: true, holds_on: 45, ..Trouble::default() };
     one.put(1, &figure);
     assert_eq!(one.answer(), Ok(1));
     one.game_writes(&played(&figure, 3));

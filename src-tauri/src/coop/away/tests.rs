@@ -7,6 +7,9 @@ use crate::core::coop::words::Why;
 use crate::core::figure_data::tests::made;
 
 const FILE: &str = "Bash.sky";
+/// B's certificate, and C's.
+const KEY: Fingerprint = Fingerprint([9; 32]);
+const OTHER: Fingerprint = Fingerprint([8; 32]);
 
 struct Home(PathBuf);
 
@@ -24,7 +27,7 @@ impl Home {
     /// A session with B, on the same PC of theirs each time.
     fn meets(&self) -> Trip {
         let mut trip = Trip::new(self.0.clone());
-        trip.meet(&pc(9), "B");
+        trip.meet(&pc(9), "B", KEY);
         trip
     }
 
@@ -91,7 +94,7 @@ fn a_figure_goes_out_and_comes_home_with_what_it_earned() {
     let sent = trip.put(&home.path()).unwrap();
     let FromFriend::Put { ask: 1, trip: name, figure: went } = &sent else { panic!("not put") };
     assert!(*went == figure && home.is_away());
-    assert!(trip.meet(&pc(9), "B") == [sent.clone()], "said again, and not asked for as something late");
+    assert!(trip.meet(&pc(9), "B", KEY) == [sent.clone()], "said again, and not asked for as something late");
     assert!(trip.put(&home.path()).is_none());
     assert_eq!(said(&trip), "Bash is on its way. One at a time.");
     assert!(trip.hear(&FromHost::Done { ask: 1, slot: 1 }, "B").is_none());
@@ -147,7 +150,10 @@ fn one_that_does_not_go_on_is_here_as_it_was() {
         let (home, mut trip, figure) = Home::new("no");
         put(&mut trip, &home.path());
         trip.hear(&FromHost::No { ask: 1, why }, "Bertram");
-        assert!(trip.is_home() && home.is_settled() && home.own() == figure.0.as_slice());
+        assert!(trip.is_home() && !home.is_away() && !home.is_settled(), "until the host says there is nothing of it");
+        let name = trip.owed[0].clone();
+        trip.hear(&FromHost::Gone { trip: name }, "Bertram");
+        assert!( home.is_settled() && home.own() == figure.0.as_slice());
         assert!(said(&trip).ends_with('.') && !said(&trip).contains('\u{2014}'), "{}", said(&trip));
     }
 }
@@ -175,8 +181,8 @@ fn a_crash_at_any_step_of_coming_home_is_made_good() {
     let better = played(&figure, 3);
     let set_out = |trip: &mut Trip| {
         // The host has nothing of the time before any more.
-        for word in trip.meet(&pc(9), "B") {
-            let FromFriend::Owed { trip: name } = word else { panic!("another word") };
+        trip.meet(&pc(9), "B", KEY);
+        for name in trip.owed.clone() {
             trip.hear(&FromHost::Gone { trip: name }, "B");
         }
         let name = on(trip, &home.path());
@@ -255,7 +261,7 @@ fn a_cut_at_every_step_loses_no_version() {
             }
             if same_session {
                 line.left = usize::MAX;
-                for word in trip.meet(&pc(9), "B") {
+                for word in trip.meet(&pc(9), "B", KEY) {
                     host.wait(1_000);
                     line.to_host(Some(word), &mut host, &mut trip);
                 }
@@ -289,11 +295,15 @@ fn a_cut_at_every_step_loses_no_version() {
 
                 line.left = usize::MAX;
                 let mut later = Trip::new(home.0.clone());
-                for word in later.meet(&pc(9), "B") {
+                for word in later.meet(&pc(9), "B", KEY) {
                     line.to_host(Some(word), &mut host, &mut later);
                 }
             }
-            assert!(host.files().is_empty() && home.is_settled() && waits_in(&home.0).is_none(), "{name}");
+            assert!(host.files().is_empty() && waits_in(&home.0).is_none(), "{name}");
+            // A host can't show that they never got it, so it is asked for
+            // again, and nothing is said of it.
+            let never_came = cut == 0 && !same_session;
+            assert_eq!(home.is_settled(), !never_came, "{name}");
             let own = home.own();
             assert_eq!(own[0x80], wrote, "{name}: all the game wrote");
             assert!(own[..0x80] == figure.0[..0x80] && own.len() == SIZE);
@@ -318,10 +328,10 @@ fn owed(name: &str) -> (Home, Bytes1024, Bytes16, Bytes1024) {
 fn what_is_late_is_asked_of_the_pc_that_has_it_and_waited_for() {
     let (home, _, name, late) = owed("late");
     let mut other = Trip::new(home.0.clone());
-    assert!(other.meet(&pc(8), "C").is_empty(), "nothing for C to know");
+    assert!(other.meet(&pc(8), "C", OTHER).is_empty(), "nothing for C to know");
 
     let mut trip = Trip::new(home.0.clone());
-    assert!(trip.meet(&pc(9), "B") == [FromFriend::Owed { trip: name.clone() }]);
+    assert!(trip.meet(&pc(9), "B", KEY) == [FromFriend::Owed { mark: mark(&name, &KEY) }]);
     assert!(trip.put(&home.path()).is_none(), "or there would be two of it");
     assert_eq!(said(&trip), "What Bash did last time is still on its way from B's PC. Try again in a moment.");
     assert!(trip.hear(&version(&name, 1, true, &late), "B") == have(&name, 1));
@@ -344,6 +354,9 @@ fn what_is_late_goes_over_nothing_that_was_done_since() {
     std::fs::write(home.path(), used.0.as_slice()).unwrap();
     comes(&home, &name, &late);
     assert!(home.own() == used.0.as_slice() && home.copies().contains(&late.0.to_vec()));
+    let mut again = home.meets();
+    again.hear(&version(&name, 2, true, &played(&figure, 3)), "B");
+    assert_eq!(said(&again), "Bash has changed on this PC since it went, so it stays as it is. What it did in B's game is in its earlier copies.");
 
     let figures = |home: &Home| home.0.join("figures");
     let (home, _, name, late) = owed("late-renamed");
@@ -414,7 +427,7 @@ fn what_a_full_disk_kept_out_comes_the_next_time() {
     std::fs::remove_dir(now(&home.0, 1)).unwrap();
     take_in_all(&home.0);
     let mut later = Trip::new(home.0.clone());
-    for word in later.meet(&pc(9), "B") {
+    for word in later.meet(&pc(9), "B", KEY) {
         line.to_host(Some(word), &mut host, &mut later);
     }
     assert!(home.own()[0x80] == 6 && host.files().is_empty() && home.is_settled());
@@ -442,6 +455,188 @@ fn a_late_version_that_could_not_be_saved_keeps_no_figure_away() {
     assert_eq!(home.own(), late.0.as_slice());
 }
 
+/// The list is damaged while the only copy of a version is beside it, and
+/// Omoio starts again.
+#[test]
+fn a_damaged_list_loses_no_version_and_no_trip() {
+    for (wrong, knows) in [("{", true), (r#"{"Bash":7}"#, true), ("{", false)] {
+        let (home, mut trip, figure) = Home::new(&format!("list-{}-{knows}", wrong.len()));
+        let name = on(&mut trip, &home.path());
+        let best = played(&figure, 7);
+        assert!(trip.hear(&version(&name, 1, false, &best), "B") == have(&name, 1));
+        std::fs::write(list(&home.0), wrong).unwrap();
+        if !knows {
+            std::fs::write(trip_of(&home.0, 1), "{").unwrap();
+        }
+        assert!(home.is_away(), "still");
+        assert_eq!(take_in_all(&home.0), 0);
+        assert_eq!((home.own(), home.copies()), (best.0.to_vec(), vec![figure.0.to_vec()]));
+        assert_eq!(waits_in(&home.0).is_some(), knows);
+        let mut later = home.meets();
+        assert_eq!(later.owed.len(), usize::from(knows), "asked for where it went");
+        if knows {
+            later.hear(&FromHost::Gone { trip: name }, "B");
+        }
+        later.end();
+        assert!(home.is_settled() && !home.0.join(FOLDER).exists());
+    }
+
+    // The same with a second figure on its way out before anything was taken
+    // in, and after the first one's own file was used.
+    let (home, mut trip, figure) = Home::new("list-second");
+    let name = on(&mut trip, &home.path());
+    let best = played(&figure, 7);
+    trip.hear(&version(&name, 1, false, &best), "B");
+    std::fs::write(list(&home.0), "{").unwrap();
+    std::fs::write(home.path(), played(&figure, 50).0.as_slice()).unwrap();
+    let zap = home.0.join("figures").join("Zap.sky");
+    std::fs::write(&zap, made(5, 0)).unwrap();
+    put(&mut home.meets(), &zap);
+    assert_eq!(take_in_all(&home.0), 0);
+    assert_eq!(home.own()[0x80], 50);
+    assert!(home.copies().contains(&best.0.to_vec()) && std::fs::read(&zap).unwrap() == made(5, 0));
+}
+
+/// Its own file was used since, and the late version was noted and never
+/// written. The next time it comes the own file still stays.
+#[test]
+fn a_late_version_that_was_not_written_does_not_hide_that_the_figure_was_used() {
+    for crashes in [false, true] {
+        let (home, mut trip, figure) = Home::new(&format!("late-hidden-{crashes}"));
+        let name = on(&mut trip, &home.path());
+        trip.end();
+        let used = played(&figure, 50);
+        std::fs::write(home.path(), used.0.as_slice()).unwrap();
+        let late = played(&figure, 9);
+        let mut trip = home.meets();
+        change(&home.0, 1, |note| (note.away, note.last, note.on) = (true, true, true)).unwrap();
+        if crashes {
+            assert_eq!(take_in_all(&home.0), 0);
+        } else {
+            trip.end();
+        }
+        assert!(!home.is_away() && home.own() == used.0.as_slice());
+        assert!(home.meets().hear(&version(&name, 1, true, &late), "B") == have(&name, 1));
+        assert_eq!(home.own(), used.0.as_slice());
+        assert_eq!(home.copies(), [figure.0.as_slice(), late.0.as_slice()]);
+    }
+}
+
+/// The host says no to a figure its game had for a moment, and what the game
+/// wrote comes after it.
+#[test]
+fn what_a_game_wrote_before_the_figure_was_refused_comes_home() {
+    let (home, mut trip, figure) = Home::new("refused");
+    let mut host = Host::new("host-refused");
+    let mut line = Line { left: usize::MAX, newest: 0 };
+    host.portal.trouble().fails = Some(6);
+    let sent = trip.put(&home.path());
+    line.to_host(sent, &mut host, &mut trip);
+    assert_eq!(home.own(), played(&figure, 6).0.as_slice());
+    assert!(host.files().is_empty() && home.is_settled() && waits_in(&home.0).is_none());
+
+    // The same with the line gone right after the no.
+    let (home, mut trip, _) = Home::new("refused-cut");
+    let mut host = Host::new("host-refused-cut");
+    let mut line = Line { left: 2, newest: 0 };
+    host.portal.trouble().fails = Some(6);
+    let sent = trip.put(&home.path());
+    line.to_host(sent, &mut host, &mut trip);
+    trip.end();
+    host.crash();
+    assert_eq!((home.own()[0x80], host.files().len()), (0, 1));
+    line.left = usize::MAX;
+    let mut later = Trip::new(home.0.clone());
+    for word in later.meet(&pc(9), "B", KEY) {
+        line.to_host(Some(word), &mut host, &mut later);
+    }
+    assert!(home.own()[0x80] == 6 && host.files().is_empty() && home.is_settled());
+}
+
+/// A changed host sends one last version after another. What went and what
+/// came first are still among the earlier copies, with what was there before.
+#[test]
+fn no_number_of_versions_pushes_out_the_figure_that_went() {
+    for used_here in [false, true] {
+        let (home, mut trip, figure) = Home::new(&format!("many-{used_here}"));
+        let before = played(&figure, 200);
+        keep_a_copy(&home.0, FILE, before.0.as_slice()).unwrap();
+        let name = on(&mut trip, &home.path());
+        if used_here {
+            std::fs::write(home.path(), played(&figure, 201).0.as_slice()).unwrap();
+        }
+        for count in 1..=60 {
+            trip.hear(&version(&name, count.into(), count % 3 != 0, &played(&figure, count)), "B");
+        }
+        trip.end();
+        let copies: Vec<u8> = home.copies().iter().map(|copy| copy[0x80]).collect();
+        assert_eq!(copies[..3], [200, 0, 1]);
+        assert_eq!(copies.len(), 4);
+        assert_eq!(home.own()[0x80], if used_here { 201 } else { 60 });
+    }
+}
+
+/// One a game has written to doesn't come back as one no game could read.
+#[test]
+fn a_figure_that_can_no_longer_be_read_is_not_taken() {
+    use crate::core::figure_data::tests::{encrypted, write};
+    let (home, mut trip, _) = Home::new("junk");
+    let mut good = made(4, 0);
+    write(&mut good, 8, 1, [3; 336]);
+    let good = bytes(encrypted(&good));
+    assert!(figure_data::is_written(&good.0));
+    std::fs::write(home.path(), good.0.as_slice()).unwrap();
+    let name = on(&mut trip, &home.path());
+    let mut junk = good.clone();
+    junk.0[0x80..0xB0].fill(0xEE);
+    assert!(trip.hear(&version(&name, 1, false, &junk), "B").is_none());
+    assert!(trip.hear(&version(&name, 2, true, &junk), "B").is_none());
+    assert!(home.own() == good.0.as_slice() && !home.is_away());
+}
+
+/// C says to be the PC that B is. C learns nothing of what B owes, and
+/// nothing C says makes this PC forget it.
+#[test]
+fn a_host_who_says_to_be_another_is_told_nothing_and_changes_nothing() {
+    let (home, _, name, late) = owed("posing");
+    let mut host = Host::new("host-posing");
+    host.put(9, &bytes(made(4, 0)));
+    let mut trip = Trip::new(home.0.clone());
+    let asked = trip.meet(&pc(9), "C", OTHER);
+    assert!(asked == [FromFriend::Owed { mark: mark(&name, &OTHER) }]);
+    let FromFriend::Owed { mark: asked } = asked[0].clone() else { panic!("another word") };
+    trip.hear(&FromHost::Gone { trip: pc(77) }, "C");
+    trip.hear(&FromHost::Unknown { mark: asked.clone() }, "C");
+    trip.end();
+    assert!(waits_in(&home.0).is_some(), "it was on, so it may still be with B");
+
+    // And C can't ask B with what this PC said, since B goes by another.
+    let sky = host.files()[0].clone();
+    super::super::visitors::tests::rename_trip(&sky, &name);
+    host.crash();
+    host.said();
+    host.visitors.owed(asked.clone(), &KEY, host.now);
+    assert!(host.said() == [FromHost::Unknown { mark: asked }]);
+
+    let mut trip = home.meets();
+    assert!(trip.owed == [name.clone()], "B is still asked");
+    assert!(trip.hear(&version(&name, 1, true, &late), "B") == have(&name, 1));
+    assert_eq!(home.own(), late.0.as_slice());
+}
+
+/// It never reached the host, so there is nothing to tell the player of.
+#[test]
+fn one_that_never_got_there_is_not_waited_for_forever() {
+    let (home, mut trip, _) = Home::new("never");
+    let name = put(&mut trip, &home.path());
+    trip.end();
+    assert!(waits_in(&home.0).is_some());
+    let mut later = home.meets();
+    later.hear(&FromHost::Unknown { mark: mark(&name, &KEY) }, "B");
+    assert!(waits_in(&home.0).is_none());
+    put(&mut later, &home.path());
+}
+
 /// Carries words until it is cut.
 struct Line {
     left: usize,
@@ -465,7 +660,7 @@ impl Line {
             }
             FromFriend::Off { trip } => host.visitors.off(&trip, host.now),
             FromFriend::Have { trip, version } => host.visitors.have(&trip, version, host.now),
-            FromFriend::Owed { trip } => host.visitors.owed(trip, host.now),
+            FromFriend::Owed { mark } => host.visitors.owed(mark, &KEY, host.now),
             _ => panic!("not about figures"),
         }
         self.to_friend(host, trip);

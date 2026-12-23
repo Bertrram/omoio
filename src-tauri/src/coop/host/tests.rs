@@ -52,9 +52,10 @@ impl Parts for Fake {
     fn figures(&mut self, friend: &str, job: Job) {
         self.did(match job {
             Job::Put { ask, .. } => format!("put {ask} of {friend}"),
+            Job::Refuse { ask, .. } => format!("refuse {ask}"),
             Job::Off { trip } => format!("off {}", trip.0[0]),
             Job::Have { trip, version } => format!("have {} {version}", trip.0[0]),
-            Job::Owed { trip } => format!("owed {}", trip.0[0]),
+            Job::Owed { mark, host } => format!("owed {} by {}", mark.0[0], host.0[0]),
             Job::Again => "again".into(),
             Job::End { stopping, hears } => format!("home, stopping {stopping}, hears {hears}"),
         });
@@ -714,7 +715,7 @@ fn brought() -> Try {
     one.did();
     one.said();
     one.says(FromFriend::Put { ask: 1, trip: trip(1), figure: figure() });
-    assert!(one.said() == [FromHost::No { ask: 1, why: Why::GameEnded }] && one.did().is_empty(), "no game to put it in yet");
+    assert!(one.said() == [FromHost::No { ask: 1, why: Why::GameEnded }, FromHost::Gone { trip: trip(1) }] && one.did().is_empty(), "no game to put it in yet");
     one.tell(Told::Game(ON));
     one.says(FromFriend::Put { ask: 2, trip: trip(2), figure: figure() });
     assert!(one.did().contains(&"put 2 of Mia".to_string()), "by the name in the code");
@@ -731,12 +732,14 @@ fn what_a_friend_brings_is_turned_away_where_it_is_not_offered() {
         one.says(FromFriend::Make { ask: 2, id: 16, variant: 0 });
         one.says(FromFriend::Off { trip: trip(0) });
         one.says(FromFriend::Have { trip: trip(0), version: 1 });
-        assert!(one.said() == [FromHost::No { ask: 1, why: Why::Failed }, FromHost::No { ask: 2, why: Why::Failed }]);
+        assert!(one.said() == [FromHost::No { ask: 1, why: Why::Failed }, FromHost::Gone { trip: trip(1) }, FromHost::No { ask: 2, why: Why::Failed }]);
         assert!(one.did().is_empty());
         // What is theirs from an earlier session is, whatever is played now.
-        one.says(FromFriend::Owed { trip: trip(5) });
+        one.says(FromFriend::Owed { mark: crate::core::coop::words::Bytes(Box::new([5; 32])) });
         one.says(FromFriend::Have { trip: trip(5), version: 1 });
-        assert_eq!(one.did(), ["owed 5", "have 5 1"]);
+        assert_eq!(one.did(), ["owed 5 by 1", "have 5 1"]);
+        one.says(FromFriend::Put { ask: 6, trip: trip(5), figure: figure() });
+        assert!(one.did() == ["refuse 6"] && one.said().is_empty(), "who has it says what there is of it");
     }
 }
 

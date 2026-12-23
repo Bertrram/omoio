@@ -278,7 +278,7 @@ impl<P: Parts> Friend<P> {
 
     fn word(&mut self, word: FromHost) {
         let Some(linked) = &self.linked else { return };
-        let name = linked.name.as_str().to_string();
+        let (name, key) = (linked.name.as_str().to_string(), linked.host);
         match word {
             FromHost::Welcome { v, .. } if v != VERSION => {
                 let text = "You and your friend have different versions of Omoio. Update both, then try again.".into();
@@ -293,7 +293,7 @@ impl<P: Parts> Friend<P> {
                     self.state.step = Step::Ready;
                     self.state.line = Some(Line::Good);
                 }
-                for word in self.trip.as_mut().map(|trip| trip.meet(&pc, &name)).unwrap_or_default() {
+                for word in self.trip.as_mut().map(|trip| trip.meet(&pc, &name, key)).unwrap_or_default() {
                     self.say(&word);
                 }
             }
