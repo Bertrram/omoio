@@ -1,4 +1,4 @@
-import { getSettings, padsConnected, padsHeld, type Pad, type PadFamily } from "../api";
+import { getSettings, padsConnected, padsHeld, portalButton, type Pad, type PadFamily } from "../api";
 import { nameOf, showButtonsAs } from "../components/padNames";
 import { node } from "./dom";
 
@@ -33,8 +33,6 @@ const KEYS: Record<string, string> = {
   LB: "Q",
   RB: "E",
   Start: "F2",
-  // Stands in for Start on a pad whose Start opens the menu.
-  LS: "F2",
   RT: "F3",
   LT: "L",
   Dpad: "Arrows",
@@ -43,6 +41,9 @@ const KEYS: Record<string, string> = {
 /// A direction held down keeps moving after a pause, as on a console.
 const REPEAT_AFTER = 380;
 const REPEAT_EVERY = 140;
+
+/// Does Start's job on a pad whose Start opens the menu.
+const STAND_IN = "LS";
 
 export type Move = "up" | "down" | "left" | "right";
 
@@ -79,6 +80,10 @@ let family: PadFamily | null = null;
 /// since.
 let keysNamed = false;
 
+/// The pad's button that opens and closes the menu, which does nothing else
+/// in it: Omoio closes the menu on the same press the page would hear.
+export let opener = "";
+
 /// Whether Y is held down on the keyboard, for a figure held to be deleted.
 export let keyHeld = false;
 
@@ -87,6 +92,7 @@ export let keyHeld = false;
 export function named(place: string): string {
   if (keysNamed) return KEYS[place] ?? place;
   if (place === "Dpad") return "D-pad";
+  if (place === "Start" && opener === "Start") place = STAND_IN;
   return nameOf(family ?? "generic", place === HOLD ? "North" : place);
 }
 
@@ -94,15 +100,18 @@ export function named(place: string): string {
 /// src-tauri/src/portal_menu.rs): a kind of pad, or "keyboard" for Insert,
 /// Tab and the Portal button. The kind of pad that opened it last is kept
 /// for when a pad is pressed in a menu a key opened.
-export function openedBy(opener: string) {
-  keysNamed = opener === "keyboard";
-  if (!keysNamed) family = opener as PadFamily;
+export function openedBy(what: string) {
+  keysNamed = what === "keyboard";
+  if (!keysNamed) family = what as PadFamily;
 }
 
-/// Reads how the player wants buttons named, each time the menu opens, since
-/// the menu's window is kept from one opening to the next.
-export async function readButtonsAs() {
-  showButtonsAs((await getSettings().catch(() => null))?.buttons_shown_as);
+/// Reads how the player wants buttons named and which one opens the menu,
+/// each time it opens, since the menu's window is kept from one opening to
+/// the next.
+export async function readButtons() {
+  const [settings, button] = await Promise.all([getSettings().catch(() => null), portalButton().catch(() => "")]);
+  showButtonsAs(settings?.buttons_shown_as);
+  opener = button;
 }
 
 /// The names follow what was pressed last, as Big Picture's hints do (`act`
@@ -198,10 +207,11 @@ export function drive(menu: Page) {
       const now = await readPads();
       const time = Date.now();
       for (const input of now) {
+        if (input === opener) continue;
         if (!held.has(input)) {
           downSince.set(input, time);
           if (keysNamed) await pressedPad();
-          page.press(input);
+          page.press(input === STAND_IN && opener === "Start" ? "Start" : input);
         } else if (
           MOVES[input] &&
           time - (downSince.get(input) ?? time) > REPEAT_AFTER &&

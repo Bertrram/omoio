@@ -18,7 +18,6 @@ import {
   notePair,
   onCommunityProgress,
   onPortalMenu,
-  portalButton,
   portalClear,
   portalCreate,
   portalFigures,
@@ -55,7 +54,7 @@ import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu
 import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
 import { KIND_MARKS } from "./menu/kinds";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Hint, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { getPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
@@ -337,9 +336,6 @@ let game: SkylandersGame | null = null;
 let shown = false;
 let asking = false;
 let onPortal: string[] = [];
-/// The pad's button that opens and closes the menu, which does nothing else
-/// in it.
-let opener = "";
 /// The file Omoio put in each slot, with the name the portal gave it then.
 /// A figure on the portal is known by its file: two files can carry one
 /// name, and the emulator names a file the user brought by its character.
@@ -2295,7 +2291,7 @@ function renderFoot(): HTMLElement {
     if (deletable(entry)) hints.push([HOLD, "Hold to delete"]);
     else if (entry && pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
-  if (moreEntry()) hints.push([opener === "Start" ? "LS" : "Start", "More", () => press("Start")]);
+  if (moreEntry()) hints.push(["Start", "More", () => press("Start")]);
   const closing = !gettingPacks && !pickedTop && !searching;
   hints.push(["East", gettingPacks ? "Stop" : pickedTop ? "Back" : searching ? "Close search" : "Close"]);
   foot.append(hintRow(hints, closing));
@@ -3136,7 +3132,7 @@ function press(input: string) {
   if (tabs[tab]?.modes && zone === "grid") return modes.press(input);
   if (input === "South") void act(choose);
   else if (input === "West") void act(takeOff);
-  else if (input === "Start" || (input === "LS" && opener === "Start")) void act(more);
+  else if (input === "Start") void act(more);
   else if (input === "LT") void act(bringBack);
   else if (input === "Favourite") void act(turnFavourite);
   else if (input === "North") {
@@ -3533,7 +3529,7 @@ async function show() {
   notify(working);
   try {
     openedBy(await portalMenuFamily());
-    await readButtonsAs();
+    await readButtons();
     // Nothing is asked of the portal over a game the menu isn't offered in.
     unavailable = await portalMenuNote().catch(() => null);
     if (unavailable) {
@@ -3544,7 +3540,6 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
-    opener = await portalButton().catch(() => "");
     await modes.load();
     made = await portalMadeFigures().catch(() => null);
     await skipHeld();

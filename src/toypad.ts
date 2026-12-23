@@ -23,7 +23,7 @@ import {
 } from "./api";
 import { lines } from "./components/icons";
 import { node, svg } from "./menu/dom";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, type Move } from "./menu/input";
 import { notice, notify, problem, type Notice } from "./menu/notices";
 import { placeholderArt } from "./components/art";
 import { drawPiece, getPicturesLine, pictureOf, readPictures } from "./menu/pictures";
@@ -1295,7 +1295,7 @@ async function show() {
   notify(working);
   try {
     openedBy(await portalMenuFamily());
-    await readButtonsAs();
+    await readButtons();
     // Nothing is asked of the Toy Pad over a game the menu isn't offered in.
     unavailable = await portalMenuNote().catch(() => null);
     if (unavailable) {
