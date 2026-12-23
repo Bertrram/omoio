@@ -486,7 +486,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
         .map(|entry| entry.path())
         .filter(|path| is_figure(path) && path.metadata().is_ok_and(|file| file.is_file() && file.len() == figure_data::SIZE as u64))
         .filter_map(|path| {
-            let figure = <[u8; figure_data::SIZE]>::try_from(std::fs::read(&path).ok()?.as_slice()).ok()?;
+            let figure = as_it_was(&path)?;
             let progress = figure_data::progress(&figure)?;
             let (id, variant) = (figure_data::id(&figure), figure_data::variant(&figure));
             let element = figures::element(id);
@@ -820,7 +820,7 @@ fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Resul
     let mut now = Vec::new();
     file.read_to_end(&mut now).map_err(failed)?;
     if !copies_of(figure, &now, backups).iter().any(|kept| kept.path == copy) {
-        return Err("That copy isn't of this figure, or isn't there anymore.".to_string());
+        return Err("That copy isn't of this figure, or isn't there any more.".to_string());
     }
     // Read before the figure is kept, which can let the oldest copy go.
     let bytes = std::fs::read(copy).map_err(failed)?;
@@ -833,6 +833,17 @@ fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Resul
 /// The second a copy was taken, which is its name.
 fn second_of(copy: &Path) -> Option<u64> {
     copy.file_stem()?.to_str()?.parse().ok()
+}
+
+/// A saved figure's bytes, for showing what it has done. Dolphin keeps the
+/// file of one on the portal to itself, so that one is read from its newest
+/// copy, taken as it went on (`back_up`).
+pub(crate) fn as_it_was(figure: &Path) -> Option<[u8; figure_data::SIZE]> {
+    let bytes = std::fs::read(figure).ok().or_else(|| {
+        let copies = copies_in(&figure.parent()?.join("Backups").join(figure.file_name()?));
+        std::fs::read(copies.last()?).ok()
+    })?;
+    bytes.try_into().ok()
 }
 
 /// The copies kept of one figure, oldest first, by the second in each name.
@@ -1467,6 +1478,26 @@ pub fn watch(app: AppHandle, pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As Dolphin has a figure on the portal: nobody else opens its file.
+    #[test]
+    fn a_figure_held_by_the_game_is_read_from_its_newest_copy() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("omoio-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let figure = root.join("Spyro.sky");
+        for level in [1u8, 2] {
+            std::fs::write(&figure, [level; figure_data::SIZE]).unwrap();
+            back_up_into(&figure, &root.join("Backups"), u64::from(level)).unwrap();
+        }
+        std::fs::write(&figure, [3u8; figure_data::SIZE]).unwrap();
+        assert_eq!(as_it_was(&figure).unwrap()[0], 3);
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&figure).unwrap();
+        assert_eq!(as_it_was(&figure).unwrap()[0], 2);
+        drop(held);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_villain_in_two_traps_is_shown_in_each_and_a_variant_by_its_name() {
