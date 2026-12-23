@@ -44,10 +44,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_words_and_the_installer_are_for_this_version() {
-        let version = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap()["version"].clone();
+    fn every_file_that_names_a_version_names_this_one() {
+        let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let version = |text: &str| read(text)["version"].clone();
         assert_eq!(version(include_str!("../../src/whats-new.json")), RUNNING, "write what is new in this version");
         assert_eq!(version(include_str!("../tauri.conf.json")), RUNNING);
+        assert_eq!(version(include_str!("../../package.json")), RUNNING);
+        // npm writes it twice, at the top and for the project itself.
+        let lock = include_str!("../../package-lock.json");
+        assert_eq!(version(lock), RUNNING);
+        assert_eq!(read(lock)["packages"][""]["version"], RUNNING);
     }
 
     #[test]
