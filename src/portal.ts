@@ -468,14 +468,6 @@ function slotOfFile(path: string | undefined): number {
   return path ? slotFiles.findIndex((file) => file?.path === path) : -1;
 }
 
-/// What the figure in `slot` is called: its file's name when Omoio put it
-/// there, as Saved has it, otherwise the emulator's name for the character.
-/// Two of one Skylander are told apart by it.
-function calledIn(slot: number): string {
-  const file = slotFiles[slot];
-  return file ? fileName(file.path) : onPortal[slot];
-}
-
 /// The name the portal shows for a tile's figure, which is the emulator's
 /// name for the character rather than the file's.
 function portalName(entry: Entry): string {

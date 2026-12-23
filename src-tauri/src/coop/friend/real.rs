@@ -172,14 +172,9 @@ async fn open(
 /// What is said when the two PCs don't reach each other. The host sees the
 /// same, with what to do about it on that side.
 fn no_way(invite: &Invite, reply: &Reply) -> Problem {
-    let name = invite.name.as_str();
-    match NoWay::why(invite.place, (reply.router, &reply.at), (invite.router, &invite.at)) {
-        NoWay::Unknown => Problem { text: format!("Couldn't connect. Try with {name} joining you instead."), can: vec![Can::Swap] },
-        NoWay::SameNetwork => {
-            Problem { text: format!("You are on the same network. Ask {name} to choose Play over your own network."), can: Vec::new() }
-        }
-        why => Problem { text: why.words(name), can: Vec::new() },
-    }
+    let why = NoWay::why(invite.place, (reply.router, &reply.at), (invite.router, &invite.at));
+    let can = if why == NoWay::Unknown { vec![Can::Swap] } else { Vec::new() };
+    Problem { text: why.words_to_friend(invite.name.as_str()), can }
 }
 
 /// Set as Omoio closes the window itself, so that isn't taken for the player

@@ -161,9 +161,10 @@ fn mapped(value: &[u8], id: &[u8; 12]) -> Option<SocketAddr> {
     Some(SocketAddr::new(ip.to_canonical(), port))
 }
 
-/// How long the two PCs try to reach each other before it is said that they
-/// can't.
-pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long the two PCs try to reach each other before the host reads that they
+/// can't. The friend's side waits five seconds more, and both have to know
+/// within 30. Over the internet a way that opens has done so within a second.
+pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(24);
 
 /// Why the two PCs can't reach each other, as far as Omoio can tell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,7 +198,7 @@ impl NoWay {
         }
     }
 
-    /// What the player is told, on either side.
+    /// What the host is told.
     pub fn words(self, friend: &str) -> String {
         match self {
             NoWay::BothChange => "Your two networks can't reach each other directly.".to_string(),
@@ -205,6 +206,15 @@ impl NoWay {
             NoWay::NoServer => "This network blocks direct play. Try another network.".to_string(),
             NoWay::SameNetwork => "You are on the same network. Choose Play over your own network.".to_string(),
             NoWay::Unknown => format!("Couldn't connect. Try with {friend} as the host."),
+        }
+    }
+
+    /// The same for the one who joined, who can't change what the host chose.
+    pub fn words_to_friend(self, host: &str) -> String {
+        match self {
+            NoWay::Unknown => format!("Couldn't connect. Try with {host} joining you instead."),
+            NoWay::SameNetwork => format!("You are on the same network. Ask {host} to choose Play over your own network."),
+            why => why.words(host),
         }
     }
 }

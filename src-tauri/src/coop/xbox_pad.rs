@@ -25,6 +25,7 @@
 //! Waking Windows from sleep with a pad in has crashed it, and nobody will
 //! mend that (ViGEmBus issue 160), so the pad is out while Windows sleeps.
 
+use super::capture::go_first;
 use super::{Running, Seating};
 use crate::core::coop::xbox_report::report;
 use crate::core::pad_state::PadState;
@@ -277,6 +278,7 @@ impl XboxPad {
 /// Plays `feed` on `pad` until `stop`, or until the pad has gone for good.
 /// `says` hears each time the pad is out for longer than a moment, or back.
 fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool, says: impl Fn(Option<Out>)) {
+    go_first();
     let (slot, beside) = (pad.slot.0, pad.beside);
     let mut pad = Some(pad);
     let mut comes_back = ComesBack::new(slot, beside, Instant::now());

@@ -7,18 +7,18 @@ use super::*;
 use scene::PATCHES;
 
 /// One copy of the program and what it has said.
-struct Copy {
+pub struct Copy {
     child: Child,
     /// Its input. It leaves as a player would when this ends.
     to: Option<ChildStdin>,
-    said: Receiver<Value>,
+    pub said: Receiver<Value>,
     /// What its window shows now.
-    shown: Arc<Mutex<Value>>,
+    pub shown: Arc<Mutex<Value>>,
     name: &'static str,
 }
 
 impl Copy {
-    fn start(name: &'static str, options: Options) -> Copy {
+    pub fn start(name: &'static str, options: Options) -> Copy {
         let options = Options { driven: true, name: name.into(), ..options };
         let this = std::env::current_exe().unwrap();
         let mut child = Command::new(this).args(["driven", &serde_json::to_string(&options).unwrap()]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
@@ -45,16 +45,16 @@ impl Copy {
         copy
     }
 
-    fn tell(&mut self, what: Value) {
+    pub fn tell(&mut self, what: Value) {
         writeln!(self.to.as_mut().unwrap(), "{what}").unwrap();
     }
 
-    fn press(&mut self, what: &str) {
+    pub fn press(&mut self, what: &str) {
         self.tell(json!({ "press": what }));
     }
 
     /// The next thing it says that `takes` takes, or nothing in that time.
-    fn next<T>(&self, within: Duration, takes: impl Fn(&Value) -> Option<T>) -> Option<T> {
+    pub fn next<T>(&self, within: Duration, takes: impl Fn(&Value) -> Option<T>) -> Option<T> {
         let until = Instant::now() + within;
         loop {
             let said = self.said.recv_timeout(until.saturating_duration_since(Instant::now())).ok()?;
@@ -74,20 +74,28 @@ impl Copy {
         self.next(Duration::from_secs(within), |said| said["shown"]["text"].as_str().filter(|text| text.contains(part)).map(String::from))
     }
 
+    pub fn step(&self) -> String {
+        self.shown.lock().unwrap()["step"].as_str().unwrap_or_default().to_string()
+    }
+
+    pub fn text(&self) -> String {
+        self.shown.lock().unwrap()["text"].as_str().unwrap_or_default().to_string()
+    }
+
     /// What it shows, once that is a step for someone it goes on for no more.
-    fn over(&self) -> Option<String> {
+    pub fn over(&self) -> Option<String> {
         let shown = self.shown.lock().unwrap();
         (shown["step"] == "idle").then(|| shown["text"].as_str().unwrap_or_default().to_string())
     }
 
     /// Pastes a text and gives the words it answers with.
-    fn paste(&mut self, text: &str) -> String {
+    pub fn paste(&mut self, text: &str) -> String {
         while self.said.try_recv().is_ok() {}
         self.tell(json!({ "paste": text }));
         self.words(10, "").unwrap_or_else(|| "nothing".into())
     }
 
-    fn seen(&mut self) -> Value {
+    pub fn seen(&mut self) -> Value {
         self.tell(json!({ "seen": true }));
         self.next(Duration::from_secs(10), |said| said.get("seen").cloned()).expect("it answers")
     }
@@ -112,8 +120,9 @@ pub fn run(args: &[&str]) {
         ["cut", ..] => cut(number(1, 20)),
         ["wrong", who] => wrong(who),
         ["codes"] => codes(),
+        ["far", rest @ ..] => far::run(rest),
         ["cost", ..] => cost(number(1, 30), args.contains(&"soft")),
-        _ => println!("pair, cut, wrong, codes, cost, or nothing"),
+        _ => println!("pair, cut, wrong, codes, cost, far, or nothing"),
     }
 }
 
@@ -169,21 +178,21 @@ fn pair(name: &str, seconds: u64, soft: bool, weak: bool) {
     }
 }
 
-type Rows = Vec<Vec<f64>>;
+pub type Rows = Vec<Vec<f64>>;
 
-fn numbers(list: &Value) -> Rows {
+pub fn numbers(list: &Value) -> Rows {
     list.as_array().into_iter().flatten().map(|row| match row {
         Value::Array(row) => row.iter().map(|one| one.as_f64().unwrap_or(f64::NAN)).collect(),
         one => vec![one.as_f64().unwrap_or(f64::NAN)],
     }).collect()
 }
 
-fn column(rows: &Rows, at: usize) -> Vec<f64> {
+pub fn column(rows: &Rows, at: usize) -> Vec<f64> {
     rows.iter().map(|row| row[at]).collect()
 }
 
 /// The median, 95 and 99 of 100, and the most.
-fn middle(mut all: Vec<f64>) -> String {
+pub fn middle(mut all: Vec<f64>) -> String {
     all.sort_by(f64::total_cmp);
     match all.len() {
         0 => "nothing".into(),
@@ -191,11 +200,11 @@ fn middle(mut all: Vec<f64>) -> String {
     }
 }
 
-fn mean(all: &[f64]) -> f64 {
+pub fn mean(all: &[f64]) -> f64 {
     all.iter().sum::<f64>() / all.len().max(1) as f64
 }
 
-fn report(measured: &Value, seen: &Value, seconds: f64) {
+pub fn report(measured: &Value, seen: &Value, seconds: f64) {
     let one = |name: &str| measured[name].as_f64().unwrap_or(f64::NAN);
     let (pictures, each) = (numbers(&measured["pictures"]), numbers(&measured["each"]));
     let (shown, late) = (column(&pictures, 0), column(&pictures, 1));
@@ -454,7 +463,7 @@ impl Out for Nowhere {
 }
 
 fn cost(seconds: u64, soft: bool) {
-    let game = Game::start(0.01, 1_000_000);
+    let game = Game::start(0.01, 1_000_000, false);
     let setting = Arc::new(Mutex::new(Setting { video_kbps: 10_000, k: 10, height: 720 }));
     let out = Arc::new(Nowhere::default());
     let picture = picture_by(encoders(soft), game.window, game.child.id(), setting, out.clone());
