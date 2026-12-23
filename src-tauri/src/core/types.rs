@@ -55,6 +55,9 @@ pub struct GameEntry {
     /// Where an unavailable game was looked for, said without its whole
     /// path: the drive, and the folder or file's own name (`where_it_was`).
     pub looked_in: Option<String>,
+    /// Whether the drive an unavailable game is on is out. When it is there,
+    /// the game was moved or deleted, and reconnecting a drive is no help.
+    pub drive_away: bool,
     pub set_up: bool,
     /// The dump's own tile art, copied somewhere we control so it still shows
     /// when the drive holding the game is unplugged.
@@ -125,9 +128,21 @@ pub fn where_it_was(path: &std::path::Path) -> String {
     }
 }
 
+/// Whether the drive or share `path` is on can't be reached.
+pub fn drive_is_away(path: &std::path::Path) -> bool {
+    path.ancestors().last().is_some_and(|root| !root.exists())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_gone_from_a_drive_that_is_there_is_told_from_a_drive_that_is_out() {
+        assert!(!drive_is_away(&std::env::temp_dir().join("no such game")));
+        let free = (b'D'..=b'Z').map(|letter| format!("{}:\\", letter as char)).find(|root| !std::path::Path::new(root).exists());
+        assert!(drive_is_away(&std::path::Path::new(&free.unwrap()).join("Games")));
+    }
 
     #[test]
     fn a_missing_game_is_placed_by_its_drive_and_name_only() {

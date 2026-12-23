@@ -5,6 +5,7 @@ use crate::core::{files, library};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -249,23 +250,40 @@ impl Default for Settings {
 
 impl Settings {
     /// Settings that can't be read never stop the app. A damaged file is
-    /// copied aside, and what can still be read in it is kept.
+    /// copied aside, what can still be read in it is kept, and the player is
+    /// told (`take_notice`).
     pub fn load(path: &Path) -> Self {
+        let (settings, damaged) = Self::load_keeping(path);
+        if damaged {
+            DAMAGED.store(true, Ordering::Relaxed);
+        }
+        settings
+    }
+
+    /// Whether a load met a damaged file, once.
+    pub fn take_notice() -> bool {
+        DAMAGED.swap(false, Ordering::Relaxed)
+    }
+
+    fn load_keeping(path: &Path) -> (Self, bool) {
         let _turn = LOADING.lock().unwrap_or_else(PoisonError::into_inner);
         let unopened = || Self { unopened: true, ..Self::default() };
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::default(),
-            Err(_) => return unopened(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Self::default(), false),
+            Err(_) => return (unopened(), false),
         };
         if let Ok(settings) = serde_json::from_slice(&bytes) {
-            return settings;
+            return (settings, false);
         }
-        let settings = readable(&bytes);
+        let mut settings = readable(&bytes);
+        // Someone with games has been through set-up, whether or not that
+        // was among what could be read.
+        settings.set_up |= path.with_file_name("library.json").exists();
         if std::fs::copy(path, library::aside(path)).is_err() || settings.save(path).is_err() {
-            return unopened();
+            return (unopened(), false);
         }
-        settings
+        (settings, true)
     }
 
     /// Loads the settings at `path`, lets `change` change them and saves
@@ -286,12 +304,35 @@ impl Settings {
     }
 }
 
+/// Set once a damaged file was met, until the player is told.
+static DAMAGED: AtomicBool = AtomicBool::new(false);
+
+/// The settings of a file up to where it stops making sense, as in one that
+/// was only written in part.
+struct Fields(Map<String, Value>);
+
+impl<'de> serde::de::Visitor<'de> for &mut Fields {
+    type Value = ();
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("settings")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some((name, value)) = map.next_entry()? {
+            self.0.insert(name, value);
+        }
+        Ok(())
+    }
+}
+
 /// Every setting in a damaged file that reads on its own, the defaults for
 /// the rest.
 fn readable(bytes: &[u8]) -> Settings {
-    let Ok(Value::Object(mut fields)) = serde_json::from_slice(bytes) else {
-        return Settings::default();
-    };
+    let mut read = Fields(Map::new());
+    // Fails where the damage is, with what came before it in `read`.
+    let _ = serde::Deserializer::deserialize_map(&mut serde_json::Deserializer::from_slice(bytes), &mut read);
+    let mut fields = read.0;
     fields.retain(|name, value| {
         let alone = Map::from_iter([(name.clone(), value.clone())]);
         serde_json::from_value::<Settings>(Value::Object(alone)).is_ok()
@@ -456,6 +497,33 @@ mod tests {
         assert_eq!(loaded.keep_sessions, 20);
         let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|entry| entry.file_name() != "settings.json").unwrap();
         assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), damaged, "the file as it was is kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_written_only_in_part_keeps_what_is_in_it_and_is_told_of() {
+        let dir = scratch("cut");
+        let path = dir.join("settings.json");
+        Settings::edit(&path, |settings| {
+            settings.games_folder = Some(PathBuf::from("D:\\PS3"));
+            settings.set_up = true;
+        })
+        .unwrap();
+        let whole = std::fs::read(&path).unwrap();
+        let after_folder = whole.windows(3).position(|at| at == b"PS3").unwrap() + 8;
+        for cut in [0, 1, after_folder, whole.len() / 2, whole.len() - 2] {
+            std::fs::write(&path, &whole[..cut]).unwrap();
+            let (loaded, damaged) = Settings::load_keeping(&path);
+            assert!(damaged && !loaded.unopened, "cut at {cut}");
+            assert_eq!(loaded.games_folder.is_some(), cut >= after_folder, "cut at {cut}");
+            assert!(!Settings::load_keeping(&path).1, "told once");
+        }
+        // Set-up doesn't start over for someone with games.
+        std::fs::write(&path, "{").unwrap();
+        assert!(!Settings::load_keeping(&path).0.set_up);
+        std::fs::write(dir.join("library.json"), "{}").unwrap();
+        std::fs::write(&path, "{").unwrap();
+        assert!(Settings::load_keeping(&path).0.set_up);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
