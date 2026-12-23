@@ -29,7 +29,7 @@ export const end = (ticket, why) => say(8, ticket, [why]);
 export const roomIn = (body) => Buffer.from(body).readUInt16LE(4);
 
 export class Client {
-  agent = new Agent({ keepAlive: true, maxSockets: 1200 });
+  agent = new Agent({ keepAlive: true, maxSockets: 1200, maxFreeSockets: 1200 });
 
   constructor({ address, authority }) {
     this.address = address;

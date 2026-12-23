@@ -44,8 +44,12 @@ export default {
     if (!address) return refused();
     // Only these two are counted, so the rest go on without the address.
     const counted = said.kind === wire.OPEN || said.kind === wire.JOIN;
+    const ask = async () => env.MEET.getByName("1").ask(said, counted ? address : undefined);
     try {
-      return answered(await env.MEET.getByName("1").ask(said, counted ? address : undefined));
+      // Cloudflare starts the object again now and then, and that ends what it
+      // was asked. Asking twice is safe: a new object says that it has no such
+      // code, and the host gets another. One with too much to do is left alone.
+      return answered(await ask().catch((error) => (error?.overloaded ? Promise.reject(error) : ask())));
     } catch {
       return refused(503);
     }

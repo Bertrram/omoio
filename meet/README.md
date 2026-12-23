@@ -47,9 +47,10 @@ addresses, so don't run `wrangler tail` on it.
 | Everyone at once | 1,000 codes, 20,000 counted addresses |
 | A request | 468 bytes, 10 seconds to send it |
 
-The free plan takes 100,000 requests a day. One person can use them up in under
-half an hour. Short codes then stop until midnight UTC, and long codes go on
-working.
+The free plan takes 100,000 requests a day, and a refused one counts too. One
+person with one PC can use them up in about a minute, and the limits above don't
+stop that. Short codes then stop until midnight UTC, and long codes go on
+working. It costs no money and shows nobody's data.
 
 ## Run it on this PC
 
@@ -87,8 +88,8 @@ cargo test --lib real:: -- --ignored --nocapture --test-threads=5
    refused. This has only been tried on a PC, not at Cloudflare.
 6. Put the address in Omoio. Until then Omoio offers long codes only.
 
-Every deploy ends the codes in use at that moment. Games already running don't
-notice.
+Every deploy ends the codes in use at that moment. A host who is showing one gets
+a new one without doing anything. Games already running don't notice.
 
 ## Switch it off
 

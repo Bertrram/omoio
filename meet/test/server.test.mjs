@@ -71,6 +71,8 @@ describe("the server", { concurrency: false }, () => {
   test("40 friends at once: one gets in", async () => {
     const host = c.newTicket();
     const room = c.roomIn(Buffer.from(await on.client.ask(c.open(host), { from: "192.0.2.3" }), "hex"));
+    // 40 connections that are already open, or they would come one by one.
+    await Promise.all(Array.from({ length: 40 }, () => on.client.ask(c.wait(c.newTicket(), 0))));
     const said = await Promise.all(
       Array.from({ length: 40 }, (_, i) => on.client.ask(c.join(c.newTicket(), room), { from: `192.0.3.${i}` })),
     );
@@ -296,7 +298,7 @@ describe("the server with a clock 40 times too fast", { concurrency: false }, ()
     assert.deepEqual([held.rooms, held.seats, held.counts], [1, 2, 2]);
     // It does see everything: the friend's ticket is there to be found.
     assert.ok(held.all.includes(friend.toString("hex")));
-    for (const trace of [mine, "cb00714d", "203,0,113", theirs, "2001:db8", "20010db8abcd", "32,1,13,184"])
+    for (const trace of [mine, "cb00714d", "203,0,113", "=203;1=0;2=113", theirs, "2001:db8", "20010db8abcd", "32,1,13,184", "=32;1=1;2=13"])
       assert.ok(!held.all.includes(trace), trace);
     await on.client.ask(c.end(host, 0));
     assert.deepEqual(await look().then(({ rooms, seats, counts }) => [rooms, seats, counts]), [0, 0, 2]);
@@ -316,6 +318,10 @@ describe("the server with a clock 40 times too fast", { concurrency: false }, ()
     const host = c.newTicket();
     await on.client.ask(c.open(host), { from: "192.0.2.41" });
     const from = performance.now();
+    // So that no wait ends just as the 8 minutes do. Between two waits the
+    // host would only hear that there is no such code. Omoio's own clock has
+    // told the player by then.
+    await nap(300);
     let said;
     do said = await on.client.ask(c.wait(host, 0), { from: "192.0.2.41" });
     while (said === c.NOTHING_YET);
@@ -350,6 +356,10 @@ describe("with every code in use", () => {
   const on = running();
   test("1,000 hosts wait at once, the next is told it is full, and one of them can still meet", async () => {
     const hosts = Array.from({ length: 1000 }, (_, i) => ({ ticket: c.newTicket(), from: own(i % 200) }));
+    // Windows turns some away when a thousand connect in one go, so they
+    // connect 100 at a time and stay.
+    for (let i = 100; i <= 1000; i += 100)
+      await Promise.all(Array.from({ length: i }, () => on.client.ask(c.wait(c.newTicket(), 0))));
     await Promise.all(
       hosts.map(async (host) => {
         host.room = c.roomIn(Buffer.from(await on.client.ask(c.open(host.ticket), host), "hex"));
@@ -389,6 +399,30 @@ describe("over plain HTTP", () => {
   test("nothing is answered", async () => {
     assert.ok(on.address.startsWith("http:"));
     isEmpty404(await on.client.send(c.open(c.newTicket())));
+  });
+});
+
+describe("with an object that is reset, as Cloudflare does when the code is deployed", () => {
+  const on = running({ main: "test/worker/reset.js" });
+  test("a wait held at that moment hears that the code is gone, and a new one works", async () => {
+    const host = c.newTicket();
+    await on.client.ask(c.open(host), { from: "192.0.2.60" });
+    const held = on.client.ask(c.wait(host, 0), { from: "192.0.2.60" });
+    await nap(300);
+    const { body } = await on.client.send(Buffer.alloc(0), { method: "GET" });
+    assert.match(body.toString(), /reset/);
+    assert.equal(await held, c.ended(1));
+    await meet(on.client, "192.0.2.60", "192.0.2.61");
+  });
+});
+
+describe("with an object that has too much to do", () => {
+  const on = running({ main: "test/worker/overloaded.js" });
+  test("it is asked once and not again, and the answer is an empty 503", async () => {
+    const { status, body } = await on.client.send(c.open(c.newTicket()));
+    assert.deepEqual([status, body.length], [503, 0]);
+    const asked = await on.client.send(Buffer.alloc(0), { method: "GET" });
+    assert.equal(asked.body.toString(), "1");
   });
 });
 
