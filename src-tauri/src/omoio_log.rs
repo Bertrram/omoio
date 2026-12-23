@@ -15,8 +15,7 @@ const LIMIT: u64 = 1024 * 1024;
 /// Whether Omoio's window has opened, for `say_if_start_fails`.
 static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Writes a line as Omoio starts, before its window, and has a failure
-/// before the window opens say so in a Windows message box. A player's
+/// Has a failure before the window opens say so in a Windows message box. A player's
 /// Omoio showed a white window that was gone a moment later, even after a
 /// reinstall, and left nothing to go on (Discord, December 2026). Tauri
 /// makes the window and its WebView2 inside its event loop and turns a
@@ -24,7 +23,6 @@ static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// app.rs), and a release build then ends at once (`panic = "abort"`,
 /// Cargo.toml), so the panic hook is the one place to say it.
 pub fn say_if_start_fails() {
-    line(&format!("Omoio {} starting", env!("CARGO_PKG_VERSION")));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         line(&format!("Omoio failed: {info}"));
@@ -35,6 +33,18 @@ pub fn say_if_start_fails() {
         }
         before(info);
     }));
+}
+
+/// Writes a line as Omoio starts, before its window. Registered after the
+/// plugin that ends a second Omoio, so one that only brought the first to
+/// the front doesn't read as a restart.
+pub fn starting<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("starting")
+        .setup(|_, _| {
+            line(&format!("Omoio {} starting", env!("CARGO_PKG_VERSION")));
+            Ok(())
+        })
+        .build()
 }
 
 /// Omoio's window is up.

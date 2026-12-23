@@ -50,6 +50,7 @@ pub fn run() {
         // Before everything else, so a second Omoio ends before it touches
         // anything the first one is using.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| start_game::again(app, &args)))
+        .plugin(omoio_log::starting())
         .manage(commands::InstallState::default())
         .manage(session::Session::default())
         // The game picture is a separate window sitting over ours, so it has to
