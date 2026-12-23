@@ -460,6 +460,14 @@ function slotOfFile(path: string | undefined): number {
   return path ? slotFiles.findIndex((file) => file?.path === path) : -1;
 }
 
+/// What the figure in `slot` is called: its file's name when Omoio put it
+/// there, as Saved has it, otherwise the emulator's name for the character.
+/// Two of one Skylander are told apart by it.
+function calledIn(slot: number): string {
+  const file = slotFiles[slot];
+  return file ? fileName(file.path) : onPortal[slot];
+}
+
 /// The name the portal shows for a tile's figure, which is the emulator's
 /// name for the character rather than the file's.
 function portalName(entry: Entry): string {
@@ -1279,13 +1287,10 @@ function renderHead(): HTMLElement {
   let frame: HTMLElement | null = null;
   on.forEach((figure, index) => {
     const known = offers.find((offer) => offer.name === figure.name);
-    // Two of one Skylander go by their files' names.
-    const twins = on.filter((other) => other.name === figure.name).length > 1;
-    const file = slotFiles[figure.slot];
     const button = node("button", zone === "portal" && index === chip ? "portal-chip sel" : "portal-chip");
     button.append(
       mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)),
-      node("span", "", twins && file ? fileName(file.path) : figure.name)
+      node("span", "", calledIn(figure.slot))
     );
     if (unmanned && holds(figure.slot, "vehicle")) {
       const alone = node("span", "portal-chip-alone");
@@ -1781,16 +1786,16 @@ function renderGarageStatus(): HTMLElement {
     const partnerName = partner == null ? null : nameOfId(partner);
     if (pair) {
       status.classList.add("charged");
-      words.append(node("b", "", `${vehicle.name} is SuperCharged`), node("span", "", `${onPortal[pair.driver]} is driving it.`));
+      words.append(node("b", "", `${calledIn(vehicle.slot)} is SuperCharged`), node("span", "", `${calledIn(pair.driver)} is driving it.`));
     } else if (!driverOn()) {
       status.classList.add("alone");
       words.append(
-        node("b", "", `${vehicle.name} needs a driver`),
+        node("b", "", `${calledIn(vehicle.slot)} needs a driver`),
         node("span", "", partnerName ? `Put a Skylander on. ${partnerName} would SuperCharge it.` : "Put a Skylander on to drive it.")
       );
     } else {
       words.append(
-        node("b", "", `${vehicle.name} is on the portal`),
+        node("b", "", `${calledIn(vehicle.slot)} is on the portal`),
         node("span", "", partnerName ? `${partnerName} would SuperCharge it.` : "A Skylander on the portal drives it.")
       );
     }
@@ -2137,7 +2142,7 @@ function renderDojoStatus(): HTMLElement {
   for (const figure of on) {
     const known = offers.find((offer) => offer.name === figure.name);
     const row = node("span", "portal-dojo-on");
-    row.append(mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)), figure.name);
+    row.append(mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)), calledIn(figure.slot));
     status.appendChild(row);
   }
   return status;
@@ -2577,10 +2582,11 @@ function freeSlot(): number {
 
 async function takeOffSlot(slot: number, name: string): Promise<boolean> {
   const picture = pictureNamed(name);
+  const called = calledIn(slot);
   const done = await change(
-    { kind: "working", title: `Taking ${name} off…`, picture },
+    { kind: "working", title: `Taking ${called} off…`, picture },
     async () => ({ names: await portalClear(slot) }),
-    () => ({ kind: "done", title: `${name} is off the portal`, picture })
+    () => ({ kind: "done", title: `${called} is off the portal`, picture })
   );
   if (done) await modes.tookOff(slot, name);
   return done;
@@ -2640,12 +2646,12 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
     already(there);
     return true;
   }
-  const leaving = kind === "vehicle" ? vehiclesOn() : [];
+  const leaving = kind === "vehicle" ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
   const slot = await makeRoom(kind);
   if (slot < 0) return false;
   const picture = [pictureOf(offer?.id ?? figure?.id, offer?.variant ?? figure?.variant)];
   const blank = !figure && kind === "crystal";
-  const detail = cameOff(leaving.map((each) => each.name)) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
+  const detail = cameOff(leaving) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
   let done = false;
   if (own) {
     done = await change(
@@ -2654,10 +2660,11 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
       (names) => ({ kind: "done", title: `${names[slot] || own.name} is on the portal`, detail: detail ?? "The run has its own. Your saved ones stay as they are.", picture })
     );
   } else if (figure) {
+    const called = fileName(figure.path);
     done = await change(
-      { kind: "working", title: `Putting ${name} on the portal…`, picture },
+      { kind: "working", title: `Putting ${called} on the portal…`, picture },
       async () => ({ names: await portalLoad(slot, figure.path), slot, path: figure.path }),
-      (names) => ({ kind: "done", title: `${names[slot] || name} is on the portal`, detail, picture })
+      () => ({ kind: "done", title: `${called} is on the portal`, detail, picture })
     );
   } else if (offer) {
     let file = "";
@@ -2710,7 +2717,7 @@ function tellDriving(id: number, leaving: string[]) {
     return notify({
       kind: "done",
       cheer: MARKS.supercharged,
-      title: `${vehicle} is SuperCharged with ${onPortal[pair.driver]}`,
+      title: `${calledIn(pair.vehicle)} is SuperCharged with ${calledIn(pair.driver)}`,
       detail: cameOff(leaving),
       picture: pictureNamed(vehicle),
     });
@@ -2726,7 +2733,7 @@ function tellDriving(id: number, leaving: string[]) {
   ];
   notify({
     kind: "hint",
-    title: `${vehicle.name} needs a driver`,
+    title: `${calledIn(vehicle.slot)} needs a driver`,
     detail: words.filter(Boolean).join(" "),
     picture: pictureNamed(vehicle.name),
   });
@@ -2744,7 +2751,7 @@ async function pairUp() {
   const driverIn = slotWith(pair.driver.id) >= 0;
   const vehicleIn = slotWith(pair.vehicle.id) >= 0;
   if (driverIn && vehicleIn) return tellDriving(pair.vehicle.id, []);
-  const leaving = vehicleIn ? [] : vehiclesOn().map((each) => each.name);
+  const leaving = vehicleIn ? [] : vehiclesOn().map((each) => calledIn(each.slot));
   const needed = Number(!driverIn) + Number(!vehicleIn);
   const free = onPortal.length === 0 ? needed : onPortal.filter((name) => !name).length + leaving.length;
   if (free < needed) {
@@ -2836,15 +2843,15 @@ function playing(): { slots: number[]; name: string }[] {
   const on = filled().filter(({ slot }) => playsIn(slot));
   const half = (slot: number) => offers.find((offer) => offer.name === onPortal[slot])?.half ?? null;
   const bottoms = on.filter(({ slot }) => half(slot) === "bottom");
-  for (const { slot, name } of on) {
+  for (const { slot } of on) {
     if (half(slot) === "bottom") continue;
     const under = half(slot) === "top" ? bottoms.shift() : undefined;
     const slots = under ? [slot, under.slot] : [slot];
     const [top, bottom] = slots.map((each) => offers.find((offer) => offer.name === onPortal[each]));
     const both = top && bottom && (top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom));
-    found.push({ slots, name: both || name });
+    found.push({ slots, name: both || calledIn(slot) });
   }
-  return [...found, ...bottoms.map(({ slot, name }) => ({ slots: [slot], name }))];
+  return [...found, ...bottoms.map(({ slot }) => ({ slots: [slot], name: calledIn(slot) }))];
 }
 
 /// Swaps the Skylander on the portal for the one that was on last. That one
@@ -2905,8 +2912,7 @@ async function chooseVillain() {
 
 /// Says the figure in `slot` is on the portal already.
 function already(slot: number) {
-  const name = onPortal[slot];
-  notify({ kind: "done", title: `${name} is already on the portal`, picture: pictureNamed(name) });
+  notify({ kind: "done", title: `${calledIn(slot)} is already on the portal`, picture: pictureNamed(onPortal[slot]) });
 }
 
 /// Puts the selected figure on the portal: the saved one when there is one,
@@ -2938,7 +2944,7 @@ async function choose() {
   if (turnedAway(entry)) return explainPatch();
   const id = entry.offer?.id ?? entry.figure?.id;
   const vehicle = (entry.offer?.kind ?? entry.figure?.kind) === "vehicle";
-  const leaving = vehicle ? vehiclesOn().map((each) => each.name) : [];
+  const leaving = vehicle ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
   if (id != null && !follows(classOf(entry)) && (await modes.claims([id], entry.kind, entry.name))) return;
   const kept = new Set(mine.map((figure) => figure.path));
   const done = await putOn(entry.name, entry.figure, entry.offer);
