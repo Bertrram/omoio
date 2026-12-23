@@ -1,12 +1,12 @@
 // Starts the server on this PC only, on 127.0.0.1 with HTTPS, with the
 // settings in wrangler.jsonc.
 //
-//   node test/local.mjs [port] [folder for the certificate]
+//   node test/local.mjs [what start() below takes, as JSON]
 //
 // It prints one line of JSON, {"address", "authority"}: where the server is
 // and the file with the certificate a client has to trust. It stops when its
 // standard input closes, so it never outlives the test that started it.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,6 +21,8 @@ const HERE = fileURLToPath(new URL("..", import.meta.url));
 
 export async function start({ port = 0, main = "src/index.js", vars = {}, https = true } = {}) {
   const made = makeCertificate();
+  const files = ["src/index.js", "src/rooms.js", "src/wire.js"];
+  if (!files.includes(main)) files.push(...readdirSync(join(HERE, "test/worker")).map((file) => `test/worker/${file}`));
   const settings = workerOptions(join(HERE, "wrangler.jsonc")).workerOptions;
   const server = new Miniflare({
     ...convertV4MiniflareOptions({
@@ -29,7 +31,7 @@ export async function start({ port = 0, main = "src/index.js", vars = {}, https 
       bindings: { ...settings.bindings, ...vars },
       modulesRules: undefined,
       modulesRoot: HERE,
-      modules: [...new Set([main, "src/index.js", "src/rooms.js", "src/wire.js"])].map((file) => ({
+      modules: [main, ...files.filter((file) => file !== main)].map((file) => ({
         type: "ESModule",
         path: join(HERE, file),
       })),
@@ -49,15 +51,14 @@ export async function start({ port = 0, main = "src/index.js", vars = {}, https 
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { server, address, authority } = await start({ port: Number(process.argv[2] ?? 0) });
-  const own = process.argv[3] ? undefined : mkdtempSync(join(tmpdir(), "omoio-meet-"));
-  const file = join(process.argv[3] ?? own, "authority.pem");
+  const { server, address, authority } = await start(JSON.parse(process.argv[2] ?? "{}"));
+  const own = mkdtempSync(join(tmpdir(), "omoio-meet-"));
+  const file = join(own, "authority.pem");
   writeFileSync(file, authority);
   console.log(JSON.stringify({ address, authority: file }));
   const stop = async () => {
     await server.dispose();
-    rmSync(file, { force: true });
-    if (own) rmSync(own, { recursive: true, force: true });
+    rmSync(own, { recursive: true, force: true });
     process.exit(0);
   };
   process.stdin.on("end", stop).on("error", stop).resume();

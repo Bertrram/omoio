@@ -69,6 +69,13 @@ Use that and not `wrangler dev`, which asks Cloudflare where your PC is.
 
 After a change to `test/vectors.mjs`, run `npm run vectors`.
 
+Omoio's side is tested against this server too. In `src-tauri`, this plays both
+players through every way a meeting can go, in about two minutes:
+
+```
+cargo test --lib real:: -- --ignored --nocapture --test-threads=5
+```
+
 ## Put it online
 
 1. Turn on two-step sign-in for the Cloudflare account.

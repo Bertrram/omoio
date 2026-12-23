@@ -1,16 +1,15 @@
-// The server as it is, with a clock that runs 40 times too fast and a way to
-// look at what it holds.
+// The server as it is, with a clock that runs 40 times too fast, or as many
+// as FASTER says, and a way to look at what it holds.
 import worker, { Meet as Real } from "../../src/index.js";
-
-const FASTER = 40;
 
 export default worker;
 
 export class Meet extends Real {
   constructor(ctx, env) {
     super(ctx, env);
+    const faster = Number(env.FASTER ?? 40);
     const { now, after, stop } = this.rooms.clock;
-    this.rooms.clock = { now: () => now() * FASTER, after: (ms, run) => after(ms / FASTER, run), stop };
+    this.rooms.clock = { now: () => now() * faster, after: (ms, run) => after(ms / faster, run), stop };
   }
 
   look() {
