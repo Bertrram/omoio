@@ -1,4 +1,5 @@
 import { runReadCode, type ModesSetup } from "../api";
+import { ACROSS, codeLetters, LETTERS, LONGEST, writtenCode } from "../components/codeBoard";
 import { node } from "../menu/dom";
 import { MOVES, named } from "../menu/input";
 import { notify, problem } from "../menu/notices";
@@ -8,11 +9,6 @@ import { setUp } from "./setup";
 
 /// Entering a friend's code: typed or pasted, or picked letter by letter
 /// with the pad.
-
-/// The letters a code is made of (LETTERS in src-tauri/src/core/draws.rs).
-const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const ACROSS = 8;
-const LONGEST = 9;
 
 /// `back` is the page to go back to without a code.
 export function enterCode(facts: ModesSetup, back: Page | null) {
@@ -37,9 +33,9 @@ export function enterCode(facts: ModesSetup, back: Page | null) {
     return key;
   });
 
-  const letters = () => field.value.replace(/[^0-9a-z]/gi, "").toUpperCase();
+  const letters = () => codeLetters(field.value);
   const write = (text: string) => {
-    field.value = text.slice(0, LONGEST).replace(/(...)(?=.)/g, "$1-");
+    field.value = writtenCode(text);
   };
   const read = () =>
     act(async () => {
