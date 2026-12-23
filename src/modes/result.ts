@@ -55,6 +55,8 @@ export function showResult(id: string) {
 
   async function keep(run: Run) {
     try {
+      // A figure on the portal can't always be read.
+      if (run.id === here.run?.id && !(await takeAllOff())) return page.refresh();
       const kept = await runKeep(run.id);
       await reload();
       notify(
@@ -90,7 +92,7 @@ export function showResult(id: string) {
   }
 
   async function remove(run: Run) {
-    const sure = await ask(`Delete this run of ${run.title}?`, "It goes to the Recycle Bin, with the figures it was played with.", ["No", "Delete it"], "Choose");
+    const sure = await ask(`Delete this run of ${run.title}?`, run.own ? "It goes to the Recycle Bin. Your saved figures stay as they are." : "It goes to the Recycle Bin, with the figures it was played with.", ["No", "Delete it"], "Choose");
     if (sure !== 1) return;
     try {
       await runDelete(run.id);
