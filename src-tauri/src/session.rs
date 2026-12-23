@@ -411,6 +411,7 @@ fn close_off(app: &AppHandle, pid: u32) {
     let Some(mut ended) = app.state::<Session>().end(pid) else {
         return;
     };
+    crate::duel_loans::tidy(app);
     let ended_at = std::time::SystemTime::now();
     // One that crashed or was closed by itself still has the friend in it.
     crate::coop::wind_down(app, Why::GameEnded);

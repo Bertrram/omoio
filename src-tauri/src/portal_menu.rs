@@ -198,10 +198,13 @@ pub fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("figures"))
 }
 
+/// Whether a file is one of the player's figures. One Omoio lent for a duel
+/// isn't, wherever it was copied to.
 pub(crate) fn is_figure(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(e)))
+        && !crate::duel_loans::is_loan(path)
 }
 
 #[derive(serde::Serialize)]
@@ -635,8 +638,10 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
 /// Disney Infinity figure or a LEGO Dimensions tag into its toy's own folder
 /// inside it, told by its size (`toy_menu::toy_of_file`), so the Skylanders
 /// menu never lists it. A file of the same name already where it goes is
-/// kept. Returns how many were added.
+/// kept. A figure Omoio lent for a duel is turned away, and nothing is added
+/// then. Returns how many were added.
 pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
+    paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
     let dir = folder(app)?;
     std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make the figures folder.".to_string())?;
     let mut added = 0;
@@ -1530,6 +1535,13 @@ mod tests {
         assert!(is_figure(Path::new("x.dump")));
         assert!(!is_figure(Path::new("notes.txt")));
         assert!(!is_figure(Path::new("no extension")));
+        // A loan copied in among them is in no list.
+        let file = std::env::temp_dir().join(format!("omoio-loan-copied-{}.sky", std::process::id()));
+        std::fs::write(&file, [0u8; 16]).unwrap();
+        assert!(is_figure(&file));
+        std::fs::write(&file, b"\0\0\0\0\0\0\0\0OmoioLn1").unwrap();
+        assert!(!is_figure(&file));
+        std::fs::remove_file(&file).unwrap();
     }
 
     /// A figure as an emulator's figure maker makes it, with its number and

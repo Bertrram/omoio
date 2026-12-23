@@ -734,6 +734,7 @@ pub async fn run_keep(app: AppHandle, run: String) -> Result<usize, String> {
             }
             for id in played_with(run) {
                 let Some(file) = kept_figure(&folder, id) else { continue };
+                crate::duel_loans::turn_away(&file)?;
                 let name = figure_name(id);
                 let copy = portal_menu::new_figure(&app, &name)?;
                 copies.push(copy.clone());

@@ -118,9 +118,10 @@ rustls = { version = "0.23", default-features = false }
 # ship. See backends/rpcs3/controllers.rs.
 gilrs = "0.11"
 # Reads which villain a Trap Team trap holds, for the portal menu: a figure's
-# data is encrypted with AES under a key made with MD5. Read only. aes is
+# data is encrypted with AES under a key made with MD5. Read only,
+# apart from a duel's loan figures, which are Omoio's own files. aes is
 # already in the build through sevenz-rust2, and md-5 shares sha2's pieces.
-# See core/figure_data.rs.
+# See core/figure_data.rs and core/loan.rs.
 aes = "0.9"
 md-5 = "0.11"
 # Already in the build: Tauri uses it to read the app's icons as it builds,

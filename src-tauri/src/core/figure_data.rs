@@ -8,7 +8,8 @@
 //! come (`progress`; Bertram allowed reading every figure on 22 December
 //! 2026). No figure a player has is ever written data to. The one write is
 //! `with_variant`, which puts the game's own variant on a figure no game has
-//! written to yet.
+//! written to yet. A duel's loan figures, files of Omoio's own, are made in
+//! core/loan.rs.
 //!
 //! The game keeps its data twice, in two areas it writes in turn, so a
 //! figure is never left half written. An area is the 21 data blocks of seven
@@ -45,14 +46,14 @@ use md5::{Digest, Md5};
 use serde::Serialize;
 
 pub const SIZE: usize = 1024;
-const BLOCK: usize = 16;
+pub(super) const BLOCK: usize = 16;
 const AREA: usize = 21 * BLOCK;
 
 /// The sentence every key is made with, with a space before and after.
 const SENTENCE: &[u8; 0x35] = b" Copyright (C) 2010 Activision. All Rights Reserved. ";
 
 /// The block each area starts at.
-const AREA_STARTS: [usize; 2] = [8, 36];
+pub(super) const AREA_STARTS: [usize; 2] = [8, 36];
 
 /// The figure's id, which says what it is, and its variant.
 pub fn id(figure: &[u8; SIZE]) -> u16 {
@@ -64,7 +65,7 @@ pub fn variant(figure: &[u8; SIZE]) -> u16 {
 }
 
 /// Whether block `index` is a sector's last, which holds the tag's keys.
-fn sector_end(index: usize) -> bool {
+pub(super) fn sector_end(index: usize) -> bool {
     index % 4 == 3
 }
 
@@ -78,7 +79,7 @@ pub fn is_version_of(now: &[u8; SIZE], before: &[u8; SIZE]) -> bool {
 
 /// The cipher of block `index`, under the key its figure's first two blocks
 /// make.
-fn cipher(figure: &[u8; SIZE], index: usize) -> Aes128 {
+pub(super) fn cipher(figure: &[u8; SIZE], index: usize) -> Aes128 {
     let mut seed = [0u8; 0x56];
     seed[..0x20].copy_from_slice(&figure[..0x20]);
     seed[0x20] = index as u8;
@@ -407,7 +408,7 @@ pub(crate) mod tests {
     use aes::cipher::BlockCipherEncrypt;
 
     /// The game's side, for the tests only: encrypts what the game would
-    /// have written. Omoio itself never encrypts or writes a figure.
+    /// have written. Omoio itself encrypts a duel's loan figures only.
     pub(crate) fn encrypted(plain: &[u8; SIZE]) -> [u8; SIZE] {
         let mut seed = [0u8; 0x56];
         seed[..0x20].copy_from_slice(&plain[..0x20]);
