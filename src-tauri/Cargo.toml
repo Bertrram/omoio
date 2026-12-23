@@ -82,7 +82,8 @@ windows = { version = "0.62", features = [
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
 sevenz-rust2 = "0.22"
 zip = "4"
-tokio = { version = "1", features = ["fs", "io-util"] }
+# The timers and the channel are for the short codes, see coop/meeting.rs.
+tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
 futures-util = "0.3"
 sha2 = "0.11"
 # RPCS3's patch file is real YAML: anchors, aliases, and the same key repeated
@@ -140,6 +141,24 @@ opus = "0.4"
 hmac = "0.13"
 getrandom = "0.4"
 base64 = "0.22"
+# The short codes: OPAQUE (RFC 9807), the exchange that turns five characters
+# into a strong key without giving whoever carries it a way to guess them. By
+# Kevin Lewi and Francois Garillot of Meta, MIT or Apache-2.0. NCC Group
+# audited 0.5.0 in 2021. No audit of 4.0.1 was found. It needs rand 0.8 and
+# sha2 0.10, so both are named here in those versions, sha2 beside our own.
+# aws-lc-rs, already in the build under rustls, locks the messages; without
+# prebuilt-nasm it asks for NASM on the PC that builds. Omoio must be built
+# with stable Rust: on nightly, curve25519-dalek may pick code that has a
+# published fault (RUSTSEC-2026-0620). See core/coop/meet.rs.
+opaque-ke = { version = "=4.0.1", default-features = false, features = ["ristretto255"] }
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+rand = { version = "0.8", default-features = false, features = ["getrandom"] }
+sha2-opaque = { package = "sha2", version = "0.10", default-features = false }
+
+# The tests of the short codes run the key exchange thousands of times, which
+# takes minutes when its sums aren't optimised.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
