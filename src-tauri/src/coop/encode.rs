@@ -258,7 +258,9 @@ impl Encoder {
             }
             let to = video(MFVideoFormat_H264, shape)?;
             to.SetUINT32(&MF_MT_AVG_BITRATE, kbps * 1000)?;
-            to.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
+            // High would look a little better for the same rate, but a browser
+            // on a PC whose graphics card doesn't decode turns it down.
+            to.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32)?;
             mft.SetOutputType(0, &to, 0)?;
             mft.SetInputType(0, &video(MFVideoFormat_NV12, shape)?, 0)?;
 
@@ -528,6 +530,8 @@ mod tests {
                 let made = start(maker, shape, 6_000).encode(90, &[40]);
                 let whole: Vec<_> = made.iter().enumerate().filter(|(_, picture)| picture.2).map(|(at, _)| at).collect();
                 assert_eq!(whole, [0, 40], "card: {}, {shape:?}", maker.card);
+                let profile = made[0].0.windows(5).find(|at| at[..4] == [0, 0, 1, 0x67]).map(|at| at[4]);
+                assert_eq!(profile, Some(77), "Main, as the page is told");
                 for (at, (bytes, at_us, key)) in made.iter().enumerate() {
                     assert_eq!(*at_us, at as u64 * 16_667, "in the order they went in, each with its own time");
                     assert_eq!(kinds(bytes).any(|kind| kind == HEADER), *key, "how to read it comes with each whole one");
