@@ -35,7 +35,7 @@ use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THR
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowThreadProcessId, IsIconic};
+use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
 
 /// Pictures a second. Windows' own encoder works on the processor, which the
 /// game needs more.
@@ -82,6 +82,9 @@ pub fn picture(window: isize, pid: u32, setting: Arc<Mutex<Setting>>, out: Arc<d
     picture_by(makers, window, pid, setting, out)
 }
 
+/// How often a game that is away is looked for.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
 /// `picture` with the encoders to choose from, in the order to try them.
 pub fn picture_by(
     makers: impl FnOnce() -> Vec<Maker> + Send + 'static,
@@ -102,12 +105,28 @@ pub fn picture_by(
         // Windows otherwise wakes a waiting thread only every 16 ms, which is
         // as long as a picture lasts.
         unsafe { timeBeginPeriod(1) };
-        match Work::new(makers(), window, pid, setting, out) {
-            Ok(mut work) => {
-                let _ = say.send(Ok(()));
-                work.go_on(stop);
+        // Windows captures no hidden window, and a friend can be let in from
+        // Big Picture while the game is behind it.
+        if away(window) {
+            out.view(View::Hidden);
+            let _ = say.send(Ok(()));
+            while away(window) && belongs(window, pid) && !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(LOOK_AGAIN);
             }
-            Err(trouble) => drop(say.send(Err(trouble))),
+        }
+        if !stop.load(Ordering::Relaxed) {
+            match Work::new(makers(), window, pid, setting, out.clone()) {
+                Ok(mut work) => {
+                    let _ = say.send(Ok(()));
+                    work.go_on(stop);
+                }
+                // Nobody waits for the answer any more once the game was away.
+                Err(trouble) => {
+                    if say.send(Err(trouble)).is_err() {
+                        out.view(View::Ended(trouble));
+                    }
+                }
+            }
         }
         unsafe { timeEndPeriod(1) };
     });
@@ -129,8 +148,11 @@ fn belongs(window: isize, pid: u32) -> bool {
     owner != 0 && owner == pid
 }
 
-fn minimised(window: isize) -> bool {
-    unsafe { IsIconic(HWND(window as *mut _)) }.as_bool()
+/// Whether `window` is minimised, or hidden as the game's is behind Big
+/// Picture.
+fn away(window: isize) -> bool {
+    let window = HWND(window as *mut _);
+    unsafe { IsIconic(window).as_bool() || !IsWindowVisible(window).as_bool() }
 }
 
 /// What wakes the thread. The number is which encoder said it, since one that
@@ -299,7 +321,7 @@ impl Work {
         if !belongs(self.window, self.pid) {
             return Err(Trouble::GameClosed);
         }
-        let hidden = minimised(self.window);
+        let hidden = away(self.window);
         self.tell(match self.maker.card {
             _ if hidden => View::Hidden,
             true => View::Sent,
@@ -539,7 +561,7 @@ impl Grab {
         }
         // Last, since a window that is minimised while the above looks at it
         // has no inside any more.
-        if minimised(self.window) {
+        if away(self.window) {
             newest = None;
         }
         // A graphics card that was reset gives no error here, only nothing.
@@ -1077,15 +1099,45 @@ mod tests {
             // The first ones after a window is shown again can be empty.
             let last = shot(&mut grab, 10);
             let _ = unsafe { ShowWindow(window, SW_SHOWMINNOACTIVE) };
-            until("minimised", || minimised(scene.window));
+            until("minimised", || away(scene.window));
             for _ in 0..100 {
                 assert!(grab.newest().unwrap().is_none());
                 sleep(5);
             }
             patches_are_right(&grab.read(&last, SHAPE).unwrap().read());
             let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
-            until("shown again", || !minimised(scene.window));
+            until("shown again", || !away(scene.window));
         }
+    }
+
+    /// Big Picture hides the game's window, and a friend can be let in there.
+    #[test]
+    #[ignore = "opens windows"]
+    fn a_hidden_window_is_waited_for_and_goes_on_when_it_is_shown_again() {
+        let scene = Scene::open(LOOK, || 0xFFFF_0000);
+        let window = HWND(scene.window as *mut _);
+        let _ = unsafe { ShowWindow(window, SW_HIDE) };
+        until("hidden", || away(scene.window));
+        let kept = Arc::new(Kept::default());
+        let start = || picture(scene.window, std::process::id(), setting(720), kept.clone()).unwrap();
+        let running = start();
+        sleep(300);
+        assert_eq!((kept.count(), kept.views()), (0, vec![View::Hidden]));
+        for _ in 0..3 {
+            let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+            let count = kept.count();
+            until("pictures", || kept.count() > count + 20);
+            assert_eq!(kept.views().last(), Some(&View::Sent));
+            let _ = unsafe { ShowWindow(window, SW_HIDE) };
+            until("hidden", || kept.views().last() == Some(&View::Hidden));
+        }
+        drop(running);
+
+        // One that is never shown again doesn't keep it.
+        let running = start();
+        let began = Instant::now();
+        drop(running);
+        assert!(began.elapsed() < Duration::from_millis(500), "{:?}", began.elapsed());
     }
 
     #[test]
