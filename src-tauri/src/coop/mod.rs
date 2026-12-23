@@ -39,7 +39,29 @@ pub enum Trouble {
     NoCapture,
     /// The window isn't one of the emulator's process.
     NotTheGame,
+    /// The window has closed.
+    GameClosed,
     NoSound,
+}
+
+impl Trouble {
+    /// What the player is told, with what to do about it.
+    pub fn says(self) -> &'static str {
+        match self {
+            Trouble::NoEncoder => {
+                "This PC couldn't turn the game's picture into video. Update the graphics driver, then try again."
+            }
+            Trouble::EncoderBusy => {
+                "The graphics card's video encoder is taken. Stop any recording or streaming, then try again."
+            }
+            Trouble::NoCapture => {
+                "Windows didn't let Omoio take the game's picture. Update the graphics driver, then start the game again."
+            }
+            Trouble::NotTheGame => "Omoio didn't find the game's window. Start the game again.",
+            Trouble::GameClosed => "The game has closed.",
+            Trouble::NoSound => "Omoio couldn't take the game's sound, so your friend plays without it.",
+        }
+    }
 }
 
 /// Work on a thread of its own that goes on until this is dropped, which

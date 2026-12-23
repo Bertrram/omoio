@@ -1,0 +1,7 @@
+{
+  "productName": "Omoio connection test",
+  "version": "0.0.0",
+  "identifier": "com.omoio.connection-test",
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["../../icons/icon.ico"] }
+}
