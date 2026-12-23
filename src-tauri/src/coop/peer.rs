@@ -10,10 +10,13 @@
 //! | | |
 //! |---|---|
 //! | Host | offers, is passive in DTLS and controls ICE |
-//! | Picture | mid `v`, H.264 as payload 114, resent as 115, streams 1001 and 1002 |
+//! | Picture | mid `v`, H.264 Main (4d0020) as payload 114, resent as 115, streams 1001 and 1002 |
 //! | Sound | mid `a`, Opus as payload 111, stream 1003 |
 //! | Channels | mid `d`, `pad` is 0, unordered and never resent, `ctl` is 1 |
 //! | Extensions | 2 send time, 3 transport number, 4 mid, 6 playout delay, for the picture |
+//!
+//! The page adds `a=rtcp-fb:114 rrtr` to its own description, or it never
+//! learns how long the trip is and asks for a lost piece again too late.
 //!
 //! One thread holds the connection and everything reaches it as a `Task`. The
 //! addresses WebRTC sees are made up, since the path knows the real ones and
@@ -31,7 +34,7 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use str0m::change::DirectApi;
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
 use str0m::config::DtlsCert;
@@ -122,6 +125,11 @@ const PACKET: usize = 1_200;
 
 /// What a packet of the encrypted channels begins with (RFC 7983).
 const DTLS: std::ops::RangeInclusive<u8> = 20..=63;
+
+/// A piece of a picture that was lost and is sent again goes twice, this far
+/// apart so that no short run of losses takes both. The page asks again only
+/// after a tenth of a second, and by the second time the picture has frozen.
+const APART: Duration = Duration::from_millis(10);
 
 /// What str0m is told for that. It leaves out the 32 bytes that go in front
 /// of each piece of a picture: 12 of header and 20 of extensions.
@@ -288,6 +296,8 @@ struct Link {
     ctl: ChannelId,
     met: bool,
     saying: VecDeque<String>,
+    /// What is sent a second time, and when.
+    again: VecDeque<(Instant, Vec<u8>)>,
     second: Second,
 }
 
@@ -322,7 +332,7 @@ impl Link {
         }
         let (pad, ctl) = describe(&mut rtc.direct_api());
         let second = Second { began: now, pads: 0, words: 0, before: 0 };
-        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), second }
+        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), again: VecDeque::new(), second }
     }
 
     fn go_on(mut self, to_do: Receiver<Task>) {
@@ -331,6 +341,7 @@ impl Link {
                 Ok(next) => next,
                 Err(over) => break over,
             };
+            let next = self.again.front().map_or(next, |(at, _)| next.min(*at));
             let done = match to_do.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(task) => self.take(task),
                 Err(RecvTimeoutError::Timeout) => self.rtc.handle_input(Input::Timeout(Instant::now())).map_err(Over::from),
@@ -403,6 +414,11 @@ impl Link {
     /// that picture, and with `frame` is sent as one.
     fn pump(&mut self, frame: Option<usize>) -> Result<Instant, Over> {
         self.say_more()?;
+        while self.again.front().is_some_and(|(at, _)| *at <= Instant::now()) {
+            if let Some((_, packet)) = self.again.pop_front() {
+                self.way.send(&packet);
+            }
+        }
         let mut packets = Vec::new();
         let next = loop {
             match self.rtc.poll_output()? {
@@ -413,6 +429,9 @@ impl Link {
                     // more, so they all go twice. The page drops the second.
                     if out.contents.first().is_some_and(|first| DTLS.contains(first)) {
                         self.way.send(&out.contents);
+                    }
+                    if repeats(&out.contents) {
+                        self.again.push_back((Instant::now() + APART, out.contents.to_vec()));
                     }
                 }
                 Output::Event(event) => self.hear(event)?,
@@ -489,6 +508,12 @@ impl Link {
     }
 }
 
+/// Whether a packet is a piece of a picture that is sent again. Its kind is in
+/// the clear, with a bit of its own on top (RFC 3550, section 5.1).
+fn repeats(packet: &[u8]) -> bool {
+    matches!(packet, [first, kind, ..] if first >> 6 == 2 && kind & 0x7F == PICTURE_AGAIN)
+}
+
 fn config(keys: &Keys, ours: IceCreds) -> RtcConfig {
     let mut config = Rtc::builder()
         .set_dtls_cert(keys.cert.clone())
@@ -498,8 +523,8 @@ fn config(keys: &Keys, ours: IceCreds) -> RtcConfig {
         .set_extension(6, Extension::PlayoutDelay)
         .clear_codecs();
     let codecs = config.codec_config();
-    // High profile at level 3.2, which is 720p at 60 pictures a second.
-    codecs.add_h264(PICTURE.into(), Some(PICTURE_AGAIN.into()), true, 0x64_00_20);
+    // Main profile at level 3.2, which is 720p at 60 pictures a second.
+    codecs.add_h264(PICTURE.into(), Some(PICTURE_AGAIN.into()), true, 0x4D_00_20);
     codecs.enable_opus(true, false);
     config
 }
@@ -528,7 +553,6 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
     use std::sync::mpsc::{channel, Sender};
-    use std::time::Duration;
 
     #[test]
     fn each_session_has_a_certificate_of_its_own_that_webrtc_names_the_same_way() {
@@ -595,6 +619,10 @@ mod tests {
         pictures: Vec<Vec<u8>>,
         sounds: usize,
         words: Vec<String>,
+        /// How many pieces of a picture it loses next.
+        loses: usize,
+        /// Those that came again, and when.
+        again: Vec<(Instant, Vec<u8>)>,
     }
 
     impl Page {
@@ -622,7 +650,7 @@ mod tests {
             api.start_sctp(true);
             rtc.add_remote_candidate(Candidate::host(HOST, "udp").unwrap());
             let page =
-                Page { rtc, sent, pad, ctl, up: false, pictures: Vec::new(), sounds: 0, words: Vec::new() };
+                Page { rtc, sent, pad, ctl, up: false, pictures: Vec::new(), sounds: 0, words: Vec::new(), loses: 0, again: Vec::new() };
             (page, ours)
         }
 
@@ -653,6 +681,13 @@ mod tests {
                     _ => Vec::new(),
                 };
                 for packet in &packets {
+                    if self.loses > 0 && packet.len() > 1_000 {
+                        self.loses -= 1;
+                        continue;
+                    }
+                    if repeats(packet) {
+                        self.again.push((Instant::now(), packet.clone()));
+                    }
                     let contents = packet.as_slice().try_into().unwrap();
                     let from = Receive { proto: Protocol::Udp, source: HOST, destination: FRIEND, contents };
                     let _ = self.rtc.handle_input(Input::Receive(Instant::now(), from));
@@ -682,7 +717,7 @@ mod tests {
 
     /// One whole picture as an encoder gives it, `long` bytes of it picture.
     fn whole(long: usize) -> Vec<u8> {
-        let mut bytes = vec![0, 0, 0, 1, 0x67, 0x64, 0, 0x20, 0, 0, 0, 1, 0x68, 0xEE, 0, 0, 0, 1, 0x65];
+        let mut bytes = vec![0, 0, 0, 1, 0x67, 0x4D, 0, 0x20, 0, 0, 0, 1, 0x68, 0xEE, 0, 0, 0, 1, 0x65];
         bytes.extend((0..long).map(|at| (at % 251 + 1) as u8));
         bytes
     }
@@ -717,6 +752,24 @@ mod tests {
             }
         }
         assert_eq!(heard, (1, 1));
+    }
+
+    /// The page asks for a lost piece again, and gets it twice.
+    #[test]
+    fn a_piece_that_was_lost_is_sent_again_twice() {
+        let (peer, _said, mut page) = joined();
+        let picture = |at: u64| Encoded { bytes: whole(20_000), at_us: 1_000_000 + at * 16_667, key: true, k: 5 };
+        peer.video(picture(0));
+        assert!(page.run(&peer, LONG, |page| page.pictures.len() == 1));
+
+        page.loses = 1;
+        peer.video(picture(1));
+        peer.video(picture(2));
+        assert!(page.run(&peer, LONG, |page| page.pictures.len() == 3), "whole again");
+        page.run(&peer, Duration::from_millis(100), |_| false);
+        assert_eq!(page.again.len(), 2);
+        assert_eq!(page.again[0].1, page.again[1].1);
+        assert!(page.again[1].0 - page.again[0].0 >= APART / 2);
     }
 
     #[test]
