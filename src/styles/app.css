@@ -2718,10 +2718,10 @@ body:has(.emu-updating) .omoio-update {
   font-size: var(--fs-small);
   color: var(--mute);
 }
+/* In full, on another line where the card is narrow. */
 .player-tab-pad-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .player-tab .dot,
 .pad-board-state .dot {
