@@ -19,7 +19,7 @@ function packageRow(installed: InstalledPackage): HTMLElement {
   );
   line.right.append(
     // It isn't kept anywhere, so it asks first.
-    confirming("Remove", "Delete for good?", async () => {
+    confirming("Remove", "Delete for good?", "Removing…", async () => {
       try {
         await removePackage(installed.folder);
         store.redraw();

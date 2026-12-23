@@ -27,8 +27,9 @@ export function ask(title: string, note: string | null, answers: string[], picks
     const list = node("div", "portal-copies");
     const rows = answers.map((words, index) => {
       const row = node("button", "portal-copy", words);
-      row.onclick = () => {
-        if (!open) return;
+      row.onclick = (event) => {
+        // The second click of the double-click that brought the question up.
+        if (!open || event.detail > 1) return;
         open.at = index;
         pressAsk("South");
       };

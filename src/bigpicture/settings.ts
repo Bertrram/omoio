@@ -750,6 +750,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
   let saves: [boolean, SaveBackup[]] | null = null;
   let asked = false;
   let working = false;
+  let restoring: number | null = null;
 
   const screen: Screen = {
     section,
@@ -795,7 +796,8 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       list.append(heading(backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`));
       for (const backup of backups) {
         list.append(
-          row(`save:${backup.made}`, momentText(backup.made), `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
+          row(`save:${backup.made}`, momentText(backup.made), restoring === backup.made ? "Putting it back…" : `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
+            if (restoring !== null) return;
             if (store.get().playing?.title_id === game.title_id) {
               kit.say("Quit the game first, then put the copy back.");
               return;
@@ -805,11 +807,15 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
               text: `The saves ${game.title} has now are copied aside first, so nothing is lost.`,
               confirm: "Put it back",
               run: async () => {
+                restoring = backup.made;
+                kit.redraw(screen);
                 try {
                   await restoreSaves(game.title_id, backup.made);
                   kit.say("Saves put back.");
                 } catch (err) {
                   kit.say(problem(err, "Couldn't put that copy back."));
+                } finally {
+                  restoring = null;
                 }
                 await read();
               },

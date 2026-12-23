@@ -1,4 +1,5 @@
 import { bringOwnCemu, lookAtOwnCemu, replaceWithOwnSave, type OwnCemu, type OwnCemuSave } from "../api";
+import { asksFirst } from "./settingRow";
 
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -106,17 +107,10 @@ export async function openOwnCemu(folder: string, onChanged: () => void): Promis
       const use = document.createElement("button");
       use.className = "small-btn";
       use.textContent = "Use yours";
-      use.onclick = async () => {
-        // Replacing a save is the one thing here that overwrites anything, so
-        // it asks first and the button says what it will do.
-        if (use.textContent === "Use yours") {
-          use.textContent = "Replace Omoio's save?";
-          use.classList.add("danger");
-          return;
-        }
+      // Replacing a save is the one thing here that overwrites anything.
+      asksFirst(use, "Replace Omoio's save?", "Replacing…", async () => {
+        if (busy) return;
         busy = true;
-        use.disabled = true;
-        use.textContent = "Replacing…";
         try {
           await replaceWithOwnSave(folder, save.title_id);
           busy = false;
@@ -126,7 +120,7 @@ export async function openOwnCemu(folder: string, onChanged: () => void): Promis
           busy = false;
           await show(typeof err === "string" ? err : "Couldn't replace that save.");
         }
-      };
+      });
       right.push(use);
     }
     return row(save.name ?? `Wii U game ${shownId(save.title_id)}`, shownId(save.title_id), right);

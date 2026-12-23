@@ -105,24 +105,35 @@ export function button(label: string, run: (b: HTMLButtonElement) => Promise<voi
   return b;
 }
 
+/// Leaves out the second click of a double-click and a key held down, so
+/// neither can answer a question that came up under the first.
+export function onePressAtATime(b: HTMLButtonElement): void {
+  b.addEventListener("click", (event) => event.detail > 1 && event.stopImmediatePropagation(), { capture: true });
+  b.addEventListener("keydown", (event) => event.repeat && event.preventDefault());
+}
+
 /// Anything that undoes something asks once more in the same button, so a
-/// misplaced click never costs anything.
-export function confirming(label: string, confirm: string, run: () => Promise<void>): HTMLButtonElement {
-  let armed = false;
-  const b = button(label, async () => {
+/// misplaced click never costs anything. The button is off while it works.
+export function asksFirst(b: HTMLButtonElement, confirm: string, doing: string, run: () => Promise<void>): void {
+  const label = b.textContent;
+  let armed = 0;
+  onePressAtATime(b);
+  const calm = () => {
+    clearTimeout(armed);
+    armed = 0;
+    b.classList.remove("armed");
+    b.textContent = label;
+  };
+  b.onclick = async () => {
     if (!armed) {
-      armed = true;
       b.textContent = confirm;
-      setTimeout(() => {
-        if (armed) {
-          armed = false;
-          b.textContent = label;
-        }
-      }, 4000);
+      b.classList.add("armed");
+      armed = window.setTimeout(calm, 4000);
       return;
     }
-    armed = false;
+    calm();
     b.disabled = true;
+    b.textContent = doing;
     try {
       await run();
       b.textContent = "Done";
@@ -131,9 +142,12 @@ export function confirming(label: string, confirm: string, run: () => Promise<vo
       b.textContent = "That didn't work. Try again";
       b.disabled = false;
     }
-  });
-  // The second click of a double-click, before the question can be read.
-  b.addEventListener("click", (event) => event.detail > 1 && event.stopImmediatePropagation(), { capture: true });
+  };
+}
+
+export function confirming(label: string, confirm: string, doing: string, run: () => Promise<void>): HTMLButtonElement {
+  const b = button(label, () => {});
+  asksFirst(b, confirm, doing, run);
   b.classList.add("danger");
   return b;
 }

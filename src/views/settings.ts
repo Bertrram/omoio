@@ -245,7 +245,7 @@ export async function logSettings(): Promise<HTMLElement[]> {
   const logs = factRow("Session logs", places.logs);
   logs.right.append(
     button("Open folder", () => revealFolder(places.logs)),
-    confirming("Delete all", "Click again to delete", async () => {
+    confirming("Delete all", "Click again to delete", "Deleting…", async () => {
       await clearSessionLogs();
       store.redraw();
     })
@@ -284,7 +284,7 @@ async function filesPage(): Promise<HTMLElement[]> {
   library.right.append(
     value(`${count} ${count === 1 ? "game" : "games"}`),
     button("Open folder", () => revealFolder(places.library)),
-    confirming("Forget all games", "Click again to forget", async () => {
+    confirming("Forget all games", "Click again to forget", "Forgetting…", async () => {
       await forgetAllGames();
       store.setGames(await listGames());
     })

@@ -37,6 +37,7 @@ import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { icon, type IconName } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
+import { onePressAtATime } from "../components/settingRow";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
@@ -644,6 +645,7 @@ function ask(next: Question): void {
     next.run?.();
   });
   yes.textContent = next.confirm;
+  onePressAtATime(yes);
   let no: HTMLButtonElement | undefined;
   if (next.run) {
     no = navButton("bp-btn", "question:no", closeModal);

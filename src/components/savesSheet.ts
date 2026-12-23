@@ -11,6 +11,7 @@ import {
   type SaveBackup,
 } from "../api";
 import { momentText } from "../playTime";
+import { asksFirst } from "./settingRow";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -136,17 +137,9 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     const restore = document.createElement("button");
     restore.className = "small-btn";
     restore.textContent = "Restore";
-    restore.onclick = async () => {
-      // Replacing saves is the one thing here that destroys something, so it
-      // asks first and the button says what it will do.
-      if (restore.textContent === "Restore") {
-        restore.textContent = "Replace saves?";
-        restore.classList.add("danger");
-        return;
-      }
+    asksFirst(restore, "Replace saves?", "Restoring…", async () => {
+      if (busy) return;
       busy = true;
-      restore.disabled = true;
-      restore.textContent = "Restoring…";
       try {
         await restoreSaves(titleId, backup.made);
         busy = false;
@@ -156,7 +149,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
         busy = false;
         await show(typeof err === "string" ? err : "Couldn't restore that copy.");
       }
-    };
+    });
 
     const takeOut = document.createElement("button");
     takeOut.className = "small-btn";
@@ -177,15 +170,19 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     const forget = document.createElement("button");
     forget.className = "link-btn";
     forget.textContent = "Delete";
-    forget.onclick = async () => {
-      if (forget.textContent === "Delete") {
-        forget.textContent = "Sure?";
-        return;
+    asksFirst(forget, "Delete this copy?", "Deleting…", async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await forgetBackup(titleId, backup.made);
+        busy = false;
+        onChanged();
+        await show();
+      } catch (err) {
+        busy = false;
+        await show(typeof err === "string" ? err : "Couldn't delete that copy.");
       }
-      await forgetBackup(titleId, backup.made);
-      onChanged();
-      await show();
-    };
+    });
 
     right.append(restore, takeOut, forget);
     row.append(left, right);
