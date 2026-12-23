@@ -75,6 +75,9 @@ pub enum FromFriend {
     AskTurn {},
     /// Gives it back.
     GiveBack {},
+    /// How long a press of the friend's takes to show in the picture, for the
+    /// host to see too.
+    Delay { ms: u32 },
     Duel { b: Bytes256 },
     /// A new invite over the open line, for the friend to host from now on.
     Swap { code: String },
@@ -196,6 +199,7 @@ mod tests {
             (FromFriend::Have { slot: 2, version: 8 }, r#"{"t":"have","slot":2,"version":8}"#.to_string()),
             (FromFriend::AskTurn {}, r#"{"t":"ask-turn"}"#.to_string()),
             (FromFriend::GiveBack {}, r#"{"t":"give-back"}"#.to_string()),
+            (FromFriend::Delay { ms: 62 }, r#"{"t":"delay","ms":62}"#.to_string()),
             (FromFriend::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromFriend::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
             (FromFriend::Bye {}, r#"{"t":"bye"}"#.to_string()),

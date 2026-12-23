@@ -125,6 +125,14 @@ pub enum ToPage {
     Open { port: u16, epoch: u16, ufrag: String, pass: String, fingerprint: String },
     Say { text: String },
     Pad { bytes: [u8; 16] },
+    /// The player's menu button, or View with Menu: opens the card about the
+    /// session, or closes it.
+    Menu {},
+    /// What is in the player's hands, said before any `Pad` and at each
+    /// change: the kind of pad its buttons are to be named as, "keyboard", or
+    /// none once the controller is out. `opener` is the menu button's place
+    /// on it, such as "Guide".
+    Hands { family: Option<String>, opener: String },
 }
 
 #[cfg(test)]
@@ -156,5 +164,8 @@ mod tests {
         );
         let pad = ToPage::Pad { bytes: [0; 16] };
         assert_eq!(serde_json::to_string(&pad).unwrap(), r#"{"t":"pad","bytes":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"#);
+        assert_eq!(serde_json::to_string(&ToPage::Menu {}).unwrap(), r#"{"t":"menu"}"#);
+        let hands = ToPage::Hands { family: None, opener: "Guide".into() };
+        assert_eq!(serde_json::to_string(&hands).unwrap(), r#"{"t":"hands","family":null,"opener":"Guide"}"#);
     }
 }

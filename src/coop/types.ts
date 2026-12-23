@@ -1,4 +1,4 @@
-import type { Console } from "../api";
+import type { Console, PadFamily } from "../api";
 
 /// The friend is player 2, or the two pass player 1's controller between
 /// them. `Way` in src-tauri/src/core/coop/turns.rs.
@@ -100,6 +100,7 @@ export type FromFriend =
   | { t: "have"; slot: number; version: number }
   | { t: "ask-turn" }
   | { t: "give-back" }
+  | { t: "delay"; ms: number }
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }
   | { t: "bye" };
@@ -124,4 +125,9 @@ export type FromHost =
 export type ToPage =
   | { t: "open"; port: number; epoch: number; ufrag: string; pass: string; fingerprint: string }
   | { t: "say"; text: string }
-  | { t: "pad"; bytes: number[] };
+  | { t: "pad"; bytes: number[] }
+  /// The menu button: the card opens, or closes.
+  | { t: "menu" }
+  /// What is in the player's hands, null once the controller is out, and the
+  /// place of the menu button on it.
+  | { t: "hands"; family: PadFamily | null; opener: string };
