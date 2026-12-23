@@ -428,12 +428,16 @@ fn a_late_version_that_could_not_be_saved_keeps_no_figure_away() {
     let before = home.own();
     let mut trip = home.meets();
     let kept = now(&home.0, 1);
-    std::fs::remove_file(&kept).unwrap();
-    std::fs::create_dir(&kept).unwrap();
+    let mut rights = std::fs::metadata(&kept).unwrap().permissions();
+    rights.set_readonly(true);
+    std::fs::set_permissions(&kept, rights.clone()).unwrap();
     assert!(trip.hear(&version(&name, 1, true, &late), "B").is_none());
-    std::fs::remove_dir(&kept).unwrap();
+    assert!(home.is_away());
     trip.end();
     assert!(!home.is_away() && home.own() == before);
+    #[allow(clippy::permissions_set_readonly_false)]
+    rights.set_readonly(false);
+    std::fs::set_permissions(&kept, rights).unwrap();
     assert!(home.meets().hear(&version(&name, 1, true, &late), "B") == have(&name, 1));
     assert_eq!(home.own(), late.0.as_slice());
 }
