@@ -1,0 +1,299 @@
+/* The window with the game on a friend's PC. Read from a sofa, so its text is
+   larger than the app's. */
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--ink);
+  font-family: var(--ui);
+  user-select: none;
+}
+
+#visit {
+  display: grid;
+  grid-template-rows: var(--bar) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+}
+
+/* ---- the bar ---- */
+
+.visit-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  padding: 0 var(--s4);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-head);
+}
+
+.visit-mark,
+.visit-mark svg {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.visit-where {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visit-turn,
+.visit-delay {
+  flex: none;
+  color: var(--mute);
+}
+
+.visit-turn {
+  max-width: 34vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visit-turn.mine {
+  color: var(--go);
+  font-weight: 600;
+}
+
+.visit-delay {
+  min-width: 56px;
+  font-family: var(--mono);
+  font-size: var(--fs-base);
+  text-align: right;
+}
+
+.visit-delay:empty {
+  display: none;
+}
+
+.visit-delay.slow {
+  color: var(--warn);
+}
+
+.visit-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  height: 34px;
+  padding: 0 var(--s3);
+  background: var(--raise);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-base);
+}
+
+.visit-button:hover {
+  background: linear-gradient(var(--hover), var(--hover)) var(--raise);
+}
+
+.visit-button:active {
+  background: var(--raise2);
+}
+
+.visit-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 var(--s2);
+  background: var(--raise2);
+  border: 1px solid var(--line2);
+  border-bottom-width: 2px;
+  border-radius: var(--r-s);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--fs-small);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.visit-cap svg {
+  width: 12px;
+  height: 12px;
+}
+
+.cap-shape {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+/* ---- the picture and what stands over it ---- */
+
+.visit-view {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.visit-view.still:not(.covered):not(:has(.visit-card)) {
+  cursor: none;
+}
+
+.visit-view > video,
+.visit-last {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.visit-over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s4);
+  padding: var(--s5);
+  background: var(--scrim);
+  text-align: center;
+}
+
+.visit-over-title {
+  margin: 0;
+  max-width: 100%;
+  font-size: var(--fs-hero);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.visit-over-line {
+  margin: 0;
+  color: var(--mute);
+  font-size: var(--fs-title);
+}
+
+.visit-over .visit-line {
+  min-width: 180px;
+  text-align: center;
+}
+
+.visit-note {
+  position: absolute;
+  z-index: 1;
+  right: var(--s5);
+  bottom: var(--s5);
+  left: var(--s5);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--s5));
+  margin: 0 auto;
+  padding: var(--s3) var(--s5);
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  font-size: 20px;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-leave) var(--ease-out);
+}
+
+.visit-note.shown {
+  opacity: 1;
+}
+
+/* ---- the card ---- */
+
+.visit-card-back {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+
+.visit-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  width: min(520px, 90vw);
+  padding: var(--s5);
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-l);
+  box-shadow: 0 24px 80px rgb(var(--shadow) / 0.55);
+}
+
+.visit-card-title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.visit-card-line {
+  margin: 0 0 var(--s2);
+  color: var(--mute);
+  font-size: var(--fs-head);
+  overflow-wrap: anywhere;
+}
+
+.visit-line {
+  padding: 12px var(--s4);
+  background: var(--raise);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  text-align: left;
+}
+
+/* The highlight is where the focus is, so it is the focus ring too. */
+.visit-line.sel,
+.visit-line:focus-visible {
+  outline: none;
+  background: var(--raise2);
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.visit-line:active {
+  background: var(--raise);
+}
+
+.visit-hints {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s2) 0 0;
+  color: var(--mute);
+  font-size: var(--fs-base);
+}
+
+.visit-hints .visit-cap:not(:first-child) {
+  margin-left: var(--s4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visit-note {
+    transition: none;
+  }
+}

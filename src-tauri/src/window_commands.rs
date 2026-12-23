@@ -87,6 +87,11 @@ fn a_window_with_a_friends_game_in_it_reaches_none_of_omoios_commands() {
         assert!(omoio.reaches("visit", command), "{command} isn't in permissions/visit.toml");
         assert!(!omoio.reaches("main", command) && !omoio.reaches("portal", command), "{command}");
     }
+    let called = called_from(&Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("src"), "visit.ts");
+    assert!(called.contains("visit_open"), "visit.ts is read right: {called:?}");
+    for command in called {
+        assert!(omoio.reaches("visit", &command), "visit.ts calls {command}, which its window can't");
+    }
     assert!(!omoio.reaches("visit", "plugin:updater|check") && !omoio.reaches("visit", "plugin:dialog|open"));
 }
 

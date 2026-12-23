@@ -1,0 +1,402 @@
+import "./styles/tokens.css";
+import "./styles/visit.css";
+import { visitAnswer, visitAskTurn, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, type PadFamily } from "./api";
+import { MARK } from "./components/icons";
+import { capFace } from "./components/padArt";
+import { nameOf } from "./components/padNames";
+import { Hand } from "./coop/hand";
+import { link } from "./coop/link";
+import type { FromHost, ToPage } from "./coop/types";
+import { after, barWords, cardLines, delayWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
+import { node } from "./menu/dom";
+
+/// The game on a friend's PC, in a window of its own: the picture under a bar
+/// that says whose PC it is and is always there, and a card with what the
+/// player can do. What it shows comes from another PC, so it can call nothing
+/// of Omoio's but the `visit_` commands, and names are only ever text.
+///
+/// Omoio reads the pad and the menu button and tells them to this page
+/// (`ToPage`), which passes the pad on to the host. Nothing is read from the
+/// pad here, so what the card does with it is what the host doesn't get.
+
+/// A line that is silent this long is gone, and is waited for this long. The
+/// same as in src-tauri/src/coop/path.rs and the session's own count.
+const GONE = 3_000;
+const WAITS = 60_000;
+/// How long a note stays, and how long until the host can be asked again.
+const NOTE = 4_000;
+const ASK_AGAIN = 30_000;
+/// A held direction goes on through the card, as in the menus over a game.
+const REPEAT_AFTER = 380;
+const REPEAT_EVERY = 140;
+/// A press meant for the game doesn't take away the words that it is over.
+const READ_FIRST = 1_000;
+/// The pointer hides over the picture once it has been still this long.
+const POINTER = 2_000;
+/// How many seconds in a row the line is slow before it is said. The first
+/// moments of a connection always are.
+const SLOW_FOR = 5;
+/// Pictures come for this long before no sound means there is none.
+const SOUND_BY = 10_000;
+
+const find = <T extends Element>(what: string) => document.querySelector<T>(what)!;
+const video = find<HTMLVideoElement>("video");
+const last = find<HTMLCanvasElement>(".visit-last");
+const audio = find<HTMLAudioElement>("audio");
+const view = find<HTMLElement>(".visit-view");
+const overBox = find<HTMLElement>(".visit-over");
+const noteBox = find<HTMLElement>(".visit-note");
+
+let visit: Visit = { ...start, front: document.hasFocus() };
+let family: PadFamily | null = null;
+let opener = "";
+let noteUntil = 0;
+let askedAt = -Infinity;
+let endedAt = 0;
+let height = 0;
+let slowFor = 0;
+let firstPicture = 0;
+let soundKnown = false;
+
+const hand = new Hand();
+const line = link(video, last, audio, hand, {
+  word: heard,
+  stranger: () => end("stranger"),
+  picture(now) {
+    if (!visit.picture) {
+      firstPicture = performance.now();
+      change({ picture: true });
+      note(turnNote(visit));
+    }
+    if (now < height) note("Lower picture quality, to keep up");
+    height = now;
+  },
+});
+
+// ---- what Omoio and the host say ----
+
+function told(message: ToPage) {
+  switch (message.t) {
+    case "open":
+      line
+        .open(message)
+        .then((own) => (own ? visitAnswer(message.epoch, own.ufrag, own.pass) : undefined))
+        .catch(() => end("broken"));
+      break;
+    case "say":
+      line.say(message.text);
+      break;
+    case "pad":
+      if (!hand.hear(message.bytes, performance.now())) break;
+      if (card || visit.ended) readCard();
+      else line.pad();
+      break;
+    case "menu":
+      if (card) closeCard();
+      else if (!visit.ended) openCard();
+      break;
+    case "hands":
+      family = message.family ?? family;
+      opener = message.opener;
+      change({ pad: message.family !== null });
+      drawBar();
+      break;
+  }
+}
+
+function heard(word: FromHost, text: string) {
+  visitHeard(text).catch(() => {});
+  const before = visit;
+  visit = after(visit, word);
+  if (visit.ended !== before.ended && visit.ended) end(visit.ended);
+  if (visit.turn !== before.turn) {
+    askedAt = -Infinity;
+    if (visit.picture) note(turnNote(visit));
+  }
+  // The card's first line is now another, and a press on its way to the old
+  // one must not land on it.
+  if (card && (visit.turn !== before.turn || visit.way !== before.way) && !card.leaving) openCard("back");
+  draw();
+}
+
+function change(what: Partial<Visit>) {
+  visit = { ...visit, ...what };
+  draw();
+}
+
+/// The line that was gone is there again.
+function isBack() {
+  if (visit.back === null) return;
+  note("Connected again");
+  change({ back: null });
+}
+
+/// It is over, and stays so until the player closes the window or Omoio does.
+function end(why: NonNullable<Visit["ended"]>) {
+  if (endedAt) return;
+  endedAt = performance.now();
+  closeCard();
+  held = hand.held(endedAt);
+  line.close();
+  change({ ended: why, back: null });
+}
+
+function leave() {
+  visitLeave().catch(() => note("Omoio couldn't leave. Close this window instead."));
+}
+
+// ---- the page ----
+
+const bar = {
+  words: node("span", "visit-where"),
+  turn: node("span", "visit-turn"),
+  delay: node("span", "visit-delay"),
+  menu: node("button", "visit-button"),
+  leave: node("button", "visit-button", "Leave"),
+};
+{
+  const mark = node("span", "visit-mark");
+  mark.innerHTML = MARK;
+  find(".visit-bar").append(mark, bar.words, bar.turn, bar.delay, bar.menu, bar.leave);
+  for (const button of [bar.menu, bar.leave]) {
+    // The keys belong to the game, and a button with the focus would take
+    // Space and Enter from it. Everything here is in the card too.
+    button.tabIndex = -1;
+    button.onpointerdown = (event) => event.preventDefault();
+  }
+  bar.menu.onclick = () => (card ? closeCard() : openCard());
+  bar.leave.onclick = () => (visit.ended ? leave() : openCard("back", true));
+}
+
+function drawBar() {
+  bar.menu.replaceChildren();
+  if (family && opener) {
+    const cap = node("kbd", "visit-cap");
+    // The keyboard's key for it, on every keyboard (`MENU_KEY` in
+    // src/menu/input.ts).
+    if (family === "keyboard") cap.textContent = "Tab";
+    else cap.innerHTML = capFace(family, opener);
+    bar.menu.append(cap);
+  }
+  bar.menu.append("Menu");
+}
+
+let overNow = "";
+
+function draw() {
+  bar.words.textContent = barWords(visit);
+  bar.turn.textContent = turnWords(visit);
+  bar.turn.classList.toggle("mine", visit.way === "turns" && visit.turn === "friend");
+  bar.menu.hidden = visit.ended !== null;
+  hand.quiet(card !== null || !visit.front || visit.ended !== null);
+
+  const stands = over(visit);
+  view.classList.toggle("covered", stands !== null);
+  const key = JSON.stringify([stands, visit.ended]);
+  if (key === overNow) return;
+  overNow = key;
+  overBox.hidden = stands === null;
+  overBox.replaceChildren();
+  if (!stands) return;
+  overBox.append(node("p", "visit-over-title", stands.title));
+  if (stands.line) overBox.append(node("p", "visit-over-line", stands.line));
+  if (stands.button) {
+    const button = node("button", visit.ended ? "visit-line sel" : "visit-line", stands.button);
+    button.onclick = () => (visit.ended ? leave() : openCard("back", true));
+    overBox.append(button);
+  }
+}
+
+/// Says `words` for a moment, at the foot of the picture.
+function note(words: string) {
+  noteBox.textContent = words;
+  noteBox.classList.add("shown");
+  noteUntil = performance.now() + NOTE;
+}
+
+// ---- the card ----
+
+let card: { box: HTMLElement; rows: HTMLElement[]; picks: Pick[]; at: number; leaving: boolean } | null = null;
+let held = new Set<string>();
+let movedAt = 0;
+let repeats = false;
+
+/// Opens the card with `first` highlighted, or its first line. `leaving` asks
+/// whether to leave.
+function openCard(first?: Pick, leaving = false) {
+  card?.box.remove();
+  const lines: [Pick, string][] = leaving
+    ? [
+        ["leave", "Leave"],
+        ["stay", "Cancel"],
+      ]
+    : cardLines(visit);
+  const host = visit.host;
+  const title = leaving ? "Leave the game?" : host ? `On ${host}'s PC` : "On a friend's PC";
+  const box = node("div", "visit-card-back");
+  const inner = node("div", "visit-card");
+  inner.setAttribute("role", "dialog");
+  inner.setAttribute("aria-modal", "true");
+  inner.setAttribute("aria-label", title);
+  inner.append(node("h1", "visit-card-title", title));
+  if (leaving) inner.append(node("p", "visit-card-line", `${host ?? "Your friend"} plays on. You need a new code to come back.`));
+  const rows = lines.map(([, words], at) => {
+    const row = node("button", "visit-line", words);
+    row.onclick = (event) => {
+      // The second click of the double-click that opened the card.
+      if (event.detail > 1) return;
+      select(at);
+      pick();
+    };
+    inner.append(row);
+    return row;
+  });
+  const hints = node("p", "visit-hints");
+  hints.append(node("kbd", "visit-cap", named("South")), "Choose", node("kbd", "visit-cap", named("East")), leaving ? "Cancel" : "Close");
+  inner.append(hints);
+  box.append(inner);
+  view.append(box);
+  const picks = lines.map(([what]) => what);
+  card = { box, rows, picks, at: 0, leaving };
+  // What is down now was pressed for something else.
+  held = hand.held(performance.now());
+  repeats = false;
+  select(Math.max(0, picks.indexOf(leaving ? "stay" : (first ?? picks[0]))));
+  draw();
+}
+
+function closeCard() {
+  card?.box.remove();
+  card = null;
+  draw();
+}
+
+function named(place: string): string {
+  if (!family || family === "keyboard") return place === "South" ? "Enter" : "Esc";
+  return nameOf(family, place);
+}
+
+function select(at: number) {
+  if (!card) return;
+  card.at = Math.max(0, Math.min(card.rows.length - 1, at));
+  card.rows.forEach((row, index) => row.classList.toggle("sel", index === card?.at));
+  card.rows[card.at].focus({ preventScroll: true });
+}
+
+function pick() {
+  if (!card) return;
+  const what = card.picks[card.at];
+  if (what === "leave") {
+    if (card.leaving) leave();
+    else openCard("back", true);
+    return;
+  }
+  closeCard();
+  if (what === "give") visitGiveBack().catch(() => note("Omoio couldn't give it back. Try again."));
+  if (what === "ask") ask();
+}
+
+function ask() {
+  const now = performance.now();
+  if (now - askedAt < ASK_AGAIN) return note(`Asked already. Give ${visit.host} a moment.`);
+  askedAt = now;
+  visitAskTurn().then(
+    () => note(`Asked. ${visit.host} decides.`),
+    () => {
+      askedAt = -Infinity;
+      note("Omoio couldn't ask. Try again.");
+    },
+  );
+}
+
+/// A press of a place on the pad, or of the key that does its job.
+function press(place: string) {
+  if (visit.ended) {
+    if (place === "South" && performance.now() - endedAt > READ_FIRST) leave();
+  } else if (place === "Up" || place === "Down") select((card?.at ?? 0) + (place === "Up" ? -1 : 1));
+  else if (place === "South") pick();
+  else if (place === "East") closeCard();
+}
+
+/// The pad in the card. A keyboard is read as a pad as well, but in here its
+/// keys come as themselves.
+function readCard() {
+  if (family === "keyboard") return;
+  const now = performance.now();
+  const down = hand.held(now);
+  for (const place of down) {
+    if (!held.has(place)) {
+      movedAt = now;
+      repeats = false;
+      press(place);
+    } else if ((place === "Up" || place === "Down") && now - movedAt > (repeats ? REPEAT_EVERY : REPEAT_AFTER)) {
+      movedAt = now;
+      repeats = true;
+      press(place);
+    }
+  }
+  held = down;
+}
+
+const KEYS: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", Enter: "South", Escape: "East" };
+
+document.addEventListener("keydown", (event) => {
+  // Windows' own, such as Alt with F4.
+  if (event.altKey) return;
+  // Every other key is the game's, or the card's. None may load the page
+  // again, print it or search it.
+  event.preventDefault();
+  if (!card && !visit.ended) return;
+  const place = KEYS[event.key];
+  if (place && !(event.repeat && (place === "South" || place === "East"))) press(place);
+});
+document.addEventListener("contextmenu", (event) => event.preventDefault());
+
+// ---- what time and the window change ----
+
+window.addEventListener("focus", () => change({ front: true }));
+window.addEventListener("blur", () => change({ front: false }));
+
+let pointer = 0;
+view.addEventListener("pointermove", () => {
+  pointer = performance.now();
+  view.classList.remove("still");
+});
+
+function look() {
+  const now = performance.now();
+  if (now > noteUntil) noteBox.classList.remove("shown");
+  if (now - pointer > POINTER) view.classList.add("still");
+  if (visit.ended) return;
+
+  const silence = line.silence(now);
+  if (silence !== null && silence >= GONE) {
+    const left = Math.ceil((GONE + WAITS - silence) / 1000);
+    if (left <= 0) end("lost");
+    else if (left !== visit.back) change({ back: left });
+  } else isBack();
+}
+window.setInterval(look, 200);
+
+window.setInterval(() => {
+  const delay = visit.picture && !visit.ended && visit.back === null ? line.delay() : null;
+  bar.delay.textContent = delayWords(delay);
+  bar.delay.classList.toggle("slow", delay !== null && delay > SLOW);
+  if (delay === null) return;
+  slowFor = delay > SLOW ? slowFor + 1 : 0;
+  if (slowFor === SLOW_FOR) note(`The connection is slow, ${delay} ms.`);
+  visitLine(delay).catch(() => {});
+}, 1000);
+
+window.setInterval(async () => {
+  if (soundKnown || !firstPicture || performance.now() - firstPicture < SOUND_BY || visit.back !== null || visit.ended) return;
+  soundKnown = true;
+  if (!(await line.sound().catch(() => true))) note("No sound from this game");
+}, 1000);
+
+drawBar();
+draw();
+visitOpen(told)
+  .then(() => line.fingerprint)
+  .then(visitKey)
+  .catch(() => end("broken"));
