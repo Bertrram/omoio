@@ -72,8 +72,10 @@ fn is_icon(game: Option<Game>, name: &str) -> bool {
 }
 
 /// Every picture read out of any of the games, by name: a figure's from the
-/// game that shows it best, and a symbol's from the newest, which has one
-/// for every element in the same style.
+/// game that shows it best, and a symbol's from the newest that draws them
+/// as the older games do. Imaginators draws the elements heavier, with their
+/// holes closed when small, so only what no other game has, such as Kaos,
+/// comes from it.
 pub(crate) fn pictures(
     data: &Path,
     library: &[library::Game],
@@ -100,7 +102,7 @@ pub(crate) fn pictures(
             of_figures.insert(name, file);
         }
     }
-    folders.sort_by_key(|(game, _)| *game);
+    folders.sort_by_key(|(game, _)| game.filter(|game| *game != Game::Imaginators));
     for (_, folder) in &folders {
         for name in png_names(folder).into_iter().filter(|name| !figure(name)) {
             let file = folder.join(format!("{name}.png"));
@@ -250,7 +252,7 @@ mod tests {
             "characters-ps3.json",
             br#"{"version":"1","characters":[{"name":"Spyro","id":16,"variant":0},{"name":"Bash","id":4,"variant":0},{"name":"Hammer Slam Bowser","id":3424,"variant":0}]}"#,
         );
-        for picture in ["WUD1/16-0000", "WUD1/16-1801", "BLES01860/16-0000", "WUD1/element-magic", "BLES01860/element-magic"] {
+        for picture in ["WUD1/16-0000", "WUD1/16-1801", "BLES01860/16-0000", "WUD1/element-magic", "WUD1/element-kaos", "BLES01860/element-magic"] {
             write(&format!("figure-pictures/{picture}.png"), b"");
         }
         write("figures/Spyro.sky", &figure(16, 0));
@@ -266,7 +268,8 @@ mod tests {
         assert_eq!(files, ["Spyro", "Spyro 2"]);
         assert_eq!(of("Spyro").games, GAMES);
         assert!(of("Spyro").picture.as_ref().unwrap().starts_with(data.join("figure-pictures/BLES01860")), "the larger");
-        assert!(found.pictures["element-magic"].starts_with(data.join("figure-pictures/WUD1")), "the newest");
+        assert!(found.pictures["element-magic"].starts_with(data.join("figure-pictures/BLES01860")), "not Imaginators'");
+        assert!(found.pictures["element-kaos"].starts_with(data.join("figure-pictures/WUD1")), "only Imaginators has it");
         assert_eq!((of("Bash").saved.len(), &of("Bash").picture), (0, &None));
         assert_eq!(of("My own Bash").saved.len(), 1);
         assert_eq!(of("My own Bash").games, GAMES[1..], "a Giants version");
