@@ -57,6 +57,7 @@ import { icon } from "../components/icons";
 import { GRAPHICS_COME_BACK, GROUP_TITLES, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
 import { aboutCopies } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
+import { WHATS_NEW } from "../components/whatsNew";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
 import {
   HIDDEN_TROPHY,
@@ -448,10 +449,26 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     }
     rows.push(row("sys:firmware", "PS3 firmware", store.get().firmwareVersion ?? "Not installed"));
     rows.push(heading("Omoio"), row("sys:omoio", "Version", version));
+    const news = row("sys:news", "What's new", "", () => kit.open(newsScreen()), "In this version of Omoio.");
+    news.dataset.hint = "Open";
+    rows.push(news);
     return rows;
   }
 
   return screen;
+}
+
+/// Each line is a row, so the highlight brings the whole list into view.
+function newsScreen(): Screen {
+  return {
+    section: "settings",
+    first: () => "news:0",
+    draw() {
+      const { page, list } = listPage("Settings", WHATS_NEW.title);
+      list.append(...WHATS_NEW.lines.map((line, at) => row(`news:${at}`, line, "")));
+      return page;
+    },
+  };
 }
 
 // ---- a game's own settings ----

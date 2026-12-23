@@ -3508,3 +3508,19 @@ body:has(.emu-updating) .omoio-update {
   background: var(--tint);
   mask: center / contain no-repeat;
 }
+
+/* ---------- what's new ---------- */
+
+.news {
+  margin: 12px 0 4px;
+  padding: 0;
+  list-style: none;
+  color: var(--mute);
+  line-height: 1.5;
+}
+.news li {
+  padding: 10px 0;
+}
+.news li + li {
+  border-top: 1px solid var(--line);
+}

@@ -36,6 +36,7 @@ mod switch_pro;
 mod toy_menu;
 mod upgrades;
 mod vc_runtime;
+mod whats_new;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -204,6 +205,8 @@ pub fn run() {
             commands::set_region,
             commands::list_languages,
             commands::set_game_language,
+            whats_new::whats_new_due,
+            whats_new::whats_new_seen,
             commands::needs_setup,
             commands::finish_setup,
             commands::pending_updates,

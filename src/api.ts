@@ -508,6 +508,15 @@ export function getSettings(): Promise<Settings> {
   return invoke("get_settings");
 }
 
+/// Whether this version of Omoio has news its player hasn't been shown.
+export function whatsNewDue(): Promise<boolean> {
+  return invoke("whats_new_due");
+}
+
+export function whatsNewSeen(): Promise<void> {
+  return invoke("whats_new_seen");
+}
+
 export function setStartFullscreen(on: boolean): Promise<void> {
   return invoke("set_start_fullscreen", { on });
 }

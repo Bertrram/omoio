@@ -2123,7 +2123,11 @@ pub fn needs_setup(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn finish_setup(app: AppHandle) -> Result<(), String> {
     let file = settings_path(&app)?;
-    Settings::edit(&file, |settings| settings.set_up = true)
+    // What is new in the version someone starts with is all of it.
+    Settings::edit(&file, |settings| {
+        settings.set_up = true;
+        settings.seen_version = Some(crate::whats_new::RUNNING.to_string());
+    })
 }
 
 #[derive(serde::Serialize)]

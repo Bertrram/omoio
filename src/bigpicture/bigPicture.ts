@@ -363,6 +363,11 @@ function say(text: string): void {
   toastTimer = window.setTimeout(() => toast.classList.remove("on"), 5000);
 }
 
+/// Said over whatever Big Picture shows, once it is up.
+export function sayOverBigPicture(text: string): void {
+  void Promise.resolve(arriving).then(() => say(text));
+}
+
 async function play(game: Game): Promise<void> {
   const { playing } = store.get();
   if (playing?.title_id === game.title_id) return resume();

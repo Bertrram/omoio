@@ -53,6 +53,9 @@ pub struct Settings {
     /// never again; both answers stay changeable in Settings.
     #[serde(default)]
     pub set_up: bool,
+    /// The version whose news the player was last shown (whats_new.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_version: Option<String>,
     /// Set once Omoio has sized RPCS3's picture for this machine. It happens
     /// once, so a scale the user picks afterwards is never put back. Kept
     /// from before each emulator was sized on its own, so RPCS3 is not sized
@@ -192,6 +195,7 @@ impl Default for Settings {
             show_skylanders: true,
             keep_sessions: default_keep_sessions(),
             set_up: false,
+            seen_version: None,
             tuned: false,
             tuned_scale: None,
             tuned_for: Vec::new(),
@@ -296,6 +300,7 @@ mod tests {
             show_skylanders: false,
             keep_sessions: 5,
             set_up: true,
+            seen_version: Some("0.5.0".to_string()),
             tuned: true,
             tuned_scale: Some(200),
             tuned_for: vec!["Dolphin".to_string()],
@@ -327,6 +332,7 @@ mod tests {
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
         assert!(!loaded.copy_saves_after_play);
+        assert_eq!(loaded.seen_version.as_deref(), Some("0.5.0"));
         assert!(loaded.show_fps);
         assert_eq!(loaded.fps_kept["rpcs3"], "Medium");
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
