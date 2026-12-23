@@ -475,7 +475,7 @@ set one player to Keyboard and mouse under Controllers in Settings. In a Skyland
 game, open the portal menu and put a second figure on the portal for player 2. A
 player reported that the second player doesn't work in Trap Team on Wii U
 ([issue 25](https://github.com/Bertrram/omoio/issues/25)), and that isn't fixed
-yet.
+yet. Another choice for Who has the GamePad, in the game's settings, may help.
 
 </details>
 
@@ -495,7 +495,7 @@ friend plays along from the other. See
 <br>
 
 Only let in someone you know. A code works for one friend, and nobody gets in
-before you say yes. Your PCs then connect straight to each other, so you see each
+before you say yes. Your PCs connect straight to each other, so you see each
 other's internet address. Your friend sees the game's window and hears the
 emulator, not the rest of your screen. The picture, sound and controller presses
 are encrypted on the way.
@@ -576,8 +576,7 @@ and the icon for 3DS games. A Wii U disc image's files are encrypted, so it gets
 the game's icon from its save once you've played it. A Wii game's banner is in the encrypted part of
 the disc, so Omoio shows the one its save carries, once you've played and saved.
 Until then, or when a game has no picture, Omoio draws a tile. Turn covers on
-in Settings and add a free RAWG key, and Omoio shows RAWG's pictures with a
-credit wherever they appear.
+in Settings and add a free RAWG key, and Omoio shows RAWG's pictures instead.
 
 </details>
 
@@ -594,8 +593,9 @@ No, only on Windows.
 <br>
 
 Open an issue that says which game it was and what happened. Logs in
-Settings keeps a log of every play session, and the one from when it went wrong
-helps a lot.
+Settings keeps a log of every play session. Find the one from when it went wrong
+and press Save a report, which makes one file to send. Look it over for personal
+details first.
 
 </details>
 
@@ -608,6 +608,7 @@ date.
 
 - Playing with a friend, which is in beta
 - A second player in Trap Team on Wii U, which a player reported doesn't work
+- Giants on PS3, where some players get stuck. The cause isn't known yet
 
 **Next**
 
@@ -633,7 +634,7 @@ Skylanders, Disney Infinity and LEGO Dimensions pictures only from your own copy
 no connection with Activision, who publish Skylanders, Disney, or the LEGO Group and Warner Bros.,
 who make Disney Infinity and LEGO Dimensions. RPCS3, Cemu, Dolphin and Azahar are separate projects, and all
 credit for the emulation goes to them. RPCS3, Dolphin and Azahar run as their
-official builds. Cemu runs as Omoio's build of Cemu 2.6, which only adds a portal server,
+official builds. Cemu runs as Omoio's build of Cemu 2.6, which mainly adds a portal server,
 Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker;
 it is under Cemu's licence, the MPL 2.0, with its source on
 [GitHub](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). Emulators

@@ -2,7 +2,7 @@
 
 > Omoio is a free, open source game library and launcher for Windows. You import dumps of PS3, Wii U, Wii, GameCube and 3DS games you own and press Play. Omoio installs the emulator and keeps it updated (Cemu, Dolphin and Azahar to the newest version Omoio has tested), sets up your controller or keyboard and mouse and starts the game: RPCS3 for PS3 games, Cemu for Wii U games, Dolphin for Wii and GameCube games and Azahar for 3DS games.
 
-Omoio is in early development and runs on 64-bit Windows only. It is not an emulator itself; RPCS3, Cemu, Dolphin and Azahar are separate projects that do the emulation. RPCS3, Dolphin and Azahar run as their official builds; Cemu runs as Omoio's own build of Cemu 2.6, which only adds a portal server for the Skylanders portal menu, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker (MPL 2.0, source at https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). Omoio does not include games, download them or help anyone find them, and it does not get around copy protection.
+Omoio is in early development and runs on 64-bit Windows only. It is not an emulator itself; RPCS3, Cemu, Dolphin and Azahar are separate projects that do the emulation. RPCS3, Dolphin and Azahar run as their official builds; Cemu runs as Omoio's own build of Cemu 2.6, which mainly adds a portal server for the Skylanders portal menu, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker (MPL 2.0, source at https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). Omoio does not include games, download them or help anyone find them, and it does not get around copy protection.
 
 ## Download
 
@@ -49,7 +49,7 @@ Tested means that version was played in Omoio. The other ratings come from the e
 
 ## Playing together
 
-- On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. A player reported that the second player doesn't work in Trap Team on Wii U, and that isn't fixed yet.
+- On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. A player reported that the second player doesn't work in Trap Team on Wii U, and that isn't fixed yet. Another choice for Who has the GamePad, in the game's settings, may help.
 - Over the internet, in beta, in PS3, Wii U and Wii games, not GameCube or 3DS. The game runs on the host's PC, and the friend sees and hears it in their own Omoio and plays with their own controller. Only the host needs the game and the emulator; both need Omoio 0.5.0 or newer. The host chooses Play with a friend on the game's page and gives out a code, the friend chooses Join a friend, and the host says yes before they get in.
 - Two ways to play: Two players (the friend is player 2, in games with two players on one TV) and Take turns (one controller, passed with a button, which works in one-player games too). It doesn't use the games' own online play. In a Skylanders game the host puts on the figures for both.
 - The connection has been tested over the internet, not between two homes. Skylanders SWAP Force (Wii U), Spyro's Adventure (Wii) and Giants (PS3) have been played both ways with two copies of Omoio on one PC. Some home networks can't connect to each other, and Omoio says so.
