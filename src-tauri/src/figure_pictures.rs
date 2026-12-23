@@ -38,14 +38,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.4.0/omoio-portraits.exe";
-const READER_SHA256: &str = "5d507d2d47f67b29ed63fab25401e56f78b12d1f49d5734eb10d3ec727464926";
+const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.5.0/omoio-portraits.exe";
+const READER_SHA256: &str = "421665feaca6c4455b14b47d79d4ae375f1649d90cceaaee14f3b644b30447c1";
 const READER: &str = "omoio-portraits.exe";
 /// Whether the reader at `READER_URL` writes each Skylander's upgrades too
-/// (upgrades.rs) and takes the language for them. v0.4.0 does neither, and
-/// stops at an argument it doesn't know. The one after it does both, so this
-/// goes true together with its address and fingerprint.
-pub const READS_UPGRADES: bool = false;
+/// (upgrades.rs) and takes the language for them. v0.5.0 is the first that
+/// does. v0.4.0 stops at an argument it doesn't know, so this goes with the
+/// address and fingerprint above.
+pub const READS_UPGRADES: bool = true;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
