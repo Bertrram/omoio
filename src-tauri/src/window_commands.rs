@@ -101,6 +101,17 @@ fn omoios_own_window_reaches_every_command() {
     assert!(!omoio.reaches("main", "no_such_command"));
 }
 
+/// It lies over the game and only shows, so it can do nothing.
+#[test]
+fn the_strip_over_a_game_only_reads() {
+    let mut omoio = Windows::new();
+    let reads = ["coop_state", "portal_button", "portal_menu_family"];
+    for command in every_command() {
+        assert_eq!(omoio.reaches("strip", command), reads.contains(&command), "{command}");
+    }
+    assert!(omoio.reaches("strip", "plugin:event|listen"), "it hears what changes");
+}
+
 #[test]
 fn the_menus_over_a_game_reach_what_they_call_and_not_the_rest() {
     let mut omoio = Windows::new();

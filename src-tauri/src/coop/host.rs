@@ -1,0 +1,602 @@
+//! The host's side of a session: what happens to it, one thing at a time, and
+//! what follows. One thread hears everything here (`go_on`), so no two things
+//! ever happen at once. What reaches out of it, the network, the capture and
+//! the short codes, is behind `Parts` (host/real.rs), and the tests put parts
+//! of their own there.
+//!
+//! The friend's place in the game isn't kept here but in mod.rs, since the
+//! game goes on with it when the friend is gone.
+
+mod real;
+
+pub(super) use real::{start, Kind};
+
+use super::capture::View;
+use super::meeting::{HostSays, Press};
+use super::path::Heard;
+use super::peer::Said;
+use super::{hold, unreadable, Trouble, INVITE_LASTS, SLOW_MS, WAITS};
+use crate::core::console::Console;
+use crate::core::coop::address::{NoWay, GIVE_UP};
+use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
+use crate::core::coop::pad::FriendPad;
+use crate::core::coop::rate::{Rate, Setting};
+use crate::core::coop::state::{Can, CoopState, Line, Problem, Step, Who};
+use crate::core::coop::turns::{Turn, Turns, Way};
+use crate::core::coop::words::{self, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::pad_state::PadState;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How many connections are tried before the PC at the other end is taken not
+/// to be the friend's.
+const TRIES: u32 = 3;
+
+/// A line that was gone this long gets a new connection when it is back. One
+/// over a shorter gap goes on by itself.
+const ANEW: Duration = Duration::from_secs(5);
+
+/// How long the line has been silent when the path says it is gone.
+const SILENT: Duration = Duration::from_secs(3);
+
+/// How long until the friend can ask for the controller again, and how long
+/// the host is shown that they did.
+const ASKS_AGAIN: Duration = Duration::from_secs(30);
+
+/// How often the thread looks at what time alone changes.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+
+/// What reaches the thread.
+pub(super) enum Told {
+    /// From the short code.
+    Says(HostSays),
+    /// The long code can be shown.
+    Made(Box<Invite>),
+    /// The friend who was let in by a short code has replied.
+    Met(Box<(Invite, Reply)>),
+    /// No code can be made, or it stopped, with why when the player didn't do
+    /// it.
+    Stopped(Option<Problem>),
+    /// The friend's long code, and where to say whether it can be used.
+    Pasted(String, Sender<Result<(), String>>),
+    LetIn,
+    DontLetIn,
+    Heard(Heard),
+    /// From connection `.0`.
+    Said(u16, Said),
+    /// The picture and sound are on their way, but for these.
+    Sending(Vec<Trouble>),
+    Game(Game),
+    /// Someone else changed whose turn it is.
+    Look,
+    /// Ends the session, and says when that is done.
+    End(Why, Sender<()>),
+}
+
+/// The game, as far as the session is concerned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Game {
+    #[default]
+    NotOn,
+    /// Its emulator is starting.
+    Starting,
+    On { window: isize, pid: u32, phase: Phase },
+}
+
+/// What the session is about, which never changes.
+#[derive(Clone)]
+pub(super) struct About {
+    pub me: Name,
+    pub console: Console,
+    pub title_id: String,
+    pub title: String,
+    pub way: Way,
+    pub figures: bool,
+    /// What the friend plays with (`Seat::plays_with`).
+    pub seat: String,
+}
+
+/// What the session does outside itself.
+pub(super) trait Parts: Send {
+    /// Passes on what the player pressed while there is a short code.
+    fn press(&mut self, press: Press);
+    /// Starts reaching for the friend's PC, sending this much once it is
+    /// reached.
+    fn reach(&mut self, key: [u8; 32], reply: &Reply, kbps: u32);
+    /// Makes connection `epoch` in place of the one before.
+    fn connect(&mut self, friend: &Fingerprint, epoch: u16) -> Result<(), String>;
+    fn meet(&mut self, ufrag: &str, pass: &str);
+    fn disconnect(&mut self);
+    fn say(&mut self, word: &FromHost);
+    fn send(&mut self, setting: Setting, kbps: u32);
+    /// Starts the picture and sound, in place of any before. What came of it
+    /// is told (`Told::Sending`).
+    fn capture(&mut self, window: isize, pid: u32);
+    /// Whether anything is held on this PC's own pads.
+    fn pad_held(&self) -> bool;
+    fn show(&mut self, state: &CoopState);
+    /// Ends everything above. With `said`, there is a last word on its way,
+    /// which gets a moment to go out.
+    fn end(&mut self, said: bool);
+    fn clock_us(&self) -> u64;
+}
+
+enum Stage {
+    /// Until a code is there, and with a short one all the way to the reply.
+    Code,
+    Long(Box<Invite>, Instant),
+    Replied(Box<Invite>, Box<Reply>, Instant),
+    Linked(Box<Linked>),
+    Over,
+}
+
+/// The two PCs are to reach each other, or do.
+struct Linked {
+    friend: Fingerprint,
+    name: String,
+    /// What is said if they never do.
+    no_way: Problem,
+    since: Instant,
+    rate: Rate,
+    epoch: u16,
+    tries: u32,
+    /// The way between the two PCs is open, and since when it isn't.
+    up: bool,
+    down: Option<Instant>,
+    /// The friend's page has said hello on this connection, and on any.
+    here: bool,
+    ever: bool,
+    /// Since when a friend who was here isn't.
+    gone: Option<Instant>,
+    told_phase: Option<Phase>,
+    told_turn: Option<Turn>,
+    asked: Option<Instant>,
+    slow: bool,
+}
+
+pub(super) struct Host<P> {
+    parts: P,
+    about: About,
+    pad: Arc<FriendPad>,
+    turns: Arc<Mutex<Turns>>,
+    stage: Stage,
+    game: Game,
+    /// The game's window whose picture is sent.
+    captured: Option<isize>,
+    state: CoopState,
+    /// When `state.seconds_left` runs out, for a code.
+    until: Option<Instant>,
+    shown: Option<CoopState>,
+}
+
+impl<P: Parts> Host<P> {
+    /// A session about to make its code. `game` is on already when a friend is
+    /// invited back into it.
+    pub fn new(parts: P, about: About, pad: Arc<FriendPad>, turns: Arc<Mutex<Turns>>, game: Game) -> Host<P> {
+        let state = CoopState {
+            side: Some(Who::Host),
+            step: Step::Inviting,
+            way: Some(about.way),
+            console: Some(about.console),
+            title: Some(about.title.clone()),
+            seat: Some(about.seat.clone()),
+            figures: about.figures,
+            ..CoopState::default()
+        };
+        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: None, state, until: None, shown: None };
+        host.look(Instant::now());
+        host
+    }
+
+    /// Hears what is told until the session is over.
+    pub fn go_on(mut self, told: &Receiver<Told>) {
+        while !matches!(self.stage, Stage::Over) {
+            match told.recv_timeout(LOOK_EVERY) {
+                Ok(told) => self.hear(told, Instant::now()),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => self.over(Some(Why::GameEnded), None),
+            }
+            self.look(Instant::now());
+        }
+    }
+
+    fn hear(&mut self, told: Told, now: Instant) {
+        match told {
+            Told::Says(HostSays::Code { code, until, after }) => {
+                self.state.step = Step::Inviting;
+                self.state.name = None;
+                self.state.code = Some(code);
+                self.state.code_note = after.map(|why| why.words().to_string());
+                self.until = Some(until);
+            }
+            Told::Says(HostSays::Asked(name)) => {
+                self.state.step = Step::Asked;
+                self.state.name = Some(name.as_str().to_string());
+                self.state.code_note = None;
+                self.until = None;
+            }
+            Told::Made(invite) => {
+                self.state.code = Some(code::write_invite(&invite));
+                self.until = Some(now + INVITE_LASTS);
+                self.stage = Stage::Long(invite, now + INVITE_LASTS);
+            }
+            Told::Met(met) => {
+                let (invite, reply) = *met;
+                self.link(&invite, &reply, now);
+            }
+            Told::Stopped(problem) => self.over(None, problem),
+            Told::Pasted(text, answer) => {
+                let _ = answer.send(self.pasted(&text));
+            }
+            Told::LetIn => self.let_in(now),
+            Told::DontLetIn => match std::mem::replace(&mut self.stage, Stage::Code) {
+                // The code was used by whoever wrote the reply.
+                Stage::Replied(..) => self.over(None, None),
+                stage => {
+                    self.stage = stage;
+                    self.parts.press(Press::DontLetIn);
+                }
+            },
+            Told::Heard(heard) => self.heard(heard, now),
+            Told::Said(epoch, said) => self.said(epoch, said, now),
+            Told::Sending(troubles) => {
+                let words: Vec<_> = troubles.iter().map(|trouble| trouble.says()).collect();
+                self.state.problem = (!words.is_empty()).then(|| Problem { text: words.join(" "), can: Vec::new() });
+            }
+            Told::Game(game) => {
+                // Each start of a game begins with the host.
+                if game == Game::Starting {
+                    hold(&self.turns).pass(Turn::Host);
+                }
+                if game == Game::NotOn {
+                    self.captured = None;
+                }
+                self.game = game;
+            }
+            Told::Look => {}
+            Told::End(why, done) => {
+                self.over(Some(why), None);
+                let _ = done.send(());
+            }
+        }
+    }
+
+    fn pasted(&mut self, text: &str) -> Result<(), String> {
+        let Stage::Long(invite, until) = &self.stage else {
+            return Err("There is no invite that code belongs to. Make a new one.".into());
+        };
+        let reply = code::read_reply(text, &invite.secret).map_err(|why| unreadable(why, true).to_string())?;
+        self.state.step = Step::Asked;
+        self.state.name = Some(reply.name.as_str().to_string());
+        self.state.code = None;
+        self.stage = Stage::Replied(invite.clone(), Box::new(reply), *until);
+        Ok(())
+    }
+
+    fn let_in(&mut self, now: Instant) {
+        match std::mem::replace(&mut self.stage, Stage::Code) {
+            Stage::Replied(invite, reply, _) => self.link(&invite, &reply, now),
+            stage => {
+                self.stage = stage;
+                if self.state.step == Step::Asked {
+                    self.state.step = Step::Connecting;
+                    self.parts.press(Press::LetIn);
+                }
+            }
+        }
+    }
+
+    fn link(&mut self, invite: &Invite, reply: &Reply, now: Instant) {
+        let name = reply.name.as_str().to_string();
+        let rate = Rate::new(invite.place);
+        let key = crate::core::coop::packet::key(&invite.secret, &invite.key, &reply.key);
+        self.parts.reach(key, reply, rate.total_kbps());
+        self.parts.send(rate.setting(), rate.total_kbps());
+        self.state.step = Step::Connecting;
+        self.state.name = Some(name.clone());
+        self.state.code = None;
+        self.until = None;
+        self.stage = Stage::Linked(Box::new(Linked {
+            friend: reply.key,
+            no_way: no_way(invite, reply, &name),
+            name,
+            since: now,
+            rate,
+            epoch: 0,
+            tries: 0,
+            up: false,
+            down: None,
+            here: false,
+            ever: false,
+            gone: None,
+            told_phase: None,
+            told_turn: None,
+            asked: None,
+            slow: false,
+        }));
+    }
+
+    fn heard(&mut self, heard: Heard, now: Instant) {
+        let Stage::Linked(linked) = &mut self.stage else { return };
+        match heard {
+            Heard::Up { .. } => {
+                linked.up = true;
+                let long = linked.down.take().is_some_and(|down| now.saturating_duration_since(down) + SILENT > ANEW);
+                if linked.epoch == 0 || long || !linked.here {
+                    self.connect(now);
+                }
+            }
+            Heard::Down => {
+                (linked.up, linked.down) = (false, Some(now));
+            }
+            Heard::Setup { epoch, ufrag, pass } if epoch == linked.epoch => self.parts.meet(&ufrag, &pass),
+            Heard::Line(line) => {
+                let ms = now.saturating_duration_since(linked.since).as_millis() as u64;
+                let setting = linked.rate.hear(line, ms);
+                self.parts.send(setting, linked.rate.total_kbps());
+            }
+            Heard::Bye => self.left(),
+            _ => {}
+        }
+    }
+
+    /// Makes a connection, or one more, over a way that is open.
+    fn connect(&mut self, now: Instant) {
+        let Stage::Linked(linked) = &mut self.stage else { return };
+        if linked.tries >= TRIES {
+            let text = format!("The PC that answered isn't {}'s, so Omoio sent it nothing. Try again with a new code.", linked.name);
+            return self.over(None, Some(Problem { text, can: vec![Can::Again] }));
+        }
+        linked.tries += 1;
+        linked.epoch = linked.epoch.wrapping_add(1);
+        linked.here = false;
+        if linked.ever {
+            linked.gone.get_or_insert(now);
+        }
+        if let Err(text) = self.parts.connect(&linked.friend, linked.epoch) {
+            self.over(None, Some(Problem { text, can: vec![Can::Again] }));
+        }
+    }
+
+    fn said(&mut self, epoch: u16, said: Said, now: Instant) {
+        let Stage::Linked(linked) = &mut self.stage else { return };
+        if epoch != linked.epoch {
+            return;
+        }
+        match said {
+            Said::Connected => linked.tries = 0,
+            // Straight to `FriendPad`, without waiting for this thread.
+            Said::Pad(_) => {}
+            Said::Ctl(text) => {
+                if let Some(word) = words::from_friend(&text) {
+                    self.word(word, now);
+                }
+            }
+            Said::View(View::Ended(trouble)) if trouble != Trouble::GameClosed => {
+                self.state.problem = Some(Problem { text: trouble.says().into(), can: Vec::new() });
+            }
+            Said::View(View::Slow) => {
+                let text = "This PC's graphics card can't make video, so your friend sees 30 pictures a second.".into();
+                self.state.problem = Some(Problem { text, can: Vec::new() });
+            }
+            Said::View(_) => {}
+            Said::Closed(_) => {
+                self.parts.disconnect();
+                linked.here = false;
+                if linked.up {
+                    self.connect(now);
+                } else if linked.ever {
+                    linked.gone.get_or_insert(now);
+                }
+            }
+        }
+    }
+
+    fn word(&mut self, word: FromFriend, now: Instant) {
+        let Stage::Linked(linked) = &mut self.stage else { return };
+        match word {
+            FromFriend::Ping { n, at } => {
+                let host_at = self.parts.clock_us();
+                self.parts.say(&FromHost::Pong { n, at, host_at });
+            }
+            // The name is the one in the code, whatever is said here.
+            FromFriend::Hello { v, .. } if v != VERSION => {
+                let text = "You and your friend have different versions of Omoio. Update both, then try again.".into();
+                self.over(Some(Why::Failed), Some(Problem { text, can: Vec::new() }));
+            }
+            FromFriend::Hello { .. } => {
+                (linked.here, linked.ever, linked.gone) = (true, true, None);
+                (linked.told_phase, linked.told_turn) = (None, None);
+                let about = &self.about;
+                self.parts.say(&FromHost::Welcome {
+                    v: VERSION,
+                    name: about.me.as_str().into(),
+                    console: about.console,
+                    title_id: about.title_id.clone(),
+                    title: about.title.clone(),
+                });
+                self.parts.say(&FromHost::Plays { way: about.way, figures: about.figures });
+            }
+            FromFriend::Bye {} => self.left(),
+            _ if !linked.here => {}
+            FromFriend::AskTurn {} => {
+                let may = linked.asked.is_none_or(|asked| now.saturating_duration_since(asked) >= ASKS_AGAIN);
+                if may && self.about.way == Way::Turns && self.playing() && hold(&self.turns).now() == Turn::Host {
+                    if let Stage::Linked(linked) = &mut self.stage {
+                        linked.asked = Some(now);
+                    }
+                    self.state.asked = true;
+                }
+            }
+            FromFriend::GiveBack {} => hold(&self.turns).pass(Turn::Host),
+            FromFriend::Delay { ms } => {
+                let ms = ms.min(9_999);
+                // Said to be slow until it is well under, so it doesn't
+                // flicker.
+                linked.slow = ms > SLOW_MS || (linked.slow && ms > SLOW_MS * 4 / 5);
+                self.state.delay_ms = Some(ms);
+            }
+            FromFriend::Put { ask, .. } | FromFriend::Make { ask, .. } => {
+                self.parts.say(&FromHost::No { ask, why: Why::Failed });
+            }
+            FromFriend::Off { .. } | FromFriend::Have { .. } | FromFriend::Duel { .. } | FromFriend::Swap { .. } => {}
+        }
+    }
+
+    fn playing(&self) -> bool {
+        matches!(self.game, Game::On { .. })
+    }
+
+    /// The friend left, and the host plays on.
+    fn left(&mut self) {
+        let Stage::Linked(linked) = &self.stage else { return };
+        let text = if self.playing() { format!("{} left. The game goes on.", linked.name) } else { format!("{} left.", linked.name) };
+        self.over(None, Some(Problem { text, can: vec![Can::Again] }));
+    }
+
+    /// What time alone changes, and what follows from everything heard.
+    fn look(&mut self, now: Instant) {
+        match &self.stage {
+            Stage::Over => return,
+            Stage::Long(_, until) | Stage::Replied(_, _, until) if now >= *until => {
+                let text = "That code was for 10 minutes, and they are up. Make a new one.".into();
+                return self.over(None, Some(Problem { text, can: vec![Can::Long, Can::Code] }));
+            }
+            Stage::Linked(_) => {
+                self.look_at_friend(now);
+                if matches!(self.stage, Stage::Over) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+        let ready = self.state.step == Step::Ready;
+        self.state.host_pad = ready && self.parts.pad_held();
+        self.state.friend_pad = ready && self.pad.state(now) != PadState::rest();
+        if let Some(until) = self.until {
+            self.state.seconds_left = Some(seconds(until.saturating_duration_since(now)));
+        }
+        self.show();
+    }
+
+    fn look_at_friend(&mut self, now: Instant) {
+        let playing = self.playing();
+        let Stage::Linked(linked) = &mut self.stage else { return };
+        if !linked.ever && now.saturating_duration_since(linked.since) >= GIVE_UP {
+            let why = if linked.epoch == 0 {
+                linked.no_way.clone()
+            } else {
+                Problem { text: format!("{}'s Omoio didn't finish connecting. Try again with a new code.", linked.name), can: vec![Can::Again] }
+            };
+            return self.over(None, Some(why));
+        }
+        // A line that is silent for long is gone, though the connection over
+        // it may still be good when it is back.
+        let gone = if linked.ever { linked.gone.or(linked.down) } else { None };
+        if let Some(gone) = gone {
+            let left = WAITS.saturating_sub(now.saturating_duration_since(gone));
+            if left.is_zero() {
+                let name = &linked.name;
+                let text = if playing { format!("{name} is gone. The game goes on.") } else { format!("{name} is gone.") };
+                return self.over(None, Some(Problem { text, can: vec![Can::Again] }));
+            }
+            self.state.seconds_left = Some(seconds(left));
+            self.state.line = Some(Line::Lost);
+            self.state.delay_ms = None;
+            self.state.asked = false;
+            // The host has the controller again, and keeps it when the friend
+            // is back.
+            hold(&self.turns).pass(Turn::Host);
+        } else {
+            self.state.seconds_left = None;
+            self.state.line = linked.ever.then_some(if linked.slow { Line::Slow } else { Line::Good });
+        }
+
+        let (phase, on) = match self.game {
+            Game::NotOn | Game::Starting => (Phase::Waiting, None),
+            Game::On { window, pid, phase } => (phase, Some((window, pid))),
+        };
+        self.state.step = match (linked.ever, gone, on) {
+            (false, ..) => Step::Connecting,
+            (true, Some(_), _) => Step::Waiting,
+            (true, None, Some(_)) => Step::Playing,
+            (true, None, None) => Step::Ready,
+        };
+        // Before the game is on, the friend tries the pad.
+        self.pad.hush(on.is_some() && phase != Phase::Playing);
+
+        let turn = hold(&self.turns).now();
+        let turns = self.about.way == Way::Turns && on.is_some();
+        self.state.turn = turns.then_some(turn);
+        if turn == Turn::Friend || linked.asked.is_some_and(|asked| now.saturating_duration_since(asked) >= ASKS_AGAIN) {
+            self.state.asked = false;
+        }
+        if !linked.here {
+            return;
+        }
+        if let Some((window, pid)) = on.filter(|(window, _)| self.captured != Some(*window)) {
+            self.captured = Some(window);
+            self.parts.capture(window, pid);
+        }
+        if linked.told_phase != Some(phase) {
+            linked.told_phase = Some(phase);
+            self.parts.say(&FromHost::Phase { now: phase });
+        }
+        if turns && linked.told_turn != Some(turn) {
+            linked.told_turn = Some(turn);
+            self.parts.say(&FromHost::Turn { now: turn });
+        }
+    }
+
+    fn show(&mut self) {
+        if self.shown.as_ref() != Some(&self.state) {
+            self.parts.show(&self.state);
+            self.shown = Some(self.state.clone());
+        }
+    }
+
+    /// Ends the session, with a last word to a friend who is here, and leaves
+    /// `problem` for the host to read. The friend's pad is at rest first.
+    fn over(&mut self, why: Option<Why>, problem: Option<Problem>) {
+        let stage = std::mem::replace(&mut self.stage, Stage::Over);
+        if matches!(stage, Stage::Over) {
+            return;
+        }
+        self.pad.hush(true);
+        hold(&self.turns).pass(Turn::Host);
+        let here = matches!(&stage, Stage::Linked(linked) if linked.here);
+        let last = why.filter(|_| here);
+        if let Some(why) = last {
+            self.state.step = Step::Ending;
+            self.show();
+            self.parts.say(&FromHost::Bye { why });
+        }
+        self.parts.end(last.is_some());
+        self.state = CoopState { side: problem.is_some().then_some(Who::Host), problem, ..CoopState::default() };
+        self.show();
+    }
+}
+
+fn seconds(left: Duration) -> u32 {
+    left.as_millis().div_ceil(1000) as u32
+}
+
+/// What is said, and can be done, when the two PCs don't reach each other.
+fn no_way(invite: &Invite, reply: &Reply, name: &str) -> Problem {
+    let why = NoWay::why(invite.place, (invite.router, &invite.at), (reply.router, &reply.at));
+    let mut text = why.words(name);
+    if invite.place == Place::Elsewhere && why != NoWay::SameNetwork {
+        text += " If you both use the same VPN, such as Tailscale, choose Play over your own network.";
+    }
+    let can = match why {
+        NoWay::SameNetwork => vec![Can::Home],
+        NoWay::Unknown => vec![Can::Swap, Can::Again],
+        _ => vec![Can::Again],
+    };
+    Problem { text, can }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod tests;

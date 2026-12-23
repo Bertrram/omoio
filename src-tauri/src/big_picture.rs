@@ -148,7 +148,14 @@ fn watch(app: AppHandle) {
                     .any(|pad| crate::pads::held(&pad.device).is_some_and(|held| is_chord(&held)))
             };
             let (new, held) = look(was, overlay::front_belongs_to(&ours), chord);
-            if new {
+            // Over a friend's game the two open the card there: Big Picture
+            // is behind that window, on this PC.
+            if new && crate::coop::visit_in_front(&app) {
+                // With one of the two as the menu button, it is open already.
+                if !CHORD.contains(&crate::portal_menu::button(&app).as_str()) {
+                    crate::coop::visit_menu(&app);
+                }
+            } else if new {
                 pressed(&app);
             }
             was = held;
