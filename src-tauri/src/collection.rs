@@ -121,6 +121,16 @@ pub(crate) fn picture(pictures: &BTreeMap<String, PathBuf>, id: u16, variant: u1
     pictures.range(any.clone()..).next().filter(|(name, _)| name.starts_with(&any)).map(|(_, file)| file.clone())
 }
 
+/// The number of the listed figure a saved one is: its own, or its
+/// character's plain figure under the other number (`figures::is_plain`). Of
+/// a sidekick and its Mini, which are both plain, the sidekick.
+fn listed_as(offers: &[Offer], id: u16, variant: u16) -> Option<(u16, u16)> {
+    let same = || offers.iter().filter(|offer| offer.character.id == id);
+    let own = same().find(|offer| offer.character.variant == variant);
+    let plain = || same().filter(|offer| offer.plain && figures::is_plain(id, variant)).min_by_key(|offer| offer.character.variant);
+    own.or_else(plain).map(|offer| (id, offer.character.variant))
+}
+
 /// The user's figure files, each by what its own first blocks say it is,
 /// which no game encrypts.
 fn saved(folder: &Path) -> Vec<((u16, u16), Saved)> {
@@ -149,16 +159,15 @@ pub fn collect(data: &Path) -> Collection {
     // no list has, so there are none.
     let every = |listed| figures::offers(listed, Some(Game::Imaginators), Console::WiiU);
     let mut offers = portal_menu::from_the_others(data, "").map(every).unwrap_or_default();
-    let mut known = std::collections::HashSet::new();
-    offers.retain(|offer| known.insert((offer.character.id, offer.character.variant)));
 
     let mut files: BTreeMap<(u16, u16), Vec<Saved>> = BTreeMap::new();
     for ((id, variant), file) in saved(&data.join("figures")) {
-        // One no list has goes by its file's name.
-        if known.insert((id, variant)) {
+        let number = listed_as(&offers, id, variant).unwrap_or_else(|| {
+            // One no list has goes by its file's name.
             offers.extend(every(vec![Character { name: file.name.clone(), id, variant }]).into_iter().take(1));
-        }
-        files.entry((id, variant)).or_default().push(file);
+            (id, variant)
+        });
+        files.entry(number).or_default().push(file);
     }
 
     let figures = offers
@@ -260,6 +269,35 @@ mod tests {
         assert_eq!(of("My own Bash").games, GAMES[1..], "a Giants version");
         assert!(of("Hammer Slam Bowser").nintendo_only);
         assert_eq!(found.figures.iter().filter(|each| !each.saved.is_empty()).count(), 2);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_plain_figure_is_one_under_either_number() {
+        let data = std::env::temp_dir().join(format!("omoio-collection-plain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(data.join("figures")).unwrap();
+        let list = |file: &str, figures: &str| {
+            std::fs::write(data.join(file), format!(r#"{{"version":"1","characters":[{figures}]}}"#)).unwrap();
+        };
+        let save = |name: &str, id, variant| std::fs::write(data.join("figures").join(name), figure(id, variant)).unwrap();
+        let of = |id: u16| -> Vec<(u16, usize)> {
+            let found = collect(&data).figures.into_iter().filter(|each| each.figure.character.id == id);
+            found.map(|each| (each.figure.character.variant, each.saved.len())).collect()
+        };
+        // Cemu's list with a figure made in Dolphin, then Dolphin's beside
+        // it with one made in Cemu too.
+        list("characters-wiiu.json", r#"{"name":"Tree Rex","id":112,"variant":0},{"name":"Gnarly Tree Rex","id":112,"variant":5634}"#);
+        save("Tree Rex.sky", 112, 0x1206);
+        assert_eq!(of(112), [(0x0000, 1), (0x1602, 0)]);
+        list("characters-wii-giants.json", r#"{"name":"Tree Rex","id":112,"variant":4614}"#);
+        save("Tree Rex 2.sky", 112, 0x0000);
+        assert_eq!(of(112), [(0x1206, 2), (0x1602, 0)]);
+        // One no list has, saved under both.
+        save("Swarm.sky", 101, 0x0000);
+        save("Swarm 2.sky", 101, 0x1206);
+        assert_eq!(of(101).iter().map(|(_, files)| files).sum::<usize>(), 2);
+        assert_eq!(of(101).iter().filter(|(_, files)| *files == 2).count(), 1);
         let _ = std::fs::remove_dir_all(&data);
     }
 
