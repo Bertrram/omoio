@@ -401,6 +401,11 @@
   text-align: center;
 }
 
+/* The caret would stand in the middle of the example. */
+.modes-code-field:placeholder-shown {
+  caret-color: transparent;
+}
+
 .modes-code-field::placeholder {
   color: var(--dim);
 }
