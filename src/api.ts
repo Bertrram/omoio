@@ -1411,6 +1411,17 @@ export function portalLoad(slot: number, figure: string): Promise<string[]> {
   return invoke("portal_load", { slot, figure });
 }
 
+/// A friend's figures on the running game's portal, for their pictures. By
+/// name they are in what the other portal calls give: "Mia's Spyro".
+export function portalGuests(): Promise<{ slot: number; id: number; variant: number }[]> {
+  return invoke("portal_guests");
+}
+
+/// One of a friend's figures has gone on or come off.
+export function onPortalGuests(handler: () => void): Promise<UnlistenFn> {
+  return listen("portal-guests", () => handler());
+}
+
 export function portalClear(slot: number): Promise<string[]> {
   return invoke("portal_clear", { slot });
 }
@@ -2320,6 +2331,27 @@ export function visitAskTurn(): Promise<void> {
 
 export function visitGiveBack(): Promise<void> {
   return invoke("visit_give_back");
+}
+
+/// One of this player's saved figures that the host's game reads.
+export interface OwnFigure {
+  path: string;
+  name: string;
+  element: FigureElement | null;
+  picture: string | null;
+}
+
+export function visitFigures(): Promise<OwnFigure[]> {
+  return invoke("visit_figures");
+}
+
+/// What comes of these two is told over the page's channel (`figures`).
+export function visitPut(path: string): Promise<void> {
+  return invoke("visit_put", { path });
+}
+
+export function visitOff(path: string): Promise<void> {
+  return invoke("visit_off", { path });
 }
 
 export function visitLeave(): Promise<void> {

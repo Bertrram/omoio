@@ -599,6 +599,7 @@ pub(crate) fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, St
 /// put back.
 pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     let path = saved(app, figure)?;
+    crate::coop::away::is_here(app, path)?;
     to_recycle_bin(path)?;
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
@@ -712,7 +713,7 @@ pub(crate) fn back_up_into(figure: &Path, backups: &Path, taken: u64) -> std::io
 }
 
 /// The second half of `back_up_into`, for bytes already read.
-fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, taken: u64) -> std::io::Result<Option<PathBuf>> {
+pub(crate) fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, taken: u64) -> std::io::Result<Option<PathBuf>> {
     let kept = backups.join(name);
     let copies = copies_in(&kept);
     if copies.last().is_some_and(|newest| std::fs::read(newest).is_ok_and(|held| held == bytes)) {
@@ -784,6 +785,7 @@ fn can_replace(copy: &[u8], now: &[u8]) -> bool {
 /// be undone the same way.
 pub fn restore(app: &AppHandle, figure: &str, copy: &str) -> Result<(), String> {
     let path = saved(app, figure)?;
+    crate::coop::away::is_here(app, path)?;
     let taken = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());

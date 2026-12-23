@@ -3,6 +3,7 @@ import { setBigPicture, type Game } from "../api";
 import { letterBoard } from "../components/codeBoard";
 import { icon } from "../components/icons";
 import * as s from "../coop/session";
+import { BRING, brings } from "../coop/toyFigures";
 import { toyLine } from "../coop/toy";
 import { withButton } from "../coop/button";
 import * as w from "../coop/words";
@@ -347,6 +348,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     return [
       line(s.holding() === "keys" ? w.TRY_KEYS : s.holding() === "none" && !pressed ? w.PLUG_IN : w.TRY_PAD),
       both,
+      ...(brings(now) ? [line(BRING)] : []),
       working(`Waiting for ${w.hostName(now)} to start the game`),
       actions(button("leave", "Leave", s.leave)),
     ];

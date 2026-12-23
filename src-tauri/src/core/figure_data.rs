@@ -68,6 +68,14 @@ fn sector_end(index: usize) -> bool {
     index % 4 == 3
 }
 
+/// Whether `now` is `before` as a game has written to it since: what a game
+/// never writes, the first two blocks and the last of each sector, is the
+/// same.
+pub fn is_version_of(now: &[u8; SIZE], before: &[u8; SIZE]) -> bool {
+    let blocks = now.chunks_exact(BLOCK).zip(before.chunks_exact(BLOCK)).enumerate();
+    blocks.filter(|(index, _)| *index < 2 || sector_end(*index)).all(|(_, (now, before))| now == before)
+}
+
 /// The cipher of block `index`, under the key its figure's first two blocks
 /// make.
 fn cipher(figure: &[u8; SIZE], index: usize) -> Aes128 {

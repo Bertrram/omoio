@@ -10,6 +10,7 @@ import { node } from "../menu/dom";
 import { store } from "../state";
 import { withButton } from "./button";
 import * as s from "./session";
+import { BRING, brings } from "./toyFigures";
 import { toyLine } from "./toy";
 import type { Way } from "./types";
 import * as w from "./words";
@@ -474,6 +475,7 @@ function friendSteps(): HTMLElement[] {
       body: [
         line(none && !pressed ? w.PLUG_IN : keys ? w.TRY_KEYS : w.TRY_PAD),
         pads,
+        ...(brings(now) ? [line(BRING, "fr-line quiet")] : []),
         working(`Waiting for ${w.hostName(now)} to start the game`),
         ...saidLine(),
         actions(button("Leave", s.leave)),

@@ -8,13 +8,14 @@ use crate::coop::meeting::{self, Press};
 use crate::coop::path::{Heard, Path};
 use crate::coop::peer::{Keys, Out, Peer, Said};
 use crate::coop::sound::sound;
+use crate::coop::visitors::{self, Job};
 use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, NO_ADDRESS};
 use crate::core::coop::code::{self, Fingerprint, Invite, Place, Reply};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, Problem};
 use crate::core::coop::stopped::HostStopped;
-use crate::core::coop::words::FromHost;
+use crate::core::coop::words::{FromHost, Why};
 use crate::core::coop::Side;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -61,6 +62,8 @@ pub(in crate::coop) fn start(
         capture: Arc::default(),
         pad: sitting.pad.clone(),
         short: kind == Kind::Short,
+        about: about.clone(),
+        figures: None,
     };
     let way = parts.way.clone();
     let (telling, whose) = (tell.clone(), about.clone());
@@ -195,6 +198,9 @@ struct Real {
     capture: Arc<Mutex<Capture>>,
     pad: Arc<FriendPad>,
     short: bool,
+    about: About,
+    /// What looks after what the friend brought, from the first of it on.
+    figures: Option<Sender<Job>>,
 }
 
 impl Parts for Real {
@@ -251,6 +257,23 @@ impl Parts for Real {
     fn say(&mut self, word: &FromHost) {
         if let (Some(peer), Ok(text)) = (self.sent.peer(), serde_json::to_string(word)) {
             let _ = peer.say(&text);
+        }
+    }
+
+    fn figures(&mut self, friend: &str, job: Job) {
+        if self.figures.is_none() && matches!(job, Job::Put { .. }) {
+            let sent = self.sent.clone();
+            let say = move |word: &FromHost| {
+                if let (Some(peer), Ok(text)) = (sent.peer(), serde_json::to_string(word)) {
+                    let _ = peer.say(&text);
+                }
+            };
+            self.figures = visitors::start(&self.app, &self.about, friend.to_string(), Box::new(say), self.tell.clone());
+        }
+        let ask = if let Job::Put { ask, .. } = &job { Some(*ask) } else { None };
+        let taken = self.figures.as_ref().is_some_and(|figures| figures.send(job).is_ok());
+        if let (false, Some(ask)) = (taken, ask) {
+            self.say(&FromHost::No { ask, why: Why::Failed });
         }
     }
 

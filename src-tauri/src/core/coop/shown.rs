@@ -15,8 +15,10 @@ pub const SHOWN: &[(Console, Way)] = &[];
 /// played, and the date as the interface shows it, "23 December 2026".
 pub const TRIED: &[(Console, &str, Way, &str)] = &[];
 
-/// Whether a friend can bring their own figures, in `Way::Two`.
-const OWN_FIGURES: bool = false;
+/// The consoles whose games a friend can bring their own figures to, in
+/// `Way::Two`. Each once a figure has gone to the host and come home with
+/// what it earned in a real game there.
+const OWN_FIGURES: &[Console] = &[];
 
 /// Shows every console and both ways in a debug build, to try one that isn't
 /// in `SHOWN` yet.
@@ -37,7 +39,7 @@ pub fn with_friend(console: Console, title: &str, portal: bool) -> Option<WithFr
     let all = cfg!(debug_assertions) && std::env::var_os(SHOW_ALL).is_some();
     let ways: Vec<Way> =
         [Way::Two, Way::Turns].into_iter().filter(|&way| all || SHOWN.contains(&(console, way))).collect();
-    offered(ways, TRIED, console, title, OWN_FIGURES && portal)
+    offered(ways, TRIED, console, title, (all || OWN_FIGURES.contains(&console)) && portal)
 }
 
 fn offered(

@@ -130,4 +130,8 @@ export type ToPage =
   | { t: "menu" }
   /// What is in the player's hands, null once the controller is out, and the
   /// place of the menu button on it.
-  | { t: "hands"; family: PadFamily | null; opener: string };
+  | { t: "hands"; family: PadFamily | null; opener: string }
+  /// The figures in the game, and this player's own among them by their files
+  /// here: without a slot while on the way in, `leaving` on the way home.
+  /// `said` is what came of the last thing asked.
+  | { t: "figures"; on: Slot[]; mine: { path: string; slot: number | null; leaving: boolean }[]; said: string | null };

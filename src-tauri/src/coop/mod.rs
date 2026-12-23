@@ -559,6 +559,7 @@ pub fn put_away(app: &AppHandle) {
             crate::omoio_log::line(&format!("The players from before a friend joined aren't back: {err}"));
         }
         strip::close(app);
+        visitors::tidy(app);
     }
 }
 

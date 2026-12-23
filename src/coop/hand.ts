@@ -61,6 +61,9 @@ export class Hand {
     const up = this.now[STICKS + 1] - 128;
     if (up > FAR) held.add("Up");
     if (up < -FAR) held.add("Down");
+    const right = this.now[STICKS] - 128;
+    if (right > FAR) held.add("Right");
+    if (right < -FAR) held.add("Left");
     return held;
   }
 

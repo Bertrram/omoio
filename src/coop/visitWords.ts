@@ -10,6 +10,8 @@ export interface Visit {
   host: string | null;
   title: string;
   way: Way | null;
+  /// This player can bring what they have saved into the game.
+  figures: boolean;
   turn: Turn;
   phase: Phase;
   /// Whether there is a picture, and whether the connection ever was.
@@ -28,6 +30,7 @@ export const start: Visit = {
   host: null,
   title: "",
   way: null,
+  figures: false,
   turn: "host",
   phase: "waiting",
   picture: false,
@@ -45,7 +48,7 @@ export function after(visit: Visit, word: FromHost): Visit {
     case "welcome":
       return { ...visit, met: true, host: shownText(word.name, 24) || "Friend", title: shownText(word.title, 120) };
     case "plays":
-      return word.way === "two" || word.way === "turns" ? { ...visit, way: word.way } : visit;
+      return word.way === "two" || word.way === "turns" ? { ...visit, way: word.way, figures: word.figures === true } : visit;
     case "phase":
       return ["waiting", "playing", "menu", "hidden", "away", "ending"].includes(word.now) ? { ...visit, phase: word.now } : visit;
     case "turn":
@@ -140,10 +143,11 @@ export function delayWords(ms: number | null): string {
   return ms > SLOW ? `Slow, ${ms} ms` : `${ms} ms`;
 }
 
-export type Pick = "back" | "ask" | "give" | "leave" | "stay";
+export type Pick = "back" | "own" | "ask" | "give" | "leave" | "stay";
 
-/// The card's lines, the first highlighted.
-export function cardLines(visit: Visit): [Pick, string][] {
+/// The card's lines, the first highlighted. `own` is what the line is called
+/// that opens what this player can bring.
+export function cardLines(visit: Visit, own: string): [Pick, string][] {
   const lines: [Pick, string][] = [
     ["back", "Back to the game"],
     ["leave", "Leave"],
@@ -151,5 +155,6 @@ export function cardLines(visit: Visit): [Pick, string][] {
   if (visit.way === "turns" && visit.phase !== "waiting") {
     lines.unshift(visit.turn === "friend" ? ["give", "Give it back"] : ["ask", "Ask for the controller"]);
   }
+  if (visit.figures && visit.phase !== "waiting") lines.unshift(["own", own]);
   return lines;
 }

@@ -20,7 +20,9 @@ import {
   onPortalMenu,
   portalClear,
   portalCreate,
+  onPortalGuests,
   portalFigures,
+  portalGuests,
   portalLoad,
   portalGame,
   portalMadeFigures,
@@ -340,6 +342,10 @@ let onPortal: string[] = [];
 /// A figure on the portal is known by its file: two files can carry one
 /// name, and the emulator names a file the user brought by its character.
 let slotFiles: ({ path: string; name: string } | null)[] = [];
+/// A friend's figures on the portal, by slot, for their pictures. Omoio
+/// calls them by the friend's name too, "Mia's Spyro", so none of them is
+/// taken for a figure of the player's own, and only the row takes them off.
+let guests = new Map<number, { id: number; variant: number }>();
 let mine: Figure[] = [];
 /// The swappers the user has put together of two, the last one first.
 let pairs: SwapperPair[] = [];
@@ -452,7 +458,12 @@ function placed(): { name: string; slot: number }[] {
 /// another figure than the one Omoio put there, no longer holds that file.
 function readPortal(names: string[]) {
   onPortal = names;
+  for (const slot of guests.keys()) if (!names[slot]) guests.delete(slot);
   slotFiles = names.map((name, slot) => (name && slotFiles[slot]?.name === name ? slotFiles[slot] : null));
+}
+
+async function readGuests() {
+  guests = new Map((await portalGuests().catch(() => [])).map(({ slot, ...figure }) => [slot, figure]));
 }
 
 /// The slot Omoio put the file at `path` in, or -1.
@@ -1286,10 +1297,11 @@ function renderHead(): HTMLElement {
   // the game's lightning stands for.
   let frame: HTMLElement | null = null;
   on.forEach((figure, index) => {
-    const known = offers.find((offer) => offer.name === figure.name);
+    const guest = guests.get(figure.slot);
+    const known = offers.find((offer) => (guest ? offer.id === guest.id && offer.variant === guest.variant : offer.name === figure.name));
     const button = node("button", zone === "portal" && index === chip ? "portal-chip sel" : "portal-chip");
     button.append(
-      mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)),
+      mark(known?.element ?? null, known?.kind ?? null, pictureOf(guest?.id ?? known?.id, guest?.variant ?? known?.variant)),
       node("span", "", calledIn(figure.slot))
     );
     if (unmanned && holds(figure.slot, "vehicle")) {
@@ -3070,6 +3082,7 @@ async function refresh() {
   const names = await reading;
   window.clearTimeout(slow);
   if (names) {
+    await readGuests();
     readPortal(names);
     if (notice === looking) notify(null);
   }
@@ -3459,7 +3472,8 @@ function playsIn(slot: number): boolean {
 async function clearPortal(everything: boolean): Promise<boolean> {
   for (const { slot, name } of filled()) {
     // A swapper's other half has come off with the first.
-    if (onPortal[slot] !== name || !(everything || playsIn(slot))) continue;
+    // A friend's own stay: a run decides only who the player plays with.
+    if (onPortal[slot] !== name || guests.has(slot) || !(everything || playsIn(slot))) continue;
     if (!(await takeOffSlot(slot, name))) return false;
   }
   return true;
@@ -3578,6 +3592,15 @@ async function show() {
     }
   }
 }
+
+/// A friend put one of theirs on or took it off while the menu is open.
+void onPortalGuests(async () => {
+  if (!shown || unavailable) return;
+  await readGuests();
+  const names = await inTurn(portalFigures).catch(() => null);
+  if (names) readPortal(names);
+  render();
+});
 
 void onPortalMenu((state) => {
   openedBy(state.family);

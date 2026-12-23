@@ -93,6 +93,7 @@ commands.allow = [
     "emulator_updates",
     "pad_input",
     "portal_figures",
+    "portal_guests",
     "portal_load",
     "portal_clear",
     "figure_pictures",

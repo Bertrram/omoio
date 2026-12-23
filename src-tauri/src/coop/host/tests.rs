@@ -47,6 +47,15 @@ impl Parts for Fake {
     fn say(&mut self, word: &FromHost) {
         self.0.lock().unwrap().said.push(word.clone());
     }
+    fn figures(&mut self, friend: &str, job: Job) {
+        self.did(match job {
+            Job::Put { ask, .. } => format!("put {ask} of {friend}"),
+            Job::Off { slot } => format!("off {slot}"),
+            Job::Have { slot, version } => format!("have {slot} {version}"),
+            Job::Again => "again".into(),
+            Job::End { stopping, hears } => format!("home, stopping {stopping}, hears {hears}"),
+        });
+    }
     fn send(&mut self, _: Setting, _: u32) {}
     fn capture(&mut self, window: isize, pid: u32) {
         self.did(format!("capture {window} of {pid}"));
@@ -678,4 +687,90 @@ fn the_host_is_told_once_when_the_friends_pad_has_gone_and_the_session_goes_on()
         assert_eq!(one.fake.0.lock().unwrap().states.len(), shown);
         assert!(one.state().step == Step::Playing);
     }
+}
+
+fn figure() -> crate::core::coop::words::Bytes1024 {
+    crate::core::coop::words::Bytes(Box::new([0; 1024]))
+}
+
+/// A friend who brought a figure into the game that is on.
+fn brought() -> Try {
+    let mut one = Try::new(Way::Two);
+    one.host.about.figures = true;
+    one.link(Place::Elsewhere);
+    one.arrives();
+    one.did();
+    one.said();
+    one.says(FromFriend::Put { ask: 1, figure: figure() });
+    assert!(one.said() == [FromHost::No { ask: 1, why: Why::GameEnded }] && one.did().is_empty(), "no game to put it in yet");
+    one.tell(Told::Game(ON));
+    one.says(FromFriend::Put { ask: 2, figure: figure() });
+    assert!(one.did().contains(&"put 2 of Mia".to_string()), "by the name in the code");
+    one
+}
+
+#[test]
+fn what_a_friend_brings_is_turned_away_where_it_is_not_offered() {
+    for way in [Way::Two, Way::Turns] {
+        let mut one = Try::playing(way);
+        one.did();
+        one.said();
+        one.says(FromFriend::Put { ask: 1, figure: figure() });
+        one.says(FromFriend::Make { ask: 2, id: 16, variant: 0 });
+        one.says(FromFriend::Off { slot: 0 });
+        one.says(FromFriend::Have { slot: 0, version: 1 });
+        assert!(one.said() == [FromHost::No { ask: 1, why: Why::Failed }, FromHost::No { ask: 2, why: Why::Failed }]);
+        assert!(one.did().is_empty());
+    }
+}
+
+/// However it ends, what the friend brought goes home first, and the session
+/// ends in time whether or not they say so.
+#[test]
+fn it_ends_once_what_the_friend_brought_is_home() {
+    for why in [Why::GameEnded, Why::Removed] {
+        let mut one = brought();
+        one.did();
+        one.said();
+        let (done, ended) = channel();
+        one.tell(Told::End(why, done));
+        let stopping = why == Why::GameEnded;
+        assert_eq!(one.did(), [format!("home, stopping {stopping}, hears true")]);
+        assert!(one.state().step == Step::Ending && one.said().is_empty() && ended.try_recv().is_err());
+        assert!(!one.presses(1), "the pad is at rest");
+        one.says(FromFriend::Put { ask: 3, figure: figure() });
+        one.says(FromFriend::Have { slot: 1, version: 4 });
+        assert_eq!(one.did(), ["have 1 4"], "nothing more comes in");
+        one.tell(Told::FiguresHome);
+        assert!(one.is_over() && one.said() == [FromHost::Bye { why }] && ended.try_recv().is_ok());
+        assert_eq!(one.did(), ["end after a word"]);
+
+        let mut slow = brought();
+        let (done, ended) = channel();
+        slow.tell(Told::End(why, done));
+        slow.wait(if stopping { 1_499 } else { 2_199 });
+        assert!(!slow.is_over());
+        slow.wait(1);
+        assert!(slow.is_over() && ended.try_recv().is_ok());
+    }
+}
+
+/// A friend who left, or is gone for a minute, can't say what they kept, so
+/// nothing is waited for.
+#[test]
+fn a_friend_who_is_gone_is_not_waited_for() {
+    let mut left = brought();
+    left.did();
+    left.says(FromFriend::Bye {});
+    assert!(left.is_over());
+    assert_eq!(left.did(), ["home, stopping false, hears false", "end"]);
+
+    let mut gone = brought();
+    gone.did();
+    gone.tell(Told::Heard(Heard::Down));
+    gone.wait(59_999);
+    assert!(!gone.is_over() && gone.did().is_empty(), "it stays where it is while the line may come back");
+    gone.wait(1);
+    assert!(gone.is_over());
+    assert_eq!(gone.did(), ["home, stopping false, hears false", "end"]);
 }

@@ -22,6 +22,7 @@ impl Parts for Fake {
         match message {
             ToPage::Open { port, epoch, fingerprint, .. } => world.did.push(format!("open {epoch} on {port} for {}", &fingerprint[..5])),
             ToPage::Say { text } => world.said.push(words::from_friend(&text).unwrap()),
+            ToPage::Figures { mine, .. } => world.did.push(format!("{} with the host", mine.len())),
             _ => panic!("the pad and the button don't come this way"),
         }
     }
@@ -51,7 +52,7 @@ struct Try {
 impl Try {
     fn new() -> Try {
         let (fake, now) = (Fake::default(), Instant::now());
-        Try { friend: Friend::new(fake.clone(), Name::clean("Mia"), now), fake, now }
+        Try { friend: Friend::new(fake.clone(), Name::clean("Mia"), None, now), fake, now }
     }
 
     fn linked(code: Option<&str>) -> Try {
@@ -261,4 +262,75 @@ fn the_page_can_pass_on_nothing_but_the_hosts_words() {
         one.tell(Told::Word(text.into()));
     }
     assert!(one.state() == before);
+}
+
+/// One figure is with the host, in slot 1.
+fn brought(name: &str) -> (Try, std::path::PathBuf) {
+    use crate::core::figure_data::tests::made;
+    let data = super::super::visitors::tests::scratch(&format!("friend-{name}"));
+    let path = data.join("figures").join("Bash.sky");
+    std::fs::create_dir_all(data.join("figures")).unwrap();
+    std::fs::write(&path, made(4, 0)).unwrap();
+    let mut one = Try::ready();
+    one.friend.trip = Some(Trip::new(data.clone()));
+    one.tell(Told::Put(path.clone()));
+    assert!(one.friend.trip.as_ref().unwrap().is_home(), "not offered in this game");
+    one.hears(FromHost::Plays { way: Way::Two, figures: true });
+    one.tell(Told::Put(path.clone()));
+    assert!(one.friend.trip.as_ref().unwrap().is_home(), "no game yet");
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    one.said();
+    one.tell(Told::Put(path.clone()));
+    assert!(matches!(one.said()[..], [FromFriend::Put { ask: 1, .. }]));
+    one.hears(FromHost::Done { ask: 1, slot: 1 });
+    one.did();
+    (one, data)
+}
+
+#[test]
+fn leaving_waits_until_everything_is_home() {
+    use crate::core::coop::words::Bytes;
+    use crate::core::figure_data::tests::made;
+    let (mut one, data) = brought("leaves");
+    let (done, ended) = channel();
+    one.tell(Told::End(done));
+    assert!(one.said() == [FromFriend::Off { slot: 1 }] && ended.try_recv().is_err());
+    let mut better = made(4, 0);
+    better[0x80] = 5;
+    one.hears(FromHost::Version { slot: 1, version: 1, last: true, figure: Bytes(Box::new(better)) });
+    assert!(one.said() == [FromFriend::Have { slot: 1, version: 1 }, FromFriend::Bye {}]);
+    assert!(one.friend.over && ended.try_recv().is_ok());
+    assert_eq!(std::fs::read(data.join("figures").join("Bash.sky")).unwrap(), better);
+
+    // A host who doesn't answer is waited for only so long.
+    let (mut one, silent) = brought("silent");
+    let (done, ended) = channel();
+    one.tell(Told::End(done));
+    one.wait(2_199);
+    assert!(!one.friend.over);
+    one.wait(1);
+    assert!(one.friend.over && ended.try_recv().is_ok());
+    assert_eq!(std::fs::read(silent.join("figures").join("Bash.sky")).unwrap(), made(4, 0));
+
+    // And one who ends it isn't.
+    let (mut one, ends) = brought("ends");
+    one.hears(FromHost::Bye { why: Why::GameEnded });
+    assert!(one.friend.over && one.did() == ["0 with the host", "end"]);
+    for data in [data, silent, ends] {
+        let _ = std::fs::remove_dir_all(data);
+    }
+}
+
+/// The answer to a figure was lost with the line, so it is sent again.
+#[test]
+fn what_was_not_answered_is_said_again_on_a_new_connection() {
+    let (mut one, data) = brought("again");
+    let other = data.join("figures").join("Other.sky");
+    std::fs::write(&other, crate::core::figure_data::tests::made(5, 0)).unwrap();
+    one.tell(Told::Put(other));
+    one.said();
+    one.setup(2);
+    one.hears(FromHost::Welcome { v: VERSION, name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() });
+    assert!(matches!(one.said()[..], [FromFriend::Hello { .. }, FromFriend::Put { ask: 2, .. }]));
+    let _ = std::fs::remove_dir_all(data);
 }

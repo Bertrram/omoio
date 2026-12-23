@@ -1,9 +1,11 @@
 import "./styles/tokens.css";
+import "./styles/elements.css";
 import "./styles/visit.css";
 import { visitAnswer, visitAskTurn, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, type PadFamily } from "./api";
 import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
 import { nameOf } from "./components/padNames";
+import { figureMenu, HOME_FIRST, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
 import type { FromHost, ToPage } from "./coop/types";
@@ -57,6 +59,7 @@ let height = 0;
 let slowFor = 0;
 let firstPicture = 0;
 let soundKnown = false;
+let figures: Figures = NONE;
 
 const hand = new Hand();
 const line = link(video, last, audio, hand, {
@@ -101,6 +104,12 @@ function told(message: ToPage) {
       change({ pad: message.family !== null });
       drawBar();
       break;
+    case "figures":
+      figures = message;
+      if (card?.menu) card.menu.told(message);
+      else if (message.said && !visit.ended) note(message.said);
+      if (visit.ended) draw();
+      break;
   }
 }
 
@@ -115,7 +124,7 @@ function heard(word: FromHost, text: string) {
   }
   // The card's first line is now another, and a press on its way to the old
   // one must not land on it.
-  if (card && (visit.turn !== before.turn || visit.way !== before.way) && !card.leaving) openCard("back");
+  if (card && (visit.turn !== before.turn || visit.way !== before.way) && !card.leaving && !card.menu) openCard("back");
   draw();
 }
 
@@ -194,14 +203,15 @@ function draw() {
 
   const stands = over(visit);
   view.classList.toggle("covered", stands !== null);
-  const key = JSON.stringify([stands, visit.ended]);
+  const home = visit.ended ? figures.said : null;
+  const key = JSON.stringify([stands, visit.ended, home]);
   if (key === overNow) return;
   overNow = key;
   overBox.hidden = stands === null;
   overBox.replaceChildren();
   if (!stands) return;
   overBox.append(node("p", "visit-over-title", stands.title));
-  if (stands.line) overBox.append(node("p", "visit-over-line", stands.line));
+  for (const line of [stands.line, home]) if (line) overBox.append(node("p", "visit-over-line", line));
   if (stands.button) {
     const button = node("button", visit.ended ? "visit-line sel" : "visit-line", stands.button);
     button.onclick = () => (visit.ended ? leave() : openCard("back", true));
@@ -218,7 +228,7 @@ function note(words: string) {
 
 // ---- the card ----
 
-let card: { box: HTMLElement; rows: HTMLElement[]; picks: Pick[]; at: number; leaving: boolean } | null = null;
+let card: { box: HTMLElement; rows: HTMLElement[]; picks: Pick[]; at: number; leaving: boolean; menu?: FigureMenu } | null = null;
 let held = new Set<string>();
 let movedAt = 0;
 let repeats = false;
@@ -232,7 +242,7 @@ function openCard(first?: Pick, leaving = false) {
         ["leave", "Leave"],
         ["stay", "Cancel"],
       ]
-    : cardLines(visit);
+    : cardLines(visit, MENU);
   const host = visit.host;
   const title = leaving ? "Leave the game?" : host ? `On ${host}'s PC` : "On a friend's PC";
   const box = node("div", "visit-card-back");
@@ -241,7 +251,7 @@ function openCard(first?: Pick, leaving = false) {
   inner.setAttribute("aria-modal", "true");
   inner.setAttribute("aria-label", title);
   inner.append(node("h1", "visit-card-title", title));
-  if (leaving) inner.append(node("p", "visit-card-line", `${host ?? "Your friend"} plays on. You need a new code to come back.`));
+  if (leaving) inner.append(node("p", "visit-card-line", `${host ?? "Your friend"} plays on. You need a new code to come back.${figures.mine.length > 0 ? ` ${HOME_FIRST}` : ""}`));
   const rows = lines.map(([, words], at) => {
     const row = node("button", "visit-line", words);
     row.onclick = (event) => {
@@ -264,6 +274,29 @@ function openCard(first?: Pick, leaving = false) {
   held = hand.held(performance.now());
   repeats = false;
   select(Math.max(0, picks.indexOf(leaving ? "stay" : (first ?? picks[0]))));
+  draw();
+}
+
+/// The portal menu, in the card's place.
+function openMenu() {
+  card?.box.remove();
+  const box = node("div", "visit-card-back");
+  const inner = node("div", "visit-card wide");
+  inner.setAttribute("role", "dialog");
+  inner.setAttribute("aria-modal", "true");
+  inner.setAttribute("aria-label", MENU);
+  const does = node("span", "");
+  const menuDoes = () => card?.menu?.does() ?? "Put on";
+  const menu = figureMenu(figures, visit, () => (does.textContent = menuDoes()), note);
+  const hints = node("p", "visit-hints");
+  hints.append(node("kbd", "visit-cap", named("South")), does, node("kbd", "visit-cap", named("East")), "Back");
+  inner.append(node("h1", "visit-card-title", MENU), menu.box, hints);
+  box.append(inner);
+  view.append(box);
+  card = { box, rows: [], picks: [], at: 0, leaving: false, menu };
+  does.textContent = menuDoes();
+  held = hand.held(performance.now());
+  repeats = false;
   draw();
 }
 
@@ -293,6 +326,7 @@ function pick() {
     else openCard("back", true);
     return;
   }
+  if (what === "own") return openMenu();
   closeCard();
   if (what === "give") visitGiveBack().catch(() => note("Omoio couldn't give it back. Try again."));
   if (what === "ask") ask();
@@ -315,6 +349,9 @@ function ask() {
 function press(place: string) {
   if (visit.ended) {
     if (place === "South" && performance.now() - endedAt > READ_FIRST) leave();
+  } else if (card?.menu) {
+    if (place === "East") openCard("own");
+    else card.menu.press(place);
   } else if (place === "Up" || place === "Down") select((card?.at ?? 0) + (place === "Up" ? -1 : 1));
   else if (place === "South") pick();
   else if (place === "East") closeCard();
@@ -331,7 +368,7 @@ function readCard() {
       movedAt = now;
       repeats = false;
       press(place);
-    } else if ((place === "Up" || place === "Down") && now - movedAt > (repeats ? REPEAT_EVERY : REPEAT_AFTER)) {
+    } else if (["Up", "Down", "Left", "Right"].includes(place) && now - movedAt > (repeats ? REPEAT_EVERY : REPEAT_AFTER)) {
       movedAt = now;
       repeats = true;
       press(place);
@@ -340,7 +377,7 @@ function readCard() {
   held = down;
 }
 
-const KEYS: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", Enter: "South", Escape: "East" };
+const KEYS: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "South", Escape: "East" };
 
 document.addEventListener("keydown", (event) => {
   // Windows' own, such as Alt with F4.

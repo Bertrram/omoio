@@ -14,6 +14,7 @@ pub(super) use real::{start, Kind};
 use super::capture::View;
 use super::meeting::{HostSays, Press};
 use super::path::Heard;
+use super::visitors::Job;
 use super::peer::{Said, Tries};
 use super::xbox_pad::Out;
 use super::{hold, pad_out_says, unreadable, Trouble, INVITE_LASTS, SLOW_MS, WAITS};
@@ -39,6 +40,12 @@ const SILENT: Duration = Duration::from_secs(3);
 /// How long until the friend can ask for the controller again, and how long
 /// the host is shown that they did.
 const ASKS_AGAIN: Duration = Duration::from_secs(30);
+
+/// How long the session waits for what the friend has in the game to get
+/// home, before it ends. All of an end fits in `ENDS_IN`, and before a game
+/// is closed there is less to wait for (visitors.rs).
+const HOME_IN: Duration = Duration::from_millis(2_200);
+const HOME_IN_STOPPING: Duration = Duration::from_millis(1_500);
 
 /// How often the thread looks at what time alone changes.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
@@ -72,6 +79,8 @@ pub(super) enum Told {
     /// Why the pad plugged in for the friend isn't in the game, or that it is
     /// back.
     PadOut(Option<Out>),
+    /// Nothing the friend brought is in the game or on this PC any more.
+    FiguresHome,
     /// Ends the session, and says when that is done.
     End(Why, Sender<()>),
 }
@@ -111,6 +120,8 @@ pub(super) trait Parts: Send {
     fn meet(&mut self, ufrag: &str, pass: &str);
     fn disconnect(&mut self);
     fn say(&mut self, word: &FromHost);
+    /// Hands on what is to be done with what the friend brought.
+    fn figures(&mut self, friend: &str, job: Job);
     fn send(&mut self, setting: Setting, kbps: u32);
     /// Starts the picture and sound, in place of any before. What came of it
     /// is told (`Told::Sending`).
@@ -170,6 +181,17 @@ pub(super) struct Host<P> {
     /// When `state.seconds_left` runs out, for a code.
     until: Option<Instant>,
     shown: Option<CoopState>,
+    /// The friend has brought something into the game.
+    brought: bool,
+    ending: Option<Ending>,
+}
+
+/// The session ends once what the friend brought is home.
+struct Ending {
+    why: Option<Why>,
+    problem: Option<Problem>,
+    done: Vec<Sender<()>>,
+    until: Option<Instant>,
 }
 
 impl<P: Parts> Host<P> {
@@ -186,7 +208,7 @@ impl<P: Parts> Host<P> {
             figures: about.figures,
             ..CoopState::default()
         };
-        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: None, state, until: None, shown: None };
+        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: None, state, until: None, shown: None, brought: false, ending: None };
         host.look(Instant::now());
         host
     }
@@ -204,6 +226,9 @@ impl<P: Parts> Host<P> {
     }
 
     fn hear(&mut self, told: Told, now: Instant) {
+        if self.ending.is_some() {
+            return self.hear_at_the_end(told);
+        }
         match told {
             Told::Says(HostSays::Code { code, until, after }) => {
                 self.state.step = Step::Inviting;
@@ -280,8 +305,42 @@ impl<P: Parts> Host<P> {
             Told::End(why, done) => {
                 let problem = (why == Why::GameEnded).then(|| self.without_a_friend()).flatten();
                 self.over(Some(why), problem);
-                let _ = done.send(());
+                match self.ending.as_mut() {
+                    Some(ending) => ending.done.push(done),
+                    None => {
+                        let _ = done.send(());
+                    }
+                }
             }
+            Told::FiguresHome => {}
+        }
+    }
+
+    /// While the session ends, only what brings that on is heard.
+    fn hear_at_the_end(&mut self, told: Told) {
+        let Stage::Linked(linked) = &self.stage else { return };
+        match told {
+            Told::FiguresHome => self.finish(),
+            Told::Said(epoch, Said::Ctl(text)) if epoch == linked.epoch => match words::from_friend(&text) {
+                Some(FromFriend::Have { slot, version }) => {
+                    let name = linked.name.clone();
+                    self.parts.figures(&name, Job::Have { slot, version });
+                }
+                Some(FromFriend::Ping { n, at }) => {
+                    let host_at = self.parts.clock_us();
+                    self.parts.say(&FromHost::Pong { n, at, host_at });
+                }
+                // Nobody is left to say what they kept.
+                Some(FromFriend::Bye {}) => self.finish(),
+                _ => {}
+            },
+            Told::Heard(Heard::Bye | Heard::Down) => self.finish(),
+            Told::End(_, done) => {
+                if let Some(ending) = &mut self.ending {
+                    ending.done.push(done);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -459,6 +518,10 @@ impl<P: Parts> Host<P> {
                     title: about.title.clone(),
                 });
                 self.parts.say(&FromHost::Plays { way: about.way, figures: about.figures });
+                if about.figures {
+                    let name = linked.name.clone();
+                    self.parts.figures(&name, Job::Again);
+                }
             }
             FromFriend::Bye {} => self.left(),
             _ if !linked.here => {}
@@ -478,6 +541,22 @@ impl<P: Parts> Host<P> {
                 // flicker.
                 linked.slow = ms > SLOW_MS || (linked.slow && ms > SLOW_MS * 4 / 5);
                 self.state.delay_ms = Some(ms);
+            }
+            FromFriend::Put { ask, figure } if self.about.figures => {
+                if !matches!(self.game, Game::On { .. }) {
+                    return self.parts.say(&FromHost::No { ask, why: Why::GameEnded });
+                }
+                self.brought = true;
+                let name = linked.name.clone();
+                self.parts.figures(&name, Job::Put { ask, figure });
+            }
+            FromFriend::Off { slot } if self.brought => {
+                let name = linked.name.clone();
+                self.parts.figures(&name, Job::Off { slot });
+            }
+            FromFriend::Have { slot, version } if self.brought => {
+                let name = linked.name.clone();
+                self.parts.figures(&name, Job::Have { slot, version });
             }
             FromFriend::Put { ask, .. } | FromFriend::Make { ask, .. } => {
                 self.parts.say(&FromHost::No { ask, why: Why::Failed });
@@ -499,6 +578,13 @@ impl<P: Parts> Host<P> {
 
     /// What time alone changes, and what follows from everything heard.
     fn look(&mut self, now: Instant) {
+        if let Some(ending) = &mut self.ending {
+            let wait = if ending.why == Some(Why::GameEnded) { HOME_IN_STOPPING } else { HOME_IN };
+            if now >= *ending.until.get_or_insert(now + wait) {
+                self.finish();
+            }
+            return;
+        }
         match &self.stage {
             Stage::Over => return,
             Stage::Long(_, until) | Stage::Replied(_, _, until) if now >= *until => {
@@ -607,8 +693,30 @@ impl<P: Parts> Host<P> {
     }
 
     /// Ends the session, with a last word to a friend who is here, and leaves
-    /// `problem` for the host to read. The friend's pad is at rest first.
+    /// `problem` for the host to read. The friend's pad is at rest first, and
+    /// what they brought into the game goes home before the word.
     fn over(&mut self, why: Option<Why>, problem: Option<Problem>) {
+        if self.ending.is_some() {
+            return;
+        }
+        let here = why.is_some() && matches!(&self.stage, Stage::Linked(linked) if linked.here && linked.up);
+        let stopping = why == Some(Why::GameEnded);
+        self.ending = Some(Ending { why, problem, done: Vec::new(), until: None });
+        if let (true, Stage::Linked(linked)) = (self.brought, &self.stage) {
+            let name = linked.name.clone();
+            self.parts.figures(&name, Job::End { stopping, hears: here });
+            if here {
+                self.pad.hush(true);
+                hold(&self.turns).pass(Turn::Host);
+                self.state.step = Step::Ending;
+                return self.show();
+            }
+        }
+        self.finish();
+    }
+
+    fn finish(&mut self) {
+        let Some(Ending { why, problem, done, .. }) = self.ending.take() else { return };
         let stage = std::mem::replace(&mut self.stage, Stage::Over);
         if matches!(stage, Stage::Over) {
             return;
@@ -625,6 +733,9 @@ impl<P: Parts> Host<P> {
         self.parts.end(last.is_some());
         self.state = CoopState { side: problem.is_some().then_some(Who::Host), problem, ..CoopState::default() };
         self.show();
+        for done in done {
+            let _ = done.send(());
+        }
     }
 }
 

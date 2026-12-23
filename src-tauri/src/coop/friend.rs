@@ -10,6 +10,7 @@ mod real;
 
 pub(super) use real::{close_window, left_by_window, player, start, Code, Page};
 
+use super::away::Trip;
 use super::path::Heard;
 use super::{INVITE_LASTS, SLOW_MS, WAITS};
 use crate::core::console::Console;
@@ -18,6 +19,7 @@ use crate::core::coop::code::{Fingerprint, Name};
 use crate::core::coop::state::{CoopState, Line, Problem, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
 use crate::core::coop::words::{self, FromFriend, FromHost, Phase, Why, VERSION};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -27,6 +29,10 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// The host is told how long a press takes to show no more often than this.
 /// The page says it every second.
 const DELAY_EVERY: Duration = Duration::from_millis(900);
+
+/// How long the session waits for what this player has in the game to come
+/// back, before it leaves. Within `ENDS_IN`, which whoever asked waits.
+const HOME_IN: Duration = Duration::from_millis(2_200);
 
 /// What reaches the thread.
 pub(super) enum Told {
@@ -45,6 +51,10 @@ pub(super) enum Told {
     Delay(u32),
     AskTurn,
     GiveBack,
+    /// Puts something of this player's own in the game, by its file here, or
+    /// takes it back.
+    Put(PathBuf),
+    Off(PathBuf),
     /// Ends the session, and says when that is done.
     End(Sender<()>),
 }
@@ -92,11 +102,20 @@ pub(super) struct Friend<P> {
     told_delay: Option<Instant>,
     state: CoopState,
     shown: Option<CoopState>,
+    trip: Option<Trip>,
+    leaving: Option<Leaving>,
     over: bool,
 }
 
+/// This side ends the session once everything of this player's is home.
+struct Leaving {
+    problem: Option<Problem>,
+    done: Vec<Sender<()>>,
+    until: Option<Instant>,
+}
+
 impl<P: Parts> Friend<P> {
-    pub fn new(parts: P, me: Name, now: Instant) -> Friend<P> {
+    pub fn new(parts: P, me: Name, trip: Option<Trip>, now: Instant) -> Friend<P> {
         let state = CoopState { side: Some(Who::Friend), step: Step::Connecting, ..CoopState::default() };
         let mut friend = Friend {
             parts,
@@ -111,6 +130,8 @@ impl<P: Parts> Friend<P> {
             told_delay: None,
             state,
             shown: None,
+            trip,
+            leaving: None,
             over: false,
         };
         friend.look(now);
@@ -162,9 +183,26 @@ impl<P: Parts> Friend<P> {
             }
             Told::AskTurn => self.say(&FromFriend::AskTurn {}),
             Told::GiveBack => self.say(&FromFriend::GiveBack {}),
+            Told::Put(path) => {
+                // Only what the host said can be there, and only in a game
+                // that is on.
+                if self.state.figures && self.state.step == Step::Playing && self.leaving.is_none() {
+                    let word = self.trip.as_mut().and_then(|trip| trip.put(&path));
+                    self.answer(word);
+                }
+            }
+            Told::Off(path) => {
+                let word = self.trip.as_mut().and_then(|trip| trip.off(&path));
+                self.answer(word);
+            }
             Told::End(done) => {
                 self.over(true, None);
-                let _ = done.send(());
+                match self.leaving.as_mut() {
+                    Some(leaving) => leaving.done.push(done),
+                    None => {
+                        let _ = done.send(());
+                    }
+                }
             }
         }
     }
@@ -172,6 +210,16 @@ impl<P: Parts> Friend<P> {
     fn say(&mut self, word: &FromFriend) {
         if let Ok(text) = serde_json::to_string(word) {
             self.parts.page(ToPage::Say { text });
+        }
+    }
+
+    /// Says `word`, when there is one, and shows how things are now.
+    fn answer(&mut self, word: Option<FromFriend>) {
+        if let Some(word) = word {
+            self.say(&word);
+        }
+        if let Some(trip) = &self.trip {
+            self.parts.page(trip.shown());
         }
     }
 
@@ -220,6 +268,9 @@ impl<P: Parts> Friend<P> {
                     self.state.step = Step::Ready;
                     self.state.line = Some(Line::Good);
                 }
+                for word in self.trip.as_mut().map(Trip::again).unwrap_or_default() {
+                    self.say(&word);
+                }
             }
             FromHost::Plays { way, figures } => {
                 self.state.way = Some(way);
@@ -244,13 +295,22 @@ impl<P: Parts> Friend<P> {
                 };
                 self.over(false, Some(Problem { text, can: Vec::new() }));
             }
-            // The rest is about what is in the game, which the page shows.
-            _ => {}
+            word => {
+                let answer = self.trip.as_mut().and_then(|trip| trip.hear(&word, &name));
+                self.answer(answer);
+            }
         }
     }
 
     fn look(&mut self, now: Instant) {
         if self.over {
+            return;
+        }
+        if let Some(leaving) = &mut self.leaving {
+            let late = now >= *leaving.until.get_or_insert(now + HOME_IN);
+            if late || self.down.is_some() || self.trip.as_ref().is_none_or(Trip::is_home) {
+                self.leave(true);
+            }
             return;
         }
         if let Some(linked) = &self.linked {
@@ -300,10 +360,31 @@ impl<P: Parts> Friend<P> {
         }
     }
 
-    /// Ends the session. `mine` when this side ends it, and says so.
+    /// Ends the session. `mine` when this side ends it, and says so once what
+    /// this player has in the game is back.
     fn over(&mut self, mine: bool, problem: Option<Problem>) {
-        if std::mem::replace(&mut self.over, true) {
+        if self.over || (self.leaving.is_some() && mine) {
             return;
+        }
+        let reached = mine && self.welcome && self.down.is_none();
+        let away = self.trip.as_ref().is_some_and(|trip| !trip.is_home());
+        let done = self.leaving.take().map(|leaving| leaving.done).unwrap_or_default();
+        self.leaving = Some(Leaving { problem, done, until: None });
+        if reached && away {
+            for word in self.trip.as_mut().map(Trip::leave).unwrap_or_default() {
+                self.say(&word);
+            }
+            return;
+        }
+        self.leave(mine);
+    }
+
+    fn leave(&mut self, mine: bool) {
+        let Some(Leaving { problem, done, .. }) = self.leaving.take() else { return };
+        self.over = true;
+        if let Some(trip) = &mut self.trip {
+            trip.end();
+            self.parts.page(trip.shown());
         }
         let say = mine && self.welcome;
         if say {
@@ -312,6 +393,9 @@ impl<P: Parts> Friend<P> {
         self.parts.end(say);
         self.state = CoopState { side: problem.is_some().then_some(Who::Friend), problem, ..CoopState::default() };
         self.show();
+        for done in done {
+            let _ = done.send(());
+        }
     }
 }
 

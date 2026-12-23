@@ -259,6 +259,24 @@ pub async fn visit_give_back(app: AppHandle) -> Result<(), String> {
     to_friend(&app, ToFriend::GiveBack)
 }
 
+/// What this player has saved that the host's game takes.
+#[tauri::command]
+pub async fn visit_figures(app: AppHandle) -> Result<Vec<super::away::Own>, String> {
+    aside(move || Ok(super::away::own(&app))).await
+}
+
+/// Puts one of those in the game, and takes one back. What came of it is said
+/// over the page's channel (`ToPage::Figures`).
+#[tauri::command]
+pub async fn visit_put(app: AppHandle, path: String) -> Result<(), String> {
+    to_friend(&app, ToFriend::Put(path.into()))
+}
+
+#[tauri::command]
+pub async fn visit_off(app: AppHandle, path: String) -> Result<(), String> {
+    to_friend(&app, ToFriend::Off(path.into()))
+}
+
 /// The friend leaves, or closes the window once it is over.
 #[tauri::command]
 pub async fn visit_leave(app: AppHandle) -> Result<(), String> {

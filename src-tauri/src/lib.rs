@@ -27,6 +27,7 @@ mod pad_driver;
 mod pads;
 mod figure_pictures;
 mod fps_counter;
+mod portal_lock;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
@@ -163,6 +164,8 @@ pub fn run() {
             commands::tidy_unpacking(app.handle());
             commands::finish_moving_saves(app.handle());
             own_folders::mark(app.handle());
+            coop::visitors::tidy(app.handle());
+            coop::away::take_in(app.handle());
             controllers::put_back_left_behind(app.handle());
             Ok(())
         })
@@ -215,6 +218,9 @@ pub fn run() {
             coop::commands::visit_ask_turn,
             coop::commands::visit_give_back,
             coop::commands::visit_leave,
+            coop::commands::visit_figures,
+            coop::commands::visit_put,
+            coop::commands::visit_off,
             pad_driver::driver_state,
             pad_driver::driver_install,
             pad_driver::driver_cancel,
@@ -295,6 +301,7 @@ pub fn run() {
             commands::portal_figures,
             commands::portal_load,
             commands::portal_clear,
+            portal_lock::portal_guests,
             commands::skylanders_collection,
             commands::skylander_upgrades,
             runs::game_modes,

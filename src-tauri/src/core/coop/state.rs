@@ -7,6 +7,7 @@
 
 use super::stopped;
 use super::turns::{Turn, Way};
+use super::words::Slot;
 use crate::core::console::Console;
 use serde::Serialize;
 
@@ -133,6 +134,20 @@ pub enum ToPage {
     /// none once the controller is out. `opener` is the menu button's place
     /// on it, such as "Guide".
     Hands { family: Option<String>, opener: String },
+    /// The figures in the game, and which of them are this player's own: said
+    /// at each change. `said` is what came of the last thing asked.
+    Figures { on: Vec<Slot>, mine: Vec<Mine>, said: Option<String> },
+}
+
+/// One of this player's own figures while it is with the host.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Mine {
+    /// Its file here.
+    pub path: String,
+    /// Not there until the host has put it on.
+    pub slot: Option<u8>,
+    /// Asked back.
+    pub leaving: bool,
 }
 
 #[cfg(test)]
@@ -166,6 +181,11 @@ mod tests {
         assert_eq!(serde_json::to_string(&pad).unwrap(), r#"{"t":"pad","bytes":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"#);
         assert_eq!(serde_json::to_string(&ToPage::Menu {}).unwrap(), r#"{"t":"menu"}"#);
         let hands = ToPage::Hands { family: None, opener: "Guide".into() };
+        let mine = Mine { path: "a".into(), slot: None, leaving: false };
+        assert_eq!(
+            serde_json::to_string(&ToPage::Figures { on: Vec::new(), mine: vec![mine], said: None }).unwrap(),
+            r#"{"t":"figures","on":[],"mine":[{"path":"a","slot":null,"leaving":false}],"said":null}"#
+        );
         assert_eq!(serde_json::to_string(&hands).unwrap(), r#"{"t":"hands","family":null,"opener":"Guide"}"#);
     }
 }
