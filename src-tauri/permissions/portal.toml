@@ -10,6 +10,8 @@ commands.allow = [
     "coop_cancel",
     "coop_card",
     "coop_dont",
+    "coop_duel",
+    "coop_duel_put_on",
     "coop_let_in",
     "coop_remove",
     "coop_state",

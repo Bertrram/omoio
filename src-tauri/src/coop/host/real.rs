@@ -8,6 +8,7 @@ use crate::coop::meeting::{self, Press};
 use crate::coop::path::{Heard, Path};
 use crate::coop::peer::{Keys, Out, Peer, Said};
 use crate::coop::sound::sound;
+use crate::coop::lender::{self, Lend};
 use crate::coop::visitors::{self, Job};
 use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, NO_ADDRESS};
 use crate::core::coop::code::{self, Fingerprint, Invite, Place, Reply};
@@ -64,6 +65,7 @@ pub(in crate::coop) fn start(
         short: kind == Kind::Short,
         about: about.clone(),
         figures: None,
+        lender: None,
     };
     let way = parts.way.clone();
     let (telling, whose) = (tell.clone(), about.clone());
@@ -201,6 +203,9 @@ struct Real {
     about: About,
     /// What looks after what the friend brought, from the first of it on.
     figures: Option<Sender<Job>>,
+    /// Puts a duel's figures on, from the first of them on. Once this is
+    /// dropped it takes them off and ends.
+    lender: Option<Sender<Lend>>,
 }
 
 impl Parts for Real {
@@ -275,6 +280,11 @@ impl Parts for Real {
         if let (false, Some(ask)) = (taken, ask) {
             self.say(&FromHost::No { ask, why: Why::Failed });
         }
+    }
+
+    fn lend(&mut self, friend: &str, lend: Lend) {
+        let lender = self.lender.get_or_insert_with(|| lender::start(&self.app, friend.to_string(), self.tell.clone()));
+        let _ = lender.send(lend);
     }
 
     fn send(&mut self, setting: Setting, kbps: u32) {

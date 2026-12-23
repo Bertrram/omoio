@@ -23,6 +23,7 @@ pub mod encode;
 mod friend;
 pub mod heard;
 mod host;
+mod lender;
 pub mod meeting;
 pub mod path;
 pub mod peer;
@@ -445,6 +446,7 @@ fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::Abou
     if encode::makers().is_empty() {
         return Err(Trouble::NoEncoder.says().into());
     }
+    let duels = shown::duels(game.console, &game.title, way, crate::commands::has_portal_menu(app, backend, &game));
     let about = host::About {
         me: my_name(app),
         console: game.console,
@@ -452,6 +454,7 @@ fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::Abou
         title: game.title,
         way,
         figures: offered.figures && way == Way::Two,
+        duels,
         seat: seat.plays_with,
     };
     Ok((about, kept))
@@ -842,7 +845,7 @@ mod tests {
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
                 if path.is_dir() {
                     folders.push(path);
-                } else if !["away.rs", "visitors.rs", "tests.rs", "standin.rs", "real.rs"].contains(&name.as_str())
+                } else if !["away.rs", "lender.rs", "visitors.rs", "tests.rs", "standin.rs", "real.rs"].contains(&name.as_str())
                     || (name == "real.rs" && !path.to_string_lossy().contains("meeting"))
                 {
                     let text = std::fs::read_to_string(&path).unwrap();

@@ -237,7 +237,7 @@ pub struct Progress {
 
 /// Which of its two upgrade paths it took. No public source ties a path's
 /// name to this bit, so it goes by the side it is shown on in the game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Path {
     Left,

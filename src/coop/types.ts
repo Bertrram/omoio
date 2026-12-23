@@ -1,4 +1,4 @@
-import type { Console, PadFamily } from "../api";
+import type { Console, FigureElement, PadFamily } from "../api";
 
 /// The friend is player 2, or the two pass player 1's controller between
 /// them. `Way` in src-tauri/src/core/coop/turns.rs.
@@ -53,6 +53,10 @@ export interface CoopState {
   asked: boolean;
   /// The friend can bring figures of their own.
   figures: boolean;
+  /// The host can offer a duel in the running game.
+  duels: boolean;
+  /// The duel on the host's PC. The friend's comes to its page (`ToPage`).
+  duel?: Duel;
   line?: "good" | "slow" | "lost";
   /// From a press on the friend's pad to the picture that shows it.
   delayMs?: number;
@@ -134,4 +138,58 @@ export type ToPage =
   /// The figures in the game, and this player's own among them by their files
   /// here: without a slot while on the way in, `leaving` on the way home.
   /// `said` is what came of the last thing asked.
-  | { t: "figures"; on: Slot[]; mine: { path: string; slot: number | null; leaving: boolean }[]; said: string | null };
+  | { t: "figures"; on: Slot[]; mine: { path: string; slot: number | null; leaving: boolean }[]; said: string | null }
+  /// The duel this player is in, at each change, or none.
+  | { t: "duel"; now: Duel | null };
+
+// ---- a duel ----
+
+export interface DuelCard {
+  id: number;
+  /// A swapper's other half, for its picture.
+  bottom: number | null;
+  name: string;
+  element: FigureElement | null;
+}
+
+export type DuelAnswer = "won" | "lost" | "draw";
+
+/// A duel as one player may see it, `DuelShown` in
+/// src-tauri/src/core/coop/state.rs with `Shown` in duel_table.rs. Every pair
+/// is the host's, then the friend's.
+export interface Duel {
+  game: "spyro" | "giants" | "swapforce";
+  format: "two-random" | "one-of-three";
+  /// This player's place in the pairs.
+  me: number;
+  stage: "banning" | "picking" | "placing" | "fighting" | "over";
+  end: "won" | "no-winner" | "left" | "broken" | "lost" | null;
+  /// Who won, or who left or whose roll was wrong.
+  who: number | null;
+  round: number;
+  /// How often the two didn't agree on this match.
+  asked: number;
+  startedOver: boolean;
+  banned: boolean[];
+  bans: (FigureElement | null)[] | null;
+  hands: DuelCard[][] | null;
+  picked: boolean[];
+  fighters: (DuelCard | null)[];
+  answers: (DuelAnswer | null)[];
+  played: { cards: DuelCard[]; winner: number }[];
+  rematch: boolean[];
+  left: boolean[];
+  secondsLeft: number | null;
+  /// The Skylanders are on their way on, and what went wrong with that.
+  placing: boolean;
+  said: string | null;
+}
+
+/// What a player presses, `Press` in duel_table.rs.
+export type DuelPress =
+  | { start: Duel["format"] }
+  | { ban: number }
+  | { pick: { card: number; path: "left" | "right" } }
+  | { answer: DuelAnswer }
+  | "rematch"
+  | "leave";

@@ -10,21 +10,9 @@
 //! No emulator tells Omoio who won, so the players do. The loser says "I
 //! lost" and the other's PC agrees by itself.
 //!
-//! Still to come is src/duel.rs, which will hold the duel that is on, put its
-//! loan figures on the portal and answer the page. It has to:
-//! - hold two PCs to 20 seconds for a ban, then none, and 20 for a pick, then
-//!   the first card. Each PC does so for its own player, and gives up
-//!   (`lose`) on one that sends nothing for some seconds more;
-//! - keep everything else off the portal while a duel is on, by one check
-//!   that `portal_load`, `portal_create` and the game modes' `run_put_on` and
-//!   timed swap share. Their `run_keep` must turn a loan away too.
-//!
-//! And duel_link.rs, which will carry the moves between two PCs. It has to:
-//! - compare `RULES` as they connect, since two versions that differ would
-//!   each take the other for a cheat;
-//! - name the duel each move belongs to, and keep a duel until the other PC
-//!   has named its rematch (`carry_leave`);
-//! - end a duel whose connection stays lost for 60 seconds (`lose`).
+//! duel_table.rs holds one on each PC: it carries the moves between them,
+//! holds each player to a time to choose in, and says what a page shows. The
+//! session (coop/host.rs) has the figures put on the portal.
 //!
 //! What a changed Omoio can still do: see the other player's pick, which is
 //! sent openly and only hidden by `view`, and the hands to come; leave on
@@ -35,6 +23,7 @@ use super::duel_draw::{commitment, hands, seed, Format, Secret, Side, Terms};
 use super::figure_data::{Path, SIZE};
 use super::figures::Element;
 use super::loan;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// How many matches win a duel.
@@ -48,7 +37,8 @@ const DISAGREEMENTS: u8 = 3;
 /// can't fill this one's memory. A duel takes about ten.
 const MOST_MOVES: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Answer {
     Won,
     Lost,
@@ -190,6 +180,10 @@ impl Duel {
 
     pub fn id(&self) -> &[u8; 16] {
         &self.id
+    }
+
+    pub fn terms(&self) -> &Terms {
+        &self.terms
     }
 
     /// Takes a move of `side`'s, made here or on the other PC.

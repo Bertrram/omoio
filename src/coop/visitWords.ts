@@ -143,11 +143,12 @@ export function delayWords(ms: number | null): string {
   return ms > SLOW ? `Slow, ${ms} ms` : `${ms} ms`;
 }
 
-export type Pick = "back" | "own" | "ask" | "give" | "leave" | "stay";
+export type Pick = "back" | "own" | "duel" | "ask" | "give" | "leave" | "stay";
 
 /// The card's lines, the first highlighted. `own` is what the line is called
-/// that opens what this player can bring.
-export function cardLines(visit: Visit, own: string): [Pick, string][] {
+/// that opens what this player can bring, and `duel` the line to the duel, if
+/// one is on.
+export function cardLines(visit: Visit, own: string, duel: string | null): [Pick, string][] {
   const lines: [Pick, string][] = [
     ["back", "Back to the game"],
     ["leave", "Leave"],
@@ -156,5 +157,6 @@ export function cardLines(visit: Visit, own: string): [Pick, string][] {
     lines.unshift(visit.turn === "friend" ? ["give", "Give it back"] : ["ask", "Ask for the controller"]);
   }
   if (visit.figures && visit.phase !== "waiting") lines.unshift(["own", own]);
+  if (duel && visit.phase !== "waiting") lines.unshift(["duel", duel]);
   return lines;
 }

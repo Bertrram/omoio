@@ -71,9 +71,6 @@ fn empty(folder: &Path) {
 /// portal, and gives their files. The last fight's go first, so they must be
 /// off the portal. Never writes over a file: one still held, by an emulator
 /// or a virus scanner, keeps its name, and the new one gets another.
-///
-/// Called by the duel page's "put them on", which comes with src/duel.rs.
-#[expect(dead_code, reason = "src/duel.rs, which puts them on the portal, comes next")]
 pub fn write(app: &AppHandle, loans: &[Vec<[u8; SIZE]>; 2]) -> Result<[Vec<PathBuf>; 2], String> {
     write_in(&folder(app)?, loans)
 }

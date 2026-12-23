@@ -20,6 +20,9 @@ pub struct Portal {
     pub on: Vec<String>,
     /// What the friend is called whose figures are among them.
     pub friend: String,
+    /// The portal is a duel's, for the figures Omoio lends for it (coop/lender.rs),
+    /// and nobody else puts any on or takes any off.
+    pub lent: bool,
 }
 
 static PORTAL: Mutex<Option<Portal>> = Mutex::new(None);
@@ -38,6 +41,8 @@ pub fn with<T>(pid: u32, what: impl FnOnce(&mut Portal) -> T) -> T {
     }
     what(portal)
 }
+
+const LENT: &str = "A duel is on. End it to use your own Skylanders.";
 
 impl Portal {
     fn keep(&mut self, names: &Result<Vec<String>, String>) {
@@ -81,6 +86,9 @@ impl Portal {
 
     /// Why the host can't put a figure of `kind` in `slot`, if they can't.
     fn turns_away(&self, slot: usize, kind: Kind) -> Option<String> {
+        if self.lent {
+            return Some(LENT.to_string());
+        }
         let friend = &self.friend;
         if self.is_friends(slot) && self.on.get(slot).is_none_or(|name| !name.is_empty()) {
             return Some(format!("{friend} put a figure there a moment ago. Try again."));
@@ -123,6 +131,9 @@ pub fn friend_puts(
     load: impl FnOnce(usize) -> Result<Vec<String>, String>,
 ) -> Result<usize, Why> {
     with(pid, |portal| {
+        if portal.lent {
+            return Err(Why::DuelOn);
+        }
         portal.friend = friend.to_string();
         let on = portal.read(read).map_err(|_| Why::Failed)?;
         let choice = portal.slots.choose(Owner::Friend, placed.kind, &on)?;
@@ -139,7 +150,7 @@ pub fn friend_puts(
 }
 
 pub fn clears(pid: u32, slot: usize, clear: impl FnOnce() -> Result<Vec<String>, String>) -> Result<Vec<String>, String> {
-    with(pid, |portal| portal.clear(slot, clear))
+    with(pid, |portal| if portal.lent { Err(LENT.to_string()) } else { portal.clear(slot, clear) })
 }
 
 /// What is on the portal as the host's menu says it: a friend's figure under
@@ -249,5 +260,14 @@ mod tests {
         // The host may take it off on purpose.
         clears(pid, slot, || empty(&emulator, slot)).unwrap();
         assert!(host_puts(pid, 5, Path::new("mine"), Some([211, 0]), || fill(&emulator, 5, "Other trap")).is_ok());
+
+        // Nobody touches the portal while a duel has it.
+        with(pid, |portal| portal.lent = true);
+        let placed = Placed { owner: Owner::Friend, file: "theirs".into(), id: 4, variant: 0, kind: Kind::Character };
+        let theirs = friend_puts(pid, "Mia", placed, || panic!("read"), |_| panic!("cleared"), |_| panic!("filled"));
+        assert_eq!(theirs, Err(Why::DuelOn));
+        assert_eq!(host_puts(pid, 6, Path::new("mine"), Some([5, 0]), || panic!("filled")).unwrap_err(), LENT);
+        assert_eq!(clears(pid, 0, || panic!("cleared")).unwrap_err(), LENT);
+        with(pid, |portal| portal.lent = false);
     }
 }

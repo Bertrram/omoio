@@ -16,6 +16,7 @@ struct World {
     states: Vec<CoopState>,
     fails: bool,
     held: bool,
+    lent: Vec<Lend>,
 }
 
 #[derive(Clone, Default)]
@@ -55,6 +56,13 @@ impl Parts for Fake {
             Job::Again => "again".into(),
             Job::End { stopping, hears } => format!("home, stopping {stopping}, hears {hears}"),
         });
+    }
+    fn lend(&mut self, friend: &str, lend: Lend) {
+        self.did(match &lend {
+            Lend::On(files) => format!("lend {} of {friend}", files.iter().flatten().count()),
+            Lend::Off { over } => format!("take back, over {over}"),
+        });
+        self.0.lock().unwrap().lent.push(lend);
     }
     fn send(&mut self, _: Setting, _: u32) {}
     fn capture(&mut self, window: isize, pid: u32) {
@@ -97,6 +105,7 @@ impl Try {
             title: "One game".into(),
             way,
             figures: false,
+            duels: None,
             seat: "Player 2 has a controller.".into(),
         };
         let (fake, pad, turns) = (Fake::default(), Arc::<FriendPad>::default(), Arc::<Mutex<Turns>>::default());
@@ -773,4 +782,147 @@ fn a_friend_who_is_gone_is_not_waited_for() {
     gone.wait(1);
     assert!(gone.is_over());
     assert_eq!(gone.did(), ["home, stopping false, hears false", "end"]);
+}
+
+/// A friend's PC in a duel with this one.
+struct Rival(Table);
+
+impl Rival {
+    /// Hears what the host said since the last time, and answers.
+    fn hears(&mut self, one: &mut Try) {
+        loop {
+            let words: Vec<FromFriend> = one
+                .said()
+                .iter()
+                .filter_map(|word| match word {
+                    FromHost::Duel { b } => Some(self.0.hear(&b.0)),
+                    _ => None,
+                })
+                .flatten()
+                .map(|b| FromFriend::Duel { b })
+                .collect();
+            if words.is_empty() {
+                return;
+            }
+            words.into_iter().for_each(|word| one.says(word));
+        }
+    }
+
+    fn press(&mut self, one: &mut Try, press: DuelPress) {
+        for b in self.0.press(figures::Game::Giants, press).unwrap() {
+            one.says(FromFriend::Duel { b });
+        }
+        self.hears(one);
+    }
+}
+
+fn press_duel(one: &mut Try, press: DuelPress) -> Result<(), String> {
+    let (answer, answered) = channel();
+    one.tell(Told::Duel(press, answer));
+    answered.recv().unwrap()
+}
+
+fn put_on(one: &mut Try) -> Result<(), String> {
+    let (answer, answered) = channel();
+    one.tell(Told::Lend(answer));
+    answered.recv().unwrap()
+}
+
+/// A duel in Giants up to where the figures go on.
+fn dueling() -> (Try, Rival) {
+    let mut one = Try::playing(Way::Two);
+    one.host.about.duels = Some(figures::Game::Giants);
+    let mut mia = Rival(Table::new(Side::Guest));
+    press_duel(&mut one, DuelPress::Start(crate::core::duel_draw::Format::TwoRandom)).unwrap();
+    mia.hears(&mut one);
+    let pick = DuelPress::Pick { card: 0, path: crate::core::figure_data::Path::Left };
+    for press in [DuelPress::Ban(0), pick] {
+        press_duel(&mut one, press).unwrap();
+        mia.hears(&mut one);
+        mia.press(&mut one, press);
+    }
+    assert!(!one.state().duel.unwrap().placing);
+    one.did();
+    (one, mia)
+}
+
+#[test]
+fn figures_are_lent_for_a_match_and_off_again_after_it() {
+    use crate::core::duel::Answer;
+    let (mut one, mut mia) = dueling();
+    for round in 1..=2 {
+        put_on(&mut one).unwrap();
+        put_on(&mut one).unwrap();
+        assert!(one.state().duel.unwrap().placing);
+        assert_eq!(one.did(), ["lend 2 of Mia"], "once");
+        one.tell(Told::Lent(Ok(())));
+        mia.hears(&mut one);
+        assert!(mia.0.is_fighting() && one.did().is_empty());
+        mia.press(&mut one, DuelPress::Answer(Answer::Lost));
+        assert_eq!(one.did(), [format!("take back, over {}", round == 2)]);
+    }
+    assert!(put_on(&mut one).is_err());
+    one.wait(1_000);
+    assert!(one.did().is_empty());
+}
+
+#[test]
+fn what_was_lent_comes_off_however_the_duel_ends() {
+    // Before they are on, as they go on, and in the fight.
+    for on in [None, Some(false), Some(true)] {
+        for friends in [true, false] {
+            let (mut one, mut mia) = dueling();
+            if let Some(there) = on {
+                put_on(&mut one).unwrap();
+                if there {
+                    one.tell(Told::Lent(Ok(())));
+                }
+            }
+            one.did();
+            if friends {
+                mia.press(&mut one, DuelPress::Leave);
+            } else {
+                press_duel(&mut one, DuelPress::Leave).unwrap();
+            }
+            let expected: &[&str] = if on.is_some() { &["take back, over true"] } else { &[] };
+            assert_eq!(one.did(), expected);
+            one.tell(Told::Lent(Ok(())));
+            assert!(one.did().is_empty() && !one.host.duel.is_fighting());
+        }
+    }
+}
+
+#[test]
+fn figures_that_didnt_go_on_are_said_and_can_be_tried_again() {
+    let (mut one, _mia) = dueling();
+    put_on(&mut one).unwrap();
+    one.did();
+    one.tell(Told::Lent(Err("No.".into())));
+    let shown = one.state().duel.unwrap();
+    assert!(shown.said.as_deref() == Some("No.") && !shown.placing);
+    assert_eq!(one.did(), ["take back, over false"]);
+    put_on(&mut one).unwrap();
+    assert_eq!(one.did(), ["lend 2 of Mia"]);
+    assert_eq!(one.state().duel.unwrap().said, None);
+}
+
+#[test]
+fn a_duel_goes_on_after_a_lost_line_and_isnt_there_where_it_isnt_offered() {
+    let (mut one, mut mia) = dueling();
+    one.tell(Told::Heard(Heard::Down));
+    one.wait(10_000);
+    assert!(press_duel(&mut one, DuelPress::Rematch).is_err());
+    one.arrives();
+    mia.hears(&mut one);
+    put_on(&mut one).unwrap();
+    one.tell(Told::Lent(Ok(())));
+    mia.hears(&mut one);
+    assert!(mia.0.is_fighting());
+
+    let mut one = Try::playing(Way::Two);
+    assert!(press_duel(&mut one, DuelPress::Start(crate::core::duel_draw::Format::TwoRandom)).is_err());
+    one.did();
+    one.said();
+    one.says(FromFriend::Duel { b: words::Bytes(Box::new([1; 256])) });
+    assert!(one.did().is_empty() && one.said().is_empty() && one.state().duel.is_none());
 }

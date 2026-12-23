@@ -6,6 +6,7 @@ import { MOVES, named } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { enterCode } from "./code";
+import { duelRow, duelWaits, loadDuel, showDuel } from "./duel";
 import { counted, does, duration, forgetFaces, here, host, reload, shape, take, turnTo } from "./host";
 import { GAME_NAMES, MODES } from "./names";
 import { openPack } from "./pack";
@@ -28,7 +29,7 @@ export function running(): boolean {
 export async function load() {
   forgetFaces();
   selectMember(null);
-  await reload();
+  await Promise.all([reload(), loadDuel()]);
 }
 
 /// Once the menu is up: goes where a game's page asked for, or to what the
@@ -36,6 +37,7 @@ export async function load() {
 export async function opened() {
   const asked = await modesOpening().catch(() => null);
   const run = here.run;
+  if (duelWaits()) return showDuel();
   if (asked?.mode) await begin(asked.mode);
   else if (run?.ended) showResult(run.id);
   else if (run?.pack) openPack(false);
@@ -74,6 +76,7 @@ interface Row {
 
 function rows(): Row[] {
   return [
+    ...duelRow(),
     ...MODES.map(({ mode, name, line, icon }) => ({ words: name, line, mark: lines(icon), press: () => begin(mode) })),
     { words: "Enter a code", line: "Play the draw a friend is playing.", mark: lines("clipboard-paste"), press: askForCode },
   ];
@@ -111,9 +114,10 @@ export function body(): HTMLElement {
   if (here.run) return runBody();
   const made = node("div", "portal-body modes-start");
   const all = rows();
+  const heading = (title: string) => node("div", "modes-column-h", title);
   const column = (title: string) => {
     const each = node("div", "modes-column");
-    each.appendChild(node("div", "modes-column-h", title));
+    each.appendChild(heading(title));
     made.appendChild(each);
     return each;
   };
@@ -129,8 +133,12 @@ export function body(): HTMLElement {
     };
     into.appendChild(button);
   };
-  const start = column("Start a run");
-  all.forEach((each, index) => row(start, index, each.words, each.line, each.mark));
+  const duels = all.length - MODES.length - 1;
+  const start = column(duels > 0 ? "With a friend" : "Start a run");
+  all.forEach((each, index) => {
+    if (duels > 0 && index === duels) start.appendChild(heading("Start a run"));
+    row(start, index, each.words, each.line, each.mark);
+  });
   const past = column("Your runs");
   if (here.others.length === 0 && here.unread === 0) past.appendChild(node("p", "portal-quiet", "A run you pause or finish shows here."));
   here.others.forEach((run, index) => row(past, all.length + index, run.title, runLine(run), null));

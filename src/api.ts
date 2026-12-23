@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { CoopState, Driver, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
+import type { CoopState, Driver, DuelPress, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
 
 export interface CpuInfo {
   brand: string;
@@ -2186,6 +2186,17 @@ export function onRunChanged(handler: () => void): Promise<UnlistenFn> {
 
 // ---- playing with a friend ----
 
+/// What the host pressed in a duel, or the offer of one. What came of it is
+/// in `CoopState.duel`.
+export function coopDuel(press: DuelPress): Promise<void> {
+  return invoke("coop_duel", { press });
+}
+
+/// Has the Skylanders Omoio lends for the next match put on the portal.
+export function coopDuelPutOn(): Promise<void> {
+  return invoke("coop_duel_put_on");
+}
+
 /// The session now, or none. Every change after it comes to `onCoop`.
 export function coopState(): Promise<CoopState> {
   return invoke("coop_state");
@@ -2343,6 +2354,16 @@ export interface OwnFigure {
 
 export function visitFigures(): Promise<OwnFigure[]> {
   return invoke("visit_figures");
+}
+
+/// Every change of the duel is told over the page's channel (`duel`).
+export function visitDuel(press: DuelPress): Promise<void> {
+  return invoke("visit_duel", { press });
+}
+
+/// This player's own pictures of these Skylanders, or null for one without.
+export function visitPictures(ids: number[]): Promise<(string | null)[]> {
+  return invoke("visit_pictures", { ids });
 }
 
 /// What comes of these two is told over the page's channel (`figures`).

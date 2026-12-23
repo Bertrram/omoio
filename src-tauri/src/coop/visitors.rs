@@ -15,6 +15,7 @@ use super::host;
 use crate::core::coop::words::{Bytes, Bytes1024, FromHost, Slot, Why};
 use crate::core::figure_data::{self, SIZE};
 use crate::core::figures::{self, Kind};
+use crate::core::loan::is_loan;
 use crate::core::portal_slots::{Owner, Placed};
 use crate::portal_lock;
 use crate::session::Session;
@@ -40,16 +41,6 @@ const LOOK_EVERY: Duration = Duration::from_millis(200);
 /// How long the session hears nothing of the friend's figures before their
 /// copies go anyway, once it has ended.
 const GIVES_UP: Duration = Duration::from_secs(20);
-
-/// Where the figures Omoio lends for a duel carry their mark, and the mark
-/// (`core/loan.rs` on branch 050-duel). They are lent for the duel alone, so
-/// one is never let in here.
-const LOAN: &[u8] = b"OmoioLn1";
-const LOAN_AT: std::ops::Range<usize> = 8..16;
-
-pub fn is_loan(figure: &[u8; SIZE]) -> bool {
-    figure.get(LOAN_AT) == Some(LOAN)
-}
 
 /// What the session asks of the friend's figures.
 pub(super) enum Job {
@@ -135,7 +126,7 @@ impl<P: Portal> Visitors<P> {
         }
         self.last_put = Some(now);
         let bytes = &figure.0;
-        if !figure_data::number_ok(bytes) || is_loan(bytes) {
+        if !figure_data::number_ok(bytes) || is_loan(bytes.as_slice()) {
             return Err(Why::NotAFigure);
         }
         let (id, variant) = (figure_data::id(bytes), figure_data::variant(bytes));

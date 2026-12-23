@@ -14,6 +14,7 @@ pub(super) use real::{start, Kind};
 use super::capture::View;
 use super::meeting::{HostSays, Press};
 use super::path::Heard;
+use super::lender::Lend;
 use super::visitors::Job;
 use super::peer::{Said, Tries};
 use super::xbox_pad::Out;
@@ -23,9 +24,13 @@ use crate::core::coop::address::{NoWay, GIVE_UP};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
-use crate::core::coop::state::{Can, CoopState, Line, Problem, Step, Who};
+use crate::core::coop::state::{Can, CoopState, DuelShown, Line, Problem, Step, Who};
 use crate::core::coop::turns::{Turn, Turns, Way, TAKEN_BACK_AFTER};
-use crate::core::coop::words::{self, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::coop::words::{self, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::duel::Move;
+use crate::core::duel_draw::Side;
+use crate::core::duel_table::{Press as DuelPress, Table};
+use crate::core::figures;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -81,6 +86,12 @@ pub(super) enum Told {
     PadOut(Option<Out>),
     /// Nothing the friend brought is in the game or on this PC any more.
     FiguresHome,
+    /// What the host pressed in the duel, and where to say why it can't be.
+    Duel(DuelPress, Sender<Result<(), String>>),
+    /// Has the figures for the next match put on.
+    Lend(Sender<Result<(), String>>),
+    /// They are on, or why not.
+    Lent(Result<(), String>),
     /// Ends the session, and says when that is done.
     End(Why, Sender<()>),
 }
@@ -104,6 +115,8 @@ pub(super) struct About {
     pub title: String,
     pub way: Way,
     pub figures: bool,
+    /// The game two can duel in here, if this is one.
+    pub duels: Option<figures::Game>,
     /// What the friend plays with (`Seat::plays_with`).
     pub seat: String,
 }
@@ -122,6 +135,8 @@ pub(super) trait Parts: Send {
     fn say(&mut self, word: &FromHost);
     /// Hands on what is to be done with what the friend brought.
     fn figures(&mut self, friend: &str, job: Job);
+    /// Puts the figures lent for a duel on or takes them off.
+    fn lend(&mut self, friend: &str, lend: Lend);
     fn send(&mut self, setting: Setting, kbps: u32);
     /// Starts the picture and sound, in place of any before. What came of it
     /// is told (`Told::Sending`).
@@ -183,6 +198,14 @@ pub(super) struct Host<P> {
     shown: Option<CoopState>,
     /// The friend has brought something into the game.
     brought: bool,
+    duel: Table,
+    /// The move that is made once the figures lent for it are on.
+    placing: Option<Move>,
+    /// Figures were lent and haven't been asked back.
+    lent: bool,
+    /// The portal is still kept for the duel.
+    kept: bool,
+    lend_said: Option<String>,
     ending: Option<Ending>,
 }
 
@@ -206,9 +229,10 @@ impl<P: Parts> Host<P> {
             title: Some(about.title.clone()),
             seat: Some(about.seat.clone()),
             figures: about.figures,
+            duels: about.duels.is_some(),
             ..CoopState::default()
         };
-        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: None, state, until: None, shown: None, brought: false, ending: None };
+        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: None, state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, ending: None };
         host.look(Instant::now());
         host
     }
@@ -313,7 +337,73 @@ impl<P: Parts> Host<P> {
                 }
             }
             Told::FiguresHome => {}
+            Told::Duel(press, answer) => {
+                let _ = answer.send(self.press_duel(press));
+            }
+            Told::Lend(answer) => {
+                let _ = answer.send(self.lend());
+            }
+            Told::Lent(how) => {
+                let step = self.placing.take();
+                match (how, step) {
+                    // Off again by itself if the duel went on without them.
+                    (Ok(()), Some(step)) => {
+                        let words = self.duel.placed(step).unwrap_or_default();
+                        self.say_duel(words);
+                    }
+                    (Err(why), _) => self.lend_said = Some(why),
+                    (Ok(()), None) => {}
+                }
+            }
         }
+    }
+
+    fn press_duel(&mut self, press: DuelPress) -> Result<(), String> {
+        let game = self.about.duels.filter(|_| self.state.step == Step::Playing).ok_or("Your friend has to be in the game for a duel.")?;
+        let words = self.duel.press(game, press)?;
+        self.lend_said = None;
+        self.say_duel(words);
+        Ok(())
+    }
+
+    fn lend(&mut self) -> Result<(), String> {
+        let Stage::Linked(linked) = &self.stage else { return Err("Your friend isn't there.".into()) };
+        if self.placing.is_some() {
+            return Ok(());
+        }
+        let (step, files) = self.duel.loans().ok_or("There is nobody to put on right now.")?;
+        self.parts.lend(&linked.name, Lend::On(files));
+        (self.placing, self.lent, self.kept, self.lend_said) = (Some(step), true, true, None);
+        Ok(())
+    }
+
+    fn say_duel(&mut self, words: Vec<Bytes256>) {
+        for b in words {
+            self.parts.say(&FromHost::Duel { b });
+        }
+    }
+
+    /// What time brings to a duel, and the lent figures off once nobody
+    /// fights with them.
+    fn look_at_duel(&mut self, now: Instant) {
+        if self.about.duels.is_none() {
+            return;
+        }
+        let up = self.state.step == Step::Playing;
+        let words = self.duel.look(now, up);
+        self.say_duel(words);
+        let (fighting, fought) = (self.duel.is_fighting(), self.duel.is_fought());
+        // While they are on their way on, a duel that is over takes them off
+        // again at once, since these are done in order.
+        let wanted = fighting || (self.placing.is_some() && fought);
+        if (self.lent && !wanted) || (self.kept && !fought) {
+            if let Stage::Linked(linked) = &self.stage {
+                self.parts.lend(&linked.name, Lend::Off { over: !fought });
+            }
+            (self.lent, self.kept) = (false, fought && self.kept);
+        }
+        let placing = self.placing.is_some();
+        self.state.duel = self.duel.shown(now).map(|table| DuelShown { table, placing, said: self.lend_said.clone() });
     }
 
     /// While the session ends, only what brings that on is heard.
@@ -522,6 +612,10 @@ impl<P: Parts> Host<P> {
                     let name = linked.name.clone();
                     self.parts.figures(&name, Job::Again);
                 }
+                if about.duels.is_some() {
+                    let words = self.duel.again();
+                    self.say_duel(words);
+                }
             }
             FromFriend::Bye {} => self.left(),
             _ if !linked.here => {}
@@ -558,6 +652,10 @@ impl<P: Parts> Host<P> {
                 let name = linked.name.clone();
                 self.parts.figures(&name, Job::Have { slot, version });
             }
+            FromFriend::Duel { b } if self.about.duels.is_some() => {
+                let words = self.duel.hear(&b.0);
+                self.say_duel(words);
+            }
             FromFriend::Put { ask, .. } | FromFriend::Make { ask, .. } => {
                 self.parts.say(&FromHost::No { ask, why: Why::Failed });
             }
@@ -593,9 +691,10 @@ impl<P: Parts> Host<P> {
             }
             Stage::Linked(_) => {
                 self.look_at_friend(now);
-                if matches!(self.stage, Stage::Over) {
+                if matches!(self.stage, Stage::Over) || self.ending.is_some() {
                     return;
                 }
+                self.look_at_duel(now);
             }
             _ => {}
         }

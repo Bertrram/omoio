@@ -1,14 +1,16 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/visit.css";
-import { visitAnswer, visitAskTurn, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, type PadFamily } from "./api";
+import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, visitPictures, type PadFamily } from "./api";
 import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
 import { nameOf } from "./components/padNames";
+import { duelPage, duelSays, type DuelPage } from "./coop/toyDuel";
 import { figureMenu, HOME_FIRST, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
-import type { FromHost, ToPage } from "./coop/types";
+import type { Duel, FromHost, ToPage } from "./coop/types";
 import { after, barWords, cardLines, delayWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
 import { node } from "./menu/dom";
 
@@ -60,6 +62,7 @@ let slowFor = 0;
 let firstPicture = 0;
 let soundKnown = false;
 let figures: Figures = NONE;
+let duel: Duel | null = null;
 
 const hand = new Hand();
 const line = link(video, last, audio, hand, {
@@ -110,7 +113,29 @@ function told(message: ToPage) {
       else if (message.said && !visit.ended) note(message.said);
       if (visit.ended) draw();
       break;
+    case "duel":
+      toldDuel(message.now);
+      break;
   }
+}
+
+const rival = () => visit.host ?? "Your friend";
+
+function toldDuel(now: Duel | null) {
+  const was = duel;
+  duel = now;
+  if (visit.ended) return;
+  const looks = Boolean(card?.duel);
+  // The card's lines are others now, and in a fight the pad is the game's.
+  if (card?.duel) {
+    if (!now) closeCard();
+    else {
+      card.duel.told(now);
+      if (was?.stage === "picking" && now.stage === "placing") closeCard();
+    }
+  } else if (card && !card.menu && !card.leaving && Boolean(was) !== Boolean(now)) openCard("back");
+  const says = duelSays(was, now, rival(), "Open the menu.");
+  if (says && !(looks && card)) note(says.text);
 }
 
 function heard(word: FromHost, text: string) {
@@ -124,7 +149,7 @@ function heard(word: FromHost, text: string) {
   }
   // The card's first line is now another, and a press on its way to the old
   // one must not land on it.
-  if (card && (visit.turn !== before.turn || visit.way !== before.way) && !card.leaving && !card.menu) openCard("back");
+  if (card && (visit.turn !== before.turn || visit.way !== before.way) && !card.leaving && !card.menu && !card.duel) openCard("back");
   draw();
 }
 
@@ -228,7 +253,7 @@ function note(words: string) {
 
 // ---- the card ----
 
-let card: { box: HTMLElement; rows: HTMLElement[]; picks: Pick[]; at: number; leaving: boolean; menu?: FigureMenu } | null = null;
+let card: { box: HTMLElement; rows: HTMLElement[]; picks: Pick[]; at: number; leaving: boolean; menu?: FigureMenu; duel?: DuelPage } | null = null;
 let held = new Set<string>();
 let movedAt = 0;
 let repeats = false;
@@ -242,7 +267,7 @@ function openCard(first?: Pick, leaving = false) {
         ["leave", "Leave"],
         ["stay", "Cancel"],
       ]
-    : cardLines(visit, MENU);
+    : cardLines(visit, MENU, duel ? `Duel with ${rival()}` : null);
   const host = visit.host;
   const title = leaving ? "Leave the game?" : host ? `On ${host}'s PC` : "On a friend's PC";
   const box = node("div", "visit-card-back");
@@ -300,6 +325,37 @@ function openMenu() {
   draw();
 }
 
+/// The duel, in the card's place.
+function openDuel() {
+  if (!duel) return;
+  card?.box.remove();
+  const title = `Duel with ${rival()}`;
+  const box = node("div", "visit-card-back");
+  const inner = node("div", "visit-card wide");
+  inner.setAttribute("role", "dialog");
+  inner.setAttribute("aria-modal", "true");
+  inner.setAttribute("aria-label", title);
+  const page = duelPage(duel, rival(), {
+    press: visitDuel,
+    async pictures(cards) {
+      const halves = cards.flatMap(({ id, bottom }) => (bottom === null ? [id] : [bottom, id]));
+      const found = new Map((await visitPictures(halves)).map((file, index) => [halves[index], file]));
+      return cards.map(({ id, bottom }) => [bottom === null ? null : found.get(bottom), found.get(id)].flatMap((file) => (file ? [convertFileSrc(file)] : [])));
+    },
+    play: closeCard,
+    close: closeCard,
+  });
+  const hints = node("p", "visit-hints");
+  hints.append(node("kbd", "visit-cap", named("South")), "Choose", node("kbd", "visit-cap", named("East")), "Back");
+  inner.append(node("h1", "visit-card-title", title), page.box, hints);
+  box.append(inner);
+  view.append(box);
+  card = { box, rows: [], picks: [], at: 0, leaving: false, duel: page };
+  held = hand.held(performance.now());
+  repeats = false;
+  draw();
+}
+
 function closeCard() {
   card?.box.remove();
   card = null;
@@ -327,6 +383,10 @@ function pick() {
     return;
   }
   if (what === "own") return openMenu();
+  if (what === "duel") {
+    noteBox.classList.remove("shown");
+    return openDuel();
+  }
   closeCard();
   if (what === "give") visitGiveBack().catch(() => note("Omoio couldn't give it back. Try again."));
   if (what === "ask") ask();
@@ -349,6 +409,9 @@ function ask() {
 function press(place: string) {
   if (visit.ended) {
     if (place === "South" && performance.now() - endedAt > READ_FIRST) leave();
+  } else if (card?.duel) {
+    if (place === "East") openCard("duel");
+    else card.duel.press(place);
   } else if (card?.menu) {
     if (place === "East") openCard("own");
     else card.menu.press(place);
@@ -404,7 +467,11 @@ view.addEventListener("pointermove", () => {
 
 function look() {
   const now = performance.now();
-  if (now > noteUntil) noteBox.classList.remove("shown");
+  if (now > noteUntil) {
+    const waits = card || visit.ended ? null : duelSays(duel, duel, rival(), "Open the menu.");
+    if (waits) note(waits.text);
+    else noteBox.classList.remove("shown");
+  }
   if (now - pointer > POINTER) view.classList.add("still");
   if (visit.ended) return;
 

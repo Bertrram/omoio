@@ -9,11 +9,11 @@
 //! not at all, after a copy of the old one is among its earlier copies. What
 //! a crash or a power cut leaves behind is taken in as Omoio starts.
 
-use super::visitors::is_loan;
 use crate::core::coop::state::{Mine, ToPage};
 use crate::core::coop::words::{Bytes, Bytes1024, FromFriend, FromHost, Slot, Why};
 use crate::core::figure_data::{self, SIZE};
 use crate::core::figures;
+use crate::core::loan::is_loan;
 use crate::core::files::{change_list, read_list, replace};
 use crate::core::vehicles::plays_on;
 use crate::portal_menu::{copies_in, data_dir, is_figure, keep_copy};
@@ -73,7 +73,7 @@ fn send(data: &Path, path: &Path) -> Result<(u32, Bytes1024), String> {
     }
     is_here_in(data, path)?;
     let bytes = figure(path).map_err(|_| format!("Couldn't read {name}. Try again."))?;
-    if !figure_data::number_ok(&bytes.0) || is_loan(&bytes.0) {
+    if !figure_data::number_ok(&bytes.0) || is_loan(bytes.0.as_slice()) {
         return Err(format!("{name} isn't a figure Omoio can send."));
     }
     let away: Away = read_list(&list(data)).unwrap_or_default();
@@ -178,6 +178,14 @@ pub struct Own {
     element: Option<figures::Element>,
     /// Read from this player's own games.
     picture: Option<PathBuf>,
+}
+
+/// The pictures of these Skylanders that this player's own games gave.
+pub fn pictures(app: &AppHandle, ids: &[u16]) -> Result<Vec<Option<PathBuf>>, String> {
+    let data = data_dir(app)?;
+    let library = crate::core::library::Library::load(&data.join("library.json"));
+    let (pictures, _) = crate::collection::pictures(&data, library.games());
+    Ok(ids.iter().map(|&id| crate::collection::picture(&pictures, id, 0)).collect())
 }
 
 /// The saved figures the host's game reads, the ones used lately first.
@@ -366,7 +374,8 @@ fn no(why: Why, name: &str, host: &str) -> String {
         Why::HostsTrap => format!("{host}'s trap is on, and a game takes one at a time."),
         Why::HostsVehicle => format!("{host}'s vehicle is on, and a game takes one at a time."),
         Why::NotAFigure => format!("{name} doesn't work in this game."),
-        Why::TooFast | Why::Busy | Why::DuelOn => format!("That was too quick. Try {name} again."),
+        Why::DuelOn => format!("A duel is on, so {name} stays here until it is over."),
+        Why::TooFast | Why::Busy => format!("That was too quick. Try {name} again."),
         Why::GameEnded => format!("{host}'s game isn't on yet. Try {name} again in a moment."),
         Why::Removed | Why::Failed => format!("{name} didn't go on. Try again."),
     }

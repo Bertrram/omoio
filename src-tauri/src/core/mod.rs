@@ -7,6 +7,7 @@ pub mod dimensions;
 pub mod draws;
 pub mod duel;
 pub mod duel_draw;
+pub mod duel_table;
 pub mod editions;
 pub mod ending;
 pub mod figure_data;

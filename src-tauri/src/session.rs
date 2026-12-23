@@ -411,11 +411,11 @@ fn close_off(app: &AppHandle, pid: u32) {
     let Some(mut ended) = app.state::<Session>().end(pid) else {
         return;
     };
-    crate::duel_loans::tidy(app);
     let ended_at = std::time::SystemTime::now();
     // One that crashed or was closed by itself still has the friend in it.
     crate::coop::wind_down(app, Why::GameEnded);
     crate::coop::put_away(app);
+    crate::duel_loans::tidy(app);
     // Cemu says why it won't start a game only in a message, which Omoio read
     // and closed (backends::cemu::start_errors).
     let refused = crate::backends::cemu::start_errors::take(pid);

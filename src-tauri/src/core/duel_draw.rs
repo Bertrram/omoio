@@ -6,6 +6,7 @@
 //! the way no longer fits its commitment.
 
 use super::figures::{self, Class, Element, Game};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Raised when a duel would be drawn or played another way, so two versions
@@ -34,7 +35,8 @@ impl Side {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Format {
     /// Two each. The player chooses who opens, the other fights the second
     /// match, and either may fight a third.
@@ -55,6 +57,10 @@ impl Terms {
     /// and later.
     pub fn new(game: Game, format: Format) -> Option<Terms> {
         (game <= Game::SwapForce).then_some(Terms { game, format })
+    }
+
+    pub fn game(&self) -> Game {
+        self.game
     }
 
     pub fn format(&self) -> Format {

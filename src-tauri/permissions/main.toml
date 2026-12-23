@@ -209,6 +209,8 @@ commands.allow = [
     "coop_paste_reply",
     "coop_let_in",
     "coop_dont",
+    "coop_duel",
+    "coop_duel_put_on",
     "coop_cancel",
     "coop_start_game",
     "coop_join",

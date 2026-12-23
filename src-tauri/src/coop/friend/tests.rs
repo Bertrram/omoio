@@ -23,6 +23,7 @@ impl Parts for Fake {
             ToPage::Open { port, epoch, fingerprint, .. } => world.did.push(format!("open {epoch} on {port} for {}", &fingerprint[..5])),
             ToPage::Say { text } => world.said.push(words::from_friend(&text).unwrap()),
             ToPage::Figures { mine, .. } => world.did.push(format!("{} with the host", mine.len())),
+            ToPage::Duel { now } => world.did.push(now.map_or("no duel".into(), |now| format!("duel, {:?}", now.table.stage))),
             _ => panic!("the pad and the button don't come this way"),
         }
     }
@@ -333,4 +334,29 @@ fn what_was_not_answered_is_said_again_on_a_new_connection() {
     one.hears(FromHost::Welcome { v: VERSION, name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() });
     assert!(matches!(one.said()[..], [FromFriend::Hello { .. }, FromFriend::Put { ask: 2, .. }]));
     let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn a_duel_the_host_offers_shows_and_can_be_answered() {
+    use crate::core::duel_draw::Format;
+    let mut one = Try::ready();
+    let press = |one: &mut Try, press| {
+        let (answer, answered) = channel();
+        one.tell(Told::Duel(press, answer));
+        answered.recv().unwrap()
+    };
+    assert!(press(&mut one, DuelPress::Ban(0)).is_err(), "before the game");
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    one.did();
+    one.said();
+    let mut host = Table::new(Side::Host);
+    for b in host.press(Game::Giants, DuelPress::Start(Format::TwoRandom)).unwrap() {
+        one.hears(FromHost::Duel { b });
+    }
+    assert_eq!(one.did(), ["duel, Banning"]);
+    assert!(press(&mut one, DuelPress::Start(Format::TwoRandom)).is_err());
+    press(&mut one, DuelPress::Ban(2)).unwrap();
+    one.hears(FromHost::Bye { why: Why::GameEnded });
+    let said = one.said();
+    assert!(said.iter().any(|word| matches!(word, FromFriend::Duel { .. })));
 }

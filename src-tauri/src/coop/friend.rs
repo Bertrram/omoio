@@ -16,9 +16,12 @@ use super::{INVITE_LASTS, SLOW_MS, WAITS};
 use crate::core::console::Console;
 use crate::core::coop::address::GIVE_UP;
 use crate::core::coop::code::{Fingerprint, Name};
-use crate::core::coop::state::{CoopState, Line, Problem, Step, ToPage, Who};
+use crate::core::coop::state::{CoopState, DuelShown, Line, Problem, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
-use crate::core::coop::words::{self, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::coop::words::{self, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::duel_draw::Side;
+use crate::core::duel_table::{Press as DuelPress, Table};
+use crate::core::figures::Game;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -55,6 +58,9 @@ pub(super) enum Told {
     /// takes it back.
     Put(PathBuf),
     Off(PathBuf),
+    /// What this player pressed in the duel, and where to say why it can't
+    /// be.
+    Duel(DuelPress, Sender<Result<(), String>>),
     /// Ends the session, and says when that is done.
     End(Sender<()>),
 }
@@ -103,6 +109,8 @@ pub(super) struct Friend<P> {
     state: CoopState,
     shown: Option<CoopState>,
     trip: Option<Trip>,
+    duel: Table,
+    told_duel: Option<DuelShown>,
     leaving: Option<Leaving>,
     over: bool,
 }
@@ -131,6 +139,8 @@ impl<P: Parts> Friend<P> {
             state,
             shown: None,
             trip,
+            duel: Table::new(Side::Guest),
+            told_duel: None,
             leaving: None,
             over: false,
         };
@@ -195,6 +205,15 @@ impl<P: Parts> Friend<P> {
                 let word = self.trip.as_mut().and_then(|trip| trip.off(&path));
                 self.answer(word);
             }
+            Told::Duel(press, answer) => {
+                // The host's offer named the game.
+                let done = if self.state.step == Step::Playing {
+                    self.duel.press(Game::Spyro, press).map(|words| self.say_duel(words))
+                } else {
+                    Err("The game has to be on for a duel.".to_string())
+                };
+                let _ = answer.send(done);
+            }
             Told::End(done) => {
                 self.over(true, None);
                 match self.leaving.as_mut() {
@@ -210,6 +229,12 @@ impl<P: Parts> Friend<P> {
     fn say(&mut self, word: &FromFriend) {
         if let Ok(text) = serde_json::to_string(word) {
             self.parts.page(ToPage::Say { text });
+        }
+    }
+
+    fn say_duel(&mut self, words: Vec<Bytes256>) {
+        for b in words {
+            self.say(&FromFriend::Duel { b });
         }
     }
 
@@ -286,6 +311,10 @@ impl<P: Parts> Friend<P> {
                     self.parts.show_window(console, &self.title_id, &title);
                 }
             }
+            FromHost::Duel { b } => {
+                let words = self.duel.hear(&b.0);
+                self.say_duel(words);
+            }
             FromHost::Turn { now } => self.state.turn = Some(now),
             FromHost::Bye { why } => {
                 let text = match why {
@@ -348,6 +377,13 @@ impl<P: Parts> Friend<P> {
                 self.state.seconds_left = None;
                 self.state.line = Some(Line::Good);
             }
+        }
+        let words = self.duel.look(now, self.state.step == Step::Playing);
+        self.say_duel(words);
+        let duel = self.duel.shown(now).map(|table| DuelShown { table, placing: false, said: None });
+        if duel != self.told_duel {
+            self.parts.page(ToPage::Duel { now: duel.clone().map(Box::new) });
+            self.told_duel = duel;
         }
         self.state.friend_pad = self.state.step == Step::Ready && self.parts.pad_held();
         self.show();

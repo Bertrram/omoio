@@ -10,6 +10,7 @@ use crate::core::coop::code::{Fingerprint, Name, Place};
 use crate::core::coop::state::{CoopState, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
 use crate::core::coop::words::Why;
+use crate::core::duel_table::Press as DuelPress;
 use crate::core::settings::Settings;
 use std::sync::mpsc::channel;
 use std::time::Duration;
@@ -191,6 +192,30 @@ pub async fn coop_card(app: AppHandle, open: bool) -> Result<(), String> {
     .await
 }
 
+/// What the host pressed in a duel, or the offer of one. Every change of the
+/// duel comes in `CoopState::duel`.
+#[tauri::command]
+pub async fn coop_duel(app: AppHandle, press: DuelPress) -> Result<(), String> {
+    aside(move || {
+        let (answer, answered) = channel();
+        to_host(&app, ToHost::Duel(press, answer))?;
+        answered.recv_timeout(ANSWERS_IN).map_err(|_| NONE_ON)?
+    })
+    .await
+}
+
+/// Puts the figures Omoio lends for the next match on the portal. Whether
+/// that went well comes in `CoopState::duel` too, since it takes seconds.
+#[tauri::command]
+pub async fn coop_duel_put_on(app: AppHandle) -> Result<(), String> {
+    aside(move || {
+        let (answer, answered) = channel();
+        to_host(&app, ToHost::Lend(answer))?;
+        answered.recv_timeout(ANSWERS_IN).map_err(|_| NONE_ON)?
+    })
+    .await
+}
+
 /// The host sends the friend away.
 #[tauri::command]
 pub async fn coop_remove(app: AppHandle) -> Result<(), String> {
@@ -275,6 +300,25 @@ pub async fn visit_put(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn visit_off(app: AppHandle, path: String) -> Result<(), String> {
     to_friend(&app, ToFriend::Off(path.into()))
+}
+
+/// What the friend pressed in a duel. Every change of it is said over the
+/// page's channel (`ToPage::Duel`).
+#[tauri::command]
+pub async fn visit_duel(app: AppHandle, press: DuelPress) -> Result<(), String> {
+    aside(move || {
+        let (answer, answered) = channel();
+        to_friend(&app, ToFriend::Duel(press, answer))?;
+        answered.recv_timeout(ANSWERS_IN).map_err(|_| NONE_ON)?
+    })
+    .await
+}
+
+/// This player's own pictures of these Skylanders, by id, where there are
+/// any.
+#[tauri::command]
+pub async fn visit_pictures(app: AppHandle, ids: Vec<u16>) -> Result<Vec<Option<std::path::PathBuf>>, String> {
+    aside(move || super::away::pictures(&app, &ids)).await
 }
 
 /// The friend leaves, or closes the window once it is over.

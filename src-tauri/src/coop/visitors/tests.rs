@@ -149,7 +149,7 @@ fn only_a_whole_figure_that_is_nobodys_loan_is_let_in() {
     let mut broken = good.clone();
     broken.0[0x10] ^= 1;
     let mut loan = made(4, 0);
-    loan[LOAN_AT].copy_from_slice(LOAN);
+    loan[8..16].copy_from_slice(b"OmoioLn1");
     let crc = figure_data::crc16(&loan[..0x1E]);
     loan[0x1E..0x20].copy_from_slice(&crc.to_le_bytes());
     assert!(figure_data::number_ok(&loan), "only its mark tells it");

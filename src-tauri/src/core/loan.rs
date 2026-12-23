@@ -58,11 +58,15 @@ fn variant(id: u16) -> u16 {
     }
 }
 
+/// A drawn swapper's own bottom half.
+pub(super) fn bottom(id: u16) -> Option<u16> {
+    (figures::half(id) == Some(Half::Top)).then(|| id - 1000)
+}
+
 /// The files for a drawn Skylander: one, or a swapper's top and then its own
 /// bottom, both on the same path.
 pub(super) fn files(id: u16, path: Path, seed: &[u8; 32], round: u8, again: u8, side: Side) -> Vec<[u8; SIZE]> {
-    let bottom = (figures::half(id) == Some(Half::Top)).then(|| id - 1000);
-    [Some(id), bottom]
+    [Some(id), bottom(id)]
         .into_iter()
         .flatten()
         .zip(0..)

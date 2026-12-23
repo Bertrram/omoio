@@ -32,7 +32,7 @@ import { goneLine, visitedLine } from "./words";
 /// Rust says of the session, and what the player has chosen on the way there.
 /// Both draw from here, so a step begun in one goes on in the other.
 
-const NONE: CoopState = { side: null, step: "idle", asked: false, figures: false, friendPad: false, hostPad: false };
+const NONE: CoopState = { side: null, step: "idle", asked: false, figures: false, duels: false, friendPad: false, hostPad: false };
 
 let now: CoopState = NONE;
 /// When the time in `now.secondsLeft` is up, by this PC's clock.
