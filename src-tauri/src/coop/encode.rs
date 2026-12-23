@@ -344,7 +344,7 @@ impl Encoder {
             let over = || stopped.load(Ordering::Relaxed);
             loop {
                 let event = next(&its.events);
-                if over() && matches!(event, Err(_) | Ok(METransformDrainComplete)) {
+                if over() && event.as_ref().map_or(true, |event| *event == METransformDrainComplete) {
                     break;
                 }
                 // What it still finishes is taken from it, or it never says
