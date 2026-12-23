@@ -37,6 +37,7 @@ use super::encode::Encoded;
 use super::path::{Path, DTLS};
 use crate::core::coop::code::Fingerprint;
 use crate::core::coop::packet::{PASS, UFRAG};
+use crate::core::coop::pad::SILENCE;
 use base64::prelude::{Engine, BASE64_STANDARD_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -350,6 +351,8 @@ struct Link {
     pad: ChannelId,
     ctl: ChannelId,
     met: bool,
+    /// When the friend's last packet came.
+    heard: Instant,
     saying: VecDeque<String>,
     /// What is sent a second time, and when.
     again: VecDeque<(Instant, Vec<u8>)>,
@@ -392,7 +395,7 @@ impl Link {
         let (pad, ctl) = describe(&mut rtc.direct_api());
         let second = Second { began: now, packets: 0, bytes: 0, pads: 0, words: 0, before: 0 };
         let takes = (PADS_AT_ONCE, now);
-        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), again: VecDeque::new(), second, takes }
+        Link { rtc, way, friend, said, shared, pad, ctl, met: false, heard: now, saying: VecDeque::new(), again: VecDeque::new(), second, takes }
     }
 
     fn go_on(mut self, to_do: Receiver<Task>) {
@@ -431,6 +434,11 @@ impl Link {
                 self.shared.packets.fetch_sub(1, Ordering::Relaxed);
                 self.second.packets += 1;
                 self.second.bytes += packet.len();
+                // The line was gone. Left to ask for a whole picture itself, the
+                // page stood still for 1.2 s after a cut of one second.
+                if now.duration_since(std::mem::replace(&mut self.heard, now)) >= SILENCE {
+                    self.shared.wants_whole.store(true, Ordering::Relaxed);
+                }
                 self.count()?;
                 if !self.met || self.second.packets > OPENED || self.second.bytes > OPENED_BYTES {
                     return Ok(());
@@ -846,6 +854,26 @@ mod tests {
             }
         }
         assert_eq!(heard, (1, 1));
+    }
+
+    /// The page asks for one itself, but up to a second later.
+    #[test]
+    fn a_friend_who_was_silent_gets_a_whole_picture_unasked() {
+        let (peer, _said, mut page) = joined();
+        let pad = page.pad;
+        let mut plays = |long| {
+            page.run(&peer, long, |page| {
+                page.write(pad, true, &[7; 16]);
+                false
+            });
+            peer.wants_whole()
+        };
+        plays(Duration::from_millis(100));
+        // A busy PC may hold the pads up once, but not each time.
+        assert!((0..5).any(|_| !plays(Duration::from_millis(500))), "not while the pads come");
+        std::thread::sleep(SILENCE + Duration::from_millis(30));
+        assert!(plays(Duration::from_millis(100)));
+        assert!((0..5).any(|_| !plays(Duration::from_millis(500))), "once");
     }
 
     /// The page asks for a lost piece again, and gets it twice.
