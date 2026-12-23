@@ -642,7 +642,9 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
     Ok(added)
 }
 
-/// How many copies of one figure are kept, the newest. A copy is 1 KB.
+/// How many copies of one figure are kept, the newest. A copy is 1 KB. A
+/// folder can hold as many again of figures that had the name before
+/// (`move_backups`).
 const BACKUPS_KEPT: usize = 20;
 
 /// Where the copies are kept, inside the figures folder so a player who
@@ -676,7 +678,8 @@ pub fn back_up(app: &AppHandle, figure: &Path) {
 
 /// Copies `figure` into its folder among `backups`, unless the newest copy
 /// there already holds the same bytes, and lets the oldest copies go past
-/// `BACKUPS_KEPT`. Returns the copy made, if one was.
+/// `BACKUPS_KEPT`, counting this figure's and any other's apart. Returns the
+/// copy made, if one was.
 pub(crate) fn back_up_into(figure: &Path, backups: &Path, taken: u64) -> std::io::Result<Option<PathBuf>> {
     let (Some(name), Some(extension)) = (figure.file_name(), figure.extension()) else {
         return Ok(None);
@@ -700,11 +703,21 @@ fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, take
     let second = newest.map_or(taken, |newest| taken.max(newest + 1));
     let copy = kept.join(second.to_string()).with_extension(extension);
     replace(&copy, bytes)?;
-    let copies = copies_in(&kept);
-    for old in &copies[..copies.len().saturating_sub(BACKUPS_KEPT)] {
-        let _ = std::fs::remove_file(old);
+    let (own, others): (Vec<_>, Vec<_>) = copies_in(&kept)
+        .into_iter()
+        .partition(|copy| std::fs::read(copy).is_ok_and(|held| serial(&held) == serial(bytes)));
+    for copies in [own, others] {
+        for old in &copies[..copies.len().saturating_sub(BACKUPS_KEPT)] {
+            let _ = std::fs::remove_file(old);
+        }
     }
     Ok(Some(copy))
+}
+
+/// What tells a figure from every other: the first 16 bytes of its file,
+/// which carry the serial number in all three toys and which no game writes.
+fn serial(figure: &[u8]) -> &[u8] {
+    &figure[..figure.len().min(16)]
 }
 
 /// A copy of a figure that can be put back, and the second it was taken.
@@ -1544,6 +1557,38 @@ mod tests {
         assert_eq!(copies.len(), BACKUPS_KEPT);
         assert_eq!(copies[0], backups.join("King Pen.sky").join("93.sky"));
         assert_eq!(std::fs::read(&copies[BACKUPS_KEPT - 1]).unwrap(), played(made as u8 - 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_figure_given_a_deleted_ones_name_keeps_its_own_copies() {
+        let root = scratch("merged");
+        let backups = root.join("Backups");
+        let deleted = |n: u8| {
+            let mut figure = played(n);
+            figure[0] ^= 1;
+            figure
+        };
+        let figure = root.join("Mine.sky");
+        for n in 0..BACKUPS_KEPT as u8 {
+            std::fs::write(&figure, played(n)).unwrap();
+            back_up_into(&figure, &backups, 100 + u64::from(n)).unwrap();
+            let other = root.join("King Pen.sky");
+            std::fs::write(&other, deleted(n)).unwrap();
+            back_up_into(&other, &backups, 200 + u64::from(n)).unwrap();
+        }
+        move_backups(&backups, "Mine.sky", "King Pen.sky", false);
+        let figure = root.join("King Pen.sky");
+        let now = played(77);
+        std::fs::write(&figure, &now).unwrap();
+        back_up_into(&figure, &backups, 300).unwrap().unwrap();
+
+        let held: Vec<Vec<u8>> = copies_in(&backups.join("King Pen.sky")).iter().map(|copy| std::fs::read(copy).unwrap()).collect();
+        let own: Vec<&Vec<u8>> = held.iter().filter(|copy| copy[0] == now[0]).collect();
+        assert_eq!(own.len(), BACKUPS_KEPT);
+        assert_eq!(*own[0], played(1), "only its oldest went");
+        assert_eq!(*own[BACKUPS_KEPT - 1], now);
+        assert_eq!(held.len() - own.len(), BACKUPS_KEPT, "the deleted one's are still there, and no more of them");
         let _ = std::fs::remove_dir_all(&root);
     }
 
