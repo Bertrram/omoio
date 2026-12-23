@@ -41,7 +41,7 @@ import {
   type Villain,
 } from "./api";
 import { centreHalf, image, node, svg } from "./menu/dom";
-import { lines } from "./components/icons";
+import { icon, lines } from "./components/icons";
 import { asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
@@ -1347,8 +1347,8 @@ function lock(tile: HTMLElement, entry: Entry) {
 
 // ---- the villains ----
 
-/// An empty slot in the tray: the hollow a villain sits in once caught.
-const SLOT = `<svg class="portal-slot" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6 21 6.8v10.4L12 22.4 3 17.2V6.8z"/><text x="12" y="15.3" text-anchor="middle">?</text></svg>`;
+/// A villain not caught yet: the shape the villains go by, empty.
+const SLOT = icon("hexagon", "portal-slot");
 
 /// The shapes the tally's three counts go by, as well as by their words.
 const TALLY_SHAPES = {

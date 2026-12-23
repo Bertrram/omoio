@@ -286,7 +286,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             </div>
             <div class="note plain" id="detail-pictures-note" role="status"></div>
             <div class="note plain">If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.</div>
-            <details class="more"><summary></summary><p id="detail-portal-about"></p></details>
+            <details class="more"><summary>${icon("chevron-right")}<span></span></summary><p id="detail-portal-about"></p></details>
           </div>
         </section>
         <section class="set-card" id="detail-list-card">
@@ -462,7 +462,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     body.querySelector("#detail-menu")!.classList.remove("gone");
     body.querySelector<HTMLElement>("#detail-portal-pick")!.textContent = menu.pick;
     body.querySelector<HTMLElement>("#detail-portal-about")!.textContent = menu.about;
-    body.querySelector<HTMLElement>("#detail-menu summary")!.textContent = `More about the ${menu.name}`;
+    body.querySelector<HTMLElement>("#detail-menu summary span")!.textContent = `More about the ${menu.name}`;
     body.querySelector<HTMLButtonElement>("#detail-toy-guide")!.onclick = () => void openToyGuide(game.toy ?? "skylanders");
     const keyRow = body.querySelector<HTMLButtonElement>("#detail-portal-button")!;
     const key = keyRow.querySelector<HTMLElement>(".d-key")!;
@@ -712,8 +712,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   if (offers.language && game.set_up) void showLanguage();
   body.querySelector<HTMLButtonElement>("#detail-language")!.onclick = openGameLanguage;
 
-  body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async () => {
-    await removeGame(game.title_id);
+  body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async (event) => {
+    const remove = event.currentTarget as HTMLButtonElement;
+    remove.disabled = true;
+    await removeGame(game.title_id).finally(() => (remove.disabled = false));
     store.setSelected(null);
     store.setGames(await listGames());
   };

@@ -795,12 +795,6 @@ body {
 .portal-slot path {
   fill: var(--void);
   stroke: color-mix(in srgb, var(--tint) 34%, var(--line2));
-  stroke-width: 1.4;
-}
-
-.portal-slot text {
-  fill: color-mix(in srgb, var(--tint) 50%, var(--mute));
-  font: 800 9px var(--ui);
 }
 
 .portal-villain-trap {
@@ -2195,14 +2189,16 @@ body {
 .portal-notice {
   position: fixed;
   /* The panel's own corner: it is min(1480px, 94vw) by min(920px, 92vh) in
-     the middle of the screen. */
+     the middle of the screen. Held by its foot, just above the line under
+     the title, so a long one grows upwards and never covers the tabs, or
+     the list of a toy's menu, below it. */
   right: calc(max(3vw, 50vw - 740px) + 12px);
-  top: calc(max(4vh, 50vh - 460px) + 9px);
+  bottom: calc(100vh - max(4vh, 50vh - 460px) - 73px);
   display: flex;
   align-items: center;
   gap: 14px;
   width: max-content;
-  max-width: min(520px, 60vw);
+  max-width: min(620px, 60vw);
   padding: 7px 18px 7px 8px;
   box-sizing: border-box;
   background: var(--raise);

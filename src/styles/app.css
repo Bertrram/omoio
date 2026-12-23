@@ -83,7 +83,9 @@ button {
   width: 100%;
 }
 .btn.danger,
-.small-btn.danger {
+.small-btn.danger,
+.small-btn.armed,
+.link-btn.armed {
   color: var(--bad-text);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -704,6 +706,13 @@ button {
   color: var(--mute);
   margin-top: 4px;
   line-height: 1.5;
+}
+/* What starts with a line, a box or a heading of its own stands clear of
+   the words above it. */
+.sheet-p + .d-list,
+.settings-scroll > .notice:first-child,
+.settings-scroll > .pack-kind:first-child {
+  margin-top: var(--s3);
 }
 .sheet-actions {
   display: flex;
@@ -1770,10 +1779,20 @@ button {
   font-size: 13px;
 }
 .more summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   padding: var(--s3) var(--s4);
   color: var(--brand-text);
   font-weight: 600;
   cursor: pointer;
+}
+.more summary svg {
+  width: 14px;
+  height: 14px;
+}
+.more[open] summary svg {
+  transform: rotate(90deg);
 }
 .more summary:focus-visible {
   outline-offset: -2px;

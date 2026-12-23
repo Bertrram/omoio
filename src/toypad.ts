@@ -82,7 +82,7 @@ const PIECES: Record<Piece, { words: string; shape: string }> = {
   },
   blank_tag: {
     words: "For a vehicle or gadget",
-    shape: lines("tag"),
+    shape: lines("disc-3"),
   },
 };
 
