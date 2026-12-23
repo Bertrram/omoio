@@ -1364,6 +1364,43 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
     }
 
+    /// Only the way in use says how to connect and how the line does, and a
+    /// new connection is asked for once a second at most.
+    #[test]
+    fn set_ups_and_reports_count_only_from_the_way_in_use_and_not_too_often() {
+        let two = two(port_only(false), port_only(false));
+        two.join();
+        let (friend, other) = (two.friend.1.at[0], VICTIM.parse().unwrap());
+        let mut counter = 1_000_000;
+        let mut say = |from: SocketAddr, body: Body| {
+            counter += 1;
+            two.world.slip_in(0, from, &signed(Side::Friend, counter, body));
+        };
+        let setup = |epoch: u16| Body::Setup { epoch, ufrag: "abcd".into(), pass: "abcdefghijklmnopqrstuvwx".into() };
+        let report = |kbps| Body::Report { received: 1, mended: 0, lost: 0, delay_us: 0, kbps };
+        say(other, setup(9));
+        say(other, report(99));
+        for epoch in 1..=5 {
+            say(friend, setup(epoch));
+        }
+        say(friend, report(11));
+        std::thread::sleep(Duration::from_millis(100));
+        let (mut epochs, mut rates) = (Vec::new(), Vec::new());
+        while let Ok(heard) = two.host.2.try_recv() {
+            match heard {
+                Heard::Setup { epoch, .. } => epochs.push(epoch),
+                Heard::Line(line) => rates.push(line.kbps),
+                _ => {}
+            }
+        }
+        assert_eq!((epochs, rates.last()), (vec![1], Some(&11)));
+        assert!(!rates.contains(&99));
+        std::thread::sleep(SETUP_AT_MOST);
+        say(friend, setup(6));
+        let later = next(&two.host.2, TWO_SECONDS, |heard| if let Heard::Setup { epoch, .. } = heard { Some(epoch) } else { None });
+        assert_eq!(later, Some(6));
+    }
+
     /// WebRTC says a lost word again only after waiting, longer each time.
     #[test]
     fn what_was_said_while_the_way_was_gone_goes_again_as_soon_as_it_is_back() {

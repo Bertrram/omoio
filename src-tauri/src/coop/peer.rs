@@ -992,6 +992,25 @@ mod tests {
         assert_eq!((why, others), (Some("the other side sent far too much"), 0));
     }
 
+    #[test]
+    fn a_text_longer_than_any_of_ours_isnt_heard_and_ends_it() {
+        let (peer, said, mut page) = joined();
+        let ctl = page.ctl;
+        assert!(page.write(ctl, false, &[b'a'; HEAR]) && page.write(ctl, false, &[b'b'; HEAR + 1]));
+        let (mut heard, mut ends) = (Vec::new(), None);
+        page.run(&peer, LONG, |_| {
+            for what in said.try_iter() {
+                match what {
+                    Said::Ctl(text) => heard.push(text),
+                    Said::Closed(why) => ends = Some(why),
+                    _ => {}
+                }
+            }
+            ends.is_some()
+        });
+        assert!(ends.is_some() && heard == ["a".repeat(HEAR)], "{} texts, ended: {ends:?}", heard.len());
+    }
+
     /// Without its words or its pad a connection would go on for nothing.
     #[test]
     fn a_channel_the_page_closes_ends_it() {
@@ -1004,6 +1023,35 @@ mod tests {
             ends.is_some()
         });
         assert_eq!(ends, Some("a channel was closed"));
+    }
+
+    #[test]
+    fn more_words_than_may_be_are_left_out() {
+        let (peer, said, mut page) = joined();
+        let ctl = page.ctl;
+        for _ in 0..100 {
+            page.write(ctl, false, b"hello");
+        }
+        page.run(&peer, Duration::from_millis(500), |_| false);
+        let heard = said.try_iter().filter(|what| matches!(what, Said::Ctl(_))).count() as u32;
+        // They may come on both sides of the turn of a second.
+        assert!((WORDS..=2 * WORDS).contains(&heard), "{heard}");
+    }
+
+    /// While the connection's thread is busy.
+    #[test]
+    fn a_flood_leaves_room_for_the_hosts_own() {
+        let (tasks, to_do) = sync_channel(QUEUE);
+        let shared = Arc::new(Shared::default());
+        shared.up.store(true, Ordering::Relaxed);
+        let peer = Peer { tasks, shared, said: sync_channel(1).0 };
+        for _ in 0..10_000 {
+            peer.take(&[0; 40]);
+        }
+        peer.video(Encoded { bytes: vec![0], at_us: 1, key: true, k: 5 });
+        assert!(!peer.wants_whole(), "the picture had room");
+        let waiting: Vec<_> = to_do.try_iter().collect();
+        assert_eq!((waiting.len(), waiting.iter().filter(|task| matches!(task, Task::Packet(_))).count()), (PACKETS + 1, PACKETS));
     }
 
     /// C20: 50,000 packets in each second, real ones among them.
@@ -1071,6 +1119,29 @@ mod tests {
         }
         println!("{sent} packets, cut off {ends} times, {most} waited at most");
         assert!(most <= PACKETS + 1 && (ends > 0 || long < Duration::from_secs(8)), "{most} waited, cut off {ends} times");
+    }
+
+    /// C6: what is said is encrypted both ways.
+    #[test]
+    fn no_name_and_no_figure_can_be_read_on_the_way() {
+        const NAME: &str = "Quetzalcoatlus of Marker Lane";
+        let figure = BASE64_STANDARD_NO_PAD.encode((0..1_024).map(|at| (at * 7 % 251) as u8).collect::<Vec<_>>());
+        let (peer, said, mut page) = joined();
+        let ctl = page.ctl;
+        peer.say(&format!("{{\"name\":\"{NAME}\",\"figure\":\"{figure}\"}}")).unwrap();
+        assert!(page.write(ctl, false, format!("{{\"name\":\"{NAME}\",\"figure\":\"{figure}\"}}").as_bytes()));
+        let mut heard = false;
+        assert!(page.run(&peer, LONG, |page| {
+            heard |= said.try_iter().any(|what| matches!(what, Said::Ctl(text) if text.contains(NAME) && text.contains(&figure)));
+            heard && page.words.iter().any(|text| text.contains(NAME) && text.contains(&figure))
+        }), "both came whole");
+        let has = |packet: &[u8], part: &[u8]| packet.windows(part.len()).any(|found| found == part);
+        assert!(page.on_the_wire.len() > 10);
+        for packet in &page.on_the_wire {
+            assert!(!has(packet, &NAME.as_bytes()[..12]) && !has(packet, b"figure"));
+            // Any piece of the figure, wherever a packet begins with it.
+            assert!((0..figure.len() - 16).step_by(16).all(|at| !has(packet, &figure.as_bytes()[at..at + 16])));
+        }
     }
 
     #[test]
