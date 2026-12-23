@@ -201,7 +201,13 @@ impl Path {
     /// other PC until `reach`. Elsewhere it asks `SERVER`, and takes some
     /// seconds when that doesn't answer; at home it asks no one.
     pub fn open(place: Place) -> Result<(Path, Found, Receiver<Heard>), String> {
-        let wire = Arc::new(outside::Outside::open()?);
+        Path::open_over(place, |network| network)
+    }
+
+    /// `open`, over what `lay` makes of this PC's network. The try-out
+    /// program lays a worse line over it.
+    pub fn open_over(place: Place, lay: impl FnOnce(Arc<dyn Wire>) -> Arc<dyn Wire>) -> Result<(Path, Found, Receiver<Heard>), String> {
+        let wire = lay(Arc::new(outside::Outside::open()?));
         let servers = if place == Place::Elsewhere { servers() } else { Vec::new() };
         Path::open_on(wire, place, &servers)
     }

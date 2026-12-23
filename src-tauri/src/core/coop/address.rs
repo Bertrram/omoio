@@ -153,6 +153,9 @@ pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(30);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoWay {
     BothChange,
+    /// One does, and the other's router is strict, which no change of host
+    /// gets round.
+    OneChanges,
     NoServer,
     SameNetwork,
     Unknown,
@@ -169,6 +172,8 @@ impl NoWay {
             NoWay::SameNetwork
         } else if mine.0 == Router::Changes && theirs.0 == Router::Changes {
             NoWay::BothChange
+        } else if mine.0 == Router::Changes || theirs.0 == Router::Changes {
+            NoWay::OneChanges
         } else if mine.0 == Router::Unknown {
             NoWay::NoServer
         } else {
@@ -180,6 +185,7 @@ impl NoWay {
     pub fn words(self, friend: &str) -> String {
         match self {
             NoWay::BothChange => "Your two networks can't reach each other directly.".to_string(),
+            NoWay::OneChanges => "Couldn't connect. One of your networks often blocks direct play. Try another network.".to_string(),
             NoWay::NoServer => "This network blocks direct play. Try another network.".to_string(),
             NoWay::SameNetwork => "You are on the same network. Choose In this home.".to_string(),
             NoWay::Unknown => format!("Couldn't connect. Try with {friend} as the host."),
@@ -316,7 +322,9 @@ mod tests {
         let (here, there) = (["1.2.3.4:50000".parse().unwrap()], ["5.6.7.8:50000".parse().unwrap()]);
         let why = |place, mine, theirs, at: &[SocketAddr]| NoWay::why(place, (mine, &here), (theirs, at));
         assert_eq!(why(Place::Elsewhere, Router::Changes, Router::Changes, &there), NoWay::BothChange);
-        assert_eq!(why(Place::Elsewhere, Router::Changes, Router::Keeps, &there), NoWay::Unknown);
+        assert_eq!(why(Place::Elsewhere, Router::Changes, Router::Keeps, &there), NoWay::OneChanges);
+        assert_eq!(why(Place::Elsewhere, Router::Keeps, Router::Changes, &there), NoWay::OneChanges);
+        assert_eq!(why(Place::Elsewhere, Router::Keeps, Router::Keeps, &there), NoWay::Unknown);
         assert_eq!(why(Place::Elsewhere, Router::Unknown, Router::Keeps, &there), NoWay::NoServer);
         assert_eq!(why(Place::Elsewhere, Router::Changes, Router::Changes, &here), NoWay::SameNetwork);
         assert_eq!(why(Place::Home, Router::Unknown, Router::Unknown, &here), NoWay::Unknown);

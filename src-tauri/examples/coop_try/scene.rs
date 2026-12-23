@@ -6,6 +6,10 @@
 //! squares in known colours. No part of it is anything like magenta, which
 //! is left for a window that shouldn't be in the picture.
 //!
+//! With a friend it also has a square the friend's stick moves, one that is
+//! white while the friend holds a button, and a bar that flashes at the start
+//! of every second, when the beep is (beep.rs).
+//!
 //! The example and the tests in src/coop/capture.rs both read this file.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,6 +34,27 @@ pub const PATCH: usize = 40;
 pub const PATCHES_AT: (usize, usize) = (640, 8);
 /// Red, green and blue of each.
 pub const PATCHES: [[u8; 3]; 6] = [[220, 30, 30], [30, 200, 30], [30, 30, 220], [255, 255, 255], [0, 0, 0], [128, 128, 128]];
+
+/// Where the friend's buttons show, and the bar that flashes.
+pub const HELD_AT: (usize, usize) = (896, 8);
+const FLASH_AT: (u32, u32) = (640, 56);
+const FLASH: (u32, u32) = (296, 16);
+
+/// The friend's square: its side, its place at rest, how far it goes either
+/// way, and its colour as red, green and blue.
+const FRIEND: u32 = 56;
+const FRIEND_AT: (i32, i32) = (180, 560);
+const FRIEND_GOES: (i32, i32) = (150, 80);
+const FRIEND_IS: [u8; 3] = [240, 150, 40];
+
+/// The friend's buttons and left stick as in a pad packet, and whether the
+/// beep is on.
+#[derive(Clone, Copy)]
+pub struct Friend {
+    pub buttons: u16,
+    pub stick: [u8; 2],
+    pub beeps: bool,
+}
 
 /// The picture it scrolls over.
 const WIDE: usize = 4096;
@@ -57,7 +82,19 @@ pub struct Look {
 
 impl Scene {
     /// Opens one, which draws `clock` on each picture as it goes out.
+    #[allow(dead_code)]
     pub fn open(look: Look, clock: impl Fn() -> u32 + Send + 'static) -> Scene {
+        Scene::open_with(look, clock, || None)
+    }
+
+    /// Whether its window was closed.
+    #[allow(dead_code)]
+    pub fn over(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// `open` with what `friend` says of a friend's pad in it.
+    pub fn open_with(look: Look, clock: impl Fn() -> u32 + Send + 'static, friend: impl Fn() -> Option<Friend> + Send + 'static) -> Scene {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let (say, opened) = sync_channel(1);
@@ -74,7 +111,7 @@ impl Scene {
                 while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
                     DispatchMessageW(&message);
                 }
-                let _ = drawing.draw(turn, &clock);
+                let _ = drawing.draw(turn, &clock, friend());
                 turn += 1;
                 let due = began + Duration::from_secs_f64(f64::from(turn) / f64::from(look.fps));
                 std::thread::sleep(due.saturating_duration_since(Instant::now()));
@@ -167,7 +204,7 @@ impl Drawing {
         }
     }
 
-    unsafe fn draw(&mut self, turn: u32, clock: &impl Fn() -> u32) -> Result<()> {
+    unsafe fn draw(&mut self, turn: u32, clock: &impl Fn() -> u32, friend: Option<Friend>) -> Result<()> {
         unsafe {
             let mut client = RECT::default();
             GetClientRect(self.window, &mut client)?;
@@ -196,8 +233,17 @@ impl Drawing {
             self.put(&back, (320, half - 72), (256, 144), &noise);
 
             for (at, [red, green, blue]) in PATCHES.iter().enumerate() {
-                let patch: Vec<u8> = [*blue, *green, *red, 255].repeat(PATCH * PATCH);
-                self.put(&back, ((PATCHES_AT.0 + at * PATCH) as u32, PATCHES_AT.1 as u32), (PATCH as u32, PATCH as u32), &patch);
+                self.fill(&back, ((PATCHES_AT.0 + at * PATCH) as u32, PATCHES_AT.1 as u32), (PATCH as u32, PATCH as u32), [*red, *green, *blue]);
+            }
+            if let Some(friend) = friend {
+                let moved = |at: usize, rest: i32, goes: i32, way: i32| (rest + way * (i32::from(friend.stick[at]) - 128) * goes / 128) as u32;
+                // A stick's second number grows upwards.
+                let (x, y) = (moved(0, FRIEND_AT.0, FRIEND_GOES.0, 1), moved(1, FRIEND_AT.1, FRIEND_GOES.1, -1));
+                if y + FRIEND <= size.1 {
+                    self.fill(&back, (x, y), (FRIEND, FRIEND), if friend.buttons == 0 { FRIEND_IS } else { [255; 3] });
+                }
+                self.fill(&back, (HELD_AT.0 as u32, HELD_AT.1 as u32), (PATCH as u32, PATCH as u32), if friend.buttons == 0 { [0; 3] } else { [255; 3] });
+                self.fill(&back, FLASH_AT, FLASH, if friend.beeps { [255; 3] } else { [40; 3] });
             }
             // Last, so it is as late as can be.
             let mut bits = vec![0u8; 32 * BIT * BIT * 4];
@@ -208,6 +254,10 @@ impl Drawing {
             self.put(&back, (0, 0), (32 * BIT as u32, BIT as u32), &bits);
             self.chain.Present(0, DXGI_PRESENT(0)).ok()
         }
+    }
+
+    unsafe fn fill(&self, back: &ID3D11Texture2D, at: (u32, u32), size: (u32, u32), [red, green, blue]: [u8; 3]) {
+        unsafe { self.put(back, at, size, &[blue, green, red, 255].repeat((size.0 * size.1) as usize)) };
     }
 
     unsafe fn put(&self, back: &ID3D11Texture2D, at: (u32, u32), size: (u32, u32), pixels: &[u8]) {

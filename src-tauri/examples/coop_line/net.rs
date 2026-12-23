@@ -35,7 +35,7 @@ pub struct Kind {
 }
 
 /// What happens to a packet on its way. The same both ways.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Way {
     pub delay_ms: f64,
     pub jitter_ms: f64,
@@ -46,6 +46,73 @@ pub struct Way {
     pub kbps: f64,
     pub buffer_ms: f64,
     pub cut: bool,
+}
+
+/// Numbers by chance, the same ones for the same seed.
+pub struct Chance(u64);
+
+impl Chance {
+    pub fn new(seed: u64) -> Chance {
+        Chance(seed | 1)
+    }
+
+    /// From 0 up to 1.
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// One direction of a line.
+pub struct Lane {
+    /// When the last packet is through the narrow part, and in.
+    through: Instant,
+    last: Instant,
+    /// How many more are lost in this run.
+    run: u32,
+}
+
+impl Lane {
+    pub fn new() -> Lane {
+        Lane { through: Instant::now(), last: Instant::now(), run: 0 }
+    }
+
+    /// When a packet of `length` bytes that leaves now is there, or nothing
+    /// when it is lost.
+    pub fn carries(&mut self, way: &Way, chance: &mut Chance, length: usize) -> Option<Instant> {
+        let (roll, start, jitter) = (chance.next(), chance.next(), chance.next());
+        let run = 3 + (chance.next() * 6.0) as u32;
+        if way.cut {
+            return None;
+        }
+        if self.run > 0 {
+            self.run -= 1;
+            return None;
+        }
+        // 5.5 packets are lost in a run of 3 to 8, on average.
+        if start < way.lost_in_runs / 5.5 {
+            self.run = run - 1;
+            return None;
+        }
+        if roll < way.lost {
+            return None;
+        }
+        let now = Instant::now();
+        let mut out = now;
+        if way.kbps > 0.0 {
+            let through = self.through.max(now);
+            if (through - now).as_secs_f64() * 1000.0 > way.buffer_ms {
+                return None;
+            }
+            // With the 28 bytes of IPv4 and UDP around it.
+            self.through = through + Duration::from_secs_f64((length + 28) as f64 * 8.0 / way.kbps / 1000.0);
+            out = self.through;
+        }
+        self.last = self.last.max(out + Duration::from_secs_f64((way.delay_ms + jitter * way.jitter_ms) / 1000.0));
+        Some(self.last)
+    }
 }
 
 struct Router {
@@ -63,10 +130,8 @@ struct Pc {
     router: Option<Router>,
     networks: Vec<Net>,
     inbox: VecDeque<(Vec<u8>, SocketAddr)>,
-    /// When the last packet to this PC is through the narrow part, and in.
-    through: Instant,
-    last: Instant,
-    run: u32,
+    /// The way to this PC.
+    lane: Lane,
 }
 
 /// One packet as it left a PC: who sent it, where to, and what.
@@ -80,7 +145,7 @@ struct State {
     pcs: Vec<Pc>,
     way: Way,
     flying: VecDeque<(Instant, SocketAddr, SocketAddr, Vec<u8>)>,
-    random: u64,
+    chance: Chance,
     left: Vec<Left>,
     keep: bool,
     answers: bool,
@@ -92,13 +157,6 @@ pub struct World {
 }
 
 impl State {
-    fn chance(&mut self) -> f64 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 7;
-        self.random ^= self.random << 17;
-        (self.random >> 11) as f64 / (1u64 << 53) as f64
-    }
-
     /// Who would get a packet from `from` to `to` now.
     fn receiver(&self, from: SocketAddr, to: SocketAddr) -> Option<usize> {
         self.pcs.iter().position(|pc| match &pc.router {
@@ -118,51 +176,26 @@ impl State {
     }
 
     fn fly(&mut self, from: SocketAddr, to: SocketAddr, packet: Vec<u8>) {
-        let way = self.way;
-        let now = Instant::now();
-        let to_server = SERVERS.iter().any(|server| server.parse() == Ok(to));
-        let from_server = SERVERS.iter().any(|server| server.parse() == Ok(from));
-        let (roll, start, jitter) = (self.chance(), self.chance(), self.chance());
-        let length = 3 + (self.chance() * 6.0) as u32;
-        if way.cut {
+        if self.way.cut {
             return;
         }
-        let wait = Duration::from_secs_f64((way.delay_ms + jitter * way.jitter_ms) / 1000.0);
-        if to_server || from_server {
-            self.flying.push_back((now + wait, from, to, packet));
+        // An address server is as far away, and never loses anything.
+        if SERVERS.iter().any(|server| server.parse().is_ok_and(|server: SocketAddr| server == to || server == from)) {
+            let wait = Duration::from_secs_f64((self.way.delay_ms + self.chance.next() * self.way.jitter_ms) / 1000.0);
+            self.flying.push_back((Instant::now() + wait, from, to, packet));
             return;
         }
-        let Some(pc) = self.pcs.iter_mut().find(|pc| pc.router.as_ref().map_or(pc.inside == to, |router| router.outside == to.ip())) else { return };
-        if pc.run > 0 {
-            pc.run -= 1;
-            return;
+        let there = |pc: &&mut Pc| pc.router.as_ref().map_or(pc.inside == to, |router| router.outside == to.ip());
+        let Some(pc) = self.pcs.iter_mut().find(there) else { return };
+        if let Some(at) = pc.lane.carries(&self.way, &mut self.chance, packet.len()) {
+            self.flying.push_back((at, from, to, packet));
         }
-        // 5.5 packets are lost in a run of 3 to 8, on average.
-        if start < way.lost_in_runs / 5.5 {
-            pc.run = length - 1;
-            return;
-        }
-        if roll < way.lost {
-            return;
-        }
-        let mut out = now;
-        if way.kbps > 0.0 {
-            let through = pc.through.max(now);
-            if (through - now).as_secs_f64() * 1000.0 > way.buffer_ms {
-                return;
-            }
-            // With the 28 bytes of IPv4 and UDP around it.
-            pc.through = through + Duration::from_secs_f64((packet.len() + 28) as f64 * 8.0 / way.kbps / 1000.0);
-            out = pc.through;
-        }
-        pc.last = pc.last.max(out + wait);
-        self.flying.push_back((pc.last, from, to, packet));
     }
 }
 
 impl World {
     pub fn new(way: Way, seed: u64) -> Arc<World> {
-        let state = State { pcs: Vec::new(), way, flying: VecDeque::new(), random: seed | 1, left: Vec::new(), keep: false, answers: true };
+        let state = State { pcs: Vec::new(), way, flying: VecDeque::new(), chance: Chance::new(seed), left: Vec::new(), keep: false, answers: true };
         let world = Arc::new(World { state: Mutex::new(state), came: Condvar::new() });
         let turns = Arc::downgrade(&world);
         std::thread::spawn(move || {
@@ -208,9 +241,8 @@ impl World {
 
     fn add(self: &Arc<Self>, inside: SocketAddr, router: Option<Router>) -> Arc<End> {
         let mut state = self.state.lock().unwrap();
-        let now = Instant::now();
         let networks = vec![Net::of(inside.ip(), 24, Some("192.168.1.1".parse().unwrap()))];
-        state.pcs.push(Pc { inside, router, networks, inbox: VecDeque::new(), through: now, last: now, run: 0 });
+        state.pcs.push(Pc { inside, router, networks, inbox: VecDeque::new(), lane: Lane::new() });
         Arc::new(End { world: self.clone(), pc: state.pcs.len() - 1 })
     }
 

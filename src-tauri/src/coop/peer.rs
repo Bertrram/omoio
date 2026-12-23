@@ -19,6 +19,11 @@
 //! doesn't measure how long the trip is and takes it for a tenth of a second,
 //! which is how long it then waits before it asks for a lost piece again.
 //!
+//! The page sends no pad while more than two wait to go out (`bufferedAmount`).
+//! They pile up while the line is gone, and would all come at once after it:
+//! presses from seconds ago, and more than the host takes, so that it hears
+//! nothing new for the rest of that second.
+//!
 //! One thread holds the connection and everything reaches it as a `Task`. The
 //! addresses WebRTC sees are made up, since the path knows the real ones and
 //! they may change while a game is played.

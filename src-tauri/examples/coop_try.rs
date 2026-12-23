@@ -1,127 +1,278 @@
-//! Playing with a friend without a game: a window with a moving picture is
-//! captured, encoded and sent to a page in another window, which sends its
-//! keyboard and controller back. It has its own app id and touches none of
-//! Omoio's data. The page's folder is in the temp folder until the next start.
+//! Playing with a friend without a game. Two of these, each on its own PC or
+//! both on one, connect with a pasted invite and reply. The host's shows a
+//! test picture in a window of its own, which is captured with its sound and
+//! sent to the friend's, and the friend's controller, keyboard and a made-up
+//! figure come back. It has its own app id and touches none of Omoio's data.
+//! The page's folder is in the temp folder until the next start.
 //!
-//!   cargo run --release --example coop_try -- [what] [line] [seconds] [how]
+//!   cargo run --release --example coop_try -- [what] ...
 //!
 //! | What | |
 //! |---|---|
-//! | (nothing) | two people try it between their homes, with real codes |
-//! | measure | both sides on this PC, over a line made up in memory, and what the picture did |
-//! | cost | what capture and encoding cost the processor, the "game" being another process |
+//! | (nothing) | for people |
+//! | pair (line) (seconds) [soft or weak] | starts two, passes the codes between them and measures |
+//! | cut (seconds) | the same, with the line gone that long |
+//! | wrong (friend or host) | the same, where one of them isn't who the codes say |
+//! | codes | changed, used and old codes, and a second person with the same invite |
+//! | cost (seconds) [soft] | what capture and encoding cost the processor |
 //!
-//! The lines are `clean`, `far` (20 ms each way), `loss1`, `loss3`, `bursts`
-//! and `narrow`, which falls from 14 to 4 Mbit/s after ten seconds. With
-//! `soft` the picture is encoded by Windows and not by the graphics card, and
-//! with `weak` the page has no graphics card to decode it with.
+//! The lines are in `line_named`. With `soft` the picture is encoded by
+//! Windows and not by the graphics card, and with `weak` the page has no
+//! graphics card to decode it with.
+
+#![windows_subsystem = "windows"]
 
 use omoio_lib::coop::capture::{picture_by, View};
 use omoio_lib::coop::encode::{makers, Encoded, Maker};
-use omoio_lib::coop::path::{Heard, Path, Wire};
+use omoio_lib::coop::path::{Heard, Path};
 use omoio_lib::coop::peer::{Keys, Out, Peer, Said};
-use omoio_lib::coop::{relay, Running};
+use omoio_lib::coop::sound::sound;
+use omoio_lib::coop::{relay, Running, Trouble};
 use omoio_lib::core::console::Console;
-use omoio_lib::core::coop::address::Net;
-use omoio_lib::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
+use omoio_lib::core::coop::address::{Net, NoWay, GIVE_UP};
+use omoio_lib::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply, Router, Unreadable};
+use omoio_lib::core::coop::pad::SILENCE;
 use omoio_lib::core::coop::rate::{Rate, Setting};
+use omoio_lib::core::coop::words::{self, FromFriend, FromHost, Phase, Slot, Why};
 use omoio_lib::core::coop::{packet, Side};
+use omoio_lib::core::portal_slots::Owner;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::SocketAddr;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::http::Response;
 use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+#[path = "coop_try/beep.rs"]
+mod beep;
+#[path = "coop_try/line.rs"]
+mod line;
 #[path = "coop_line/net.rs"]
 #[allow(dead_code)]
 mod net;
+#[path = "coop_try/pair.rs"]
+mod pair;
 #[path = "coop_try/scene.rs"]
 mod scene;
-use net::{Kind, Lets, Way, World};
-use scene::{Look, Scene, PATCHES};
+use line::Line;
+use net::Way;
+use omoio_lib::coop::path::Wire;
+use scene::{Friend as Player, Look, Scene};
 
 const LOOK: Look = Look { at: (20, 20), size: (1280, 720), framed: true, sharp: true, fps: 60 };
 
+/// How long an invite can be answered.
+const INVITE_LASTS: Duration = Duration::from_secs(600);
+/// How long a friend who is gone is waited for.
+const WAITS: Duration = Duration::from_secs(60);
+/// A connection is made anew once the way was gone this long, and this many
+/// times when none ever comes to be.
+const ANEW: Duration = Duration::from_secs(5);
+const TRIES: u32 = 3;
+
 fn main() {
+    // This program has no console, so what it prints is for whoever started
+    // it with somewhere to print to.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let arg = |at: usize, or: &str| args.get(at).cloned().unwrap_or(or.into());
-    let seconds = arg(2, "30").parse().unwrap();
-    let (soft, weak) = (arg(3, "") == "soft", arg(3, "") == "weak");
-    match arg(0, "").as_str() {
-        "" => window(Mode::Homes),
-        "measure" => window(Mode::Measure { line: arg(1, "clean"), seconds, soft, weak }),
-        "cost" => cost(seconds, soft),
-        // In place of the game, until it is ended.
-        "scene" => {
-            let scene = Scene::open(LOOK, || 0);
-            println!("{}", scene.window);
-            std::thread::sleep(Duration::from_secs(600));
-        }
-        _ => println!("measure, cost, or nothing"),
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        [] => window(Options::default()),
+        ["driven", options] => window(Options::read(options)),
+        ["scene", volume] => game(volume.parse().unwrap()),
+        _ => pair::run(&args),
     }
 }
 
-/// The clock both sides and the picture go by.
-fn clock_ms() -> f64 {
-    static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    BEGAN.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+/// Microseconds on the clock Windows stamps sound and pictures with, which
+/// every program on this PC shares.
+fn now_us() -> u64 {
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    static EACH: OnceLock<i64> = OnceLock::new();
+    let mut count = 0;
+    unsafe {
+        let each = *EACH.get_or_init(|| {
+            let mut each = 0;
+            let _ = QueryPerformanceFrequency(&mut each);
+            each
+        });
+        let _ = QueryPerformanceCounter(&mut count);
+        (count as u128 * 1_000_000 / each as u128) as u64
+    }
 }
 
-fn encoders(soft: bool) -> impl FnOnce() -> Vec<Maker> + Send {
-    move || makers().into_iter().filter(|maker| !soft || !maker.card).collect()
+fn now_ms() -> f64 {
+    now_us() as f64 / 1000.0
 }
 
-enum Mode {
-    Homes,
-    Measure { line: String, seconds: u64, soft: bool, weak: bool },
+/// How a copy of this was started by `pair`, or by a person.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Options {
+    driven: bool,
+    name: String,
+    /// The line laid over this PC's network.
+    line: String,
+    soft: bool,
+    weak: bool,
+    /// Its certificate isn't the one its code names.
+    wrong: bool,
+    /// The invite lasts this many seconds.
+    lasts: Option<u64>,
 }
 
-/// What the page says, by name.
-type Page = Receiver<(String, Value)>;
+impl Options {
+    fn read(text: &str) -> Options {
+        serde_json::from_str(text).unwrap()
+    }
+}
 
-/// Opens the page and does what `mode` says beside it.
-fn window(mode: Mode) {
-    clock_ms();
-    let (say, said) = channel::<(String, Value)>();
-    let say = Mutex::new(say);
-    let mut said = Some(said);
-    let mut mode = Some(mode);
+/// The lines there are, as the page offers them.
+const LINES: [(&str, &str); 8] = [
+    ("clean", "As it is"),
+    ("far", "20 ms each way"),
+    ("farther", "60 ms each way"),
+    ("loss1", "20 ms, 1% lost"),
+    ("loss3", "20 ms, 3% lost"),
+    ("far1", "60 ms, 1% lost"),
+    ("far3", "60 ms, 3% lost"),
+    ("bursts", "20 ms, 1% lost in runs"),
+];
+
+fn line_named(name: &str) -> Way {
+    let far = Way { delay_ms: 20.0, jitter_ms: 2.0, ..Default::default() };
+    let farther = Way { delay_ms: 60.0, ..far };
+    match name {
+        "" | "clean" => Way::default(),
+        "far" => far,
+        "farther" => farther,
+        "loss1" => Way { lost: 0.01, ..far },
+        "loss3" => Way { lost: 0.03, ..far },
+        "far1" => Way { lost: 0.01, ..farther },
+        "far3" => Way { lost: 0.03, ..farther },
+        "bursts" => Way { lost_in_runs: 0.01, ..far },
+        "wide" => Way { kbps: 14_000.0, buffer_ms: 300.0, ..far },
+        "narrow" => Way { kbps: 4_000.0, buffer_ms: 300.0, ..far },
+        "cut" => Way { cut: true, ..Default::default() },
+        _ => panic!("no line is called {name}"),
+    }
+}
+
+/// The test picture and its sound, in a process of their own as a game is.
+/// The friend's pad comes in on the standard input, 16 bytes at a time, and
+/// this ends with it or when the window is closed.
+fn game(volume: f32) {
+    let pad = Arc::new(Mutex::new((0u16, [128u8; 2])));
+    let shown = pad.clone();
+    let friend = move || {
+        let (buttons, stick) = *shown.lock().unwrap();
+        Some(Player { buttons, stick, beeps: now_us() % 1_000_000 < 100_000 })
+    };
+    let scene = Scene::open_with(LOOK, || (now_us() / 100) as u32, friend);
+    beep::start(volume, now_us);
+    println!("{}", scene.window);
+    std::thread::spawn(move || {
+        let mut packet = [0; 16];
+        while std::io::stdin().read_exact(&mut packet).is_ok() {
+            *pad.lock().unwrap() = (u16::from_le_bytes([packet[6], packet[7]]), [packet[8], packet[9]]);
+        }
+        std::process::exit(0);
+    });
+    while !scene.over() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+struct Game {
+    child: Child,
+    pad: ChildStdin,
+    window: isize,
+}
+
+impl Game {
+    fn start(volume: f32) -> Game {
+        let this = std::env::current_exe().unwrap();
+        let mut child = Command::new(this).args(["scene", &volume.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        Game { pad: child.stdin.take().unwrap(), window: line.trim().parse().unwrap(), child }
+    }
+}
+
+impl Drop for Game {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// What reaches the one thread that decides.
+enum Told {
+    /// The page, or `pair` in the player's place, by name.
+    Page(String, Value),
+    /// The path of session `.0`.
+    Heard(u32, Heard),
+    /// Connection `.1` of session `.0`.
+    Said(u32, u16, Said),
+    Started(u32, Result<Running, Trouble>, Result<Running, Trouble>),
+}
+
+/// Opens the page and plays one side beside it.
+fn window(options: Options) {
+    // The waits below are of a few milliseconds.
+    unsafe { windows::Win32::Media::timeBeginPeriod(1) };
+    let (tell, told) = channel();
+    let mut start = Some((options, told, tell.clone()));
+    let tell = Mutex::new(tell);
     let data = folder();
     tauri::Builder::default()
         .register_uri_scheme_protocol("try", move |_, request| {
             let what = request.uri().path().trim_start_matches('/').to_string();
             let (kind, body) = match what.as_str() {
                 "" => ("text/html", include_str!("coop_try/page.html").as_bytes().to_vec()),
-                "clock" => ("application/json", json!({ "ms": clock_ms() }).to_string().into_bytes()),
+                "tokens.css" => ("text/css", include_str!("../../src/styles/tokens.css").as_bytes().to_vec()),
+                "clock" => ("application/json", json!({ "ms": now_ms() }).to_string().into_bytes()),
                 _ => {
                     let body = serde_json::from_slice(request.body()).unwrap_or(Value::Null);
-                    let _ = say.lock().unwrap().send((what, body));
+                    let _ = tell.lock().unwrap().send(Told::Page(what, body));
                     ("application/json", b"{}".to_vec())
                 }
             };
             Response::builder().header("Content-Type", kind).body(body).unwrap()
         })
         .setup(move |app| {
-            let measuring = matches!(mode, Some(Mode::Measure { .. }));
+            let (options, told, tell) = start.take().unwrap();
             let mut page = WebviewWindowBuilder::new(app, "page", WebviewUrl::CustomProtocol("try://localhost/".parse().unwrap()))
                 .title("Omoio connection test")
                 .data_directory(data.clone())
-                .inner_size(if measuring { 1280.0 } else { 900.0 }, 720.0)
-                .position(if measuring { 860.0 } else { 120.0 }, if measuring { 640.0 } else { 90.0 })
-                .always_on_top(measuring)
-                .focused(!measuring);
-            if matches!(mode, Some(Mode::Measure { weak: true, .. })) {
-                page = page.additional_browser_args("--disable-accelerated-video-decode");
+                .inner_size(760.0, 660.0);
+            if options.driven {
+                // Beside the test picture and never behind it, since a page
+                // no one can see stops drawing. No one presses anything
+                // either, which a page's sound otherwise waits for.
+                let mut args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required".to_string();
+                if options.weak {
+                    args += " --disable-accelerated-video-decode";
+                }
+                page = page.inner_size(560.0, 360.0).position(890.0, if options.name == "Bertram" { 520.0 } else { 20.0 }).always_on_top(true).focused(false).additional_browser_args(&args);
             }
             let page = page.build()?;
-            let (mode, said, app) = (mode.take().unwrap(), said.take().unwrap(), app.handle().clone());
+            let app = app.handle().clone();
+            if options.driven {
+                let tell = tell.clone();
+                std::thread::spawn(move || {
+                    for line in std::io::stdin().lines().map_while(Result::ok) {
+                        let body = serde_json::from_str(&line).unwrap();
+                        let _ = tell.send(Told::Page("driver".into(), body));
+                    }
+                    // Whoever drove it has ended.
+                    let _ = tell.send(Told::Page("end".into(), Value::Null));
+                });
+            }
             std::thread::spawn(move || {
-                match mode {
-                    Mode::Homes => homes(&page, &said),
-                    Mode::Measure { line, seconds, soft, .. } => measure(&page, &said, &line, seconds, soft),
-                }
+                Play::new(page, options, tell).go_on(&told);
                 app.exit(0);
             });
             Ok(())
@@ -144,494 +295,708 @@ fn folder() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("{NAME}{}", std::process::id()))
 }
 
-fn tell(page: &WebviewWindow, what: &str, with: Value) {
-    let _ = page.eval(format!("{what}({with})"));
-}
-
-/// The host's side once the codes are exchanged, until it is dropped.
-struct Host {
-    _running: Running,
-    seen: Arc<Seen>,
-}
-
-/// What the host's side did, for the numbers.
+/// Where the picture and sound go. They go on while a connection is made
+/// anew, so the new one has a picture at once.
 #[derive(Default)]
-struct Seen {
-    settings: Mutex<Vec<(f64, u32, Setting)>>,
+struct Sent {
+    peer: Mutex<Option<Arc<Peer>>>,
+    /// How old each picture was once it was encoded, in ms.
     encoded: Mutex<Vec<f64>>,
-    pads: AtomicU64,
-    connections: AtomicUsize,
 }
 
-/// Passes on to the peer, and notes how old each picture was by then.
-struct Noted {
-    peer: Arc<Peer>,
-    seen: Arc<Seen>,
-    /// How far the clock here is from the performance counter's.
-    apart: f64,
+impl Sent {
+    fn peer(&self) -> Option<Arc<Peer>> {
+        self.peer.lock().unwrap().clone()
+    }
 }
 
-impl Out for Noted {
+impl Out for Sent {
     fn video(&self, frame: Encoded) {
-        self.seen.encoded.lock().unwrap().push(clock_ms() - frame.at_us as f64 / 1000.0 - self.apart);
-        self.peer.video(frame);
+        self.encoded.lock().unwrap().push((now_us() as f64 - frame.at_us as f64) / 1000.0);
+        if let Some(peer) = self.peer() {
+            peer.video(frame);
+        }
     }
 
     fn sound(&self, opus: &[u8], at_us: u64) {
-        self.peer.sound(opus, at_us);
+        if let Some(peer) = self.peer() {
+            peer.sound(opus, at_us);
+        }
     }
 
     fn wants_whole(&self) -> bool {
-        self.peer.wants_whole()
+        self.peer().is_some_and(|peer| peer.wants_whole())
     }
 
     fn view(&self, view: View) {
-        self.peer.view(view);
-    }
-}
-
-/// `clock_ms` less the performance counter in milliseconds.
-fn apart() -> f64 {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn QueryPerformanceCounter(counter: *mut i64) -> i32;
-        fn QueryPerformanceFrequency(each: *mut i64) -> i32;
-    }
-    let (mut counter, mut each) = (0, 0);
-    unsafe {
-        QueryPerformanceFrequency(&mut each);
-        QueryPerformanceCounter(&mut counter);
-    }
-    clock_ms() - counter as f64 * 1000.0 / each as f64
-}
-
-type End = (Path, Receiver<Heard>);
-
-/// Sends the picture of `scene` over the path, as fast as the line lets it,
-/// and makes the connection anew after the line was gone for long.
-fn host(end: End, keys: Keys, friend: Fingerprint, place: Place, scene: Scene, soft: bool, light: impl Fn(Vec<u8>) + Send + 'static) -> Host {
-    let seen = Arc::new(Seen::default());
-    let noted = seen.clone();
-    let running = Running::start(move |stop| {
-        // All of it, or it would close as this function ends.
-        let scene = scene;
-        let (path, heard) = end;
-        let path = Arc::new(path);
-        let mut rate = Rate::new(place);
-        let setting = Arc::new(Mutex::new(rate.setting()));
-        path.pace(rate.total_kbps());
-        let mut epoch = 0u16;
-        let mut link: Option<(Arc<Peer>, Receiver<Said>)> = None;
-        let mut picture: Option<Running> = None;
-        let mut down: Option<Instant> = None;
-        while !stop.load(Relaxed) {
-            match heard.recv_timeout(Duration::from_millis(2)) {
-                Ok(Heard::Up { .. }) => {
-                    if link.is_none() || down.take().is_some_and(|since| since.elapsed() > Duration::from_secs(5)) {
-                        epoch += 1;
-                        picture = None;
-                        let (peer, said) = Peer::start(path.clone(), &keys, &friend, epoch).unwrap();
-                        let peer = Arc::new(peer);
-                        let takes = Arc::downgrade(&peer);
-                        path.hand_to(move |packet| {
-                            if let Some(peer) = takes.upgrade() {
-                                peer.take(packet);
-                            }
-                        });
-                        link = Some((peer, said));
-                    }
-                }
-                Ok(Heard::Down) => down = Some(Instant::now()),
-                Ok(Heard::Setup { epoch: theirs, ufrag, pass }) if theirs == epoch => {
-                    if let Some((peer, _)) = &link {
-                        let _ = peer.meet(&ufrag, &pass);
-                    }
-                }
-                Ok(Heard::Line(line)) => {
-                    let new = rate.hear(line, clock_ms() as u64);
-                    *setting.lock().unwrap() = new;
-                    path.pace(rate.total_kbps());
-                    noted.settings.lock().unwrap().push((clock_ms(), rate.total_kbps(), new));
-                }
-                Ok(Heard::Bye) | Err(RecvTimeoutError::Disconnected) => break,
-                _ => {}
-            }
-            let Some((peer, said)) = &link else { continue };
-            for what in said.try_iter() {
-                match what {
-                    Said::Connected => {
-                        noted.connections.fetch_add(1, Relaxed);
-                        let out = Arc::new(Noted { peer: peer.clone(), seen: noted.clone(), apart: apart() });
-                        picture = match picture_by(encoders(soft), scene.window, std::process::id(), setting.clone(), out) {
-                            Ok(running) => Some(running),
-                            Err(trouble) => {
-                                println!("{}", trouble.says());
-                                None
-                            }
-                        };
-                    }
-                    Said::Pad(bytes) => {
-                        noted.pads.fetch_add(1, Relaxed);
-                        light(bytes);
-                    }
-                    Said::Ctl(text) => {
-                        if let Ok(mut said) = serde_json::from_str::<Value>(&text) {
-                            said["t"] = json!("pong");
-                            let _ = peer.say(&said.to_string());
-                        }
-                    }
-                    Said::View(view) => println!("the picture is {view:?}"),
-                    Said::Closed(why) => println!("the connection ended: {why}"),
-                }
-            }
+        if let Some(peer) = self.peer() {
+            peer.view(view);
         }
-        drop(picture);
-        path.bye();
-    });
-    Host { _running: running, seen }
+    }
 }
 
-/// The friend's side: the page is told of each connection, and what it
-/// answers goes back.
-struct Friend {
+/// The friend's pad as the test picture has it.
+struct Pad {
+    number: Option<u32>,
+    heard: Instant,
+    rests: bool,
+    pressed: Vec<u8>,
+}
+
+const AT_REST: [u8; 16] = [1, 1, 0, 0, 0, 0, 0, 0, 128, 128, 128, 128, 0, 0, 0, 0];
+
+/// This side's way to the other, once codes are being passed.
+struct Opened {
+    path: Path,
+    line: Arc<Line>,
+    router: Router,
+    at: Vec<SocketAddr>,
+}
+
+struct Inviting {
+    way: Opened,
+    keys: Keys,
+    invite: Invite,
+    made: Instant,
+}
+
+struct Host {
     path: Arc<Path>,
-    _running: Running,
+    line: Arc<Line>,
+    keys: Keys,
+    friend: Fingerprint,
+    name: String,
+    no_way: NoWay,
+    let_in: f64,
+    rate: Rate,
+    setting: Arc<Mutex<Setting>>,
+    sent: Arc<Sent>,
+    epoch: u16,
+    /// Connections that came to be, and tries since the last.
+    connected: u32,
+    tries: u32,
+    up: bool,
+    down: Option<Instant>,
+    pad: Pad,
+    figures: u32,
+    running: Vec<Running>,
+    /// Last, so its picture is still there until nothing captures it.
+    game: Game,
 }
 
-fn friend(end: End, host: Fingerprint, page: &WebviewWindow) -> Friend {
-    let (path, heard) = end;
-    let path = Arc::new(path);
-    let port = relay::start(path.clone()).unwrap();
-    let page = page.clone();
-    let running = Running::start(move |stop| {
-        let mut last = 0;
-        while !stop.load(Relaxed) {
-            if let Ok(Heard::Setup { epoch, ufrag, pass }) = heard.recv_timeout(Duration::from_millis(50)) {
-                if epoch != last {
-                    last = epoch;
-                    let fingerprint: Vec<_> = host.0.iter().map(|byte| format!("{byte:02X}")).collect();
-                    tell(&page, "open", json!({ "port": port, "epoch": epoch, "ufrag": ufrag, "pass": pass, "fingerprint": fingerprint.join(":") }));
-                }
+struct Visitor {
+    path: Arc<Path>,
+    line: Arc<Line>,
+    port: u16,
+    host: Fingerprint,
+    name: String,
+    epoch: u16,
+    replied: Instant,
+    connected: bool,
+    down: Option<Instant>,
+}
+
+enum Stage {
+    Idle,
+    Invited(Inviting),
+    Asked(Inviting, Reply),
+    Hosting(Host),
+    Read(Invite),
+    Visiting(Visitor),
+}
+
+/// One player's side.
+struct Play {
+    page: WebviewWindow,
+    options: Options,
+    tell: Sender<Told>,
+    name: Name,
+    mine: Option<Fingerprint>,
+    stage: Stage,
+    session: u32,
+    line: String,
+    cut_until: Option<Instant>,
+    waits: u64,
+    /// For `pair`: when each pad came, by number, and each change of rate.
+    pads: Vec<(u32, f64)>,
+    rates: Vec<(f64, u32, Setting)>,
+    events: Vec<(f64, String)>,
+}
+
+impl Play {
+    fn new(page: WebviewWindow, options: Options, tell: Sender<Told>) -> Play {
+        let name = if options.driven { options.name.clone() } else { std::env::var("USERNAME").unwrap_or_default() };
+        let line = options.line.clone();
+        Play { page, options, tell, name: Name::clean(&name), mine: None, stage: Stage::Idle, session: 0, line, cut_until: None, waits: 0, pads: Vec::new(), rates: Vec::new(), events: Vec::new() }
+    }
+
+    fn go_on(mut self, told: &Receiver<Told>) {
+        loop {
+            match told.recv_timeout(Duration::from_millis(5)) {
+                Ok(Told::Page(what, _)) if what == "end" => break,
+                Ok(Told::Page(what, body)) => self.page_says(&what, &body),
+                Ok(Told::Heard(session, heard)) if session == self.session => self.heard(heard),
+                Ok(Told::Said(session, epoch, said)) if session == self.session => self.said(epoch, said),
+                Ok(Told::Started(session, picture, sound)) if session == self.session => self.started(picture, sound),
+                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
             }
+            self.look();
         }
-    });
-    Friend { path, _running: running }
-}
+        self.leave();
+    }
 
-impl Friend {
-    fn answer(&self, body: &Value) {
+    fn call(&self, what: &str, with: Value) {
+        let _ = self.page.eval(format!("{what}({with})"));
+    }
+
+    fn note(&mut self, what: impl Into<String>) {
+        self.events.push((now_ms(), what.into()));
+    }
+
+    /// Shows a step: its words, its buttons as (what they do, what they say),
+    /// and what else belongs to it.
+    fn show(&self, step: &str, text: &str, buttons: &[(&str, &str)], more: Value) {
+        let mut state = json!({ "step": step, "text": text, "buttons": buttons });
+        if let (Some(state), Value::Object(more)) = (state.as_object_mut(), more) {
+            state.extend(more);
+        }
+        if self.options.driven {
+            println!("{}", json!({ "shown": state }));
+        }
+        self.call("show", state);
+    }
+
+    fn idle(&mut self, text: &str) {
+        self.leave();
+        let text = if text.is_empty() { "Two PCs and a test picture. One of you invites, the other joins. You will see each other's internet address, so do this only with someone you know." } else { text };
+        self.show("idle", text, &[("elsewhere", "Somewhere else"), ("home", "In this home")], json!({ "name": self.name.as_str(), "paste": "Paste an invite here" }));
+    }
+
+    /// Ends whatever goes on.
+    fn leave(&mut self) {
+        self.session += 1;
+        self.cut_until = None;
+        match std::mem::replace(&mut self.stage, Stage::Idle) {
+            Stage::Hosting(mut host) => {
+                host.running.clear();
+                *host.sent.peer.lock().unwrap() = None;
+                host.path.bye();
+            }
+            Stage::Visiting(visitor) => {
+                visitor.path.bye();
+                self.call("close", Value::Null);
+            }
+            _ => {}
+        }
+    }
+
+    fn open(&self, place: Place) -> Result<Opened, String> {
+        let way = line_named(&self.line);
+        let mut line = None;
+        let (path, found, heard) = Path::open_over(place, |wire| {
+            let (made, end) = Line::over(wire, way, now_us);
+            line = Some(made);
+            end
+        })?;
+        if found.at.is_empty() {
+            return Err("This network didn't say what this PC's address is. Try another network.".into());
+        }
+        let (tell, session) = (self.tell.clone(), self.session);
+        std::thread::spawn(move || heard.iter().try_for_each(|heard| tell.send(Told::Heard(session, heard))));
+        Ok(Opened { path, line: line.unwrap(), router: found.router, at: found.at })
+    }
+
+    fn page_says(&mut self, what: &str, body: &Value) {
         let text = |name: &str| body[name].as_str().unwrap_or_default().to_string();
-        self.path.setup(body["epoch"].as_u64().unwrap_or(0) as u16, &text("ufrag"), &text("pass"));
-    }
-}
-
-fn fingerprint(body: &Value) -> Option<Fingerprint> {
-    let bytes: Option<Vec<u8>> = body["hex"].as_str()?.split(':').map(|byte| u8::from_str_radix(byte, 16).ok()).collect();
-    bytes?.try_into().ok().map(Fingerprint)
-}
-
-/// Two people with one window each.
-fn homes(page: &WebviewWindow, said: &Page) {
-    struct Inviting {
-        end: End,
-        keys: Keys,
-        invite: Invite,
-    }
-    let name = Name::clean(&std::env::var("USERNAME").unwrap_or_default());
-    let mut mine = None;
-    let mut inviting: Option<Inviting> = None;
-    let mut hosting: Option<Host> = None;
-    let mut visiting: Option<Friend> = None;
-    let show = |text: String| tell(page, "show", json!({ "text": text }));
-    let mut waited: Option<(String, Instant)> = None;
-    loop {
-        if let (Some((name, since)), Some(hosting)) = (&waited, &hosting) {
-            let up = hosting.seen.connections.load(Relaxed) > 0;
-            if up {
-                show(format!("{name} is connected and sees the moving picture."));
-            } else if since.elapsed() > Duration::from_secs(30) {
-                show(format!("Couldn't connect to {name}. Try with {name} making the invite. On the same network, make one for this home."));
+        match what {
+            "log" => {
+                if self.options.driven {
+                    println!("{}", json!({ "log": body["line"] }));
+                }
             }
-            if up || since.elapsed() > Duration::from_secs(30) {
-                waited = None;
+            "fingerprint" => {
+                let bytes: Option<Vec<u8>> = text("hex").split(':').map(|byte| u8::from_str_radix(byte, 16).ok()).collect();
+                self.mine = bytes.and_then(|bytes| bytes.try_into().ok()).map(|print| self.own(Fingerprint(print)));
+                self.call("lines", json!(LINES));
+                self.idle("");
             }
-        }
-        let (what, body) = match said.recv_timeout(Duration::from_millis(200)) {
-            Ok(said) => said,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => break,
-        };
-        match what.as_str() {
-            "log" => println!("{body}"),
-            "fingerprint" => mine = fingerprint(&body),
+            "measured" => println!("{}", json!({ "measured": body })),
+            "driver" => self.drive(body),
             "answer" => {
-                visiting.iter().for_each(|friend| friend.answer(&body));
-                tell(page, "showPicture", json!(true));
+                if let Stage::Visiting(visitor) = &self.stage {
+                    visitor.path.setup(body["epoch"].as_u64().unwrap_or(0) as u16, &text("ufrag"), &text("pass"));
+                }
             }
-            "elsewhere" | "home" => {
+            "state" => self.page_is(&text("state"), &text("dtls")),
+            "do" => {
+                let name = text("name");
+                if !name.is_empty() {
+                    self.name = Name::clean(&name);
+                }
+                self.press(&text("what"), &text("text"));
+            }
+            _ => {}
+        }
+    }
+
+    /// The fingerprint that goes in a code, which `wrong` makes another's.
+    fn own(&self, print: Fingerprint) -> Fingerprint {
+        let mut print = print;
+        if self.options.wrong {
+            print.0[7] ^= 1;
+        }
+        print
+    }
+
+    /// Something `pair` asks for.
+    fn drive(&mut self, body: &Value) {
+        if let Some(what) = body["press"].as_str() {
+            self.call("press", json!(what));
+        } else if let Some(text) = body["paste"].as_str() {
+            self.call("paste", json!(text));
+        } else if let Some(seconds) = body["measure"].as_f64() {
+            self.call("measure", json!(seconds));
+        } else if let Some(on) = body["hold"].as_bool() {
+            self.call("hold", json!(on));
+        } else if let Some(name) = body["line"].as_str() {
+            self.set_line(name);
+        } else if body["seen"].is_boolean() {
+            let host = match &self.stage {
+                Stage::Hosting(host) => json!({
+                    "encoded": std::mem::take(&mut *host.sent.encoded.lock().unwrap()),
+                    "connected": host.connected, "letIn": host.let_in, "figures": host.figures,
+                    "first": host.line.first.load(Relaxed) as f64 / 1000.0,
+                }),
+                Stage::Visiting(visitor) => json!({ "first": visitor.line.first.load(Relaxed) as f64 / 1000.0 }),
+                _ => json!({}),
+            };
+            println!("{}", json!({ "seen": { "now": now_ms(), "side": host, "pads": std::mem::take(&mut self.pads), "rates": std::mem::take(&mut self.rates).iter().map(|(at, kbps, setting)| json!([at, kbps, setting.video_kbps, setting.k, setting.height])).collect::<Vec<_>>(), "events": std::mem::take(&mut self.events) } }));
+        }
+    }
+
+    fn set_line(&mut self, name: &str) {
+        let line = match &self.stage {
+            Stage::Hosting(host) => &host.line,
+            Stage::Visiting(visitor) => &visitor.line,
+            _ => return self.line = name.into(),
+        };
+        line.change(line_named(name));
+        if name != "cut" {
+            self.line = name.into();
+        }
+        self.note(format!("line {name}"));
+    }
+
+    fn press(&mut self, what: &str, text: &str) {
+        match (what, std::mem::replace(&mut self.stage, Stage::Idle)) {
+            ("home" | "elsewhere", Stage::Idle) => {
+                self.show("busy", "Finding this PC's address", &[], json!({}));
                 let place = if what == "home" { Place::Home } else { Place::Elsewhere };
-                show("Finding this PC's address".into());
-                let made = Path::open(place).and_then(|(path, found, heard)| {
-                    let keys = Keys::new()?;
-                    let title = "Test picture".into();
-                    let invite = Invite { place, router: found.router, secret: code::secret()?, key: keys.fingerprint(), console: Console::WiiU, title, name: name.clone(), at: found.at };
-                    Ok(Inviting { end: (path, heard), keys, invite })
-                });
-                match made {
-                    Ok(made) => {
-                        tell(page, "show", json!({ "code": code::write_invite(&made.invite), "text": "Send this to the other player, then paste their reply." }));
-                        inviting = Some(made);
+                match self.invite(place) {
+                    Ok(inviting) => {
+                        self.stage = Stage::Invited(inviting);
+                        self.invited("Send this invite to your friend in a private chat, then paste the reply you get. It works once, for ten minutes.");
                     }
-                    Err(why) => show(why),
+                    Err(why) => self.idle(&why),
                 }
             }
-            "paste" => {
-                let text = body["text"].as_str().unwrap_or_default();
-                if let Some(made) = inviting.take() {
-                    match code::read_reply(text, &made.invite.secret) {
-                        Ok(reply) => {
-                            let key = packet::key(&made.invite.secret, &made.invite.key, &reply.key);
-                            made.end.0.reach(key, Side::Host, &reply.at);
-                            let scene = Scene::open(LOOK, || (clock_ms() * 10.0) as u32);
-                            let page = page.clone();
-                            let light = move |bytes: Vec<u8>| tell(&page, "light", json!(bytes));
-                            hosting = Some(host(made.end, made.keys, reply.key, made.invite.place, scene, false, light));
-                            let name = reply.name.as_str().to_string();
-                            show(format!("Connecting to {name}"));
-                            waited = Some((name, Instant::now()));
-                        }
-                        Err(why) => {
-                            show(format!("That isn't a reply to this invite ({why:?})."));
-                            inviting = Some(made);
-                        }
+            ("paste", Stage::Idle) => match code::read_invite(text) {
+                Ok(invite) => {
+                    let words = format!("{} invites you to {}. You will see each other's internet address.", invite.name.as_str(), invite.title);
+                    self.stage = Stage::Read(invite);
+                    self.show("read", &words, &[("reply", "Make a reply"), ("back", "Not now")], json!({}));
+                }
+                Err(Unreadable::OtherKind) => self.idle("That is a reply, and there is no open invite it belongs to. An invite works once. Make a new one for each person."),
+                Err(why) => self.idle(unreadable(why, "invite")),
+            },
+            ("paste", Stage::Invited(inviting)) => {
+                if inviting.made.elapsed() > self.lasts() {
+                    return self.idle("That invite is more than ten minutes old, so it no longer works. Make a new one.");
+                }
+                match code::read_reply(text, &inviting.invite.secret) {
+                    Ok(reply) => {
+                        let words = format!("{} wants to join.", reply.name.as_str());
+                        let let_in = format!("Let {} in", reply.name.as_str());
+                        self.stage = Stage::Asked(inviting, reply);
+                        self.show("asked", &words, &[("let-in", &let_in), ("back", "Turn away")], json!({}));
                     }
-                } else if let (Ok(invite), Some(mine)) = (code::read_invite(text), mine) {
-                    show("Finding this PC's address".into());
-                    match Path::open(invite.place) {
-                        Ok((path, found, heard)) => {
-                            path.reach(packet::key(&invite.secret, &invite.key, &mine), Side::Friend, &invite.at);
-                            let reply = Reply { router: found.router, key: mine, name: name.clone(), at: found.at };
-                            tell(page, "show", json!({ "code": code::write_reply(&reply, &invite.secret), "text": format!("Send this reply to {}. The picture comes by itself.", invite.name.as_str()) }));
-                            visiting = Some(friend((path, heard), invite.key, page));
-                        }
-                        Err(why) => show(why),
+                    Err(why) => {
+                        self.stage = Stage::Invited(inviting);
+                        self.invited(unreadable(why, "reply"));
                     }
+                }
+            }
+            ("let-in", Stage::Asked(inviting, reply)) => self.let_in(inviting, reply),
+            ("reply", Stage::Read(invite)) => {
+                self.show("busy", "Finding this PC's address", &[], json!({}));
+                match self.reply(invite) {
+                    Ok((visitor, reply)) => {
+                        let words = format!("Send this reply to {}, and leave this open. The picture comes by itself.", visitor.name);
+                        self.stage = Stage::Visiting(visitor);
+                        self.show("waiting", &words, &[("copy", "Copy reply"), ("back", "Leave")], json!({ "code": reply }));
+                    }
+                    Err(why) => self.idle(&why),
+                }
+            }
+            ("back", stage) => {
+                self.stage = stage;
+                self.idle("");
+            }
+            ("cut", Stage::Hosting(host)) => {
+                host.line.change(line_named("cut"));
+                self.stage = Stage::Hosting(host);
+                self.cut_until = Some(Instant::now() + Duration::from_secs(20));
+                self.note("line cut");
+            }
+            ("paste", stage @ Stage::Hosting(_)) => {
+                self.stage = stage;
+                self.hosting("That invite has been used. Make a new one for each person.");
+            }
+            (line, stage) => {
+                self.stage = stage;
+                if LINES.iter().any(|(name, _)| *name == line) {
+                    self.set_line(line);
+                }
+            }
+        }
+    }
+
+    fn lasts(&self) -> Duration {
+        self.options.lasts.map_or(INVITE_LASTS, Duration::from_secs)
+    }
+
+    fn invited(&self, text: &str) {
+        if let Stage::Invited(inviting) = &self.stage {
+            self.show("invited", text, &[("copy", "Copy invite"), ("back", "Cancel")], json!({ "code": code::write_invite(&inviting.invite), "paste": "Paste the reply here" }));
+        }
+    }
+
+    fn invite(&self, place: Place) -> Result<Inviting, String> {
+        let way = self.open(place)?;
+        let keys = Keys::new()?;
+        let key = self.own(keys.fingerprint());
+        let invite = Invite { place, router: way.router, secret: code::secret()?, key, console: Console::WiiU, title: "a test picture".into(), name: self.name.clone(), at: way.at.clone() };
+        Ok(Inviting { way, keys, invite, made: Instant::now() })
+    }
+
+    fn reply(&self, invite: Invite) -> Result<(Visitor, String), String> {
+        let mine = self.mine.ok_or("The page has no certificate yet. Try again.")?;
+        let way = self.open(invite.place)?;
+        way.path.reach(packet::key(&invite.secret, &invite.key, &mine), Side::Friend, &invite.at);
+        let reply = code::write_reply(&Reply { router: way.router, key: mine, name: self.name.clone(), at: way.at }, &invite.secret);
+        let path = Arc::new(way.path);
+        let port = relay::start(path.clone())?;
+        let name = invite.name.as_str().to_string();
+        Ok((Visitor { path, line: way.line, port, host: invite.key, name, epoch: 0, replied: Instant::now(), connected: false, down: None }, reply))
+    }
+
+    fn let_in(&mut self, inviting: Inviting, reply: Reply) {
+        let Inviting { way, keys, invite, .. } = inviting;
+        let let_in = now_ms();
+        way.path.reach(packet::key(&invite.secret, &invite.key, &reply.key), Side::Host, &reply.at);
+        // A quiet beep while no one is there to hear it.
+        let game = Game::start(if self.options.driven { 0.01 } else { 0.1 });
+        // Any line but this home's own is one between two homes.
+        let place = if self.options.driven { Place::Elsewhere } else { invite.place };
+        let rate = Rate::new(place);
+        way.path.pace(rate.total_kbps());
+        let setting = Arc::new(Mutex::new(rate.setting()));
+        let sent = Arc::new(Sent::default());
+        let (tell, session, soft) = (self.tell.clone(), self.session, self.options.soft);
+        let (window, pid, sets, out) = (game.window, game.child.id(), setting.clone(), sent.clone());
+        std::thread::spawn(move || {
+            let picture = picture_by(encoders(soft), window, pid, sets, out.clone());
+            let _ = tell.send(Told::Started(session, picture, sound(pid, out)));
+        });
+        let name = reply.name.as_str().to_string();
+        let no_way = NoWay::why(invite.place, (invite.router, &invite.at), (reply.router, &reply.at));
+        let pad = Pad { number: None, heard: Instant::now(), rests: true, pressed: Vec::new() };
+        self.stage = Stage::Hosting(Host { path: Arc::new(way.path), line: way.line, keys, friend: reply.key, name: name.clone(), no_way, let_in, rate, setting, sent, epoch: 0, connected: 0, tries: 0, up: false, down: None, pad, figures: 0, running: Vec::new(), game });
+        self.hosting(&format!("Connecting to {name}"));
+    }
+
+    fn hosting(&self, text: &str) {
+        if let Stage::Hosting(host) = &self.stage {
+            let remove = format!("Remove {}", host.name);
+            self.show("hosting", text, &[("cut", "Cut the line for 20 s"), ("back", &remove)], json!({ "line": self.line }));
+        }
+    }
+
+    fn started(&mut self, picture: Result<Running, Trouble>, sound: Result<Running, Trouble>) {
+        let Stage::Hosting(host) = &mut self.stage else { return };
+        let mut trouble = Vec::new();
+        for one in [picture, sound] {
+            match one {
+                Ok(running) => host.running.push(running),
+                Err(why) => trouble.push(why.says()),
+            }
+        }
+        if !trouble.is_empty() {
+            self.hosting(&trouble.join(" "));
+        }
+        self.note("captured");
+    }
+
+    fn heard(&mut self, heard: Heard) {
+        match (&mut self.stage, heard) {
+            (Stage::Hosting(host), Heard::Up { .. }) => {
+                host.up = true;
+                // It is said to be gone three seconds after it is.
+                let long = host.down.take().is_some_and(|down| down.elapsed() + Duration::from_secs(3) > ANEW);
+                if long || host.sent.peer().is_none() {
+                    self.connect();
                 } else {
-                    show("There is no invite in that text.".into());
+                    self.playing();
+                }
+                self.note("way open");
+            }
+            (Stage::Hosting(host), Heard::Setup { epoch, ufrag, pass }) if epoch == host.epoch => {
+                let _ = host.sent.peer().map(|peer| peer.meet(&ufrag, &pass));
+            }
+            (Stage::Hosting(host), Heard::Line(line)) => {
+                let new = host.rate.hear(line, now_us() / 1000);
+                *host.setting.lock().unwrap() = new;
+                host.path.pace(host.rate.total_kbps());
+                if self.options.driven {
+                    self.rates.push((now_ms(), host.rate.total_kbps(), new));
                 }
             }
-            _ => {}
-        }
-    }
-    drop((hosting, visiting));
-}
-
-/// How a line is, by name.
-fn line(name: &str) -> Way {
-    let far = Way { delay_ms: 20.0, jitter_ms: 2.0, ..Default::default() };
-    match name {
-        "clean" => Way::default(),
-        "far" => far,
-        "loss1" => Way { lost: 0.01, ..far },
-        "loss3" => Way { lost: 0.03, ..far },
-        "bursts" => Way { lost_in_runs: 0.01, ..far },
-        "narrow" => Way { kbps: 14_000.0, buffer_ms: 300.0, ..far },
-        _ => panic!("no line is called {name}"),
-    }
-}
-
-fn measure(page: &WebviewWindow, said: &Page, name: &str, seconds: u64, soft: bool) {
-    let wait = |wanted: &str| loop {
-        match said.recv_timeout(Duration::from_secs(60)).expect("the page answers") {
-            (what, body) if what == wanted => return body,
-            (what, body) if what == "log" => println!("{}", body["line"].as_str().unwrap_or_default()),
-            _ => {}
-        }
-    };
-    let theirs = fingerprint(&wait("fingerprint")).unwrap();
-    let keys = Keys::new().unwrap();
-    let world = World::new(line(name), 0x9E37_79B9_7F4A_7C15 ^ std::process::id() as u64);
-    let strict = Kind { changes: false, lets: Lets::Port };
-    let servers = net::SERVERS.map(|server| server.parse().unwrap());
-    let open = |outside: &str| Path::open_on(world.behind(outside, strict), Place::Elsewhere, &servers).unwrap();
-    let ((host_path, host_at, host_heard), (friend_path, friend_at, friend_heard)) = (open("81.10.20.30"), open("90.40.50.60"));
-    let key = packet::key(&[7; 16], &keys.fingerprint(), &theirs);
-    friend_path.reach(key, Side::Friend, &host_at.at);
-    let visiting = friend((friend_path, friend_heard), keys.fingerprint(), page);
-    let began = clock_ms();
-    host_path.reach(key, Side::Host, &friend_at.at);
-    let scene = Scene::open(LOOK, || (clock_ms() * 10.0) as u32);
-    let hosting = host((host_path, host_heard), keys, theirs, Place::Elsewhere, scene, soft, |_| {});
-    visiting.answer(&wait("answer"));
-    while hosting.seen.connections.load(Relaxed) == 0 {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    println!("connected {:.0} ms after Let in", clock_ms() - began);
-    // The page settles, and the rate climbs as far as it does.
-    std::thread::sleep(Duration::from_secs(if name == "narrow" { 45 } else { 4 }));
-
-    let from = clock_ms();
-    let pads = hosting.seen.pads.load(Relaxed);
-    hosting.seen.encoded.lock().unwrap().clear();
-    let load = Load::start();
-    tell(page, "measure", json!(seconds));
-    let mut fell = None;
-    if name == "narrow" {
-        std::thread::sleep(Duration::from_secs(10));
-        world.change(|way| way.kbps = 4_000.0);
-        fell = Some(clock_ms());
-    }
-    let measured = wait("measured");
-    let took = (clock_ms() - from) / 1000.0;
-    println!("PC load {}", load.end());
-    report(&measured, seconds as f64);
-    let encoded = hosting.seen.encoded.lock().unwrap().clone();
-    println!("pictures encoded            {:.1} a second", encoded.len() as f64 / took);
-    println!("captured to encoded         {} ms", middle(encoded));
-    println!("pads heard                  {:.0} a second", (hosting.seen.pads.load(Relaxed) - pads) as f64 / took);
-    let settings = hosting.seen.settings.lock().unwrap();
-    if let Some((_, kbps, setting)) = settings.last() {
-        println!("sent at the end             {kbps} kbit/s in all, {setting:?}");
-    }
-    if let Some(fell) = fell {
-        after(&measured, &settings, fell);
-    }
-}
-
-fn numbers(list: &Value, at: usize) -> Vec<f64> {
-    list.as_array().into_iter().flatten().filter_map(|one| one[at].as_f64()).collect()
-}
-
-/// The median, 95 and 99 of 100, and the most.
-fn middle(mut all: Vec<f64>) -> String {
-    all.sort_by(f64::total_cmp);
-    match all.len() {
-        0 => "nothing".into(),
-        n => format!("{:.1} / {:.1} / {:.1} / {:.1}", all[n / 2], all[n * 95 / 100], all[n * 99 / 100], all[n - 1]),
-    }
-}
-
-fn report(measured: &Value, seconds: f64) {
-    let (shown, trips) = (numbers(&measured["pictures"], 0), numbers(&measured["pictures"], 1));
-    let gaps: Vec<_> = shown.windows(2).map(|two| two[1] - two[0]).collect();
-    let mbit = numbers(&measured["each"], 3);
-    println!("drawn to shown              {} ms  (median, 95, 99, most)", middle(trips.clone()));
-    // The page can say when it drew a picture and when it expects the screen
-    // to have it. Neither counts what the screen itself takes.
-    println!("drawn to on the screen      {} ms", middle(numbers(&measured["pictures"], 3)));
-    println!("pictures shown              {:.1} a second", trips.len() as f64 / seconds);
-    let long = gaps.iter().filter(|gap| **gap > 100.0).count();
-    println!("between two                 {} ms, {long} over 100 ms", middle(gaps));
-    println!("received                    {:.1} Mbit/s", mbit.iter().sum::<f64>() / mbit.len().max(1) as f64 / 1000.0);
-    println!("grain left                  {} %", middle(numbers(&measured["each"], 1)));
-    let pongs = measured["pongs"].as_array().map(|all| all.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-    println!("said and answered           {} ms", middle(pongs));
-    println!("the page                    {} decodes in {:.2} ms, holds {:.1} ms, dropped {}, froze {}, asked for a whole one {}, whole ones {}, resent {}, clock to {:.2} ms",
-        measured["decoder"], measured["decodeMs"].as_f64().unwrap_or(f64::NAN), measured["held"].as_f64().unwrap_or(f64::NAN), measured["dropped"], measured["freezes"], measured["asked"], measured["keys"], measured["nacks"], measured["clockTrip"].as_f64().unwrap_or(f64::NAN) / 2.0);
-    println!("the trip there and back     {:.0} ms by the page's measure", measured["trip"].as_f64().unwrap_or(f64::NAN) * 1000.0);
-    let off = PATCHES.iter().enumerate().flat_map(|(at, colour)| {
-        let seen = &measured["colours"][at];
-        (0..3).map(move |part| (seen[part].as_i64().unwrap_or(-255) - i64::from(colour[part])).abs())
-    });
-    println!("colours                     off by {} of 255 at most", off.max().unwrap_or(0));
-}
-
-/// How the picture came through the line getting narrower.
-fn after(measured: &Value, settings: &[(f64, u32, Setting)], fell: f64) {
-    let (shown, trips) = (numbers(&measured["pictures"], 0), numbers(&measured["pictures"], 1));
-    let sizes = numbers(&measured["pictures"], 2);
-    // The first moment from which on no picture in the next two seconds is
-    // late, since the PC's own load makes one late now and then.
-    let late: Vec<_> = shown.iter().zip(&trips).filter(|(at, trip)| **at > fell && **trip > 100.0).map(|(at, _)| at - fell).collect();
-    let back = late.iter().find(|at| !late.iter().any(|other| *other > **at && *other < **at + 2_000.0)).copied().unwrap_or(0.0);
-    println!("back under 100 ms           {:.1} s after the line got narrower, {} late pictures after that", back / 1000.0, late.iter().filter(|at| **at > back).count());
-    for (from, to) in [(-5.0, 0.0), (0.0, 1.0), (1.0, 2.0), (2.0, 5.0), (5.0, 10.0), (10.0, 20.0), (20.0, 30.0), (30.0, 40.0)] {
-        let within = |at: &f64| (from..to).contains(&((at - fell) / 1000.0));
-        let some: Vec<_> = shown.iter().zip(&trips).filter(|(at, _)| within(at)).map(|(_, trip)| *trip).collect();
-        if some.is_empty() {
-            continue;
-        }
-        let small = shown.iter().zip(&sizes).filter(|(at, size)| within(at) && **size < 720.0).count();
-        let grain: Vec<_> = numbers(&measured["each"], 0).iter().zip(numbers(&measured["each"], 1)).filter(|(at, _)| within(at)).map(|(_, grain)| grain).collect();
-        let sent: Vec<_> = settings.iter().filter(|(at, ..)| within(at)).map(|(_, kbps, _)| f64::from(*kbps)).collect();
-        println!("  {from:>3} to {to:>2} s  {:>5.1} a second, {} ms, {:.0}% in 540p, {:.0}% of the grain, {:.0} kbit/s",
-            some.len() as f64 / (to - from), middle(some.clone()), 100.0 * small as f64 / some.len() as f64, grain.iter().sum::<f64>() / grain.len().max(1) as f64, sent.iter().sum::<f64>() / sent.len().max(1) as f64);
-    }
-}
-
-/// Counts what it is sent and drops it.
-#[derive(Default)]
-struct Nowhere {
-    pictures: AtomicUsize,
-    bytes: AtomicUsize,
-}
-
-impl Out for Nowhere {
-    fn video(&self, frame: Encoded) {
-        self.pictures.fetch_add(1, Relaxed);
-        self.bytes.fetch_add(frame.bytes.len(), Relaxed);
-    }
-
-    fn sound(&self, _opus: &[u8], _at_us: u64) {}
-}
-
-fn cost(seconds: u64, soft: bool) {
-    let this = std::env::current_exe().unwrap();
-    let mut game = std::process::Command::new(this).arg("scene").stdout(std::process::Stdio::piped()).spawn().unwrap();
-    let mut line = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(game.stdout.take().unwrap()), &mut line).unwrap();
-    let window = line.trim().parse().unwrap();
-    let setting = Arc::new(Mutex::new(Setting { video_kbps: 10_000, k: 10, height: 720 }));
-    let out = Arc::new(Nowhere::default());
-    let running = picture_by(encoders(soft), window, game.id(), setting, out.clone());
-    match running {
-        Err(trouble) => println!("{}", trouble.says()),
-        Ok(running) => {
-            std::thread::sleep(Duration::from_secs(2));
-            let (load, began, used, pictures) = (Load::start(), Instant::now(), used(), out.pictures.load(Relaxed));
-            out.bytes.store(0, Relaxed);
-            std::thread::sleep(Duration::from_secs(seconds));
-            let took = began.elapsed().as_secs_f64();
-            println!("PC load {}", load.end());
-            println!("P6. {:.1}% of one core, {:.1} pictures a second, {:.1} Mbit/s", 100.0 * (self::used() - used) / took, (out.pictures.load(Relaxed) - pictures) as f64 / took, out.bytes.load(Relaxed) as f64 * 8.0 / took / 1e6);
-            drop(running);
-        }
-    }
-    let _ = game.kill();
-    let _ = game.wait();
-}
-
-/// The seconds of processor time this process has used.
-fn used() -> f64 {
-    use windows::Win32::Foundation::FILETIME;
-    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    let mut times = [FILETIME::default(); 4];
-    let [made, ended, kernel, user] = &mut times;
-    unsafe { GetProcessTimes(GetCurrentProcess(), made, ended, kernel, user).unwrap() };
-    let seconds = |time: &FILETIME| (u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)) as f64 / 1e7;
-    seconds(kernel) + seconds(user)
-}
-
-/// How busy the PC was, since other things run on it too.
-struct Load(Arc<Mutex<Vec<f32>>>, #[allow(dead_code)] Running);
-
-impl Load {
-    fn start() -> Load {
-        let all = Arc::new(Mutex::new(Vec::new()));
-        let kept = all.clone();
-        Load(all, Running::start(move |stop| {
-            let mut system = sysinfo::System::new();
-            system.refresh_cpu_usage();
-            while !stop.load(Relaxed) {
-                std::thread::sleep(Duration::from_millis(500));
-                system.refresh_cpu_usage();
-                kept.lock().unwrap().push(system.global_cpu_usage());
+            (Stage::Visiting(visitor), Heard::Setup { epoch, ufrag, pass }) if epoch != visitor.epoch => {
+                visitor.epoch = epoch;
+                let print: Vec<_> = visitor.host.0.iter().map(|byte| format!("{byte:02X}")).collect();
+                let with = json!({ "port": visitor.port, "epoch": epoch, "ufrag": ufrag, "pass": pass, "fingerprint": print.join(":"), "name": self.name.as_str() });
+                self.call("open", with);
+                self.note(format!("connection {epoch}"));
             }
-        }))
+            (Stage::Visiting(visitor), Heard::Up { .. }) => {
+                visitor.down = None;
+                if visitor.connected {
+                    self.watching();
+                }
+                self.note("way open");
+            }
+            (Stage::Hosting(Host { down, up, .. }), Heard::Down) => {
+                (*down, *up) = (Some(Instant::now()), false);
+                self.note("way gone");
+            }
+            (Stage::Visiting(Visitor { down, .. }), Heard::Down) => {
+                *down = Some(Instant::now());
+                self.note("way gone");
+            }
+            (Stage::Hosting(host), Heard::Bye) => {
+                let words = format!("{} left.", host.name);
+                self.idle(&words);
+            }
+            (Stage::Visiting(visitor), Heard::Bye) => {
+                let words = format!("{} ended it.", visitor.name);
+                self.idle(&words);
+            }
+            _ => {}
+        }
     }
 
-    fn end(self) -> String {
-        let all = self.0.lock().unwrap();
-        format!("{:.0}% on average, {:.0}% at most", all.iter().sum::<f32>() / all.len().max(1) as f32, all.iter().copied().fold(0.0, f32::max))
+    /// Makes a connection, or one more, over a path that is open.
+    fn connect(&mut self) {
+        let Stage::Hosting(host) = &mut self.stage else { return };
+        if host.tries >= TRIES {
+            let words = format!("The PC that answered isn't {}'s by the reply, so nothing was sent to it. Make a new invite.", host.name);
+            return self.idle(&words);
+        }
+        host.tries += 1;
+        host.epoch += 1;
+        *host.sent.peer.lock().unwrap() = None;
+        match Peer::start(host.path.clone(), &host.keys, &host.friend, host.epoch) {
+            Ok((peer, said)) => {
+                let peer = Arc::new(peer);
+                let takes = Arc::downgrade(&peer);
+                host.path.hand_to(move |packet| {
+                    if let Some(peer) = takes.upgrade() {
+                        peer.take(packet);
+                    }
+                });
+                *host.sent.peer.lock().unwrap() = Some(peer);
+                let (tell, session, epoch) = (self.tell.clone(), self.session, host.epoch);
+                std::thread::spawn(move || said.iter().try_for_each(|said| tell.send(Told::Said(session, epoch, said))));
+            }
+            Err(why) => self.idle(&why),
+        }
+    }
+
+    fn said(&mut self, epoch: u16, said: Said) {
+        let Stage::Hosting(host) = &mut self.stage else { return };
+        if epoch != host.epoch {
+            return;
+        }
+        match said {
+            Said::Connected => {
+                host.connected += 1;
+                host.tries = 0;
+                self.playing();
+                self.note(format!("connected {epoch}"));
+            }
+            Said::Pad(bytes) => self.pad(&bytes),
+            Said::Ctl(text) => self.word(&text),
+            Said::View(View::Ended(_)) => self.idle("The test picture was closed."),
+            Said::View(View::Slow) => self.hosting("Your graphics card can't encode video, so the picture goes at 30 a second."),
+            Said::View(_) => {}
+            Said::Closed(why) => {
+                *host.sent.peer.lock().unwrap() = None;
+                let up = host.up;
+                self.note(format!("closed: {why}"));
+                if up {
+                    self.connect();
+                }
+            }
+        }
+    }
+
+    fn playing(&self) {
+        if let Stage::Hosting(host) = &self.stage {
+            self.hosting(&format!("{} is playing as player 2.", host.name));
+        }
+    }
+
+    fn pad(&mut self, bytes: &[u8]) {
+        let Stage::Hosting(host) = &mut self.stage else { return };
+        let Ok(bytes) = <[u8; 16]>::try_from(bytes) else { return };
+        let number = u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
+        if bytes[0] != 1 || bytes[14..] != [0, 0] || host.pad.number.is_some_and(|last| number <= last) {
+            return;
+        }
+        (host.pad.number, host.pad.heard, host.pad.rests) = (Some(number), Instant::now(), false);
+        let _ = host.game.pad.write_all(&bytes);
+        if self.options.driven {
+            self.pads.push((number, now_ms()));
+        }
+        self.light(&bytes);
+    }
+
+    /// Shows what of the friend's pad is pressed, when that changed.
+    fn light(&mut self, bytes: &[u8; 16]) {
+        let Stage::Hosting(host) = &mut self.stage else { return };
+        if host.pad.pressed != bytes[6..14] {
+            host.pad.pressed = bytes[6..14].to_vec();
+            let pressed = json!(host.pad.pressed);
+            self.call("light", pressed);
+        }
+    }
+
+    /// The words of the figures' channel. A figure stays in memory and goes
+    /// back as the game would have written it, which is unchanged.
+    fn word(&mut self, text: &str) {
+        let Stage::Hosting(host) = &mut self.stage else { return };
+        let Some(peer) = host.sent.peer() else { return };
+        let say = |word: FromHost| {
+            let _ = serde_json::to_string(&word).map(|text| peer.say(&text));
+        };
+        match words::from_friend(text) {
+            Some(FromFriend::Hello { .. }) => {
+                say(FromHost::Welcome { v: words::VERSION, name: self.name.as_str().into(), console: Console::WiiU, title_id: String::new(), title: "Test picture".into() });
+                say(FromHost::Phase { now: Phase::Playing });
+            }
+            Some(FromFriend::Ping { n, at }) => say(FromHost::Pong { n, at, host_at: now_us() }),
+            Some(FromFriend::Put { ask, figure }) => {
+                host.figures += 1;
+                let version = host.figures;
+                say(FromHost::Done { ask, slot: 1 });
+                say(FromHost::Portal { slots: vec![Slot { slot: 1, owner: Owner::Friend, id: 0, variant: 0, name: "Test figure".into() }] });
+                say(FromHost::Version { slot: 1, version, last: false, figure });
+            }
+            Some(FromFriend::Off { .. }) => say(FromHost::Portal { slots: Vec::new() }),
+            Some(FromFriend::Make { ask, .. }) => say(FromHost::No { ask, why: Why::Failed }),
+            Some(FromFriend::Bye {}) => self.idle("Your friend left."),
+            _ => {}
+        }
+    }
+
+    fn page_is(&mut self, state: &str, dtls: &str) {
+        self.note(format!("page {state}"));
+        let Stage::Visiting(visitor) = &mut self.stage else { return };
+        match state {
+            "connected" => {
+                visitor.connected = true;
+                self.watching();
+            }
+            // The certificate the host showed isn't the one in the invite.
+            "failed" if dtls == "failed" && !visitor.connected => {
+                let words = format!("The PC that answered isn't {}'s by the invite, so nothing was sent to it. Ask for a new invite.", visitor.name);
+                self.idle(&words);
+            }
+            _ => {}
+        }
+    }
+
+    fn watching(&self) {
+        if let Stage::Visiting(visitor) = &self.stage {
+            self.show("watching", &format!("Playing with {}", visitor.name), &[("figure", "Send a test figure"), ("back", "Leave")], json!({}));
+        }
+    }
+
+    /// What time alone changes.
+    fn look(&mut self) {
+        if self.cut_until.is_some_and(|until| Instant::now() >= until) {
+            self.cut_until = None;
+            self.set_line(&self.line.clone());
+        }
+        let mut rested = false;
+        let (name, down) = match &mut self.stage {
+            Stage::Hosting(host) => {
+                if !host.pad.rests && host.pad.heard.elapsed() >= SILENCE {
+                    host.pad.rests = true;
+                    rested = true;
+                    let _ = host.game.pad.write_all(&AT_REST);
+                }
+                if host.connected == 0 && now_ms() - host.let_in > GIVE_UP.as_secs_f64() * 1000.0 {
+                    let words = format!("{} If you both use the same VPN, such as Tailscale, choose In this home.", host.no_way.words(&host.name));
+                    return self.idle(&words);
+                }
+                (host.name.clone(), host.down)
+            }
+            Stage::Visiting(visitor) => {
+                if !visitor.connected && visitor.epoch == 0 && visitor.replied.elapsed() > INVITE_LASTS + GIVE_UP {
+                    let words = format!("{} didn't use your reply in time. Ask for a new invite.", visitor.name);
+                    return self.idle(&words);
+                }
+                (visitor.name.clone(), visitor.down)
+            }
+            _ => return,
+        };
+        if rested {
+            self.note("pad at rest");
+            self.light(&AT_REST);
+        }
+        let Some(down) = down else { return self.waits = 0 };
+        let left = WAITS.saturating_sub(down.elapsed()).as_secs();
+        if left == 0 {
+            return self.idle(&format!("{name} has been gone for a minute. Make a new invite to go on."));
+        }
+        if left != self.waits {
+            self.waits = left;
+            let words = format!("Waiting for {name}, {left} s");
+            if matches!(self.stage, Stage::Hosting(_)) {
+                self.hosting(&words);
+            } else {
+                self.show("away", &words, &[("back", "Leave")], json!({}));
+            }
+        }
+    }
+}
+
+fn encoders(soft: bool) -> impl FnOnce() -> Vec<Maker> + Send {
+    move || makers().into_iter().filter(|maker| !soft || !maker.card).collect()
+}
+
+/// What the player is told of a pasted text that can't be used.
+fn unreadable(why: Unreadable, wanted: &str) -> &'static str {
+    match why {
+        Unreadable::NotACode | Unreadable::OtherKind if wanted == "invite" => "There is no invite in that text. Copy the whole message your friend sent.",
+        Unreadable::NotACode => "There is no reply in that text. Copy the whole message your friend sent.",
+        Unreadable::OtherKind => "That is an invite, not the reply to yours. Paste what your friend sent back.",
+        Unreadable::Broken => "Part of that code is missing or changed. Copy it again, all of it.",
+        Unreadable::NewerOmoio => "That code is from a newer version than this one.",
+        Unreadable::OlderOmoio => "That code is from an older version than this one.",
+        Unreadable::WrongInvite => "That reply is to another invite. Ask for one to the invite you see here.",
+        Unreadable::NoAddress => "That code has no address in it. Your friend's network may block direct play.",
     }
 }
