@@ -2248,13 +2248,13 @@ export function coopStartGame(): Promise<void> {
   return invoke("coop_start_game");
 }
 
-/// Joins a friend with either kind of code. After a long one, the code to
-/// send back comes in the state.
 /// Whether joining a friend is offered (src-tauri/src/core/coop/shown.rs).
 export function coopJoining(): Promise<boolean> {
   return invoke("coop_joining");
 }
 
+/// Joins a friend with either kind of code. After a long one, the code to
+/// send back comes in the state.
 export function coopJoin(code: string): Promise<void> {
   return invoke("coop_join", { code });
 }

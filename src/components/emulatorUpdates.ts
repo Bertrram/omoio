@@ -1,7 +1,7 @@
-import { emulatorUpdates, getSettings, playingGame, type EmulatorUpdate } from "../api";
+import { emulatorUpdates, getSettings, playingGame, type EmulatorUpdate, type InstallProgress } from "../api";
 import { startWaits } from "../starts";
 import { store } from "../state";
-import { INSTALL, STAGE } from "./emulatorInstall";
+import { INSTALL, isReason, percentOf, STAGE } from "./emulatorInstall";
 
 /// Updates the emulators without asking, once each time Omoio starts, unless
 /// Settings says not to.
@@ -18,7 +18,10 @@ export async function updateEmulatorsInBackground(): Promise<void> {
 /// RPCS3 the player went back to is updated only when they `asked`.
 export async function updateEmulators(asked: boolean): Promise<number> {
   const behind = await emulatorUpdates(asked);
+  let noRuntime = false;
   for (const update of behind) {
+    // A No to Windows answers for every emulator of this round.
+    if (noRuntime && INSTALL[update.console].runtime) continue;
     let held = false;
     do {
       // A game being started, or waiting for its player to read the guide or
@@ -31,12 +34,12 @@ export async function updateEmulators(asked: boolean): Promise<number> {
       held = !asked && update.console === "ps3" && (await getSettings()).hold_rpcs3;
       // Play can have been pressed while those two were answered.
     } while (startWaits());
-    if (!held) await updateOne(update);
+    if (!held && (await updateOne(update)) === "no runtime") noRuntime = true;
   }
   return behind.length;
 }
 
-async function updateOne(update: EmulatorUpdate): Promise<void> {
+async function updateOne(update: EmulatorUpdate): Promise<"no runtime" | void> {
   const how = INSTALL[update.console];
 
   const box = document.createElement("div");
@@ -54,36 +57,37 @@ async function updateOne(update: EmulatorUpdate): Promise<void> {
   stage.textContent = `Updating ${update.name}`;
   document.body.appendChild(box);
 
+  let last = "checking" as InstallProgress["stage"];
   const unlisten = await how.progress((progress) => {
+    last = progress.stage;
     stage.textContent = `Updating ${update.name} · ${STAGE[progress.stage]}`;
-    if (progress.stage === "downloading" && progress.total > 0) {
-      const done = Math.min(100, Math.round((progress.bytes / progress.total) * 100));
-      fill.classList.remove("indeterminate");
-      fill.style.width = `${done}%`;
-      pct.textContent = `${done}%`;
-    } else {
-      fill.classList.add("indeterminate");
-      fill.style.width = "";
-      pct.textContent = "";
-    }
+    const percent = percentOf(progress);
+    fill.classList.toggle("indeterminate", percent === null);
+    fill.style.width = percent === null ? "" : `${percent}%`;
+    pct.textContent = percent === null ? "" : `${percent}%`;
   });
 
   let said: string;
+  let failed = false;
   try {
     const version = await how.install();
     if (update.console === "ps3") store.setRpcs3Version(version);
     said = `${update.name} is updated to ${version}.`;
     store.redraw();
   } catch (err) {
+    console.warn(`Couldn't update ${update.name}:`, err);
+    failed = err !== "cancelled";
     // A stop comes during the download, before anything is replaced.
     said =
       err === "cancelled"
         ? `Stopped. ${update.name} stays as it was.`
-        : `Couldn't update ${update.name}. Omoio tries again next time it starts.`;
+        : `Couldn't update ${update.name}. ${isReason(err) ? err : "Omoio tries again next time it starts."}`;
   } finally {
     unlisten();
   }
 
   box.replaceChildren(Object.assign(document.createElement("div"), { textContent: said }));
-  setTimeout(() => box.remove(), 6000);
+  // A reason takes longer to read.
+  setTimeout(() => box.remove(), failed ? 12000 : 6000);
+  if (failed && last === "runtime") return "no runtime";
 }

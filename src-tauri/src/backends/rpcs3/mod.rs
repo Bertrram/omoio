@@ -255,6 +255,8 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     if !crate::vc_runtime::present() {
         emit(&app, "runtime", 0, 0);
         crate::vc_runtime::ensure(&cancel, |done, total| emit(&app, "runtime", done, total)).await?;
+        // What goes wrong from here on isn't the runtime's.
+        emit(&app, "downloading", 0, 0);
     }
 
     let archive = release
@@ -281,17 +283,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     }
 
     emit(&app, "verifying", 0, 1);
-    let expected = client
-        .get(&checksum_asset.browser_download_url)
-        .header("User-Agent", USER_AGENT)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .text()
-        .await
-        .map_err(|e| e.to_string())?
-        .trim()
-        .to_lowercase();
+    let expected = checksum(&client, &checksum_asset.browser_download_url, &cancel).await?;
     let actual = sha256_hex(&archive_path).map_err(|e| not_written("RPCS3", &e))?;
     if actual != expected {
         return Err("The RPCS3 download wasn't the file its makers published. Try again.".to_string());
@@ -350,6 +342,20 @@ pub fn go_back(app: &AppHandle, version: &str) -> Result<String, String> {
         "Couldn't put the previous RPCS3 back. Try again, or reinstall RPCS3 to get the newest one.".to_string()
     })?;
     read_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
+}
+
+/// The SHA-256 the makers published beside the archive.
+async fn checksum(client: &reqwest::Client, url: &str, cancel: &AtomicBool) -> Result<String, String> {
+    let asked = async {
+        let response = client.get(url).header("User-Agent", USER_AGENT).send().await.map_err(|e| e.to_string())?;
+        // The page that comes with a refusal is no checksum.
+        if !response.status().is_success() {
+            crate::omoio_log::line(&format!("RPCS3: the checksum answered {}", response.status()));
+            return Err(REFUSED.to_string());
+        }
+        response.text().await.map_err(|e| e.to_string())
+    };
+    Ok(or_cancelled(cancel, asked).await.ok_or("cancelled")??.trim().to_lowercase())
 }
 
 async fn download(
@@ -919,6 +925,29 @@ impl super::EmulatorBackend for Rpcs3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_is_no_checksum_and_stop_is_heard_while_it_waits() {
+        use crate::net::{client, tests::{press_soon, silent_server}};
+        let ask = |says: &'static [u8], cancel: &AtomicBool| {
+            tauri::async_runtime::block_on(checksum(&client(), &silent_server(says), cancel))
+        };
+        let go = AtomicBool::new(false);
+        assert_eq!(ask(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nABC1\n", &go), Ok("abc1".to_string()));
+        for refused in [
+            &b"HTTP/1.1 403 Forbidden\r\nContent-Length: 4\r\n\r\nbusy"[..],
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 4\r\n\r\nbusy",
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\n\r\nbusy",
+        ] {
+            assert_eq!(ask(refused, &go), Err(REFUSED.to_string()));
+        }
+        // Before the server answers, and part way through its answer.
+        for says in [&b""[..], b"HTTP/1.1 200 OK\r\nContent-Length: 64\r\n\r\nab"] {
+            let stop = Arc::new(AtomicBool::new(false));
+            press_soon(&stop);
+            assert_eq!(ask(says, &stop), Err("cancelled".to_string()));
+        }
+    }
 
     #[test]
     fn a_games_prepared_graphics_go_and_its_program_stays() {

@@ -33,13 +33,13 @@ pub async fn or_cancelled<T>(cancel: &AtomicBool, work: impl Future<Output = T>)
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::sync::Arc;
 
     /// A server that takes the connection and then says nothing, or stops
     /// after the first bytes, as one behind a stuck proxy does.
-    fn silent_server(says: &'static [u8]) -> String {
+    pub fn silent_server(says: &'static [u8]) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
@@ -57,7 +57,7 @@ mod tests {
         address
     }
 
-    fn press_soon(cancel: &Arc<AtomicBool>) {
+    pub fn press_soon(cancel: &Arc<AtomicBool>) {
         let cancel = cancel.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));

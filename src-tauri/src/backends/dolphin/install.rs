@@ -81,6 +81,8 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     if !crate::vc_runtime::present() {
         emit(&app, "runtime", 0, 0);
         crate::vc_runtime::ensure(&cancel, |done, total| emit(&app, "runtime", done, total)).await?;
+        // What goes wrong from here on isn't the runtime's.
+        emit(&app, "downloading", 0, 0);
     }
     let dir = install_dir(&app)?;
     let not_written = |why: std::io::Error| not_written("Dolphin", &why);

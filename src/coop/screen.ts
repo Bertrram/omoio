@@ -275,7 +275,7 @@ function inviteBody(): HTMLElement[] {
   if (s.isLong(now.code)) {
     return [
       ...note,
-      line(w.LONG_NOTE),
+      line(place === "home" ? w.LONG_NOTE_HOME : w.LONG_NOTE),
       codeBox(now.code),
       actions(copyButton("Copy code", now.code), countdown()),
       line(w.LONG_BACK),

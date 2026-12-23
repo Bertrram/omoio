@@ -166,6 +166,8 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     if !crate::vc_runtime::present() {
         emit(&app, "runtime", 0, 0);
         crate::vc_runtime::ensure(&cancel, |done, total| emit(&app, "runtime", done, total)).await?;
+        // What goes wrong from here on isn't the runtime's.
+        emit(&app, "downloading", 0, 0);
     }
     let dir = install_dir(&app)?;
     let not_written = |why: std::io::Error| not_written("Cemu", &why);

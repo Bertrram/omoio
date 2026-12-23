@@ -19,23 +19,25 @@ import {
 import { store } from "../state";
 
 /// Dolphin runs both of its consoles from one install.
-const dolphin = { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall };
+const dolphin = { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall, runtime: true };
 
 /// How each emulator is downloaded, checked and unpacked. An update is the
-/// same install as the first one.
+/// same install as the first one. `runtime` is whether it needs Microsoft's
+/// Visual C++ runtime.
 export const INSTALL: Record<
   Console,
   {
     install: () => Promise<string>;
     progress: (handler: (progress: InstallProgress) => void) => Promise<() => void>;
     cancel: () => Promise<void>;
+    runtime: boolean;
   }
 > = {
-  ps3: { install: installRpcs3, progress: onRpcs3InstallProgress, cancel: cancelRpcs3Install },
-  wiiu: { install: () => installCemu(), progress: onCemuInstallProgress, cancel: cancelCemuInstall },
+  ps3: { install: installRpcs3, progress: onRpcs3InstallProgress, cancel: cancelRpcs3Install, runtime: true },
+  wiiu: { install: () => installCemu(), progress: onCemuInstallProgress, cancel: cancelCemuInstall, runtime: true },
   wii: dolphin,
   gamecube: dolphin,
-  n3ds: { install: installAzahar, progress: onAzaharInstallProgress, cancel: cancelAzaharInstall },
+  n3ds: { install: installAzahar, progress: onAzaharInstallProgress, cancel: cancelAzaharInstall, runtime: false },
 };
 
 export const STAGE: Record<InstallProgress["stage"], string> = {
@@ -46,6 +48,18 @@ export const STAGE: Record<InstallProgress["stage"], string> = {
   extracting: "Unpacking",
   done: "Done",
 };
+
+/// How far a download has come, in percent, or null where nobody knows.
+export function percentOf({ stage, bytes, total }: InstallProgress): number | null {
+  const counted = (stage === "downloading" || stage === "runtime") && total > 0;
+  return counted ? Math.min(100, Math.round((bytes / total) * 100)) : null;
+}
+
+/// Omoio's own reasons are whole sentences. Anything else comes from what it
+/// is built on, and belongs in the log.
+export function isReason(err: unknown): err is string {
+  return typeof err === "string" && err.endsWith(".");
+}
 
 /// The emulators Omoio installs, by the console each is known by, and what
 /// they are for.
@@ -94,11 +108,9 @@ export async function installEmulator(kind: Console, job: Job = "install", insta
   const at = (stage: string, percent: number | null = null) =>
     changed(kind, { running: true, job, stage, percent, said: "" });
   at(STAGE.checking);
-  const unlisten = await how.progress(({ stage, bytes, total }) => {
+  const unlisten = await how.progress((progress) => {
     // The last word is the install's own answer, below.
-    if (stage === "done") return;
-    const share = (stage === "downloading" || stage === "runtime") && total > 0;
-    at(STAGE[stage], share ? Math.min(100, Math.round((bytes / total) * 100)) : null);
+    if (progress.stage !== "done") at(STAGE[progress.stage], percentOf(progress));
   });
   let said = "";
   try {
@@ -107,14 +119,12 @@ export async function installEmulator(kind: Console, job: Job = "install", insta
     store.setEmulators(await emulatorVersions());
   } catch (err) {
     console.warn(`Couldn't install ${EMULATOR_OF[kind]}:`, err);
-    // Omoio's own reasons are whole sentences. Anything else comes from what
-    // it is built on, and belongs in the log.
     said =
       err === "cancelled"
         ? had
           ? `Stopped. ${EMULATOR_OF[kind]} stays as it was.`
           : "Stopped. Nothing was installed."
-        : typeof err === "string" && err.endsWith(".")
+        : isReason(err)
           ? err
           : `Couldn't get ${EMULATOR_OF[kind]}. Check your internet connection and try again.`;
   } finally {

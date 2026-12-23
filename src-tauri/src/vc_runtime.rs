@@ -231,7 +231,7 @@ fn run_elevated(installer: &Path) -> Result<(), String> {
     match running.ended(TEN_MINUTES) {
         Some(code) if DONE.contains(&code) => Ok(()),
         Some(code) => {
-            Err(format!("Microsoft's Visual C++ runtime didn't install (code {code}). Try again, or install it from {INSTALLER_URL}"))
+            Err(format!("Microsoft's Visual C++ runtime didn't install (code {code}). Install it from {INSTALLER_URL} or try again."))
         }
         None => {
             Err("Microsoft's Visual C++ runtime is taking too long to install. Try again once it has finished.".to_string())

@@ -213,6 +213,7 @@ export function renderLibrary(): View {
     state.rpcs3Version,
     state.firmwareVersion,
     state.emulators,
+    state.joining,
     new Date().toDateString(),
   ];
   const stale = drawn && !drawn.view.content.isConnected && drawn.view.content.querySelector(".set-up");

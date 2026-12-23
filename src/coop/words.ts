@@ -107,6 +107,7 @@ export function driverLine(driver: Driver): string {
 
 export const GETTING_CODE = "Getting a code";
 export const SHORT_NOTE = "Works for one friend. Give it only to someone you know.";
+export const LONG_NOTE_HOME = "Send this to your friend in a private chat. It works once, for 10 minutes.";
 export const LONG_NOTE = "This code holds your internet address, so send it only to your friend, in a private chat. It works once, for 10 minutes.";
 export const LONG_BACK = "Your friend sends a code back. Copy it, then paste it here.";
 export const SERVER_NOTE = "Short codes use a small server of ours, long codes don't. Over the internet, Omoio asks Cloudflare for your PC's address with either one.";
