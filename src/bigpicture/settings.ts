@@ -298,7 +298,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     const { view } = controllers;
     const rows: HTMLElement[] = [heading("Players")];
     view.players.forEach((player, at) => {
-      const state = h("span", `bp-row-value${player.connected ? " live" : ""}`, player.connected ? player.pad.name : "Not plugged in");
+      const none = player.pad.handler === "None";
+      const state = h("span", `bp-row-value${player.connected ? " live" : ""}`, player.connected || none ? player.pad.name : "Not plugged in");
       const line = row(
         `pad:${at}`,
         `Player ${at + 1}`,
@@ -309,7 +310,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           asked.delete("controllers");
           kit.open(padScreen(kit, cap, at));
         },
-        player.connected ? "Buttons and pad" : `${player.pad.name}, buttons and pad`
+        none ? "Pick a pad" : player.connected ? "Buttons and pad" : `${player.pad.name}, buttons and pad`
       );
       line.dataset.hint = "Open";
       rows.push(line);

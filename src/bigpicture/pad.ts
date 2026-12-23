@@ -31,6 +31,8 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
   /// A keyboard-and-mouse player's keys are changed on the desktop, where
   /// the keys can be pressed.
   const onKeyboard = () => view?.players[shown].pad.handler === "Keyboard";
+  /// A player set to No controller has no buttons to show or change.
+  const without = () => view?.players[shown].pad.handler === "None";
 
   /// What a place does, for a question about it: "Cross on PS3, B on Wii U".
   const meaning = (known: ControllerView, place: string) =>
@@ -66,7 +68,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
 
   const screen: Screen = {
     section: "settings",
-    first: () => (onKeyboard() ? "pad:which" : "place:South"),
+    first: () => (onKeyboard() || without() ? "pad:which" : "place:South"),
     tab(step) {
       if (!view) return;
       shown = (shown + step + view.players.length) % view.players.length;
@@ -136,8 +138,20 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         kit.redraw(screen);
       });
       which.dataset.hint = "Change";
-      which.append(h("span", `bp-pad-dot${player.connected ? " on" : ""}`), `${player.pad.name} · ${player.connected ? "Plugged in" : "Not plugged in"}`);
+      const plugged = without() ? "" : ` · ${player.connected ? "Plugged in" : "Not plugged in"}`;
+      which.append(h("span", `bp-pad-dot${player.connected ? " on" : ""}`), player.pad.name + plugged);
       bar.append(which);
+      if (without()) {
+        bar.append(
+          h(
+            "p",
+            "bp-list-note bp-padpage-note",
+            `Player ${shown + 1} has no controller, so games see no one there. Pick a pad here to give them one.`
+          )
+        );
+        page.append(bar);
+        return page;
+      }
       if (onKeyboard()) {
         page.append(bar, keyList(known, shown, layout));
         return page;
