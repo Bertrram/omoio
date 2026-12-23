@@ -188,7 +188,9 @@ function draw() {
   bar.turn.textContent = turnWords(visit);
   bar.turn.classList.toggle("mine", visit.way === "turns" && visit.turn === "friend");
   bar.menu.hidden = visit.ended !== null;
-  hand.quiet(card !== null || !visit.front || visit.ended !== null);
+  // Before the game this window is hidden, and the pad is tried in front of
+  // Omoio's own, which Omoio sees to.
+  hand.quiet(card !== null || (!visit.front && visit.phase !== "waiting") || visit.ended !== null);
 
   const stands = over(visit);
   view.classList.toggle("covered", stands !== null);

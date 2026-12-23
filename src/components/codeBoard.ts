@@ -23,6 +23,8 @@ export interface BoardOf {
   key: string;
   label: string;
   value: string;
+  /// Said in place of a value too long to read.
+  shows?: string;
   placeholder: string;
   /// Letters of a name, with a space, or of a code.
   kind: "name" | "code";
@@ -40,10 +42,10 @@ let board: { of: BoardOf; element: HTMLElement } | null = null;
 /// keyboard too.
 export function letterBoard(of: BoardOf): HTMLElement {
   const element = h("div", `bp-board ${of.kind}`);
-  const field = h("div", "bp-board-field", of.value || of.placeholder);
+  const field = h("div", "bp-board-field", of.shows || of.value || of.placeholder);
   field.classList.toggle("empty", !of.value);
   field.setAttribute("role", "status");
-  field.setAttribute("aria-label", `${of.label} ${of.value}`);
+  field.setAttribute("aria-label", `${of.label} ${of.shows ?? of.value}`);
   const letters = h("div", "bp-letters");
   for (const letter of of.kind === "code" ? LETTERS : NAME_LETTERS) {
     const key = navButton("bp-letter", `${of.key}:${letter}`, () => add(of, letter));
@@ -70,16 +72,22 @@ export function letterBoard(of: BoardOf): HTMLElement {
 }
 
 function add(of: BoardOf, letter: string): void {
-  if (of.kind === "code") return of.change(writtenCode(codeLetters(of.value) + letter));
+  // A letter after a long code begins a short one.
+  if (of.kind === "code") return of.change(writtenCode((isPasted(of) ? "" : codeLetters(of.value)) + letter));
   // A name is written the way names are, as the board has one case.
   const starts = !of.value || of.value.endsWith(" ");
   if (letter === " " && starts) return;
   of.change((of.value + (starts ? letter : letter.toLowerCase())).slice(0, NAME_LONGEST));
 }
 
+/// Whether the value is a long code, which only comes from the clipboard.
+function isPasted(of: BoardOf): boolean {
+  return of.value.length > 16;
+}
+
 function without(of: BoardOf): string {
   // A long code was pasted, so it goes the same way.
-  if (of.kind === "code") return of.value.length > 16 ? "" : writtenCode(codeLetters(of.value).slice(0, -1));
+  if (of.kind === "code") return isPasted(of) ? "" : writtenCode(codeLetters(of.value).slice(0, -1));
   return of.value.slice(0, -1);
 }
 

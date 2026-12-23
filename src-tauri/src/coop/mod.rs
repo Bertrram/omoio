@@ -113,11 +113,6 @@ impl Running {
         });
         Running { stop, ended, thread: Some(thread) }
     }
-
-    /// Whether the work has ended by itself.
-    fn has_ended(&self) -> bool {
-        self.thread.as_ref().is_none_or(|thread| thread.is_finished())
-    }
 }
 
 impl Drop for Running {
@@ -182,6 +177,22 @@ fn unreadable(why: Unreadable, reply: bool) -> &'static str {
         Unreadable::OlderOmoio => "That code is from an older Omoio. Ask your friend to update, then try again.",
         Unreadable::WrongInvite => "That code answers another invite. Ask your friend to use the one you see here.",
         Unreadable::NoAddress => "That code says no way to reach your friend's PC. Your friend's network may block direct play.",
+    }
+}
+
+/// What the host is told of a pad plugged in for the friend that isn't in the
+/// game. `name` is the friend's, `None` when nobody is there.
+fn pad_out_says(out: xbox_pad::Out, way: Way, name: Option<&str>) -> String {
+    let whose = match way {
+        Way::Two => format!("{}'s controller", name.unwrap_or("Your friend")),
+        Way::Turns => "The controller you share".to_string(),
+    };
+    match (out, name) {
+        (xbox_pad::Out::NotBack, _) => format!(
+            "{whose} isn't back in the game yet. Turn on the others you had on, or start the game again."
+        ),
+        (xbox_pad::Out::Gone, Some(name)) => format!("{whose} isn't in the game any more. Stop the game, then invite {name} again."),
+        (xbox_pad::Out::Gone, None) => format!("{whose} isn't in the game any more. Stop the game and start it again."),
     }
 }
 
@@ -304,18 +315,29 @@ struct Seated {
     place: Sitting,
     game: Now,
     taken_at: Option<Instant>,
-    /// The friend's pad, for an emulator that reads only what is plugged in.
+    /// The friend's pad, for an emulator that reads only what is plugged in,
+    /// and what was last said of it not being in the game.
     plugged: Option<xbox_pad::XboxPad>,
+    said_out: Option<xbox_pad::Out>,
 }
 
 impl Seated {
     fn new(title_id: &str, place: Sitting) -> Seated {
-        Seated { title_id: title_id.to_string(), place, game: Now::NotOn, taken_at: None, plugged: None }
+        Seated { title_id: title_id.to_string(), place, game: Now::NotOn, taken_at: None, plugged: None, said_out: None }
     }
 }
 
+/// How far a session is that a press on the menu button comes in.
+#[derive(Clone, Copy, PartialEq)]
+enum Here {
+    Nobody,
+    /// Someone with the code waits to be let in, which only the card can do.
+    Asks,
+    Friend,
+}
+
 /// What a press on the menu button does, and what it does to the turn.
-fn press(way: Way, turns: &mut Turns, taken_at: &mut Option<Instant>, here: bool, own_menu: bool, now: Instant) -> Pressed {
+fn press(way: Way, turns: &mut Turns, taken_at: &mut Option<Instant>, here: Here, own_menu: bool, now: Instant) -> Pressed {
     if way == Way::Turns && turns.now() == Turn::Friend {
         turns.pass(Turn::Host);
         *taken_at = Some(now);
@@ -324,10 +346,10 @@ fn press(way: Way, turns: &mut Turns, taken_at: &mut Option<Instant>, here: bool
     if taken_at.is_some_and(|taken| now.saturating_duration_since(taken) < TAKING) {
         return Pressed::Taken;
     }
-    if here && !(way == Way::Two && own_menu) {
-        Pressed::Card
-    } else {
-        Pressed::OwnMenu
+    match here {
+        Here::Asks => Pressed::Card,
+        Here::Friend if way == Way::Turns || !own_menu => Pressed::Card,
+        Here::Friend | Here::Nobody => Pressed::OwnMenu,
     }
 }
 
@@ -551,7 +573,13 @@ pub fn seating(app: &AppHandle) -> Option<Seating> {
 /// The host pressed the menu button in the game. In `Way::Turns` one press
 /// takes the controller back here and now, whatever the network does.
 pub fn button(app: &AppHandle) -> Pressed {
-    let here = state(app).side == Some(Who::Host) && is_on(app);
+    let now = state(app);
+    let here = match now.step {
+        _ if now.side != Some(Who::Host) => Here::Nobody,
+        Step::Idle => Here::Nobody,
+        Step::Asked => Here::Asks,
+        _ => Here::Friend,
+    };
     let own_menu = crate::portal_menu::offered(app);
     let coop = app.state::<Coop>();
     let mut on = hold(&coop.on);
@@ -567,6 +595,20 @@ pub fn button(app: &AppHandle) -> Pressed {
 /// listened for in a game without a menu of its own.
 pub fn is_seated(app: &AppHandle) -> bool {
     hold(&app.state::<Coop>().on).seat.is_some()
+}
+
+/// The running game a friend has a place in, so that one can be invited back
+/// into it.
+fn seated_in(app: &AppHandle) -> Option<String> {
+    hold(&app.state::<Coop>().on).seat.as_ref().map(|seat| seat.title_id.clone())
+}
+
+/// Whether this player is with a friend whose game hasn't started, and tries
+/// their pad.
+fn tries_a_pad(app: &AppHandle) -> bool {
+    let coop = app.state::<Coop>();
+    let kept = hold(&coop.state);
+    kept.1.side == Some(Who::Friend) && kept.1.step == Step::Ready
 }
 
 /// Whether a friend who is ready takes turns in this game.
@@ -591,8 +633,20 @@ pub fn phase(app: &AppHandle, phase: Phase) {
     if let Some(Now::On { window, pid, .. }) = now {
         on.game(Now::On { window, pid, phase });
     }
-    if on.seat.as_ref().and_then(|seat| seat.plugged.as_ref()).is_some_and(|pad| pad.is_gone()) {
-        let _ = on.tell_host(host::Told::PadGone);
+    let Some(seat) = on.seat.as_mut() else { return };
+    let out = seat.plugged.as_ref().and_then(xbox_pad::XboxPad::out);
+    let before = std::mem::replace(&mut seat.said_out, out);
+    let way = seat.place.way;
+    if out.is_none() && before.is_none() {
+        return;
+    }
+    // Said each time, since a friend invited back wasn't there for the first.
+    let session = on.tell_host(host::Told::PadOut(out)).is_ok();
+    drop(on);
+    // With no session, this is still the host's only controller when the two
+    // took turns. An empty line takes the last one away.
+    if way == Way::Turns && !session && out != before {
+        let _ = app.emit("pad-not-found", out.map(|out| pad_out_says(out, way, None)).unwrap_or_default());
     }
 }
 
@@ -719,7 +773,7 @@ mod tests {
     fn one_press_takes_the_controller_back_and_a_second_opens_nothing() {
         let (mut turns, mut taken, now) = (Turns::default(), None, Instant::now());
         turns.pass(Turn::Friend);
-        let mut at = |turns: &mut Turns, ms| press(Way::Turns, turns, &mut taken, true, true, now + Duration::from_millis(ms));
+        let mut at = |turns: &mut Turns, ms| press(Way::Turns, turns, &mut taken, Here::Friend, true, now + Duration::from_millis(ms));
         assert_eq!(at(&mut turns, 0), Pressed::Taken);
         assert_eq!(turns.now(), Turn::Host);
         assert_eq!(at(&mut turns, 900), Pressed::Taken, "nothing opens");
@@ -730,11 +784,12 @@ mod tests {
     #[test]
     fn the_button_opens_the_games_own_menu_where_it_has_one_and_two_play() {
         let opens = |way, here, own_menu| press(way, &mut Turns::default(), &mut None, here, own_menu, Instant::now());
-        assert_eq!(opens(Way::Two, true, true), Pressed::OwnMenu);
-        assert_eq!(opens(Way::Two, true, false), Pressed::Card);
-        assert_eq!(opens(Way::Turns, true, true), Pressed::Card);
+        assert_eq!(opens(Way::Two, Here::Friend, true), Pressed::OwnMenu);
+        assert_eq!(opens(Way::Two, Here::Friend, false), Pressed::Card);
+        assert_eq!(opens(Way::Turns, Here::Friend, true), Pressed::Card);
+        assert_eq!(opens(Way::Two, Here::Asks, true), Pressed::Card, "someone is waiting");
         // Once the friend is gone it is a game like any other.
-        assert_eq!(opens(Way::Turns, false, false), Pressed::OwnMenu);
+        assert_eq!(opens(Way::Turns, Here::Nobody, false), Pressed::OwnMenu);
     }
 
     /// The controller comes back with the button even when the friend is
@@ -743,7 +798,7 @@ mod tests {
     fn the_controller_never_stays_with_a_friend_who_is_gone() {
         let mut turns = Turns::default();
         turns.pass(Turn::Friend);
-        assert_eq!(press(Way::Turns, &mut turns, &mut None, false, false, Instant::now()), Pressed::Taken);
+        assert_eq!(press(Way::Turns, &mut turns, &mut None, Here::Nobody, false, Instant::now()), Pressed::Taken);
         assert_eq!(turns.now(), Turn::Host);
     }
 

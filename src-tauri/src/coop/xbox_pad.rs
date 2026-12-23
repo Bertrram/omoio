@@ -33,7 +33,7 @@ use crate::pad_driver::{self, call};
 use crate::{omoio_log, pads};
 use std::fs::File;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use windows::core::HRESULT;
@@ -65,6 +65,13 @@ const SHOWS_WITHIN: Duration = Duration::from_secs(1);
 
 /// How long one call gets that the driver answers at once.
 const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
+
+/// After a sleep the pad is plugged in again once the others are back. How
+/// often that is looked at, how long is waited after a try that came to
+/// nothing, and how long until the host is told that it isn't in yet.
+const LOOKS_EVERY: Duration = Duration::from_secs(1);
+const TRIES_AGAIN: Duration = Duration::from_secs(5);
+const LATE_AFTER: Duration = Duration::from_secs(20);
 
 /// How often the pad's state is sent, as the pad server does (dsu.rs).
 const EVERY: Duration = Duration::from_millis(4);
@@ -190,11 +197,14 @@ impl Drop for Slot {
 struct Pad {
     plug: Plug,
     slot: Slot,
+    /// The slots that had a pad in them when this one was plugged in.
+    beside: [bool; SLOTS],
 }
 
 impl Pad {
     fn plug_in() -> Result<Pad, String> {
-        if left_triggers().iter().all(Option::is_some) {
+        let beside = in_use();
+        if beside.iter().all(|&taken| taken) {
             return Err(FOUR_IN.to_string());
         }
         let bus = pad_driver::open().ok_or_else(|| {
@@ -204,7 +214,7 @@ impl Pad {
         let plug = Plug::plug_in(bus)?;
         let slot = plug.light().ok_or_else(|| failed("got no slot", "its light never came on"))?;
         // From here on, before it does anything: it is the friend's.
-        let pad = Pad { plug, slot: Slot::keep(slot) };
+        let pad = Pad { plug, slot: Slot::keep(slot), beside };
         if !pad.plug.is_in(slot) {
             return Err(failed("isn't where its light says", format!("slot {}", slot + 1)));
         }
@@ -216,7 +226,18 @@ impl Pad {
 /// The friend's pad for one PS3 game, or the one two players pass between
 /// them. In until this is dropped, which takes it out and waits for it.
 pub struct XboxPad {
+    out: Arc<Mutex<Option<Out>>>,
+    #[allow(dead_code, reason = "plays until it is dropped")]
     playing: Running,
+}
+
+/// Why the pad isn't in a game it was plugged in for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Out {
+    /// The PC slept, and the pad waits for its slot to be free again.
+    NotBack,
+    /// The driver takes nothing for it any more.
+    Gone,
 }
 
 impl XboxPad {
@@ -241,32 +262,44 @@ impl XboxPad {
         hear_of_sleep();
         let pad = Pad::plug_in()?;
         let feed = Feed::start(source).map_err(|why| failed("can't be played", why))?;
-        Ok(XboxPad { playing: Running::start(move |stop| play(pad, feed, stop)) })
+        let out = Arc::new(Mutex::new(None));
+        let says = out.clone();
+        let playing = Running::start(move |stop| play(pad, feed, stop, |now| *super::hold(&says) = now));
+        Ok(XboxPad { out, playing })
     }
 
-    /// Whether the pad has gone for good: the driver was removed, or another
-    /// pad took its slot while Windows slept.
-    pub fn is_gone(&self) -> bool {
-        self.playing.has_ended()
+    /// Why the pad isn't in the game now, `None` while it is.
+    pub fn out(&self) -> Option<Out> {
+        *super::hold(&self.out)
     }
 }
 
 /// Plays `feed` on `pad` until `stop`, or until the pad has gone for good.
-fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool) {
-    let slot = pad.slot.0;
+/// `says` hears each time the pad is out for longer than a moment, or back.
+fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool, says: impl Fn(Option<Out>)) {
+    let (slot, beside) = (pad.slot.0, pad.beside);
     let mut pad = Some(pad);
+    let mut comes_back = ComesBack::new(slot, beside, Instant::now());
     let mut last = Instant::now();
     let mut taken_at = last;
     while !stop.load(Ordering::Relaxed) {
         if ASLEEP.load(Ordering::SeqCst) {
             pad = None;
+            comes_back = ComesBack::new(slot, beside, Instant::now());
             std::thread::sleep(Duration::from_millis(20));
             continue;
         }
         let Some(plugged) = &pad else {
-            pad = again(slot);
-            if pad.is_none() {
-                return;
+            if comes_back.may(Instant::now(), in_use) {
+                pad = again(slot);
+            }
+            if pad.is_some() {
+                says(None);
+            } else {
+                if comes_back.is_late(Instant::now()) {
+                    says(Some(Out::NotBack));
+                }
+                std::thread::sleep(Duration::from_millis(20));
             }
             last = Instant::now();
             taken_at = last;
@@ -280,6 +313,7 @@ fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool) {
             taken_at = now;
         } else if now.saturating_duration_since(taken_at) > SHOWS_WITHIN {
             omoio_log::line("The friend's controller has gone: the driver takes nothing for it");
+            says(Some(Out::Gone));
             return;
         }
         std::thread::sleep(EVERY);
@@ -289,12 +323,45 @@ fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool) {
     }
 }
 
+/// When the pad is plugged in again after a sleep.
+struct ComesBack {
+    slot: usize,
+    beside: [bool; SLOTS],
+    woke: Instant,
+    looks: Instant,
+}
+
+impl ComesBack {
+    fn new(slot: usize, beside: [bool; SLOTS], woke: Instant) -> ComesBack {
+        ComesBack { slot, beside, woke, looks: woke }
+    }
+
+    /// Whether to try now. Not before the pads that were in then are in
+    /// again: a wireless one takes a while to wake, and until it has, its
+    /// slot is free for the friend's pad to land in, which Windows seems to
+    /// choose from the lowest up.
+    fn may(&mut self, now: Instant, in_use: impl Fn() -> [bool; SLOTS]) -> bool {
+        if now < self.looks {
+            return false;
+        }
+        let ready = in_use().into_iter().zip(self.beside).enumerate().all(|(at, (taken, before))| {
+            if at == self.slot { !taken } else { taken || !before }
+        });
+        self.looks = now + if ready { TRIES_AGAIN } else { LOOKS_EVERY };
+        ready
+    }
+
+    fn is_late(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.woke) >= LATE_AFTER
+    }
+}
+
 /// The pad plugged in again after a sleep. RPCS3 was told its slot as the
-/// game started, so it has to be the same one.
+/// game started, so one that lands in another is taken out again.
 fn again(slot: usize) -> Option<Pad> {
     let pad = Pad::plug_in().ok()?;
     if pad.slot.0 != slot {
-        omoio_log::line(&format!("The friend's controller stays out: slot {} isn't free any more", slot + 1));
+        omoio_log::line(&format!("The friend's controller is out again: it belongs in slot {}", slot + 1));
         return None;
     }
     Some(pad)
@@ -355,6 +422,11 @@ fn left_triggers() -> [Option<u8>; SLOTS] {
     })
 }
 
+/// Which of XInput's slots have a pad in them.
+fn in_use() -> [bool; SLOTS] {
+    left_triggers().map(|pad| pad.is_some())
+}
+
 /// Whether, at both of `PULLS`, the pad in `slot` showed what was sent and no
 /// other did both times.
 fn only_in(slot: usize, seen: &[[Option<u8>; SLOTS]; 2]) -> bool {
@@ -410,6 +482,26 @@ mod tests {
     }
 
     #[test]
+    fn after_a_sleep_the_pad_waits_for_the_others_and_tries_until_it_is_in() {
+        let woke = Instant::now();
+        let at = |ms| woke + Duration::from_millis(ms);
+        let (host_out, host_in) = ([false; SLOTS], [true, false, false, false]);
+        let mut back = ComesBack::new(1, host_in, woke);
+        assert!(!back.may(at(0), || host_out), "it would land in the host's slot");
+        assert!(!back.may(at(500), || panic!("asking after empty slots takes Windows a while")));
+        assert!(!back.may(at(90_000), || host_out), "however long it takes");
+        assert!(back.may(at(91_000), || host_in));
+        // Plugging it in failed, or it landed elsewhere.
+        assert!(!back.may(at(92_000), || host_in));
+        assert!(back.may(at(96_000), || host_in));
+        assert!(!back.may(at(101_000), || [true, true, false, false]), "another has its slot");
+        assert!(back.may(at(102_000), || [true, false, true, false]), "one more is no hindrance");
+
+        assert!(!back.is_late(at(19_999)) && back.is_late(at(20_000)));
+        assert!(ComesBack::new(0, host_out, woke).may(at(0), || host_out), "nothing to wait for");
+    }
+
+    #[test]
     fn the_calls_are_numbered_as_the_makers_number_them() {
         // `CTL_CODE` in Windows' own header, worked out by hand.
         assert_eq!([PLUG_IN, UNPLUG, WAIT_READY], [0x2A_A004, 0x2A_A008, 0x2A_A010]);
@@ -427,13 +519,9 @@ mod tests {
         }
     }
 
-    fn occupied() -> [bool; SLOTS] {
-        left_triggers().map(|pad| pad.is_some())
-    }
-
     /// Whether the slots are as they were before within three seconds.
     fn back_to(before: [bool; SLOTS]) -> bool {
-        (0..3).any(|_| shows(|| occupied() == before))
+        (0..3).any(|_| shows(|| in_use() == before))
     }
 
     /// Plugs in the friend's pad and another at the same moment, as when the
@@ -445,7 +533,7 @@ mod tests {
     fn the_pad_is_known_from_another_that_comes_at_the_same_moment_and_goes_again() {
         use windows::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
         nothing_is_playing();
-        let before = occupied();
+        let before = in_use();
         let hosts = std::thread::spawn(|| Plug::plug_in(pad_driver::open().unwrap()).unwrap());
         let started = Instant::now();
         let pad = Pad::plug_in().unwrap();
@@ -470,7 +558,7 @@ mod tests {
         println!("out after {:?}", leaving.elapsed());
         assert_eq!(pads::apart(), None);
         drop(hosts);
-        assert!(back_to(before), "{:?}, and {before:?} before", occupied());
+        assert!(back_to(before), "{:?}, and {before:?} before", in_use());
 
         // Whole, with a friend who holds a button while no game is in front,
         // and through a sleep.
@@ -492,7 +580,7 @@ mod tests {
         let awake = Instant::now();
         assert!((0..3).any(|_| shows(|| pads::apart() == Some(slot))));
         println!("back after {:?}", awake.elapsed());
-        assert!(!whole.is_gone());
+        assert_eq!(whole.out(), None);
         let leaving = Instant::now();
         drop(whole);
         println!("stopped and out after {:?}", leaving.elapsed());
@@ -522,7 +610,7 @@ mod tests {
             return;
         }
         nothing_is_playing();
-        let before = occupied();
+        let before = in_use();
         let name = "coop::xbox_pad::tests::a_pad_goes_when_omoio_is_killed";
         let mut child = Killed(
             Command::new(std::env::current_exe().unwrap())
@@ -534,10 +622,10 @@ mod tests {
         );
         let said = BufReader::new(child.0.stdout.take().unwrap()).lines().map_while(Result::ok);
         let slot: usize = said.filter_map(|line| line.strip_prefix("held in ")?.parse().ok()).next().expect("no pad");
-        assert!(!before[slot] && occupied()[slot]);
+        assert!(!before[slot] && in_use()[slot]);
         let killed = Instant::now();
         drop(child);
-        assert!(back_to(before), "{:?}, and {before:?} before", occupied());
+        assert!(back_to(before), "{:?}, and {before:?} before", in_use());
         println!("slot {} empty {:?} after the kill", slot + 1, killed.elapsed());
     }
 }

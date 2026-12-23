@@ -7,7 +7,10 @@ description = "What the menus over a game can ask for"
 commands.allow = [
     "cancel_community",
     "close_portal_menu",
+    "coop_cancel",
     "coop_card",
+    "coop_dont",
+    "coop_let_in",
     "coop_remove",
     "coop_state",
     "coop_turn",

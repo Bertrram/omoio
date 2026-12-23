@@ -17,7 +17,7 @@ import { friendAsked } from "../bigpicture/bigPicture";
 import { icon, MARK } from "./icons";
 import { capFace } from "./padArt";
 import * as friend from "../coop/session";
-import { friendName, lineWords, sessionLine, turnWords } from "../coop/words";
+import { buttonLine, friendName, INVITE_AGAIN, lineWords, sessionLine, turnWords } from "../coop/words";
 import { store } from "../state";
 
 /// The button over a game whose toy's menu works, by the toy, and what it
@@ -126,8 +126,8 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
   return bar;
 }
 
-/// The friend in the running game: whose turn it is, how the line is, and
-/// when they have gone, the way to invite them again.
+/// The friend in the running game: whose turn it is and how the line is, the
+/// way to invite them again once they have gone, and how that goes.
 function followFriend(bar: HTMLElement, playing: Playing): void {
   const turn = bar.querySelector<HTMLButtonElement>("#friend-turn")!;
   const card = bar.querySelector<HTMLButtonElement>("#friend-card")!;
@@ -149,16 +149,18 @@ function followFriend(bar: HTMLElement, playing: Playing): void {
       turn.onclick = () => void coopTurn(pass.to).catch((err) => failed(err, "Couldn't pass the controller."));
     }
 
-    const gone = on ? "" : friend.goneSaid();
-    card.classList.toggle("gone", !on && !gone);
+    const inviting = friend.isInviting();
+    const gone = on || inviting ? "" : friend.goneSaid();
+    card.classList.toggle("gone", !on && !inviting && !friend.canComeBack());
+    card.classList.toggle("solid", now.step === "asked");
     dot.classList.toggle("gone", !on);
     dot.className = `friend-dot ${now.step === "waiting" ? "lost" : (now.line ?? "good")}${on ? "" : " gone"}`;
-    name.textContent = on ? friendName(now) : "Invite again";
-    const words = on ? `${sessionLine(now, friend.secondsLeft())}. ${lineWords(now)}.` : gone;
+    name.textContent = on ? friendName(now) : inviting ? buttonLine(now) : INVITE_AGAIN;
+    const words = on ? `${sessionLine(now, friend.secondsLeft())}. ${lineWords(now)}.` : inviting ? `${sessionLine(now)}.` : gone;
     card.title = words;
-    card.setAttribute("aria-label", on ? `${friendName(now)}. ${words}` : `${gone} Invite again`);
+    card.setAttribute("aria-label", on ? `${friendName(now)}. ${words}` : inviting ? words : `${gone} ${INVITE_AGAIN}`.trim());
     // The desktop's screen for it is behind the game, so Big Picture's is
-    // where another code is made.
+    // where another code is made and seen.
     card.onclick = () => {
       if (on) return void coopCard(true).catch((err) => failed(err, "Couldn't open this."));
       const game = store.get().games?.find((each) => each.title_id === playing.title_id);
@@ -166,10 +168,13 @@ function followFriend(bar: HTMLElement, playing: Playing): void {
     };
 
     // Said once, and not over a problem with the game itself.
-    const problem = gone || (on ? (friend.problem()?.text ?? "") : "");
+    const problem = gone || (friend.session().side === "host" ? (friend.problem()?.text ?? "") : "");
     if (problem === said) return;
     const note = bar.querySelector<HTMLElement>(".playing-note")!;
-    if (!note.textContent || note.textContent === said) note.textContent = note.title = problem;
+    if (!note.textContent || note.textContent === said) {
+      note.textContent = note.title = problem;
+      note.classList.toggle("brief", problem !== "");
+    }
     said = problem;
   };
   draw();
@@ -228,5 +233,7 @@ async function showMenuKey(cap: HTMLElement): Promise<void> {
 /// it can be read without leaving the game. It stays until the game stops.
 export function showPlayingNote(message: string): void {
   const note = document.querySelector<HTMLElement>(".playing-note");
-  if (note) note.textContent = note.title = message;
+  if (!note) return;
+  note.textContent = note.title = message;
+  note.classList.remove("brief");
 }

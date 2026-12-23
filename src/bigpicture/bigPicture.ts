@@ -44,7 +44,7 @@ import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import * as friend from "../coop/session";
-import { JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
+import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
 import { friendScreen, type FriendAround } from "./friend";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
@@ -1319,10 +1319,10 @@ function gamePage(titleId: string, section: Section): Screen {
         button.dataset.hint = "Open";
         button.textContent = theirs ? (friend.inGame() ? `Playing with ${friendName(now)}` : sessionLine(now)) : PLAY_WITH;
         actions.append(button);
-      } else if (running && game.friend && friend.goneSaid()) {
+      } else if (running && game.friend && friend.canComeBack()) {
         const button = navButton("bp-btn big", "game:friend", () => openFriend(game));
         button.dataset.game = titleId;
-        button.textContent = "Invite again";
+        button.textContent = INVITE_AGAIN;
         actions.append(button);
       }
 
@@ -1481,7 +1481,7 @@ function drawnFrom(): string {
     rpcs3Version,
     firmwareVersion,
     friend.session(),
-    friend.goneSaid(),
+    friend.canComeBack(),
   ]);
 }
 
@@ -1545,7 +1545,7 @@ async function arrive(): Promise<void> {
 export function renderBigPicture(): HTMLElement {
   // The desktop says it in the bar over the game, which Big Picture covers.
   void onPadNotFound((message) => {
-    if (store.get().bigPicture) say(message);
+    if (message && store.get().bigPicture) say(message);
   });
 
   listen(

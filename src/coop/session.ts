@@ -4,6 +4,7 @@ import {
   coopCheck,
   coopCode,
   coopDont,
+  coopHands,
   coopInvite,
   coopJoin,
   coopLeave,
@@ -11,6 +12,7 @@ import {
   coopName,
   coopPasteReply,
   coopRemove,
+  coopSeated,
   coopSetName,
   coopState,
   coopTurn,
@@ -70,11 +72,17 @@ let morePads = false;
 let visitedSince: number | undefined;
 let visited = "";
 let gone = "";
+/// The running game that keeps a place for a friend, by its id.
+let seated: string | null = null;
+/// A code is being asked for, which ends the one before it.
+let making = false;
 
 /// A problem the player has put away, which Rust may still say.
 let putAway = "";
 /// Which side of a session the problem came up on.
 let problemOf: CoopState["side"] = null;
+/// Whether it came up over a running game, and so is about that one.
+let problemInGame = false;
 
 export const session = (): CoopState => now;
 export const hostingNow = (): Hosting | null => hosting;
@@ -89,6 +97,17 @@ export const hasSecondPad = (): boolean => morePads;
 export const visitSaid = (): string => visited;
 /// The friend has gone while the host's game goes on.
 export const goneSaid = (): string => gone;
+
+/// Whether a friend can be invited into the game that runs: it has a place
+/// for one, and nobody is in it or on the way.
+export function canComeBack(): boolean {
+  return seated !== null && seated === store.get().playing?.title_id && !isOn();
+}
+
+/// Whether the host has a code out, or someone is on their way in.
+export function isInviting(): boolean {
+  return isOn() && now.side === "host" && !inGame();
+}
 
 /// What Rust says went wrong, until it is put away.
 export function problem(): CoopState["problem"] {
@@ -142,7 +161,10 @@ function take(next: CoopState): void {
   now = next;
   until = next.secondsLeft === undefined ? undefined : Date.now() + next.secondsLeft * 1000;
   if (next.problem?.text !== putAway) putAway = "";
-  if (next.problem && next.problem.text !== was.problem?.text) problemOf = next.side ?? was.side;
+  if (next.problem && next.problem.text !== was.problem?.text) {
+    problemOf = next.side ?? was.side;
+    problemInGame = store.get().playing !== null;
+  }
   if (next.step === "idle" || next.step === "inviting") pressed = { host: false, friend: false };
   if (next.hostPad) pressed.host = true;
   if (next.friendPad) pressed.friend = true;
@@ -156,18 +178,32 @@ function take(next: CoopState): void {
   }
   if (inGame(was) && next.step === "idle") {
     gone = store.get().playing && was.name ? goneLine(was.name) : "";
-    if (hosting) hosting.inviting = false;
   }
   if (next.step === "inviting" || inGame(next)) gone = "";
+  // However it ended, no code is on its way any more.
+  if (next.step === "idle" && was.step !== "idle" && hosting && !making) hosting.inviting = false;
+  if (next.step !== was.step) void lookAtSeat();
   tell();
 }
 
 void onCoop(take);
 void coopState().then(take).catch(() => {});
 
+async function lookAtSeat(): Promise<void> {
+  const found = await coopSeated().catch(() => null);
+  if (found === seated) return;
+  seated = found;
+  tell();
+}
+
+let played: string | undefined;
 store.subscribe(({ playing }) => {
-  if (playing || !gone) return;
+  if (playing?.title_id === played) return;
+  played = playing?.title_id;
+  void lookAtSeat();
+  if (playing) return;
   gone = "";
+  if (problemInGame) putAway = now.problem?.text ?? "";
   tell();
 });
 
@@ -180,7 +216,10 @@ async function lookAtPads(): Promise<void> {
   const found = await padsConnected().catch(() => null);
   if (!found) return;
   let next: typeof holds = found.length > 0 ? "pad" : "none";
-  if (now.side !== "friend" && hosting) {
+  if (now.side === "friend") {
+    const hands = await coopHands().catch(() => null);
+    next = hands === "keyboard" ? "keys" : hands ? "pad" : "none";
+  } else if (hosting) {
     const first = (await controllerView(hosting.titleId).catch(() => null))?.players[0];
     if (first?.pad.handler === "Keyboard") next = "keys";
   }
@@ -297,9 +336,11 @@ export async function invite(kind: "short" | "long" = "short"): Promise<void> {
   said = "";
   await readName();
   if (!myName) return tell();
+  making = true;
   // The code there is stops working before there is another.
-  if (now.side === "host" && now.step !== "idle" && !inGame()) await coopCancel().catch(() => {});
+  if (isInviting()) await coopCancel().catch(() => {});
   await run(() => (kind === "long" ? coopInvite : coopCode)(titleId, way, place), "Couldn't make a code. Try again.");
+  making = false;
 }
 
 export function inviteOver(place: Place): Promise<void> {
@@ -405,6 +446,7 @@ export function leave(): Promise<boolean> {
 
 export function closeVisit(): void {
   visited = "";
+  putAway = now.problem?.text ?? "";
   tell();
 }
 
@@ -429,7 +471,10 @@ export type FriendStep = "code" | "joining" | "waiting" | "connecting" | "ready"
 export function friendStep(): FriendStep {
   if (now.side === "friend") {
     if (now.step === "ready") return "ready";
-    if (now.step === "connecting") return "connecting";
+    // The code to send back, which the host's PC waits for.
+    if (now.code) return "connecting";
+    // Whose code it is comes with the answer to it.
+    if (now.step === "connecting") return now.name ? "connecting" : "joining";
     if (now.step === "asked" || now.step === "inviting") return "waiting";
     if (now.step !== "idle") return "playing";
   }

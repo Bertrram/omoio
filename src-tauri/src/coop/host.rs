@@ -15,7 +15,8 @@ use super::capture::View;
 use super::meeting::{HostSays, Press};
 use super::path::Heard;
 use super::peer::{Said, Tries};
-use super::{hold, unreadable, Trouble, INVITE_LASTS, SLOW_MS, WAITS};
+use super::xbox_pad::Out;
+use super::{hold, pad_out_says, unreadable, Trouble, INVITE_LASTS, SLOW_MS, WAITS};
 use crate::core::console::Console;
 use crate::core::coop::address::{NoWay, GIVE_UP};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
@@ -24,7 +25,6 @@ use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, Line, Problem, Step, Who};
 use crate::core::coop::turns::{Turn, Turns, Way, TAKEN_BACK_AFTER};
 use crate::core::coop::words::{self, FromFriend, FromHost, Phase, Why, VERSION};
-use crate::core::pad_state::PadState;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -66,8 +66,12 @@ pub(super) enum Told {
     Game(Game),
     /// Someone else changed whose turn it is.
     Look,
-    /// The pad plugged in for the friend has gone from the game for good.
-    PadGone,
+    /// The host gives the turn to `.0`. What `.1` is for is said once it is
+    /// theirs, and goes unsaid when there is no friend to pass it to.
+    Pass(Turn, Sender<()>),
+    /// Why the pad plugged in for the friend isn't in the game, or that it is
+    /// back.
+    PadOut(Option<Out>),
     /// Ends the session, and says when that is done.
     End(Why, Sender<()>),
 }
@@ -230,7 +234,10 @@ impl<P: Parts> Host<P> {
             Told::LetIn => self.let_in(now),
             Told::DontLetIn => match std::mem::replace(&mut self.stage, Stage::Code) {
                 // The code was used by whoever wrote the reply.
-                Stage::Replied(..) => self.over(None, None),
+                Stage::Replied(_, reply, _) => {
+                    let text = format!("You didn't let {} in, and a long code works once. Make a new one to invite someone else.", reply.name.as_str());
+                    self.over(None, Some(Problem { text, can: vec![Can::Long, Can::Code] }));
+                }
                 stage => {
                     self.stage = stage;
                     self.parts.press(Press::DontLetIn);
@@ -253,20 +260,40 @@ impl<P: Parts> Host<P> {
                 self.game = game;
             }
             Told::Look => {}
-            Told::PadGone => {
-                let name = self.state.name.as_deref().unwrap_or("your friend");
-                let whose = match self.about.way {
-                    Way::Two => format!("{name}'s controller"),
-                    Way::Turns => "The controller you share".to_string(),
-                };
-                let text = format!("{whose} isn't in the game any more. Stop the game, then invite {name} again.");
-                self.state.problem = Some(Problem { text, can: Vec::new() });
+            // Here and not by whoever asks: the session may end while they
+            // do, and its end gives the host the turn for good.
+            Told::Pass(to, done) => {
+                if self.about.way == Way::Turns && self.state.step == Step::Playing {
+                    hold(&self.turns).pass(to);
+                    let _ = done.send(());
+                }
+            }
+            Told::PadOut(out) => {
+                let name = self.state.name.as_deref();
+                let says = |out| pad_out_says(out, self.about.way, name);
+                if let Some(out) = out {
+                    self.state.problem = Some(Problem { text: says(out), can: Vec::new() });
+                } else if self.state.problem.as_ref().is_some_and(|problem| problem.text == says(Out::NotBack)) {
+                    self.state.problem = None;
+                }
             }
             Told::End(why, done) => {
-                self.over(Some(why), None);
+                let problem = (why == Why::GameEnded).then(|| self.without_a_friend()).flatten();
+                self.over(Some(why), problem);
                 let _ = done.send(());
             }
         }
+    }
+
+    /// What the host is told when the game starts or stops while a code is
+    /// out, which nobody can use then.
+    fn without_a_friend(&self) -> Option<Problem> {
+        if matches!(&self.stage, Stage::Linked(linked) if linked.ever) {
+            return None;
+        }
+        let what = if self.playing() { "stopped" } else { "started" };
+        let text = format!("The game {what} before your friend was in, so the code doesn't work any more. Make a new one.");
+        Some(Problem { text, can: vec![Can::Code, Can::Long] })
     }
 
     fn pasted(&mut self, text: &str) -> Result<(), String> {
@@ -488,7 +515,7 @@ impl<P: Parts> Host<P> {
         }
         let ready = self.state.step == Step::Ready;
         self.state.host_pad = ready && self.parts.pad_held();
-        self.state.friend_pad = ready && self.pad.state(now) != PadState::rest();
+        self.state.friend_pad = ready && self.pad.state(now).is_pressed();
         if let Some(until) = self.until {
             self.state.seconds_left = Some(seconds(until.saturating_duration_since(now)));
         }
@@ -609,14 +636,18 @@ fn seconds(left: Duration) -> u32 {
 fn no_way(invite: &Invite, reply: &Reply, name: &str) -> Problem {
     let why = NoWay::why(invite.place, (invite.router, &invite.at), (reply.router, &reply.at));
     let mut text = why.words(name);
-    if invite.place == Place::Elsewhere && why != NoWay::SameNetwork {
+    let may_share = invite.place == Place::Elsewhere && why != NoWay::SameNetwork;
+    if may_share {
         text += " If you both use the same VPN, such as Tailscale, choose Play over your own network.";
     }
-    let can = match why {
+    let mut can = match why {
         NoWay::SameNetwork => vec![Can::Home],
         NoWay::Unknown => vec![Can::Swap, Can::Again],
         _ => vec![Can::Again],
     };
+    if may_share {
+        can.push(Can::Home);
+    }
     Problem { text, can }
 }
 

@@ -8,7 +8,7 @@
 
 mod real;
 
-pub(super) use real::{close_window, left_by_window, start, Code, Page};
+pub(super) use real::{close_window, left_by_window, player, start, Code, Page};
 
 use super::path::Heard;
 use super::{INVITE_LASTS, SLOW_MS, WAITS};
@@ -70,6 +70,9 @@ pub(super) trait Parts: Send {
     /// Shows the window with the picture.
     fn show_window(&mut self, console: Console, title_id: &str, title: &str);
     fn show(&mut self, state: &CoopState);
+    /// Whether anything was pressed a moment ago on what this player plays
+    /// with.
+    fn pad_held(&self) -> bool;
     /// Ends the code and the line. A window that was shown stays, to say why.
     /// With `said`, a last word gets a moment to go out.
     fn end(&mut self, said: bool);
@@ -286,6 +289,7 @@ impl<P: Parts> Friend<P> {
                 self.state.line = Some(Line::Good);
             }
         }
+        self.state.friend_pad = self.state.step == Step::Ready && self.parts.pad_held();
         self.show();
     }
 

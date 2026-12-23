@@ -130,6 +130,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
       line(w.DRIVER.facts, "bp-fr-line bp-mono"),
       line(w.DRIVER.how),
       line(w.DRIVER.old),
+      line(w.DRIVER.heard),
       line(w.DRIVER.hands),
       ...said(),
       actions(
@@ -152,6 +153,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     return [
       line(plan.seat.plays_with, "bp-fr-lead"),
       ...(plan.way === "two" && s.hasSecondPad() ? [line(w.SECOND_PAD)] : []),
+      ...(plan.driver ? [line(w.DRIVER.heard)] : []),
       ...said(),
       actions(button("invite", "Invite a friend", () => s.invite(), "primary"), change),
     ];
@@ -236,11 +238,12 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
   };
 
   const ownState = (): string =>
-    s.holding() === "keys" ? "Keyboard and mouse" : s.holding() === "none" ? w.NO_PAD : w.PRESS;
+    s.holding() === "keys" ? w.KEYS : s.holding() === "none" ? w.NO_PAD : w.PRESS;
 
   const pads = (game: Game): HTMLElement[] => {
     const now = s.session();
     const { host, friend } = s.pressedOnce();
+    const removing = w.removeAsk(now);
     first = "friend:own";
     const both = h("div", "bp-fr-pads");
     both.append(
@@ -254,7 +257,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
       ...said(),
       actions(
         button("start", "Start game", () => around.start(game), "primary bp-fr-start"),
-        button("remove", `Remove ${now.name || "your friend"}`, s.remove),
+        button("remove", removing.confirm, () => kit.ask({ ...removing, run: () => void s.remove() })),
       ),
       ...(friend ? [] : [line(w.notPressed(now), "bp-fr-line quiet")]),
     ];
@@ -294,7 +297,8 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
       letterBoard({
         key: "code",
         label: w.JOIN_ASK,
-        value: s.isLong(s.typed.code) ? "Long code pasted, ready to join" : s.typed.code,
+        value: s.typed.code,
+        shows: s.isLong(s.typed.code) ? "Long code pasted, ready to join" : undefined,
         placeholder: "KHQ-4MP-2X1",
         kind: "code",
         done: "Join",
@@ -338,10 +342,10 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     const both = h("div", "bp-fr-pads one");
     const name = s.ownName() || "You";
     both.append(
-      pad("own", { name, line: now.way === "turns" ? "You take turns" : "Player 2" }, now.friendPad, pressed, pressed ? w.PAD_READY : ownState()),
+      pad("own", { name, line: now.way === "turns" ? "You take turns" : "Player 2" }, now.friendPad, pressed || s.holding() === "keys", pressed ? w.PAD_READY : ownState()),
     );
     return [
-      line("Press a button. It lights up here."),
+      line(s.holding() === "keys" ? w.TRY_KEYS : s.holding() === "none" && !pressed ? w.PLUG_IN : w.TRY_PAD),
       both,
       working(`Waiting for ${w.hostName(now)} to start the game`),
       actions(button("leave", "Leave", s.leave)),

@@ -2189,6 +2189,17 @@ export function coopCheck(titleId: string, way: Way): Promise<Seat> {
   return invoke("coop_check", { titleId, way });
 }
 
+/// The running game a friend can be invited back into, or null.
+export function coopSeated(): Promise<string | null> {
+  return invoke("coop_seated");
+}
+
+/// The kind of pad this player plays a friend's game with, or null when none
+/// is there.
+export function coopHands(): Promise<PadFamily | null> {
+  return invoke("coop_hands");
+}
+
 /// What friends see this player called, null before they have said.
 export function coopName(): Promise<string | null> {
   return invoke("coop_name");

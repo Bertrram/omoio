@@ -10,6 +10,7 @@ struct World {
     did: Vec<String>,
     said: Vec<FromFriend>,
     state: CoopState,
+    held: bool,
 }
 
 #[derive(Clone, Default)]
@@ -32,6 +33,9 @@ impl Parts for Fake {
     }
     fn show(&mut self, state: &CoopState) {
         self.0.lock().unwrap().state = state.clone();
+    }
+    fn pad_held(&self) -> bool {
+        self.0.lock().unwrap().held
     }
     fn end(&mut self, said: bool) {
         self.0.lock().unwrap().did.push(if said { "end after a word" } else { "end" }.into());
@@ -132,6 +136,22 @@ fn a_friend_goes_from_the_code_to_the_picture() {
     one.hears(FromHost::Phase { now: Phase::Menu });
     assert_eq!(one.did(), ["show One game ABCD01"], "once, whatever the host does then");
     assert!(one.state().step == Step::Playing);
+}
+
+#[test]
+fn the_players_own_light_is_lit_while_they_try_the_pad() {
+    let mut early = Try::linked(None);
+    early.fake.0.lock().unwrap().held = true;
+    early.wait(100);
+    assert!(!early.state().friend_pad);
+
+    let mut one = Try::ready();
+    assert!(!one.state().friend_pad);
+    one.fake.0.lock().unwrap().held = true;
+    one.wait(100);
+    assert!(one.state().friend_pad);
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    assert!(!one.state().friend_pad, "the game shows it from here on");
 }
 
 #[test]

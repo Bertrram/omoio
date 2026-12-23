@@ -191,6 +191,8 @@ pub fn run() {
             commands::set_smooth,
             coop::commands::coop_state,
             coop::commands::coop_check,
+            coop::commands::coop_seated,
+            coop::commands::coop_hands,
             coop::commands::coop_name,
             coop::commands::coop_set_name,
             coop::commands::coop_code,

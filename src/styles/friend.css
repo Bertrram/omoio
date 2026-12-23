@@ -460,6 +460,11 @@
 .playing-note:not(:empty):has(~ .playing-actions .playing-friend:not(.gone)) {
   flex-basis: 0;
 }
+/* What is said of a friend is over the game in full as it happens
+   (strip.html), so here it is cut short, with all of it in the tooltip. */
+.playing-note.brief {
+  -webkit-line-clamp: 2;
+}
 .playing-actions > .btn {
   flex: none;
 }
@@ -710,6 +715,9 @@ body:has(> #strip) {
 }
 .bp-page-actions + .bp-fr-left {
   display: block;
+}
+.bp-page-actions + .bp-fr-left,
+.bp-page-actions + .bp-fr-working {
   margin-top: 1.2em;
 }
 .bp-now-friend {

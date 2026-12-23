@@ -5,6 +5,7 @@ use super::*;
 use crate::coop::meeting::HostSays;
 use crate::core::coop::code::Router;
 use crate::core::coop::pad;
+use crate::core::pad_state::PadState;
 use std::sync::mpsc::channel;
 
 /// Everything the session asked of the world outside, in order.
@@ -270,7 +271,8 @@ fn someone_turned_away_reaches_nothing() {
     one.tell(Told::Made(Box::new(invite(Place::Elsewhere))));
     paste(&mut one, code::write_reply(&reply(), &[3; 16])).unwrap();
     one.tell(Told::DontLetIn);
-    assert!(one.is_over() && one.state().side.is_none());
+    assert!(one.is_over() && one.problem().0.starts_with("You didn't let Mia in"), "and the host knows the code is used");
+    assert_eq!(one.problem().1, [Can::Long, Can::Code]);
     assert_eq!(one.did(), ["end"]);
 
     let mut short = Try::new(Way::Two);
@@ -288,7 +290,12 @@ fn two_pcs_that_never_meet_say_why_after_half_a_minute() {
     one.wait(100);
     let (text, can) = one.problem();
     assert!(text.starts_with("Couldn't connect. Try with Mia as the host.") && text.contains("Tailscale"), "{text}");
-    assert_eq!(can, [Can::Swap, Can::Again]);
+    assert_eq!(can, [Can::Swap, Can::Again, Can::Home], "there is a button for what is said");
+
+    let mut home = Try::new(Way::Two);
+    home.link(Place::Home);
+    home.wait(30_000);
+    assert!(!home.problem().0.contains("Tailscale") && !home.problem().1.contains(&Can::Home));
 
     let mut same = Try::new(Way::Two);
     let mut answer = reply();
@@ -547,12 +554,56 @@ fn ending_at_any_step_leaves_nothing_on() {
         let here = matches!(step, 3 | 4);
         assert_eq!(one.did(), [if here { "end after a word" } else { "end" }], "step {step}");
         assert!(one.said() == if here { vec![FromHost::Bye { why: Why::GameEnded }] } else { Vec::new() }, "step {step}");
-        assert!(one.state() == CoopState::default(), "step {step}");
+        // A code nobody used is said to be over. A friend who was there isn't
+        // news to the host who stopped the game.
+        if step < 3 {
+            assert!(one.problem().0.contains("the code doesn't work any more"), "step {step}");
+        } else {
+            assert!(one.state() == CoopState::default(), "step {step}");
+        }
         assert_eq!(one.turns.lock().unwrap().now(), Turn::Host);
         assert!(!one.presses(1_000));
         one.tell(Told::End(Why::GameEnded, channel().0));
         assert!(one.did().is_empty(), "only once");
     }
+}
+
+#[test]
+fn a_code_that_ends_with_the_game_says_which_it_was() {
+    for (game, what) in [(Game::NotOn, "The game started"), (ON, "The game stopped")] {
+        let mut one = Try::into(Way::Two, game);
+        one.tell(Told::End(Why::GameEnded, channel().0));
+        assert!(one.problem().0.starts_with(what), "{}", one.problem().0);
+        assert_eq!(one.problem().1, [Can::Code, Can::Long]);
+    }
+    let mut cancelled = Try::new(Way::Two);
+    cancelled.tell(Told::End(Why::Removed, channel().0));
+    assert!(cancelled.state() == CoopState::default(), "the host did that");
+}
+
+/// The host holds the button for up to a second as they give the controller
+/// away, and the friend may leave in that second.
+#[test]
+fn the_controller_is_never_given_to_a_friend_who_has_gone() {
+    let pass = |one: &mut Try| {
+        let (done, passed) = channel();
+        one.tell(Told::Pass(Turn::Friend, done));
+        passed.try_recv().is_ok()
+    };
+    let mut one = Try::playing(Way::Turns);
+    one.pad.hear(&pad::write(&PadState::rest(), false, 1), one.now);
+    assert!(pass(&mut one));
+    assert!(one.state().turn == Some(Turn::Friend));
+
+    let mut left = Try::playing(Way::Turns);
+    left.tell(Told::Heard(Heard::Bye));
+    assert!(!pass(&mut left));
+    assert_eq!(left.turns.lock().unwrap().now(), Turn::Host);
+
+    let mut lost = Try::playing(Way::Turns);
+    lost.tell(Told::Heard(Heard::Down));
+    assert!(!pass(&mut lost) && lost.turns.lock().unwrap().now() == Turn::Host);
+    assert!(!pass(&mut Try::playing(Way::Two)));
 }
 
 #[test]
@@ -570,6 +621,13 @@ fn the_lights_are_lit_only_while_both_try_their_pads() {
     one.fake.0.lock().unwrap().held = true;
     one.wait(50);
     assert!(one.state().host_pad);
+    let drifts = PadState { sticks: [131, 122, 128, 128], ..PadState::rest() };
+    one.pad.hear(&pad::write(&drifts, false, 1), one.now);
+    one.wait(1);
+    assert!(!one.state().friend_pad, "a stick that doesn't rest in the middle is no press");
+    assert!(one.presses(2));
+    one.wait(1);
+    assert!(one.state().friend_pad);
     one.tell(Told::Game(Game::Starting));
     one.tell(Told::Game(ON));
     assert!(!one.state().host_pad && !one.state().friend_pad);
@@ -608,11 +666,15 @@ fn the_thread_ends_with_the_session() {
 fn the_host_is_told_once_when_the_friends_pad_has_gone_and_the_session_goes_on() {
     for (way, whose) in [(Way::Two, "Mia's controller"), (Way::Turns, "The controller you share")] {
         let mut one = Try::playing(way);
-        one.tell(Told::PadGone);
+        one.tell(Told::PadOut(Some(Out::NotBack)));
+        assert!(one.problem().0.starts_with(whose), "{}", one.problem().0);
+        one.tell(Told::PadOut(None));
+        assert!(one.state().problem.is_none(), "it is back");
+        one.tell(Told::PadOut(Some(Out::Gone)));
         let (text, _) = one.problem();
         assert!(text.starts_with(whose) && text.ends_with("invite Mia again."), "{text}");
         let shown = one.fake.0.lock().unwrap().states.len();
-        one.tell(Told::PadGone);
+        one.tell(Told::PadOut(Some(Out::Gone)));
         assert_eq!(one.fake.0.lock().unwrap().states.len(), shown);
         assert!(one.state().step == Step::Playing);
     }

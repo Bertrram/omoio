@@ -51,6 +51,19 @@ pub async fn coop_check(app: AppHandle, title_id: String, way: Way) -> Result<Se
     .await
 }
 
+/// The running game a friend can be invited back into, by its id.
+#[tauri::command]
+pub fn coop_seated(app: AppHandle) -> Option<String> {
+    super::seated_in(&app)
+}
+
+/// What this player plays a friend's game with: a kind of pad, "keyboard", or
+/// `None` when nothing is there.
+#[tauri::command]
+pub async fn coop_hands(app: AppHandle) -> Result<Option<String>, String> {
+    aside(move || Ok(super::friend::player(&app).map(|player| player.pad.family))).await
+}
+
 /// What friends see this player called, or `None` before they have said.
 #[tauri::command]
 pub async fn coop_name(app: AppHandle) -> Result<Option<String>, String> {
@@ -156,9 +169,9 @@ pub async fn coop_turn(app: AppHandle, to: Turn) -> Result<(), String> {
             return Err(NONE_ON.into());
         }
         crate::pads::until_let_go(&["South"]);
-        let seating = super::seating(&app).ok_or(NONE_ON)?;
-        hold(&seating.turns).pass(to);
-        to_host(&app, ToHost::Look)?;
+        let (done, passed) = channel();
+        to_host(&app, ToHost::Pass(to, done))?;
+        passed.recv_timeout(ANSWERS_IN).map_err(|_| NONE_ON)?;
         crate::portal_menu::close_card(&app);
         Ok(())
     })

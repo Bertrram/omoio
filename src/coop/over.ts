@@ -1,14 +1,14 @@
 import "../styles/tokens.css";
 import "../styles/portal.css";
 import "../styles/friend.css";
-import { coopCard, coopRemove, coopState, coopTurn, onCoop, onPortalMenu, portalMenuFamily, type Toy } from "../api";
+import { coopCancel, coopCard, coopDont, coopLetIn, coopRemove, coopState, coopTurn, onCoop, onPortalMenu, portalMenuFamily, type Toy } from "../api";
 import { ask, asking, attachAsk, closeAsk, pressAsk } from "../menu/ask";
 import { node } from "../menu/dom";
 import { drive, hintRow, MOVES, openedBy, readButtons, skipHeld } from "../menu/input";
 import { act } from "../menu/turns";
 import { MENU, openToyMenu, toyMenu } from "./toy";
 import type { CoopState } from "./types";
-import { lineWords, removeAsk, sessionLine, turnWords } from "./words";
+import { asksLines, CANCEL_INVITE, lineWords, PLAY_WITH, removeAsk, sessionLine, STEP, turnWords } from "./words";
 
 /// The card over the host's game: passing the controller, and what else there
 /// is to do about a friend. The controller comes first, so the menu button
@@ -32,24 +32,29 @@ let until: number | undefined;
 const left = () => (until === undefined ? undefined : Math.max(0, Math.round((until - Date.now()) / 1000)));
 const close = () => coopCard(false);
 
+/// Does it and closes the card, or says why it couldn't.
+const then = (key: string, words: string, what: () => Promise<unknown>): Line => ({
+  key,
+  words,
+  run: async () => {
+    await what();
+    await close();
+  },
+});
+
 function lines(state: CoopState): Line[] {
+  const back: Line = { key: "back", words: "Back to the game", run: close };
+  // Nobody is in the game yet. Letting someone in is never what is chosen
+  // to begin with.
+  if (state.step === "asked") return [then("let-in", STEP.letIn(state), coopLetIn), then("dont", "Don't let in", coopDont), back];
+  const menu: Line[] = toy ? [{ key: "toy", words: MENU[toy], run: openToyMenu }] : [];
+  if (state.step === "inviting" || state.step === "connecting") return [back, ...menu, then("cancel", CANCEL_INVITE, coopCancel)];
   const turn = turnWords(state);
   const removing = removeAsk(state);
   return [
-    ...(turn
-      ? [
-          {
-            key: "turn",
-            words: turn.label,
-            run: async () => {
-              await coopTurn(turn.to);
-              await close();
-            },
-          },
-        ]
-      : []),
-    ...(toy ? [{ key: "toy", words: MENU[toy], run: openToyMenu }] : []),
-    { key: "back", words: "Back to the game", run: close },
+    ...(turn ? [then("turn", turn.label, () => coopTurn(turn.to))] : []),
+    ...menu,
+    back,
     {
       key: "remove",
       words: removing.confirm,
@@ -78,14 +83,21 @@ function failed(err: unknown): void {
 function render(): void {
   if (!shown || !now) return;
   const list = lines(now);
-  if (!list.some(({ key }) => key === chosen)) chosen = list[0].key;
+  if (!list.some(({ key }) => key === chosen)) chosen = now.step === "asked" ? "back" : list[0].key;
   const card = node("div", "fr-card");
   card.setAttribute("role", "dialog");
-  const title = `Playing with ${now.name || "your friend"}`;
+  const title = now.step === "playing" || now.step === "waiting" ? `Playing with ${now.name || "your friend"}` : PLAY_WITH;
   card.setAttribute("aria-label", title);
-  const line = node("p", "fr-card-line");
-  line.append(node("span", `friend-dot ${now.step === "waiting" ? "lost" : (now.line ?? "good")}`), lineWords(now));
-  card.append(node("h1", "fr-card-title", title), line, node("p", "fr-card-now", sessionLine(now, left())));
+  card.append(node("h1", "fr-card-title", title));
+  if (now.step === "asked") card.append(...asksLines(now).map((each) => node("p", "fr-card-now", each)));
+  else {
+    if (now.step === "playing" || now.step === "waiting") {
+      const line = node("p", "fr-card-line");
+      line.append(node("span", `friend-dot ${now.step === "waiting" ? "lost" : (now.line ?? "good")}`), lineWords(now));
+      card.append(line);
+    }
+    card.append(node("p", "fr-card-now", sessionLine(now, left())));
+  }
   const rows = node("div", "portal-copies");
   for (const each of list) {
     const row = node("button", `portal-copy${each.key === chosen ? " sel" : ""}`, each.words);

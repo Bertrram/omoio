@@ -1,6 +1,6 @@
 import "../styles/tokens.css";
 import "../styles/friend.css";
-import { coopState, onCoop, portalButton, portalMenuFamily, type PadFamily } from "../api";
+import { coopState, onCoop, onPadNotFound, portalButton, portalMenuFamily, type PadFamily } from "../api";
 import { capFace } from "../components/padArt";
 import { withButton } from "./button";
 import type { CoopState } from "./types";
@@ -11,6 +11,8 @@ import { stripSays, type Strip } from "./words";
 /// what it says is over.
 
 const SHOWN_MS = 4000;
+/// For what the player has to do something about.
+const READ_MS = 10_000;
 
 const box = document.getElementById("strip")!;
 let now: CoopState | null = null;
@@ -21,14 +23,14 @@ let shows: Strip | null = null;
 
 const left = () => (until === undefined ? undefined : Math.max(0, Math.round((until - Date.now()) / 1000)));
 
-function show(strip: Strip | null): void {
+function show(strip: Strip | null, ms = SHOWN_MS): void {
   shows = strip;
   window.clearTimeout(hide);
   box.classList.toggle("on", strip !== null);
   if (!strip) return;
   withButton(box, strip.text, face);
   // Something still waiting comes back once what just happened was said.
-  if (!strip.stays) hide = window.setTimeout(() => show(now && stripSays(now, now, left())), SHOWN_MS);
+  if (!strip.stays) hide = window.setTimeout(() => show(now && stripSays(now, now, left())), ms);
 }
 
 /// What opened the menu last is what the player holds. Before anything has,
@@ -52,6 +54,8 @@ async function take(next: CoopState): Promise<void> {
 
 void coopState().then(take).catch(() => {});
 void onCoop((next) => void take(next));
+// About the host's own controller. Empty once it is back.
+void onPadNotFound((text) => show(text ? { text, stays: false } : null, READ_MS));
 
 window.setInterval(() => {
   if (shows?.stays && now) show(stripSays(now, now, left()));

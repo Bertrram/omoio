@@ -70,6 +70,7 @@ export const DRIVER = {
   how: "Omoio downloads the makers' own installer from GitHub and opens it. Windows then asks for your permission, since a driver runs deeper in Windows than other programs. It stays until you remove it under Windows' apps.",
   old: "Its makers stopped updating it in 2023, so a security hole found in it now won't be fixed.",
   get: "Download and install",
+  heard: "Other programs that use controllers, such as Steam, hear your friend's too. Close them before you play.",
   hands: "You need a mouse or keyboard for this step.",
   ready: "The driver is ready.",
 };
@@ -144,6 +145,10 @@ export function friendPad(state: CoopState): PadWords {
 
 export const PRESS = "Press a button";
 export const PAD_READY = "Ready";
+export const KEYS = "Keyboard and mouse";
+export const TRY_PAD = "Press a button. It lights up here.";
+export const TRY_KEYS = "You play on the keyboard and mouse. Press a key you play with, and it lights up here.";
+export const PLUG_IN = "Plug in a controller, then press a button on it.";
 export const NO_PAD = "No controller plugged in";
 
 export function turnsLines(state: CoopState): string[] {
@@ -185,7 +190,7 @@ export function lineWords(state: CoopState): string {
 export function turnWords(state: CoopState): { label: string; short: string; to: Turn } | null {
   if (state.way !== "turns" || !state.turn || state.step !== "playing") return null;
   return state.turn === "host"
-    ? { label: `Give ${state.name || "your friend"} the controller`, short: "Give", to: "friend" }
+    ? { label: `Give ${state.name || "your friend"} the controller`, short: "Give controller", to: "friend" }
     : { label: "Take the controller back", short: "Take back", to: "host" };
 }
 
@@ -193,7 +198,7 @@ export function removeAsk(state: CoopState): { title: string; text: string; conf
   const name = state.name || "your friend";
   return {
     title: `Remove ${name}?`,
-    text: `${friendName(state)} needs a new code to come back. The game goes on.`,
+    text: `${friendName(state)} needs a new code to come back.${state.step === "ready" ? "" : " The game goes on."}`,
     confirm: `Remove ${name}`,
   };
 }
@@ -219,6 +224,7 @@ export function stripSays(was: CoopState, now: CoopState, left: number | undefin
       ? { text: `Lost ${name} for now. You have the controller.`, stays: false }
       : { text: `Waiting for ${name}${wait}`, stays: true };
   }
+  if (now.step === "asked") return { text: `${name} wants to join. Press ${BUTTON}.`, stays: true };
   if (now.step !== "playing") return now.problem && now.problem.text !== was.problem?.text ? { text: now.problem.text, stays: false } : null;
   if (now.problem && now.problem.text !== was.problem?.text) return { text: now.problem.text, stays: false };
   if (was.step === "waiting") return { text: `${name} is back.`, stays: false };
@@ -264,6 +270,18 @@ export function sessionLine(state: CoopState, left?: number): string {
       return state.turn === "friend" ? `${name} has the controller` : state.asked ? `${name} asks for the controller` : "You have the controller";
   }
 }
+
+/// The same on the button over the running game, which has room for a few
+/// words.
+export function buttonLine(state: CoopState): string {
+  if (state.step === "inviting") return state.code ? "Code is out" : GETTING_CODE;
+  if (state.step === "asked") return `${friendName(state)} wants to join`;
+  if (state.step === "connecting") return "Connecting";
+  return friendName(state);
+}
+
+export const INVITE_AGAIN = "Invite again";
+export const CANCEL_INVITE = "Cancel the invite";
 
 // ---- afterwards ----
 

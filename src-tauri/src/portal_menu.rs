@@ -1121,6 +1121,8 @@ pub fn open_card(app: &AppHandle) -> Result<(), String> {
     let (done, opened) = std::sync::mpsc::channel();
     let handle = app.clone();
     app.run_on_main_thread(move || {
+        // From the button in Omoio's window, as in `open_by_button`.
+        *FAMILY.lock().unwrap() = BY_KEYBOARD.to_string();
         let _ = done.send(open_page(&handle, Page::Friend));
     })
     .map_err(|_| FAILED)?;
@@ -1301,7 +1303,10 @@ pub fn open_by_button(app: &AppHandle) -> Result<(), String> {
         } else {
             // The button is clicked, or pressed with Enter or Space, in
             // Omoio's window (src/components/playingBar.ts): no pad opens it.
-            *FAMILY.lock().unwrap() = BY_KEYBOARD.to_string();
+            // From the card it is chosen with whatever opened that.
+            if !card_showing(&handle) {
+                *FAMILY.lock().unwrap() = BY_KEYBOARD.to_string();
+            }
             open(&handle)
         });
     })

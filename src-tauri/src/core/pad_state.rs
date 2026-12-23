@@ -23,6 +23,14 @@ impl PadState {
             gyro: [0.0; 3],
         }
     }
+
+    /// Whether a player is pressing something, for a light that says so. A
+    /// worn stick or trigger that doesn't rest where it should is no press.
+    pub fn is_pressed(&self) -> bool {
+        self.buttons != 0
+            || self.triggers.iter().any(|&pull| pull > 40)
+            || self.sticks.iter().any(|&at| at.abs_diff(128) > 48)
+    }
 }
 
 /// How far a pad's sticks and triggers are pushed, as the pad itself says.
@@ -94,6 +102,19 @@ impl LetGo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worn_pad_at_rest_is_no_press() {
+        assert!(!PadState::rest().is_pressed());
+        assert!(!PadState { sticks: [100, 150, 128, 170], triggers: [12, 0], ..PadState::rest() }.is_pressed());
+        for pressed in [
+            PadState { buttons: 1 << 15, ..PadState::rest() },
+            PadState { sticks: [128, 128, 128, 0], ..PadState::rest() },
+            PadState { triggers: [0, 255], ..PadState::rest() },
+        ] {
+            assert!(pressed.is_pressed());
+        }
+    }
 
     #[test]
     fn what_is_held_as_a_pad_comes_in_waits_to_be_let_go() {

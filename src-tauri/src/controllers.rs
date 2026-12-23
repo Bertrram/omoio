@@ -243,9 +243,21 @@ fn friends_pad(way: Way) -> Pad {
 struct FriendSeat {
     console: Console,
     title_id: String,
+    /// Whether the friend was written into the layout for every game, which
+    /// this one played on as it started.
+    #[serde(default)]
+    every_game: bool,
 }
 
 impl FriendSeat {
+    /// The layouts to write again, each a game's id or empty for every
+    /// game's: the one the friend went into, and the one the game plays on
+    /// now, which the player may have made or taken away meanwhile.
+    fn scopes(&self, own: bool) -> Vec<&str> {
+        let every_game = (self.every_game || !own).then_some("");
+        every_game.into_iter().chain(own.then_some(self.title_id.as_str())).collect()
+    }
+
     fn read(path: &Path) -> Option<FriendSeat> {
         serde_json::from_str(&files::read_text(path).ok()?).ok()
     }
@@ -286,9 +298,12 @@ fn put_back_now(app: &AppHandle, seated: &mut bool) -> Result<(), String> {
     if let Some((seat, backend)) =
         FriendSeat::read(&note).and_then(|seat| Some((seat.clone(), crate::backends::for_console(seat.console)?)))
     {
-        let Current { players, own, .. } = current(app, &seat.title_id, &crate::pads::connected());
-        let scope = if own { seat.title_id.as_str() } else { "" };
-        backend.write_layout_to_start(app, &seat.title_id, scope, &players)?;
+        let connected = crate::pads::connected();
+        let own = current(app, &seat.title_id, &connected).own;
+        for scope in seat.scopes(own) {
+            let players = current(app, scope, &connected).players;
+            backend.write_layout_to_start(app, &seat.title_id, scope, &players)?;
+        }
     }
     // One that can't be read names no game. The next start of any writes its
     // files afresh.
@@ -355,7 +370,8 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     let friend = crate::coop::seating(app).map(|seating| (seating.way, friends_pad(seating.way)));
     let noted = match &friend {
         // Said first, so that whatever happens after it is put right.
-        Some(_) => FriendSeat { console: backend.console(), title_id: title_id.to_string() }.write(&seat_note(app)?),
+        Some(_) => FriendSeat { console: backend.console(), title_id: title_id.to_string(), every_game: scope.is_empty() }
+            .write(&seat_note(app)?),
         None => Ok(()),
     };
     if noted.is_err() {
@@ -462,12 +478,21 @@ mod tests {
     }
 
     #[test]
+    fn the_layout_a_friend_went_into_is_put_back_though_the_game_got_its_own_meanwhile() {
+        let seat = |every_game| FriendSeat { console: Console::Ps3, title_id: "BLES01689".to_string(), every_game };
+        assert_eq!(seat(true).scopes(false), [""]);
+        assert_eq!(seat(true).scopes(true), ["", "BLES01689"], "made while the friend played");
+        assert_eq!(seat(false).scopes(true), ["BLES01689"]);
+        assert_eq!(seat(false).scopes(false), [""], "taken away while the friend played, and its file with it");
+    }
+
+    #[test]
     fn the_note_names_the_game_and_a_damaged_one_names_none() {
         let dir = std::env::temp_dir().join(format!("omoio-friend-seat-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("friend-seat.json");
         assert_eq!(FriendSeat::read(&path), None);
-        let seat = FriendSeat { console: Console::WiiU, title_id: "WUD87E51FD0F7F95".to_string() };
+        let seat = FriendSeat { console: Console::WiiU, title_id: "WUD87E51FD0F7F95".to_string(), every_game: true };
         seat.write(&path).unwrap();
         assert_eq!(FriendSeat::read(&path), Some(seat));
         std::fs::write(&path, "{").unwrap();

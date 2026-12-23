@@ -5,7 +5,8 @@ use super::{Friend, Linked, Parts, Told};
 use crate::controllers;
 use crate::coop::meeting::{self, Press};
 use crate::coop::path::{Heard, Path};
-use crate::coop::{hold, publish, relay, visit_in_front, Coop, Opened, Running, Visiting, NO_ADDRESS, VISIT};
+use crate::backends::rpcs3::overlay;
+use crate::coop::{hold, publish, relay, tries_a_pad, visit_in_front, Coop, Opened, Running, Visiting, NO_ADDRESS, VISIT};
 use crate::core::console::Console;
 use crate::core::coop::address::NoWay;
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Reply};
@@ -19,7 +20,7 @@ use crate::raw_input::{self, Reader};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::async_runtime::{spawn, spawn_blocking};
 use tauri::ipc::Channel;
@@ -242,6 +243,10 @@ impl Parts for Real {
         publish(&self.app, self.number, state);
     }
 
+    fn pad_held(&self) -> bool {
+        hold(&self.app.state::<Coop>().page).as_ref().is_some_and(Page::held)
+    }
+
     fn end(&mut self, said: bool) {
         if said {
             std::thread::sleep(LAST_WORD);
@@ -259,7 +264,16 @@ impl Parts for Real {
 }
 
 /// The page, and the reading of this player's pad for it.
-pub(in crate::coop) struct Page(Channel<ToPage>, #[allow(dead_code, reason = "reads until it is dropped")] Running);
+pub(in crate::coop) struct Page {
+    page: Channel<ToPage>,
+    pressed: Arc<Mutex<Option<Instant>>>,
+    #[allow(dead_code, reason = "reads until it is dropped")]
+    reading: Running,
+}
+
+/// How long a press counts as one. Longer than the session's thread is
+/// between two looks, so it misses none.
+const PRESSED_FOR: Duration = Duration::from_millis(150);
 
 /// How often the pad is read, and how often the page hears of one on which
 /// nothing changes. The page takes it to be gone after 300 ms (hand.ts).
@@ -271,12 +285,18 @@ const LOOK_UP_EVERY: Duration = Duration::from_secs(1);
 
 impl Page {
     pub fn new(app: &AppHandle, page: Channel<ToPage>) -> Page {
-        let (app, to) = (app.clone(), page.clone());
-        Page(page, Running::start(move |stop| feed(&app, &to, stop)))
+        let pressed = Arc::<Mutex<Option<Instant>>>::default();
+        let (app, to, press) = (app.clone(), page.clone(), pressed.clone());
+        let reading = Running::start(move |stop| feed(&app, &to, stop, || *hold(&press) = Some(Instant::now())));
+        Page { page, pressed, reading }
+    }
+
+    fn held(&self) -> bool {
+        hold(&self.pressed).is_some_and(|at| at.elapsed() < PRESSED_FOR)
     }
 
     pub fn tell(&self, message: ToPage) {
-        let _ = self.0.send(message);
+        let _ = self.page.send(message);
     }
 }
 
@@ -317,17 +337,20 @@ impl Hands {
     }
 }
 
-/// Player 1 as every game has it, on this PC, when that player is here.
-fn player(app: &AppHandle) -> Option<Player> {
+/// Player 1 as a game of this player's own would start, when that player is
+/// here.
+pub(in crate::coop) fn player(app: &AppHandle) -> Option<Player> {
     let connected = crate::pads::connected();
-    let player = controllers::current(app, "", &connected).players.into_iter().next()?;
+    let player = controllers::about_to_play(app, "").into_iter().next()?;
     let here = |pad: &Pad| pad.is_keyboard() || connected.iter().any(|other| other.device == pad.device);
     here(&player.pad).then_some(player)
 }
 
-/// Tells the page how this player's pad is, until told to stop. At rest while
-/// the window isn't in front, so another program's keys stay its own.
-fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool) {
+/// Tells the page how this player's pad is, until told to stop, and calls
+/// `pressed` while something on it is. At rest while the window isn't in
+/// front, so another program's keys stay its own. Before there is a game the
+/// window is hidden, and the pad is tried in front of Omoio's own.
+fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: impl Fn()) {
     let mut hands = Hands::None;
     let (mut holds, mut opener): (Option<Player>, String) = (None, String::new());
     let mut looked: Option<Instant> = None;
@@ -351,18 +374,22 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool) {
         }
         // Not asked of the window itself: that waits for the main thread,
         // which may be waiting for this one to end (`close_window`).
-        let in_front = visit_in_front(app);
+        let visits = visit_in_front(app);
+        let in_front = visits || (tries_a_pad(app) && overlay::front_belongs_to(&[std::process::id()]));
 
         let held = holds.as_ref().and_then(|player| crate::pads::held(&player.pad.device)).is_some_and(|held| held.contains(&opener.as_str()));
         // Asked every time, so a press for another program is used up.
         let key = keys.pressed();
-        if in_front && ((held && !was) || key) {
+        if visits && ((held && !was) || key) {
             let _ = page.send(ToPage::Menu {});
         }
         was = held;
 
         let state = hands.read(last.elapsed(), in_front);
         last = Instant::now();
+        if state.is_pressed() {
+            pressed();
+        }
         if state != told || told_at.elapsed() >= SAY_EVERY {
             number = number.wrapping_add(1);
             // The page puts its own number in as it passes it on.

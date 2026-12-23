@@ -4,6 +4,7 @@ import { fitCovers, pictureOf, placeholderArt, showBehind } from "../components/
 import { icon, MARK, type IconName } from "../components/icons";
 import { capFace } from "../components/padArt";
 import { clearSearch, keepFocus } from "../components/place";
+import { asksFirst } from "../components/settingRow";
 import { startsWith } from "../components/startGame";
 import { node } from "../menu/dom";
 import { store } from "../state";
@@ -210,7 +211,7 @@ function driverBody(): HTMLElement[] {
   if (driver.state === "restart") return [line(now, "fr-said"), actions(button("Close", () => store.setView("library")))];
 
   const card = node("div", "fr-driver");
-  card.append(node("h3", "", w.DRIVER.title), line(w.DRIVER.what), line(w.DRIVER.facts, "fr-line mono"), line(w.DRIVER.how), line(w.DRIVER.old));
+  card.append(node("h3", "", w.DRIVER.title), line(w.DRIVER.what), line(w.DRIVER.facts, "fr-line mono"), line(w.DRIVER.how), line(w.DRIVER.old), line(w.DRIVER.heard));
   const get = button(driver.state === "missing" ? w.DRIVER.get : "Try again", s.getDriver, "solid", "download");
   return [...(now ? [line(now, "fr-said")] : []), card, ...saidLine(), actions(get, notNow)];
 }
@@ -225,6 +226,7 @@ function seatBody(): HTMLElement[] {
   return [
     line(plan.seat.plays_with),
     ...(plan.way === "two" && s.hasSecondPad() ? [line(w.SECOND_PAD)] : []),
+    ...(plan.driver ? [line(w.DRIVER.heard)] : []),
     ...saidLine(),
     actions(button("Invite a friend", () => s.invite(), "solid", "user-round")),
   ];
@@ -327,7 +329,7 @@ function padBox(words: w.PadWords, lit: boolean, ready: boolean, state: HTMLElem
 }
 
 function ownPadState(): HTMLElement | string {
-  if (s.holding() === "keys") return "Keyboard and mouse";
+  if (s.holding() === "keys") return w.KEYS;
   if (s.holding() !== "none") return w.PRESS;
   const none = node("span", "", `${w.NO_PAD}. `);
   none.append(link("Controllers", () => store.setView("controller")));
@@ -336,7 +338,7 @@ function ownPadState(): HTMLElement | string {
 
 /// Kept while both controllers are tried: every press on one draws the step
 /// again, and a question asked before the start must outlive that.
-let starter: { play: HTMLButtonElement; note: HTMLElement } | null = null;
+let starter: { play: HTMLButtonElement; note: HTMLElement; remove: HTMLButtonElement } | null = null;
 
 function startParts(game: Game): NonNullable<typeof starter> {
   if (starter) return starter;
@@ -347,7 +349,12 @@ function startParts(game: Game): NonNullable<typeof starter> {
   const says = node("div", "start-says");
   says.append(note);
   startsWith(play, note, game, false, { words: "Start game", launch: coopStartGame });
-  return (starter = { play, note: says });
+  const { confirm, title } = w.removeAsk(s.session());
+  const remove = node("button", "btn", confirm);
+  asksFirst(remove, title, "Removing…", async () => {
+    if (!(await s.remove())) throw new Error("the friend is still here");
+  });
+  return (starter = { play, note: says, remove });
 }
 
 function padsBody(game: Game): HTMLElement[] {
@@ -359,13 +366,13 @@ function padsBody(game: Game): HTMLElement[] {
     padBox(w.hostPad(now, s.ownName() ?? ""), now.hostPad, ready, host ? w.PAD_READY : ownPadState()),
     padBox(w.friendPad(now), now.friendPad, friend, friend ? w.PAD_READY : w.PRESS),
   );
-  const { play: start, note: says } = startParts(game);
+  const { play: start, note: says, remove } = startParts(game);
   return [
     line("Press a button on each. They light up here."),
     pads,
     ...(now.way === "turns" ? w.turnsLines(now).map((each) => withButton(node("p", "fr-line"), each, menuFace)) : []),
     ...saidLine(),
-    actions(start, button(`Remove ${now.name || "your friend"}`, s.remove)),
+    actions(start, remove),
     says,
     ...(friend ? [] : [line(w.notPressed(now), "fr-line quiet")]),
   ];
@@ -448,14 +455,15 @@ function friendSteps(): HTMLElement[] {
   } else wait.push(working(w.sessionLine(now)), cancel());
 
   const pressed = s.pressedOnce().friend;
+  const keys = s.holding() === "keys";
   const none = s.holding() === "none";
   const pads = node("div", "fr-pads one");
   pads.append(
     padBox(
       { name: s.ownName() || "You", line: now.way === "turns" ? "You take turns" : "Player 2" },
       now.friendPad,
-      pressed,
-      pressed ? w.PAD_READY : none ? w.NO_PAD : w.PRESS,
+      pressed || keys,
+      pressed ? w.PAD_READY : keys ? w.KEYS : none ? w.NO_PAD : w.PRESS,
     ),
   );
   const list: Step[] = [
@@ -464,7 +472,7 @@ function friendSteps(): HTMLElement[] {
     {
       title: "Try your controller",
       body: [
-        line(none && !pressed ? "Plug in a controller, then press a button on it." : "Press a button. It lights up here."),
+        line(none && !pressed ? w.PLUG_IN : keys ? w.TRY_KEYS : w.TRY_PAD),
         pads,
         working(`Waiting for ${w.hostName(now)} to start the game`),
         ...saidLine(),
