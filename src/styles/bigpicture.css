@@ -1514,6 +1514,12 @@ body.bp-on .bp {
   height: 1.15em;
   color: var(--brand-text);
 }
+.bp-pick-about {
+  display: block;
+  font-size: 0.8em;
+  font-weight: 400;
+  opacity: 0.8;
+}
 .bp-pick.on {
   color: var(--ink);
 }

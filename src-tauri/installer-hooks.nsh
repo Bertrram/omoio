@@ -183,6 +183,7 @@ FunctionEnd
       !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\figure-pictures"
       !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\figures"
       !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\logs"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\runs"
       !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\saves"
       Delete "$APPDATA\Omoio\*.json"
       Delete "$APPDATA\Omoio\*.json.*"

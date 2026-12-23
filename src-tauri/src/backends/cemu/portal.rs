@@ -382,12 +382,28 @@ fn clear_through(server: &Server, slot: usize) -> Result<(), String> {
 /// `SkylanderPortalIPC.cpp` lines 166 to 170), and none is: the menu picks
 /// a name not taken (`portal_menu::new_figure`).
 fn create_through(server: &Server, slot: usize, character: &Character, file: &Path) -> Result<(), String> {
+    make_through(server, character, file)?;
+    load_through(server, slot, file)
+}
+
+fn make_through(server: &Server, character: &Character, file: &Path) -> Result<(), String> {
     let path = file.to_str().ok_or(MAKE_FAILED)?;
     match server.ask(&format!("create {} {} {path}", character.id, character.variant)) {
-        Ok(_) => load_through(server, slot, file),
+        Ok(_) => Ok(()),
         Err(Failed::Refused(_)) => Err(MAKE_FAILED.to_string()),
         Err(_) => Err(NOT_ANSWERING.to_string()),
     }
+}
+
+/// Whether the server fills the portal of `pid`, with no window.
+pub fn is_quiet(pid: u32) -> bool {
+    server(pid).is_some()
+}
+
+/// Makes a figure without putting it on, which only the server does.
+pub fn make(pid: u32, character: &Character, file: &Path) -> Result<bool, String> {
+    let _turn = turn();
+    server(pid).map_or(Ok(false), |server| make_through(&server, character, file).map(|()| true))
 }
 
 /// Whether the server has the game deaf, or hearing again, as asked.

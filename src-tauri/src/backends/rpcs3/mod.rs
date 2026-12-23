@@ -492,6 +492,10 @@ impl super::EmulatorBackend for Rpcs3 {
         portal::create(pid, slot, character, file)
     }
 
+    fn portal_is_quiet(&self, pid: u32) -> bool {
+        portal::is_quiet(pid)
+    }
+
     fn toy_places(&self, pid: u32, toy: crate::core::toys::Toy) -> Result<Vec<String>, String> {
         match toy {
             crate::core::toys::Toy::Infinity => infinity::places(pid),

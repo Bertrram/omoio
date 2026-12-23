@@ -1,6 +1,7 @@
 import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/portal.css";
+import "./styles/modes.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   cancelCommunity,
@@ -34,13 +35,15 @@ import {
   type MadeFigures,
   type Movement,
   type Offer,
+  type RunMember,
   type SkylandersGame,
   type Terrain,
   type Villain,
 } from "./api";
 import { centreHalf, image, node, svg } from "./menu/dom";
 import { lines } from "./components/icons";
-import { attachCopies, chooseCopy, choosingCopy, closeCopies, pressCopy } from "./menu/earlier";
+import { asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
+import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Move } from "./menu/input";
@@ -48,6 +51,8 @@ import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/noti
 import { getPicturesLine } from "./menu/pictures";
 import { matches } from "./menu/search";
 import { act, acting, inTurn } from "./menu/turns";
+import { lockBadge } from "./modes/host";
+import * as modes from "./modes/modes";
 
 /// The Skylanders menu, drawn by Omoio over the running game and used with
 /// the pad alone. The shoulder buttons go through the tabs, in the order the
@@ -115,6 +120,7 @@ const MOVEMENT_NAMES: Record<Movement, string> = {
 /// The icons for the kinds of figure and for SuperChargers' terrains, beside
 /// those of the elements (elements.ts).
 const MARKS: Record<string, string> = {
+  modes: lines("dices"),
   ...ELEMENT_MARKS,
   ...KIND_MARKS,
   land: lines("road"),
@@ -302,6 +308,8 @@ interface Tab {
   senseis?: true;
   /// The user's saved figures.
   mine?: true;
+  /// The game modes: the run that is on, or the modes to start one with.
+  modes?: true;
 }
 
 /// The tray's columns, one to each element, as the villains fit the traps,
@@ -475,7 +483,7 @@ function slotOf(entry: Entry): number {
   // name, each holding an Imaginator of its own.
   if (entry.kind === "crystal") return -1;
   const name = portalName(entry);
-  return onPortal.findIndex((held, slot) => held === name && (Boolean(entry.offer) || !slotFiles[slot]));
+  return onPortal.findIndex((held, slot) => held === name && (Boolean(entry.offer) || !(slotFiles[slot] || modes.holds(slot))));
 }
 
 function isOn(entry: Entry): boolean {
@@ -557,6 +565,15 @@ function classMark(kind: FigureClass): HTMLElement | null {
   const drawn = node("span", "portal-class-shape");
   drawn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
   return drawn;
+}
+
+/// A kind's mark for the corner of a picture.
+function classCorner(kind: FigureClass): HTMLElement | null {
+  const mark = classMark(kind);
+  if (!mark) return null;
+  const corner = node("span", `portal-class-corner ${kind}`);
+  corner.appendChild(mark);
+  return corner;
 }
 
 /// Where a tile sorts among its element: Giants and Trap Masters first and
@@ -722,6 +739,11 @@ function buildTabs() {
   };
   const order: (Tab | null)[] = (game && orders[game]) || usual;
   tabs = [saved, ...order.filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
+  // Last, out of the way of everyone who doesn't use them, and first while
+  // a run is on.
+  const modesTab: Tab = { label: "Game modes", mark: "modes", entries: [], modes: true };
+  if (modes.running()) tabs.unshift(modesTab);
+  else if (game) tabs.push(modesTab);
   if (searching) {
     // Everything the menu can put on, and the user's files that no character
     // stands for: one they brought goes by the name they gave it, and a
@@ -981,12 +1003,8 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
     artless(spot, entry);
   }
   const kind = classOf(entry);
-  const mark = kind && classMark(kind);
-  if (mark) {
-    const corner = node("span", `portal-class-corner ${kind}`);
-    corner.appendChild(mark);
-    spot.appendChild(corner);
-  }
+  const corner = kind && classCorner(kind);
+  if (corner) spot.appendChild(corner);
   if (badge) {
     const [words, shape] = BADGES[badge];
     const corner = node("span", `portal-badge ${badge}`);
@@ -1267,6 +1285,7 @@ function renderBody(): HTMLElement {
   if (tabs[tab]?.garage) return renderGarage();
   if (tabs[tab]?.crystals) return renderCrystals();
   if (tabs[tab]?.senseis) return renderSenseis();
+  if (tabs[tab]?.modes) return modes.body();
   const body = node("div", "portal-body");
   const current = tabs[tab];
   if (!current || current.entries.length === 0) {
@@ -1295,6 +1314,7 @@ function renderBody(): HTMLElement {
     );
     const badge = chosen ? "picked" : on ? "on" : entry.offer && entry.figure ? "saved" : null;
     tile.append(picture(entry, badge), node("span", "portal-name", entry.name), kindLine(entry));
+    lock(tile, entry);
     const drives = drivesLine(entry) ?? battleLine(entry);
     if (drives) tile.appendChild(drives);
     tile.append(...noteLines(entry));
@@ -1307,6 +1327,22 @@ function renderBody(): HTMLElement {
   });
   body.appendChild(grid);
   return body;
+}
+
+/// Whether a tile's figure only follows a Skylander, as a Sidekick does in
+/// the games before Trap Team, where it counts as nobody.
+function follows(kind: FigureClass | null): boolean {
+  return kind === "mini" && (game === "spyro" || game === "giants" || game === "swapforce");
+}
+
+/// Marks a tile whose Skylander isn't in the run that is on. It can still
+/// go on, as a guest.
+function lock(tile: HTMLElement, entry: Entry) {
+  const half = pickedTop ? entry.swap?.bottom : entry.swap?.top;
+  const id = half?.id ?? entry.offer?.id ?? entry.figure?.id;
+  if (id == null || !modes.locked(id, entry.kind, follows(classOf(entry)))) return;
+  tile.classList.add("locked");
+  tile.firstElementChild!.appendChild(lockBadge());
 }
 
 // ---- the villains ----
@@ -1339,7 +1375,7 @@ function trapSlot(villain: Villain): number {
   const byFile = slotOfFile(villain.trap.path);
   if (byFile >= 0) return byFile;
   const name = trapName(villain);
-  return onPortal.findIndex((held, slot) => held === name && !slotFiles[slot]);
+  return onPortal.findIndex((held, slot) => held === name && !slotFiles[slot] && !modes.holds(slot));
 }
 
 function trapOn(villain: Villain): boolean {
@@ -1352,6 +1388,7 @@ function trapOn(villain: Villain): boolean {
 function heldIn(slot: number): Villain | undefined {
   const file = slotFiles[slot];
   if (file) return villainList.find((villain) => villain.trap?.path === file.path);
+  if (modes.holds(slot)) return undefined;
   const holding = villainList.filter((villain) => villain.trap && trapName(villain) === onPortal[slot]);
   return holding.length === 1 ? holding[0] : undefined;
 }
@@ -1594,6 +1631,7 @@ function vehicleTile(entry: Entry, index: number, variant: boolean): HTMLElement
   const words = node("span", "portal-car-words");
   words.append(node("span", "portal-car-name", entry.name), line);
   tile.append(art, words);
+  lock(tile, entry);
   tile.onclick = () => {
     zone = "grid";
     at = index;
@@ -1855,6 +1893,7 @@ function blankTile(entry: Entry, index: number): HTMLElement {
   state.append("New");
   words.append(node("span", "portal-car-name", casingWords(entry)), state);
   tile.append(art, words);
+  lock(tile, entry);
   tile.onclick = () => {
     zone = "grid";
     at = index;
@@ -1964,6 +2003,7 @@ function senseiTile(entry: Entry, index: number): HTMLElement {
   line.append(element);
   words.append(node("span", "portal-car-name", entry.name), line);
   tile.append(art, words);
+  lock(tile, entry);
   tile.onclick = () => {
     zone = "grid";
     at = index;
@@ -2127,6 +2167,8 @@ function renderFoot(): HTMLElement {
   const hints: [string, string][] = [];
   if (zone === "portal") {
     hints.push(["South", "Take off"]);
+  } else if (tabs[tab]?.modes) {
+    hints.push(...modes.hints());
   } else if (tabs[tab]?.tray) {
     const villain = trayOrder()[at];
     if (villain?.trap && trapOn(villain)) hints.push(["West", `Take ${trapName(villain)} off`]);
@@ -2169,6 +2211,13 @@ function fadeTabs() {
 function render() {
   if (!ready) return;
   if (unavailable) return renderUnavailable(unavailable);
+  const { page } = modes;
+  if (page) {
+    // It keeps its own element, so what moves on it isn't cut short.
+    if (page.element.parentElement !== root) root.replaceChildren(page.element);
+    page.refresh();
+    return attachAsk(root);
+  }
   settle();
   const scrolled = root.querySelector(".portal-body")?.scrollTop ?? 0;
   // The search takes the tabs' place while it is open.
@@ -2189,12 +2238,12 @@ function render() {
     column.scrollTop = columnsScrolled.get(column.dataset.scroll) ?? 0;
   }
   panel
-    .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel")
+    .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
   panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   fadeTabs();
   drawHold();
-  attachCopies(root);
+  attachAsk(root);
 }
 
 /// The picture of a figure on the portal, by the name the portal gives it.
@@ -2425,13 +2474,15 @@ function freeSlot(): number {
   return onPortal.length === 0 ? 0 : onPortal.indexOf("");
 }
 
-function takeOffSlot(slot: number, name: string): Promise<boolean> {
+async function takeOffSlot(slot: number, name: string): Promise<boolean> {
   const picture = pictureNamed(name);
-  return change(
+  const done = await change(
     { kind: "working", title: `Taking ${name} off…`, picture },
     async () => ({ names: await portalClear(slot) }),
     () => ({ kind: "done", title: `${name} is off the portal`, picture })
   );
+  if (done) await modes.tookOff(slot, name);
+  return done;
 }
 
 /// Takes off the figure picked in the portal row, or the one the selected
@@ -2475,6 +2526,13 @@ async function takeOff() {
 /// and the same is taken to hold there. Says whether the figure is on now.
 async function putOn(name: string, figure: Figure | undefined, offer: Offer | undefined): Promise<boolean> {
   const kind = offer?.kind ?? figure?.kind;
+  const id = offer?.id ?? figure?.id;
+  const own = id != null && modes.bringsOwn(id) ? (offer ?? (figure && offerOf(figure)) ?? { name, id, variant: figure?.variant ?? 0 }) : null;
+  const there = own ? onPortal.findIndex((held, slot) => held === own.name && modes.holds(slot)) : -1;
+  if (there >= 0) {
+    already(there);
+    return true;
+  }
   if (kind === "trap") {
     for (const other of placed().filter((each) => holds(each.slot, "trap"))) {
       if (!(await takeOffSlot(other.slot, other.name))) return false;
@@ -2493,7 +2551,13 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
   const blank = !figure && kind === "crystal";
   const detail = cameOff(leaving.map((each) => each.name)) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
   let done = false;
-  if (figure) {
+  if (own) {
+    done = await change(
+      { kind: "working", title: `Putting ${own.name} on the portal…`, picture },
+      () => modes.putOther(own, slot),
+      (names) => ({ kind: "done", title: `${names[slot] || own.name} is on the portal`, detail: detail ?? "The run has its own. Your saved ones stay as they are.", picture })
+    );
+  } else if (figure) {
     done = await change(
       { kind: "working", title: `Putting ${name} on the portal…`, picture },
       async () => ({ names: await portalLoad(slot, figure.path), slot, path: figure.path }),
@@ -2571,7 +2635,14 @@ async function pairUp() {
       detail: needed > 1 ? `${pair.driver.name} and ${pair.vehicle.name} need two places. Take a figure off first.` : "Take a figure off first.",
     });
   }
-  if (!driverIn && !(await putOn(pair.driver.name, pair.driver.figure, pair.driver.offer))) return;
+  if (!driverIn) {
+    if (await modes.claims([pair.driver.id], "character", pair.driver.name, "North")) {
+      if (slotWith(pair.driver.id) < 0) return;
+    } else {
+      if (!(await putOn(pair.driver.name, pair.driver.figure, pair.driver.offer))) return;
+      await modes.arrived([pair.driver.id]);
+    }
+  }
   if (!vehicleIn && !(await putOn(pair.vehicle.name, pair.vehicle.figure, pair.vehicle.offer))) return;
   tellDriving(pair.vehicle.id, leaving);
 }
@@ -2579,6 +2650,7 @@ async function pairUp() {
 /// Both halves of a swapper, one after the other, each the saved figure when
 /// there is one. The top and bottom may be of different characters.
 async function putSwapper(top: Offer, bottom: Offer) {
+  if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
   const halves = [top, bottom].filter((half) => !onPortal.includes(half.name));
   const free = onPortal.length === 0 ? halves.length : onPortal.filter((name) => !name).length;
   if (free < halves.length) {
@@ -2587,6 +2659,7 @@ async function putSwapper(top: Offer, bottom: Offer) {
   for (const half of halves) {
     if (!(await putOn(half.name, savedFor(half), half))) return;
   }
+  await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
   notify({
     kind: "done",
@@ -2611,6 +2684,9 @@ async function chooseVillain() {
   }
   const slot = trapSlot(villain);
   if (slot >= 0) return already(slot);
+  if (modes.bringsOwn(trapFigure(villain)?.id)) {
+    return notify({ kind: "info", title: `${villain.name} is in your own trap`, detail: "This run has traps of its own. Put one on from Traps.", picture: [villainPicture(villain)] });
+  }
   await putOn(trapName(villain), trapFigure(villain), undefined);
 }
 
@@ -2645,8 +2721,10 @@ async function choose() {
   const id = entry.offer?.id ?? entry.figure?.id;
   const vehicle = (entry.offer?.kind ?? entry.figure?.kind) === "vehicle";
   const leaving = vehicle ? vehiclesOn().map((each) => each.name) : [];
+  if (id != null && !follows(classOf(entry)) && (await modes.claims([id], entry.kind, entry.name))) return;
   const kept = new Set(mine.map((figure) => figure.path));
   const done = await putOn(entry.name, entry.figure, entry.offer);
+  if (done) await modes.arrived(id == null ? [] : [id]);
   if (done && id != null && pairsUp() && (vehicle || classOf(entry) === "supercharger")) tellDriving(id, leaving);
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
@@ -2746,7 +2824,7 @@ async function loadOffers() {
     // The special editions come before the elements, and aren't where anyone
     // starts either.
     const elementFirst = game === "superchargers" || game === "imaginators" || game === "swapforce" || tabs[1]?.mark === "special";
-    if (mine.length === 0 && tab === 0 && tabs.length > 1) tab = elementFirst && firstElement > 0 ? firstElement : 1;
+    if (mine.length === 0 && tab === 0 && offers.length > 0 && !tabs[0].modes) tab = elementFirst && firstElement > 0 ? firstElement : 1;
     render();
   }
 }
@@ -2795,9 +2873,12 @@ function press(input: string) {
     if (input === "East") void closePortalMenu();
     return;
   }
-  if (choosingCopy()) return pressCopy(input);
+  if (questionUp()) return pressAsk(input);
+  const { page } = modes;
+  if (page) return page.press(input);
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
+  if (input !== "South" && input !== "North") modes.forgetGuest();
   if (input === "RT") return openSearch();
   // A pad moves through what was found while the box still has the keyboard.
   if (typing) stopTyping();
@@ -2809,6 +2890,7 @@ function press(input: string) {
     if (current?.garage) return moveGarage(move);
     if (current?.crystals) return moveRows(move);
     if (current?.senseis) return moveDojo(move);
+    if (current?.modes) return modes.press(input);
     return moveGrid(move);
   }
   if (searching && (input === "LB" || input === "RB")) return closeSearch();
@@ -2821,6 +2903,7 @@ function press(input: string) {
     notify(null);
     return render();
   }
+  if (tabs[tab]?.modes && zone === "grid") return modes.press(input);
   if (input === "South") void act(choose);
   else if (input === "West") void act(takeOff);
   else if (input === "Start") void act(earlierCopies);
@@ -2920,7 +3003,8 @@ async function earlierCopies() {
     if (copies.length === 0) {
       return notify({ kind: "info", title: `No earlier copies of ${name}`, detail: "Omoio keeps one each time a changed figure goes on the portal." });
     }
-    chooseCopy(name, copies, (copy) => void act(() => putBack(name, figure.path, copy.path)));
+    const copy = await chooseCopy(name, copies);
+    if (copy) await putBack(name, figure.path, copy.path);
   } catch (err) {
     notify(problem(err, "Couldn't find that figure's copies."));
   }
@@ -2939,6 +3023,79 @@ async function putBack(name: string, path: string, copy: string) {
   }
 }
 
+// ---- the game modes ----
+
+function showModes() {
+  buildTabs();
+  tab = tabs.findIndex((each) => each.modes);
+  zone = "grid";
+  render();
+}
+
+/// Whether a Skylander that plays is in `slot`, and not one that follows.
+function playsIn(slot: number): boolean {
+  const kind = offers.find((offer) => offer.name === onPortal[slot])?.class ?? null;
+  return (holds(slot, "character") || holds(slot, "crystal")) && !follows(kind);
+}
+
+/// Takes the Skylanders off, or everything, for a run to start with nothing
+/// but its own.
+async function clearPortal(everything: boolean): Promise<boolean> {
+  for (const { slot, name } of filled()) {
+    // A swapper's other half has come off with the first.
+    if (onPortal[slot] !== name || !(everything || playsIn(slot))) continue;
+    if (!(await takeOffSlot(slot, name))) return false;
+  }
+  return true;
+}
+
+/// Puts the player's own figures of a run's Skylander on, whichever version
+/// of it they have, or has the plain one made as from any other tab. Gives
+/// the slots they are in.
+async function putSaved(one: RunMember): Promise<number[] | null> {
+  const slots: number[] = [];
+  for (const ids of one.bottom === null ? [one.versions] : [[one.id], [one.bottom]]) {
+    const picks = ids.map(pickFor);
+    const pick = picks.find((each) => each?.figure) ?? picks.find(Boolean);
+    if (!pick) {
+      notify({ kind: "problem", title: `${one.name} can't be made in this game` });
+      return null;
+    }
+    const there = slotWith(pick.id);
+    const slot = there >= 0 ? there : freeSlot();
+    if (there < 0 && !(await putOn(pick.name, pick.figure, pick.offer))) return null;
+    slots.push(slot);
+  }
+  return slots;
+}
+
+modes.borrow({
+  draw() {
+    buildTabs();
+    render();
+  },
+  names: () => onPortal,
+  change: (saying, job, said) => change(saying, job, said),
+  takeOffSlot,
+  plays: playsIn,
+  clearPortal,
+  async read() {
+    const names = await inTurn(portalFigures).catch(() => null);
+    if (names) readPortal(names);
+  },
+  putSaved,
+  emblem,
+  drawing: (element) => drawing(element, null),
+  classCorner,
+  elementOf: (id) => offers.find((offer) => offer.id === id)?.element ?? null,
+  up() {
+    if (placed().length > 0) zone = "portal";
+    render();
+  },
+  show: showModes,
+  close: () => void closePortalMenu(),
+});
+
 drive({
   press,
   render,
@@ -2952,7 +3109,7 @@ drive({
     }
   },
   hold() {
-    if (!choosingCopy() && deletable(tabs[tab]?.entries[at])) startHold("key");
+    if (!questionUp() && !modes.page && deletable(tabs[tab]?.entries[at])) startHold("key");
   },
 });
 
@@ -2973,6 +3130,7 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
+    await modes.load();
     made = await portalMadeFigures().catch(() => null);
     await skipHeld();
     zone = "grid";
@@ -2988,8 +3146,10 @@ async function show() {
         firstElsewhere: firstPictures(Object.keys(found.elsewhere)),
       }))
       .catch(() => null);
+    if (modes.running()) showModes();
     await refresh();
     await loadOffers();
+    await modes.opened();
     const late = await latePadNote().catch(() => null);
     if (late) notify({ kind: "info", title: late, detail: "The Controller screen sets who plays on it." });
   } finally {
@@ -3007,7 +3167,8 @@ void onPortalMenu((state) => {
   else {
     shown = false;
     holding = null;
-    closeCopies();
+    closeAsk();
+    modes.closed();
     if (searching) closeSearch();
   }
 });

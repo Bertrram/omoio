@@ -178,6 +178,19 @@ pub trait EmulatorBackend: Sync {
         Err(NO_PORTAL.to_string())
     }
 
+    /// Whether a figure can go on and come off with none of the emulator's
+    /// windows, so it may happen while the game is played (runs.rs).
+    fn portal_is_quiet(&self, _pid: u32) -> bool {
+        false
+    }
+
+    /// Makes a figure of `character` into `file` without putting it on the
+    /// portal. `false` for an emulator that can't, whose figures are made by
+    /// `portal_create` alone.
+    fn portal_make(&self, _pid: u32, _character: &Character, _file: &Path) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// Gets the emulator's own portal window open as the portal menu opens,
     /// before the game is hushed. An emulator that needs nothing leaves this.
     fn ready_portal(&self, _pid: u32) {}

@@ -8,6 +8,7 @@ import {
   gameTrophies,
   getSettings,
   firstStart,
+  gameModes,
   launchGame,
   launchWarning,
   onGameRefused,
@@ -19,12 +20,14 @@ import {
   resumeGame,
   setBigPicture,
   setStartInBigPicture,
+  startModes,
   stopGame,
   useOpenGl,
   CONSOLE_SHORT,
   type Compatibility,
   type Console,
   type Game,
+  type Mode,
   type Pad,
   type PadFamily,
   type Refused,
@@ -37,6 +40,7 @@ import { hasTrophies, trophyProgress } from "../trophies";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
+import { MODES } from "../modes/names";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
@@ -477,6 +481,28 @@ async function resume(): Promise<void> {
   await resumeGame();
 }
 
+/// The Skylanders game modes: starts the game if it isn't running, and opens
+/// the portal menu over it at the one picked.
+async function openModes(game: Game): Promise<void> {
+  const { on } = await gameModes(game.title_id).catch(() => ({ on: null }));
+  const picked = await pick(
+    "Game modes",
+    [
+      ...(on ? [{ value: "", label: `Continue ${on.title}`, about: on.count }] : []),
+      ...MODES.map(({ mode, name, line }) => ({ value: mode, label: name, about: line })),
+    ],
+    "none"
+  );
+  if (picked === null) return;
+  const running = store.get().playing?.title_id === game.title_id;
+  if (running) await resume();
+  try {
+    if (!(await startModes(game.title_id, (picked || null) as Mode | null))) await play(game);
+  } catch (err) {
+    say(typeof err === "string" ? err : "Couldn't open the game modes.");
+  }
+}
+
 function quitGame(): void {
   const { playing } = store.get();
   if (!playing) return;
@@ -644,7 +670,9 @@ function pick(title: string, choices: Choice[], chosen: string): Promise<string 
         resolve(choice.value);
       });
       button.dataset.hint = "Choose";
-      button.append(h("span", "", choice.label));
+      const words = h("span", "", choice.label);
+      if (choice.about) words.append(h("span", "bp-pick-about", choice.about));
+      button.append(words);
       if (on) {
         button.insertAdjacentHTML("beforeend", icon("check"));
         ticked = button;
@@ -1192,6 +1220,13 @@ function gamePage(titleId: string, section: Section): Screen {
         button.dataset.game = titleId;
         button.append("Trophies");
         if (shown.sets.length > 0) button.append(h("span", "bp-btn-count", trophyProgress(shown).text));
+        extras.append(button);
+      }
+
+      if (game.portal_menu && playable(game)) {
+        const button = navButton("bp-btn", "game:modes", () => void openModes(game));
+        button.dataset.game = titleId;
+        button.textContent = "Game modes";
         extras.append(button);
       }
 

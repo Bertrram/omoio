@@ -1673,6 +1673,14 @@ impl super::EmulatorBackend for Cemu {
         portal::create(pid, slot, character, file)
     }
 
+    fn portal_is_quiet(&self, pid: u32) -> bool {
+        portal::is_quiet(pid)
+    }
+
+    fn portal_make(&self, pid: u32, character: &crate::core::figures::Character, file: &Path) -> Result<bool, String> {
+        portal::make(pid, character, file)
+    }
+
     fn ready_portal(&self, pid: u32) {
         portal::ready(pid)
     }

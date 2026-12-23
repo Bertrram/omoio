@@ -5,6 +5,7 @@ import {
   findGame,
   figurePictures,
   gameCompatibility,
+  gameModes,
   communityPacks,
   gameSaves,
   gameSettings,
@@ -17,6 +18,7 @@ import {
   refreshCompatibility,
   removeGame,
   revealFolder,
+  startModes,
   stopFigurePictures,
   CONSOLE_SHORT,
   EMULATOR_OF,
@@ -33,6 +35,7 @@ import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
 import { menuButtonName, pickMenuButton } from "./menuButton";
+import { pickMode } from "./modesSheet";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
 import { PLAY, startsWith } from "./startGame";
@@ -269,6 +272,9 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
               <li id="detail-portal-pick"></li>
             </ol>
             <div class="d-list">
+              <button class="d-row gone" id="detail-modes">
+                ${icon("dices", "d-ico")}${rowWords("Game modes", "Play with Skylanders drawn for you")}<span class="d-row-v"></span>${icon("chevron-right", "d-chev")}
+              </button>
               ${listRow("toy-guide", "circle-question-mark", "How to play without the toys")}
               <button class="d-row" id="detail-portal-button">
                 ${icon("gamepad-2")}${rowWords("Button that opens it", "The same one in every toy game. Press here, then the button you want.")}<span class="d-key menu-key"></span>
@@ -475,6 +481,28 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       if (failed) picturesNote.textContent = failed;
       await showKey();
     };
+  }
+
+  // Runs with Skylanders drawn for the player, played from the portal menu.
+  // Picking one starts the game like Play, and the menu opens at it.
+  if (game.portal_menu && game.set_up && game.available) {
+    const modes = body.querySelector<HTMLButtonElement>("#detail-modes")!;
+    void gameModes(game.title_id)
+      .then(({ offered, on }) => {
+        if (left()) return;
+        modes.classList.toggle("gone", !offered);
+        valueOf("modes").textContent = on?.count ?? "";
+        modes.onclick = async () => {
+          const mode = await pickMode(on);
+          if (mode === undefined) return;
+          try {
+            if (!(await startModes(game.title_id, mode))) await pressPlay();
+          } catch (err) {
+            note.textContent = typeof err === "string" ? err : "Couldn't open the game modes.";
+          }
+        };
+      })
+      .catch(() => {});
   }
 
   // Each figure's own picture, read out of the user's copy of the game by
