@@ -205,7 +205,7 @@ export async function openGameSettings(
 
   const head = document.createElement("div");
   head.innerHTML = `
-    <div class="sheet-h">Emulator settings</div>
+    <div class="sheet-h">Game settings</div>
     <div class="sheet-p"></div>
   `;
   head.querySelector<HTMLElement>(".sheet-p")!.textContent =

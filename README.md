@@ -384,7 +384,7 @@ Any player can be set to Keyboard and mouse instead. W A S D move, Space jumps,
 the left and right mouse buttons (or J and K) attack, E confirms, Q and R are
 the shoulders, F and G the triggers, and the mouse turns the camera or aims: the
 right stick on PS3, the pointer on Wii, and on Wii U a stick or the GamePad's
-tilt, chosen in the game's emulator settings. Click a button on the Controller
+tilt, chosen in the game's settings. Click a button on the Controller
 screen and press any key to change it. While you play, the cursor is hidden and
 stays in the game, and a pad plugged in goes to the next player.
 
