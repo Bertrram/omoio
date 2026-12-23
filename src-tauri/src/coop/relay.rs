@@ -6,6 +6,7 @@
 //! where it was asked from, and everything else goes to where the page last
 //! sent something of its own.
 
+use super::capture::go_first;
 use super::path::{networks, Path};
 use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -94,6 +95,7 @@ pub fn start(path: Arc<Path>) -> Result<u16, String> {
     // Only looked at, never kept, or the path would keep itself alive here.
     let path = Arc::downgrade(&path);
     std::thread::spawn(move || {
+        go_first();
         // Windows gives a packet to this PC the address its socket is bound
         // to, which the page may have bound to the network's.
         let mine: Vec<IpAddr> = networks().iter().map(|net| net.ip).collect();

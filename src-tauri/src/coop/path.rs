@@ -29,6 +29,7 @@ use crate::core::coop::packet::{self, Body, Signed, What};
 use crate::core::coop::rate::{Line, Rate};
 use crate::core::coop::repair::{Guard, Mender};
 use crate::core::coop::Side;
+use super::capture::go_first;
 use super::heard::Says;
 pub use super::heard::{Heard, Hears};
 use std::collections::VecDeque;
@@ -284,7 +285,12 @@ impl Path {
         let mut threads = Vec::new();
         for work in [Shared::listen, Shared::tick_on, Shared::send_frames] {
             let shared = shared.clone();
-            threads.push(std::thread::spawn(move || work(&shared)));
+            threads.push(std::thread::spawn(move || {
+                // A game that uses all of the processor would else hold up
+                // the picture and the friend's pad for seconds.
+                go_first();
+                work(&shared);
+            }));
         }
         let path = Path { shared, threads };
         let found = path.find();
