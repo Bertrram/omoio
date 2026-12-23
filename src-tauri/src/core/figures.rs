@@ -906,15 +906,28 @@ pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 /// A name as a file may carry it: without the characters Windows does not
-/// allow in a file name (Naming Files, Paths, and Namespaces, Microsoft
-/// Learn), and without spaces around it or dots at its end. Empty when
-/// nothing is left.
+/// allow in a file name, without spaces around it or dots at its end, and
+/// with a line in front of a name Windows keeps for a device, such as NUL,
+/// with or without an extension (Naming Files, Paths, and Namespaces,
+/// Microsoft Learn). Empty when nothing is left.
 pub fn file_safe(name: &str) -> String {
     let clean: String = name
         .chars()
         .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
         .collect();
-    clean.trim().trim_end_matches('.').to_string()
+    let clean = clean.trim_start().trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    if is_device(clean) {
+        format!("_{clean}")
+    } else {
+        clean.to_string()
+    }
+}
+
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let numbered = |rest: &str| matches!(rest, "\u{b9}" | "\u{b2}" | "\u{b3}") || (rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit());
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")).is_some_and(numbered)
 }
 
 #[cfg(test)]
@@ -937,6 +950,19 @@ mod tests {
         assert_eq!(free_name("Whirlwind", |_| false), "Whirlwind.sky");
         assert_eq!(free_name("Who?: Me*", |_| false), "Who Me.sky");
         assert_eq!(free_name("???", |_| false), "Figure.sky");
+    }
+
+    #[test]
+    fn a_name_windows_would_change_or_keep_for_itself_is_put_right() {
+        assert_eq!(file_safe(" a . . "), "a");
+        assert_eq!(file_safe("... "), "");
+        assert_eq!(file_safe("nul"), "_nul");
+        assert_eq!(file_safe("COM1"), "_COM1");
+        assert_eq!(file_safe("Lpt9.old"), "_Lpt9.old");
+        assert_eq!(file_safe("com\u{b2}"), "_com\u{b2}");
+        for fine in ["Conquertron", "COM", "COM12", "Console", "Mr. Incredible", "Æble"] {
+            assert_eq!(file_safe(fine), fine);
+        }
     }
 
     #[test]
