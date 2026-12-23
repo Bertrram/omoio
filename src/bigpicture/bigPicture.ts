@@ -138,6 +138,7 @@ let source: Source = "pad";
 let family: PadFamily | null = null;
 let pads: Pad[] = [];
 let startInBigPicture = false;
+/// The console the library is narrowed to. Read it with `onlyConsole`.
 let libraryConsole: Console | "" = "";
 let drawnFor = "";
 const compat = new Map<string, Promise<Compatibility>>();
@@ -911,6 +912,12 @@ function consoles(): Console[] {
   return (Object.keys(CONSOLE_SHORT) as Console[]).filter((each) => have.has(each));
 }
 
+/// The console the library shows. One picked earlier whose last game has gone
+/// shows every game again, as on the desktop.
+function onlyConsole(): Console | "" {
+  return libraryConsole && consoles().includes(libraryConsole) ? libraryConsole : "";
+}
+
 /// A row that slides along by itself rather than scrolling, with the wheel
 /// moving the highlight along it for a mouse.
 function shelf(title: string, items: HTMLElement[], className = ""): HTMLElement {
@@ -1093,7 +1100,7 @@ function library(): Screen {
         const tabs = h("div", "bp-tabs");
         tabs.innerHTML = keycap("LB", family, source) ?? "";
         for (const kind of ["", ...kinds] as (Console | "")[]) {
-          const tab = h("button", `bp-tab${kind === libraryConsole ? " on" : ""}`, kind ? CONSOLE_SHORT[kind] : "All");
+          const tab = h("button", `bp-tab${kind === onlyConsole() ? " on" : ""}`, kind ? CONSOLE_SHORT[kind] : "All");
           tab.tabIndex = -1;
           tab.onclick = () => {
             libraryConsole = kind;
@@ -1118,7 +1125,7 @@ function library(): Screen {
     tab(step) {
       const kinds: (Console | "")[] = ["", ...consoles()];
       if (kinds.length < 3) return;
-      const at = kinds.indexOf(libraryConsole);
+      const at = kinds.indexOf(onlyConsole());
       libraryConsole = kinds[(at + step + kinds.length) % kinds.length];
       screen.left = undefined;
       render(false);
@@ -1130,8 +1137,9 @@ function library(): Screen {
 
 /// Every game, those that can be played first, each group by name.
 function libraryGames(): Game[] {
+  const only = onlyConsole();
   return games()
-    .filter((game) => !libraryConsole || game.console === libraryConsole)
+    .filter((game) => !only || game.console === only)
     .sort((a, b) => Number(b.set_up) - Number(a.set_up) || byPlay(store.get().librarySort)(a, b));
 }
 
