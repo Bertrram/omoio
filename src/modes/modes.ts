@@ -57,6 +57,14 @@ async function begin(mode: Mode) {
   }
 }
 
+async function askForCode() {
+  try {
+    enterCode(await modesSetup(), null);
+  } catch (err) {
+    notify(problem(err, "Couldn't open that. Try again."));
+  }
+}
+
 interface Row {
   words: string;
   line: string;
@@ -67,7 +75,7 @@ interface Row {
 function rows(): Row[] {
   return [
     ...MODES.map(({ mode, name, line, icon }) => ({ words: name, line, mark: lines(icon), press: () => begin(mode) })),
-    { words: "Enter a code", line: "Play the draw a friend is playing.", mark: lines("clipboard-paste"), press: async () => enterCode(await modesSetup(), null) },
+    { words: "Enter a code", line: "Play the draw a friend is playing.", mark: lines("clipboard-paste"), press: askForCode },
   ];
 }
 

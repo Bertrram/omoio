@@ -69,16 +69,24 @@ export function showResult(id: string) {
   }
 
   async function undo() {
-    const before = await does("undo");
-    turnTo(null);
-    await afterUndo(before);
+    try {
+      const before = await does("undo");
+      turnTo(null);
+      await afterUndo(before);
+    } catch (err) {
+      notify(problem(err, "Couldn't undo that."));
+    }
   }
 
   /// The game goes back to ordinary play, and the run is under Your runs.
   async function done() {
-    if (!(await takeAllOff())) return;
-    await does("pause");
-    turnTo(null);
+    try {
+      if (!(await takeAllOff())) return;
+      await does("pause");
+      turnTo(null);
+    } catch (err) {
+      notify(problem(err, "Couldn't close this run. Try again."));
+    }
   }
 
   async function remove(run: Run) {
