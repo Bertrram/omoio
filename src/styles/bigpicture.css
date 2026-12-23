@@ -1493,6 +1493,10 @@ body.bp-on .bp {
 .bp-picker .bp-dialog-title {
   padding: 0 0.7em 0.7em;
 }
+.bp-picker .bp-dialog-text {
+  margin: -0.4em 0 0;
+  padding: 0 0.95em 0.9em;
+}
 .bp-pick-list {
   display: grid;
   gap: 0.2em;

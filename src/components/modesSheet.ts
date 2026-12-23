@@ -5,6 +5,8 @@ import { icon, type IconName } from "./icons";
 /// The game modes of a Skylanders game, from its page: the run that is on,
 /// and the modes to start one with.
 
+export const PAUSES_THE_RUN = "Starting another one pauses the run you have on. You find it again in the menu.";
+
 /// Resolves to the mode picked, `null` for the run that is on, or
 /// `undefined` when the sheet is closed.
 export function pickMode(on: Run | null): Promise<Mode | null | undefined> {
@@ -32,7 +34,7 @@ export function pickMode(on: Run | null): Promise<Mode | null | undefined> {
     sheet.innerHTML = `<div class="sheet-h">Game modes</div><div class="sheet-p"></div><div class="d-list"></div>
       <div class="sheet-actions"><button class="btn ghost">Close</button></div>`;
     sheet.querySelector(".sheet-p")!.textContent = on
-      ? "Starting another one pauses the run you have on. You find it again in the menu."
+      ? PAUSES_THE_RUN
       : "Play the game with Skylanders that are drawn for you. Your saved figures stay as they are, unless you choose to play with them.";
     const list = sheet.querySelector(".d-list")!;
     const row = (words: string, about: string, drawn: IconName, picked: Mode | null) => {

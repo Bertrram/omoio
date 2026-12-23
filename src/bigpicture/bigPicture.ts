@@ -41,6 +41,7 @@ import { onePressAtATime } from "../components/settingRow";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
+import { PAUSES_THE_RUN } from "../components/modesSheet";
 import { MODES } from "../modes/names";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
@@ -490,7 +491,8 @@ async function openModes(game: Game): Promise<void> {
       ...(on ? [{ value: "", label: `Continue ${on.title}`, about: on.count }] : []),
       ...MODES.map(({ mode, name, line }) => ({ value: mode, label: name, about: line })),
     ],
-    "none"
+    "none",
+    on ? PAUSES_THE_RUN : undefined
   );
   if (picked === null) return;
   const running = store.get().playing?.title_id === game.title_id;
@@ -658,7 +660,7 @@ function ask(next: Question): void {
   openModal(card, { cancel: closeModal, about: next.about }, no ?? yes);
 }
 
-function pick(title: string, choices: Choice[], chosen: string): Promise<string | null> {
+function pick(title: string, choices: Choice[], chosen: string, note?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const card = h("div", "bp-dialog-card bp-picker");
     card.setAttribute("role", "dialog");
@@ -681,7 +683,9 @@ function pick(title: string, choices: Choice[], chosen: string): Promise<string 
       }
       list.append(button);
     });
-    card.append(h("div", "bp-dialog-title", title), list);
+    card.append(h("div", "bp-dialog-title", title));
+    if (note) card.append(h("div", "bp-dialog-text", note));
+    card.append(list);
     openModal(
       card,
       {

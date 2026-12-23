@@ -46,8 +46,9 @@ export interface Kit {
   /// keeping the highlight where it was.
   redraw(screen: Screen): void;
   ask(question: Question): void;
-  /// A list to choose from, the current one ticked. Null when backed out of.
-  pick(title: string, choices: Choice[], current: string): Promise<string | null>;
+  /// A list to choose from, the current one ticked, with what to know first
+  /// above it. Null when backed out of.
+  pick(title: string, choices: Choice[], current: string, note?: string): Promise<string | null>;
   /// The next button pressed, by place: on `device` if given, else on any
   /// pad. Null if none came.
   record(title: string, text: string, device?: string): Promise<string | null>;
