@@ -465,6 +465,19 @@ impl Moving {
 /// What a save on its way out is called until the new one is in.
 const ASIDE: &str = "omoio-old";
 
+/// Puts a copy of `kept` in place of the save at `target`, which goes, as a
+/// backup is put back: finished later when Omoio ends in the middle of it.
+/// `Err` says whether what was there is there again.
+pub(crate) fn put_in(notes: &Path, kept: &Path, target: &Path) -> Result<(), bool> {
+    let swap = Swap {
+        kept: kept.to_path_buf(),
+        fresh: beside(target, "omoio-part"),
+        target: target.to_path_buf(),
+        replaced: vec![target.to_path_buf()],
+    };
+    swap_in(&free_note(notes), vec![swap])
+}
+
 /// Copies every save in beside its place before any the game has is
 /// touched, then moves the old ones out and the new ones in. When something
 /// fails, all of it is moved back; the error says whether that went well.

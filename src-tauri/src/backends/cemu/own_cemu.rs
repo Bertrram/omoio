@@ -75,7 +75,7 @@ fn omoio_places(app: &AppHandle) -> Result<Places, String> {
     })
 }
 
-/// Where a save Omoio's Cemu had is moved before the user's replaces it.
+/// Where a save Omoio's Cemu had is copied before the user's replaces it.
 fn set_aside_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(super::install_dir(app)?.join("replaced-saves"))
 }
@@ -290,15 +290,14 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
 const COULDNT_COPY: &str = "Couldn't copy the saves. Nothing of yours was changed.";
 
 /// Copies a save in beside where it goes and then moves it into place, so a
-/// copy that stops part way never leaves half a save for Cemu to load. What
-/// is there is moved out by `make_room` only once the whole copy is made.
-fn put_in_place(from: &Path, there: &Path, make_room: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+/// copy that stops part way never leaves half a save for Cemu to load. Only
+/// for a game Omoio's Cemu has no save for.
+fn put_in_place(from: &Path, there: &Path) -> Result<(), String> {
     let part = there.with_extension("omoio-part");
     let _ = std::fs::remove_dir_all(&part);
     let placed = copy_tree(from, &part).map_err(|_| COULDNT_COPY.to_string()).and_then(|_| {
-        make_room()?;
         if there.exists() {
-            // An empty folder Cemu left. A save with files in it never gets here.
+            // An empty folder Cemu left.
             let _ = std::fs::remove_dir_all(there);
         }
         move_folder(&part, there).map_err(|_| COULDNT_COPY.to_string())
@@ -307,19 +306,6 @@ fn put_in_place(from: &Path, there: &Path, make_room: impl FnOnce() -> Result<()
         let _ = std::fs::remove_dir_all(&part);
     }
     placed
-}
-
-/// Moves a save's folder. Renaming keeps it whole. Should the two be on
-/// different drives, it is copied and only then removed.
-fn move_save(from: &Path, to: &Path) -> std::io::Result<()> {
-    if move_folder(from, to).is_ok() {
-        return Ok(());
-    }
-    copy_tree(from, to)?;
-    std::fs::remove_dir_all(from).inspect_err(|_| {
-        // Some of it may be gone already.
-        let _ = copy_tree(to, from);
-    })
 }
 
 /// Adds the keys Omoio's Cemu lacks and copies the saves of games it has no
@@ -340,15 +326,24 @@ pub(super) fn bring(from: &Places, to: &Places) -> Result<Brought, String> {
         if let Some(parent) = there.parent() {
             std::fs::create_dir_all(parent).map_err(|_| "Couldn't copy the saves.".to_string())?;
         }
-        put_in_place(&folder, &there, || Ok(()))?;
+        put_in_place(&folder, &there)?;
         brought.saves += 1;
     }
     Ok(brought)
 }
 
 /// Puts the user's save for one game in place of the one Omoio's Cemu has,
-/// which is moved into `aside` first, under the time and the title id.
-pub(super) fn replace(from: &Places, to: &Places, title_id: &str, aside: &Path, now: u64) -> Result<(), String> {
+/// which is copied into `aside` first, under the time and the title id. The
+/// swap is noted in `notes` (`saves::put_in`), so one Omoio ends in the
+/// middle of is finished later.
+pub(super) fn replace(
+    from: &Places,
+    to: &Places,
+    title_id: &str,
+    aside: &Path,
+    notes: &Path,
+    now: u64,
+) -> Result<(), String> {
     let title_id = title_id.to_ascii_lowercase();
     let ours = game_saves(&from.saves)
         .into_iter()
@@ -358,21 +353,22 @@ pub(super) fn replace(from: &Places, to: &Places, title_id: &str, aside: &Path, 
     let there = save_folder(&to.saves, &title_id);
     let held = aside.join(now.to_string());
     let kept = held.join(&title_id);
-    let had = has_files(&there);
-    let mut moved = false;
-    let placed = put_in_place(&ours, &there, || {
-        if had {
-            std::fs::create_dir_all(&held)
-                .and_then(|()| move_save(&there, &kept))
-                .map_err(|_| "Couldn't move Omoio's save aside, so it was left as it was.".to_string())?;
-            moved = true;
-        }
-        Ok(())
-    });
-    if placed.is_err() && moved && move_save(&kept, &there).is_err() {
-        return Err("Couldn't put your save in place. Omoio's is in the replaced-saves folder beside its Cemu.".to_string());
+    let not_kept = || {
+        let _ = std::fs::remove_dir_all(&kept);
+        // Only when nothing else is in them.
+        let _ = std::fs::remove_dir(&held).and_then(|()| std::fs::remove_dir(aside));
+    };
+    if copy_tree(&there, &kept).is_err() {
+        not_kept();
+        return Err("Couldn't copy Omoio's save aside, so it was left as it was.".to_string());
     }
-    placed
+    crate::saves::put_in(notes, &ours, &there).map_err(|as_it_was| {
+        if as_it_was {
+            not_kept();
+            return COULDNT_COPY.to_string();
+        }
+        "Couldn't put your save in place. Omoio's is in the replaced-saves folder beside its Cemu.".to_string()
+    })
 }
 
 /// What the Cemu in the folder the user picked has to bring over.
@@ -392,7 +388,7 @@ pub fn replace_save(app: &AppHandle, picked: &str, title_id: &str) -> Result<(),
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    replace(&from, &omoio_places(app)?, title_id, &set_aside_dir(app)?, now)
+    replace(&from, &omoio_places(app)?, title_id, &set_aside_dir(app)?, &crate::saves::notes_dir(app)?, now)
 }
 
 #[cfg(test)]
@@ -592,17 +588,19 @@ mod tests {
         );
 
         let aside = scratch.0.join("Omoio").join("replaced-saves");
-        replace(&from, &to, GAME, &aside, 1_700_000_000).unwrap();
+        let notes = scratch.0.join("notes");
+        replace(&from, &to, GAME, &aside, &notes, 1_700_000_000).unwrap();
+        assert_eq!(std::fs::read_dir(&notes).unwrap().count(), 0, "nothing is left to finish");
         assert_eq!(read_save(&omoio_mlc, GAME), "theirs");
         let kept = aside.join("1700000000").join(GAME);
         assert_eq!(
             std::fs::read_to_string(kept.join("user").join("80000001").join("game.dat")).unwrap(),
             "omoio's",
-            "Omoio's save is moved aside, not lost"
+            "Omoio's save is kept aside, not lost"
         );
         assert_eq!(snapshot(&theirs), before, "the user's Cemu is only read");
         assert!(
-            replace(&from, &to, "0005000010000000", &aside, 1).is_err(),
+            replace(&from, &to, "0005000010000000", &aside, &notes, 1).is_err(),
             "no such save of theirs"
         );
     }
@@ -619,10 +617,10 @@ mod tests {
         // As their Cemu holds it while the game runs.
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&theirs).unwrap();
         let aside = scratch.0.join("replaced-saves");
-        assert_eq!(replace(&from, &to, GAME, &aside, 1).unwrap_err(), COULDNT_COPY);
+        assert_eq!(replace(&from, &to, GAME, &aside, &scratch.0.join("notes"), 1).unwrap_err(), COULDNT_COPY);
         drop(held);
         assert_eq!(read_save(mlc, GAME), "omoio's");
-        assert!(!aside.exists(), "nothing was moved aside");
+        assert!(!aside.exists(), "nothing is kept aside for nothing");
         assert!(!save_folder(&to.saves, GAME).with_extension("omoio-part").exists());
     }
 
