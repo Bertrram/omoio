@@ -27,6 +27,7 @@ import {
   refreshCommunity,
   renameFigure,
   restoreFigure,
+  startFigureOver,
   villains as listVillains,
   type BattleClass,
   type Casing,
@@ -615,11 +616,16 @@ function signed(entry: Entry): boolean {
   return (entry.offer?.kind ?? entry.figure?.kind) === "crystal" || kind === "sensei" || kind === "villain_sensei";
 }
 
-/// Whether putting a tile on makes a new Sensei or crystal the game would
-/// turn away now, since Cemu's Signature Patch isn't on in it.
-function turnedAway(entry: Entry | undefined): boolean {
+/// Whether the game would turn away a Sensei or crystal made now, since
+/// Cemu's Signature Patch isn't on in it.
+function refused(offer: Offer): boolean {
   const check = made?.check ?? "none";
-  return Boolean(entry && signed(entry) && !entry.figure && entry.offer) && check !== "none" && check !== "passed";
+  return signed({ name: offer.name, element: offer.element, kind: offer.kind, offer }) && check !== "none" && check !== "passed";
+}
+
+/// Whether putting a tile on makes such a one.
+function turnedAway(entry: Entry | undefined): boolean {
+  return Boolean(entry?.offer && !entry.figure && refused(entry.offer));
 }
 
 function buildTabs() {
@@ -2552,8 +2558,9 @@ async function takeOff() {
 /// leave it showing the figure going on for ever (Activision's Gameplay FAQ,
 /// question 1). So a vehicle already on comes off first too, and the notice
 /// says so. Imaginators races SuperChargers' vehicles (its FAQ, question 6),
-/// and the same is taken to hold there. Says whether the figure is on now.
-async function putOn(name: string, figure: Figure | undefined, offer: Offer | undefined): Promise<boolean> {
+/// and the same is taken to hold there. `another` is one more of a character
+/// already saved. Says whether the figure is on now.
+async function putOn(name: string, figure: Figure | undefined, offer: Offer | undefined, another = false): Promise<boolean> {
   const kind = offer?.kind ?? figure?.kind;
   const id = offer?.id ?? figure?.id;
   const own = id != null && modes.bringsOwn(id) ? (offer ?? (figure && offerOf(figure)) ?? { name, id, variant: figure?.variant ?? 0 }) : null;
@@ -2562,20 +2569,9 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
     already(there);
     return true;
   }
-  if (kind === "trap") {
-    for (const other of placed().filter((each) => holds(each.slot, "trap"))) {
-      if (!(await takeOffSlot(other.slot, other.name))) return false;
-    }
-  }
   const leaving = kind === "vehicle" ? vehiclesOn() : [];
-  for (const other of leaving) {
-    if (!(await takeOffSlot(other.slot, other.name))) return false;
-  }
-  const slot = freeSlot();
-  if (slot < 0) {
-    notify({ kind: "problem", title: "The portal is full", detail: "Take a figure off first." });
-    return false;
-  }
+  const slot = await makeRoom(kind);
+  if (slot < 0) return false;
   const picture = [pictureOf(offer?.id ?? figure?.id, offer?.variant ?? figure?.variant)];
   const blank = !figure && kind === "crystal";
   const detail = cameOff(leaving.map((each) => each.name)) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
@@ -2593,13 +2589,36 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
       (names) => ({ kind: "done", title: `${names[slot] || name} is on the portal`, detail, picture })
     );
   } else if (offer) {
+    let file = "";
     done = await change(
-      { kind: "working", title: `Making ${offer.name}…`, detail: "A new figure, kept for next time.", picture },
-      async () => ({ ...(await portalCreate(slot, offer)), slot }),
-      (names) => ({ kind: "done", title: `${names[slot] || offer.name} is on the portal`, detail, picture })
+      { kind: "working", title: another ? `Making another ${offer.name}…` : `Making ${offer.name}…`, detail: "A new figure, kept for next time.", picture },
+      async () => {
+        const made = await portalCreate(slot, offer);
+        file = made.path;
+        return { ...made, slot };
+      },
+      (names) => ({ kind: "done", title: `${names[slot] || offer.name} is on the portal`, detail: another ? `Saved as ${fileName(file)}.` : detail, picture })
     );
   }
   return done && Boolean(onPortal[slot]);
+}
+
+/// Takes off what a figure of `kind` stands in for, a trap for a trap and a
+/// vehicle for a vehicle. Gives the slot it can go in, or -1, having said
+/// why, when there is none.
+async function makeRoom(kind: FigureKind | null | undefined): Promise<number> {
+  const others = kind === "trap" ? placed().filter((each) => holds(each.slot, "trap")) : kind === "vehicle" ? vehiclesOn() : [];
+  for (const other of others) {
+    if (!(await takeOffSlot(other.slot, other.name))) return -1;
+  }
+  const slot = freeSlot();
+  if (slot < 0) notify({ kind: "problem", title: "The portal is full", detail: "Take a figure off first." });
+  return slot;
+}
+
+/// What a figure's file is called, as Saved shows it.
+function fileName(path: string): string {
+  return path.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
 }
 
 /// Says which vehicles came off to make way for another.
@@ -3061,11 +3080,60 @@ function thingsToDo(entry: Entry): [string, () => unknown][] {
   };
   add("Add to favourites", files.filter((file) => !file.favourite), (file) => favourite(file, true));
   add("Take out of favourites", files.filter((file) => file.favourite), (file) => favourite(file, false));
+  const offer = entry.offer ?? (entry.figure && offerOf(entry.figure));
+  const twice = offer?.kind === "character" || offer?.kind === "trap";
+  if (offer && twice && files.length > 0 && !modes.running()) {
+    things.push(["Make another", () => (refused(offer) ? explainPatch() : putOn(offer.name, undefined, offer, true))]);
+  }
   // A run decides who plays and how, so its figures are left as they are.
   if (lockedOut(entry) || modes.holds(slotOf(entry))) return things;
   add("Rename", files, rename);
   add("Earlier copies", files, earlierCopies);
+  if (!modes.running()) add("Start over", files.filter(canStartOver), startOver);
   return things;
+}
+
+/// What goes with a figure that is started over. The other kinds keep
+/// nothing worth starting over for.
+const LOSES: Partial<Record<FigureKind, string>> = {
+  character: "Its level, gold and upgrades go",
+  trap: "A villain in it goes",
+  vehicle: "Its mods go",
+};
+
+/// Whether a saved figure can be made anew in its place: one Omoio had made,
+/// of a character this game's emulator makes, that this game hasn't had on
+/// its portal, since it may still know the old one. A crystal's Imaginator
+/// can't be made again.
+function canStartOver(figure: Figure): boolean {
+  const offer = offerOf(figure);
+  return !figure.brought && !figure.been_on && offer !== undefined && offer.kind in LOSES && !isOn({ name: figure.name, element: null, kind: figure.kind, figure });
+}
+
+async function startOver(figure: Figure) {
+  const offer = offerOf(figure);
+  if (!offer) return;
+  if (refused(offer)) return explainPatch();
+  const { name } = figure;
+  const note = `${LOSES[offer.kind]} with the old figure, to the Recycle Bin. A new ${offer.name} is made and put on the portal.`;
+  if ((await ask(`Start ${name} over?`, note, ["Cancel", "Start over"], "Choose")) !== 1) return;
+  const slot = await makeRoom(offer.kind);
+  if (slot < 0) return;
+  const picture = [pictureOf(offer.id, offer.variant)];
+  let kept: string | null = null;
+  await change(
+    { kind: "working", title: `Starting ${name} over…`, picture },
+    async () => {
+      const over = await startFigureOver(figure.path, slot, offer);
+      kept = over.kept;
+      return { names: over.names ?? (await portalFigures()), slot, path: over.path };
+    },
+    (names) => {
+      if (kept) return { kind: "hint", title: `The new ${name} is ready`, detail: `The old one couldn't go to the Recycle Bin, so it is still in Saved as ${kept}.`, picture };
+      if (!names[slot]) return { kind: "hint", title: `${name} starts over, but isn't on the portal`, detail: "Put it on from Saved. The old one is in the Recycle Bin.", picture };
+      return { kind: "done", title: `${name} starts over`, detail: "The old one is in the Recycle Bin.", picture };
+    }
+  );
 }
 
 async function more() {
