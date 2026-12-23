@@ -59,14 +59,14 @@ function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice
   switch (mode) {
     case "last_standing":
       return [
-        "Draw", choice(draft, "team", [[6, "six Skylanders"], [3, "three Skylanders"], [1, "one Skylander"]]), ". Who falls is out.",
+        "Draw", choice(draft, "team", [[6, "six Skylanders"], [3, "three Skylanders"], [1, "one Skylander"]]), ". Whoever falls is out.",
         players([["one_team", "Two players, one team"], ["team_each", "Two players, a team each"]]), ". They are", own, ".", guests, ".",
       ];
     case "unboxing":
       return [
         "Start with three. Each chapter opens a pack, and",
         choice(draft, "picks", [["you", "you pick"], ["friend", "a friend picks"], ["luck", "luck picks"]]),
-        "one more. Who falls", choice(draft, "falls", [["rests", "rests until the next chapter"], ["out", "is out"]]), ".",
+        "one more. Whoever falls", choice(draft, "falls", [["rests", "rests until the next chapter"], ["out", "is out"]]), ".",
         players(together), ".", guests, ".",
       ];
     case "surprise":
@@ -81,10 +81,10 @@ function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice
       return [
         "Play with",
         choice(draft, "element", [[null, "the element you draw"], ...facts.elements.map((each): [FigureElement, string] => [each, `${elementName(each)} only`])]),
-        ".", choice(draft, "falls", [["nothing", "Nothing happens to who falls"], ["out", "Who falls is out"]]), ".", players(together), ". They are", own, ".", guests, ".",
+        ".", choice(draft, "falls", [["nothing", "Nothing happens to whoever falls"], ["out", "Whoever falls is out"]]), ".", players(together), ". They are", own, ".", guests, ".",
       ];
     case "daily":
-      return ["Three Skylanders, the same for everyone today. Who falls is out.", RULES[facts.daily.rule], players(together), "."];
+      return ["Three Skylanders, the same for everyone today. Whoever falls is out.", RULES[facts.daily.rule], players(together), "."];
   }
 }
 
