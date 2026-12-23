@@ -132,6 +132,14 @@ pub trait EmulatorBackend: Sync {
     /// is.
     fn icon(&self, app: &AppHandle, game: &Game) -> Option<Vec<u8>>;
 
+    /// Why the game most likely won't start from the files it has now, worded
+    /// for the person about to play. Asked at every Play, so it looks at names
+    /// and lengths and never goes through the dump. `None` when nothing is
+    /// known to be missing, and for a file that can't be read just now.
+    fn missing_file(&self, _game: &Game) -> Option<String> {
+        None
+    }
+
     /// Gets anything the emulator needs ready before `game` starts, apart
     /// from the controller layout, which `write_layout` hands over. An error
     /// is why the game can't start as it should, worded for the person
@@ -645,6 +653,28 @@ pub struct SaveFolder {
     pub saves: Vec<PathBuf>,
 }
 
+/// Whether a file is there with something in it. `None` when Windows won't
+/// say, as for one the player may not read.
+pub(crate) fn holds_bytes(file: &Path) -> Option<bool> {
+    match std::fs::metadata(file) {
+        Ok(held) => Some(held.len() > 0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// What a game that is one file is told when that file has nothing in it.
+pub(crate) fn empty_image(file: &Path) -> Option<String> {
+    (file.is_file() && holds_bytes(file) == Some(false))
+        .then(|| "This game's file is empty. Copy it from your dump again.".to_string())
+}
+
+/// What a game whose own program is gone is told. It may start all the same:
+/// an update can bring a program of its own.
+pub(crate) fn no_program(name: &str) -> String {
+    format!("This game's {name} is missing or empty, so it most likely won't start. Copy the game from your dump again.")
+}
+
 const NO_PORTAL: &str = "Omoio can't reach this emulator's portal yet.";
 const NO_TOY: &str = "Omoio can't reach this emulator's base yet.";
 const NO_TOYPAD: &str = "Omoio can't reach this emulator's Toy Pad yet.";
@@ -966,6 +996,96 @@ mod tests {
         std::fs::create_dir_all(&usrdir).unwrap();
         std::fs::write(usrdir.join("EBOOT.BIN"), b"SCE").unwrap();
         assert_eq!(identify(&usrdir).unwrap_err(), INSIDE_A_PS3_GAME);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_game_missing_its_program_or_empty_is_said_so_before_it_starts() {
+        let root = std::env::temp_dir().join(format!("omoio-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |name: &str, bytes: &[u8]| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let says = |console: Console, path: &str| {
+            let game = Game { path: root.join(path), ..Game::not_set_up(console, "A".into(), "A".into()) };
+            for_console(console).unwrap().missing_file(&game)
+        };
+
+        // PS3: a disc's folder, an installed game's and a disc image.
+        write("disc/PS3_GAME/PARAM.SFO", b"sfo");
+        assert!(says(Console::Ps3, "disc").unwrap().contains("EBOOT.BIN"));
+        write("disc/PS3_GAME/USRDIR/EBOOT.BIN", b"");
+        assert!(says(Console::Ps3, "disc").is_some());
+        write("disc/PS3_GAME/USRDIR/EBOOT.BIN", b"SCE");
+        write("disc/PS3_GAME/USRDIR/empty.txt", b"");
+        assert_eq!(says(Console::Ps3, "disc"), None, "another empty file says nothing");
+        write("installed/USRDIR/EBOOT.BIN", b"");
+        assert!(says(Console::Ps3, "installed").is_some());
+        write("installed/USRDIR/EBOOT.BIN", b"SCE");
+        assert_eq!(says(Console::Ps3, "installed"), None);
+        write("empty.iso", b"");
+        write("whole.iso", b"disc");
+        assert!(says(Console::Ps3, "empty.iso").unwrap().contains("empty"));
+        assert_eq!(says(Console::Ps3, "whole.iso"), None);
+
+        // Wii U: a folder's program under any name, and an image.
+        write("wiiu/code/cos.xml", b"<app/>");
+        assert!(says(Console::WiiU, "wiiu").is_some());
+        write("wiiu/code/red-pro2.RPX", b"");
+        assert!(says(Console::WiiU, "wiiu").is_some());
+        write("wiiu/code/other.rpx", b"\x7fELF");
+        assert_eq!(says(Console::WiiU, "wiiu"), None);
+        write("empty.wua", b"");
+        assert!(says(Console::WiiU, "empty.wua").is_some());
+
+        // The rest are one file each.
+        for console in [Console::Wii, Console::GameCube, Console::N3ds] {
+            assert!(says(console, "empty.iso").is_some());
+            assert_eq!(says(console, "whole.iso"), None);
+        }
+
+        // One on a drive that isn't there has a message of its own.
+        for console in all().iter().map(|backend| backend.console()) {
+            assert_eq!(says(console, "not here"), None);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_dolphin_image_that_was_cut_short_is_said_so() {
+        let root = std::env::temp_dir().join(format!("omoio-cut-short-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("Game.rvz");
+        let says = || {
+            let game = Game { path: path.clone(), ..Game::not_set_up(Console::Wii, "A".into(), "A".into()) };
+            dolphin::WII.missing_file(&game)
+        };
+        let mut image = vec![0u8; 0x100];
+        image[..4].copy_from_slice(b"RVZ\x01");
+        image[0x2C..0x34].copy_from_slice(&0x100u64.to_be_bytes());
+        std::fs::write(&path, &image).unwrap();
+        assert_eq!(says(), None);
+        std::fs::write(&path, &image[..0xF0]).unwrap();
+        assert!(says().unwrap().contains("cut short"));
+        // Too short to say how long it should be.
+        std::fs::write(&path, &image[..0x20]).unwrap();
+        assert!(says().unwrap().contains("cut short"));
+        image[..4].copy_from_slice(b"WIA\x01");
+        std::fs::write(&path, &image[..0xF0]).unwrap();
+        assert!(says().is_some());
+        // A plain image may be trimmed, so its length says nothing.
+        image[..4].copy_from_slice(b"SUKE");
+        std::fs::write(&path, &image[..0xF0]).unwrap();
+        assert_eq!(says(), None);
+        // One that something holds is no reason to say anything.
+        image[..4].copy_from_slice(b"RVZ\x01");
+        std::fs::write(&path, &image[..0xF0]).unwrap();
+        let held = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 0).open(&path).unwrap();
+        assert_eq!(says(), None);
+        drop(held);
         let _ = std::fs::remove_dir_all(&root);
     }
 

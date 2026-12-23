@@ -17,6 +17,17 @@ fn eboot_path(root: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// Why the game most likely won't start: the program RPCS3 boots, where
+/// `eboot_path` looks for it, is gone or empty, or the disc image is.
+pub fn missing_file(path: &Path) -> Option<String> {
+    if !path.is_dir() {
+        return crate::backends::empty_image(path);
+    }
+    let disc = path.join("PS3_GAME");
+    let program = if disc.is_dir() { disc } else { path.to_path_buf() }.join("USRDIR").join("EBOOT.BIN");
+    (crate::backends::holds_bytes(&program) == Some(false)).then(|| crate::backends::no_program("EBOOT.BIN"))
+}
+
 /// RPCS3 keeps its own list of games as `TITLE_ID: path/`, one per line, with
 /// forward slashes and a trailing slash. Read off a working install rather than
 /// guessed at, and written back the same way so RPCS3 recognises its own file.

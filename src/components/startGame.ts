@@ -29,8 +29,8 @@ function setStarting(titleId: string | null): void {
 }
 
 /// Makes `play` start a game, with everything that can come before it: how to
-/// play without the toys, the figures' pictures, a warning when nobody can
-/// answer the game, the firmware a PS3 game needs, and what went wrong. All of
+/// play without the toys, the figures' pictures, a warning when part of the
+/// game is gone or nobody can answer it, the firmware a PS3 game needs, and what went wrong. All of
 /// it but the first is said in `note`. The library and a game's page both
 /// start games through here. With `askedAbove` the page asks for the firmware
 /// already, so the note does only once a start has failed. Returns what a
@@ -95,10 +95,11 @@ export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Gam
 
   const playNow = async () => {
     play.disabled = true;
-    // A game nobody can answer says so first, and starts only if asked to.
+    // A game with part of it gone, or that nobody can answer, says so first
+    // and starts only if asked to.
     const warning = await launchWarning(game.title_id).catch(() => null);
     if (!warning) return start();
-    note.replaceChildren(warning, " ", choice("Start anyway", () => void whileStarting(start)));
+    note.replaceChildren(warning.text, " ", choice("Start anyway", () => void whileStarting(start)));
     showStarting(play);
   };
 

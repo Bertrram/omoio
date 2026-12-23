@@ -400,7 +400,8 @@ function start(game: Game): Promise<void> {
   return whileStarting(() => askThenBegin(game));
 }
 
-/// A game nobody can answer says so first, and starts only if asked to.
+/// A game with part of it gone, or that nobody can answer, says so first and
+/// starts only if asked to.
 async function askThenBegin(game: Game): Promise<void> {
   if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
     return showToyGuide(game, () => void start(game));
@@ -408,8 +409,8 @@ async function askThenBegin(game: Game): Promise<void> {
   const warning = await launchWarning(game.title_id).catch(() => null);
   if (!warning) return begin(game);
   ask({
-    title: "No controller for player 1",
-    text: warning,
+    title: warning.title,
+    text: warning.text,
     confirm: "Start anyway",
     starts: true,
     run: () => void begin(game),

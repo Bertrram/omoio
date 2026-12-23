@@ -1032,18 +1032,30 @@ fn found_again(library: &[Game], title_id: &str, mut found: Game) -> Option<Game
     Some(Game { title_id: had.title_id.clone(), title, update_version: had.update_version.clone(), ..found })
 }
 
-/// Why the game would start with nobody answering player 1, asked before
-/// Play so the person can plug a pad in, or start it anyway. `None` when all
-/// is well.
-#[tauri::command]
-pub fn launch_warning(app: AppHandle, title_id: String) -> Option<String> {
+/// What to ask before a game starts, with a way to start it anyway.
+#[derive(serde::Serialize)]
+pub struct LaunchWarning {
+    pub title: &'static str,
+    pub text: String,
+}
+
+/// Why the game would start with part of it gone, or else with nobody
+/// answering player 1, asked before Play so the person can put it right, or
+/// start it anyway. `None` when all is well. Off the window's thread, since
+/// the game may be on a drive that has to wake up.
+#[tauri::command(async)]
+pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning> {
     let game = Library::load(&library_path(&app).ok()?)
         .games()
         .iter()
         .find(|g| g.title_id == title_id)
         .cloned()?;
     let backend = crate::backends::for_console(game.console)?;
+    if let Some(text) = backend.missing_file(&game) {
+        return Some(LaunchWarning { title: "Part of the game is missing", text });
+    }
     crate::controllers::launch_warning(&app, backend, &game.title_id)
+        .map(|text| LaunchWarning { title: "No controller for player 1", text })
 }
 
 /// The game Omoio was started for, by a shortcut or the command line, handed

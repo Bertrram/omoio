@@ -1305,6 +1305,28 @@ fn write_first_settings(portable: &Path) -> std::io::Result<()> {
     crate::core::files::replace(&path, FIRST_SETTINGS)
 }
 
+/// Why the game most likely won't start: a folder without a program. Cemu
+/// takes the .rpx its cos.xml names, or else the first one in `code`
+/// (`CafeSystem::LoadMainExecutable`, Cafe/CafeSystem.cpp, Omoio's Cemu v2.6,
+/// read 23 December 2026). Another form is one file.
+fn missing_file(path: &Path) -> Option<String> {
+    if !path.is_dir() {
+        return super::empty_image(path);
+    }
+    let programs = match std::fs::read_dir(path.join("code")) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(super::no_program("program")),
+        Err(_) => return None,
+    };
+    let mut programs = programs
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("rpx")));
+    // One Windows won't tell of may be a whole one.
+    let has_one = programs.any(|file| super::holds_bytes(&file) != Some(false));
+    (!has_one).then(|| super::no_program("program"))
+}
+
 /// Cemu is a GUI program; without this every start of it from Omoio would
 /// flash a console window over whatever the user is looking at.
 fn command(exe: &Path) -> std::process::Command {
@@ -1460,6 +1482,10 @@ impl super::EmulatorBackend for Cemu {
 
     fn icon(&self, app: &AppHandle, game: &Game) -> Option<Vec<u8>> {
         own_picture(&game.path).or_else(|| played_picture(app, game))
+    }
+
+    fn missing_file(&self, game: &Game) -> Option<String> {
+        missing_file(&game.path)
     }
 
     fn prepare(&self, app: &AppHandle, game: &Game) -> Result<(), String> {

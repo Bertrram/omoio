@@ -445,6 +445,10 @@ impl super::EmulatorBackend for Rpcs3 {
         }
     }
 
+    fn missing_file(&self, game: &crate::core::library::Game) -> Option<String> {
+        launch::missing_file(&game.path)
+    }
+
     /// RPCS3's portal server on for a Skylanders game, unless it is played on
     /// the player's own portal (own_portal.rs), and off for any other,
     /// written before RPCS3 starts, which is when it reads it. A file that

@@ -423,6 +423,10 @@ impl super::EmulatorBackend for Dolphin {
         }
     }
 
+    fn missing_file(&self, game: &Game) -> Option<String> {
+        disc::missing_file(&game.path)
+    }
+
     /// A Dolphin still running is ended first (`install::end_running`): on
     /// its way out it would write its own settings over these
     /// (`MainWindow::~MainWindow`, DolphinQt/MainWindow.cpp), and it holds

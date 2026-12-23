@@ -257,6 +257,10 @@ impl super::EmulatorBackend for Azahar {
         saves::is_save_of(&game.path, kept_as, save)
     }
 
+    fn missing_file(&self, game: &Game) -> Option<String> {
+        super::empty_image(&game.path)
+    }
+
     fn button_names(&self) -> &'static [(&'static str, &'static str)] {
         &controllers::NAMES
     }
