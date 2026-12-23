@@ -527,16 +527,19 @@
   overflow: visible;
 }
 
+/* As wide as the ring is open at that height, so a long name takes a second
+   line instead of running over the elements. */
 .modes-drawn-name {
   position: absolute;
-  right: 8%;
-  bottom: 12.5%;
-  left: 8%;
+  right: 23%;
+  bottom: 16.5%;
+  left: 23%;
   z-index: 1;
   font-size: clamp(30px, 4.3vh, 46px);
   font-weight: 700;
   line-height: 1.1;
   text-align: center;
+  text-wrap: balance;
   text-shadow: 0 2px 14px rgb(var(--shadow) / 0.9);
 }
 
