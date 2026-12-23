@@ -1265,9 +1265,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         println!("{sent} broken packets");
-        assert!(page.run(&peer, LONG, |_| said.try_iter().count() == 0 && peer.shared.packets.load(Ordering::Relaxed) == 0));
         // Whether the connection still stands or was ended, the thread that
-        // holds it hasn't panicked: it still takes what it is given.
-        assert!(peer.tasks.try_send(Task::Packet(Vec::new())).is_ok() || said.try_iter().any(|what| matches!(what, Said::Closed(_) | Said::CutOff(_))));
+        // holds it hasn't panicked: it takes all it was given, or said why not.
+        let mut ended = None;
+        let calm = page.run(&peer, LONG, |_| {
+            ended = ended.take().or(said.try_iter().find(|what| matches!(what, Said::Closed(_) | Said::CutOff(_))));
+            ended.is_some() || peer.shared.packets.load(Ordering::Relaxed) == 0
+        });
+        if let Some(Said::Closed(why) | Said::CutOff(why)) = &ended {
+            println!("ended: {why}");
+        }
+        assert!(calm && (ended.is_some() || peer.tasks.try_send(Task::Packet(Vec::new())).is_ok()));
     }
 }
