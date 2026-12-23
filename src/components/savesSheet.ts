@@ -19,6 +19,12 @@ function formatSize(bytes: number): string {
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
 
+/// What to know about the copies, on the desktop and in Big Picture.
+export function aboutCopies(emulator: string, beforeUpdates: boolean): string {
+  const stay = `Reinstalling ${emulator} doesn't touch the copies.`;
+  return beforeUpdates ? `Omoio takes a copy before every update. ${stay}` : stay;
+}
+
 export async function openSaves(game: Game, onChanged: () => void): Promise<void> {
   const titleId = game.title_id;
   // A copy is taken before an update only where Omoio installs updates.
@@ -47,9 +53,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     <div class="sheet-p"></div>
   `;
   const emulator = EMULATOR_OF[game.console];
-  head.querySelector<HTMLElement>(".sheet-p")!.textContent = beforeUpdates
-    ? `${game.title}. One is taken automatically before every update, and reinstalling ${emulator} does not touch these.`
-    : `${game.title}. Reinstalling ${emulator} does not touch these.`;
+  head.querySelector<HTMLElement>(".sheet-p")!.textContent = `${game.title}. ${aboutCopies(emulator, beforeUpdates)}`;
   sheet.appendChild(head);
 
   const list = document.createElement("div");

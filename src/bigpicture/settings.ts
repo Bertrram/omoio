@@ -46,6 +46,7 @@ import {
 } from "../api";
 import { icon } from "../components/icons";
 import { GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
+import { aboutCopies } from "../components/savesSheet";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
 import {
   HIDDEN_TROPHY,
@@ -772,13 +773,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       }
       const [hasSaves, backups] = saves;
       list.append(
-        h(
-          "p",
-          "bp-list-note",
-          game.features.updates
-            ? "A copy is taken by itself before every update. Reinstalling the emulator leaves these alone."
-            : "Reinstalling the emulator leaves these alone."
-        )
+        h("p", "bp-list-note", aboutCopies(EMULATOR_OF[game.console], game.features.updates))
       );
       const now = row("save:now", "Back up now", working ? "Copying…" : "", async () => {
         if (working) return;
