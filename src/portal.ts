@@ -12,7 +12,9 @@ import {
   figureCopies,
   figurePictures,
   figures as listFigures,
+  forgetPair,
   latePadNote,
+  notePair,
   onCommunityProgress,
   onPortalMenu,
   portalButton,
@@ -28,6 +30,7 @@ import {
   renameFigure,
   restoreFigure,
   startFigureOver,
+  swapperPairs,
   villains as listVillains,
   type BattleClass,
   type Casing,
@@ -41,6 +44,7 @@ import {
   type Offer,
   type RunMember,
   type SkylandersGame,
+  type SwapperPair,
   type Terrain,
   type Villain,
 } from "./api";
@@ -291,6 +295,9 @@ interface Entry {
   offer?: Offer;
   /// A Swap Force swapper: both halves of one character.
   swap?: { top: Offer; bottom: Offer };
+  /// A swapper of two Skylanders' halves put together before, in the Saved
+  /// tab: both go on at once.
+  pair?: true;
   /// A blank Creation Crystal: always made new, never a saved one, since a
   /// crystal holds one Imaginator for good.
   fresh?: true;
@@ -337,6 +344,8 @@ let opener = "";
 /// name, and the emulator names a file the user brought by its character.
 let slotFiles: ({ path: string; name: string } | null)[] = [];
 let mine: Figure[] = [];
+/// The swappers the user has put together of two, the last one first.
+let pairs: SwapperPair[] = [];
 let offers: Offer[] = [];
 /// Trap Team's villains, which the user has caught and which trap holds each.
 let villainList: Villain[] = [];
@@ -464,6 +473,14 @@ function baseName(name: string): string {
   return name.replace(/\s*\((Top|Bottom)\)\s*$/i, "").trim();
 }
 
+/// A swapper made of two Skylanders goes by the first word of its top and the
+/// last of its bottom, "Blast Buckler", whatever edition each is
+/// (`mixed_name` in src-tauri/src/core/roster.rs).
+function mixedName(top: Offer, bottom: Offer): string {
+  const words = ({ id, name }: Offer) => baseName(nameOfId(id) ?? name).split(" ");
+  return `${words(top)[0]} ${words(bottom).slice(-1)[0]}`;
+}
+
 /// The saved figure of a character. One emulator's list numbers a plain
 /// figure otherwise than another's, so failing the same number, a plain
 /// figure saved under the other one is it.
@@ -496,7 +513,10 @@ function slotOf(entry: Entry): number {
 }
 
 function isOn(entry: Entry): boolean {
-  if (entry.swap) return [entry.swap.top, entry.swap.bottom].some((half) => onPortal.includes(half.name));
+  if (entry.swap) {
+    const halves = [entry.swap.top, entry.swap.bottom].map((half) => onPortal.includes(half.name));
+    return entry.pair ? halves.every(Boolean) : halves.some(Boolean);
+  }
   return slotOf(entry) >= 0;
 }
 
@@ -596,6 +616,7 @@ function rank(entry: Entry): number {
 /// What a tile stands for, to find it again once the lists are made anew.
 function keyOf(entry: Entry | undefined): string | null {
   if (entry?.fresh && entry.offer) return `new-${entry.offer.id}-${entry.offer.variant}`;
+  if (entry?.pair && entry.swap) return `pair-${[entry.swap.top, entry.swap.bottom].map((half) => `${half.id}-${half.variant}`).join("-")}`;
   if (entry?.offer) return `${entry.offer.id}-${entry.offer.variant}`;
   return entry?.figure ? `file-${entry.figure.path}` : null;
 }
@@ -650,12 +671,18 @@ function buildTabs() {
   const usualLook = offers.filter((offer) => !offer.same_look);
   const characters = usualLook.filter((offer) => offer.kind === "character" && !offer.half);
   const own = (figures: Figure[]): Entry[] => figures.map((figure) => ({ name: figure.name, element: figure.element, kind: figure.kind, figure }));
+  // One is there where this game offers both halves.
+  const half = ([id, variant]: [number, number]) => offers.find((offer) => offer.id === id && offer.variant === variant);
+  const mixed = pairs.flatMap((pair): Entry[] => {
+    const [top, bottom] = [half(pair.top), half(pair.bottom)];
+    return top && bottom ? [{ name: mixedName(top, bottom), element: top.element, kind: top.kind, swap: { top, bottom }, pair: true }] : [];
+  });
   // The favourites first, and only here: the first of a character in `mine`
   // is the one its tile puts on, the one used last.
   const saved: Tab = {
     label: "Saved",
     mine: true,
-    entries: [...own(mine.filter((figure) => figure.favourite)), ...own(mine.filter((figure) => !figure.favourite))],
+    entries: [...own(mine.filter((figure) => figure.favourite)), ...mixed, ...own(mine.filter((figure) => !figure.favourite))],
   };
   const traps = offers.filter((offer) => offer.kind === "trap").map(entry).sort(byName);
   const trapTab: Tab = { label: "Traps", mark: "trap", entries: traps };
@@ -767,7 +794,7 @@ function buildTabs() {
     const held = new Set(offers.map((offer) => savedFor(offer)?.path));
     const loose = mine.filter((figure) => figure.brought || figure.kind === "crystal" || !held.has(figure.path));
     const all: Entry[] = [
-      ...saved.entries.filter((each) => loose.includes(each.figure!)),
+      ...own(loose),
       ...offers
         .filter((offer) => !offer.half)
         .map((offer) => (offer.kind === "crystal" ? { name: offer.name, element: offer.element, kind: offer.kind, offer, fresh: true as const } : entry(offer))),
@@ -1094,6 +1121,15 @@ function drivesLine(entry: Entry): HTMLElement | null {
   return line;
 }
 
+/// Whose halves a mixed swapper has, or while a top is picked, what it makes
+/// with this bottom.
+function mixLine({ swap, pair }: Entry): HTMLElement | null {
+  if (!swap) return null;
+  if (pair) return node("span", "portal-drives", `${baseName(swap.top.name)}, ${baseName(swap.bottom.name)}`);
+  if (!pickedTop || pickedTop.top.id === swap.top.id) return null;
+  return node("span", "portal-drives", `Makes ${mixedName(pickedTop.top, swap.bottom)}`);
+}
+
 /// A battle class's symbol: the game's own white shape when Omoio has read
 /// it, painted in the text's colour, an icon when not.
 function battleMark(battle: BattleClass): HTMLElement {
@@ -1346,7 +1382,7 @@ function renderBody(): HTMLElement {
     const badge = chosen ? "picked" : on ? "on" : entry.offer && entry.figure ? "saved" : null;
     tile.append(picture(entry, badge), node("span", "portal-name", entry.name), kindLine(entry));
     lock(tile, entry);
-    const drives = drivesLine(entry) ?? battleLine(entry);
+    const drives = drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry);
     if (drives) tile.appendChild(drives);
     tile.append(...noteLines(entry));
     pressed(tile, index);
@@ -2189,7 +2225,7 @@ function pairOn(entry: Entry | undefined): boolean {
 
 /// What the bottom face button does on a tile.
 function southWords(entry: Entry | undefined): string {
-  if (entry?.swap) return pickedTop ? "Pick bottom" : "Pick top";
+  if (entry?.swap && !entry.pair) return pickedTop ? "Pick bottom" : "Pick top";
   if (turnedAway(entry)) return made?.check === "not_downloaded" ? "Get Cemu's packs" : "See why";
   return entry?.fresh ? "Make crystal" : "Put on";
 }
@@ -2696,24 +2732,37 @@ async function pairUp() {
 }
 
 /// Both halves of a swapper, one after the other, each the saved figure when
-/// there is one. The top and bottom may be of different characters.
-async function putSwapper(top: Offer, bottom: Offer) {
+/// there is one. The top and bottom may be of different characters, and then
+/// they are kept as a pair in the Saved tab. From there one press asked for
+/// both (`together`), so a first half without its second comes off again.
+async function putSwapper(top: Offer, bottom: Offer, together = false) {
   if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
   const halves = [top, bottom].filter((half) => !onPortal.includes(half.name));
   const free = onPortal.length === 0 ? halves.length : onPortal.filter((name) => !name).length;
   if (free < halves.length) {
     return notify({ kind: "problem", title: "A swapper needs two free places", detail: "Take a figure off first." });
   }
+  const before = new Set(filled().map(({ slot }) => slot));
   for (const half of halves) {
-    if (!(await putOn(half.name, savedFor(half), half))) return;
+    if (await putOn(half.name, savedFor(half), half)) continue;
+    const alone = together && filled().find(({ slot }) => !before.has(slot));
+    if (!alone) return;
+    const why = notice;
+    await takeOffSlot(alone.slot, alone.name);
+    return notify(why);
   }
   await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
+  if (!same) {
+    await notePair({ top: [top.id, top.variant], bottom: [bottom.id, bottom.variant] }).catch(() => undefined);
+    pairs = await swapperPairs().catch(() => pairs);
+    buildTabs();
+    render();
+  }
   notify({
     kind: "done",
-    title: same
-      ? `${baseName(top.name)} is on the portal`
-      : `${baseName(top.name)} and ${baseName(bottom.name)} are on the portal`,
+    title: `${same ? baseName(top.name) : mixedName(top, bottom)} is on the portal`,
+    detail: same ? undefined : `${baseName(top.name)} on ${baseName(bottom.name)}.`,
     picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)),
   });
 }
@@ -2752,6 +2801,11 @@ async function choose() {
   if (tabs[tab]?.tray) return chooseVillain();
   const entry = tabs[tab]?.entries[at];
   if (!entry) return;
+  if (entry.swap && entry.pair) {
+    const { top, bottom } = entry.swap;
+    if (isOn(entry)) return notify({ kind: "done", title: `${entry.name} is already on the portal`, picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)) });
+    return putSwapper(top, bottom, true);
+  }
   if (entry.swap) {
     if (!pickedTop) {
       const top = entry.swap.top;
@@ -2903,8 +2957,9 @@ async function refresh() {
 /// Lists the saved figures and the villains, marking those caught since
 /// `before`.
 async function takeLists(before: Set<number> | null) {
-  const [files, found] = await Promise.all([listFigures(true), listVillains().catch(() => [] as Villain[])]);
+  const [files, found, mixed] = await Promise.all([listFigures(true), listVillains().catch(() => [] as Villain[]), swapperPairs().catch(() => pairs)]);
   mine = files;
+  pairs = mixed;
   villainList = found;
   const caught = new Set(found.filter((villain) => villain.caught).map((villain) => villain.id));
   caughtNew = before ? new Set([...caught].filter((id) => !before.has(id))) : new Set();
@@ -3066,6 +3121,7 @@ async function whichOf(entry: Entry, files: Figure[]): Promise<Figure | null> {
 
 /// What a tile's list offers, in order. Only what can be done now is in it.
 function thingsToDo(entry: Entry): [string, () => unknown][] {
+  if (entry.pair) return [["Forget this pair", () => forget(entry)]];
   const files = filesOf(entry);
   const things: [string, () => unknown][] = [];
   const add = (words: string, some: Figure[], what: (figure: Figure) => unknown) => {
@@ -3172,7 +3228,7 @@ async function favourite(figure: Figure, on: boolean) {
 async function turnFavourite() {
   settle();
   const entry = moreEntry();
-  if (!entry) return;
+  if (!entry || entry.pair) return;
   const figure = entry.figure ?? (await whichOf(entry, filesOf(entry)));
   if (figure) return favourite(figure, !figure.favourite);
   if (!entry.swap) notify({ kind: "info", title: `${entry.name} isn't saved yet`, detail: "Put it on the portal once, and it can be a favourite." });
@@ -3201,6 +3257,19 @@ function rename(figure: Figure) {
     },
     renameFigure,
   );
+}
+
+async function forget({ swap }: Entry) {
+  const { top, bottom } = swap!;
+  try {
+    await forgetPair({ top: [top.id, top.variant], bottom: [bottom.id, bottom.variant] });
+    pairs = await swapperPairs();
+    buildTabs();
+    render();
+    notify({ kind: "done", title: "That pair is gone from Saved", detail: "The figures stay." });
+  } catch (err) {
+    notify(problem(err, "Couldn't save that. Try again."));
+  }
 }
 
 /// Lists the copies Omoio kept of a saved figure, to put one back when the
