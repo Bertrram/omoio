@@ -853,7 +853,7 @@ mod outside {
     use windows::Win32::Networking::WinSock::{
         bind, closesocket, setsockopt, IpDadStatePreferred, WSASocketW, WSAStartup, AF_INET, AF_INET6, AF_UNSPEC,
         IPPROTO_IPV6, IPPROTO_UDP, IPV6_V6ONLY, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKET, SOCKET_ADDRESS, SOCK_DGRAM,
-        SOL_SOCKET, SO_RCVBUF, SO_SNDBUF, WSADATA, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
+        SOL_SOCKET, SO_RCVBUF, SO_SNDBUF, WSADATA, WSAEMSGSIZE, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
     };
 
     pub struct Outside {
@@ -895,9 +895,11 @@ mod outside {
                 Ok(came) => Some(came),
                 Err(why) => {
                     // Windows hands on a "nobody there" from a packet sent
-                    // before as an error here. Anything else might come back
-                    // at once, again and again.
-                    if !matches!(why.kind(), ConnectionReset | TimedOut | WouldBlock) {
+                    // before as an error here, and one for a packet longer
+                    // than any of ours. Both are gone with that. Anything else
+                    // might come back at once, again and again.
+                    let too_long = why.raw_os_error() == Some(WSAEMSGSIZE.0);
+                    if !too_long && !matches!(why.kind(), ConnectionReset | TimedOut | WouldBlock) {
                         std::thread::sleep(Duration::from_millis(1));
                     }
                     None
@@ -1398,6 +1400,24 @@ mod tests {
         let left: Vec<_> = two.world.left().into_iter().filter(|one| one.pc == 0 && one.packet[0] < packet::PROBE).collect();
         let at = left.iter().position(|one| one.packet.ends_with(b"sound")).unwrap();
         assert!(left.len() == 221 && at < 200, "number {at} of {}, after {took:?}", left.len());
+    }
+
+    /// Anyone the router lets in could send these.
+    #[test]
+    fn packets_longer_than_any_of_ours_cost_no_time() {
+        let outside = outside::Outside::open().unwrap();
+        let sends = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        for _ in 0..500 {
+            sends.send_to(&[0xC0; 3_000], ("127.0.0.1", outside.port())).unwrap();
+        }
+        sends.send_to(b"small", ("127.0.0.1", outside.port())).unwrap();
+        let (began, mut packet) = (Instant::now(), [0; 2048]);
+        while began.elapsed() < Duration::from_secs(3) {
+            if outside.receive(&mut packet).is_some_and(|(length, _)| packet[..length] == *b"small") {
+                break;
+            }
+        }
+        assert!(began.elapsed() < Duration::from_millis(350), "{:?}", began.elapsed());
     }
 
     #[test]
