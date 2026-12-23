@@ -197,7 +197,7 @@ impl NoWay {
         }
     }
 
-    /// What the player is told, on either side.
+    /// What the host is told.
     pub fn words(self, friend: &str) -> String {
         match self {
             NoWay::BothChange => "Your two networks can't reach each other directly.".to_string(),
@@ -205,6 +205,15 @@ impl NoWay {
             NoWay::NoServer => "This network blocks direct play. Try another network.".to_string(),
             NoWay::SameNetwork => "You are on the same network. Choose Play over your own network.".to_string(),
             NoWay::Unknown => format!("Couldn't connect. Try with {friend} as the host."),
+        }
+    }
+
+    /// The same for the one who joined, who can't change what the host chose.
+    pub fn words_to_friend(self, host: &str) -> String {
+        match self {
+            NoWay::Unknown => format!("Couldn't connect. Try with {host} joining you instead."),
+            NoWay::SameNetwork => format!("You are on the same network. Ask {host} to choose Play over your own network."),
+            why => why.words(host),
         }
     }
 }
