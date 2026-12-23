@@ -215,7 +215,7 @@ impl Others {
 fn processes() -> Vec<u32> {
     let mut all = vec![0; 8_192];
     let mut bytes = 0;
-    let told = unsafe { K32EnumProcesses(all.as_mut_ptr(), size_of_val(&all[..]) as u32, &mut bytes) };
+    let told = unsafe { K32EnumProcesses(all.as_mut_ptr(), size_of_val(all.as_slice()) as u32, &mut bytes) };
     all.truncate(if told.as_bool() { bytes as usize / size_of::<u32>() } else { 0 });
     all
 }

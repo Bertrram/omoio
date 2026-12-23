@@ -154,6 +154,33 @@ mod tests {
         assert!((ENDS..ENDS * 2).contains(&began.elapsed()), "{:?}", began.elapsed());
     }
 
+    /// The compiler's own check for this needs Clippy, which not every PC has.
+    /// A panic in these would close Omoio with the game.
+    #[test]
+    fn nothing_that_reads_another_pcs_words_unwraps_or_indexes() {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = 0;
+        for folder in ["coop", "core/coop"] {
+            for file in std::fs::read_dir(source.join(folder)).unwrap() {
+                let path = file.unwrap().path();
+                // The examples are only read by tests.
+                if path.extension().is_none_or(|kind| kind != "rs") || path.ends_with("vectors.rs") {
+                    continue;
+                }
+                files += 1;
+                let text = std::fs::read_to_string(&path).unwrap();
+                let shipped = text.split("\n#[cfg(test)]").next().unwrap();
+                for (at, line) in shipped.lines().enumerate() {
+                    let line = line.split("//").next().unwrap();
+                    let panics = [".unwrap()", ".expect(", "panic!(", "unreachable!("].iter().any(|word| line.contains(word));
+                    let indexes = line.as_bytes().windows(2).any(|two| two[1] == b'[' && (two[0].is_ascii_alphanumeric() || b"_)]".contains(&two[0])));
+                    assert!(!panics && !indexes, "{} line {}: {}", path.display(), at + 1, line.trim());
+                }
+            }
+        }
+        assert!(files > 12, "{files}");
+    }
+
     #[test]
     fn dropping_what_runs_stops_it_and_waits() {
         let ended = Arc::new(AtomicBool::new(false));
