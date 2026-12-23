@@ -26,10 +26,10 @@ appreciated, so open an issue.
   whole drive at once.
 - Games run inside Omoio's window, fullscreen with F11, and you never see the
   emulator.
-- RPCS3, Cemu and Dolphin installed for you. RPCS3 is kept up to date, and
-  Dolphin is updated to the newest version Omoio has been tested with. Cemu is
-  Omoio's own build of Cemu 2.6, which adds a portal server for the Skylanders
-  portal menu and plays Trap Team's portal speaker.
+- RPCS3, Cemu, Dolphin and Azahar installed for you. RPCS3 is kept up to date,
+  and Dolphin and Azahar are updated to the newest version Omoio has been tested
+  with. Cemu is Omoio's own build of Cemu 2.6, which adds a portal server for the
+  Skylanders portal menu and plays Trap Team's portal speaker.
 - One controller layout for every emulator, set by pressing the buttons, for up
   to four players.
 - Keyboard and mouse for any player, on every system. W A S D move, the mouse
@@ -41,18 +41,28 @@ appreciated, so open an issue.
 - An Infinity Base menu for Disney Infinity and a Toy Pad menu for LEGO
   Dimensions, on PS3, with each figure's own picture read from your copy of the
   game.
+- Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One
+  element and Daily three. Omoio draws the Skylanders and you play the game with
+  them.
+- A Skylanders page with every Skylander you've used: its level, gold, time
+  played and upgrades, read from the file your game wrote.
+- The trophies of a PS3 game, the ones you have and the ones you don't, with a
+  hidden one kept secret until you press it.
+- Play time for every game, and when you last played it. The library can be
+  sorted by either.
 - One game language for PS3, Wii U, Wii and GameCube. Games start in it when
   they have it. 3DS games keep the language set in Azahar.
-- When a game ends unexpectedly, the Logs screen says so, with what the
-  emulator and Windows reported.
+- When a game ends unexpectedly, Logs in Settings says so, with what
+  the emulator and Windows reported.
 - Community packs: RPCS3's patches for PS3 games and Cemu's graphic packs for
   Wii U games, like 60 fps for Skylanders SWAP Force, downloaded with one
   press. Wii and GameCube games get the patches and cheat codes that come with
   Dolphin, ready to switch on, and the graphics mods Dolphin comes with too. For
   Skylanders: Spyro's Adventure and Giants that's Bloom Removal, Bloom Blurred
   and Native Resolution Bloom.
-- Save backups for PS3, Wii U, Wii, GameCube and 3DS games. The game's panel
-  backs up its saves and puts an older copy back.
+- Saves copied after you play, for PS3, Wii U, Wii, GameCube and 3DS games. The
+  game's page keeps the copies, makes one whenever you want and puts an older one
+  back.
 - For PS3 games, official updates and RPCS3's settings for each game. Saves are
   backed up before every update. Homebrew installs from a .pkg you already
   have.
@@ -101,7 +111,7 @@ game instead, and these games have it so far:
 
 During the game, press your controller's home button (Guide, PS or Home), or
 Insert or Tab on the keyboard, and the menu opens. You can pick another button
-in the game's panel. Choose a
+on the game's page. Choose a
 character and it goes on the portal, and the same menu takes it off again. The
 first time, the emulator's own figure maker makes the figure, and Omoio saves it
 so the figure keeps what it has earned. Giants and Trap Masters come first in
@@ -175,7 +185,7 @@ items, vehicles and trophies from the earlier games work too, each saying what
 it does in this game.
 
 Omoio doesn't come with the figures' pictures. It reads them from your own copy
-of the game when you press Get pictures once in the game's panel. In Spyro's
+of the game when you press Get pictures once on the game's page. In Spyro's
 Adventure on Wii the magic items and adventure packs get pictures too, small
 sprites from the game. A Wii U game imported as an unpacked folder or a .wua
 file is read as it is. A Wii U or Wii disc image can't be read as it is, so
@@ -218,7 +228,7 @@ the pads in.
 To name one of your own tags or figures, select it and press F2, or Menu on the
 pad. Type the name, then Enter to save or Esc to leave.
 
-Get pictures in the game's panel reads the figures' pictures from your own copy
+Get pictures on the game's page reads the figures' pictures from your own copy
 of Disney Infinity 1.0 or LEGO Dimensions, as it does for Skylanders. The menus
 aren't on Wii U or Wii yet. They are new, so tell us how they go.
 
@@ -260,7 +270,7 @@ or help you find them.
 
 PS3 through RPCS3, Wii U through Cemu, Wii and GameCube through Dolphin, and
 3DS through Azahar.
-The Emulators screen lists what comes next: PS2, PSP, PS1, Game Boy Advance,
+Emulators in Settings lists what comes next: PS2, PSP, PS1, Game Boy Advance,
 PS Vita and DS. Each one is added once its download and its licence have been
 checked. PS4 isn't among them: its emulator runs only games that are already
 decrypted, and a PS4 game you bought is locked to Sony's keys.
@@ -270,19 +280,19 @@ decrypted, and a PS4 game you bought is locked to Sony's keys.
 </details>
 
 <details>
-<summary>Do I need to install RPCS3, Cemu or Dolphin first?</summary>
+<summary>Do I need to install RPCS3, Cemu, Dolphin or Azahar first?</summary>
 <br>
 
-No. Omoio downloads them on the Emulators screen or when it first starts:
-RPCS3's and Dolphin's official builds, and for Cemu, Omoio's own build of Cemu
+No. Omoio downloads them when it first starts, or from Emulators in Settings:
+RPCS3's, Dolphin's and Azahar's official builds, and for Cemu, Omoio's own build of Cemu
 2.6, which is Cemu 2.6 with a portal server, Imaginators' last level pieces
 and Mystery Chests, and Trap Team's portal speaker added
 ([source](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc)). It keeps
-RPCS3 up to date, and updates Cemu and Dolphin to the newest version Omoio has
+RPCS3 up to date, and updates Cemu, Dolphin and Azahar to the newest version Omoio has
 been tested with, so a new release waits until Omoio has been checked against
 it, and your controllers keep working. Omoio checks
-Dolphin's download before it installs it, and keeps its Dolphin in a folder of
-its own, apart from any Dolphin you already have. It runs them as separate
+Dolphin's and Azahar's downloads before it installs them, and keeps both in
+folders of its own, apart from any you already have. It runs them as separate
 programs, and you never have to open any of them.
 
 </details>
@@ -323,7 +333,7 @@ Omoio never supplies one.
 <br>
 
 Wii U disc images (.wud and .wux) are encrypted, and Cemu needs your disc's key
-to read one. Add your own keys file on the Emulators screen. Omoio hands the keys
+to read one. Add your own keys file under Emulators in Settings. Omoio hands the keys
 to Cemu and never supplies any. Unpacked game folders and .wua files (Cemu's own
 archive) need no keys. Downloads in NUS form aren't supported.
 
@@ -370,7 +380,7 @@ Dolphin yet. A Switch Pro Controller works in Omoio's menus with Steam running
 too. Plug a pad in before you press Play, since Omoio tells Cemu and Dolphin
 about the pads it finds then. A 3DS game takes one plugged in later too. A
 PlayStation or Switch pad on its own is player 1 without being picked. You set
-one layout on the Controller screen and Omoio uses it everywhere, for up to
+one layout under Controllers in Settings and Omoio uses it everywhere, for up to
 four players. Every button is labelled with what it does on PS3, Wii U, Wii,
 GameCube and 3DS, and you change one by picking its label and pressing the new
 button. Big Picture has the same screen, used with the pad.
@@ -389,8 +399,8 @@ Any player can be set to Keyboard and mouse instead. W A S D move, Space jumps,
 the left and right mouse buttons (or J and K) attack, E confirms, Q and R are
 the shoulders, F and G the triggers, and the mouse turns the camera or aims: the
 right stick on PS3, the pointer on Wii, and on Wii U a stick or the GamePad's
-tilt, chosen in the game's settings. Click a button on the Controller
-screen and press any key to change it. While you play, the cursor is hidden and
+tilt, chosen in the game's settings. Click a button under Controllers
+and press any key to change it. While you play, the cursor is hidden and
 stays in the game, and a pad plugged in goes to the next player.
 
 ![Controllers in Settings, with an Xbox pad and what each button does on PS3, Wii U, Wii, GameCube and 3DS](design/screenshots/controller.png)
@@ -402,9 +412,10 @@ stays in the game, and a pad plugged in goes to the next player.
 <br>
 
 In Omoio's own copy of the emulator: PS3 saves in RPCS3, Wii U saves in Cemu,
-Wii and GameCube saves in Dolphin, and 3DS saves in Azahar. The game's panel can
-back them up or put an older copy back, and reinstalling the emulator leaves the
-copies alone. For PS3 games, Omoio also backs up the saves before every game
+Wii and GameCube saves in Dolphin, and 3DS saves in Azahar. Omoio copies
+them after you play and keeps the newest ten of those. Saved games on the game's
+page makes a copy at any time and puts an older one back, and reinstalling the
+emulator leaves the copies alone. For PS3 games, Omoio also backs up the saves before every game
 update.
 
 </details>
@@ -426,7 +437,9 @@ it. For 3DS games it does the same with Azahar's questions, update check and
 most of its shortcuts, lays the two screens out for a wide display and sizes the
 picture, unless you've chosen those yourself, and pauses the game while Big
 Picture is over it. Everything else stays at the emulator's defaults, and for PS3
-and Wii U games you can change any setting for each game.
+and Wii U games you can change any setting for each game. A Wii or GameCube game
+has its own resolution, VSync, shader compilation, anti-aliasing and graphics
+backend.
 
 </details>
 
@@ -480,9 +493,9 @@ No, only on Windows.
 <summary>Something broke. What should I send?</summary>
 <br>
 
-Open an issue that says which game it was and what happened. The Logs screen
-keeps a log of every play session, and the one from when it went wrong helps a
-lot.
+Open an issue that says which game it was and what happened. Logs in
+Settings keeps a log of every play session, and the one from when it went wrong
+helps a lot.
 
 </details>
 
@@ -500,8 +513,8 @@ credit for the emulation goes to them. RPCS3, Dolphin and Azahar run as their
 official builds. Cemu runs as Omoio's build of Cemu 2.6, which only adds a portal server,
 Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker;
 it is under Cemu's licence, the MPL 2.0, with its source on
-[GitHub](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). The
-Emulators screen shows each emulator's own icon, unchanged, under its project's
+[GitHub](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). Emulators
+in Settings shows each emulator's own icon, unchanged, under its project's
 licence; [the notice beside them](src/icons/emulators/NOTICE.md) lists which.
 
 ## Build
