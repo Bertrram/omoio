@@ -10,10 +10,12 @@
 //! only the plain header at the front of a disc image, which names the game,
 //! and never decrypts anything itself.
 
+pub mod achievements;
 pub mod compat;
 pub mod controllers;
 pub mod copy;
 pub mod disc;
+pub mod game_config;
 pub mod infinity;
 pub mod ini;
 pub mod install;
@@ -27,12 +29,18 @@ pub mod settings;
 
 pub use install::install;
 
+use super::Seat;
 use crate::core::community::{PackChange, Packs};
 use crate::core::console::{Console, Features};
+use crate::core::coop::turns::Way;
 use crate::core::figures::{self, Character};
+use crate::core::game_settings::{Chosen, GameSettings, Setting};
 use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
+use crate::core::picture::{Picture, Screen};
+use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy, ToyFigure};
+use crate::prepared_graphics::{files_where, Prepared};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use tauri::{AppHandle, Manager};
@@ -56,20 +64,23 @@ fn file_name(name: &str) -> String {
     name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_lowercase()
 }
 
-/// The one disc image picked, or the one inside the folder picked, at the
-/// top or one level down, which is where an archive unpacks it. Two or more
-/// is not clear, so none. A file picked itself may be a .bin, which only its
-/// header says is a disc (`disc::is_picked_disc_name`).
+/// The one disc image picked, or the one inside the folder picked. Two or
+/// more is not clear, so none. A file picked itself may be a .bin, which only
+/// its header says is a disc (`disc::is_picked_disc_name`).
 fn disc_image(picked: &Path) -> Option<PathBuf> {
     if picked.is_file() && disc::is_picked_disc_name(&picked.to_string_lossy()) {
         return Some(picked.to_path_buf());
     }
+    let mut found = disc_images_in(picked);
+    (found.len() == 1).then(|| found.remove(0))
+}
+
+/// The disc images in a folder, at the top or one level down, which is where
+/// an archive unpacks them.
+fn disc_images_in(folder: &Path) -> Vec<PathBuf> {
     let is_image = |path: &Path| path.is_file() && disc::is_disc_name(&path.to_string_lossy());
-    if !picked.is_dir() {
-        return None;
-    }
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(picked).ok()?.flatten() {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
         if is_image(&path) {
             found.push(path);
@@ -79,7 +90,19 @@ fn disc_image(picked: &Path) -> Option<PathBuf> {
             }
         }
     }
-    (found.len() == 1).then(|| found.remove(0))
+    found
+}
+
+/// The one folder in the one picked that is an unpacked disc, as an archive
+/// of a game's folder unpacks. Two or more is not clear, so none.
+fn unpacked_inside(picked: &Path) -> Option<(PathBuf, disc::Disc)> {
+    let mut discs = std::fs::read_dir(picked)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter_map(|folder| Some((folder.clone(), disc::read_folder(&folder)?)));
+    let only = discs.next()?;
+    discs.next().is_none().then_some(only)
 }
 
 /// Where a Wii game's save keeps its banner in Dolphin's copy of the Wii's
@@ -102,6 +125,9 @@ fn find(picked: &Path) -> Option<(PathBuf, disc::Disc)> {
         if let Some(found) = disc::read_folder(picked) {
             return Some((picked.to_path_buf(), found));
         }
+        if disc_images_in(picked).is_empty() {
+            return unpacked_inside(picked);
+        }
     }
     let image = disc_image(picked)?;
     let found = disc::read(&image).ok()?;
@@ -117,6 +143,22 @@ fn library_id(found: &disc::Disc) -> String {
     } else {
         format!("{}D{}", found.game_id, found.disc_number + 1)
     }
+}
+
+/// The files with this game's id in their name, which every disc of a game
+/// shares: `<api>-<kind>-<game id>-<settings>.cache` in Shaders
+/// (`GetDiskShaderCacheFileName`, VideoCommon/ShaderGenCommon.cpp lines 51
+/// to 96) and `<game id>.uidcache` beside it (VideoCommon/ShaderCache.cpp
+/// line 800, Dolphin 2609a). Those without an id are every game's, and stay.
+fn prepared_graphics(user: &Path, title_id: &str) -> Prepared {
+    let Some((id, _)) = disc_of(title_id).filter(|(id, _)| crate::core::library::is_plain_id(id)) else {
+        return Prepared::default();
+    };
+    let folder = user.join("Cache");
+    let named = format!("-{id}-");
+    let mut parts = files_where(&folder.join("Shaders"), |name| name.contains(&named) && name.ends_with(".cache"));
+    parts.push(folder.join(format!("{id}.uidcache")));
+    Prepared { folder, parts }
 }
 
 /// The six characters a disc shares with the game's other discs, and its
@@ -189,9 +231,62 @@ fn language_args(console: Console, game_language: Option<&str>) -> Vec<String> {
         Console::GameCube => {
             game_language.and_then(language::gamecube).map(|value| format!("Dolphin.Core.SelectedLanguage={value}"))
         }
-        Console::Ps3 | Console::WiiU => None,
+        Console::Ps3 | Console::WiiU | Console::N3ds => None,
     };
     setting.into_iter().flat_map(|setting| ["--config".to_string(), setting]).collect()
+}
+
+/// The real portal's USB id as Dolphin lists a device to pass through.
+const REAL_PORTAL: &str = "1430:0150";
+
+/// Dolphin's arguments that let a game have the real portal, beside any
+/// device the user passes through already: `[USBPassthrough] Devices`,
+/// vendor and product ids in hex with commas between (MAIN_USB_PASSTHROUGH_
+/// DEVICES, Core/Config/MainSettings.cpp line 590; `FromString`,
+/// Core/IOS/USB/USBUtils.cpp lines 76 to 97, Dolphin 2609a, read 22 December
+/// 2026). For this run alone, as `controllers::gamecube_ports_off` says, so
+/// the user's own list never changes.
+fn own_portal_args(dolphin_ini: &str) -> Vec<String> {
+    let listed = ini::get(dolphin_ini, "USBPassthrough", "Devices").unwrap_or_default();
+    let mut devices: Vec<&str> = listed.split(',').map(str::trim).filter(|device| !device.is_empty()).collect();
+    if !devices.contains(&REAL_PORTAL) {
+        devices.push(REAL_PORTAL);
+    }
+    vec!["--config".to_string(), format!("Dolphin.USBPassthrough.Devices={}", devices.join(","))]
+}
+
+/// The game settings sheet's key for how the Wii Remote is held. Dolphin has
+/// it in its controller layout, which Omoio writes before every game, so the
+/// choice is kept in Omoio's settings.
+const WII_REMOTE: &str = "Controls\nWii Remote";
+
+fn remote_option() -> Setting {
+    Setting {
+        key: WII_REMOTE.to_string(),
+        group: "Controls".to_string(),
+        name: "Wii Remote".to_string(),
+        label: "Wii Remote".to_string(),
+        hint: "How the game wants the remote held. Left on default, it is the remote and Nunchuk, which most games \
+               use. With Nunchuk shake, pressing the right stick shakes the Nunchuk. For a game played with the \
+               remote alone, choose on its own, or sideways if you hold it like a gamepad: 2 is then on the \
+               bottom button and 1 on the left one. The left stick is the D-pad in both."
+            .to_string(),
+        kind: "choice".to_string(),
+        choices: &controllers::REMOTE_CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+fn omoio_settings(app: &AppHandle) -> Settings {
+    crate::commands::settings_path(app).map(|file| Settings::load(&file)).unwrap_or_default()
+}
+
+/// How the Wii Remote is held in this game. An empty id is every game.
+fn remote(app: &AppHandle, title_id: &str) -> controllers::Remote {
+    controllers::Remote::chosen(omoio_settings(app).wii_remotes.get(title_id).map(String::as_str))
 }
 
 impl Dolphin {
@@ -210,6 +305,12 @@ impl Dolphin {
             return None;
         }
         toys::plugged_in(self.console, &game.title_id, &game.title).filter(|&toy| toy != Toy::ToyPad)
+    }
+
+    /// The toy Dolphin emulates as this game starts: none for a game the
+    /// player has on their own portal (own_portal.rs).
+    fn plugged_in(&self, app: &AppHandle, game: &Game) -> Option<Toy> {
+        self.toy(game).filter(|_| !crate::own_portal::picked(app, &game.title_id))
     }
 
     /// The base's errands are for the Wii's Infinity Base alone.
@@ -248,6 +349,26 @@ impl Dolphin {
     }
 }
 
+/// A Wii channel (.wad) is installed into the console's own storage rather
+/// than played from a disc, and Omoio doesn't do that. Other games use the
+/// ending for their own files, as id Software's do, so one inside a game is
+/// left alone: the marks here are the PS3's and the Wii U's, and an unpacked
+/// Wii or GameCube disc's.
+fn channel_refusal(names: &[String]) -> Option<String> {
+    let a_game = |name: &String| {
+        let file = file_name(name);
+        matches!(file.as_str(), "param.sfo" | "meta.xml" | "main.dol")
+            || [".wua", ".wud", ".wux"].iter().any(|ending| file.ends_with(ending))
+            || disc::is_disc_name(name)
+    };
+    if names.iter().any(a_game) {
+        return None;
+    }
+    names.iter().any(|name| disc::is_channel_name(&file_name(name))).then(|| {
+        "This is a Wii channel (.wad), which Omoio doesn't install. Omoio takes Wii and GameCube disc images.".to_string()
+    })
+}
+
 const NOT_A_DISC: &str = "This doesn't look like a Wii or GameCube disc image.";
 
 impl super::EmulatorBackend for Dolphin {
@@ -263,6 +384,11 @@ impl super::EmulatorBackend for Dolphin {
         Box::pin(async { Ok(release::VERSION.to_string()) })
     }
 
+    /// Not its DolphinTool, which never opens a save.
+    fn is_running(&self, app: &AppHandle) -> bool {
+        install::exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    }
+
     fn features(&self) -> Features {
         Features {
             packs: true,
@@ -270,7 +396,9 @@ impl super::EmulatorBackend for Dolphin {
             infinity: self.console == Console::Wii,
             // Dolphin has no Toy Pad (`toy`).
             toypad: false,
+            settings: true,
             saves: true,
+            language: true,
             quiet_behind: true,
             // The mouse moves the Wii Remote's pointer and a GameCube stick
             // (controllers.rs).
@@ -294,15 +422,12 @@ impl super::EmulatorBackend for Dolphin {
         disc::is_disc_name(name)
     }
 
-    /// A Wii channel (.wad) is installed into the console's own storage rather
-    /// than played from a disc, and Omoio doesn't do that.
+    fn is_game_folder(&self, folder: &Path) -> bool {
+        disc::read_folder(folder).is_some_and(|found| console_of(&found.platform) == self.console)
+    }
+
     fn refuses(&self, _app: &AppHandle, names: &[String]) -> Option<String> {
-        if names.iter().any(|name| disc::is_disc_name(name)) {
-            return None;
-        }
-        names.iter().any(|name| disc::is_channel_name(&file_name(name))).then(|| {
-            "This is a Wii channel (.wad), which Omoio doesn't install. Omoio takes Wii and GameCube disc images.".to_string()
-        })
+        channel_refusal(names)
     }
 
     /// A GameCube disc's own banner, which is plain on the disc. A Wii disc's
@@ -316,6 +441,14 @@ impl super::EmulatorBackend for Dolphin {
             Console::GameCube => disc::gamecube_banner_png(&game.path),
             _ => disc::save_banner_png(&save_banner(&install::user_dir(app).ok()?, &game.title_id)?),
         }
+    }
+
+    fn missing_file(&self, game: &Game) -> Option<String> {
+        disc::missing_file(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &Game) -> Prepared {
+        install::user_dir(app).map(|user| prepared_graphics(&user, &game.title_id)).unwrap_or_default()
     }
 
     /// A Dolphin still running is ended first (`install::end_running`): on
@@ -338,11 +471,13 @@ impl super::EmulatorBackend for Dolphin {
             return Ok(());
         };
         let config = user.join("Config");
-        settings::prepare(&config, self.toy(game), &figures)
+        settings::prepare(&config, self.plugged_in(app, game), &figures)
             .map_err(|_| "Couldn't change Dolphin's settings, so the game can't start. Try again in a moment.".to_string())?;
         let _ = settings::quiet_hotkeys(&config);
+        crate::fps_counter::prepare(app, &config.join("GFX.ini"), &settings::COUNTER);
         let _ = log::prepare(&user);
-        Ok(())
+        // Dolphin reads the keyboard and mouse itself.
+        super::friend::serve_pads(app, &game.title_id, None)
     }
 
     fn portal_figures(&self, pid: u32) -> Result<Vec<String>, String> {
@@ -458,6 +593,43 @@ impl super::EmulatorBackend for Dolphin {
         copy::extract(&tool, &game.path, &into.join("game"), files, progress, cancel)
     }
 
+    fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<GameSettings, String> {
+        let mut options = game_config::options();
+        let mut chosen = game_config::read(app, &game.title_id)?;
+        if self.console == Console::Wii {
+            options.push(remote_option());
+            if let Some(choice) = omoio_settings(app).wii_remotes.get(&game.title_id) {
+                chosen.insert(WII_REMOTE.to_string(), choice.clone());
+            }
+        }
+        Ok(GameSettings {
+            emulator: "Dolphin".to_string(),
+            options,
+            chosen,
+            reasons: Default::default(),
+            common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
+            picture: None,
+            smooth: None,
+        })
+    }
+
+    fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
+        game_config::picture(app, &game.title_id, screen)
+    }
+
+    fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {
+        game_config::write(app, &game.title_id, chosen)?;
+        let choice = chosen.get(WII_REMOTE).filter(|choice| controllers::REMOTE_CHOICES.contains(&choice.as_str()));
+        if omoio_settings(app).wii_remotes.get(&game.title_id) == choice {
+            return Ok(());
+        }
+        Settings::edit(&crate::commands::settings_path(app)?, |settings| match choice {
+            Some(choice) => settings.wii_remotes.insert(game.title_id.clone(), choice.clone()),
+            None => settings.wii_remotes.remove(&game.title_id),
+        })
+        .map_err(|_| "Couldn't save this game's settings.".to_string())
+    }
+
     fn save_folders(&self, app: &AppHandle, game: &Game) -> Vec<super::SaveFolder> {
         let Ok(user) = install::user_dir(app) else {
             return Vec::new();
@@ -482,12 +654,35 @@ impl super::EmulatorBackend for Dolphin {
         self.console == Console::GameCube && saves::same_gamecube_save(kept, saved)
     }
 
+    /// A Wii title's folder holds its content beside its saves, which are
+    /// all in `data`.
+    fn is_save_of(&self, game: &Game, _kept_as: &str, save: &Path) -> bool {
+        match self.console {
+            Console::GameCube => saves::is_gamecube_save_of(&game.title_id, save),
+            _ => save.is_dir() && save.file_name().is_some_and(|name| name == "data"),
+        }
+    }
+
     fn button_names(&self) -> &'static [(&'static str, &'static str)] {
         controllers::button_names(self.console)
     }
 
+    fn game_button_names(&self, app: &AppHandle, title_id: &str) -> Vec<(&'static str, &'static str)> {
+        match self.console {
+            Console::Wii => remote(app, title_id).button_names(),
+            _ => self.button_names().to_vec(),
+        }
+    }
+
     fn write_layout(&self, app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), String> {
-        controllers::write(app, self.console, title_id, players)
+        controllers::write(app, self.console, title_id, players, remote(app, title_id))
+    }
+
+    /// The layout for every game goes in with the remote held as this game
+    /// has it: Dolphin keeps the two together, and the file is written
+    /// afresh before each game.
+    fn write_layout_to_start(&self, app: &AppHandle, title_id: &str, scope: &str, players: &[Player]) -> Result<(), String> {
+        controllers::write(app, self.console, scope, players, remote(app, title_id))
     }
 
     fn missing_first_player(&self, _app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
@@ -526,7 +721,9 @@ impl super::EmulatorBackend for Dolphin {
     /// (`UICommon::SetUserDirectory`). A Wii game starts with the GameCube
     /// ports Omoio drives empty (controllers.rs, `gamecube_ports_off`), and
     /// any game in the Game language picked in Omoio, if one is
-    /// (`language_args`).
+    /// (`language_args`). With a friend it is told of Omoio's pad server
+    /// (`friends_server`), which `controllers::put_back` stops when the start
+    /// fails.
     fn launch(&self, app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
         let exe = install::exe_path(app)?;
         if !exe.is_file() {
@@ -535,7 +732,7 @@ impl super::EmulatorBackend for Dolphin {
         if !game.path.exists() {
             return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
         }
-        let toy = self.toy(game);
+        let toy = self.plugged_in(app, game);
         let user = install::user_dir(app)?;
         let mut command = install::command(&exe);
         command.arg("--user").arg(&user);
@@ -544,6 +741,15 @@ impl super::EmulatorBackend for Dolphin {
             // that can't be read counts as Dolphin's defaults.
             let dolphin_ini = ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
             command.args(controllers::gamecube_ports_off(&dolphin_ini));
+            if crate::own_portal::picked(app, &game.title_id) {
+                command.args(own_portal_args(&dolphin_ini));
+            }
+        }
+        // Served only with a friend in the game (`prepare`).
+        if let Some(port) = [crate::dsu::SLOT, crate::dsu::FRIEND_SLOT].into_iter().find_map(crate::dsu::port) {
+            // A file that can't be read is taken as no servers of the player's.
+            let own = ini::read(&user.join("Config").join("DSUClient.ini")).unwrap_or_default();
+            command.args(controllers::friends_server(&own, port));
         }
         if toy.is_some() {
             command.env("QT_QPA_PLATFORM", portal::QT_PLATFORM);
@@ -573,6 +779,7 @@ impl super::EmulatorBackend for Dolphin {
         // Before `child` is dropped as this returns, which closes the
         // handle the spawn gave it.
         let launched = crate::process_watch::Launched::from_child(&child);
+        crate::dsu::follow(launched.pid);
         match toy {
             Some(Toy::Skylanders) => portal::prepare(launched.pid),
             Some(Toy::Infinity) => infinity::prepare(launched.pid),
@@ -605,6 +812,14 @@ impl super::EmulatorBackend for Dolphin {
 
     fn detect_version(&self, app: &AppHandle) -> Option<String> {
         install::detect_version(app)
+    }
+
+    fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
+        install::detect_version(app).ok_or("Install Dolphin from the Emulators screen first.")?;
+        let own = crate::controllers::current(app, &game.title_id, &crate::pads::connected()).own;
+        controllers::taken_in_dolphin(app, self.console, &game.title_id, way, own)?;
+        super::friend::can_pass(app, &game.title_id, way)?;
+        Ok(Seat { plays_with: controllers::friend_plays_with(self.console, way, remote(app, &game.title_id)) })
     }
 
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {
@@ -668,6 +883,71 @@ impl super::EmulatorBackend for Dolphin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepared_graphics_every_game_shares_stay() {
+        let files = [
+            "Cache/SSPP52.uidcache",
+            "Cache/SXAP52.uidcache",
+            "Cache/Shaders/D3D-gs-2461FF40.cache",
+            "Cache/Shaders/D3D-specialized-ps-SSPP52-2461FF40.cache",
+            "Cache/Shaders/D3D-specialized-vs-SSPP52-2461FF40.cache",
+            "Cache/Shaders/D3D-specialized-vs-SXAP52-2461FF40.cache",
+            "Wii/title/00010000/53535050/data/save.bin",
+        ];
+        let tree = crate::prepared_graphics::testing::Tree::new("dolphin", &files);
+        for no_id in ["", "SSPP5", "......", "../../D2"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(tree.left(), files);
+        assert_eq!(prepared_graphics(&tree.0, "SSPP52").clear(), Ok(12));
+        assert_eq!(tree.left(), [files[1], files[2], files[5], files[6]]);
+        // A second disc's are the first's.
+        assert_eq!(prepared_graphics(&tree.0, "SXAP52D2").clear(), Ok(8));
+    }
+
+    #[test]
+    fn the_real_portal_joins_the_devices_dolphin_passes_through() {
+        let args = |ini: &str| own_portal_args(ini).pop().unwrap();
+        assert_eq!(args(""), "Dolphin.USBPassthrough.Devices=1430:0150");
+        let others = args("[USBPassthrough]\r\nDevices = 057e:0306, 1430:0150\r\n");
+        assert_eq!(others, "Dolphin.USBPassthrough.Devices=057e:0306,1430:0150");
+    }
+
+    #[test]
+    fn a_wad_inside_another_game_is_that_games_own_file() {
+        let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        assert!(channel_refusal(&names(&["D:\\Channel.wad"])).is_some());
+        assert!(channel_refusal(&names(&["Download/Channel.wad", "Download/readme.txt"])).is_some());
+        assert_eq!(channel_refusal(&names(&["Doom/PS3_GAME/PARAM.SFO", "Doom/PS3_GAME/USRDIR/doom.wad"])), None);
+        assert_eq!(channel_refusal(&names(&["Game\\meta\\meta.xml", "Game\\content\\a.wad"])), None);
+        assert_eq!(channel_refusal(&names(&["Game/files/a.wad", "Game/sys/main.dol"])), None);
+        assert_eq!(channel_refusal(&names(&["Game.iso", "extra.wad"])), None);
+    }
+
+    #[test]
+    fn a_disc_unpacked_in_a_folder_of_its_own_is_found() {
+        use crate::backends::EmulatorBackend;
+        let dir = std::env::temp_dir().join(format!("omoio-dolphin-inside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut boot = vec![0u8; 0x440];
+        boot[..6].copy_from_slice(b"SSPP52");
+        boot[0x18..0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
+        boot[0x20..0x24].copy_from_slice(b"Game");
+        let unpacked = |at: &str| {
+            let sys = dir.join(at).join("sys");
+            std::fs::create_dir_all(&sys).unwrap();
+            std::fs::write(sys.join("boot.bin"), &boot).unwrap();
+            std::fs::write(sys.join("main.dol"), b"x").unwrap();
+        };
+        unpacked("Game/DATA");
+        assert_eq!(find(&dir).unwrap().0, dir.join("Game"));
+        assert!(!WII.is_game_folder(&dir), "a scan goes on into the folder it is in");
+        assert!(WII.is_game_folder(&dir.join("Game")));
+        unpacked("Second");
+        assert!(find(&dir).is_none(), "two is not clear");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_disc_is_known_by_its_game_and_number() {

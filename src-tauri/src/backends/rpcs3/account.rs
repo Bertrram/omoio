@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager};
 
 /// RPCS3's default user. It supports more, but nothing in Omoio creates them,
 /// and inventing a second one would only split someone's saves in half.
-const USER: &str = "00000001";
+pub(super) const USER: &str = "00000001";
 
 const K_AREA: &str = "License Area";
 const K_LANGUAGE: &str = "Language";
@@ -189,7 +189,7 @@ pub fn set_region(app: &AppHandle, id: &str) -> Result<(), String> {
 
     let updated = replace_setting(&existing, K_AREA, region.area);
     let updated = replace_setting(&updated, K_LANGUAGE, region.language);
-    std::fs::write(&path, updated).map_err(|e| e.to_string())
+    crate::core::files::replace(&path, updated).map_err(|e| e.to_string())
 }
 
 /// Sets config.yml's Language to the Game language picked in Omoio's
@@ -221,7 +221,7 @@ pub(super) fn start_in_game_language(app: &AppHandle) {
 }
 
 fn game_language_into(config_path: &Path, settings_path: &Path) {
-    let mut settings = Settings::load(settings_path);
+    let settings = Settings::load(settings_path);
     let picked = settings.game_language.as_deref().and_then(language::rpcs3);
     let kept = settings.language_kept.get(KEPT).cloned();
     if picked.is_none() && kept.is_none() {
@@ -238,25 +238,26 @@ fn game_language_into(config_path: &Path, settings_path: &Path) {
     // Kept before the file changes, and forgotten only once it has, so the
     // value Omoio replaced is never lost on the way.
     if let Some(keep) = kept_after.filter(|_| kept.is_none()) {
-        settings.language_kept.insert(KEPT.to_string(), keep.to_string());
-        // A region picked before Omoio remembered one is told only by the
-        // pair, which the Language about to be written breaks, so the region
-        // the pair names now is remembered first (`region_of`).
-        if settings.region.is_none() {
-            settings.region = Some(region_of(&config, None)).filter(|region| !region.is_empty());
-        }
-        if settings.save(settings_path).is_err() {
+        let saved = Settings::edit(settings_path, |settings| {
+            settings.language_kept.insert(KEPT.to_string(), keep.to_string());
+            // A region picked before Omoio remembered one is told only by the
+            // pair, which the Language about to be written breaks, so the region
+            // the pair names now is remembered first (`region_of`).
+            if settings.region.is_none() {
+                settings.region = Some(region_of(&config, None)).filter(|region| !region.is_empty());
+            }
+        });
+        if saved.is_err() {
             return;
         }
     }
     if let Some(value) = write {
-        if std::fs::write(config_path, replace_setting(&config, K_LANGUAGE, value)).is_err() {
+        if crate::core::files::replace(config_path, replace_setting(&config, K_LANGUAGE, value)).is_err() {
             return;
         }
     }
     if kept_after.is_none() && kept.is_some() {
-        settings.language_kept.remove(KEPT);
-        let _ = settings.save(settings_path);
+        let _ = Settings::edit(settings_path, |settings| settings.language_kept.remove(KEPT));
     }
 }
 
@@ -276,6 +277,19 @@ fn language_at_start<'a>(
         (None, Some(kept)) => ((kept != current).then_some(kept), None),
         (None, None) => (None, None),
     }
+}
+
+/// The language the next game starts in, as config.yml names it: the Game
+/// language picked in Omoio's settings, or else what RPCS3 is set to.
+// shortcut: a Language set for one game in its own settings isn't looked at,
+// until something other than a trophy list that hasn't run yet asks.
+pub(super) fn game_language(app: &AppHandle) -> Option<String> {
+    let picked = Settings::load(&settings_file(app).ok()?).game_language;
+    picked
+        .as_deref()
+        .and_then(language::rpcs3)
+        .map(str::to_string)
+        .or_else(|| setting(&std::fs::read_to_string(config_path(app).ok()?).ok()?, K_LANGUAGE))
 }
 
 /// Reads one indented `Key: value` out of RPCS3's config.
@@ -505,7 +519,7 @@ Video:
         let pick = |id: Option<&str>| {
             let mut chosen = Settings::load(&settings);
             chosen.game_language = id.map(str::to_string);
-            chosen.save(&settings).unwrap();
+            Settings::edit(&settings, |kept| *kept = chosen).unwrap();
             game_language_into(&config, &settings);
         };
         let kept = || Settings::load(&settings).language_kept.get(KEPT).cloned();
@@ -555,7 +569,7 @@ Video:
         let pick = |id: &str| {
             let mut chosen = Settings::load(&settings);
             chosen.game_language = Some(id.to_string());
-            chosen.save(&settings).unwrap();
+            Settings::edit(&settings, |kept| *kept = chosen).unwrap();
             game_language_into(&config, &settings);
         };
 
@@ -573,7 +587,7 @@ Video:
         let _ = std::fs::remove_file(&settings);
         let mut chosen = Settings::load(&settings);
         chosen.region = Some("eu-da".to_string());
-        chosen.save(&settings).unwrap();
+        Settings::edit(&settings, |kept| *kept = chosen).unwrap();
         std::fs::write(&config, config_set_to("SCEE", "Danish")).unwrap();
         pick("de");
         assert_eq!(Settings::load(&settings).region.as_deref(), Some("eu-da"));

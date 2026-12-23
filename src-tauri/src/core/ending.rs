@@ -616,13 +616,31 @@ const DOLPHIN_NOISE: &[&str] = &[
 /// leaves room for a shader cache to load first, and is Omoio's own choice.
 pub const EARLY: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// What a player is told when Vulkan failed under Cemu. The button that goes
+/// with it, where Omoio can offer one, is `cemu::use_opengl`.
+pub const VULKAN_FAILED: &str =
+    "Cemu couldn't draw the game with Vulkan. A newer graphics driver can fix that. The Logs page has the details.";
+
+/// Whether Cemu gave up on Vulkan in this log (`CEMU_BEFORE_MSG`).
+pub fn vulkan_failed(log: &str) -> bool {
+    log.contains("Unrecoverable error in Vulkan ")
+}
+
 /// One line for the player when a game ended within `EARLY` of starting and
-/// the emulator's log says why. Players whose game closed at once couldn't
-/// tell what was wrong (Discord, Koveo, 8 December 2026; four PS3 players
-/// whose game closed right after Play, December 2026). The log itself,
-/// Cemu's crash report with its stack included, is kept on the Logs page.
-pub fn early_end(console: Console, log: &str, crashed: bool) -> Option<&'static str> {
+/// it crashed (`decide`), or the emulator's log says why. Players whose game
+/// closed at once couldn't tell what was wrong (Discord, Koveo, 8 December
+/// 2026; four PS3 players whose game closed right after Play, December 2026).
+/// The log itself, Cemu's crash report with its stack included, is kept on
+/// the Logs page.
+/// `other_cemu` is whether there is another Cemu to switch to: Omoio's own
+/// build crashes this way on some PCs where a player ran the same game in
+/// the official one (issue 43), so that is offered until it is the one used.
+pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -> Option<&'static str> {
     match console {
+        Console::WiiU if vulkan_failed(log) => Some(VULKAN_FAILED),
+        Console::WiiU if crashed && other_cemu => Some(
+            "Cemu crashed as the game started. If it happens every time, switch to the official Cemu on the Emulators screen. Your saves stay. The Logs page has the details.",
+        ),
         Console::WiiU if crashed => Some("Cemu crashed as the game started. The Logs page has the details."),
         Console::Ps3 => RPCS3_BOOT_ERRORS
             .iter()
@@ -654,7 +672,7 @@ const RPCS3_BOOT_ERRORS: [(&[&str], &str); 4] = [
     ),
     (
         &["required firmware version is higher"],
-        "This game needs newer PS3 system software than RPCS3 has. Install a newer one on the System screen.",
+        "This game needs newer PS3 system software than RPCS3 has. Install a newer one in Settings, under Emulators.",
     ),
     (
         &["Failed to boot update"],
@@ -689,7 +707,10 @@ pub fn log_crash(console: Console, log: &str) -> Option<String> {
         // after an invalid read (Core/PowerPC/MMU.cpp lines 1229 to 1234).
         // So a Dolphin crash shows in its exit code and in Windows'
         // Application Error, and its log holds only what came before.
-        Console::Wii | Console::GameCube => None,
+        // Azahar's says nothing of its own crashes either: it sets no crash
+        // handler (a search of src for SetUnhandledExceptionFilter and
+        // MiniDumpWriteDump, Azahar 2127.1.1, read 22 December 2026).
+        Console::Wii | Console::GameCube | Console::N3ds => None,
     }
 }
 
@@ -701,6 +722,7 @@ pub fn log_problems(console: Console, log: &str, limit: usize) -> Vec<String> {
         Console::Ps3 => rpcs3_problems(log, limit),
         Console::WiiU => cemu_problems(log, limit),
         Console::Wii | Console::GameCube => dolphin_problems(log, limit),
+        Console::N3ds => azahar_problems(log, limit),
     }
 }
 
@@ -833,6 +855,22 @@ fn dolphin_problems(log: &str, limit: usize) -> Vec<String> {
     problems
 }
 
+/// Azahar's critical lines, and the errors of its loader, each once. A line
+/// is "[  12.345678] Loader <Error> core/loader/ncch.cpp:Load:345: words"
+/// (`FormatLogMessage`, common/logging/text_formatter.cpp, Azahar 2127.1.1,
+/// read 22 December 2026). Its other errors come in games that run well: a
+/// plain start logs two of them.
+fn azahar_problems(log: &str, limit: usize) -> Vec<String> {
+    let mut seen = HashSet::new();
+    log.lines()
+        .filter_map(|line| Some((line, line.strip_prefix('[')?.split_once("] ")?.1)))
+        .filter(|(line, said)| (said.contains(" <Critical> ") || said.starts_with("Loader <Error> ")) && !holds_path(line))
+        .filter(|(_, said)| seen.insert(said.to_string()))
+        .map(|(line, _)| line.trim().to_string())
+        .take(limit)
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // How it ended
 // ---------------------------------------------------------------------------
@@ -904,7 +942,7 @@ fn crash_words(console: Console, emulator: &str, evidence: &Evidence) -> String 
         match console {
             Console::Ps3 => format!("{emulator} logged a fatal error."),
             Console::WiiU => format!("{emulator} caught a crash and closed."),
-            Console::Wii | Console::GameCube => format!("{emulator}'s log shows a crash."),
+            Console::Wii | Console::GameCube | Console::N3ds => format!("{emulator}'s log shows a crash."),
         }
     } else if evidence.events.iter().any(is_crash_event) {
         format!("Windows reported that {emulator} crashed.")
@@ -975,9 +1013,18 @@ mod tests {
 
     #[test]
     fn a_cemu_crash_as_the_game_starts_says_so_in_one_line() {
-        assert!(early_end(Console::WiiU, "", true).is_some_and(|line| line.starts_with("Cemu crashed")));
-        assert_eq!(early_end(Console::WiiU, "", false), None);
-        let ps3 = |log: &str| early_end(Console::Ps3, log, false);
+        let cemu = |other| early_end(Console::WiiU, "", true, other).unwrap();
+        assert!(cemu(false).starts_with("Cemu crashed"));
+        assert!(!cemu(false).contains("official"), "nothing to switch to");
+        assert!(cemu(true).contains("switch to the official Cemu"));
+        assert_eq!(early_end(Console::WiiU, "", false, true), None);
+        // A fail-fast skips Cemu's crash handler, so its log says nothing.
+        let fail_fast = Evidence { exit_code: Some(0xC000_0409), ..Evidence::default() };
+        let crashed = decide(&fail_fast) == Ending::Crashed;
+        assert!(early_end(Console::WiiU, "", crashed, true).is_some_and(|line| line.contains("official Cemu")));
+        let vulkan = "[20:31:39.880] Unrecoverable error in Vulkan swapchain\n[20:31:39.880] Msg: x";
+        assert_eq!(early_end(Console::WiiU, vulkan, true, true), Some(VULKAN_FAILED), "not a reason to change Cemu");
+        let ps3 = |log: &str| early_end(Console::Ps3, log, false, false);
         assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
         assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")
             .is_some_and(|line| line.contains("missing or damaged")));
@@ -1396,6 +1443,20 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
     fn dolphin_never_shows_a_line_with_a_path() {
         let log = "12:00:001 Core\\Boot\\Boot.cpp:100 E[BOOT]: Could not open D:\\Games\\Someone\\game.iso\n";
         assert!(log_problems(Console::Wii, log, 40).is_empty());
+    }
+
+    #[test]
+    fn azahars_problems_are_what_kept_a_game_from_starting() {
+        // Its own lines, from a start that failed and one that went well.
+        let log = "[   3.536193] Service.HTTP <Error> core/hle/service/http/http_c.cpp:DecryptClCertA:2312: ClCertA file missing, using default\n\
+                   [   3.600000] Loader <Error> core/loader/ncch.cpp:LoadExec:135: Encountered unsupported GBA Virtual Console code section.\n\
+                   [   3.700000] Core <Critical> core/core.cpp:Load:501: Failed to load ROM (Error 6)!\n\
+                   [   3.800000] Core <Critical> core/core.cpp:Load:501: Failed to load ROM (Error 6)!\n\
+                   [   3.900000] Frontend <Critical> citra_qt/citra_qt.cpp:LoadROM:1503: Failed to obtain loader for D:\\Games\\Game.3ds\n";
+        let problems = log_problems(Console::N3ds, log, 40);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("GBA Virtual Console") && problems[1].contains("Failed to load ROM"));
+        assert!(log_crash(Console::N3ds, log).is_none());
     }
 
     #[test]

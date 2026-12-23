@@ -16,8 +16,11 @@
 //!
 //! The installer needs administrator rights, so Windows asks the user first.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use crate::signed::{self, Refused};
 
 /// Microsoft's own link to the newest x64 runtime for Visual Studio 2015 to
 /// 2022 and later.
@@ -27,6 +30,10 @@ const OLDEST: (u32, u32) = (14, 40);
 
 const DECLINED: &str = "The emulators need Microsoft's Visual C++ runtime, and it wasn't installed. Try again and choose Yes when Windows asks.";
 const OFFLINE: &str = "Couldn't download Microsoft's Visual C++ runtime, which the emulators need. Check the internet connection and try again.";
+
+const COULDNT_KEEP: &str = "Couldn't keep Microsoft's Visual C++ runtime installer.";
+const NOT_MICROSOFTS: &str =
+    "The Visual C++ runtime that was downloaded isn't as Microsoft signed it, so it wasn't run. Try again.";
 
 /// Whether the runtime the emulators need is installed.
 pub fn present() -> bool {
@@ -50,9 +57,10 @@ pub fn ensure() -> Result<(), String> {
     if present() {
         return Ok(());
     }
-    let installer = tauri::async_runtime::block_on(download())?;
-    let ran = run_elevated(&installer);
-    let _ = std::fs::remove_file(&installer);
+    let bytes = tauri::async_runtime::block_on(download())?;
+    let folder = signed::new_folder().map_err(|_| COULDNT_KEEP.to_string())?;
+    let ran = run_checked(&folder.join("vc_redist.x64.exe"), &bytes);
+    let _ = std::fs::remove_dir_all(&folder);
     ran?;
     if present() {
         Ok(())
@@ -66,11 +74,19 @@ pub async fn ensure_async() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(ensure).await.map_err(|e| e.to_string())?
 }
 
-/// Downloads Microsoft's installer to the temporary folder. Microsoft's link
-/// goes on to its download servers, and the file is kept only when it came
-/// from one of them.
-async fn download() -> Result<PathBuf, String> {
-    let response = reqwest::Client::new()
+/// Runs the installer only as Microsoft signed it.
+fn run_checked(installer: &Path, bytes: &[u8]) -> Result<(), String> {
+    let _held = signed::write_held(installer, bytes, "Microsoft Corporation").map_err(|refused| match refused {
+        Refused::CouldntKeep => COULDNT_KEEP.to_string(),
+        Refused::NotTheirs => NOT_MICROSOFTS.to_string(),
+    })?;
+    run_elevated(installer)
+}
+
+/// Downloads Microsoft's installer. Microsoft's link goes on to its download
+/// servers, and the file is kept only when it came from one of them.
+async fn download() -> Result<Vec<u8>, String> {
+    let response = crate::net::client()
         .get(INSTALLER_URL)
         .header("User-Agent", "Omoio")
         .send()
@@ -80,10 +96,7 @@ async fn download() -> Result<PathBuf, String> {
     if !from_microsoft(response.url()) {
         return Err(OFFLINE.to_string());
     }
-    let bytes = response.bytes().await.map_err(|_| OFFLINE.to_string())?;
-    let path = std::env::temp_dir().join("omoio-vc_redist.x64.exe");
-    std::fs::write(&path, &bytes).map_err(|_| "Couldn't keep Microsoft's Visual C++ runtime installer.".to_string())?;
-    Ok(path)
+    Ok(response.bytes().await.map_err(|_| OFFLINE.to_string())?.to_vec())
 }
 
 fn from_microsoft(url: &reqwest::Url) -> bool {
@@ -147,57 +160,25 @@ fn dlls_in_system32() -> bool {
 
 /// Runs the installer as administrator, with its own progress window and no
 /// restart, and waits for it. Windows asks the user first.
-#[cfg(windows)]
 fn run_elevated(installer: &Path) -> Result<(), String> {
-    use windows::core::{w, HSTRING, PCWSTR};
-    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
     /// What the installer ends with when all went well, when a newer runtime
     /// was there already, and when it wants a restart it was told not to do.
     const DONE: [u32; 3] = [0, 1638, 3010];
     /// Long enough for a slow machine, short enough not to wait for ever on
     /// an installer that hangs.
-    const TEN_MINUTES: u32 = 10 * 60 * 1000;
+    const TEN_MINUTES: Duration = Duration::from_secs(10 * 60);
 
-    let file = HSTRING::from(installer);
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
-        lpVerb: w!("runas"),
-        lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: w!("/install /passive /norestart"),
-        nShow: SW_SHOWNORMAL.0,
-        ..Default::default()
-    };
-    // Fills in the struct handed over. Fails when the user says no.
-    unsafe { ShellExecuteExW(&mut info) }.map_err(|_| DECLINED.to_string())?;
-    if info.hProcess.is_invalid() {
-        return Err(DECLINED.to_string());
+    let running =
+        signed::run_elevated(installer, "/install /passive /norestart", None).map_err(|_| DECLINED.to_string())?;
+    match running.ended(TEN_MINUTES) {
+        Some(code) if DONE.contains(&code) => Ok(()),
+        Some(code) => {
+            Err(format!("Microsoft's Visual C++ runtime didn't install (code {code}). Try again, or install it from {INSTALLER_URL}"))
+        }
+        None => {
+            Err("Microsoft's Visual C++ runtime is taking too long to install. Try again once it has finished.".to_string())
+        }
     }
-    let mut code = u32::MAX;
-    // The process handle asked for above, waited on, read and closed.
-    let finished = unsafe {
-        let finished = WaitForSingleObject(info.hProcess, TEN_MINUTES) == WAIT_OBJECT_0
-            && GetExitCodeProcess(info.hProcess, &mut code).is_ok();
-        let _ = CloseHandle(info.hProcess);
-        finished
-    };
-    if !finished {
-        return Err("Microsoft's Visual C++ runtime is taking too long to install. Try again once it has finished.".to_string());
-    }
-    if DONE.contains(&code) {
-        Ok(())
-    } else {
-        Err(format!("Microsoft's Visual C++ runtime didn't install (code {code}). Try again, or install it from {INSTALLER_URL}"))
-    }
-}
-
-#[cfg(not(windows))]
-fn run_elevated(_installer: &Path) -> Result<(), String> {
-    Err("Only supported on Windows.".to_string())
 }
 
 #[cfg(test)]

@@ -35,9 +35,19 @@
 //! DInputKeyboardMouse.cpp lines 272 to 280 and DInput.h, Dolphin 2609a,
 //! read 20 October 2026), always there, so never waited for nor stood in
 //! for (`stand_in`).
+//!
+//! A friend on another PC, and two players passing one controller, play on a
+//! pad Omoio serves (backends/friend.rs), one of Dolphin's DSU pads:
+//! `DSUClient/<slot>/Omoio`, the last part the name Omoio gives its server
+//! (`friends_server`; `DUALSHOCKUDP_SOURCE_NAME` and `Device::GetPreferredId`,
+//! InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPClient.cpp,
+//! Dolphin 2609a, read 23 December 2026). Dolphin asks which pads there are
+//! once a second, so one can answer up to a second into the game.
 
 use super::ini;
+use crate::backends::friend;
 use crate::core::console::Console;
+use crate::core::coop::turns::Way;
 use crate::core::library::Library;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use std::path::{Path, PathBuf};
@@ -122,6 +132,100 @@ pub fn button_names(console: Console) -> &'static [(&'static str, &'static str)]
         _ => &WII,
     }
 }
+
+/// How the Wii Remote is held in one game, chosen in the game settings
+/// sheet. Any game nobody chose for has the remote and Nunchuk of `WII`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remote {
+    Nunchuk,
+    /// With the Nunchuk's own shake on the right stick's press, which has
+    /// nothing else on the Wii. Not for every game: a player may lean on
+    /// the pointer's stick.
+    NunchukShake,
+    Alone,
+    Sideways,
+}
+
+/// The choices in the words the sheet shows, which Omoio's settings keep.
+pub const REMOTE_CHOICES: [&str; 4] =
+    ["Remote and Nunchuk", "Remote and Nunchuk, with Nunchuk shake", "Remote on its own", "Remote held sideways"];
+
+impl Remote {
+    pub fn chosen(choice: Option<&str>) -> Self {
+        match REMOTE_CHOICES.iter().position(|known| Some(*known) == choice) {
+            Some(1) => Self::NunchukShake,
+            Some(2) => Self::Alone,
+            Some(3) => Self::Sideways,
+            _ => Self::Nunchuk,
+        }
+    }
+
+    /// `WII` for the remote held this way, for the Controller screen.
+    pub fn button_names(self) -> Vec<(&'static str, &'static str)> {
+        let alone: &[(&str, &str)] = match self {
+            Self::Nunchuk => return WII.to_vec(),
+            Self::NunchukShake => return WII.iter().copied().chain([("RS", "Nunchuk shake")]).collect(),
+            Self::Alone => &[
+                ("South", "A"),
+                ("East", "B"),
+                ("LT", "B"),
+                ("West", "1"),
+                ("North", "2"),
+                ("LB", "1"),
+                ("LS", "2"),
+            ],
+            Self::Sideways => &[("South", "2"), ("West", "1"), ("East", "A"), ("North", "B"), ("LT", "B")],
+        };
+        let stick = [("LS Y+", "D-pad up"), ("LS Y-", "D-pad down"), ("LS X-", "D-pad left"), ("LS X+", "D-pad right")];
+        let rest = WII.iter().filter(|(place, _)| {
+            ["RB", "RT", "Back", "Start", "Up", "Down", "Left", "Right"].contains(place) || place.starts_with("RS ")
+        });
+        alone.iter().chain(&stick).chain(rest).copied().collect()
+    }
+
+    fn keys(self) -> Vec<(&'static str, &'static [&'static str])> {
+        let alone: &[(&str, &[&str])] = match self {
+            Self::Nunchuk => return WII_KEYS.to_vec(),
+            Self::NunchukShake => return WII_KEYS.iter().chain(&NUNCHUK_SHAKE).copied().collect(),
+            Self::Alone => &[
+                ("Buttons/A", &["South"]),
+                ("Buttons/B", &["East", "LT"]),
+                ("Buttons/1", &["West", "LB"]),
+                ("Buttons/2", &["North", "LS"]),
+            ],
+            Self::Sideways => &[
+                ("Buttons/A", &["East"]),
+                ("Buttons/B", &["North", "LT"]),
+                ("Buttons/1", &["West"]),
+                ("Buttons/2", &["South"]),
+            ],
+        };
+        let rest = WII_KEYS.iter().filter(|(key, _)| {
+            !key.starts_with("Nunchuk/")
+                && !key.starts_with("D-Pad/")
+                && !["Buttons/A", "Buttons/B", "Buttons/1", "Buttons/2"].contains(key)
+        });
+        alone.iter().chain(&D_PAD_AND_STICK).chain(rest).copied().collect()
+    }
+}
+
+/// The Nunchuk's shake in each direction (Core/HW/WiimoteEmu/Extension/
+/// Nunchuk.cpp and InputCommon/ControllerEmu/ControlGroup/Force.cpp,
+/// Dolphin 2609a, read 22 December 2026).
+const NUNCHUK_SHAKE: [(&str, &[&str]); 3] =
+    [("Nunchuk/Shake/X", &["RS"]), ("Nunchuk/Shake/Y", &["RS"]), ("Nunchuk/Shake/Z", &["RS"])];
+
+/// The remote's D-pad on the pad's own and on the left stick, which has
+/// nothing else to do without a Nunchuk. As the player sees them when the
+/// remote is held sideways too: Dolphin turns the D-pad with the remote
+/// (`dpad_sideways_bitmasks`, Core/HW/WiimoteEmu/WiimoteEmu.cpp lines 64,
+/// 495 and 683, Dolphin 2609a, read 22 December 2026).
+const D_PAD_AND_STICK: [(&str, &[&str]); 4] = [
+    ("D-Pad/Up", &["Up", "LS Y+"]),
+    ("D-Pad/Down", &["Down", "LS Y-"]),
+    ("D-Pad/Left", &["Left", "LS X-"]),
+    ("D-Pad/Right", &["Right", "LS X+"]),
+];
 
 /// Each of Dolphin's GameCube pad settings, and the places on a player's pad
 /// it answers to, as `GAMECUBE` lays them out.
@@ -212,6 +316,28 @@ fn control(place: &str) -> Option<&'static str> {
     })
 }
 
+/// The same on a pad Omoio serves, which has a PlayStation pad's names and no
+/// Guide (`Device::Device`, DualShockUDPClient.cpp, Dolphin 2609a).
+fn served_control(place: &str) -> Option<&'static str> {
+    Some(match place {
+        "South" => "Cross",
+        "East" => "Circle",
+        "West" => "Square",
+        "North" => "Triangle",
+        "LB" => "L1",
+        "RB" => "R1",
+        "LT" => "L2",
+        "RT" => "R2",
+        "LS" => "L3",
+        "RS" => "R3",
+        "Back" => "Share",
+        "Start" => "Options",
+        "Guide" => return None,
+        // The d-pad and the sticks are named as every pad's are.
+        other => return control(other),
+    })
+}
+
 /// What a Dolphin setting is bound to for this player: each place's input
 /// on their pad, or each key and mouse input on the keyboard, joined with
 /// `|` so any of them presses it (`TOK_OR`, the larger of the two, in
@@ -231,6 +357,7 @@ fn expression(player: &Player, places: &[&str]) -> String {
         }
         return bound.join(" | ");
     }
+    let control = if player.pad.omoio_slot().is_some() { served_control } else { control };
     places
         .iter()
         .filter_map(|place| control(player.input(place)))
@@ -462,10 +589,16 @@ fn xinput_slot(pad: &Pad) -> Option<usize> {
         .filter(|slot| *slot < 4)
 }
 
+/// What Dolphin calls the server of Omoio's pads.
+const SERVER_NAME: &str = "Omoio";
+
 /// How Dolphin knows this pad, or `None` for one it can't be told about.
 fn device(pad: &Pad, ids: UsbIds) -> Option<String> {
     if pad.is_keyboard() {
         return Some(KEYBOARD_MOUSE.to_string());
+    }
+    if let Some(slot) = pad.omoio_slot() {
+        return Some(format!("DSUClient/{slot}/{SERVER_NAME}"));
     }
     if let Some(slot) = xinput_slot(pad) {
         return Some(format!("XInput/{slot}/Gamepad"));
@@ -475,12 +608,12 @@ fn device(pad: &Pad, ids: UsbIds) -> Option<String> {
 }
 
 /// One player's settings for Dolphin, the lines of their section.
-fn lines(console: Console, player: &Player, device: Option<&str>, emulated: bool) -> Vec<String> {
+fn lines(console: Console, player: &Player, device: Option<&str>, emulated: bool, remote: Remote) -> Vec<String> {
     let keyboard = player.pad.is_keyboard();
     let mut lines = vec![format!("Device = {}", device.unwrap_or(""))];
-    let keys: &[(&str, &[&str])] = match console {
-        Console::GameCube => &GAMECUBE_KEYS,
-        _ => &WII_KEYS,
+    let keys = match console {
+        Console::GameCube => GAMECUBE_KEYS.to_vec(),
+        _ => remote.keys(),
     };
     for (key, places) in keys {
         let bound = match pointer(key).filter(|_| keyboard) {
@@ -499,7 +632,15 @@ fn lines(console: Console, player: &Player, device: Option<&str>, emulated: bool
         }
         _ => {
             lines.push(format!("Source = {}", if emulated { 1 } else { 0 }));
-            lines.push("Extension = Nunchuk".to_string());
+            // "None" is what Dolphin calls no attachment (Core/HW/
+            // WiimoteEmu/Extension/Extension.cpp line 33), and the option
+            // is `SIDEWAYS_OPTION` (WiimoteEmu.h line 137), off when it
+            // isn't written.
+            let nunchuk = matches!(remote, Remote::Nunchuk | Remote::NunchukShake);
+            lines.push(format!("Extension = {}", if nunchuk { "Nunchuk" } else { "None" }));
+            if remote == Remote::Sideways {
+                lines.push("Options/Sideways Wiimote = True".to_string());
+            }
             // The pointer moves with the stick and stays where it is left,
             // and goes out of sight when the stick is left alone. The mouse
             // cursor is a place on the screen rather than a push, so on the
@@ -512,8 +653,8 @@ fn lines(console: Console, player: &Player, device: Option<&str>, emulated: bool
             lines.push("IR/Auto-Hide = True".to_string());
         }
     }
-    // The keyboard and mouse have no motors to bind.
-    if !keyboard {
+    // The keyboard and mouse have no motors to bind, nor has a DSU pad.
+    if !keyboard && player.pad.omoio_slot().is_none() {
         lines.push("Rumble/Motor = `Motor L` | `Motor R`".to_string());
     }
     lines
@@ -530,6 +671,7 @@ fn file(
     devices: &[Option<String>],
     emulated: &[bool],
     left: &[bool],
+    remote: Remote,
 ) -> String {
     let section = if console == Console::GameCube { "GCPad" } else { "Wiimote" };
     let sections: Vec<(String, Vec<String>)> = players
@@ -540,7 +682,7 @@ fn file(
         .map(|(at, player)| {
             let device = devices.get(at).and_then(Option::as_deref);
             let on = emulated.get(at).copied().unwrap_or(false);
-            (format!("{section}{}", at + 1), lines(console, player, device, on))
+            (format!("{section}{}", at + 1), lines(console, player, device, on, remote))
         })
         .collect();
     ini::replace_sections(before, &sections)
@@ -578,9 +720,9 @@ fn left_alone_in(console: Console, config: &Path) -> std::io::Result<Vec<bool>> 
 const REAL_REMOTE: u32 = 2;
 
 /// The same player in a profile of Dolphin's, for one game.
-fn profile(console: Console, player: &Player, device: Option<&str>) -> String {
+fn profile(console: Console, player: &Player, device: Option<&str>, remote: Remote) -> String {
     let mut text = "[Profile]\r\n".to_string();
-    for line in lines(console, player, device, true).into_iter().filter(|line| !line.starts_with("Source = ")) {
+    for line in lines(console, player, device, true, remote).into_iter().filter(|line| !line.starts_with("Source = ")) {
         text.push_str(&line);
         text.push_str("\r\n");
     }
@@ -666,8 +808,8 @@ fn every_game_file(console: Console) -> &'static str {
 /// `title_id` is the layout for every game: GCPadNew.ini or WiimoteNew.ini.
 /// A game's own goes in profiles its settings file names, for this
 /// console's games only, since every emulator is handed it. A Wii Remote is
-/// switched on for player 1, for every player whose pad is plugged in and
-/// for the keyboard player; one switched on with nothing to answer it would
+/// switched on for player 1, for every player whose pad is plugged in, for a
+/// friend and for the keyboard player; one switched on with nothing to answer it would
 /// look to a game like a player who never presses anything. With a player
 /// on the keyboard, Dolphin keeps the mouse cursor out of sight over the
 /// game (settings.rs, `hold_the_cursor`). A real Wii Remote, the Balance Board
@@ -689,12 +831,14 @@ fn every_game_file(console: Console) -> &'static str {
 /// in it, a game whose profile isn't read answers the pad all the same. The
 /// file is the layout for every game only between games: a game without a
 /// layout of its own has it written afresh before it starts
-/// (controllers.rs, `before_launch`).
-pub fn write(app: &AppHandle, console: Console, title_id: &str, players: &[Player]) -> Result<(), String> {
+/// (controllers.rs, `before_launch`), and with the Wii Remote held as that
+/// game has it, `remote`.
+pub fn write(app: &AppHandle, console: Console, title_id: &str, players: &[Player], remote: Remote) -> Result<(), String> {
     let config = config_dir(app)?;
     if !super::install::exe_path(app)?.is_file() {
         return Ok(());
     }
+    friend::is_served(players)?;
     let plugged = crate::pads::connected();
     let ids = |device: &str| usb_ids(device);
     let usable = |player: &Player| device(&player.pad, &ids).is_some();
@@ -704,7 +848,10 @@ pub fn write(app: &AppHandle, console: Console, title_id: &str, players: &[Playe
         .iter()
         .enumerate()
         .map(|(at, player)| {
-            at == 0 || player.pad.is_keyboard() || plugged.iter().any(|pad| pad.device == player.pad.device)
+            at == 0
+                || player.pad.is_keyboard()
+                || player.pad.omoio_slot().is_some()
+                || plugged.iter().any(|pad| pad.device == player.pad.device)
         })
         .collect();
     let failed = |_| "Couldn't save the controller settings for Dolphin.".to_string();
@@ -713,7 +860,7 @@ pub fn write(app: &AppHandle, console: Console, title_id: &str, players: &[Playe
     let every_game = |left: &[bool]| -> Result<(), String> {
         let path = config.join(every_game_file(console));
         let before = ini::read(&path).map_err(failed)?;
-        let after = file(console, &before, &players, &devices, &emulated, left);
+        let after = file(console, &before, &players, &devices, &emulated, left, remote);
         if after != before {
             ini::write(&path, &after).map_err(failed)?;
         }
@@ -745,7 +892,7 @@ pub fn write(app: &AppHandle, console: Console, title_id: &str, players: &[Playe
             continue;
         }
         let name = profile_name(game, at);
-        let text = profile(console, player, devices[at].as_deref());
+        let text = profile(console, player, devices[at].as_deref(), remote);
         ini::write(&profiles.join(format!("{name}.ini")), &text).map_err(failed)?;
         settings.push((format!("{key}Profile{}", at + 1), name));
         if console != Console::GameCube {
@@ -812,6 +959,121 @@ pub fn gamecube_ports_off(dolphin_ini: &str) -> Vec<String> {
         .filter(|&port| port_device(dolphin_ini, port) == STANDARD_PAD)
         .flat_map(|port| ["--config".to_string(), format!("Dolphin.Core.SIDevice{port}=0")])
         .collect()
+}
+
+/// Dolphin's arguments that have it read the pads Omoio serves, beside the
+/// player's own pad servers when they have those on: `[Server] Enabled` and
+/// `Entries`, each entry a name, an address and a port with colons between
+/// and a semicolon after (`SERVERS`, `SERVERS_ENABLED` and `ConfigChanged`,
+/// DualShockUDPClient.cpp; `DualShockUDPClient` is the system's name,
+/// Common/Config/Config.cpp line 165, Dolphin 2609a). `dsu_client_ini` is the
+/// player's DSUClient.ini, which is never written: `--config` holds for this
+/// run alone, as `gamecube_ports_off` says. Dolphin ends the value at a `=`
+/// (CommandLineParse.cpp), so a server of theirs with one in its name is
+/// left out rather than ending the list before Omoio's.
+pub fn friends_server(dsu_client_ini: &str, port: u16) -> Vec<String> {
+    let on = ini::get(dsu_client_ini, "Server", "Enabled")
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+    let theirs = if on { ini::get(dsu_client_ini, "Server", "Entries").unwrap_or_default() } else { String::new() };
+    let mut entries: String =
+        theirs.split(';').filter(|entry| !entry.trim().is_empty() && !entry.contains('=')).map(|entry| format!("{entry};")).collect();
+    entries.push_str(&format!("{SERVER_NAME}:127.0.0.1:{port};"));
+    [
+        "--config".to_string(),
+        "DualShockUDPClient.Server.Enabled=True".to_string(),
+        "--config".to_string(),
+        format!("DualShockUDPClient.Server.Entries={entries}"),
+    ]
+    .to_vec()
+}
+
+/// What the friend's place in a game plays with, in words for the host.
+pub fn friend_plays_with(console: Console, way: Way, remote: Remote) -> String {
+    let has = match (console, remote) {
+        (Console::GameCube, _) => "a GameCube controller",
+        (_, Remote::Nunchuk | Remote::NunchukShake) => "a Wii Remote and Nunchuk",
+        (_, Remote::Alone) => "a Wii Remote on its own",
+        (_, Remote::Sideways) => "a Wii Remote held sideways",
+    };
+    format!("Player {} has {has}.", pad_layout::friends_place(way) + 1)
+}
+
+/// Why the friend can't have their place in this game, when the player has
+/// set it up in Dolphin so that Omoio's binding wouldn't be used
+/// (`taken`). `own` is whether the game has a layout of its own in Omoio.
+pub fn taken_in_dolphin(app: &AppHandle, console: Console, title_id: &str, way: Way, own: bool) -> Result<(), String> {
+    const UNREAD: &str = "Couldn't read Dolphin's settings. Try again in a moment.";
+    let config = config_dir(app)?;
+    let left = left_alone_in(console, &config).map_err(|_| UNREAD)?;
+    let game_settings = match game_id(title_id) {
+        Some(game) => {
+            let file = super::install::user_dir(app)?.join("GameSettings").join(format!("{game}.ini"));
+            ini::read(&file).map_err(|_| UNREAD)?
+        }
+        None => String::new(),
+    };
+    let profiles = config.join("Profiles").join(profile_kind(console).0);
+    let there = |name: &str| profiles.join(name).is_dir() || profiles.join(format!("{name}.ini")).is_file();
+    match taken(console, pad_layout::friends_place(way), &left, &game_settings, own, &there) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
+/// `left` is `left_alone`'s answer and `there` whether Dolphin finds a
+/// profile of that name. A game's own settings win over the files Omoio
+/// writes for every game, so with no layout of the game's own (`own`) they
+/// decide:
+///
+/// - A profile named for the friend's place, or for a player before it.
+///   Dolphin reads every player from one file in memory, and loading a
+///   profile puts that one in its place, so the players after it find no
+///   section of theirs (`InputConfig::LoadConfig`, InputCommon/
+///   InputConfig.cpp lines 70 to 95, Dolphin 2609a). One it can't find is
+///   skipped.
+/// - The remote switched off or to a real one (`WiimoteSource0` on).
+///
+/// With a layout of the game's own, Omoio writes both of those itself. What
+/// is in a GameCube port (`PadType0` on) it never writes there.
+fn taken(
+    console: Console,
+    place: usize,
+    left: &[bool],
+    game_settings: &str,
+    own: bool,
+    there: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    let number = place + 1;
+    let gamecube = console == Console::GameCube;
+    let set = |key: String| ini::get(game_settings, "Controls", &key);
+    let another_device = set(format!("PadType{place}")).is_some_and(|device| device.parse() != Ok(STANDARD_PAD));
+    if gamecube && (left.get(place) == Some(&true) || another_device) {
+        return Some(format!(
+            "GameCube port {number} has another device in Dolphin, so your friend can't have that place. \
+             Choose a standard controller there in Dolphin's settings, then try again."
+        ));
+    }
+    if left.get(place) == Some(&true) {
+        return Some(format!(
+            "Player {number} is on a real Wii Remote in Dolphin, so your friend can't have that place. \
+             Choose an emulated one there in Dolphin's settings, then try again."
+        ));
+    }
+    if own {
+        return None;
+    }
+    let (_, key) = profile_kind(console);
+    let named = (0..=place).find(|at| {
+        let names = set(format!("{key}Profile{}", at + 1)).unwrap_or_default();
+        names.split(',').map(str::trim).any(|name| !name.is_empty() && there(name))
+    });
+    let source = set(format!("WiimoteSource{place}")).filter(|source| !gamecube && source != "1");
+    let set_up = named.or(source.map(|_| place))?;
+    Some(format!(
+        "Player {} is set up in Dolphin for this game, so your friend can't be player {number}. \
+         Set up the game's controllers on the Controller screen instead, then try again.",
+        set_up + 1
+    ))
 }
 
 /// Takes a game's own layout out of Dolphin: its profiles and the settings
@@ -1049,7 +1311,7 @@ mod tests {
     fn an_xbox_pad_on_the_wii_is_a_remote_with_a_nunchuk() {
         let player = Player::on(crate::pads::xinput_slot(0));
         let devices = [device(&player.pad, &no_ids)];
-        let text = file(Console::Wii, "", &[player], &devices, &[true], &[]);
+        let text = file(Console::Wii, "", &[player], &devices, &[true], &[], Remote::Nunchuk);
         assert_eq!(
             text,
             "[Wiimote1]\r\n\
@@ -1090,7 +1352,7 @@ mod tests {
     fn an_xbox_pad_on_the_gamecube_follows_dolphins_own_gamepad_profile() {
         let player = Player::on(crate::pads::xinput_slot(1));
         let devices = [device(&player.pad, &no_ids)];
-        let text = file(Console::GameCube, "", &[player], &devices, &[true], &[]);
+        let text = file(Console::GameCube, "", &[player], &devices, &[true], &[], Remote::Nunchuk);
         assert_eq!(
             text,
             "[GCPad1]\r\n\
@@ -1132,7 +1394,7 @@ mod tests {
         assert_eq!(left, [false, true, false, false]);
         let players = vec![Player::on(crate::pads::xinput_slot(0)), Player::on(crate::pads::xinput_slot(1))];
         let devices: Vec<Option<String>> = players.iter().map(|player| device(&player.pad, &no_ids)).collect();
-        let after = file(Console::Wii, before, &players, &devices, &[true, true], &left);
+        let after = file(Console::Wii, before, &players, &devices, &[true, true], &left, Remote::Nunchuk);
         assert!(after.starts_with("[Wiimote1]\r\nDevice = XInput/0/Gamepad\r\n"), "{after}");
         assert!(
             after.ends_with("[Wiimote2]\r\nSource = 2\r\nButtons/A = `Click 0`\r\n[BalanceBoard]\r\nSource = 2\r\n"),
@@ -1163,7 +1425,7 @@ mod tests {
         let (players, devices) = on_a_dualsense();
         assert!(!has_sections(""), "before Dolphin first started");
         let left = left_alone(Console::Wii, "");
-        let text = file(Console::Wii, "", &players, &devices, &[true], &left);
+        let text = file(Console::Wii, "", &players, &devices, &[true], &left, Remote::Nunchuk);
         assert!(has_sections(&text));
         assert!(text.starts_with("[Wiimote1]\r\nDevice = SDL/0/DualSense Wireless Controller\r\nButtons/A = `Button A`\r\n"), "{text}");
         assert!(!text.contains("Click"), "{text}");
@@ -1176,7 +1438,7 @@ mod tests {
         let before = "[Wiimote1]\r\nDevice = DInput/0/Keyboard Mouse\r\nButtons/A = `Click 0`\r\nButtons/B = `Click 1`\r\n\
                       [Wiimote2]\r\nDevice = \r\n[BalanceBoard]\r\nDevice = DInput/0/Keyboard Mouse\r\nSource = 2\r\n";
         let (players, devices) = on_a_dualsense();
-        let after = file(Console::Wii, before, &players, &devices, &[true], &left_alone(Console::Wii, before));
+        let after = file(Console::Wii, before, &players, &devices, &[true], &left_alone(Console::Wii, before), Remote::Nunchuk);
         assert!(after.starts_with("[Wiimote1]\r\nDevice = SDL/0/DualSense Wireless Controller\r\n"), "{after}");
         assert!(!after.contains("Click 0"), "{after}");
         assert!(after.ends_with("[BalanceBoard]\r\nDevice = DInput/0/Keyboard Mouse\r\nSource = 2\r\n"), "{after}");
@@ -1282,7 +1544,7 @@ mod tests {
     fn the_keyboard_on_the_wii_is_a_remote_with_a_nunchuk_and_the_mouse_points() {
         let player = Player::on(Pad::keyboard());
         let devices = [device(&player.pad, &no_ids)];
-        let text = file(Console::Wii, "", &[player], &devices, &[true], &[]);
+        let text = file(Console::Wii, "", &[player], &devices, &[true], &[], Remote::Nunchuk);
         let mouse = |axis: &str| format!("smooth(min(`RelativeMouse {axis}` * 0.125, 1), 0.01, 0.05)");
         assert_eq!(
             text,
@@ -1323,7 +1585,7 @@ mod tests {
     #[test]
     fn the_mouse_turns_the_gamecube_c_stick_at_the_players_speed() {
         let player = Player::on(Pad::keyboard());
-        let lines = lines(Console::GameCube, &player, Some(KEYBOARD_MOUSE), true);
+        let lines = lines(Console::GameCube, &player, Some(KEYBOARD_MOUSE), true, Remote::Nunchuk);
         let has = |line: &str| lines.contains(&line.to_string());
         assert!(has("Device = DInput/0/Keyboard Mouse"), "{lines:?}");
         assert!(has("C-Stick/Up = smooth(min(`RelativeMouse Y-` * 0.125, 1), 0.01, 0.05)"), "{lines:?}");
@@ -1333,7 +1595,7 @@ mod tests {
         assert!(has("Triggers/R-Analog = `G`"), "{lines:?}");
         assert!(!lines.iter().any(|line| line.starts_with("Rumble")), "{lines:?}");
         let slower = Player::on(Pad::keyboard()).with_mouse(50);
-        let lines = super::lines(Console::GameCube, &slower, Some(KEYBOARD_MOUSE), true);
+        let lines = super::lines(Console::GameCube, &slower, Some(KEYBOARD_MOUSE), true, Remote::Nunchuk);
         assert!(
             lines.contains(&"C-Stick/Down = smooth(min(`RelativeMouse Y+` * 0.0625, 1), 0.01, 0.05)".to_string()),
             "{lines:?}"
@@ -1348,7 +1610,7 @@ mod tests {
             ("LS Y+".to_string(), "KeyW ArrowUp".to_string()),
         ]);
         let player = Player::with_buttons(Pad::keyboard(), buttons);
-        let lines = lines(Console::GameCube, &player, Some(KEYBOARD_MOUSE), true);
+        let lines = lines(Console::GameCube, &player, Some(KEYBOARD_MOUSE), true, Remote::Nunchuk);
         assert!(lines.contains(&"Buttons/A = `SPACE` | `Click 4`".to_string()), "{lines:?}");
         assert!(lines.contains(&"Buttons/Z = pulse(`RelativeMouse Z+`, 0.1)".to_string()), "{lines:?}");
         assert!(lines.contains(&"Main Stick/Up = `W` | `UP`".to_string()), "{lines:?}");
@@ -1358,10 +1620,10 @@ mod tests {
     fn a_pad_player_next_to_a_keyboard_player_is_written_as_before() {
         let pad_alone = vec![Player::on(crate::pads::xinput_slot(0))];
         let alone_devices: Vec<Option<String>> = pad_alone.iter().map(|p| device(&p.pad, &no_ids)).collect();
-        let alone = file(Console::Wii, "", &pad_alone, &alone_devices, &[true], &[]);
+        let alone = file(Console::Wii, "", &pad_alone, &alone_devices, &[true], &[], Remote::Nunchuk);
         let players = vec![Player::on(crate::pads::xinput_slot(0)), Player::on(Pad::keyboard())];
         let devices: Vec<Option<String>> = players.iter().map(|p| device(&p.pad, &no_ids)).collect();
-        let both = file(Console::Wii, "", &players, &devices, &[true, true], &[]);
+        let both = file(Console::Wii, "", &players, &devices, &[true, true], &[], Remote::Nunchuk);
         assert!(both.starts_with(&alone), "{both}");
         assert!(both[alone.len()..].starts_with("[Wiimote2]\r\nDevice = DInput/0/Keyboard Mouse\r\n"), "{both}");
     }
@@ -1380,7 +1642,7 @@ mod tests {
     fn a_players_own_buttons_are_followed() {
         let buttons = BTreeMap::from([("South".to_string(), "East".to_string())]);
         let player = Player::with_buttons(crate::pads::xinput_slot(0), buttons);
-        let lines = lines(Console::Wii, &player, Some("XInput/0/Gamepad"), true);
+        let lines = lines(Console::Wii, &player, Some("XInput/0/Gamepad"), true, Remote::Nunchuk);
         assert!(lines.contains(&"Buttons/A = `Button B`".to_string()));
     }
 
@@ -1465,6 +1727,198 @@ mod tests {
         assert_eq!(without_own_profiles(text, Console::GameCube, "SSPP52"), text);
     }
 
+    /// A friend beside a host on an Xbox pad, as `write` works them out.
+    fn beside_a_friend(console: Console, before: &str, remote: Remote) -> String {
+        let players = [Player::on(crate::pads::xinput_slot(0)), Player::on(Pad::omoio(1))];
+        let devices: Vec<Option<String>> = players.iter().map(|player| device(&player.pad, &no_ids)).collect();
+        file(console, before, &players, &devices, &[true, true], &[], remote)
+    }
+
+    /// Player 2's section of a file.
+    fn second(text: &str) -> &str {
+        &text[text.find("2]\r\n").unwrap() + 4..]
+    }
+
+    #[test]
+    fn a_friend_on_the_wii_is_a_remote_with_a_nunchuk_on_omoios_pad() {
+        let text = beside_a_friend(Console::Wii, "", Remote::Nunchuk);
+        assert_eq!(
+            second(&text),
+            "Device = DSUClient/1/Omoio\r\n\
+             Buttons/A = `Cross`\r\n\
+             Buttons/B = `Circle`\r\n\
+             Buttons/1 = `L1`\r\n\
+             Buttons/2 = `L3`\r\n\
+             Buttons/- = `Share`\r\n\
+             Buttons/+ = `Options`\r\n\
+             D-Pad/Up = `Pad N`\r\n\
+             D-Pad/Down = `Pad S`\r\n\
+             D-Pad/Left = `Pad W`\r\n\
+             D-Pad/Right = `Pad E`\r\n\
+             IR/Up = `Right Y+`\r\n\
+             IR/Down = `Right Y-`\r\n\
+             IR/Left = `Right X-`\r\n\
+             IR/Right = `Right X+`\r\n\
+             Shake/X = `R1`\r\n\
+             Shake/Y = `R1`\r\n\
+             Shake/Z = `R1`\r\n\
+             Swing/Forward = `R2`\r\n\
+             Nunchuk/Buttons/C = `Triangle`\r\n\
+             Nunchuk/Buttons/Z = `Square` | `L2`\r\n\
+             Nunchuk/Stick/Up = `Left Y+`\r\n\
+             Nunchuk/Stick/Down = `Left Y-`\r\n\
+             Nunchuk/Stick/Left = `Left X-`\r\n\
+             Nunchuk/Stick/Right = `Left X+`\r\n\
+             Source = 1\r\n\
+             Extension = Nunchuk\r\n\
+             IR/Relative Input = True\r\n\
+             IR/Auto-Hide = True\r\n"
+        );
+    }
+
+    #[test]
+    fn a_friend_on_the_gamecube_has_every_button_and_both_triggers() {
+        let text = beside_a_friend(Console::GameCube, "", Remote::Nunchuk);
+        assert_eq!(
+            second(&text),
+            "Device = DSUClient/1/Omoio\r\n\
+             Buttons/A = `Cross`\r\n\
+             Buttons/B = `Circle`\r\n\
+             Buttons/X = `Square`\r\n\
+             Buttons/Y = `Triangle`\r\n\
+             Buttons/Z = `R1`\r\n\
+             Buttons/Start = `Options`\r\n\
+             Main Stick/Up = `Left Y+`\r\n\
+             Main Stick/Down = `Left Y-`\r\n\
+             Main Stick/Left = `Left X-`\r\n\
+             Main Stick/Right = `Left X+`\r\n\
+             C-Stick/Up = `Right Y+`\r\n\
+             C-Stick/Down = `Right Y-`\r\n\
+             C-Stick/Left = `Right X-`\r\n\
+             C-Stick/Right = `Right X+`\r\n\
+             Triggers/L = `L2`\r\n\
+             Triggers/R = `R2`\r\n\
+             Triggers/L-Analog = `L2`\r\n\
+             Triggers/R-Analog = `R2`\r\n\
+             D-Pad/Up = `Pad N`\r\n\
+             D-Pad/Down = `Pad S`\r\n\
+             D-Pad/Left = `Pad W`\r\n\
+             D-Pad/Right = `Pad E`\r\n\
+             Main Stick/Calibration = 100.00\r\n\
+             C-Stick/Calibration = 100.00\r\n"
+        );
+    }
+
+    #[test]
+    fn a_friend_holds_the_remote_as_the_host_has_it_for_the_game() {
+        for remote in [Remote::NunchukShake, Remote::Alone, Remote::Sideways] {
+            let text = beside_a_friend(Console::Wii, "", remote);
+            // The host's own section with the pad's other names, and no motor.
+            let host = &text["[Wiimote1]\r\n".len()..text.find("[Wiimote2]").unwrap()];
+            let mut hers = host.replace("XInput/0/Gamepad", "DSUClient/1/Omoio");
+            for (theirs, name) in [
+                ("Button A", "Cross"), ("Button B", "Circle"), ("Button X", "Square"), ("Button Y", "Triangle"),
+                ("Shoulder L", "L1"), ("Shoulder R", "R1"), ("Trigger L", "L2"), ("Trigger R", "R2"),
+                ("Thumb L", "L3"), ("Thumb R", "R3"), ("`Back`", "`Share`"), ("`Start`", "`Options`"),
+                ("Rumble/Motor = `Motor L` | `Motor R`\r\n", ""),
+            ] {
+                hers = hers.replace(theirs, name);
+            }
+            assert_eq!(second(&text), hers, "{remote:?}");
+        }
+    }
+
+    #[test]
+    fn with_the_friend_gone_the_file_is_what_it_was() {
+        let host = [Player::on(crate::pads::xinput_slot(0)), Player::on(crate::pads::xinput_slot(1))];
+        let devices: Vec<Option<String>> = host.iter().map(|player| device(&player.pad, &no_ids)).collect();
+        for console in [Console::Wii, Console::GameCube] {
+            let write = |before: &str| file(console, before, &host, &devices, &[true, false], &[], Remote::Nunchuk);
+            let before = write("[BalanceBoard]\r\nSource = 2\r\n");
+            let with_her = beside_a_friend(console, &before, Remote::Nunchuk);
+            assert_ne!(with_her, before);
+            assert_eq!(write(&with_her), before);
+        }
+    }
+
+    #[test]
+    fn two_who_take_turns_are_player_one_on_the_pad_they_pass() {
+        let player = Player::on(Pad::omoio(0));
+        let lines = lines(Console::Wii, &player, device(&player.pad, &no_ids).as_deref(), true, Remote::Nunchuk);
+        assert_eq!(lines[0], "Device = DSUClient/0/Omoio");
+        // By the stick, for a host on the mouse too: Omoio turns it with that.
+        assert!(lines.contains(&"IR/Relative Input = True".to_string()));
+        assert!(stand_in(&[player.clone()], &[crate::pads::xinput_slot(0)], &|p| device(&p.pad, &no_ids).is_some()) == [player]);
+        // Everything a player can be given but Guide has a name there.
+        for place in pad_layout::INPUTS {
+            assert_eq!(served_control(place).is_some(), place != "Guide", "{place}");
+        }
+    }
+
+    #[test]
+    fn omoios_pads_are_asked_for_beside_the_players_own() {
+        let entries = |ini: &str| {
+            let args = friends_server(ini, 26762);
+            assert_eq!(args[..3], ["--config", "DualShockUDPClient.Server.Enabled=True", "--config"]);
+            args[3].strip_prefix("DualShockUDPClient.Server.Entries=").unwrap().to_string()
+        };
+        const OURS: &str = "Omoio:127.0.0.1:26762;";
+        assert_eq!(entries(""), OURS);
+        let theirs = "Entries = DS4:127.0.0.1:26760;Phone:192.168.1.5:26760;\r\n";
+        assert_eq!(entries(&format!("[Server]\r\nEnabled = False\r\n{theirs}")), OURS, "off, so they stay off");
+        assert_eq!(entries(&format!("[Server]\r\n{theirs}")), OURS, "off as it ships");
+        assert_eq!(
+            entries(&format!("[Server]\r\nEnabled = True\r\n{theirs}")),
+            format!("DS4:127.0.0.1:26760;Phone:192.168.1.5:26760;{OURS}")
+        );
+        let odd = "[Server]\r\nEnabled = True\r\nEntries = a=b:127.0.0.1:1;DS4:127.0.0.1:26760\r\n";
+        assert_eq!(entries(odd), format!("DS4:127.0.0.1:26760;{OURS}"));
+    }
+
+    #[test]
+    fn a_place_set_up_in_dolphin_is_never_given_to_a_friend() {
+        let there = |name: &str| ["Mine", "Omoio SSPP52 1"].contains(&name);
+        let asked = |console, place, left: &[bool], game: &str, own| taken(console, place, left, game, own, &there);
+        let (wii, cube) = (Console::Wii, Console::GameCube);
+        assert_eq!(asked(wii, 1, &[false; 4], "", false), None);
+
+        let real = [false, true, false, false];
+        assert!(asked(wii, 1, &real, "", true).unwrap().contains("Player 2 is on a real Wii Remote"));
+        assert_eq!(asked(wii, 0, &real, "", true), None, "player 1 can still be passed");
+        assert!(asked(cube, 1, &real, "", true).unwrap().contains("GameCube port 2"));
+
+        // Player 1's profile leaves player 2 without a section too.
+        let first = "[Controls]\r\nWiimoteProfile1 = Mine\r\n";
+        let why = asked(wii, 1, &[false; 4], first, false).unwrap();
+        assert!(why.starts_with("Player 1 is set up in Dolphin for this game, so your friend can't be player 2."), "{why}");
+        assert!(asked(wii, 0, &[false; 4], first, false).is_some());
+        let second = "[Controls]\r\nWiimoteProfile2 = Gone, Mine\r\n";
+        assert!(asked(wii, 1, &[false; 4], second, false).unwrap().starts_with("Player 2 is set up"));
+        assert_eq!(asked(wii, 0, &[false; 4], second, false), None, "read after player 1");
+        assert_eq!(asked(cube, 1, &[false; 4], second, false), None, "the other console's");
+        let gone = "[Controls]\r\nWiimoteProfile2 = Gone\r\n";
+        assert_eq!(asked(wii, 1, &[false; 4], gone, false), None, "Dolphin skips it");
+
+        let off = "[Controls]\r\nWiimoteSource1 = 0\r\n";
+        assert!(asked(wii, 1, &[false; 4], off, false).is_some());
+        assert_eq!(asked(wii, 1, &[false; 4], "[Controls]\r\nWiimoteSource1 = 1\r\n", false), None);
+
+        // Omoio's own layout for the game, which it writes the friend into.
+        let ours = "[Controls]\r\nWiimoteProfile1 = Omoio SSPP52 1\r\nWiimoteSource1 = 0\r\n";
+        assert_eq!(asked(wii, 1, &[false; 4], ours, true), None);
+        let mat = "[Controls]\r\nPadType1 = 9\r\n";
+        assert!(asked(cube, 1, &[false; 4], mat, true).unwrap().contains("GameCube port 2"));
+        assert_eq!(asked(wii, 1, &[false; 4], mat, true), None);
+    }
+
+    #[test]
+    fn the_host_is_told_what_the_friend_plays_with() {
+        let says = |console, way, remote| friend_plays_with(console, way, remote);
+        assert_eq!(says(Console::Wii, Way::Two, Remote::Nunchuk), "Player 2 has a Wii Remote and Nunchuk.");
+        assert_eq!(says(Console::Wii, Way::Turns, Remote::Sideways), "Player 1 has a Wii Remote held sideways.");
+        assert_eq!(says(Console::GameCube, Way::Two, Remote::Alone), "Player 2 has a GameCube controller.");
+    }
+
     #[test]
     fn a_wii_game_starts_with_the_standard_gamecube_pads_unplugged() {
         // Dolphin's own defaults: a pad in the first port only.
@@ -1492,5 +1946,47 @@ mod tests {
         assert_eq!(ini::get(&text, "Core", "SIDevice1").as_deref(), Some("5"), "a Game Boy Advance the user chose");
         assert_eq!(ini::get(&text, "Core", "SIDevice3").as_deref(), Some("6"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_remote_is_held_as_the_game_has_it() {
+        let player = Player::on(Pad { device: "XInput Pad #1".into(), name: "Xbox".into(), handler: "XInput".into(), family: "xbox".into() });
+        let with = |remote| super::lines(Console::Wii, &player, Some("XInput/0/Gamepad"), true, remote);
+        let has = |lines: &[String], line: &str| lines.iter().any(|found| found == line);
+
+        let shake = with(Remote::NunchukShake);
+        assert!(has(&shake, "Nunchuk/Shake/X = `Thumb R`"));
+        let without: Vec<String> = shake.into_iter().filter(|line| !line.starts_with("Nunchuk/Shake/")).collect();
+        assert_eq!(without, with(Remote::Nunchuk), "nothing else moves");
+
+        let sideways = with(Remote::Sideways);
+        assert!(has(&sideways, "Extension = None"));
+        assert!(has(&sideways, "Options/Sideways Wiimote = True"));
+        assert!(has(&sideways, "Buttons/2 = `Button A`"));
+        assert!(has(&sideways, "D-Pad/Up = `Pad N` | `Left Y+`"));
+
+        for remote in [Remote::Alone, Remote::Sideways] {
+            let lines = with(remote);
+            assert!(!lines.iter().any(|line| line.starts_with("Nunchuk/")));
+            let mut keys: Vec<&str> = lines.iter().filter_map(|line| line.split_once(" = ")).map(|(key, _)| key).collect();
+            let all = keys.len();
+            keys.sort();
+            keys.dedup();
+            assert_eq!(keys.len(), all, "each of Dolphin's settings once");
+        }
+    }
+
+    #[test]
+    fn every_place_with_a_name_is_bound() {
+        for choice in REMOTE_CHOICES {
+            let remote = Remote::chosen(Some(choice));
+            let mut named: Vec<&str> = remote.button_names().iter().map(|(place, _)| *place).collect();
+            let mut bound: Vec<&str> = remote.keys().iter().flat_map(|(_, places)| places.iter().copied()).collect();
+            named.sort();
+            bound.sort();
+            bound.dedup();
+            assert_eq!(named, bound, "{choice}");
+        }
+        assert_eq!(Remote::chosen(None), Remote::Nunchuk);
     }
 }

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Playing with a friend</title>
+  </head>
+  <body>
+    <div id="visit">
+      <header class="visit-bar"></header>
+      <main class="visit-view">
+        <!-- The last picture, while a new connection has none yet. -->
+        <canvas class="visit-last" aria-hidden="true"></canvas>
+        <video muted autoplay playsinline disablepictureinpicture aria-label="The game"></video>
+        <div class="visit-over" role="status" hidden></div>
+        <p class="visit-note" role="status"></p>
+      </main>
+    </div>
+    <audio autoplay></audio>
+    <script type="module" src="/visit.ts"></script>
+  </body>
+</html>

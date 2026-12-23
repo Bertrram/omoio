@@ -1,18 +1,16 @@
+import { sizeText } from "../sizeText";
 import {
   cancelUpdate,
   gameUpdates,
   installUpdate,
   listGames,
+  onSavesBackupFailed,
   onUpdateProgress,
   type GameUpdate,
   type UpdateProgress,
 } from "../api";
 import { store } from "../state";
-
-function formatSize(bytes: number): string {
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
+import { openSheet } from "./sheet";
 
 /// Whether version `a` comes after `b`, piece by piece as numbers, the same
 /// way the backend compares them: 01.10 comes after 01.09.
@@ -51,24 +49,14 @@ export async function openUpdates(
   // The version the game's own files are, which is where a first update
   // starts from.
   const shipped = store.get().games?.find((g) => g.title_id === titleId)?.version ?? "";
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet wide";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
+  const { sheet, close: takeAway } = openSheet("Official updates", close, "wide");
 
   let busy = false;
   let startedAt = 0;
   function close() {
     if (busy) return;
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
+    takeAway();
   }
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
 
   function showProgress(target: GameUpdate, progress: UpdateProgress | null) {
     const pct =
@@ -99,7 +87,7 @@ export async function openUpdates(
       ? ""
       : progress.installing
         ? `Installing version ${progress.version}…`
-        : `Downloading ${formatSize(progress.bytes)} of ${formatSize(progress.total)}`;
+        : `Downloading ${sizeText(progress.bytes)} of ${sizeText(progress.total)}`;
     sheet.querySelector<HTMLElement>("#update-left")!.textContent = progress
       ? timeLeft(startedAt, progress.bytes, progress.total)
       : "";
@@ -112,9 +100,14 @@ export async function openUpdates(
     busy = true;
     startedAt = 0;
     showProgress(update, null);
+    let notCopied = "";
     const unlisten = await onUpdateProgress((progress) => {
       if (!startedAt) startedAt = Date.now();
       showProgress(update, progress);
+    });
+    const unlistenCopy = await onSavesBackupFailed(() => {
+      notCopied =
+        " Omoio couldn't copy your saved games first. Close the game, check that the drive has room, then press Back up now under Saved games before you play.";
     });
     try {
       await installUpdate(titleId, update);
@@ -122,7 +115,7 @@ export async function openUpdates(
       store.setGames(await listGames());
       busy = false;
       onChanged();
-      await show(`Version ${update.version} installed.`);
+      await show(`Version ${update.version} installed.${notCopied}`);
     } catch (err) {
       busy = false;
       // Every update that finished before this one stays installed, and the
@@ -137,9 +130,10 @@ export async function openUpdates(
           : typeof err === "string"
             ? err
             : "Couldn't install that update.";
-      await show(message);
+      await show(message + notCopied);
     } finally {
       unlisten();
+      unlistenCopy();
     }
   }
 
@@ -215,8 +209,8 @@ export async function openUpdates(
       );
       detail.textContent =
         needed.length > 1
-          ? `${needed.length} updates to install, ${formatSize(needed.reduce((sum, u) => sum + u.size, 0))} in all · needs firmware ${update.firmware}`
-          : `${formatSize(update.size)} · needs firmware ${update.firmware}`;
+          ? `${needed.length} updates to install, ${sizeText(needed.reduce((sum, u) => sum + u.size, 0))} in all · needs firmware ${update.firmware}`
+          : `${sizeText(update.size)} · needs firmware ${update.firmware}`;
       left.append(name, detail);
 
       const right = document.createElement("div");

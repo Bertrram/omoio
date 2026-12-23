@@ -1,0 +1,963 @@
+{
+  "about": "Made by test/vectors.mjs. Both the server and Omoio are tested against it. Bytes are in hexadecimal.",
+  "ticket": "adf2943460cc11dcb68cc1c268bfb676",
+  "room": 20023,
+  "requests": [
+    {
+      "name": "Open",
+      "size": 20,
+      "hex": "4f4d0101adf2943460cc11dcb68cc1c268bfb676"
+    },
+    {
+      "name": "Wait, has none",
+      "size": 21,
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb67600"
+    },
+    {
+      "name": "Wait, has one",
+      "size": 21,
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb67601"
+    },
+    {
+      "name": "Wait, has two",
+      "size": 21,
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb67602"
+    },
+    {
+      "name": "Join",
+      "size": 118,
+      "hex": "4f4d0103adf2943460cc11dcb68cc1c268bfb676374e729a2bdd81bda0e18903aecace98548bdc9dcb9b4912df34730f59d3f53937e841b520ecafc0d5ca994d48519c9eaa1909d7021e761cc0ef2cf077e867958b202080ed7078781002205ecea28e65a2d102ca06b27188a301077b991721017fd4"
+    },
+    {
+      "name": "Answer",
+      "size": 340,
+      "hex": "4f4d0104adf2943460cc11dcb68cc1c268bfb6760ed80d33daaf1ccde2ecbe2f279fd71e54a71e9829c8cdce351dd56305de371e3f8b5847f910e351e9952bd5bf485547dc381d1994ed52f57f2ba28b0fe4f09b0771ffdddd8a121a4d2b49d4895f1dda37009401fc5270cb20f9e3df8d28c9029549f35957877373f44cff4a46296df33a86b6d3c62d47cbdd12e459e019f665419d40e557a77cb5f88f88971a8be2c316d7bf02568cfcb2529389bd60ddba40f56eda51c99af79cf1d44d736bd591a49ce33d68637ca8408ba02158c8d94a807f98b06da4b3342381c99dfc10a7eb710cbbc62051c15fd272e77f69d6c50fd513b6c1d183eeb3cff8802ea5eda7bbac2dc664b4a5f6c1f500cd751247d7ed0e07f2cf996edbacd509820f83c8df7d4d338334838a78911dc1caba984dc3061852d2f27d8aae9ee5d951026c7311859beb0d5442119779723fb651784cd23481"
+    },
+    {
+      "name": "Prove",
+      "size": 164,
+      "hex": "4f4d0105adf2943460cc11dcb68cc1c268bfb676216acee6f5cb359050c67e78e3015f738db5708f398db4d9fbebce5f3178b329b7e5a8856218f1a9759c41171df425b62b4028029315a17f75fbbe67bbbfa7b71234075ae4a1e77316cf2d8000974581a343b9ebbca7e3d1db83394c30f221626f594e4f0de63902349a5ea5781213215813919f92a4d86d127466e3d07e8be38ce9f457bf32e6b26cf27986b861dd84"
+    },
+    {
+      "name": "Invite",
+      "size": 468,
+      "hex": "4f4d0106adf2943460cc11dcb68cc1c268bfb6764214f8d29475b4481c5ce35dee7eb128addd197a3586ce9647633a52135f490eb6ea21a19ddce837c5f2f76347c5ae685cbff31add97a16b1e97479cfcf853e4eea21cfe4c437344af8f9d899b1543e700697e425f8275064a4588033f07c120ec9b3d8f3155a6db044c6252e50ef35bf03f37ef7975ba4c56739e4783fa788cc46e6ead2917bd7b59c520b6b7ef86076da2269fa63b398c36659b59c89fc875df6e5628aca44c89dcf996f69148ece3213e491e964db58636cb0bc4d80e6f82faa14be7a88dfa652858ca26884f81ebcfaa8272bdbdd2b5d6a350586b799a23fad2964ad377c1d8b1fe644c3c6c7aa410c4659e608a9770c74b3414c5d3f0e2952c9a4875f7576f931153f692ec8c643d1dcfb5c26dfa985098b12c95338f9e97a24ffda31b2f386da191d4481c983408988f3ee709b2233043d2412b4c625f32065d3657f97fccc89659cecf85177110d5e4639d0fab3680980ddc72400ea18b39c6a70240f5b93e283dde2fff896cc341a2a8f077edd661b5150c06b5eb372b8029179a2b8e9025dec5d7fe1606ab0d26d7d7fd26e5c1c14a1f3c93fce8475e51bb616a24c648571b57b83dae6b597ddccdbeb088b734e5b8da8ddf7d46ad"
+    },
+    {
+      "name": "Reply",
+      "size": 468,
+      "hex": "4f4d0107adf2943460cc11dcb68cc1c268bfb67697f110b6363869d3a227957c8ccdd8b1f3223d6cabec6eb35d7c63b2c1cd35f4e31f0f5ee78e351893812a1ddd534a32ca2687c5e2107a5e98fc64763c3d8ed34fa431ee61ab579e7ad6959a1091a367717f118ee649751be55f3c63720eb33581de63be233338d24af4c5f2dde37095ef614847fcd85db204feed58e7ec37f4ad38b834e333016224de3ad2fd4092bd8b4160acc08fe70c4e2a1e5837f8b52384944bd2007dcd23ab8af705b406cd4477f798534165cfb0ba5c1413e01e444d92bd1149cb3234f45a74c52439ca4af2c5f8ac64df8466b667356658fdd93733ad7d24bbabebdfde71c9e32254270d8bf229f646122aaf716c88c41ead18c4ef0ad2b125e0c487ace4f1534b12fe3146383e6bc4a57eb3ce1ccbe0eca647991110cc5f62401045d3dc7ddee6086f4107dd0b9abc022d619042784972d3cb6cc5ae2cc912222c07f959ef9c501176c2ed785445e4045329583572ac34cbcf42e2de090fc353a30bccca20a40225a58704c0133cb7073ce31d2957cbc4d958f7b16d2960099a3f4ba0e77ef59d6e5095ed317d78df35026b36832a698a1a168ab1ab316d411e571f127d75bc2eb757e15a279d09773978099fb0fba94541231dea"
+    },
+    {
+      "name": "End, finished",
+      "size": 21,
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb67600"
+    },
+    {
+      "name": "End, wrong code",
+      "size": 21,
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb67602"
+    },
+    {
+      "name": "End, not let in",
+      "size": 21,
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb67603"
+    },
+    {
+      "name": "End, left",
+      "size": 21,
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb67604"
+    }
+  ],
+  "refused_requests": [
+    {
+      "name": "Open, one byte short",
+      "hex": "4f4d0101adf2943460cc11dcb68cc1c268bfb6",
+      "refused": true,
+      "server_says": "404"
+    },
+    {
+      "name": "Open, one byte long",
+      "hex": "4f4d0101adf2943460cc11dcb68cc1c268bfb67600",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Wait, has none, one byte short",
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb676",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Wait, has none, one byte long",
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb6760000",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Wait, has one, one byte short",
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb676",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Wait, has one, one byte long",
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb6760100",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Wait, has two, one byte short",
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb676",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Wait, has two, one byte long",
+      "hex": "4f4d0102adf2943460cc11dcb68cc1c268bfb6760200",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Join, one byte short",
+      "hex": "4f4d0103adf2943460cc11dcb68cc1c268bfb676374e729a2bdd81bda0e18903aecace98548bdc9dcb9b4912df34730f59d3f53937e841b520ecafc0d5ca994d48519c9eaa1909d7021e761cc0ef2cf077e867958b202080ed7078781002205ecea28e65a2d102ca06b27188a301077b991721017f",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Join, one byte long",
+      "hex": "4f4d0103adf2943460cc11dcb68cc1c268bfb676374e729a2bdd81bda0e18903aecace98548bdc9dcb9b4912df34730f59d3f53937e841b520ecafc0d5ca994d48519c9eaa1909d7021e761cc0ef2cf077e867958b202080ed7078781002205ecea28e65a2d102ca06b27188a301077b991721017fd400",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Answer, one byte short",
+      "hex": "4f4d0104adf2943460cc11dcb68cc1c268bfb6760ed80d33daaf1ccde2ecbe2f279fd71e54a71e9829c8cdce351dd56305de371e3f8b5847f910e351e9952bd5bf485547dc381d1994ed52f57f2ba28b0fe4f09b0771ffdddd8a121a4d2b49d4895f1dda37009401fc5270cb20f9e3df8d28c9029549f35957877373f44cff4a46296df33a86b6d3c62d47cbdd12e459e019f665419d40e557a77cb5f88f88971a8be2c316d7bf02568cfcb2529389bd60ddba40f56eda51c99af79cf1d44d736bd591a49ce33d68637ca8408ba02158c8d94a807f98b06da4b3342381c99dfc10a7eb710cbbc62051c15fd272e77f69d6c50fd513b6c1d183eeb3cff8802ea5eda7bbac2dc664b4a5f6c1f500cd751247d7ed0e07f2cf996edbacd509820f83c8df7d4d338334838a78911dc1caba984dc3061852d2f27d8aae9ee5d951026c7311859beb0d5442119779723fb651784cd234",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Answer, one byte long",
+      "hex": "4f4d0104adf2943460cc11dcb68cc1c268bfb6760ed80d33daaf1ccde2ecbe2f279fd71e54a71e9829c8cdce351dd56305de371e3f8b5847f910e351e9952bd5bf485547dc381d1994ed52f57f2ba28b0fe4f09b0771ffdddd8a121a4d2b49d4895f1dda37009401fc5270cb20f9e3df8d28c9029549f35957877373f44cff4a46296df33a86b6d3c62d47cbdd12e459e019f665419d40e557a77cb5f88f88971a8be2c316d7bf02568cfcb2529389bd60ddba40f56eda51c99af79cf1d44d736bd591a49ce33d68637ca8408ba02158c8d94a807f98b06da4b3342381c99dfc10a7eb710cbbc62051c15fd272e77f69d6c50fd513b6c1d183eeb3cff8802ea5eda7bbac2dc664b4a5f6c1f500cd751247d7ed0e07f2cf996edbacd509820f83c8df7d4d338334838a78911dc1caba984dc3061852d2f27d8aae9ee5d951026c7311859beb0d5442119779723fb651784cd2348100",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Prove, one byte short",
+      "hex": "4f4d0105adf2943460cc11dcb68cc1c268bfb676216acee6f5cb359050c67e78e3015f738db5708f398db4d9fbebce5f3178b329b7e5a8856218f1a9759c41171df425b62b4028029315a17f75fbbe67bbbfa7b71234075ae4a1e77316cf2d8000974581a343b9ebbca7e3d1db83394c30f221626f594e4f0de63902349a5ea5781213215813919f92a4d86d127466e3d07e8be38ce9f457bf32e6b26cf27986b861dd",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Prove, one byte long",
+      "hex": "4f4d0105adf2943460cc11dcb68cc1c268bfb676216acee6f5cb359050c67e78e3015f738db5708f398db4d9fbebce5f3178b329b7e5a8856218f1a9759c41171df425b62b4028029315a17f75fbbe67bbbfa7b71234075ae4a1e77316cf2d8000974581a343b9ebbca7e3d1db83394c30f221626f594e4f0de63902349a5ea5781213215813919f92a4d86d127466e3d07e8be38ce9f457bf32e6b26cf27986b861dd8400",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Invite, one byte short",
+      "hex": "4f4d0106adf2943460cc11dcb68cc1c268bfb6764214f8d29475b4481c5ce35dee7eb128addd197a3586ce9647633a52135f490eb6ea21a19ddce837c5f2f76347c5ae685cbff31add97a16b1e97479cfcf853e4eea21cfe4c437344af8f9d899b1543e700697e425f8275064a4588033f07c120ec9b3d8f3155a6db044c6252e50ef35bf03f37ef7975ba4c56739e4783fa788cc46e6ead2917bd7b59c520b6b7ef86076da2269fa63b398c36659b59c89fc875df6e5628aca44c89dcf996f69148ece3213e491e964db58636cb0bc4d80e6f82faa14be7a88dfa652858ca26884f81ebcfaa8272bdbdd2b5d6a350586b799a23fad2964ad377c1d8b1fe644c3c6c7aa410c4659e608a9770c74b3414c5d3f0e2952c9a4875f7576f931153f692ec8c643d1dcfb5c26dfa985098b12c95338f9e97a24ffda31b2f386da191d4481c983408988f3ee709b2233043d2412b4c625f32065d3657f97fccc89659cecf85177110d5e4639d0fab3680980ddc72400ea18b39c6a70240f5b93e283dde2fff896cc341a2a8f077edd661b5150c06b5eb372b8029179a2b8e9025dec5d7fe1606ab0d26d7d7fd26e5c1c14a1f3c93fce8475e51bb616a24c648571b57b83dae6b597ddccdbeb088b734e5b8da8ddf7d46",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Invite, one byte long",
+      "hex": "4f4d0106adf2943460cc11dcb68cc1c268bfb6764214f8d29475b4481c5ce35dee7eb128addd197a3586ce9647633a52135f490eb6ea21a19ddce837c5f2f76347c5ae685cbff31add97a16b1e97479cfcf853e4eea21cfe4c437344af8f9d899b1543e700697e425f8275064a4588033f07c120ec9b3d8f3155a6db044c6252e50ef35bf03f37ef7975ba4c56739e4783fa788cc46e6ead2917bd7b59c520b6b7ef86076da2269fa63b398c36659b59c89fc875df6e5628aca44c89dcf996f69148ece3213e491e964db58636cb0bc4d80e6f82faa14be7a88dfa652858ca26884f81ebcfaa8272bdbdd2b5d6a350586b799a23fad2964ad377c1d8b1fe644c3c6c7aa410c4659e608a9770c74b3414c5d3f0e2952c9a4875f7576f931153f692ec8c643d1dcfb5c26dfa985098b12c95338f9e97a24ffda31b2f386da191d4481c983408988f3ee709b2233043d2412b4c625f32065d3657f97fccc89659cecf85177110d5e4639d0fab3680980ddc72400ea18b39c6a70240f5b93e283dde2fff896cc341a2a8f077edd661b5150c06b5eb372b8029179a2b8e9025dec5d7fe1606ab0d26d7d7fd26e5c1c14a1f3c93fce8475e51bb616a24c648571b57b83dae6b597ddccdbeb088b734e5b8da8ddf7d46ad00",
+      "refused": true,
+      "server_says": "404"
+    },
+    {
+      "name": "Reply, one byte short",
+      "hex": "4f4d0107adf2943460cc11dcb68cc1c268bfb67697f110b6363869d3a227957c8ccdd8b1f3223d6cabec6eb35d7c63b2c1cd35f4e31f0f5ee78e351893812a1ddd534a32ca2687c5e2107a5e98fc64763c3d8ed34fa431ee61ab579e7ad6959a1091a367717f118ee649751be55f3c63720eb33581de63be233338d24af4c5f2dde37095ef614847fcd85db204feed58e7ec37f4ad38b834e333016224de3ad2fd4092bd8b4160acc08fe70c4e2a1e5837f8b52384944bd2007dcd23ab8af705b406cd4477f798534165cfb0ba5c1413e01e444d92bd1149cb3234f45a74c52439ca4af2c5f8ac64df8466b667356658fdd93733ad7d24bbabebdfde71c9e32254270d8bf229f646122aaf716c88c41ead18c4ef0ad2b125e0c487ace4f1534b12fe3146383e6bc4a57eb3ce1ccbe0eca647991110cc5f62401045d3dc7ddee6086f4107dd0b9abc022d619042784972d3cb6cc5ae2cc912222c07f959ef9c501176c2ed785445e4045329583572ac34cbcf42e2de090fc353a30bccca20a40225a58704c0133cb7073ce31d2957cbc4d958f7b16d2960099a3f4ba0e77ef59d6e5095ed317d78df35026b36832a698a1a168ab1ab316d411e571f127d75bc2eb757e15a279d09773978099fb0fba94541231d",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "Reply, one byte long",
+      "hex": "4f4d0107adf2943460cc11dcb68cc1c268bfb67697f110b6363869d3a227957c8ccdd8b1f3223d6cabec6eb35d7c63b2c1cd35f4e31f0f5ee78e351893812a1ddd534a32ca2687c5e2107a5e98fc64763c3d8ed34fa431ee61ab579e7ad6959a1091a367717f118ee649751be55f3c63720eb33581de63be233338d24af4c5f2dde37095ef614847fcd85db204feed58e7ec37f4ad38b834e333016224de3ad2fd4092bd8b4160acc08fe70c4e2a1e5837f8b52384944bd2007dcd23ab8af705b406cd4477f798534165cfb0ba5c1413e01e444d92bd1149cb3234f45a74c52439ca4af2c5f8ac64df8466b667356658fdd93733ad7d24bbabebdfde71c9e32254270d8bf229f646122aaf716c88c41ead18c4ef0ad2b125e0c487ace4f1534b12fe3146383e6bc4a57eb3ce1ccbe0eca647991110cc5f62401045d3dc7ddee6086f4107dd0b9abc022d619042784972d3cb6cc5ae2cc912222c07f959ef9c501176c2ed785445e4045329583572ac34cbcf42e2de090fc353a30bccca20a40225a58704c0133cb7073ce31d2957cbc4d958f7b16d2960099a3f4ba0e77ef59d6e5095ed317d78df35026b36832a698a1a168ab1ab316d411e571f127d75bc2eb757e15a279d09773978099fb0fba94541231dea00",
+      "refused": true,
+      "server_says": "404"
+    },
+    {
+      "name": "End, finished, one byte short",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb676",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "End, finished, one byte long",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb6760000",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "End, wrong code, one byte short",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb676",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "End, wrong code, one byte long",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb6760200",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "End, not let in, one byte short",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb676",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "End, not let in, one byte long",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb6760300",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "End, left, one byte short",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb676",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    },
+    {
+      "name": "End, left, one byte long",
+      "hex": "4f4d0108adf2943460cc11dcb68cc1c268bfb6760400",
+      "refused": true,
+      "server_says": "4f4d01890b"
+    }
+  ],
+  "answers": [
+    {
+      "name": "Room",
+      "size": 6,
+      "hex": "4f4d0181374e"
+    },
+    {
+      "name": "Nothing yet",
+      "size": 4,
+      "hex": "4f4d0182"
+    },
+    {
+      "name": "Asked",
+      "size": 100,
+      "hex": "4f4d0183729a2bdd81bda0e18903aecace98548bdc9dcb9b4912df34730f59d3f53937e841b520ecafc0d5ca994d48519c9eaa1909d7021e761cc0ef2cf077e867958b202080ed7078781002205ecea28e65a2d102ca06b27188a301077b991721017fd4"
+    },
+    {
+      "name": "Answered",
+      "size": 324,
+      "hex": "4f4d01840ed80d33daaf1ccde2ecbe2f279fd71e54a71e9829c8cdce351dd56305de371e3f8b5847f910e351e9952bd5bf485547dc381d1994ed52f57f2ba28b0fe4f09b0771ffdddd8a121a4d2b49d4895f1dda37009401fc5270cb20f9e3df8d28c9029549f35957877373f44cff4a46296df33a86b6d3c62d47cbdd12e459e019f665419d40e557a77cb5f88f88971a8be2c316d7bf02568cfcb2529389bd60ddba40f56eda51c99af79cf1d44d736bd591a49ce33d68637ca8408ba02158c8d94a807f98b06da4b3342381c99dfc10a7eb710cbbc62051c15fd272e77f69d6c50fd513b6c1d183eeb3cff8802ea5eda7bbac2dc664b4a5f6c1f500cd751247d7ed0e07f2cf996edbacd509820f83c8df7d4d338334838a78911dc1caba984dc3061852d2f27d8aae9ee5d951026c7311859beb0d5442119779723fb651784cd23481"
+    },
+    {
+      "name": "Proved",
+      "size": 148,
+      "hex": "4f4d0185216acee6f5cb359050c67e78e3015f738db5708f398db4d9fbebce5f3178b329b7e5a8856218f1a9759c41171df425b62b4028029315a17f75fbbe67bbbfa7b71234075ae4a1e77316cf2d8000974581a343b9ebbca7e3d1db83394c30f221626f594e4f0de63902349a5ea5781213215813919f92a4d86d127466e3d07e8be38ce9f457bf32e6b26cf27986b861dd84"
+    },
+    {
+      "name": "Invited",
+      "size": 452,
+      "hex": "4f4d01864214f8d29475b4481c5ce35dee7eb128addd197a3586ce9647633a52135f490eb6ea21a19ddce837c5f2f76347c5ae685cbff31add97a16b1e97479cfcf853e4eea21cfe4c437344af8f9d899b1543e700697e425f8275064a4588033f07c120ec9b3d8f3155a6db044c6252e50ef35bf03f37ef7975ba4c56739e4783fa788cc46e6ead2917bd7b59c520b6b7ef86076da2269fa63b398c36659b59c89fc875df6e5628aca44c89dcf996f69148ece3213e491e964db58636cb0bc4d80e6f82faa14be7a88dfa652858ca26884f81ebcfaa8272bdbdd2b5d6a350586b799a23fad2964ad377c1d8b1fe644c3c6c7aa410c4659e608a9770c74b3414c5d3f0e2952c9a4875f7576f931153f692ec8c643d1dcfb5c26dfa985098b12c95338f9e97a24ffda31b2f386da191d4481c983408988f3ee709b2233043d2412b4c625f32065d3657f97fccc89659cecf85177110d5e4639d0fab3680980ddc72400ea18b39c6a70240f5b93e283dde2fff896cc341a2a8f077edd661b5150c06b5eb372b8029179a2b8e9025dec5d7fe1606ab0d26d7d7fd26e5c1c14a1f3c93fce8475e51bb616a24c648571b57b83dae6b597ddccdbeb088b734e5b8da8ddf7d46ad"
+    },
+    {
+      "name": "Replied",
+      "size": 452,
+      "hex": "4f4d018797f110b6363869d3a227957c8ccdd8b1f3223d6cabec6eb35d7c63b2c1cd35f4e31f0f5ee78e351893812a1ddd534a32ca2687c5e2107a5e98fc64763c3d8ed34fa431ee61ab579e7ad6959a1091a367717f118ee649751be55f3c63720eb33581de63be233338d24af4c5f2dde37095ef614847fcd85db204feed58e7ec37f4ad38b834e333016224de3ad2fd4092bd8b4160acc08fe70c4e2a1e5837f8b52384944bd2007dcd23ab8af705b406cd4477f798534165cfb0ba5c1413e01e444d92bd1149cb3234f45a74c52439ca4af2c5f8ac64df8466b667356658fdd93733ad7d24bbabebdfde71c9e32254270d8bf229f646122aaf716c88c41ead18c4ef0ad2b125e0c487ace4f1534b12fe3146383e6bc4a57eb3ce1ccbe0eca647991110cc5f62401045d3dc7ddee6086f4107dd0b9abc022d619042784972d3cb6cc5ae2cc912222c07f959ef9c501176c2ed785445e4045329583572ac34cbcf42e2de090fc353a30bccca20a40225a58704c0133cb7073ce31d2957cbc4d958f7b16d2960099a3f4ba0e77ef59d6e5095ed317d78df35026b36832a698a1a168ab1ab316d411e571f127d75bc2eb757e15a279d09773978099fb0fba94541231dea"
+    },
+    {
+      "name": "Taken",
+      "size": 4,
+      "hex": "4f4d0188"
+    },
+    {
+      "name": "Ended, no such code",
+      "size": 5,
+      "hex": "4f4d018901"
+    },
+    {
+      "name": "Ended, wrong code",
+      "size": 5,
+      "hex": "4f4d018902"
+    },
+    {
+      "name": "Ended, not let in",
+      "size": 5,
+      "hex": "4f4d018903"
+    },
+    {
+      "name": "Ended, the other left",
+      "size": 5,
+      "hex": "4f4d018904"
+    },
+    {
+      "name": "Ended, time ran out",
+      "size": 5,
+      "hex": "4f4d018905"
+    },
+    {
+      "name": "Ended, too many tries",
+      "size": 5,
+      "hex": "4f4d018906"
+    },
+    {
+      "name": "Ended, full",
+      "size": 5,
+      "hex": "4f4d018907"
+    },
+    {
+      "name": "Ended, switched off",
+      "size": 5,
+      "hex": "4f4d018908"
+    },
+    {
+      "name": "Ended, this Omoio is too old",
+      "size": 5,
+      "hex": "4f4d018909"
+    },
+    {
+      "name": "Ended, different versions",
+      "size": 5,
+      "hex": "4f4d01890a"
+    },
+    {
+      "name": "Ended, not understood",
+      "size": 5,
+      "hex": "4f4d01890b"
+    }
+  ],
+  "refused_answers": [
+    {
+      "name": "Room, one byte short",
+      "hex": "4f4d018137",
+      "refused": true
+    },
+    {
+      "name": "Room, one byte long",
+      "hex": "4f4d0181374e00",
+      "refused": true
+    },
+    {
+      "name": "Nothing yet, one byte short",
+      "hex": "4f4d01",
+      "refused": true
+    },
+    {
+      "name": "Nothing yet, one byte long",
+      "hex": "4f4d018200",
+      "refused": true
+    },
+    {
+      "name": "Asked, one byte short",
+      "hex": "4f4d0183729a2bdd81bda0e18903aecace98548bdc9dcb9b4912df34730f59d3f53937e841b520ecafc0d5ca994d48519c9eaa1909d7021e761cc0ef2cf077e867958b202080ed7078781002205ecea28e65a2d102ca06b27188a301077b991721017f",
+      "refused": true
+    },
+    {
+      "name": "Asked, one byte long",
+      "hex": "4f4d0183729a2bdd81bda0e18903aecace98548bdc9dcb9b4912df34730f59d3f53937e841b520ecafc0d5ca994d48519c9eaa1909d7021e761cc0ef2cf077e867958b202080ed7078781002205ecea28e65a2d102ca06b27188a301077b991721017fd400",
+      "refused": true
+    },
+    {
+      "name": "Answered, one byte short",
+      "hex": "4f4d01840ed80d33daaf1ccde2ecbe2f279fd71e54a71e9829c8cdce351dd56305de371e3f8b5847f910e351e9952bd5bf485547dc381d1994ed52f57f2ba28b0fe4f09b0771ffdddd8a121a4d2b49d4895f1dda37009401fc5270cb20f9e3df8d28c9029549f35957877373f44cff4a46296df33a86b6d3c62d47cbdd12e459e019f665419d40e557a77cb5f88f88971a8be2c316d7bf02568cfcb2529389bd60ddba40f56eda51c99af79cf1d44d736bd591a49ce33d68637ca8408ba02158c8d94a807f98b06da4b3342381c99dfc10a7eb710cbbc62051c15fd272e77f69d6c50fd513b6c1d183eeb3cff8802ea5eda7bbac2dc664b4a5f6c1f500cd751247d7ed0e07f2cf996edbacd509820f83c8df7d4d338334838a78911dc1caba984dc3061852d2f27d8aae9ee5d951026c7311859beb0d5442119779723fb651784cd234",
+      "refused": true
+    },
+    {
+      "name": "Answered, one byte long",
+      "hex": "4f4d01840ed80d33daaf1ccde2ecbe2f279fd71e54a71e9829c8cdce351dd56305de371e3f8b5847f910e351e9952bd5bf485547dc381d1994ed52f57f2ba28b0fe4f09b0771ffdddd8a121a4d2b49d4895f1dda37009401fc5270cb20f9e3df8d28c9029549f35957877373f44cff4a46296df33a86b6d3c62d47cbdd12e459e019f665419d40e557a77cb5f88f88971a8be2c316d7bf02568cfcb2529389bd60ddba40f56eda51c99af79cf1d44d736bd591a49ce33d68637ca8408ba02158c8d94a807f98b06da4b3342381c99dfc10a7eb710cbbc62051c15fd272e77f69d6c50fd513b6c1d183eeb3cff8802ea5eda7bbac2dc664b4a5f6c1f500cd751247d7ed0e07f2cf996edbacd509820f83c8df7d4d338334838a78911dc1caba984dc3061852d2f27d8aae9ee5d951026c7311859beb0d5442119779723fb651784cd2348100",
+      "refused": true
+    },
+    {
+      "name": "Proved, one byte short",
+      "hex": "4f4d0185216acee6f5cb359050c67e78e3015f738db5708f398db4d9fbebce5f3178b329b7e5a8856218f1a9759c41171df425b62b4028029315a17f75fbbe67bbbfa7b71234075ae4a1e77316cf2d8000974581a343b9ebbca7e3d1db83394c30f221626f594e4f0de63902349a5ea5781213215813919f92a4d86d127466e3d07e8be38ce9f457bf32e6b26cf27986b861dd",
+      "refused": true
+    },
+    {
+      "name": "Proved, one byte long",
+      "hex": "4f4d0185216acee6f5cb359050c67e78e3015f738db5708f398db4d9fbebce5f3178b329b7e5a8856218f1a9759c41171df425b62b4028029315a17f75fbbe67bbbfa7b71234075ae4a1e77316cf2d8000974581a343b9ebbca7e3d1db83394c30f221626f594e4f0de63902349a5ea5781213215813919f92a4d86d127466e3d07e8be38ce9f457bf32e6b26cf27986b861dd8400",
+      "refused": true
+    },
+    {
+      "name": "Invited, one byte short",
+      "hex": "4f4d01864214f8d29475b4481c5ce35dee7eb128addd197a3586ce9647633a52135f490eb6ea21a19ddce837c5f2f76347c5ae685cbff31add97a16b1e97479cfcf853e4eea21cfe4c437344af8f9d899b1543e700697e425f8275064a4588033f07c120ec9b3d8f3155a6db044c6252e50ef35bf03f37ef7975ba4c56739e4783fa788cc46e6ead2917bd7b59c520b6b7ef86076da2269fa63b398c36659b59c89fc875df6e5628aca44c89dcf996f69148ece3213e491e964db58636cb0bc4d80e6f82faa14be7a88dfa652858ca26884f81ebcfaa8272bdbdd2b5d6a350586b799a23fad2964ad377c1d8b1fe644c3c6c7aa410c4659e608a9770c74b3414c5d3f0e2952c9a4875f7576f931153f692ec8c643d1dcfb5c26dfa985098b12c95338f9e97a24ffda31b2f386da191d4481c983408988f3ee709b2233043d2412b4c625f32065d3657f97fccc89659cecf85177110d5e4639d0fab3680980ddc72400ea18b39c6a70240f5b93e283dde2fff896cc341a2a8f077edd661b5150c06b5eb372b8029179a2b8e9025dec5d7fe1606ab0d26d7d7fd26e5c1c14a1f3c93fce8475e51bb616a24c648571b57b83dae6b597ddccdbeb088b734e5b8da8ddf7d46",
+      "refused": true
+    },
+    {
+      "name": "Invited, one byte long",
+      "hex": "4f4d01864214f8d29475b4481c5ce35dee7eb128addd197a3586ce9647633a52135f490eb6ea21a19ddce837c5f2f76347c5ae685cbff31add97a16b1e97479cfcf853e4eea21cfe4c437344af8f9d899b1543e700697e425f8275064a4588033f07c120ec9b3d8f3155a6db044c6252e50ef35bf03f37ef7975ba4c56739e4783fa788cc46e6ead2917bd7b59c520b6b7ef86076da2269fa63b398c36659b59c89fc875df6e5628aca44c89dcf996f69148ece3213e491e964db58636cb0bc4d80e6f82faa14be7a88dfa652858ca26884f81ebcfaa8272bdbdd2b5d6a350586b799a23fad2964ad377c1d8b1fe644c3c6c7aa410c4659e608a9770c74b3414c5d3f0e2952c9a4875f7576f931153f692ec8c643d1dcfb5c26dfa985098b12c95338f9e97a24ffda31b2f386da191d4481c983408988f3ee709b2233043d2412b4c625f32065d3657f97fccc89659cecf85177110d5e4639d0fab3680980ddc72400ea18b39c6a70240f5b93e283dde2fff896cc341a2a8f077edd661b5150c06b5eb372b8029179a2b8e9025dec5d7fe1606ab0d26d7d7fd26e5c1c14a1f3c93fce8475e51bb616a24c648571b57b83dae6b597ddccdbeb088b734e5b8da8ddf7d46ad00",
+      "refused": true
+    },
+    {
+      "name": "Replied, one byte short",
+      "hex": "4f4d018797f110b6363869d3a227957c8ccdd8b1f3223d6cabec6eb35d7c63b2c1cd35f4e31f0f5ee78e351893812a1ddd534a32ca2687c5e2107a5e98fc64763c3d8ed34fa431ee61ab579e7ad6959a1091a367717f118ee649751be55f3c63720eb33581de63be233338d24af4c5f2dde37095ef614847fcd85db204feed58e7ec37f4ad38b834e333016224de3ad2fd4092bd8b4160acc08fe70c4e2a1e5837f8b52384944bd2007dcd23ab8af705b406cd4477f798534165cfb0ba5c1413e01e444d92bd1149cb3234f45a74c52439ca4af2c5f8ac64df8466b667356658fdd93733ad7d24bbabebdfde71c9e32254270d8bf229f646122aaf716c88c41ead18c4ef0ad2b125e0c487ace4f1534b12fe3146383e6bc4a57eb3ce1ccbe0eca647991110cc5f62401045d3dc7ddee6086f4107dd0b9abc022d619042784972d3cb6cc5ae2cc912222c07f959ef9c501176c2ed785445e4045329583572ac34cbcf42e2de090fc353a30bccca20a40225a58704c0133cb7073ce31d2957cbc4d958f7b16d2960099a3f4ba0e77ef59d6e5095ed317d78df35026b36832a698a1a168ab1ab316d411e571f127d75bc2eb757e15a279d09773978099fb0fba94541231d",
+      "refused": true
+    },
+    {
+      "name": "Replied, one byte long",
+      "hex": "4f4d018797f110b6363869d3a227957c8ccdd8b1f3223d6cabec6eb35d7c63b2c1cd35f4e31f0f5ee78e351893812a1ddd534a32ca2687c5e2107a5e98fc64763c3d8ed34fa431ee61ab579e7ad6959a1091a367717f118ee649751be55f3c63720eb33581de63be233338d24af4c5f2dde37095ef614847fcd85db204feed58e7ec37f4ad38b834e333016224de3ad2fd4092bd8b4160acc08fe70c4e2a1e5837f8b52384944bd2007dcd23ab8af705b406cd4477f798534165cfb0ba5c1413e01e444d92bd1149cb3234f45a74c52439ca4af2c5f8ac64df8466b667356658fdd93733ad7d24bbabebdfde71c9e32254270d8bf229f646122aaf716c88c41ead18c4ef0ad2b125e0c487ace4f1534b12fe3146383e6bc4a57eb3ce1ccbe0eca647991110cc5f62401045d3dc7ddee6086f4107dd0b9abc022d619042784972d3cb6cc5ae2cc912222c07f959ef9c501176c2ed785445e4045329583572ac34cbcf42e2de090fc353a30bccca20a40225a58704c0133cb7073ce31d2957cbc4d958f7b16d2960099a3f4ba0e77ef59d6e5095ed317d78df35026b36832a698a1a168ab1ab316d411e571f127d75bc2eb757e15a279d09773978099fb0fba94541231dea00",
+      "refused": true
+    },
+    {
+      "name": "Taken, one byte short",
+      "hex": "4f4d01",
+      "refused": true
+    },
+    {
+      "name": "Taken, one byte long",
+      "hex": "4f4d018800",
+      "refused": true
+    },
+    {
+      "name": "Ended, no such code, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, no such code, one byte long",
+      "hex": "4f4d01890100",
+      "refused": true
+    },
+    {
+      "name": "Ended, wrong code, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, wrong code, one byte long",
+      "hex": "4f4d01890200",
+      "refused": true
+    },
+    {
+      "name": "Ended, not let in, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, not let in, one byte long",
+      "hex": "4f4d01890300",
+      "refused": true
+    },
+    {
+      "name": "Ended, the other left, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, the other left, one byte long",
+      "hex": "4f4d01890400",
+      "refused": true
+    },
+    {
+      "name": "Ended, time ran out, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, time ran out, one byte long",
+      "hex": "4f4d01890500",
+      "refused": true
+    },
+    {
+      "name": "Ended, too many tries, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, too many tries, one byte long",
+      "hex": "4f4d01890600",
+      "refused": true
+    },
+    {
+      "name": "Ended, full, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, full, one byte long",
+      "hex": "4f4d01890700",
+      "refused": true
+    },
+    {
+      "name": "Ended, switched off, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, switched off, one byte long",
+      "hex": "4f4d01890800",
+      "refused": true
+    },
+    {
+      "name": "Ended, this Omoio is too old, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, this Omoio is too old, one byte long",
+      "hex": "4f4d01890900",
+      "refused": true
+    },
+    {
+      "name": "Ended, different versions, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, different versions, one byte long",
+      "hex": "4f4d01890a00",
+      "refused": true
+    },
+    {
+      "name": "Ended, not understood, one byte short",
+      "hex": "4f4d0189",
+      "refused": true
+    },
+    {
+      "name": "Ended, not understood, one byte long",
+      "hex": "4f4d01890b00",
+      "refused": true
+    }
+  ],
+  "ended_in_other_versions": [
+    {
+      "version": 0,
+      "why": 9,
+      "hex": "4f4d008909"
+    },
+    {
+      "version": 0,
+      "why": 10,
+      "hex": "4f4d00890a"
+    },
+    {
+      "version": 2,
+      "why": 9,
+      "hex": "4f4d028909"
+    },
+    {
+      "version": 2,
+      "why": 10,
+      "hex": "4f4d02890a"
+    },
+    {
+      "version": 255,
+      "why": 9,
+      "hex": "4f4dff8909"
+    },
+    {
+      "version": 255,
+      "why": 10,
+      "hex": "4f4dff890a"
+    }
+  ],
+  "codes": [
+    {
+      "room": 20023,
+      "secret": "4MP2X",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "room": 0,
+      "secret": "00000",
+      "code": "000-000-000"
+    },
+    {
+      "room": 1,
+      "secret": "00001",
+      "code": "001-000-01J"
+    },
+    {
+      "room": 9216,
+      "secret": "ABCDE",
+      "code": "900-ABC-DEJ"
+    },
+    {
+      "room": 32767,
+      "secret": "ZZZZZ",
+      "code": "ZZZ-ZZZ-ZZB"
+    },
+    {
+      "room": 2255,
+      "secret": "RFE5J",
+      "code": "26F-RFE-5JX"
+    },
+    {
+      "room": 11246,
+      "secret": "JB8PF",
+      "code": "AZE-JB8-PF4"
+    },
+    {
+      "room": 3144,
+      "secret": "K69VD",
+      "code": "328-K69-VD2"
+    },
+    {
+      "room": 9812,
+      "secret": "PZ3FE",
+      "code": "9JM-PZ3-FEV"
+    },
+    {
+      "room": 25088,
+      "secret": "W5MX2",
+      "code": "RG0-W5M-X2J"
+    },
+    {
+      "room": 16653,
+      "secret": "NRRQX",
+      "code": "G8D-NRR-QXZ"
+    },
+    {
+      "room": 15592,
+      "secret": "FKRPF",
+      "code": "F78-FKR-PFD"
+    },
+    {
+      "room": 30626,
+      "secret": "0DNT6",
+      "code": "XX2-0DN-T61"
+    },
+    {
+      "room": 30166,
+      "secret": "ZPMJQ",
+      "code": "XEP-ZPM-JQY"
+    },
+    {
+      "room": 11857,
+      "secret": "98KNR",
+      "code": "BJH-98K-NRC"
+    },
+    {
+      "room": 16034,
+      "secret": "1V807",
+      "code": "FN2-1V8-07D"
+    },
+    {
+      "room": 30409,
+      "secret": "PHJ4K",
+      "code": "XP9-PHJ-4KC"
+    },
+    {
+      "room": 17286,
+      "secret": "9CZPP",
+      "code": "GW6-9CZ-PP2"
+    },
+    {
+      "room": 14815,
+      "secret": "F2YXC",
+      "code": "EEZ-F2Y-XCY"
+    },
+    {
+      "room": 4230,
+      "secret": "2WEPR",
+      "code": "446-2WE-PRH"
+    },
+    {
+      "room": 8869,
+      "secret": "RWQ0C",
+      "code": "8N5-RWQ-0C0"
+    },
+    {
+      "room": 8955,
+      "secret": "J9RHK",
+      "code": "8QV-J9R-HKC"
+    },
+    {
+      "room": 15001,
+      "secret": "YJRYP",
+      "code": "EMS-YJR-YPF"
+    },
+    {
+      "room": 8947,
+      "secret": "MNW69",
+      "code": "8QK-MNW-69W"
+    },
+    {
+      "room": 22753,
+      "secret": "4GW3Y",
+      "code": "P71-4GW-3Y2"
+    }
+  ],
+  "typed": [
+    {
+      "typed": "KHQ4MP2X1",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "khq-4mp-2x1",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "  khq 4mp 2xi ",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "K-H-Q-4-M-P-2-X-l",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "ooo OOO ooo",
+      "code": "000-000-000"
+    },
+    {
+      "typed": "OOI-OOO-OLJ",
+      "code": "001-000-01J"
+    },
+    {
+      "typed": "KHQ-4MP-2X1.",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "\"KHQ-4MP-2X1\"",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "`KHQ-4MP-2X1`",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "**KHQ_4MP_2X1**",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "​﻿‎KHQ-4MP-2X1​",
+      "code": "KHQ-4MP-2X1"
+    },
+    {
+      "typed": "uuu-uuu-uuh",
+      "code": "VVV-VVV-VVH"
+    }
+  ],
+  "refused_codes": [
+    {
+      "typed": "",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "- -",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "K",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4MP-2X",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4MP-2X11",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4MP-2X1-KHQ-4MP-2X1",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4MP-2X!",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4MP-2X.",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4_P-2X1",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "Code: KHQ-4MP-2X1",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4MP-2XÅ",
+      "refused": true,
+      "why": "character"
+    },
+    {
+      "typed": "KHQ-4MP-2X１",
+      "refused": true,
+      "why": "character"
+    },
+    {
+      "typed": "КHQ-4MP-2X1",
+      "refused": true,
+      "why": "character"
+    },
+    {
+      "typed": "KHQ-4MP-2X\u0000",
+      "refused": true,
+      "why": "length"
+    },
+    {
+      "typed": "KHQ-4MP-2X2",
+      "refused": true,
+      "why": "check"
+    },
+    {
+      "typed": "HKQ-4MP-2X1",
+      "refused": true,
+      "why": "check"
+    },
+    {
+      "typed": "KHQ-4PM-2X1",
+      "refused": true,
+      "why": "check"
+    },
+    {
+      "typed": "KHQ-4MP-X21",
+      "refused": true,
+      "why": "check"
+    },
+    {
+      "typed": "KHQ-4MP-21X",
+      "refused": true,
+      "why": "check"
+    },
+    {
+      "typed": "1HQ-4MP-2XK",
+      "refused": true,
+      "why": "check"
+    },
+    {
+      "typed": "000-000-001",
+      "refused": true,
+      "why": "check"
+    }
+  ],
+  "locked": [
+    {
+      "message": "hello",
+      "session": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "room": 20023,
+      "info": "omoio-meet-1 hello",
+      "key": "cbd0cf978f0228e48935e493c1c4641966787b4a2fb0e5068c41751f916a9d3f",
+      "extra": "4f4d0105374e",
+      "inside": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "locked": "1edbdaf7a451b32a6735c3c52205ea5fcc40831717acff94e358ba338aa8d662c6e6b96eea9a1a9045465b482e54fa065273a1251655f90e634cf9b76a2823d0a468000b5d7b51424b9ad4bd78d5c149"
+    },
+    {
+      "message": "invite",
+      "session": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "room": 20023,
+      "info": "omoio-meet-1 invite",
+      "key": "b626a4f66ed8c81fc1261c735b8de3596cbb3ffb7450abc9da9b6af2051d336b",
+      "extra": "4f4d0106374e",
+      "inside": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "locked": "adfa3dde44c3a9dcba54815b2a0c8f406345acd0294b683eae9d40272541f9d3a5b84606879b8bf63982fcbf5c6d0f350c8305b46a06b088ffcd6d6350aa15c8345dbc1eeb24990a324f455ffef6b7af27fbb351e59c3e04e2f2d03acdc61daa410453097425de181b8f540a1d66f733ea4b46acd013054e64bcdf8f982f1e4bdd7dc98eb14be3b39a098ec0b7adf931651ed10a15d9f9fa9878531408f5c045cb36071ff504515220c3061935d44108feb26e4d3d92dc39b9b719ea6efcf6668bb6b3813a0fdb49895e819e1b3913979e54f0af8719c225ed217c4fa64cd009dc84ca644cc7ca103123de9d028fdb3d7940b5a345a029bfe2305a71e9f27d9e7e9ce26684d69a401edbc6a03caaba500e1b5216a89310589bfd3ec9b0bd08735e85a1f36135b2fe182a461637025f88a9abc597c58396867d9b573603888d773ffdad3ec005ce9e57b6310701b62488ee79090a0ad64ca397437aa9ec81a2b6346d6d77da2893130f98d78dbc3bc60c3de3838f86f3be517dade3f246a8ef3320a18e49f1d165ed3597314d694b2b0837530f240e4cea7dd29dedc67275cc43b7c10ec91d10439d45f5d4111b0324afcdc321fb2d8cdcfce6643fccd44423b9"
+    },
+    {
+      "message": "reply",
+      "session": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "room": 20023,
+      "info": "omoio-meet-1 reply",
+      "key": "9b7ed1d11150cebd18c51b302230bda7047d9ed95f493fe490b1deac29befca8",
+      "extra": "4f4d0107374e",
+      "inside": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "locked": "a63c38c50486ab714adffa5824a0813136af64c3abab68acdb35966bad3aca604193e8dd5213af7c3f29dd6c67be0be4c89cd133b1b6618840205be23463ca93f697c0965922995812592e7ce989c3ec79b4dcaaba4f3fb7fbfa3bb14a1b8c61757b646668d0a54407ad72fccfed527afc1d383fca4590409a135dc7140f9041ed8a6009f5907bd7171c86a34a2897033da814e5460fe302f571c7d6ea2e72943d8c1c84244e945d99e6543dd122ce5ea5aeb01c3d4b5f1451c8f885d3c1b0fccdb9ee73c8ae5221b73935c2bd3b46374102f115136a1d1836db1785614b659142dfde3f95dd5ca10e5906d8837191f0b8b3b9714e6172643c3a6e1156071bbacb1a9e817b12015d9427fede46161206eff68415044c7af1cf736c76c98398247e6d5e461bb0d712816c51431945090d0a6d4fac27c5ff39f2e15989e7e421ddeff1e40aa55818fe93f1104cdf936be66f76004bf5363b86d6e4dc17d27a7346a9fc69f41a1825e513338646c6d193bbe350406cf693e3d24f40dca86c27d73568dc15d49a1db3850937c13856b9239f9a39def966f9eb3f2dbdd5966bbcc03c31fdf057c79fe9217d459868845cb07230491043c284663f8ca2869521429b75"
+    }
+  ],
+  "addresses": [
+    {
+      "address": "203.0.113.7",
+      "counts_as": "cb007107"
+    },
+    {
+      "address": "203.0.113.8",
+      "counts_as": "cb007108"
+    },
+    {
+      "address": "0.0.0.1",
+      "counts_as": "00000001"
+    },
+    {
+      "address": "::ffff:203.0.113.7",
+      "counts_as": "cb007107"
+    },
+    {
+      "address": "::ffff:cb00:7107",
+      "counts_as": "cb007107"
+    },
+    {
+      "address": "2001:db8:1:2:3:4:5:6",
+      "counts_as": "20010db80001"
+    },
+    {
+      "address": "2001:0DB8:0001:ffff::",
+      "counts_as": "20010db80001"
+    },
+    {
+      "address": "2001:db8:2::1",
+      "counts_as": "20010db80002"
+    },
+    {
+      "address": "2001:db8::1",
+      "counts_as": "20010db80000"
+    },
+    {
+      "address": "::1",
+      "counts_as": "000000000000"
+    }
+  ],
+  "refused_addresses": [
+    {
+      "address": "",
+      "refused": true
+    },
+    {
+      "address": "203.0.113",
+      "refused": true
+    },
+    {
+      "address": "203.0.113.256",
+      "refused": true
+    },
+    {
+      "address": "203.0.113.07",
+      "refused": true
+    },
+    {
+      "address": "203.0.113.7, 198.51.100.1",
+      "refused": true
+    },
+    {
+      "address": "2001:db8::1::2",
+      "refused": true
+    },
+    {
+      "address": "2001:db8:1:2:3:4:5",
+      "refused": true
+    },
+    {
+      "address": "2001:db8:1:2:3:4:5:6:7",
+      "refused": true
+    },
+    {
+      "address": "2001:db8::12345",
+      "refused": true
+    },
+    {
+      "address": "::ffff:203.0.113.256",
+      "refused": true
+    },
+    {
+      "address": "fe80::1%eth0",
+      "refused": true
+    },
+    {
+      "address": "[2001:db8::1]",
+      "refused": true
+    },
+    {
+      "address": "example.com",
+      "refused": true
+    }
+  ]
+}

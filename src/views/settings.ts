@@ -3,162 +3,76 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   addFigures,
-  cancelRpcs3Install,
   clearSessionLogs,
+  fetchCovers,
+  figures,
   forgetAllGames,
   getAccount,
   getPlaces,
   getSettings,
-  installFirmware,
-  installRpcs3,
   listGames,
   listLanguages,
   listRegions,
-  onRpcs3InstallProgress,
   revealFolder,
   setAutoUpdate,
-  setAutoUpdateEmulators,
+  setCopySavesAfterPlay,
+  setShowFps,
+  setCovers,
   setGameLanguage,
   setGamesFolder,
+  setHideMenuFromCapture,
   setKeepSessions,
+  setRawgKey,
   setRegion,
+  setShowSkylanders,
   setStartFullscreen,
   setStartInBigPicture,
-  setCovers,
-  setRawgKey,
-  fetchCovers,
-  figures,
   setUsername,
-  type InstallProgress,
-  type Places,
-  type Settings,
+  showsSkylanders,
 } from "../api";
-import { updateEmulators } from "../components/emulatorUpdates";
+import { menuButtonName, pickMenuButton } from "../components/menuButton";
 import { updateControls } from "../components/omoioUpdate";
-import { store } from "../state";
+import { openReleases, openWhatsNew } from "../components/whatsNew";
+import { button, confirming, factRow, row, savesTo, section, select, toggle, value } from "../components/settingRow";
+import lucideLicence from "../icons/LUCIDE-LICENSE.txt?raw";
+import { store, type SettingsPage } from "../state";
 import type { View } from "./view";
 
-const SONY_FIRMWARE_PAGE =
-  "https://www.playstation.com/en-us/support/hardware/ps3/system-software/";
+let toLanguage = false;
 
-function row(label: string, hint?: string): { row: HTMLElement; right: HTMLElement } {
-  const row = document.createElement("div");
-  row.className = "setting";
-  const left = document.createElement("div");
-  const name = document.createElement("div");
-  name.className = "setting-k";
-  name.textContent = label;
-  left.appendChild(name);
-  if (hint) {
-    const sub = document.createElement("div");
-    sub.className = "setting-hint";
-    sub.textContent = hint;
-    left.appendChild(sub);
-  }
-  const right = document.createElement("div");
-  right.className = "row-actions";
-  row.append(left, right);
-  return { row, right };
+/// Opens Settings at the game language, from a game's own page.
+export function openGameLanguage(): void {
+  toLanguage = true;
+  store.openSettings("general");
 }
 
-function toggle(on: boolean, onChange: (next: boolean) => Promise<void>): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.className = on ? "switch on" : "switch";
-  button.setAttribute("role", "switch");
-  button.setAttribute("aria-checked", String(on));
-  button.innerHTML = `<span class="switch-dot"></span>`;
-  let state = on;
-  button.onclick = async () => {
-    state = !state;
-    button.className = state ? "switch on" : "switch";
-    button.setAttribute("aria-checked", String(state));
-    await onChange(state);
-  };
-  return button;
-}
-
-function value(text: string): HTMLElement {
-  const el = document.createElement("span");
-  el.className = "cfg-v";
-  el.textContent = text;
-  return el;
-}
-
-function button(label: string, run: (b: HTMLButtonElement) => Promise<void> | void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.className = "small-btn";
-  b.textContent = label;
-  b.onclick = () => run(b);
-  return b;
-}
-
-/// Anything that undoes something asks once more in the same button, so a
-/// misplaced click never costs anything.
-function confirming(label: string, confirm: string, run: () => Promise<void>): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.className = "small-btn danger";
-  b.textContent = label;
-  let armed = false;
-  b.onclick = async () => {
-    if (!armed) {
-      armed = true;
-      b.textContent = confirm;
-      setTimeout(() => {
-        if (armed) {
-          armed = false;
-          b.textContent = label;
-        }
-      }, 4000);
-      return;
-    }
-    armed = false;
-    b.disabled = true;
-    await run();
-    b.textContent = "Done";
-  };
-  return b;
-}
-
-function section(title: string, ...children: HTMLElement[]): HTMLElement {
-  const sec = document.createElement("div");
-  sec.className = "sec";
-  const heading = document.createElement("div");
-  heading.className = "sec-h";
-  heading.textContent = title;
-  sec.append(heading, ...children);
-  return sec;
-}
-
-export async function renderSettings(): Promise<View> {
-  const [places, settings, version]: [Places, Settings, string] = await Promise.all([
+async function generalPage(): Promise<HTMLElement[]> {
+  const [places, settings, account, regions, languages] = await Promise.all([
     getPlaces(),
     getSettings(),
-    getVersion(),
+    getAccount(),
+    listRegions(),
+    listLanguages(),
   ]);
-  const { rpcs3Version, firmwareVersion } = store.get();
 
-  const content = document.createElement("div");
-  content.className = "hw";
+  const fullscreen = row("Start games in fullscreen", "Otherwise the game fills Omoio's window. F11 switches while playing.");
+  fullscreen.right.append(toggle(settings.start_fullscreen, setStartFullscreen));
 
-  // ---- playing ----
-  const fullscreen = row("Start games in fullscreen", "Otherwise the game fills Omoio's window. F11 switches either way while playing.");
-  fullscreen.right.appendChild(
-    toggle(settings.start_fullscreen, (next) => setStartFullscreen(next))
-  );
+  const bigPicture = row("Open Omoio in Big Picture", "For a PC under a TV. It fills the screen and works with a controller.");
+  bigPicture.right.append(toggle(settings.start_in_big_picture, setStartInBigPicture));
 
-  const bigPicture = row(
-    "Open Omoio in Big Picture",
-    "For a PC under a TV. Big Picture fills the screen and works with a controller. View and Menu together bring it back during a game."
-  );
-  bigPicture.right.appendChild(
-    toggle(settings.start_in_big_picture, (next) => setStartInBigPicture(next))
-  );
+  const copies = row("Copy saves after playing", "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed.");
+  copies.right.append(toggle(settings.copy_saves_after_play, setCopySavesAfterPlay));
 
-  const games = row("Games folder", "Where archives are unpacked. Games imported as folders or disc images stay where they are.");
-  const folderValue = value(places.games_folder ?? "Not chosen yet");
-  folderValue.classList.add("path");
+  const frames = row("Show frames per second", "A small counter in the corner of the game. Counts from the next start. Not for 3DS games.", "fps framerate frame rate");
+  frames.right.append(toggle(settings.show_fps, setShowFps));
+
+  const games = row("Games folder", "Where archives are unpacked. Other games stay where they are.");
+  const folder = value(places.games_folder ?? "Not chosen yet");
+  folder.classList.add("path");
+  folder.title = folder.textContent!;
   games.right.append(
-    folderValue,
+    folder,
     button("Change", async () => {
       const picked = await open({
         directory: true,
@@ -166,221 +80,132 @@ export async function renderSettings(): Promise<View> {
         title: "Choose where to keep your games",
       });
       if (typeof picked !== "string") return;
-      await setGamesFolder(picked);
-      folderValue.textContent = picked;
-    })
-  );
-
-  // ---- the console games see ----
-  const account = await getAccount();
-  const regions = await listRegions();
-  const languages = await listLanguages();
-
-  const nameRow = row("Username", "The name games show for you.");
-  const nameInput = document.createElement("input");
-  nameInput.className = "text-in";
-  nameInput.maxLength = 16;
-  nameInput.spellcheck = false;
-  nameInput.value = account.username;
-  const nameSaid = document.createElement("span");
-  nameSaid.className = "cfg-v";
-  nameInput.onchange = async () => {
-    try {
-      nameInput.value = await setUsername(nameInput.value);
-      nameSaid.textContent = "Saved";
-    } catch (err) {
-      nameSaid.textContent = typeof err === "string" ? err : "Couldn't save that name.";
-    }
-  };
-  nameRow.right.append(nameSaid, nameInput);
-
-  const regionRow = row(
-    "Region",
-    "Sets the PS3's region, and the language its games start in unless a game language is picked. It doesn't change games for other consoles."
-  );
-  const regionSelect = document.createElement("select");
-  regionSelect.className = "select";
-  for (const choice of regions) {
-    const option = document.createElement("option");
-    option.value = choice.id;
-    option.textContent = `${choice.name} · ${choice.language}`;
-    option.selected = choice.id === account.region;
-    regionSelect.appendChild(option);
-  }
-  const regionSaid = document.createElement("span");
-  regionSaid.className = "cfg-v";
-  regionSelect.onchange = async () => {
-    try {
-      await setRegion(regionSelect.value);
-      regionSaid.textContent = "Saved";
-    } catch (err) {
-      regionSaid.textContent = typeof err === "string" ? err : "Couldn't change the region.";
-    }
-  };
-  regionRow.right.append(regionSaid, regionSelect);
-
-  const languageRow = row("Game language", "The language games start in, on every console, when the game has it.");
-  // Which consoles don't have the language picked, under the hint.
-  const languageNote = document.createElement("div");
-  languageNote.className = "setting-hint";
-  languageRow.row.firstElementChild?.appendChild(languageNote);
-  const languageSelect = document.createElement("select");
-  languageSelect.className = "select";
-  const asEach = document.createElement("option");
-  asEach.value = "";
-  asEach.textContent = "As each emulator has it";
-  languageSelect.appendChild(asEach);
-  for (const choice of languages) {
-    const option = document.createElement("option");
-    option.value = choice.id;
-    option.textContent = choice.name;
-    option.selected = choice.id === settings.game_language;
-    languageSelect.appendChild(option);
-  }
-  const showNote = () => {
-    const note = languages.find((choice) => choice.id === languageSelect.value)?.note;
-    languageNote.textContent = note ?? "";
-    languageNote.classList.toggle("gone", !note);
-  };
-  showNote();
-  const languageSaid = document.createElement("span");
-  languageSaid.className = "cfg-v";
-  languageSelect.onchange = async () => {
-    showNote();
-    try {
-      await setGameLanguage(languageSelect.value || null);
-      languageSaid.textContent = "Saved";
-    } catch (err) {
-      languageSaid.textContent = typeof err === "string" ? err : "Couldn't change the game language.";
-    }
-  };
-  languageRow.right.append(languageSaid, languageSelect);
-
-  content.appendChild(section("Console", nameRow.row, regionRow.row, languageRow.row));
-  content.appendChild(section("Playing", fullscreen.row, bigPicture.row, games.row));
-
-  // ---- cover art ----
-  const rawgRow = row(
-    "Real covers from RAWG",
-    "Box art in place of the generated tiles. Needs a free RAWG key, which stays on this computer."
-  );
-  const keyRow = row("RAWG key");
-  const keyInput = document.createElement("input");
-  keyInput.className = "text-in";
-  keyInput.type = "password";
-  keyInput.spellcheck = false;
-  keyInput.placeholder = "Paste your key";
-  keyInput.value = settings.rawg_key ?? "";
-  const coversSaid = document.createElement("span");
-  coversSaid.className = "cfg-v";
-  const getKey = document.createElement("button");
-  getKey.className = "link-btn";
-  getKey.textContent = "Get a free key";
-  getKey.onclick = () => void openUrl("https://rawg.io/apidocs");
-  const lookUp = async () => {
-    coversSaid.textContent = "Looking up covers…";
-    try {
-      const found = await fetchCovers();
-      coversSaid.textContent = found === 1 ? "1 cover" : `${found} covers`;
-    } catch (err) {
-      coversSaid.textContent = typeof err === "string" ? err : "Couldn't reach RAWG.";
-    }
-    store.setGames(await listGames());
-  };
-  keyInput.onchange = async () => {
-    await setRawgKey(keyInput.value.trim());
-    if (settings.covers && keyInput.value.trim()) await lookUp();
-  };
-  rawgRow.right.appendChild(
-    toggle(settings.covers, async (next) => {
-      await setCovers(next);
-      settings.covers = next;
-      keyRow.row.classList.toggle("gone", !next);
-      if (next && keyInput.value.trim()) await lookUp();
-      else store.setGames(await listGames());
-    })
-  );
-  keyRow.right.append(coversSaid, getKey, keyInput);
-  keyRow.row.classList.toggle("gone", !settings.covers);
-  content.appendChild(section("Cover art", rawgRow.row, keyRow.row));
-
-  // ---- emulator, and putting it right when it breaks ----
-  const rpcs3Row = row("RPCS3", "Reinstalling replaces the emulator. Your games and saves are untouched.");
-  const rpcs3Value = value(rpcs3Version ?? "Not installed");
-  const rpcs3Progress = document.createElement("span");
-  rpcs3Progress.className = "cfg-v";
-  // Only there while something is running, so there is nothing to press by
-  // mistake when nothing is happening.
-  const cancel = button("Cancel", () => cancelRpcs3Install());
-  cancel.hidden = true;
-
-  const reinstall = button(rpcs3Version ? "Reinstall" : "Install", async (b) => {
-    b.disabled = true;
-    cancel.hidden = false;
-    const unlisten = await onRpcs3InstallProgress((p: InstallProgress) => {
-      rpcs3Progress.textContent =
-        p.stage === "downloading" && p.total > 0
-          ? `Downloading ${Math.round((p.bytes / p.total) * 100)}%`
-          : p.stage === "runtime"
-            ? "Installing Microsoft's Visual C++ runtime…"
-            : `${p.stage}…`;
-    });
-    try {
-      const installed = await installRpcs3();
-      store.setRpcs3Version(installed);
-      rpcs3Value.textContent = installed;
-      rpcs3Progress.textContent = "";
-      b.textContent = "Reinstall";
-    } catch (err) {
-      rpcs3Progress.textContent = err === "cancelled" ? "" : "Couldn't install RPCS3.";
-    } finally {
-      unlisten();
-      cancel.hidden = true;
-      b.disabled = false;
-    }
-  });
-  rpcs3Row.right.append(rpcs3Progress, rpcs3Value, cancel, reinstall);
-
-  const firmwareRow = row("PS3 firmware", "Sony publishes it free. Download it yourself, then point Omoio at the file.");
-  const firmwareValue = value(firmwareVersion ?? "Not installed");
-  firmwareRow.right.append(
-    firmwareValue,
-    button("Sony's page", () => {
-      openUrl(SONY_FIRMWARE_PAGE);
-    }),
-    button(firmwareVersion ? "Replace" : "Install", async (b) => {
-      const picked = await open({
-        multiple: false,
-        directory: false,
-        title: "Choose a PS3 firmware file",
-        filters: [{ name: "PS3 firmware", extensions: ["pup"] }],
-      });
-      if (typeof picked !== "string") return;
-      b.disabled = true;
-      firmwareValue.textContent = "Installing…";
       try {
-        const version = await installFirmware(picked);
-        store.setFirmwareVersion(version);
-        firmwareValue.textContent = version;
+        await setGamesFolder(picked);
+        folder.textContent = folder.title = picked;
+        games.say("");
       } catch (err) {
-        firmwareValue.textContent = typeof err === "string" ? err : "Couldn't install that firmware.";
-      } finally {
-        b.disabled = false;
+        games.say(typeof err === "string" ? err : "Couldn't save that folder.");
       }
     })
   );
 
-  content.appendChild(section("Emulator", rpcs3Row.row, firmwareRow.row));
+  const name = row("Username", "The name PS3 games show for you.");
+  const nameField = document.createElement("input");
+  nameField.className = "text-in";
+  nameField.maxLength = 16;
+  nameField.spellcheck = false;
+  nameField.value = account.username;
+  savesTo(name, nameField, async () => {
+    nameField.value = await setUsername(nameField.value);
+  }, "Couldn't save that name.");
 
-  // ---- toy figures, for the portal menu over a game ----
-  const counted = (n: number) => (n === 1 ? "1 figure" : `${n} figures`);
-  const figuresRow = row(
-    "Toy figures",
-    "Figure files you already have. You don't need any: the portal menu makes a new figure of any character. Press the pad's home button (Guide, PS or Home) while playing a Skylanders game to open it."
+  const region = row("Region", "For PS3 games. Also their language, unless you pick one below.");
+  const regionField = select(
+    regions.map((choice) => ({ value: choice.id, label: `${choice.name} · ${choice.language}` })),
+    account.region
   );
-  const figuresSaid = value(counted((await figures()).length));
-  figuresRow.right.append(
-    figuresSaid,
+  savesTo(region, regionField, () => setRegion(regionField.value), "Couldn't change the region.");
+
+  const language = row(
+    "Game language",
+    "The language PS3, Wii U, Wii and GameCube games start in, when your copy has it. A disc often has only the languages of the region it was sold in. 3DS games keep the language set in Azahar."
+  );
+  const languageField = select(
+    [
+      { value: "", label: "As each emulator has it" },
+      ...languages.map((choice) => ({ value: choice.id, label: choice.name })),
+    ],
+    settings.game_language ?? ""
+  );
+  // Which consoles don't have the language picked, under the hint.
+  const note = document.createElement("div");
+  note.className = "setting-hint";
+  language.row.querySelector(".setting-hint")!.after(note);
+  const showNote = () => {
+    note.textContent = languages.find((choice) => choice.id === languageField.value)?.note ?? "";
+  };
+  showNote();
+  savesTo(language, languageField, () => {
+    showNote();
+    return setGameLanguage(languageField.value || null);
+  }, "Couldn't change the game language.");
+  if (toLanguage) {
+    toLanguage = false;
+    requestAnimationFrame(() => {
+      language.row.scrollIntoView({ block: "center" });
+      languageField.focus({ preventScroll: true });
+    });
+  }
+
+  return [
+    section("Playing", fullscreen.row, bigPicture.row, copies.row, frames.row, games.row),
+    section("Name, region and language", name.row, region.row, language.row),
+  ];
+}
+
+async function coversPage(): Promise<HTMLElement[]> {
+  const settings = await getSettings();
+  const covers = row("Real covers from RAWG", "Box art in place of the game's own picture. Needs a free RAWG key.");
+  const key = row("RAWG key", "Stays on this computer.");
+  const field = document.createElement("input");
+  field.className = "text-in";
+  field.type = "password";
+  field.spellcheck = false;
+  field.placeholder = "Paste your key";
+  field.value = settings.rawg_key ?? "";
+  const getKey = document.createElement("button");
+  getKey.className = "link-btn";
+  getKey.textContent = "Get a free key";
+  getKey.onclick = () => void openUrl("https://rawg.io/apidocs");
+
+  const lookUp = async () => {
+    key.say("Looking up covers…");
+    try {
+      const found = await fetchCovers();
+      key.say(found === 1 ? "1 cover" : `${found} covers`);
+    } catch (err) {
+      key.say(typeof err === "string" ? err : "Couldn't reach RAWG.", field);
+    }
+    store.setGames(await listGames());
+  };
+  field.onchange = async () => {
+    await setRawgKey(field.value.trim());
+    if (settings.covers && field.value.trim()) await lookUp();
+  };
+  covers.right.append(
+    toggle(settings.covers, async (next) => {
+      await setCovers(next);
+      settings.covers = next;
+      key.row.classList.toggle("gone", !next);
+      if (next && field.value.trim()) await lookUp();
+      else store.setGames(await listGames());
+    })
+  );
+  key.right.append(getKey, field);
+  key.row.classList.toggle("gone", !settings.covers);
+  return [section(null, covers.row, key.row)];
+}
+
+/// What the menus over a game need: the button that opens them, and figure
+/// files the user already has.
+async function toysPage(): Promise<HTMLElement[]> {
+  const [places, had, name, settings] = await Promise.all([getPlaces(), figures(), menuButtonName(), getSettings()]);
+
+  const menu = row("Menu button", "Opens the portal, base and Toy Pad menus while playing. So do Insert and Tab.");
+  const key = document.createElement("span");
+  key.className = "d-key";
+  key.textContent = name;
+  menu.right.append(
+    key,
+    button("Change", async () => menu.say((await pickMenuButton(key)) ?? ""))
+  );
+
+  const counted = (n: number) => (n === 1 ? "1 figure" : `${n} figures`);
+  const toys = row("Toy figures", "Figure files you already have. You don't need any, the menus make new ones.");
+  const count = value(counted(had.length));
+  toys.right.append(
+    count,
     button("Add figures", async () => {
       const picked = await open({
         multiple: true,
@@ -392,95 +217,119 @@ export async function renderSettings(): Promise<View> {
       if (paths.length === 0) return;
       try {
         const added = await addFigures(paths);
-        const total = counted((await figures()).length);
-        figuresSaid.textContent = added < paths.length ? `${total} · some were already there` : total;
+        count.textContent = counted((await figures()).length);
+        toys.say(added < paths.length ? "Some were already there." : "");
       } catch (err) {
-        figuresSaid.textContent = typeof err === "string" ? err : "Couldn't add those files.";
+        toys.say(typeof err === "string" ? err : "Couldn't add those files.");
       }
     }),
     button("Open folder", () => revealFolder(places.figures))
   );
-  content.appendChild(section("Toy figures", figuresRow.row));
 
-  // ---- session logs ----
+  const place = row("Show Skylanders at the top", "And in Big Picture, once you have played a Skylanders game.");
+  place.right.append(
+    toggle(settings.show_skylanders, async (on) => {
+      await setShowSkylanders(on);
+      store.setShowsSkylanders(await showsSkylanders());
+    })
+  );
+  const capture = row(
+    "Hide the figure menus from streams",
+    "Leaves the portal, base and Toy Pad menus out of streams, recordings and screenshots of your screen. Leave it off if you play this PC over a stream, or you won't see them yourself."
+  );
+  capture.right.append(toggle(settings.hide_menu_from_capture, setHideMenuFromCapture));
+  return [section(null, menu.row, toys.row, place.row, capture.row)];
+}
+
+/// How long session logs are kept and where, at the top of the Logs page.
+export async function logSettings(): Promise<HTMLElement[]> {
+  const [places, settings] = await Promise.all([getPlaces(), getSettings()]);
   const keep = row("Keep logs for", "Older sessions and their logs are deleted to save space.");
-  const keepValue = document.createElement("select");
-  keepValue.className = "select";
-  for (const n of [5, 10, 20, 50, 100]) {
-    const option = document.createElement("option");
-    option.value = String(n);
-    option.textContent = `${n} sessions`;
-    option.selected = n === settings.keep_sessions;
-    keepValue.appendChild(option);
-  }
-  keepValue.onchange = () => setKeepSessions(Number(keepValue.value));
-  keep.right.appendChild(keepValue);
+  const field = select(
+    [5, 10, 20, 50, 100].map((n) => ({ value: String(n), label: `${n} sessions` })),
+    String(settings.keep_sessions)
+  );
+  savesTo(keep, field, () => setKeepSessions(Number(field.value)), "Couldn't save that.");
 
-  const logsRow = row("Session logs", places.logs);
-  logsRow.right.append(
+  const logs = factRow("Session logs", places.logs);
+  logs.right.append(
     button("Open folder", () => revealFolder(places.logs)),
-    confirming("Delete all", "Click again to delete", () => clearSessionLogs())
+    confirming("Delete all", "Click again to delete", "Deleting…", async () => {
+      await clearSessionLogs();
+      store.redraw();
+    })
   );
+  return [keep.row, logs.row];
+}
 
-  content.appendChild(section("Session logs", keep.row, logsRow.row));
+async function aboutPage(): Promise<HTMLElement[]> {
+  const [settings, version] = await Promise.all([getSettings(), getVersion()]);
+  const omoio = row("Omoio", "A newer version is downloaded here and installs when you restart.");
+  omoio.right.append(...updateControls(), value(version));
+  // The button last, as on every row.
+  omoio.right.append(omoio.right.querySelector(".small-btn")!);
+  const auto = row("Update Omoio automatically", "Looks when it starts and every few hours. When off, only when you check.");
+  auto.right.append(toggle(settings.auto_update, setAutoUpdate));
 
-  // ---- Omoio itself ----
-  const versionRow = row("Omoio", "Checking downloads a newer version if there is one. It installs when you restart.");
-  const [updateSaid, updateButton] = updateControls();
-  versionRow.right.append(updateSaid, value(version), updateButton);
-  const autoRow = row(
-    "Update Omoio automatically",
-    "Looks for a new version when it starts and every few hours after. When off, Omoio only looks when you press the button above."
-  );
-  autoRow.right.appendChild(toggle(settings.auto_update, setAutoUpdate));
-  const autoEmulatorsRow = row(
-    "Update emulators automatically",
-    "Installs new versions when Omoio starts. When off, they stay as they are until you press Update now."
-  );
-  const emulatorsSaid = value("");
-  autoEmulatorsRow.right.append(
-    emulatorsSaid,
-    button("Update now", async (b) => {
-      b.disabled = true;
-      emulatorsSaid.textContent = "Checking…";
-      try {
-        emulatorsSaid.textContent = (await updateEmulators()) ? "" : "No newer versions found";
-      } catch {
-        emulatorsSaid.textContent = "Couldn't check for updates. Try again.";
-      }
-      b.disabled = false;
-    }),
-    toggle(settings.auto_update_emulators, setAutoUpdateEmulators)
-  );
-  content.appendChild(section("Updates", versionRow.row, autoRow.row, autoEmulatorsRow.row));
+  const news = row("What's new", "In this version, and in every one before it.");
+  news.right.append(button("All releases", openReleases), button("See what's new", openWhatsNew));
 
-  // ---- library ----
+  const icons = row("Icons", "The icons are Lucide's, used under the ISC licence.");
+  const licence = document.createElement("pre");
+  licence.className = "session-list licence";
+  licence.textContent = lucideLicence;
+  licence.hidden = true;
+  const read = button("Read the licence", (b) => {
+    licence.hidden = !licence.hidden;
+    b.textContent = licence.hidden ? "Read the licence" : "Hide the licence";
+  });
+  icons.right.append(read);
+  // In the row itself, so it opens in a search too.
+  icons.row.append(licence);
+  return [section(null, omoio.row, auto.row, news.row, icons.row)];
+}
+
+async function filesPage(): Promise<HTMLElement[]> {
+  const places = await getPlaces();
   const count = store.get().games?.length ?? 0;
-  const libraryRow = row(
-    "Library",
-    `${count} ${count === 1 ? "game" : "games"} · ${places.library}`
-  );
-  libraryRow.right.append(
+  const library = factRow("Library", places.library);
+  library.right.append(
+    value(`${count} ${count === 1 ? "game" : "games"}`),
     button("Open folder", () => revealFolder(places.library)),
-    confirming("Forget all games", "Click again to forget", async () => {
+    confirming("Forget all games", "Click again to forget", "Forgetting…", async () => {
       await forgetAllGames();
       store.setGames(await listGames());
     })
   );
 
-  const coversRow = row("Cover art", places.covers);
-  coversRow.right.appendChild(button("Open folder", () => revealFolder(places.covers)));
-
-  const emulatorFolder = row("RPCS3 folder", places.rpcs3);
-  emulatorFolder.right.appendChild(button("Open folder", () => revealFolder(places.rpcs3)));
-
-  content.appendChild(section("Files", libraryRow.row, coversRow.row, emulatorFolder.row));
+  const covers = factRow("Cover art", places.covers);
+  covers.right.append(button("Open folder", () => revealFolder(places.covers)));
+  const rpcs3 = factRow("RPCS3 folder", places.rpcs3);
+  rpcs3.right.append(button("Open folder", () => revealFolder(places.rpcs3)));
 
   const note = document.createElement("div");
-  note.className = "note plain";
-  note.textContent =
-    "Forgetting games empties the list only. Omoio never deletes the game files themselves.";
-  content.appendChild(note);
+  note.className = "note";
+  note.textContent = "Forgetting games empties the list only. Omoio never deletes the game files themselves.";
+  return [section(null, library.row, covers.row, rpcs3.row, note)];
+}
 
-  return { title: "Settings", subtitle: `Omoio ${version}`, content };
+const PAGES: Record<SettingsPage, { title: string; draw: () => Promise<HTMLElement[]> }> = {
+  general: { title: "General", draw: generalPage },
+  toys: { title: "Toys and figures", draw: toysPage },
+  covers: { title: "Covers", draw: coversPage },
+  files: { title: "Files", draw: filesPage },
+  about: { title: "About and updates", draw: aboutPage },
+};
+
+/// The cards of one of these pages, for the page and for the search.
+export function settingsCards(page: SettingsPage): Promise<HTMLElement[]> {
+  return PAGES[page].draw();
+}
+
+export async function renderSettings(): Promise<View> {
+  const page = store.get().settingsPage;
+  const content = document.createElement("div");
+  content.className = "hw";
+  content.append(...(await settingsCards(page)));
+  return { title: PAGES[page].title, subtitle: "", content };
 }

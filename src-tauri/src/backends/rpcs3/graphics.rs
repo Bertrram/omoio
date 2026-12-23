@@ -16,29 +16,52 @@
 //!   they are cautious on purpose, since a picture that is slightly soft is
 //!   better than a game that stutters.
 
+use crate::core::picture::{card_limit, Screen, Size, Sizes};
 use tauri::AppHandle;
 
 const KEY: &str = "Resolution Scale";
 /// What RPCS3 ships with. Anything else was chosen by someone and is left.
 const SHIPPED: u32 = 100;
 
+/// The most a card of this memory should draw at.
+fn most(graphics_memory: u64) -> u32 {
+    card_limit(graphics_memory, [100, 150, 200, 300])
+}
+
+/// What fills the screen, to the nearest of RPCS3's steps of 50: 1080p is
+/// 150, 1440p is 200, 2160p is 300.
+fn fill(display_height: u32) -> u32 {
+    ((display_height as f64 / 720.0 * 2.0).round() as u32 * 50).clamp(100, 300)
+}
+
 /// The scale that fills this display without asking more of the card than it
-/// has, in RPCS3's steps of 50.
+/// has.
 pub fn recommended_scale(display_height: u32, graphics_memory: u64) -> u32 {
-    const GIB: u64 = 1024 * 1024 * 1024;
+    fill(display_height).min(most(graphics_memory))
+}
 
-    // What fills the screen, to the nearest step: 1080p is 150, 1440p is 200,
-    // 2160p is 300.
-    let fill = ((display_height as f64 / 720.0 * 2.0).round() as u32 * 50).clamp(100, 300);
+/// How large RPCS3 draws at a scale, from the 1280x720 nearly every game asks
+/// for.
+pub fn size(scale: u32) -> Size {
+    Size {
+        value: scale.to_string(),
+        width: 1280 * scale / 100,
+        height: 720 * scale / 100,
+        what: format!("Resolution scale {scale}%"),
+    }
+}
 
-    let most = match graphics_memory {
-        m if m < 3 * GIB => 100,
-        m if m < 6 * GIB => 150,
-        m if m < 10 * GIB => 200,
-        _ => 300,
-    };
-
-    fill.min(most)
+/// Larger than the screen is up to twice what fills it, and never past 300,
+/// the most the Resolution setting offers.
+pub fn sizes(screen: &Screen) -> Sizes {
+    let larger = (fill(screen.height) * 2).min(300);
+    Sizes {
+        original: size(SHIPPED),
+        original_is: "as on the console",
+        fits: size(recommended_scale(screen.height, screen.graphics_memory)),
+        best: size(larger.min(most(screen.graphics_memory))),
+        held: most(screen.graphics_memory) < larger,
+    }
 }
 
 /// The scale currently in RPCS3's settings, if it has written them yet.
@@ -71,7 +94,7 @@ pub fn apply(app: &AppHandle, display_height: u32, graphics_memory: u64) -> Resu
         return Ok(Some(scale));
     }
     let updated = super::account::replace_setting(&config, KEY, &scale.to_string());
-    std::fs::write(&path, updated).map_err(|e| e.to_string())?;
+    crate::core::files::replace(&path, updated).map_err(|e| e.to_string())?;
     Ok(Some(scale))
 }
 
@@ -95,6 +118,24 @@ mod tests {
         assert_eq!(recommended_scale(2160, 4 * GIB), 150);
         assert_eq!(recommended_scale(2160, 8 * GIB), 200);
         assert_eq!(recommended_scale(1440, 4 * GIB), 150);
+    }
+
+    #[test]
+    fn the_three_sizes_go_by_the_screen_and_the_card() {
+        let at = |height, gib: u64| {
+            let screen = Screen { width: height * 16 / 9, height, graphics_memory: gib * GIB };
+            let values: Vec<String> =
+                sizes(&screen).choices().unwrap_or_default().into_iter().map(|choice| choice.value).collect();
+            values.join(" ")
+        };
+        assert_eq!(at(720, 16), "100 200");
+        assert_eq!(at(1080, 16), "100 150 300");
+        assert_eq!(at(1440, 20), "100 200 300");
+        assert_eq!(at(2160, 16), "100 300", "twice a 4K screen is past what RPCS3 offers");
+        assert_eq!(at(1440, 8), "100 200");
+        assert_eq!(at(1440, 4), "100 150");
+        assert_eq!(at(1080, 8), "100 150 200");
+        assert_eq!(at(2160, 2), "", "nothing larger for this card");
     }
 
     #[test]

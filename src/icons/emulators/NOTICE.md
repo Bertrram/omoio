@@ -1,8 +1,8 @@
 # The emulators' icons
 
 These are the emulators' own icons. Each was taken unchanged from its
-project's repository on 3 October 2026, and each belongs to that project and
-stays under its licence. Omoio's MIT licence doesn't cover them. Omoio shows
+project's repository on 3 October 2026, Azahar's on 22 December 2026, and
+each belongs to that project and stays under its licence. Omoio's MIT licence doesn't cover them. Omoio shows
 them only on the Emulators screen, next to the emulator's name.
 
 | File | Project | Taken from | Licence |
@@ -16,6 +16,7 @@ them only on the Emulators screen, next to the emulator's name.
 | `mgba.png` | mGBA | [mgba-emu/mgba](https://github.com/mgba-emu/mgba) `res/mgba-256.png` at `c3c8e5e813f2` | [MPL-2.0](https://github.com/mgba-emu/mgba/blob/master/LICENSE) |
 | `vita3k.svg` | Vita3K | [Vita3K/Vita3K](https://github.com/Vita3K/Vita3K) `dist/image/org.vita3k.vita3k.svg` at `df2880875f39` | [GPL-2.0](https://github.com/Vita3K/Vita3K/blob/master/COPYING.txt) |
 | `melonds.svg` | melonDS | [melonDS-emu/melonDS](https://github.com/melonDS-emu/melonDS) `res/melon.svg` at `906e9ebb27da` | [GPL-3.0](https://github.com/melonDS-emu/melonDS/blob/master/LICENSE) |
+| `azahar.svg` | Azahar | [azahar-emu/azahar](https://github.com/azahar-emu/azahar) `dist/azahar.svg` at `5f88522`, (c) 2024 by angyartanddraw and PabloMK7 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 The files are copied byte for byte; only their names were changed. To check
 one, compare it with the file at the commit listed.

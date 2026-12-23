@@ -282,7 +282,7 @@ async fn game_pages(client: &reqwest::Client) -> Result<Vec<u64>, String> {
 /// Downloads the list and keeps what the catalogue shows. Returns how many
 /// games it now knows about.
 pub async fn refresh(app: &AppHandle, cancel: &AtomicBool) -> Result<usize, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
     let ids = game_pages(&client).await?;
     if ids.is_empty() {
         return Err("The Cemu wiki listed no games.".into());

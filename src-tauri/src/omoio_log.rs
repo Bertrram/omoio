@@ -15,8 +15,7 @@ const LIMIT: u64 = 1024 * 1024;
 /// Whether Omoio's window has opened, for `say_if_start_fails`.
 static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Writes a line as Omoio starts, before its window, and has a failure
-/// before the window opens say so in a Windows message box. A player's
+/// Has a failure before the window opens say so in a Windows message box. A player's
 /// Omoio showed a white window that was gone a moment later, even after a
 /// reinstall, and left nothing to go on (Discord, December 2026). Tauri
 /// makes the window and its WebView2 inside its event loop and turns a
@@ -24,7 +23,6 @@ static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// app.rs), and a release build then ends at once (`panic = "abort"`,
 /// Cargo.toml), so the panic hook is the one place to say it.
 pub fn say_if_start_fails() {
-    line(&format!("Omoio {} starting", env!("CARGO_PKG_VERSION")));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         line(&format!("Omoio failed: {info}"));
@@ -35,6 +33,18 @@ pub fn say_if_start_fails() {
         }
         before(info);
     }));
+}
+
+/// Writes a line as Omoio starts, before its window. Registered after the
+/// plugin that ends a second Omoio, so one that only brought the first to
+/// the front doesn't read as a restart.
+pub fn starting<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("starting")
+        .setup(|_, _| {
+            line(&format!("Omoio {} starting", env!("CARGO_PKG_VERSION")));
+            Ok(())
+        })
+        .build()
 }
 
 /// Omoio's window is up.
@@ -61,8 +71,16 @@ pub fn couldnt_open() {
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
 }
 
+#[cfg(not(test))]
 fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Omoio").join("logs"))
+}
+
+/// A test's lines go to the temporary folder: the code under test logs as it
+/// does in the app, and the player's own log isn't the place for it.
+#[cfg(test)]
+fn folder() -> Option<PathBuf> {
+    Some(std::env::temp_dir().join("omoio-test-logs").join(std::process::id().to_string()))
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -94,7 +112,7 @@ pub fn line(what: &str) {
 /// date is Howard Hinnant's `civil_from_days`
 /// (howardhinnant.github.io/date_algorithms.html), as no crate in the build
 /// formats a date.
-fn stamp(millis: u64) -> String {
+pub fn stamp(millis: u64) -> String {
     let secs = millis / 1000;
     let days = (secs / 86_400) as i64;
     let z = days + 719_468;
@@ -118,7 +136,15 @@ fn stamp(millis: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::stamp;
+    use super::{line, path, stamp};
+
+    #[test]
+    fn a_test_never_writes_to_the_players_own_log() {
+        let written = path().unwrap();
+        assert!(!written.starts_with(std::env::var_os("APPDATA").unwrap()));
+        line("written by a test");
+        assert!(std::fs::read_to_string(&written).unwrap().contains("written by a test"));
+    }
 
     #[test]
     fn times_are_written_in_utc() {

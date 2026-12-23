@@ -1,0 +1,413 @@
+/* A Skylander's upgrades, a page of their own on the desktop and in Big
+   Picture. Everything is in em of the page, which grows with its width, so
+   both show one layout. */
+
+.up-over {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  container-type: size;
+  overflow-y: auto;
+  background: var(--void);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+.collection:has(> .up-over) {
+  position: relative;
+}
+.up {
+  display: flex;
+  flex-direction: column;
+  max-width: 106em;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 1.4em 2.6em 0;
+  font-size: clamp(12px, 1.02cqi, 19px);
+  line-height: 1.3;
+}
+.bp .up {
+  max-width: none;
+  padding: 0;
+  font-size: 0.86em;
+}
+/* Beside its line, where the highlight finds it from the upgrades. */
+.bp .up-offer {
+  justify-content: flex-start;
+}
+.bp-screen:has(> .up) {
+  padding-bottom: 0;
+}
+.up-back {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r);
+  color: var(--mute);
+}
+.up-back:active {
+  background: var(--held);
+}
+.up-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- whose they are ---------- */
+.up-head {
+  display: flex;
+  align-items: center;
+  gap: 1.4em;
+}
+.up-head .sky-art {
+  flex: none;
+  width: 7.6em;
+  height: 7.6em;
+  background: none;
+}
+.up-title {
+  min-width: 0;
+}
+.up h1 {
+  font-size: 2.2em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+.up .sky-element {
+  margin-top: 0.35em;
+  font-size: 1.05em;
+}
+.up-half {
+  margin-left: 0.4em;
+  color: var(--mute);
+  font-weight: 400;
+}
+.up-facts {
+  display: flex;
+  gap: 2.4em;
+  margin-left: auto;
+  padding-right: 1.6em;
+  text-align: right;
+}
+.up-facts div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.up-facts dt {
+  color: var(--mute);
+}
+.up-facts dd {
+  font-size: 1.6em;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.up-offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2em;
+  margin-top: 1em;
+  padding: 0.7em 1em;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--mute);
+}
+.up-offer .small-btn {
+  flex: none;
+}
+
+/* ---------- the tree ---------- */
+.up h2 {
+  color: var(--mute);
+  font-size: 1em;
+  font-weight: 600;
+}
+.up-top {
+  display: grid;
+  grid-template-columns: min(12.2em, 14.4%) minmax(0, 1fr) min(12.2em, 14.4%);
+  gap: 3em;
+  margin-top: 1.2em;
+}
+.up-top h2 {
+  margin-bottom: 0.6em;
+  text-align: center;
+}
+.up-row {
+  display: flex;
+  justify-content: center;
+  gap: 1.2em;
+}
+.up-one {
+  flex: 0 1 12.2em;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  scroll-margin: 2em 0 8em;
+  color: var(--mute);
+  text-align: center;
+  cursor: default;
+}
+.up-one:focus-visible {
+  outline: none;
+}
+.up-pic {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 192 / 135;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--line2);
+  border-radius: 0.75em;
+  background: var(--raise);
+  overflow: hidden;
+  transition: transform var(--t-press) var(--ease-out);
+}
+.up-pic img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  filter: grayscale(0.85) brightness(0.45);
+}
+.up-number {
+  color: var(--dim);
+  font-size: 2.6em;
+  font-weight: 700;
+}
+.up-mark {
+  position: absolute;
+  right: 0.45em;
+  bottom: 0.45em;
+  width: 1.85em;
+  height: 1.85em;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--raise2);
+  color: var(--mute);
+}
+/* Nothing to number: the mark stands in for the picture. */
+.up-number:empty + .up-mark {
+  right: 50%;
+  bottom: 50%;
+  transform: translate(50%, 50%) scale(1.5);
+}
+.up-mark svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+.up-one b {
+  margin-top: 0.5em;
+  font-size: 1.04em;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.up-one small {
+  margin-top: 0.1em;
+  color: var(--dim);
+  font-size: max(11.5px, 0.95em);
+}
+.up-one.on b {
+  color: var(--ink);
+}
+.up-one.on small {
+  color: var(--brand-text);
+}
+.up-one.on .up-pic {
+  border-color: var(--brand);
+  box-shadow: 0 0 1.3em var(--brand-soft);
+}
+.up-one.on .up-pic img {
+  filter: none;
+}
+.up-one.on .up-number {
+  color: var(--ink);
+}
+.up-one.on .up-mark {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.up-one.rare .up-pic {
+  border-color: var(--upgrade-rare);
+}
+.up-one.shown .up-pic {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.up-one:active .up-pic,
+.up-one.pressed .up-pic {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .up-one:hover b {
+    color: var(--ink);
+  }
+  .up-back:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+/* From the middle down to the head of each path, the chosen one on top. */
+.up-fork {
+  position: relative;
+  flex: none;
+  height: 2.8em;
+  margin-top: 0.5em;
+}
+.up-fork span {
+  --way: var(--line2);
+  position: absolute;
+  inset: 0 50% 0 24.5%;
+}
+.up-fork .right {
+  inset: 0 24.5% 0 50%;
+  transform: scaleX(-1);
+}
+.up-fork .on {
+  --way: var(--brand);
+  z-index: 1;
+}
+.up-fork span::before,
+.up-fork span::after {
+  content: "";
+  position: absolute;
+  border: 0 solid var(--way);
+}
+.up-fork span::before {
+  inset: 0 -1.5px calc(50% - 1.5px) 50%;
+  border-width: 0 3px 3px 0;
+  border-bottom-right-radius: 0.8em;
+}
+.up-fork span::after {
+  inset: calc(50% - 1.5px) 50% 0 0;
+  border-width: 3px 0 0 3px;
+  border-top-left-radius: 0.8em;
+}
+
+.up-ways {
+  margin-bottom: 1em;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.2em;
+}
+.up-way-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  align-content: start;
+  gap: 0.7em 1em;
+  padding: 0.8em 1.1em 1em;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+}
+.up-way-card h2 {
+  font-size: 1.3em;
+  font-weight: 650;
+}
+.up-way-card .up-row {
+  grid-column: 1 / -1;
+}
+.up-way-card .up-one {
+  flex-basis: 13.4em;
+}
+.up-chosen {
+  color: var(--dim);
+  font-weight: 600;
+}
+.up-way-card.on {
+  border-color: var(--brand);
+}
+.up-way-card.on h2 {
+  color: var(--ink);
+}
+.up-way-card.on .up-chosen {
+  color: var(--brand-text);
+}
+
+/* ---------- what the one landed on does ---------- */
+.up-say {
+  position: sticky;
+  bottom: 0;
+  min-height: 5.8em;
+  margin-top: auto;
+  padding: 0.8em 1.1em 1em;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l) var(--r-l) 0 0;
+  border-bottom: 0;
+  background: var(--raise);
+}
+.up-say-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.9em;
+  color: var(--mute);
+}
+.up-say-h b {
+  color: var(--ink);
+  font-size: 1.2em;
+  font-weight: 650;
+}
+.up-say-h .on {
+  color: var(--brand-text);
+}
+.up-say p + p {
+  max-width: 80em;
+  margin-top: 0.2em;
+  font-size: 1.08em;
+  line-height: 1.5;
+}
+.up-key {
+  padding: 0.05em 0.45em;
+  border: 1px solid var(--line2);
+  border-bottom-width: 2px;
+  border-radius: var(--r-s);
+  background: var(--raise2);
+  font-family: inherit;
+  font-size: 0.9em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A short window: the whole tree still fits over its description. */
+@container (max-height: 640px) {
+  .up {
+    padding-top: 0.7em;
+  }
+  .up-head .sky-art {
+    width: 5.2em;
+    height: 5.2em;
+  }
+  .up-top {
+    margin-top: 0.7em;
+  }
+  .up-top h2 {
+    margin-bottom: 0.4em;
+  }
+  .up-fork {
+    height: 2em;
+  }
+  .up-way-card {
+    padding: 0.6em 1em 0.7em;
+    row-gap: 0.5em;
+  }
+  .up-say {
+    min-height: 4.6em;
+    padding: 0.6em 1em 0.7em;
+  }
+}
+
+/* Only numbered: there is no text to keep room for. */
+.up-say:not(:has(p + p)) {
+  min-height: 0;
+}

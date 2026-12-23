@@ -31,6 +31,8 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
   /// A keyboard-and-mouse player's keys are changed on the desktop, where
   /// the keys can be pressed.
   const onKeyboard = () => view?.players[shown].pad.handler === "Keyboard";
+  /// A player set to No controller has no buttons to show or change.
+  const without = () => view?.players[shown].pad.handler === "None";
 
   /// What a place does, for a question about it: "Cross on PS3, B on Wii U".
   const meaning = (known: ControllerView, place: string) =>
@@ -66,7 +68,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
 
   const screen: Screen = {
     section: "settings",
-    first: () => (onKeyboard() ? "pad:which" : "place:South"),
+    first: () => (onKeyboard() || without() ? "pad:which" : "place:South"),
     tab(step) {
       if (!view) return;
       shown = (shown + step + view.players.length) % view.players.length;
@@ -136,8 +138,20 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         kit.redraw(screen);
       });
       which.dataset.hint = "Change";
-      which.append(h("span", `bp-pad-dot${player.connected ? " on" : ""}`), `${player.pad.name} · ${player.connected ? "Plugged in" : "Not plugged in"}`);
+      const plugged = without() ? "" : ` · ${player.connected ? "Plugged in" : "Not plugged in"}`;
+      which.append(h("span", `bp-pad-dot${player.connected ? " on" : ""}`), player.pad.name + plugged);
       bar.append(which);
+      if (without()) {
+        bar.append(
+          h(
+            "p",
+            "bp-list-note bp-padpage-note",
+            `Player ${shown + 1} has no controller, so games see no one there. Pick a pad here to give them one.`
+          )
+        );
+        page.append(bar);
+        return page;
+      }
       if (onKeyboard()) {
         page.append(bar, keyList(known, shown, layout));
         return page;
@@ -163,6 +177,17 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         reset.textContent = "Reset buttons";
         bar.append(reset);
       }
+      // Up here rather than under the drawing: on a small screen that is out
+      // of sight, and a pad can only scroll to what it can point at.
+      bar.append(
+        h(
+          "p",
+          "bp-list-note bp-padpage-note",
+          player.connected
+            ? `Press anything on ${player.pad.name} and it lights up. Pick a label to give it another button.`
+            : `${player.pad.name} isn't plugged in. Labels choose from a list until it is.`
+        )
+      );
       page.append(bar);
 
       const rows: HTMLElement[] = [];
@@ -182,31 +207,22 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       const callouts: Callout[] = SHOULDERS.map(([key, side]) => ({ key, at: partOf(buttons[key]), side, rows: [place(key)] }));
       callouts.push(
         { key: "face", at: "Face", side: "right", rows: FACE.map(place) },
-        { key: "middle", at: "Guide", side: "below", rows: MIDDLE.map(place) }
+        { key: "middle", at: "Middle", side: "below", rows: MIDDLE.map(place) }
       );
       for (const group of GROUPS) {
         const line = navButton("pad-group", `group:${group.key}`, () =>
           kit.open(directionsScreen(kit, known, shown, group, change))
         );
         line.dataset.hint = "Open";
-        if (group.key !== "Dpad") line.dataset.part = group.key;
+        line.dataset.part = group.key;
         line.innerHTML = `<span class="cap">${capFace(family, group.key === "Dpad" ? "Dpad" : buttons[group.key])}</span>`;
         const words = h("span", "pad-words");
         words.append(h("span", "pad-word", group.title), h("span", "pad-console", "Directions"));
         line.append(words);
         callouts.push({ key: group.key, at: group.key, side: group.side, rows: [line] });
       }
-      const { stage, art } = padStage(family, callouts);
+      const { stage, press } = padStage(family, callouts);
       page.append(stage);
-      page.append(
-        h(
-          "p",
-          "bp-list-note bp-padpage-note",
-          player.connected
-            ? `Press anything on ${player.pad.name} and it lights up. Pick a label to give it another button.`
-            : `${player.pad.name} isn't plugged in. Labels choose from a list until it is.`
-        )
-      );
 
       // What is held on this player's pad lights on the drawing and on its
       // label, a few times a second, until the screen is drawn again.
@@ -220,9 +236,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         busy = true;
         try {
           const held = new Set((await padInput(player.pad.device).catch(() => null)) ?? []);
-          for (const el of art.querySelectorAll("[data-part]")) {
-            el.classList.toggle("down", [...held].some((input) => partOf(input) === el.getAttribute("data-part")));
-          }
+          press(held);
           for (const line of rows) line.classList.toggle("flash", held.has(buttons[line.dataset.place!]));
         } finally {
           busy = false;

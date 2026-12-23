@@ -1,0 +1,218 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
+import {
+  runDo,
+  runHere,
+  runPictures,
+  type FigureClass,
+  type FigureElement,
+  type FigureKind,
+  type Here,
+  type Member,
+  type Run,
+  type RunAction,
+  type RunMember,
+} from "../api";
+import { lines } from "../components/icons";
+import { image, node, svg } from "../menu/dom";
+import { hintRow } from "../menu/input";
+import type { Notice } from "../menu/notices";
+
+/// What the game modes borrow from the portal menu they are part of
+/// (src/portal.ts), and what their own pages share: the run that is on, its
+/// Skylanders' pictures, and the page that is up over the menu.
+
+export interface Host {
+  /// Draws the menu again.
+  draw(): void;
+  /// What the portal holds, by slot. Empty before it has been read.
+  names(): string[];
+  change(saying: Notice, job: () => Promise<{ names: string[] }>, said: () => Notice): Promise<boolean>;
+  takeOffSlot(slot: number, name: string): Promise<boolean>;
+  /// Puts the player's own saved figures of a Skylander on, and gives the
+  /// slots they went in.
+  putSaved(one: RunMember): Promise<number[] | null>;
+  /// Whether a slot holds a Skylander that plays, and not a trap, an item or
+  /// a Sidekick that only follows.
+  plays(slot: number): boolean;
+  /// Takes every Skylander off, or everything there is. `false` when one
+  /// didn't come off.
+  clearPortal(everything: boolean): Promise<boolean>;
+  /// Reads again what the portal holds.
+  read(): Promise<void>;
+  emblem(into: HTMLElement, element: FigureElement | null, kind: FigureKind | null): void;
+  /// Omoio's own drawing of an element, as an SVG.
+  drawing(element: FigureElement | null): string;
+  /// The mark of a marked kind, such as Giant, for a picture's corner.
+  classCorner(kind: FigureClass): HTMLElement | null;
+  elementOf(id: number): FigureElement | null;
+  /// Goes up to the row of figures on the portal.
+  up(): void;
+  /// Goes to the game modes' tab.
+  show(): void;
+  close(): void;
+}
+
+export let host: Host;
+
+export function borrow(from: Host) {
+  host = from;
+}
+
+export let here: Here = { run: null, slots: [], others: [], unread: 0 };
+
+/// Takes in what Omoio says of the runs, and gets the pictures it doesn't
+/// have yet.
+export function take(now: Here) {
+  here = now;
+  const run = now.run;
+  if (run) void getFaces([...run.members, ...(run.pack?.cards ?? [])]);
+}
+
+export async function reload() {
+  take(await runHere().catch(() => ({ run: null, slots: [], others: [], unread: 0 })));
+}
+
+/// Does `action` to the run that is on, and gives the run as it was before.
+export async function does(action: RunAction): Promise<Run> {
+  const before = here.run!;
+  take(await runDo(before.id, action));
+  return before;
+}
+
+/// The slots a figure of the run is in now. One that shows another name has
+/// been changed since.
+export function slotsOf(id: number): number[] {
+  return here.slots.filter(([slot, held, name]) => held === id && name && host.names()[slot] === name).map(([slot]) => slot);
+}
+
+// ---- pictures ----
+
+/// Each Skylander's largest picture among the player's games, bottom half
+/// first as they lie over each other. Empty for one without.
+const faces = new Map<string, { src: string; width: number }[]>();
+
+const keyOf = (one: Member) => `${one.id}-${one.bottom ?? ""}`;
+
+export async function getFaces(members: Member[]) {
+  const wanted = members.filter((one) => one.id && !faces.has(keyOf(one)));
+  if (wanted.length === 0) return;
+  const found = await runPictures(wanted.map(({ id, bottom, seat }) => ({ id, bottom, seat }))).catch(() => []);
+  wanted.forEach((one, index) =>
+    faces.set(keyOf(one), (found[index] ?? []).map((each) => ({ src: convertFileSrc(each.file), width: each.width })).reverse()),
+  );
+  host.draw();
+}
+
+/// Pictures can be got while the game runs, so they are asked for anew each
+/// time the menu opens.
+export function forgetFaces() {
+  faces.clear();
+}
+
+export function layers(one: Member): string[] {
+  return (faces.get(keyOf(one)) ?? []).map((each) => each.src);
+}
+
+/// A Skylander's picture over its element's colour, or the element's shape
+/// when Omoio has none. Never drawn above twice its size, where it blurs.
+export function face(one: RunMember, className: string): HTMLElement {
+  const spot = node("span", `modes-face ${className} tint-${one.element ?? "none"}`);
+  const found = faces.get(keyOf(one)) ?? [];
+  if (one.state === "hidden") spot.appendChild(node("b", "modes-hidden", "?"));
+  else if (found.length === 0) host.emblem(spot, one.element, "character");
+  for (const { src, width } of found) {
+    const layer = image(src);
+    layer.style.width = layer.style.height = `min(100%, ${width * 2}px)`;
+    spot.appendChild(layer);
+  }
+  return spot;
+}
+
+/// An element's name with its shape, in its colour.
+export function elementLine(element: FigureElement | null): HTMLElement {
+  const line = node("span", `portal-kind tint-${element ?? "none"}`);
+  if (element) {
+    host.emblem(line, element, null);
+    line.append(elementName(element));
+  }
+  return line;
+}
+
+export function elementName(element: FigureElement): string {
+  return element[0].toUpperCase() + element.slice(1);
+}
+
+// ---- the page up over the menu ----
+
+/// A page of its own in place of the whole menu, such as the draw. It keeps
+/// its own element, so the menu drawing itself again never cuts an
+/// animation short.
+export interface Page {
+  element: HTMLElement;
+  press(input: string): void;
+  /// Draws what a new name for a button or a picture that came changes.
+  refresh(): void;
+  /// Told when it goes away, to stop what it has under way.
+  left?(): void;
+}
+
+export let page: Page | null = null;
+
+export function turnTo(next: Page | null) {
+  page?.left?.();
+  page = next;
+  next?.refresh();
+  host.draw();
+}
+
+/// The parts every page has: a title with a line beside it, its own
+/// middle, and what the buttons do.
+export function frame(title: string, className: string) {
+  const element = node("div", `portal-panel modes-panel ${className}`);
+  element.setAttribute("role", "dialog");
+  element.setAttribute("aria-label", title);
+  const head = node("div", "portal-head");
+  const beside = node("div", "modes-beside");
+  head.append(node("div", "portal-title", title), beside);
+  const middle = node("div", "modes-middle");
+  const foot = node("div", "portal-foot");
+  element.append(head, middle, foot);
+  return {
+    element,
+    beside,
+    middle,
+    hints: (hints: [string, string][]) => foot.replaceChildren(hintRow(hints, false)),
+  };
+}
+
+/// "2 h 14 min".
+export function duration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+export function counted(many: number, one: string): string {
+  return `${many} ${one}${many === 1 ? "" : "s"}`;
+}
+
+export const LOCK = lines("lock");
+export const MOON = lines("moon");
+
+export function shape(className: string, path: string): HTMLElement {
+  const made = node("span", className);
+  made.innerHTML = svg(path);
+  return made;
+}
+
+/// On the picture of a Skylander outside the run that is on.
+export function lockBadge(): HTMLElement {
+  const badge = shape("modes-lock", LOCK);
+  badge.setAttribute("role", "img");
+  badge.setAttribute("aria-label", "Not in this run");
+  return badge;
+}
+
+/// Whether less motion was asked for.
+export function still(): boolean {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+}

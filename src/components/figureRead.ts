@@ -1,0 +1,111 @@
+import { figurePictures, getFigurePictures, onFigurePictures, type Game } from "../api";
+import { store } from "../state";
+
+/// How far reading a game's figure pictures has come, or how the last read
+/// ended. Kept here rather than with a button, since a read goes on while
+/// pages come and go, and two pages offer the same one.
+export interface FigureRead {
+  running: boolean;
+  step: "copy" | "read";
+  percent: number;
+  /// What a temporary copy would take, in bytes, when the pictures can't be
+  /// read without one.
+  copy: { need: number; free: number } | null;
+  said: string;
+  /// How many were read, once a read has ended well.
+  got: number | null;
+}
+
+const IDLE: FigureRead = { running: false, step: "read", percent: 0, copy: null, said: "", got: null };
+const reads = new Map<string, FigureRead>();
+const listeners = new Set<() => void>();
+
+export function figureRead(titleId: string): FigureRead {
+  return reads.get(titleId) ?? IDLE;
+}
+
+/// Whether the next press makes the copy it was told of.
+export function copyOffered({ copy }: FigureRead): boolean {
+  return copy !== null && copy.free >= copy.need;
+}
+
+export function gigabytes(bytes: number): string {
+  return `${Math.ceil(bytes / 2 ** 30)} GB`;
+}
+
+/// Draws `el` now and at every step of a read, for as long as it is on the
+/// page.
+export function followRead(el: HTMLElement, draw: () => void): void {
+  let seen = false;
+  const refresh = () => {
+    if (el.isConnected) seen = true;
+    else if (seen) return void listeners.delete(refresh);
+    draw();
+  };
+  listeners.add(refresh);
+  refresh();
+}
+
+/// The pictures are offered before a game's first start, or as the first
+/// such game comes in, and not again once answered.
+const offered = (titleId: string) => `pictures-offered-${titleId}`;
+const OFFERED_AT_IMPORT = offered("first");
+
+/// Whether a game's menu would open without the pictures it could have. A
+/// game on the player's own portal has no menu.
+export async function picturesToOffer(game: Game): Promise<boolean> {
+  if (!game.toy_menu || !game.figure_pictures || figureRead(game.title_id).running) return false;
+  if (localStorage.getItem(offered(game.title_id))) return false;
+  const found = await figurePictures(game.title_id).catch(() => null);
+  return found?.to_get ?? false;
+}
+
+export function picturesAnswered(titleId: string): void {
+  localStorage.setItem(offered(titleId), "yes");
+}
+
+/// The first of the games that just came in to offer them for.
+export async function firstToOffer(games: Game[]): Promise<Game | null> {
+  if (localStorage.getItem(OFFERED_AT_IMPORT)) return null;
+  for (const game of games) {
+    if (game.available && (await picturesToOffer(game))) return game;
+  }
+  return null;
+}
+
+export function answeredAtImport(titleId: string): void {
+  localStorage.setItem(OFFERED_AT_IMPORT, "yes");
+  picturesAnswered(titleId);
+}
+
+/// Reads them with the game's page open, which says how far it has come.
+export function readOnPage(titleId: string): void {
+  store.setView("library");
+  store.setSelected(titleId);
+  document.querySelector("#detail-pictures")?.scrollIntoView({ block: "center" });
+  void readFigures(titleId);
+}
+
+export async function readFigures(titleId: string): Promise<void> {
+  const last = figureRead(titleId);
+  if (last.running) return;
+  const copy = copyOffered(last);
+  const change = (next: Partial<FigureRead>) => {
+    reads.set(titleId, { ...IDLE, ...next });
+    for (const listener of [...listeners]) listener();
+  };
+  change({ running: true, step: copy ? "copy" : "read" });
+  const unlisten = onFigurePictures(({ title_id, step, done, of }) => {
+    if (title_id === titleId && of > 0 && figureRead(titleId).running) {
+      change({ running: true, step, percent: Math.round((done / of) * 100) });
+    }
+  });
+  try {
+    const got = await getFigurePictures(titleId, copy);
+    change("pictures" in got ? { got: got.pictures } : { copy: got.copy });
+  } catch (err) {
+    change({ said: typeof err === "string" ? err : "Couldn't read the pictures. Try again." });
+  } finally {
+    void unlisten.then((stop) => stop());
+  }
+}

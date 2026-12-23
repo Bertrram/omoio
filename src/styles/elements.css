@@ -1,0 +1,18 @@
+/* Each element's colour, for its drawing and its name, in the portal menu
+   and on the Skylanders page. */
+.tint-air { --tint: var(--el-air); }
+.tint-earth { --tint: var(--el-earth); }
+.tint-fire { --tint: var(--el-fire); }
+.tint-water { --tint: var(--el-water); }
+.tint-life { --tint: var(--el-life); }
+.tint-undead { --tint: var(--el-undead); }
+.tint-magic { --tint: var(--el-magic); }
+.tint-tech { --tint: var(--el-tech); }
+.tint-light { --tint: var(--el-light); }
+.tint-dark { --tint: var(--el-dark); }
+.tint-kaos { --tint: var(--el-kaos); }
+.tint-none { --tint: var(--mute); }
+
+/* Half a swapper on its own (centreHalf in src/menu/dom.ts). */
+.half-top { transform: scale(1.2) translateY(17%); }
+.half-bottom { transform: scale(1.2) translateY(-17%); }

@@ -389,7 +389,10 @@ pub fn pick(listings: Vec<Listing>, filter: &Filter) -> (usize, Vec<Listing>) {
             2
         };
         let runs = if best_first { tone_rank(l.status.tone) } else { 0 };
-        (rank, runs, name)
+        // Quotes, dots and hashes sort before every letter, and would fill the
+        // first screen with names nobody looks for.
+        let sign = !name.starts_with(char::is_alphanumeric);
+        (rank, runs, sign, name)
     });
 
     let total = found.len();
@@ -442,6 +445,7 @@ mod tests {
             ps3("BLES02055", "Skylanders Trap Team", "EU", "warn"),
             ps3("BLES01784", "Batman: Arkham Origins", "EU", "go"),
             titled(Console::WiiU, "superchargers", "Skylanders: SuperChargers", vec!["US", "EU"], "go"),
+            titled(Console::WiiU, "giants", "Skylanders: Giants", vec!["US", "EU"], "go"),
         ]);
         let find = |console: Console, name: &str| {
             listings.iter().find(|l| l.console == console && l.name == name).unwrap()
@@ -456,6 +460,9 @@ mod tests {
         assert_eq!((trap_team.portal_menu, trap_team.portal_note.as_deref()), (Some(true), None));
         let on_wii_u = find(Console::WiiU, "Skylanders: SuperChargers");
         assert_eq!((on_wii_u.portal_menu, on_wii_u.portal_note.as_deref()), (Some(true), None));
+        // Offered with a note is how the tile knows to say it is untested.
+        let giants = find(Console::WiiU, "Skylanders: Giants");
+        assert!(giants.portal_menu == Some(true) && giants.portal_note.is_some());
         let batman = find(Console::Ps3, "Batman: Arkham Origins");
         assert_eq!((batman.portal_menu, batman.portal_note.as_deref()), (None, None));
     }
@@ -590,6 +597,14 @@ mod tests {
     fn a_name_starting_with_the_search_comes_first() {
         let (_, found) = pick(shelf(), &Filter { query: "rain".into(), ..Default::default() });
         assert_eq!(names(&found), ["Rain", "Heavy Rain"]);
+    }
+
+    #[test]
+    fn a_name_starting_with_a_sign_comes_after_the_rest() {
+        let mut all = shelf();
+        all[0].name = "\"Angry\" Birds".into();
+        let (_, found) = pick(all, &Filter::default());
+        assert_eq!(names(&found).last().unwrap(), &"\"Angry\" Birds");
     }
 
     #[test]

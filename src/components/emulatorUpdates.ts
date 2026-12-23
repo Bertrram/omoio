@@ -1,66 +1,37 @@
-import {
-  cancelCemuInstall,
-  cancelDolphinInstall,
-  cancelRpcs3Install,
-  emulatorUpdates,
-  getSettings,
-  installCemu,
-  installDolphin,
-  installRpcs3,
-  onCemuInstallProgress,
-  onDolphinInstallProgress,
-  onRpcs3InstallProgress,
-  type Console,
-  type EmulatorUpdate,
-  type InstallProgress,
-} from "../api";
+import { emulatorUpdates, getSettings, playingGame, type EmulatorUpdate } from "../api";
+import { startWaits } from "../starts";
 import { store } from "../state";
-
-/// Dolphin runs both of its consoles from one install.
-const dolphin = { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall };
-
-/// The same install each emulator gets the first time, so an update is
-/// downloaded, checked and unpacked exactly like a fresh one.
-const INSTALL: Record<
-  Console,
-  {
-    install: () => Promise<string>;
-    progress: (handler: (progress: InstallProgress) => void) => Promise<() => void>;
-    cancel: () => Promise<void>;
-  }
-> = {
-  ps3: { install: installRpcs3, progress: onRpcs3InstallProgress, cancel: cancelRpcs3Install },
-  wiiu: { install: installCemu, progress: onCemuInstallProgress, cancel: cancelCemuInstall },
-  wii: dolphin,
-  gamecube: dolphin,
-};
-
-const STAGE: Record<InstallProgress["stage"], string> = {
-  checking: "Starting",
-  runtime: "Installing Microsoft's Visual C++ runtime",
-  downloading: "Downloading",
-  verifying: "Checking the download",
-  extracting: "Unpacking",
-  done: "Done",
-};
+import { INSTALL, STAGE } from "./emulatorInstall";
 
 /// Updates the emulators without asking, once each time Omoio starts, unless
 /// Settings says not to.
 export async function updateEmulatorsInBackground(): Promise<void> {
   try {
-    if ((await getSettings()).auto_update_emulators) await updateEmulators();
+    if ((await getSettings()).auto_update_emulators) await updateEmulators(false);
   } catch (err) {
     console.warn("Couldn't check for emulator updates:", err);
   }
 }
 
 /// Brings every installed emulator up to its newest official release and
-/// says how many were behind. It never begins one while a game runs.
-export async function updateEmulators(): Promise<number> {
-  const behind = await emulatorUpdates();
+/// says how many were behind. It never begins one while a game runs. An
+/// RPCS3 the player went back to is updated only when they `asked`.
+export async function updateEmulators(asked: boolean): Promise<number> {
+  const behind = await emulatorUpdates(asked);
   for (const update of behind) {
-    if (store.get().playing) break;
-    await updateOne(update);
+    let held = false;
+    do {
+      // A game being started, or waiting for its player to read the guide or
+      // answer a question, would meet its own emulator being replaced.
+      while (startWaits()) await new Promise((after) => setTimeout(after, 1000));
+      // The store hears of a game only once its window is there.
+      if (store.get().playing || (await playingGame())) return behind.length;
+      // The player can have gone back to an older RPCS3 while the ones before
+      // it were downloading.
+      held = !asked && update.console === "ps3" && (await getSettings()).hold_rpcs3;
+      // Play can have been pressed while those two were answered.
+    } while (startWaits());
+    if (!held) await updateOne(update);
   }
   return behind.length;
 }

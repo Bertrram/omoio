@@ -15,11 +15,12 @@ pub enum Console {
     WiiU,
     Wii,
     GameCube,
+    N3ds,
 }
 
 impl Console {
     /// Every console Omoio runs, in the order they are named in a sentence.
-    pub const ALL: [Console; 4] = [Self::Ps3, Self::WiiU, Self::Wii, Self::GameCube];
+    pub const ALL: [Console; 5] = [Self::Ps3, Self::WiiU, Self::Wii, Self::GameCube, Self::N3ds];
 
     /// The short name people use, for messages like "It takes PS3 games".
     pub fn short(self) -> &'static str {
@@ -28,6 +29,7 @@ impl Console {
             Self::WiiU => "Wii U",
             Self::Wii => "Wii",
             Self::GameCube => "GameCube",
+            Self::N3ds => "3DS",
         }
     }
 }
@@ -56,6 +58,9 @@ pub struct Features {
     /// The Toy Pad of a LEGO Dimensions game, filled from Omoio's Toy Pad
     /// menu.
     pub toypad: bool,
+    /// The game starts in the language picked for every game
+    /// (core/language.rs).
+    pub language: bool,
     /// The game stops reading the pad while one of Omoio's menus is over it,
     /// so presses in Big Picture or the portal menu never reach the game.
     pub quiet_behind: bool,
@@ -76,6 +81,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Console>("\"wiiu\"").unwrap(), Console::WiiU);
         assert_eq!(serde_json::to_string(&Console::Wii).unwrap(), "\"wii\"");
         assert_eq!(serde_json::to_string(&Console::GameCube).unwrap(), "\"gamecube\"");
+        assert_eq!(serde_json::to_string(&Console::N3ds).unwrap(), "\"n3ds\"");
     }
 
     #[test]

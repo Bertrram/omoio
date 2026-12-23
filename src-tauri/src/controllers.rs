@@ -3,21 +3,33 @@
 //! core/pad_layout.rs; this is keeping it and passing it on.
 
 use crate::backends::EmulatorBackend;
+use crate::core::console::Console;
+use crate::core::coop::turns::Way;
+use crate::core::files;
 use crate::core::pad_layout::{self, Layouts, Pad, Player, PLAYERS};
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager};
 
-fn path(app: &AppHandle) -> Result<PathBuf, String> {
+fn omoio_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let data = app.path().data_dir().map_err(|e| e.to_string())?;
-    Ok(data.join("Omoio").join("controllers.json"))
+    Ok(data.join("Omoio"))
+}
+
+fn path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(omoio_dir(app)?.join("controllers.json"))
 }
 
 /// What is kept. Until something is, what the emulators already had is read
-/// in, so a layout set up before Omoio kept its own is not lost.
-fn load(app: &AppHandle) -> Layouts {
-    if let Some(kept) = path(app).ok().and_then(|file| Layouts::load(&file)) {
-        return kept;
-    }
+/// in, so a layout set up before Omoio kept its own is not lost. An error when
+/// it can't be opened now, so it is never saved over.
+fn load(app: &AppHandle) -> Result<Layouts, String> {
+    let kept = Layouts::load(&path(app)?).map_err(|_| COULDNT_SAVE.to_string())?;
+    Ok(kept.unwrap_or_else(|| from_emulators(app)))
+}
+
+fn from_emulators(app: &AppHandle) -> Layouts {
     let mut layouts = Layouts::default();
     for backend in crate::backends::all() {
         for (title_id, players) in backend.existing_layouts(app) {
@@ -29,10 +41,12 @@ fn load(app: &AppHandle) -> Layouts {
     layouts
 }
 
+const COULDNT_SAVE: &str = "Couldn't save the controller settings.";
+
 fn store(app: &AppHandle, layouts: &Layouts) -> Result<(), String> {
     layouts
         .save(&path(app)?)
-        .map_err(|_| "Couldn't save the controller settings.".to_string())
+        .map_err(|_| COULDNT_SAVE.to_string())
 }
 
 /// Hands a layout to every emulator. One failing does not stop the others;
@@ -66,7 +80,7 @@ pub struct Current {
 /// looking: a pad seen for a moment while it is switched on or off must not
 /// change the layout.
 pub fn current(app: &AppHandle, title_id: &str, connected: &[Pad]) -> Current {
-    let layouts = load(app);
+    let layouts = load(app).unwrap_or_else(|_| from_emulators(app));
     let own = !title_id.is_empty() && layouts.games.contains_key(title_id);
     let found = layouts.get(if own { title_id } else { "" }).cloned();
     let saved = found.is_some();
@@ -101,12 +115,12 @@ pub fn save_player(
     let at = number
         .checked_sub(1)
         .filter(|at| *at < PLAYERS)
-        .ok_or("Couldn't save the controller settings.")?;
+        .ok_or(COULDNT_SAVE)?;
     let mut players = current(app, title_id, &crate::pads::connected()).players;
     let kept = players.get(at).map_or(crate::core::keys::DEFAULT_MOUSE, |p| p.mouse);
     let player = player.with_mouse(mouse.unwrap_or(kept));
     pad_layout::give(&mut players, at, player);
-    let mut layouts = load(app);
+    let mut layouts = load(app)?;
     layouts.set(title_id, players.clone());
     store(app, &layouts)?;
     hand_over(app, title_id, &players)
@@ -116,7 +130,7 @@ pub fn save_player(
 pub fn restore_defaults(app: &AppHandle, title_id: &str) -> Result<(), String> {
     let connected = crate::pads::connected();
     let players = pad_layout::default_players(&crate::pads::seatable(&connected), &crate::pads::xinput_slots());
-    let mut layouts = load(app);
+    let mut layouts = load(app)?;
     layouts.set(title_id, players.clone());
     store(app, &layouts)?;
     hand_over(app, title_id, &players)
@@ -127,7 +141,7 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
     if title_id.is_empty() {
         return Err("Couldn't remove that.".to_string());
     }
-    let mut layouts = load(app);
+    let mut layouts = load(app)?;
     layouts.games.remove(title_id);
     store(app, &layouts)?;
     for backend in crate::backends::all() {
@@ -138,8 +152,13 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
 
 /// Why the game would start with nobody to play player 1, set up as
 /// `before_launch` would set the players up, or `None`. A game with its own
-/// layout is not asked about: the emulator may keep that layout apart.
+/// layout is not asked about: the emulator may keep that layout apart. Nor is
+/// one two players take turns in: Omoio plays player 1's pad there, and a
+/// host with none can still give the friend the controller.
 pub fn launch_warning(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &str) -> Option<String> {
+    if crate::coop::seating(app).is_some_and(|seating| seating.way == Way::Turns) {
+        return None;
+    }
     crate::pads::rescan();
     let connected = crate::pads::connected();
     warning(current(app, title_id, &connected), &connected, |players, connected| {
@@ -162,13 +181,158 @@ fn warning(
     ask(&players, connected)
 }
 
-/// Whether someone plays this game on the keyboard and mouse, with the
-/// players `before_launch` set up.
+/// Whether someone on this PC plays this game on the keyboard and mouse,
+/// with the players `before_launch` set up. A player whose place a friend has
+/// sits out.
 pub fn keyboard_plays(app: &AppHandle, title_id: &str) -> bool {
-    current(app, title_id, &crate::pads::connected())
-        .players
-        .iter()
-        .any(|player| player.pad.is_keyboard())
+    let players = current(app, title_id, &crate::pads::connected()).players;
+    types(&players, crate::coop::seating(app).map(|seating| seating.way))
+}
+
+fn types(players: &[Player], way: Option<Way>) -> bool {
+    let sits_out = way.filter(|&way| way == Way::Two).map(pad_layout::friends_place);
+    players.iter().enumerate().any(|(at, player)| player.pad.is_keyboard() && Some(at) != sits_out)
+}
+
+/// The host's own players as `before_launch` is about to seat them, for an
+/// emulator that has to know who plays before that, to serve their pads
+/// (`dsu::seats`). Nothing is kept.
+pub fn about_to_play(app: &AppHandle, title_id: &str) -> Vec<Player> {
+    let connected = crate::pads::connected();
+    let mut players = current(app, title_id, &connected).players;
+    pad_layout::seat_from(&mut players, &connected, &crate::pads::seatable(&connected));
+    players
+}
+
+/// The players an emulator is given for one start, from the host's own as
+/// they are kept, with a friend on `pad` when there is one. `apart` is the
+/// XInput slot of the pad Omoio plugged in for the friend: a player waiting
+/// on that slot has no pad here now, and would otherwise hear the friend's.
+/// When that is player 1, they get the pad of the player who sits out, which
+/// may be the only one the host has in.
+fn for_this_start(players: &[Player], friend: Option<(Way, Pad)>, apart: Option<usize>) -> Vec<Player> {
+    let Some((way, pad)) = friend else {
+        return players.to_vec();
+    };
+    let taken = apart.map(|slot| crate::pads::xinput_slot(slot).device);
+    let mut players = players.to_vec();
+    let sits_out = players.get(pad_layout::friends_place(Way::Two)).map(|player| player.pad.clone());
+    if let (Way::Two, Some(first), Some(spare)) = (way, players.first().cloned(), sits_out) {
+        if Some(&first.pad.device) == taken.as_ref() {
+            pad_layout::give(&mut players, 0, Player { pad: spare, ..first });
+        }
+    }
+    for player in players.iter_mut().filter(|player| Some(&player.pad.device) == taken.as_ref()) {
+        player.pad = Pad::none();
+    }
+    pad_layout::with_friend(&players, way, pad)
+}
+
+/// The pad an emulator hears the friend on: the one plugged in for them
+/// where there is one (`pads::keep_apart`), and one Omoio serves otherwise.
+fn friends_pad(way: Way) -> Pad {
+    match crate::pads::apart() {
+        Some(slot) => crate::pads::xinput_slot(slot),
+        None => Pad::omoio(crate::dsu::slot_for(way)),
+    }
+}
+
+/// The game an emulator's files have a friend in, kept while they do, so the
+/// host's own players are put back even after Omoio was ended in the middle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct FriendSeat {
+    console: Console,
+    title_id: String,
+    /// Whether the friend was written into the layout for every game, which
+    /// this one played on as it started.
+    #[serde(default)]
+    every_game: bool,
+}
+
+impl FriendSeat {
+    /// The layouts to write again, each a game's id or empty for every
+    /// game's: the one the friend went into, and the one the game plays on
+    /// now, which the player may have made or taken away meanwhile.
+    fn scopes(&self, own: bool) -> Vec<&str> {
+        let every_game = (self.every_game || !own).then_some("");
+        every_game.into_iter().chain(own.then_some(self.title_id.as_str())).collect()
+    }
+
+    fn read(path: &Path) -> Option<FriendSeat> {
+        serde_json::from_str(&files::read_text(path).ok()?).ok()
+    }
+
+    fn write(&self, path: &Path) -> Result<(), String> {
+        let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        files::replace(path, text).map_err(|_| COULDNT_SAVE.to_string())
+    }
+}
+
+fn seat_note(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(omoio_dir(app)?.join("friend-seat.json"))
+}
+
+/// Whether this Omoio put a friend in an emulator's files and hasn't put the
+/// host's own players back yet. Held while either is done.
+static SEATED: Mutex<bool> = Mutex::new(false);
+
+/// Gives the emulator the host's own players again, once the game a friend
+/// was in has ended, or never started. After the emulator has gone, since
+/// Cemu and Dolphin write their own files as they close. Does nothing when no
+/// friend was in it. When it fails it is done at the next start of a game or
+/// of Omoio.
+pub fn put_back(app: &AppHandle) -> Result<(), String> {
+    let mut seated = SEATED.lock().unwrap_or_else(PoisonError::into_inner);
+    put_back_now(app, &mut seated)
+}
+
+fn put_back_now(app: &AppHandle, seated: &mut bool) -> Result<(), String> {
+    if std::mem::take(seated) {
+        // The files would name its pads otherwise, for a keyboard player.
+        crate::dsu::stop();
+    }
+    let note = seat_note(app)?;
+    if !note.exists() {
+        return Ok(());
+    }
+    if let Some((seat, backend)) =
+        FriendSeat::read(&note).and_then(|seat| Some((seat.clone(), crate::backends::for_console(seat.console)?)))
+    {
+        let connected = crate::pads::connected();
+        let own = current(app, &seat.title_id, &connected).own;
+        for scope in seat.scopes(own) {
+            let players = current(app, scope, &connected).players;
+            backend.write_layout_to_start(app, &seat.title_id, scope, &players)?;
+        }
+    }
+    // One that can't be read names no game. The next start of any writes its
+    // files afresh.
+    std::fs::remove_file(&note).map_err(|_| COULDNT_SAVE.to_string())
+}
+
+/// `put_back` as Omoio starts, for a friend Omoio was ended with. An emulator
+/// still running from then is waited for, on a thread of its own.
+pub fn put_back_left_behind(app: &AppHandle) {
+    let Some(backend) =
+        seat_note(app).ok().and_then(|note| FriendSeat::read(&note)).and_then(|seat| crate::backends::for_console(seat.console))
+    else {
+        return;
+    };
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        if !backend.is_running(&app) {
+            let mut seated = SEATED.lock().unwrap_or_else(PoisonError::into_inner);
+            // A game started since with a friend in it has the files, and
+            // puts them back itself.
+            if !*seated {
+                if let Err(err) = put_back_now(&app, &mut seated) {
+                    crate::omoio_log::line(&format!("The players from before a friend joined aren't back: {err}"));
+                }
+            }
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    });
 }
 
 /// Called before a game starts, so plugging in and pressing Play is enough.
@@ -179,6 +343,10 @@ pub fn keyboard_plays(app: &AppHandle, title_id: &str) -> bool {
 /// Omoio's is its own keyboard and mouse (`InputConfig::LoadConfig`,
 /// InputCommon/InputConfig.cpp, Dolphin 2609a), and up to 0.3.1 that went
 /// unsaid (Discord, support-0016, 14 October 2026).
+///
+/// With a friend in the session, the host's own layout is kept as always and
+/// the emulator is given it with the friend in their place, until `put_back`.
+/// An error then means the friend isn't in the game.
 pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &str) -> Result<(), String> {
     crate::pads::rescan();
     let connected = crate::pads::connected();
@@ -187,11 +355,32 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     let moved = pad_layout::seat_from(&mut players, &connected, &crate::pads::seatable(&connected));
     let scope = if own { title_id } else { "" };
     if moved || lone || !saved {
-        let mut layouts = load(app);
-        layouts.set(scope, players.clone());
-        let _ = store(app, &layouts);
+        if let Ok(mut layouts) = load(app) {
+            layouts.set(scope, players.clone());
+            let _ = store(app, &layouts);
+        }
     }
-    backend.write_layout(app, scope, &players)
+    let mut seated = SEATED.lock().unwrap_or_else(PoisonError::into_inner);
+    // The pads being served by now are this game's, so what is left from the
+    // last one no longer stops them.
+    *seated = false;
+    // Its own end may not have managed it, and on another console this start
+    // wouldn't write those files.
+    let _ = put_back_now(app, &mut seated);
+    let friend = crate::coop::seating(app).map(|seating| (seating.way, friends_pad(seating.way)));
+    let noted = match &friend {
+        // Said first, so that whatever happens after it is put right.
+        Some(_) => FriendSeat { console: backend.console(), title_id: title_id.to_string(), every_game: scope.is_empty() }
+            .write(&seat_note(app)?),
+        None => Ok(()),
+    };
+    if noted.is_err() {
+        backend.write_layout_to_start(app, title_id, scope, &players)?;
+        return noted;
+    }
+    *seated = friend.is_some();
+    let given = for_this_start(&players, friend, crate::pads::apart());
+    backend.write_layout_to_start(app, title_id, scope, &given)
 }
 
 #[cfg(test)]
@@ -232,5 +421,82 @@ mod tests {
             Some(players[0].pad.device.clone())
         });
         assert_eq!(asked.as_deref(), Some("XInput Pad #2"));
+    }
+
+    const DUALSENSE: &str = "PS5 Controller 0";
+
+    fn devices(players: &[Player]) -> Vec<&str> {
+        players.iter().map(|player| player.pad.device.as_str()).collect()
+    }
+
+    fn slots() -> Vec<Player> {
+        crate::pads::xinput_slots().into_iter().map(Player::on).collect()
+    }
+
+    #[test]
+    fn a_friend_takes_player_twos_place_whatever_was_there() {
+        for second in [pad("XInput Pad #2", "XInput"), pad(DUALSENSE, "SDL"), Pad::keyboard(), Pad::none()] {
+            let mut kept = slots();
+            kept[1] = Player::on(second);
+            let before = kept.clone();
+            let given = for_this_start(&kept, Some((Way::Two, Pad::omoio(1))), None);
+            assert_eq!(devices(&given), ["XInput Pad #1", "Omoio 1", "XInput Pad #3", "XInput Pad #4"]);
+            assert!(given[1].buttons.is_empty(), "her layout is on her own PC");
+            assert_eq!(kept, before);
+        }
+        assert_eq!(for_this_start(&slots(), None, None), slots(), "with no friend, everyone as they are kept");
+    }
+
+    #[test]
+    fn a_player_waiting_on_the_friends_slot_never_hears_the_friend() {
+        for slot in 0..4 {
+            let friend = crate::pads::xinput_slot(slot);
+            let given = for_this_start(&slots(), Some((Way::Two, friend.clone())), Some(slot));
+            assert_eq!(given.iter().filter(|player| player.pad == friend).count(), 1, "slot {slot}");
+            assert_eq!(given[1].pad, friend);
+            match slot {
+                0 => assert_eq!(given[0].pad, crate::pads::xinput_slot(1), "the pad nobody plays on now"),
+                1 => assert_eq!(given[0].pad, crate::pads::xinput_slot(0)),
+                _ => assert!(given[slot].pad.is_none()),
+            }
+            let turns = for_this_start(&slots(), Some((Way::Turns, friend.clone())), Some(slot));
+            assert_eq!(turns.iter().filter(|player| player.pad == friend).count(), 1, "slot {slot}");
+            assert_eq!(turns[0].pad, friend);
+        }
+    }
+
+    #[test]
+    fn the_keyboard_plays_unless_the_friend_has_its_place() {
+        let mut players = slots();
+        assert!(!types(&players, None));
+        players[1] = Player::on(Pad::keyboard());
+        assert!(types(&players, None));
+        assert!(!types(&players, Some(Way::Two)));
+        players.swap(0, 1);
+        assert!(types(&players, Some(Way::Two)));
+        assert!(types(&players, Some(Way::Turns)), "the host's keys go through Omoio on their turn");
+    }
+
+    #[test]
+    fn the_layout_a_friend_went_into_is_put_back_though_the_game_got_its_own_meanwhile() {
+        let seat = |every_game| FriendSeat { console: Console::Ps3, title_id: "BLES01689".to_string(), every_game };
+        assert_eq!(seat(true).scopes(false), [""]);
+        assert_eq!(seat(true).scopes(true), ["", "BLES01689"], "made while the friend played");
+        assert_eq!(seat(false).scopes(true), ["BLES01689"]);
+        assert_eq!(seat(false).scopes(false), [""], "taken away while the friend played, and its file with it");
+    }
+
+    #[test]
+    fn the_note_names_the_game_and_a_damaged_one_names_none() {
+        let dir = std::env::temp_dir().join(format!("omoio-friend-seat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("friend-seat.json");
+        assert_eq!(FriendSeat::read(&path), None);
+        let seat = FriendSeat { console: Console::WiiU, title_id: "WUD87E51FD0F7F95".to_string(), every_game: true };
+        seat.write(&path).unwrap();
+        assert_eq!(FriendSeat::read(&path), Some(seat));
+        std::fs::write(&path, "{").unwrap();
+        assert_eq!(FriendSeat::read(&path), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

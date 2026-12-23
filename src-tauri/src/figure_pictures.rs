@@ -23,9 +23,12 @@
 use crate::backends::EmulatorBackend;
 use crate::core::console::{Console, Features};
 use crate::core::figures;
+use crate::core::files::free_space;
 use crate::core::infinity::InfinityGame;
-use crate::core::library::Game;
+use crate::core::library::{is_plain_id, Game, Library};
+use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
+use crate::leftovers;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
@@ -35,9 +38,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.4.0/omoio-portraits.exe";
-const READER_SHA256: &str = "5d507d2d47f67b29ed63fab25401e56f78b12d1f49d5734eb10d3ec727464926";
+const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.5.0/omoio-portraits.exe";
+const READER_SHA256: &str = "421665feaca6c4455b14b47d79d4ae375f1649d90cceaaee14f3b644b30447c1";
 const READER: &str = "omoio-portraits.exe";
+/// Whether the reader at `READER_URL` writes each Skylander's upgrades too
+/// (upgrades.rs) and takes the language for them. v0.5.0 is the first that
+/// does. v0.4.0 stops at an argument it doesn't know, so this goes with the
+/// address and fingerprint above.
+pub const READS_UPGRADES: bool = true;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
@@ -74,7 +82,7 @@ const SPARE: u64 = 2 << 30;
 /// The folder a copy is made in: in Omoio's own data, or when that drive has
 /// no room, beside the game.
 const COPY_FOLDER: &str = "picture-copy";
-const COPY_BESIDE: &str = ".omoio-picture-copy";
+pub(crate) const COPY_BESIDE: &str = ".omoio-picture-copy";
 /// Where a copy beside a game is noted while it is made, for tidying away
 /// one that a run left behind.
 const COPY_NOTE: &str = "picture-copy.txt";
@@ -93,11 +101,6 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio"))
 }
 
-/// A title id becomes a folder name here, so only letters and digits pass.
-fn is_plain_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric())
-}
-
 /// Where a game's pictures are kept: one folder per game, so each shows its
 /// figures as that game draws them.
 fn folder(app: &AppHandle, title_id: &str) -> Result<PathBuf, String> {
@@ -113,16 +116,17 @@ pub struct Pictures {
     /// Each picture's name without `.png`: `<id>-<variant>`, the variant as
     /// four hex digits.
     names: Vec<String>,
-    /// Badges this game lacks that another of the user's games had, by name,
-    /// with the file: Giants keeps the Giant badge, and a Giant goes on
-    /// Trap Team's portal too.
+    /// What this game has no picture of and another of the user's games had,
+    /// by name, with the file: Trap Team's portal takes the bottom halves of
+    /// SWAP Force's Skylanders and the Giants, and has a picture of neither,
+    /// nor of the elements.
     elsewhere: BTreeMap<String, String>,
+    /// Whether there are none yet and the reader can get them from this game,
+    /// so the menu and the page say where to.
+    to_get: bool,
 }
 
-/// A badge for a kind of figure, which every game shows the same way.
-const BADGE: &str = "class-";
-
-fn png_names(folder: &Path) -> Vec<String> {
+pub(crate) fn png_names(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder)
         .map(|entries| {
             entries
@@ -133,20 +137,22 @@ fn png_names(folder: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The pictures a game has so far.
-pub fn pictures(app: &AppHandle, title_id: &str) -> Result<Pictures, String> {
+/// The pictures a game has so far. `game` is the one in the library.
+pub fn pictures(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Result<Pictures, String> {
     let folder = folder(app, title_id)?;
     let names = png_names(&folder);
-    let mut elsewhere = BTreeMap::new();
-    let others = folder.parent().and_then(|all| std::fs::read_dir(all).ok());
-    for other in others.into_iter().flatten().flatten().map(|entry| entry.path()) {
-        for name in png_names(&other).into_iter().filter(|name| name.starts_with(BADGE) && !names.contains(name)) {
-            let file = other.join(format!("{name}.png"));
-            elsewhere.entry(name).or_insert_with(|| file.to_string_lossy().into_owned());
-        }
-    }
+    let data = data_dir(app)?;
+    let library = Library::load(&data.join("library.json"));
+    let (figures, others) = crate::collection::pictures(&data, library.games());
+    let elsewhere = figures
+        .into_iter()
+        .chain(others)
+        .filter(|(name, _)| !names.contains(name))
+        .map(|(name, file)| (name, file.to_string_lossy().into_owned()))
+        .collect();
     Ok(Pictures {
         folder: folder.to_string_lossy().into_owned(),
+        to_get: names.is_empty() && game.is_some_and(|game| copies_for(game) && !locked(game)),
         names,
         elsewhere,
     })
@@ -169,7 +175,7 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(path);
     }
     let offline = |_| "Couldn't download the picture reader. Check the internet connection and try again.".to_string();
-    let bytes = reqwest::Client::new()
+    let bytes = crate::net::client()
         .get(READER_URL)
         .header("User-Agent", "Omoio")
         .send()
@@ -240,21 +246,33 @@ fn reads_toy(console: Console, title_id: &str, title: &str) -> bool {
     TOYS_READ.contains(&(console, toy, release))
 }
 
-/// Whether a game's page offers to get its figures' pictures: a Skylanders
-/// game wherever its portal menu works, as it always has, and a Disney
-/// Infinity or LEGO Dimensions game where its menu works and the reader
-/// knows it. The pictures are only for the menu, and a reader that doesn't
-/// know the game would be fetched for nothing.
+/// Whether the reader knows a Skylanders game's pictures.
+fn reads_skylanders(console: Console, title: &str) -> bool {
+    figures::game_from_title(title).is_some_and(|which| COPIES_FOR.contains(&(console, which)))
+}
+
+/// Whether a game's page offers to get its figures' pictures: where its
+/// toy's menu works and the reader knows the game. The pictures are only for
+/// the menu, and a reader that doesn't know the game would be fetched, and
+/// the game looked through, for nothing.
 pub fn offered(features: Features, console: Console, title_id: &str, title: &str) -> bool {
     match toys::toy_of(console, title_id, title) {
-        Some(Toy::Skylanders) => figures::offers_portal_menu(features, console, title),
+        Some(Toy::Skylanders) => figures::offers_portal_menu(features, console, title) && reads_skylanders(console, title),
         Some(_) => toys::offers_menu(features, console, title_id, title) && reads_toy(console, title_id, title),
         None => false,
     }
 }
 
+/// An encrypted PS3 disc image, which the pictures can't be read from.
+fn locked(game: &Game) -> bool {
+    game.console == Console::Ps3
+        && crate::import::is_image(&game.path)
+        && crate::backends::rpcs3::image_encrypted(&game.path)
+}
+
+/// Whether the reader knows this game's pictures.
 fn copies_for(game: &Game) -> bool {
-    figures::game_from_title(&game.title).is_some_and(|which| COPIES_FOR.contains(&(game.console, which)))
+    reads_skylanders(game.console, &game.title)
         || reads_toy(game.console, &game.title_id, &game.title)
 }
 
@@ -267,16 +285,6 @@ fn copy_places(app: &AppHandle, game: &Game) -> Vec<PathBuf> {
     let own = local_dir(app).ok().map(|dir| dir.join(COPY_FOLDER));
     let beside = game.path.parent().map(|dir| dir.join(COPY_BESIDE));
     own.into_iter().chain(beside).collect()
-}
-
-/// The room free on the drive a folder is on, whether or not the folder is
-/// there yet.
-fn free_space(folder: &Path) -> Option<u64> {
-    let there = folder.ancestors().find(|dir| dir.is_dir())?;
-    let path = windows::core::HSTRING::from(there);
-    let mut free = 0u64;
-    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&path, Some(&mut free), None, None) }.ok()?;
-    Some(free)
 }
 
 fn gigabytes(bytes: u64) -> String {
@@ -317,7 +325,7 @@ fn make_copy(
     let _ = std::fs::remove_dir_all(place);
     std::fs::create_dir_all(place).map_err(|_| "Couldn't make room for a copy of the game.".to_string())?;
     if let Ok(dir) = data_dir(app) {
-        let _ = std::fs::write(dir.join(COPY_NOTE), place.to_string_lossy().as_bytes());
+        leftovers::add(&dir.join(COPY_NOTE), place);
     }
     CANCEL.store(false, Ordering::Relaxed);
     let progress = |percent: u32| {
@@ -336,21 +344,24 @@ fn make_copy(
 }
 
 fn remove_copy(app: &AppHandle, place: &Path) {
-    let _ = std::fs::remove_dir_all(place);
     if let Ok(dir) = data_dir(app) {
-        let _ = std::fs::remove_file(dir.join(COPY_NOTE));
+        leftovers::remove(&dir.join(COPY_NOTE), place);
     }
 }
 
 /// Deletes a copy a run left behind, when Omoio was closed or stopped while
 /// one was being made or read.
 pub fn tidy(app: &AppHandle) {
-    let noted = data_dir(app).ok().and_then(|dir| std::fs::read_to_string(dir.join(COPY_NOTE)).ok());
-    if let Some(place) = noted.map(PathBuf::from).filter(|place| place.ends_with(COPY_BESIDE) || place.ends_with(COPY_FOLDER)) {
-        remove_copy(app, &place);
+    let noted = data_dir(app).map(|dir| leftovers::noted(&dir.join(COPY_NOTE))).unwrap_or_default();
+    let own = local_dir(app).map(|dir| dir.join(COPY_FOLDER)).ok().filter(|own| own.exists());
+    if (noted.is_empty() && own.is_none()) || !crate::backends::processes::only_omoio() {
+        return;
     }
-    if let Ok(dir) = local_dir(app) {
-        let _ = std::fs::remove_dir_all(dir.join(COPY_FOLDER));
+    for place in noted.iter().filter(|place| place.ends_with(COPY_BESIDE) || place.ends_with(COPY_FOLDER)) {
+        remove_copy(app, place);
+    }
+    if let Some(own) = own {
+        let _ = std::fs::remove_dir_all(own);
     }
 }
 
@@ -383,19 +394,39 @@ impl Drop for Copying {
     }
 }
 
+static READING: AtomicBool = AtomicBool::new(false);
+
+/// A game's pictures being got, until this is dropped. One at a time, since
+/// `RUNNING` and `CANCEL` belong to a single read and a second one would
+/// leave the first with no way to be stopped.
+struct Reading;
+
+impl Reading {
+    fn begin() -> Result<Self, String> {
+        if READING.swap(true, Ordering::Relaxed) {
+            return Err("Omoio is already getting a game's figure pictures. Try again when that is done.".to_string());
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READING.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Reads the figures' pictures out of the game and keeps them, in place of
 /// any from before, and says how many there are. Progress goes out as
 /// `figure-pictures` events. A game whose own files can't be read gets a
 /// temporary copy first, once `copy` says the user agreed to it, and the
 /// copy is deleted again whatever happens.
 pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Game, copy: bool) -> Result<Got, String> {
+    let _reading = Reading::begin()?;
     // The reader takes a PS3 game's folder only. A plain disc image is
     // copied from (backends/rpcs3/image_copy.rs); an encrypted one can't be
     // read without its key, so the reader isn't fetched for nothing.
-    if game.console == crate::core::console::Console::Ps3
-        && crate::import::is_image(&game.path)
-        && crate::backends::rpcs3::image_encrypted(&game.path)
-    {
+    if locked(&game) {
         return Err(crate::backends::rpcs3::ENCRYPTED_IMAGE.to_string());
     }
     // Nor is it fetched for a Disney Infinity or LEGO Dimensions release it
@@ -426,15 +457,46 @@ pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Ga
     .map_err(|e| e.to_string())?
 }
 
+/// The language to read the upgrades' texts in: the one games start in, or
+/// English, as the rest of Omoio is, where the player picked none or no
+/// Skylanders game has it. By the reader's names (its README, "Upgrades").
+fn upgrade_language(picked: Option<&str>) -> &'static str {
+    match picked {
+        Some("de") => "de",
+        Some("fr") => "fr",
+        Some("es") => "es",
+        Some("it") => "it",
+        Some("nl") => "nl",
+        Some("da") => "da",
+        Some("sv") => "sv",
+        Some("no") => "no",
+        Some("fi") => "fi",
+        Some("pt-pt" | "pt-br") => "pt",
+        _ => "en",
+    }
+}
+
+/// What to tell the player when the reader didn't finish. It ends with 1
+/// when it says why, in words for them. Any other ending is a crash, and
+/// what it wrote then is only for the log.
+fn why_it_failed(code: Option<i32>, said: &str) -> String {
+    match said.trim() {
+        said if code == Some(1) && !said.is_empty() => said.to_string(),
+        _ => "Couldn't read the pictures out of the game.".to_string(),
+    }
+}
+
 fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
     let fresh = folder.with_extension("new");
     let _ = std::fs::remove_dir_all(&fresh);
+    let picked = data_dir(app).ok().and_then(|dir| Settings::load(&dir.join("settings.json")).game_language);
     let mut child = run(reader)
         .arg("pictures")
         .arg(copy)
         .arg(&fresh)
+        .args(READS_UPGRADES.then(|| upgrade_language(picked.as_deref())))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -460,13 +522,16 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         let _ = std::fs::remove_dir_all(&fresh);
         return Err("Stopped. The pictures from before are kept.".to_string());
     };
-    let finished = child.wait().is_ok_and(|status| status.success());
-    if !finished {
+    let ended = child.wait().ok();
+    if !ended.is_some_and(|status| status.success()) {
         let mut said = String::new();
         let _ = err.map(|mut err| err.read_to_string(&mut said));
         let _ = std::fs::remove_dir_all(&fresh);
-        let said = said.trim();
-        return Err(if said.is_empty() { "Couldn't read the pictures out of the game." } else { said }.to_string());
+        crate::omoio_log::line(&format!("The picture reader failed: {}", said.trim().replace(['\r', '\n'], " ")));
+        return Err(why_it_failed(ended.and_then(|status| status.code()), &said));
+    }
+    if READS_UPGRADES {
+        crate::upgrades::note_none(game, &fresh);
     }
     let _ = std::fs::remove_dir_all(folder);
     std::fs::rename(&fresh, folder).map_err(|_| "Couldn't keep the pictures in Omoio's folder.".to_string())?;
@@ -494,8 +559,42 @@ mod tests {
     }
 
     #[test]
+    fn a_crash_of_the_reader_is_not_shown() {
+        let plain = "Couldn't read the pictures out of the game.";
+        assert_eq!(why_it_failed(Some(1), "Couldn't find a game's files in this folder.\n"), "Couldn't find a game's files in this folder.");
+        assert_eq!(why_it_failed(Some(1), "\n"), plain);
+        assert_eq!(why_it_failed(Some(101), "thread 'main' panicked at src\\main.rs:1:1:\nindex out of bounds"), plain);
+        assert_eq!(why_it_failed(None, "words"), plain);
+    }
+
+    #[test]
+    fn the_first_reader_with_upgrades_switches_them_on() {
+        assert_eq!(READS_UPGRADES, !READER_URL.contains("/v0.4.0/"));
+    }
+
+    #[test]
+    fn upgrades_are_read_in_the_language_games_start_in() {
+        // The reader's own names for them.
+        let reads = ["en", "fr", "de", "es", "it", "nl", "da", "sv", "no", "fi", "pt", "es-mx"];
+        for language in &crate::core::language::LANGUAGES {
+            assert!(reads.contains(&upgrade_language(Some(language.id))), "{}", language.id);
+        }
+        assert_eq!(upgrade_language(Some("da")), "da");
+        assert_eq!(upgrade_language(Some("ja")), "en", "no Skylanders game has it");
+        assert_eq!(upgrade_language(None), "en");
+    }
+
+    #[test]
     fn the_fingerprint_is_sha256_in_hex() {
         assert_eq!(fingerprint(b"hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    }
+
+    #[test]
+    fn one_game_s_pictures_are_read_at_a_time() {
+        let first = Reading::begin().unwrap();
+        assert!(Reading::begin().is_err());
+        drop(first);
+        assert!(Reading::begin().is_ok(), "a refused read leaves the way free too");
     }
 
     #[test]
@@ -575,7 +674,7 @@ mod tests {
     }
 
     #[test]
-    fn every_other_games_page_offers_its_pictures_exactly_where_it_always_did() {
+    fn a_skylanders_page_offers_its_pictures_where_its_menu_works_and_the_reader_knows_it() {
         let titles = [
             "Skylanders: Spyro's Adventure",
             "Skylanders Giants",
@@ -594,8 +693,10 @@ mod tests {
             for console in Console::ALL {
                 for id in ["BLES02055", "0005000010142D00", "WUD0123456789ABC", "SX7P52", ""] {
                     for title in titles {
-                        let before = figures::offers_portal_menu(features, console, title);
-                        assert_eq!(offered(features, console, id, title), before, "{title} {id}");
+                        let known = figures::offers_portal_menu(features, console, title)
+                            && !(console == WiiU && ["Skylanders: Spyro's Adventure", "Skylanders Giants"].contains(&title))
+                            && !(console == Wii && title == "Skylanders Giants");
+                        assert_eq!(offered(features, console, id, title), known, "{console:?} {title} {id}");
                     }
                 }
             }

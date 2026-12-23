@@ -24,13 +24,15 @@
 //! switches off in Omoio stays off.
 
 use crate::core::community::{Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
+use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes, Smooth, SmoothNow};
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -96,7 +98,7 @@ pub async fn download(app: &AppHandle, cancel: &AtomicBool) -> Result<usize, Str
 }
 
 async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64, u64)) -> Result<usize, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
     emit("checking", 0, 0);
     let release: Release = client
         .get(RELEASES_API)
@@ -119,19 +121,15 @@ async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64
         .ok_or("GitHub gave no checksum for the graphic packs, so Omoio won't use them.")?
         .to_ascii_lowercase();
 
-    let response = client
-        .get(&asset.browser_download_url)
-        .header("User-Agent", super::USER_AGENT)
-        .send()
+    let request = client.get(&asset.browser_download_url).header("User-Agent", super::USER_AGENT).send();
+    let response = or_cancelled(cancel, request)
         .await
+        .ok_or("cancelled")?
         .map_err(|_| "Couldn't download the graphic packs. Check your internet connection and try again.".to_string())?;
     let total = response.content_length().unwrap_or(0);
     let mut zip = Vec::with_capacity(total as usize);
     let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".to_string());
-        }
+    while let Some(chunk) = or_cancelled(cancel, stream.next()).await.ok_or("cancelled")? {
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
         zip.extend_from_slice(&chunk);
         emit("downloading", zip.len() as u64, total);
@@ -729,11 +727,6 @@ fn load_kept(app: &AppHandle) -> BTreeMap<String, Kept> {
         .unwrap_or_default()
 }
 
-fn save_kept(app: &AppHandle, kept: &BTreeMap<String, Kept>) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(kept).map_err(|e| e.to_string())?;
-    std::fs::write(kept_path(app)?, text).map_err(|_| "Couldn't save that choice.".to_string())
-}
-
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -921,7 +914,7 @@ fn write(app: &AppHandle) -> Option<String> {
     if text == before {
         return Some(before);
     }
-    match std::fs::write(&settings, &text) {
+    match crate::core::files::replace(&settings, &text) {
         Ok(()) => Some(text),
         Err(_) => Some(before),
     }
@@ -1000,6 +993,216 @@ pub fn view(app: &AppHandle, title: Option<&str>) -> Packs {
     answer
 }
 
+// ---- how large the picture is ----
+
+/// Which of a pack's choices sets the size the game is drawn at: the one
+/// whose presets set both `$width` and `$height`, under the names the
+/// community's packs give it. An older pack has one list of presets for
+/// everything, and counts only if all of them are sizes.
+fn size_choice(rules: &Rules) -> Option<&str> {
+    let sized = |preset: &Preset| ["$width", "$height"].iter().all(|name| preset.vars.iter().any(|(var, _)| var == name));
+    let mut sizes = rules.presets.iter().filter(|preset| sized(preset)).map(|preset| preset.category.as_str());
+    let category = sizes.next().filter(|first| sizes.all(|other| other == *first))?;
+    let mut same = rules.presets.iter().filter(|preset| preset.category == category);
+    let known = match category {
+        "Resolution" | "TV Resolution" => true,
+        // The default one may leave its size to the pack's defaults.
+        "" => same.all(|preset| sized(preset) || preset.is_default),
+        _ => false,
+    };
+    known.then_some(category)
+}
+
+/// The size a preset draws at, in whole lines.
+fn preset_size(rules: &Rules, preset: &Preset) -> Option<(u32, u32)> {
+    let var = |name: &str| {
+        let own = preset.vars.iter().find(|(var, _)| var == name);
+        own.or_else(|| rules.defaults.iter().find(|(var, _)| var == name)).map(|(_, value)| *value as u32)
+    };
+    Some((var("$width")?, var("$height")?)).filter(|(width, height)| *width > 0 && *height > 0)
+}
+
+/// 16:9, which every console game here is, to the line or two that packs
+/// round by.
+fn is_wide(width: u32, height: u32) -> bool {
+    (width as f64 / height as f64 - 16.0 / 9.0).abs() < 0.02
+}
+
+/// The one pack that sets how large this game is drawn, by its settings.xml
+/// name. `None` when there is none, and when there are several, since which
+/// of them the player means isn't known.
+fn size_pack(packs: Vec<(String, Rules)>) -> Option<(String, Rules)> {
+    let mut packs = packs.into_iter().filter(|(_, rules)| size_choice(rules).is_some());
+    packs.next().filter(|_| packs.next().is_none())
+}
+
+fn drawn(width: u32, height: u32) -> Size {
+    Size { value: height.to_string(), width, height, what: format!("Graphics pack, {width} x {height}") }
+}
+
+/// The preset a size stands for: 16:9, and shown with the choices made.
+fn preset_of<'a>(rules: &'a Rules, category: &str, visible: &[bool], height: u32) -> Option<&'a Preset> {
+    let mut shown = rules.presets.iter().zip(visible).filter(|(preset, shown)| **shown && preset.category == category);
+    shown.find(|(p, _)| preset_size(rules, p).is_some_and(|(w, h)| h == height && is_wide(w, h))).map(|(preset, _)| preset)
+}
+
+/// How large this game is drawn, as one choice over the pack that sets it,
+/// with the pack `on` or not and with these choices made in it. `None` when
+/// the picture isn't 16:9, which is the player's own to change.
+fn picture_of(rules: &Rules, on: bool, asked: &BTreeMap<String, String>, screen: &Screen) -> Option<Picture> {
+    let category = size_choice(rules)?;
+    let picked = |chosen: &BTreeMap<String, String>| {
+        let name = chosen.get(category)?;
+        preset_size(rules, rules.presets.iter().find(|p| p.category == category && p.name == *name)?)
+    };
+    let (chosen, visible) = settle(rules, asked);
+    // The pack's own default is the size the game was made at, which is
+    // what it draws at with the pack off as well.
+    let made = picked(&settle(rules, &BTreeMap::new()).0)?;
+    let now = if on { picked(&chosen)? } else { made };
+    if !is_wide(now.0, now.1) || !is_wide(made.0, made.1) {
+        return None;
+    }
+
+    let mut sizes: Vec<(u32, u32)> = rules
+        .presets
+        .iter()
+        .zip(&visible)
+        .filter(|(preset, shown)| **shown && preset.category == category)
+        .filter_map(|(preset, _)| preset_size(rules, preset))
+        .filter(|(width, height)| is_wide(*width, *height) && *height > made.1)
+        .collect();
+    sizes.sort();
+    let up_to = |most: u32| sizes.iter().copied().rfind(|(_, height)| *height <= most).unwrap_or(made);
+    let limit = card_limit(screen.graphics_memory, [720, 1080, 1440, 2160]);
+    let best = up_to((screen.height * 2).min(limit));
+    let sized = |(width, height): (u32, u32)| drawn(width, height);
+    let choices = Sizes {
+        original: sized(made),
+        original_is: "the game's own size",
+        fits: sized(up_to(screen.height.min(limit))),
+        best: sized(best),
+        held: up_to(screen.height * 2) != best,
+    }
+    .choices()?;
+    Some(Picture {
+        key: None,
+        standard: made.1.to_string(),
+        now: now.1.to_string(),
+        now_size: format!("{} x {}", now.0, now.1),
+        choices,
+    })
+}
+
+/// What switching to this size changes in the pack: only its size, with
+/// every other choice as it was. `None` when there is nothing to change: the
+/// game's own size is what it has with the pack off.
+fn resized(rules: &Rules, on: bool, asked: &BTreeMap<String, String>, height: u32) -> Result<Option<BTreeMap<String, String>>, String> {
+    const GONE: &str = "That size isn't in the graphics pack any more. Open the settings again.";
+    let category = size_choice(rules).ok_or(GONE)?;
+    let made = settle(rules, &BTreeMap::new()).0;
+    let is_made = made
+        .get(category)
+        .and_then(|name| rules.presets.iter().find(|p| p.category == category && p.name == *name))
+        .and_then(|preset| Some((preset, preset_size(rules, preset)?.1)))
+        .filter(|(_, own)| *own == height);
+    if is_made.is_some() && !on {
+        return Ok(None);
+    }
+    let (mut chosen, visible) = settle(rules, asked);
+    let preset = is_made.map(|(preset, _)| preset).or_else(|| preset_of(rules, category, &visible, height)).ok_or(GONE)?;
+    chosen.insert(category.to_string(), preset.name.clone());
+    Ok(Some(chosen))
+}
+
+/// The pack that sets how large this title is drawn, whether it is on and
+/// what was chosen in it.
+fn size_pack_now(app: &AppHandle, title: &str) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
+    as_it_is(app, size_pack(packs_for(app, title))?)
+}
+
+fn as_it_is(app: &AppHandle, (key, rules): (String, Rules)) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
+    let text = data_dir(app).ok().and_then(|data| std::fs::read_to_string(data.join("settings.xml")).ok());
+    let in_settings = text.map(|text| entries(&text)).unwrap_or_default();
+    let entry = in_settings.iter().find(|entry| same_file(&entry.filename, &key));
+    let (on, asked, _) = state(&rules, kept_for(&load_kept(app), &key, &rules), entry);
+    Some((key, rules, on, asked))
+}
+
+/// How large this title is drawn. `None` without a pack for it.
+pub fn picture(app: &AppHandle, title: &str, screen: &Screen) -> Option<Picture> {
+    let (_, rules, on, asked) = size_pack_now(app, title)?;
+    picture_of(&rules, on, &asked, screen)
+}
+
+/// Draws this title at one of the sizes `picture` offers, by its value.
+/// Picking one is the player switching the pack on; Omoio never does by
+/// itself.
+pub fn set_picture(app: &AppHandle, title: &str, value: &str) -> Result<(), String> {
+    let (id, rules, on, asked) =
+        size_pack_now(app, title).ok_or("That pack isn't in the download any more. Download the packs again.")?;
+    let height = value.parse().map_err(|_| "Couldn't set that picture size.")?;
+    match resized(&rules, on, &asked, height)? {
+        Some(choices) => set(app, Some(title), &PackChange { id, on: true, choices }),
+        None => Ok(()),
+    }
+}
+
+// ---- 60 frames a second ----
+
+const FRAMES: &str = "$targetFPS";
+
+/// The choice that has a game run at 60 frames a second, for a pack that
+/// without it leaves the game slower. A pack that is at 60 by its own
+/// default is for a game that runs at 60 anyway, and offers nothing here.
+fn sixty(rules: &Rules) -> Option<BTreeMap<String, String>> {
+    let own = |preset: &Preset| preset.vars.iter().find(|(var, _)| var == FRAMES).map(|(_, value)| *value);
+    let preset = rules.presets.iter().find(|preset| own(preset) == Some(60.0))?;
+    let made = settle(rules, &BTreeMap::new()).0;
+    let default = rules.presets.iter().find(|p| p.category == preset.category && made.get(&p.category) == Some(&p.name))?;
+    let by_default = own(default).or_else(|| rules.defaults.iter().find(|(var, _)| var == FRAMES).map(|(_, value)| *value));
+    if by_default == Some(60.0) {
+        return None;
+    }
+    let chosen = settle(rules, &[(preset.category.clone(), preset.name.clone())].into()).0;
+    // A preset hidden behind another choice isn't one switch's to make.
+    (chosen.get(&preset.category) == Some(&preset.name)).then_some(chosen)
+}
+
+fn smooth_of(rules: &Rules, on: bool, asked: &BTreeMap<String, String>) -> Option<Smooth> {
+    let sixty = sixty(rules)?;
+    let now = match on {
+        false => SmoothNow::Off,
+        true if settle(rules, asked).0 == sixty => SmoothNow::On,
+        true => SmoothNow::Own,
+    };
+    let (what, who) = about(&rules.description);
+    Some(Smooth { now, about: format!("{what} {who}").trim().to_string() })
+}
+
+/// The one pack with such a choice, as it is now. `None` with several.
+fn smooth_pack_now(app: &AppHandle, title: &str) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
+    let mut packs = packs_for(app, title).into_iter().filter(|(_, rules)| sixty(rules).is_some());
+    let pack = packs.next().filter(|_| packs.next().is_none())?;
+    as_it_is(app, pack)
+}
+
+pub fn smooth(app: &AppHandle, title: &str) -> Option<Smooth> {
+    let (_, rules, on, asked) = smooth_pack_now(app, title)?;
+    smooth_of(&rules, on, &asked)
+}
+
+/// Switches that pack on at 60, or off. One the player set up differently is
+/// left to Community packs.
+pub fn set_smooth(app: &AppHandle, title: &str, on: bool) -> Result<(), String> {
+    let (id, rules, was, asked) =
+        smooth_pack_now(app, title).ok_or("That pack isn't in the download any more. Download the packs again.")?;
+    if smooth_of(&rules, was, &asked).is_some_and(|smooth| smooth.now == SmoothNow::Own) {
+        return Err("This pack has choices of your own. Change it under Community packs.".to_string());
+    }
+    set(app, Some(title), &PackChange { id, on, choices: sixty(&rules).unwrap_or_default() })
+}
+
 /// Switches a pack on or off with the choices made in it, keeps that, and
 /// writes it into Cemu's settings.
 pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<(), String> {
@@ -1011,16 +1214,18 @@ pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<
     // Every choice is written out, picked or not, so Cemu uses exactly what
     // Omoio shows rather than working out its own.
     let (choices, _) = settle(&rules, &change.choices);
-    let mut kept = load_kept(app);
     let chosen = Kept {
         on: change.on,
         choices: if change.on { choices } else { BTreeMap::new() },
     };
-    if let Some(own) = own(&rules) {
-        kept.insert(own.path.to_string(), chosen.clone());
-    }
-    kept.insert(key, chosen);
-    save_kept(app, &kept)?;
+    crate::core::files::change_list(&kept_path(app)?, |kept: &mut BTreeMap<String, Kept>| {
+        if let Some(own) = own(&rules) {
+            kept.insert(own.path.to_string(), chosen.clone());
+        }
+        kept.insert(key, chosen);
+        true
+    })
+    .map_err(|_| "Couldn't save that choice.".to_string())?;
     write(app);
     Ok(())
 }
@@ -1198,6 +1403,176 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
             ("$height:int".to_string(), "$width * 9 / 16".to_string()),
         ]);
         assert_eq!(found, [("$width".to_string(), 1280.0), ("$height".to_string(), 720.0)]);
+    }
+
+    #[test]
+    fn sixty_frames_is_one_switch_only_where_the_pack_leaves_the_game_slower() {
+        let rules = parse_rules(FPS).unwrap();
+        let sixty = picks(&[("FPS Limit", "60 FPS")]);
+        assert_eq!(super::sixty(&rules), Some(sixty.clone()));
+        let now = |on, asked: &BTreeMap<String, String>| smooth_of(&rules, on, asked).unwrap().now;
+        assert_eq!(now(false, &BTreeMap::new()), SmoothNow::Off);
+        assert_eq!(now(true, &sixty), SmoothNow::On);
+        assert_eq!(now(true, &BTreeMap::new()), SmoothNow::Own, "on at 30, the pack's own default");
+        assert_eq!(
+            smooth_of(&rules, false, &sixty).unwrap().about,
+            "Changes the game's FPS limit. Might have bugs. Made by Mew00",
+            "the makers' words, up to the pack's own comment"
+        );
+
+        // At 60 by default: a game that runs at it by itself.
+        let fast = FPS.replace("$targetFPS:int = 30", "$targetFPS:int = 60");
+        assert_eq!(super::sixty(&parse_rules(&fast).unwrap()), None);
+        // A rate of the player's own is theirs.
+        let more = format!("{FPS}\n[Preset]\nname = 120 FPS\ncategory = FPS Limit\n$targetFPS:int = 120\n");
+        let rules = parse_rules(&more).unwrap();
+        let picked = picks(&[("FPS Limit", "120 FPS")]);
+        assert_eq!(smooth_of(&rules, true, &picked).unwrap().now, SmoothNow::Own);
+        assert_eq!(super::sixty(&parse_rules(SIZES).unwrap()), None, "a pack without a frame rate");
+    }
+
+    /// A resolution pack as the community writes them for the Wii U.
+    const SIZES: &str = r#"[Definition]
+titleIds = 0005000010140400
+name = Resolution
+path = "A Game/Graphics"
+description = Changes the size.||Made for this test.
+version = 6
+[Default]
+$width = 1280
+$height = 720
+$shadows = 1
+[Preset]
+name = 1280x720 (Default)
+category = TV Resolution
+default = 1
+[Preset]
+name = 640x360
+category = TV Resolution
+$width = 640
+$height = 360
+[Preset]
+name = 1920x1080
+category = TV Resolution
+$width = 1920
+$height = 1080
+[Preset]
+name = 2560x1440
+category = TV Resolution
+$width = 2560
+$height = 1440
+[Preset]
+name = 3200x1800
+category = TV Resolution
+$width = 3200
+$height = 1800
+[Preset]
+name = 3840x2160 (4K)
+category = TV Resolution
+$width = 3840
+$height = 2160
+[Preset]
+name = 5120x2880
+category = TV Resolution
+$width = 5120
+$height = 2880
+[Preset]
+name = 3440x1440
+category = TV Resolution
+$width = 3440
+$height = 1440
+[Preset]
+name = Medium
+category = Shadows
+default = 1
+$shadows = 1
+[Preset]
+name = High
+category = Shadows
+$shadows = 2
+"#;
+
+    fn screen(height: u32, gib: u64) -> Screen {
+        Screen { width: height * 16 / 9, height, graphics_memory: gib << 30 }
+    }
+
+    fn picks(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs.iter().map(|(category, preset)| (category.to_string(), preset.to_string())).collect()
+    }
+
+    #[test]
+    fn a_games_sizes_go_by_the_screen_the_card_and_the_pack() {
+        let rules = parse_rules(SIZES).unwrap();
+        let at = |height, gib| {
+            let picture = picture_of(&rules, false, &BTreeMap::new(), &screen(height, gib));
+            let choices = picture.map(|picture| picture.choices).unwrap_or_default();
+            choices.into_iter().map(|choice| choice.value).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(at(720, 16), "720 1440");
+        assert_eq!(at(1080, 16), "720 1080 2160");
+        assert_eq!(at(1440, 20), "720 1440 2160");
+        assert_eq!(at(2160, 16), "720 2160");
+        assert_eq!(at(1080, 4), "720 1080");
+        assert_eq!(at(1440, 8), "720 1440");
+        assert_eq!(at(1440, 2), "", "nothing larger for this card");
+        let choices = picture_of(&rules, false, &BTreeMap::new(), &screen(1440, 20)).unwrap().choices;
+        assert_eq!(choices[2].what, "Graphics pack, 3840 x 2160");
+    }
+
+    #[test]
+    fn a_new_size_leaves_every_other_choice_as_it_was() {
+        let rules = parse_rules(SIZES).unwrap();
+        let screen = screen(1440, 20);
+        let asked = picks(&[("TV Resolution", "1920x1080"), ("Shadows", "High")]);
+        // One the player set that is none of the three.
+        let before = picture_of(&rules, true, &asked, &screen).unwrap();
+        assert_eq!((before.now.as_str(), before.now_size.as_str()), ("1080", "1920 x 1080"));
+        assert!(before.choices.iter().all(|choice| choice.value != before.now));
+        for choice in &before.choices {
+            let chosen = resized(&rules, true, &asked, choice.value.parse().unwrap()).unwrap().unwrap();
+            assert_eq!(chosen["Shadows"], "High");
+            assert_eq!(picture_of(&rules, true, &chosen, &screen).unwrap().now, choice.value, "reads back as it was set");
+        }
+        assert_eq!(resized(&rules, true, &asked, 2160).unwrap().unwrap()["TV Resolution"], "3840x2160 (4K)");
+        assert_eq!(resized(&rules, true, &asked, 720).unwrap().unwrap()["TV Resolution"], "1280x720 (Default)");
+        assert!(resized(&rules, true, &asked, 999).is_err());
+    }
+
+    #[test]
+    fn the_games_own_size_switches_no_pack_on() {
+        let rules = parse_rules(SIZES).unwrap();
+        let none = BTreeMap::new();
+        assert_eq!(resized(&rules, false, &none, 720), Ok(None));
+        assert_eq!(resized(&rules, false, &none, 1440).unwrap().unwrap()["TV Resolution"], "2560x1440");
+        assert_eq!(picture_of(&rules, false, &none, &screen(1440, 20)).unwrap().now, "720");
+    }
+
+    #[test]
+    fn a_picture_of_another_shape_is_left_to_the_player() {
+        let rules = parse_rules(SIZES).unwrap();
+        let asked = picks(&[("TV Resolution", "3440x1440")]);
+        assert_eq!(picture_of(&rules, true, &asked, &screen(1440, 20)), None);
+    }
+
+    #[test]
+    fn only_one_clear_pack_of_sizes_counts() {
+        let rules = parse_rules(SIZES).unwrap();
+        assert_eq!(size_choice(&rules), Some("TV Resolution"));
+        assert_eq!(size_choice(&parse_rules(&SIZES.replace("TV Resolution", "Mirror")).unwrap()), None);
+        let one = ("A".to_string(), rules.clone());
+        assert_eq!(size_pack(vec![one.clone()]).unwrap().0, "A");
+        assert_eq!(size_pack(vec![one.clone(), ("B".to_string(), rules)]), None);
+
+        // An older pack, without categories: every preset has to be a size.
+        let old = |last: &str| {
+            parse_rules(&format!(
+                "[Definition]\ntitleIds = 1\nname = a\npath = \"a/Graphics\"\nversion = 4\n\
+                 [Preset]\nname = 720p\n$width = 1280\n$height = 720\n[Preset]\nname = 1080p\n$width = 1920\n$height = 1080\n{last}"
+            ))
+            .unwrap()
+        };
+        assert_eq!(size_choice(&old("")), Some(""));
+        assert_eq!(size_choice(&old("[Preset]\nname = High shadows\n$shadows = 2\n")), None);
     }
 
     const SETTINGS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n\t<GraphicPack>\n\t\t<Entry filename=\"graphicPacks\\downloadedGraphicPacks\\A\\rules.txt\">\n\t\t\t<Preset>\n\t\t\t\t<category>FPS Limit</category>\n\t\t\t\t<preset>60 FPS</preset>\n\t\t\t</Preset>\n\t\t</Entry>\n\t\t<Entry filename=\"graphicPacks\\downloadedGraphicPacks\\B\\rules.txt\" disabled=\"true\"/>\n\t</GraphicPack>\n</content>\n";

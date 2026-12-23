@@ -1063,6 +1063,27 @@ fn rgb5a3_pixel(pixel: u16) -> [u8; 4] {
     }
 }
 
+/// Why the image most likely won't start. A .rvz and a .wia say how long they
+/// are, eight bytes at 0x2C, and Dolphin refuses one of another length
+/// (`WIAHeader1`, DiscIO/WIABlob.h lines 81 to 92, and
+/// `WIARVZFileReader::Initialize`, WIABlob.cpp line 121, Dolphin 2609a). The
+/// other forms may be shorter than the disc was, so of those only an empty
+/// one is known to be wrong.
+pub fn missing_file(path: &Path) -> Option<String> {
+    if let Some(empty) = crate::backends::empty_image(path) {
+        return Some(empty);
+    }
+    let mut file = File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    let mut head = Vec::new();
+    file.by_ref().take(0x34).read_to_end(&mut head).ok()?;
+    if !head.starts_with(b"RVZ\x01") && !head.starts_with(b"WIA\x01") {
+        return None;
+    }
+    let whole = head.len() == 0x34 && be64(&head, 0x2C) == length;
+    (!whole).then(|| "This game's file is cut short. Copy it from your dump again.".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -88,12 +88,16 @@ fn plain(name: &[u8]) -> String {
     name.strip_suffix('.').unwrap_or(name).to_string()
 }
 
-/// The entry called `name` in `directory`, whatever its case.
-pub fn find(image: &mut (impl Read + Seek), directory: Entry, block: u64, name: &str) -> Option<Entry> {
+/// What `directory` holds, each entry by its name as it is matched
+/// (`plain`), in the disc's order. A broken record ends the list there.
+fn entries(image: &mut (impl Read + Seek), directory: Entry, block: u64) -> Vec<(String, Entry)> {
+    let mut found = Vec::new();
     if !directory.directory || directory.size > LARGEST_DIRECTORY {
-        return None;
+        return found;
     }
-    let bytes = read_at(image, directory.offset, usize::try_from(directory.size).ok()?)?;
+    let Some(bytes) = read_at(image, directory.offset, directory.size as usize) else {
+        return found;
+    };
     let mut at = 0;
     while at < bytes.len() {
         let length = usize::from(bytes[at]);
@@ -103,16 +107,36 @@ pub fn find(image: &mut (impl Read + Seek), directory: Entry, block: u64, name: 
             at = (at / SECTOR as usize + 1) * SECTOR as usize;
             continue;
         }
-        let entry = bytes.get(at..at + length)?;
-        let name_length = usize::from(*entry.get(32)?);
-        let own = entry.get(33..33 + name_length)?;
+        let named = bytes.get(at..at + length).and_then(|entry| {
+            let name_length = usize::from(*entry.get(32)?);
+            Some((entry.get(33..33 + name_length)?, record(entry, block)?))
+        });
+        let Some((own, entry)) = named else {
+            break;
+        };
         // A name of one byte, 0 or 1, is the directory itself or its parent.
-        if !(name_length == 1 && own[0] <= 1) && plain(own).eq_ignore_ascii_case(name) {
-            return record(entry, block);
+        if !(own.len() == 1 && own[0] <= 1) {
+            found.push((plain(own), entry));
         }
         at += length;
     }
-    None
+    found
+}
+
+/// The entry called `name` in `directory`, whatever its case.
+pub fn find(image: &mut (impl Read + Seek), directory: Entry, block: u64, name: &str) -> Option<Entry> {
+    entries(image, directory, block).into_iter().find(|(own, _)| own.eq_ignore_ascii_case(name)).map(|(_, entry)| entry)
+}
+
+/// The names in the directory at `path`, empty when it isn't there.
+pub fn names(image: &mut (impl Read + Seek), path: &[&str]) -> Vec<String> {
+    let Some((_, block)) = root(image) else {
+        return Vec::new();
+    };
+    let Some(directory) = locate(image, path) else {
+        return Vec::new();
+    };
+    entries(image, directory, block).into_iter().map(|(name, _)| name).collect()
 }
 
 /// The entry at `path`, one name for each directory down, from the root.
@@ -247,6 +271,8 @@ pub(crate) mod tests {
         assert!(locate(&mut disc, &["ps3_game", "param.sfo"]).is_some());
         assert!(locate(&mut disc, &["PS3_DISC.SFB"]).is_some_and(|sfb| !sfb.directory));
         assert!(locate(&mut disc, &["PS3_GAME"]).is_some_and(|game| game.directory));
+        assert_eq!(names(&mut disc, &["PS3_GAME"]), ["PARAM.SFO"]);
+        assert!(names(&mut disc, &["PS3_GAME", "TROPDIR"]).is_empty());
     }
 
     #[test]

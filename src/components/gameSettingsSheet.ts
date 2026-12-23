@@ -1,9 +1,16 @@
 import {
   gameSettings,
   setGameSettings,
+  setPicture,
+  setSmooth,
+  settingsToCome,
   type ChosenSettings,
   type GameOption,
+  type Picture,
 } from "../api";
+import { segmented } from "./place";
+import { row, toggle, value } from "./settingRow";
+import { openSheet } from "./sheet";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: "Picture",
@@ -20,6 +27,27 @@ const DEFAULT = "";
 
 /// "RPCS3 default", "Cemu default": named for the emulator of the open sheet.
 let defaultLabel = "Default";
+
+/// Said where a game's prepared graphics are cleared.
+export const GRAPHICS_COME_BACK = "The game makes them again. It may stutter the first time you play each part.";
+
+export const SIXTY = "60 frames a second";
+
+export const PICTURE_NAMES = { original: "Original", fits: "Fits your screen", best: "Best" };
+
+/// What the picture stands on with these settings chosen, by its value.
+export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
+  return picture.key === null ? picture.now : chosen[picture.key] ?? picture.standard;
+}
+
+/// The name and the line about it for that value. One the player set
+/// elsewhere is none of the choices, and is left until one is picked.
+export function pictureWords(picture: Picture, value: string): { name: string; hint: string; what: string } {
+  const choice = picture.choices.find((each) => each.value === value);
+  if (choice) return { name: PICTURE_NAMES[choice.id], hint: choice.hint, what: choice.what };
+  const size = value === picture.now ? `${picture.now_size}, a` : "A";
+  return { name: "Your own", hint: `${size} size you set yourself. It stays until you pick another.`, what: "" };
+}
 
 function control(
   option: GameOption,
@@ -173,30 +201,17 @@ export async function openGameSettings(
   title: string,
   onSaved: () => void
 ): Promise<void> {
-  const { emulator, options, chosen: saved, reasons, common_groups } = await gameSettings(titleId);
+  const settings = await gameSettings(titleId);
+  const { emulator, options, chosen: saved, reasons, common_groups, picture, smooth } = settings;
   defaultLabel = `${emulator} default`;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
 
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet wide";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
-
-  function close() {
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
-  }
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
+  const { sheet, close } = openSheet("Game settings", () => close(), "wide");
 
   const head = document.createElement("div");
   head.innerHTML = `
-    <div class="sheet-h">Emulator settings</div>
+    <div class="sheet-h">Game settings</div>
     <div class="sheet-p"></div>
   `;
   head.querySelector<HTMLElement>(".sheet-p")!.textContent =
@@ -206,8 +221,62 @@ export async function openGameSettings(
   const changedCount = document.createElement("span");
   changedCount.className = "cfg-v";
   function refreshCount() {
-    const n = Object.keys(chosen).length;
+    const picked = [sizePicked !== null && sizePicked !== picture?.now, smoothPicked !== null && smoothPicked !== (smooth?.now === "on")];
+    const n = Object.keys(chosen).length + picked.filter(Boolean).length;
     changedCount.textContent = n === 0 ? "Nothing changed" : `${n} changed`;
+    showSize();
+  }
+
+  /// Picked here and not saved yet, where the picture isn't one of the
+  /// settings below.
+  let sizePicked: string | null = null;
+  const sizeRow = document.createElement("div");
+  sizeRow.className = "setting picture";
+  sizeRow.innerHTML = `<div><div class="setting-k">Picture</div><div class="setting-hint"></div><div class="setting-path"></div></div>`;
+  /// Follows the resolution when it is changed further down.
+  function showSize() {
+    if (!picture) return;
+    const now = sizePicked ?? pictureNow(picture, chosen);
+    const { name, hint, what } = pictureWords(picture, now);
+    sizeRow.querySelector(".setting-hint")!.textContent = hint;
+    sizeRow.querySelector(".setting-path")!.textContent = what;
+    const names = picture.choices.map((choice): [string, string] => [choice.value, PICTURE_NAMES[choice.id]]);
+    if (!names.some(([value]) => value === now)) names.push([now, name]);
+    const had = sizeRow.querySelector<HTMLElement>(".seg");
+    const focused = had?.contains(document.activeElement);
+    had?.remove();
+    const choices = segmented("Picture", names, now, pickSize);
+    sizeRow.append(choices);
+    // Drawn anew under the key that picked it.
+    if (focused) choices.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  }
+  function pickSize(value: string) {
+    const key = picture!.key;
+    if (key === null) {
+      sizePicked = value;
+    } else {
+      if (value === picture!.standard) delete chosen[key];
+      else chosen[key] = value;
+      fillPanes();
+    }
+    refreshCount();
+  }
+  if (picture) sheet.appendChild(sizeRow);
+
+  let smoothPicked: boolean | null = null;
+  if (smooth) {
+    const frames = row(SIXTY, smooth.about);
+    frames.right.append(
+      smooth.now === "own"
+        ? value("Set in Community packs")
+        : toggle(smooth.now === "on", async (on) => {
+            smoothPicked = on;
+            refreshCount();
+          })
+    );
+    frames.right.querySelector(".switch")?.setAttribute("aria-label", SIXTY);
+    frames.row.classList.add("frames");
+    sheet.appendChild(frames.row);
   }
 
   const tabs = document.createElement("div");
@@ -236,26 +305,31 @@ export async function openGameSettings(
   searchWrap.appendChild(search);
   sheet.append(searchWrap, commonPane, advancedPane);
 
-  if (options.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "sheet-p";
-    empty.textContent =
-      "Start a game once and the full list of settings appears here.";
-    commonPane.appendChild(empty);
-  }
-
   // Emulators list the processor first. Picture is what people come here to
   // change, so each emulator names its groups for Common starting with it.
   const common = common_groups.flatMap((group) => options.filter((o) => o.common && o.group === group));
-  groupInto(commonPane, common, chosen, refreshCount, false, reasons);
-  const advanced = groupInto(advancedPane, options, chosen, refreshCount, true, reasons);
-
   const noMatch = document.createElement("div");
   noMatch.className = "sheet-p gone";
   noMatch.textContent = "No setting by that name.";
-  advancedPane.appendChild(noMatch);
+  let advanced: ReturnType<typeof groupInto> = [];
+  /// Built again when the picture is picked above, so the resolution in
+  /// them says the same.
+  function fillPanes() {
+    commonPane.replaceChildren();
+    advancedPane.replaceChildren();
+    if (settingsToCome(settings)) {
+      const empty = document.createElement("div");
+      empty.className = "sheet-p";
+      empty.textContent = "Start a game once and the full list of settings appears here.";
+      commonPane.appendChild(empty);
+    }
+    groupInto(commonPane, common, chosen, refreshCount, false, reasons);
+    advanced = groupInto(advancedPane, options, chosen, refreshCount, true, reasons);
+    advancedPane.appendChild(noMatch);
+    filter();
+  }
 
-  search.oninput = () => {
+  function filter() {
     const q = search.value.trim().toLowerCase();
     let hits = 0;
     for (const { group, rows } of advanced) {
@@ -269,7 +343,9 @@ export async function openGameSettings(
       hits += shown;
     }
     noMatch.classList.toggle("gone", hits > 0);
-  };
+  }
+  search.oninput = filter;
+  fillPanes();
 
   function showTab(advancedOn: boolean) {
     commonTab.classList.toggle("on", !advancedOn);
@@ -287,11 +363,7 @@ export async function openGameSettings(
   const reset = document.createElement("button");
   reset.className = "btn ghost";
   reset.textContent = "Reset all";
-  reset.onclick = async () => {
-    await setGameSettings(titleId, {});
-    onSaved();
-    close();
-  };
+  reset.onclick = () => keep({}, "Couldn't reset these settings.");
   const cancel = document.createElement("button");
   cancel.className = "btn ghost";
   cancel.textContent = "Cancel";
@@ -299,18 +371,38 @@ export async function openGameSettings(
   const save = document.createElement("button");
   save.className = "btn solid";
   save.textContent = "Save";
-  save.onclick = async () => {
-    save.disabled = true;
-    await setGameSettings(titleId, chosen);
+  save.onclick = () => keep(chosen, "Couldn't save these settings.");
+
+  const failed = document.createElement("div");
+  failed.className = "note gone";
+  failed.setAttribute("role", "alert");
+
+  /// The sheet stays open with what was picked in it when it can't be saved.
+  async function keep(settings: Record<string, string>, otherwise: string) {
+    save.disabled = reset.disabled = true;
+    failed.classList.add("gone");
+    try {
+      await setGameSettings(titleId, settings);
+      // Neither is one of the settings, so putting those back leaves them.
+      if (settings === chosen) {
+        if (sizePicked !== null) await setPicture(titleId, sizePicked);
+        if (smoothPicked !== null) await setSmooth(titleId, smoothPicked);
+      }
+    } catch (err) {
+      failed.textContent = typeof err === "string" ? err : otherwise;
+      failed.classList.remove("gone");
+      save.disabled = reset.disabled = false;
+      return;
+    }
     onSaved();
     close();
-  };
+  }
 
   const foot = document.createElement("div");
   foot.className = "sheet-foot";
   foot.append(changedCount, actions);
   actions.append(reset, cancel, save);
-  sheet.appendChild(foot);
+  sheet.append(failed, foot);
 
   refreshCount();
 }

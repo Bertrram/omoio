@@ -1,0 +1,16 @@
+# The commands the window with a friend's game in it calls, and all it can:
+# what it shows comes from another PC. src/window_commands.rs tests that.
+
+[[permission]]
+identifier = "visit-window"
+description = "What the window with a friend's game in it can ask for"
+commands.allow = [
+    "visit_answer",
+    "visit_ask_turn",
+    "visit_give_back",
+    "visit_heard",
+    "visit_key",
+    "visit_leave",
+    "visit_line",
+    "visit_open",
+]

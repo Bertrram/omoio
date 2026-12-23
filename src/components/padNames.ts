@@ -15,7 +15,7 @@ export const FAMILY_NAMES: Record<PadFamily, Record<string, string>> = {
     RT: "RT",
     Back: "View",
     Start: "Menu",
-    Guide: "Guide",
+    Guide: "Home",
   },
   playstation: {
     South: "Cross",
@@ -80,8 +80,39 @@ const COMMON: Record<string, string> = {
   "RS X+": "Right stick right",
 };
 
+/// What the setting "Buttons shown as" offers, each value with its words.
+export const BUTTONS_AS: { value: string; label: string }[] = [
+  { value: "", label: "Automatic" },
+  { value: "xbox", label: "Xbox" },
+  { value: "playstation", label: "PlayStation" },
+  { value: "nintendo", label: "Nintendo" },
+];
+
+export const BUTTONS_AS_HELP = "Automatic goes by the controller Windows reports. DS4Windows and Steam report an Xbox one.";
+
+let buttonsAs: PadFamily | null = null;
+
+/// Names and draws every pad as the kind the player chose, from here on.
+export function showButtonsAs(chosen: string | null | undefined) {
+  buttonsAs = chosen && BUTTONS_AS.some((each) => each.value === chosen) ? (chosen as PadFamily) : null;
+}
+
+/// The kind of pad to name and draw `family` as.
+export function shownFamily(family: PadFamily): PadFamily {
+  return family === "keyboard" ? family : (buttonsAs ?? family);
+}
+
 export function nameOf(family: PadFamily, input: string): string {
-  return FAMILY_NAMES[family][input] ?? COMMON[input] ?? input;
+  return FAMILY_NAMES[shownFamily(family)][input] ?? COMMON[input] ?? input;
+}
+
+/// A pad's button as a sentence says to press it: "the home button", "the
+/// left stick". The menus' button is any pad's, so it has no kind of its own.
+export function pressName(input: string): string {
+  if (input === "Guide") return "the home button";
+  if (input === "LS") return "the left stick";
+  if (input === "RS") return "the right stick";
+  return nameOf("generic", input);
 }
 
 /// What the keyboard's named keys and the mouse are called for people. The

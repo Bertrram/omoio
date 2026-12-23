@@ -19,9 +19,11 @@ use crate::backends::{self, EmulatorBackend, Listed};
 use crate::core::console::Console;
 use crate::core::dimensions;
 use crate::core::figures;
+use crate::core::files::{change_list, move_without_replacing, read_list, replace};
 use crate::core::infinity::{self, InfinityGame, Piece};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy, ToyFigure};
+use crate::portal_menu::move_backups;
 use crate::session::{Playing, Session};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -177,7 +179,7 @@ fn key<T: Serialize>(value: &T) -> String {
 }
 
 /// Which figure each of a toy's files is, by file name.
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Known {
     /// The figures Omoio had the emulator's figure maker make: the number
     /// and series it asked for.
@@ -244,15 +246,13 @@ fn known_file(app: &AppHandle, toy: Toy) -> Result<PathBuf, String> {
 }
 
 fn read_known(file: &Path) -> Known {
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    read_list(file).unwrap_or_default()
 }
 
-fn write_known(file: &Path, known: &Known) {
-    if let Ok(text) = serde_json::to_string(known) {
-        let _ = std::fs::write(file, text);
+/// Changes what is known, saved when `change` says it did.
+fn change_known(file: &Path, change: impl FnOnce(&mut Known) -> bool) {
+    if let Err(why) = change_list(file, change) {
+        crate::omoio_log::line(&format!("Couldn't change which toy figure each file is: {why}"));
     }
 }
 
@@ -266,9 +266,10 @@ pub fn made(app: &AppHandle, toy: Toy, file: &Path, figure: &ToyFigure) {
     let (Ok(record), Some(name)) = (known_file(app, toy), file.file_name()) else {
         return;
     };
-    let mut known = read_known(&record);
-    known.made.insert(name.to_string_lossy().into_owned(), figure.clone());
-    write_known(&record, &known);
+    change_known(&record, |known| {
+        known.made.insert(name.to_string_lossy().into_owned(), figure.clone());
+        true
+    });
 }
 
 /// The figures an emulator's maker offered for a toy, kept with the
@@ -317,7 +318,7 @@ fn listed(app: &AppHandle, backend: &dyn EmulatorBackend, pid: u32, game: &ToyGa
     let (offered, keep) = backends::kept_or_read(kept, &version, read, |a, b| a.number == b.number);
     if let Some(keep) = keep.filter(|keep| !keep.items.is_empty()) {
         if let Ok(text) = serde_json::to_string(&Kept { version, whole: keep.whole, figures: keep.items }) {
-            let _ = std::fs::write(&file, text);
+            let _ = replace(&file, text);
         }
     }
     offered
@@ -559,10 +560,7 @@ fn seen(app: &AppHandle, game: &ToyGame, names: &[(String, String)]) {
     let Ok(record) = known_file(app, game.toy) else {
         return;
     };
-    let mut known = read_known(&record);
-    if learned(&mut known, game.toy, &kept_figures(app, game), names) {
-        write_known(&record, &known);
-    }
+    change_known(&record, |known| learned(known, game.toy, &kept_figures(app, game), names));
 }
 
 /// Which of the player's files Omoio put in each place of the running
@@ -810,12 +808,11 @@ pub fn used(app: &AppHandle, toy: Toy, figure: &Path) {
         return;
     };
     let file = dir.join("settings.json");
-    let mut settings = Settings::load(&file);
-    let Some(list) = recent_of(&mut settings, toy) else {
-        return;
-    };
-    remember(list, name.to_string_lossy().into_owned());
-    let _ = settings.save(&file);
+    let _ = Settings::edit(&file, |settings| {
+        if let Some(list) = recent_of(settings, toy) {
+            remember(list, name.to_string_lossy().into_owned());
+        }
+    });
 }
 
 /// What a toy calls one of the player's figure files, and where they go on.
@@ -869,69 +866,24 @@ pub fn rename(app: &AppHandle, figure: &str, name: &str) -> Result<String, Strin
     }
     move_without_replacing(path, &target).map_err(|_| format!("Couldn't rename that {noun}."))?;
     if let Ok(record) = known_file(app, toy) {
-        let mut known = read_known(&record);
-        known.rename(&old, &new);
-        write_known(&record, &known);
+        change_known(&record, |known| {
+            known.rename(&old, &new);
+            true
+        });
     }
     if let Ok(data) = crate::portal_menu::data_dir(app) {
         let file = data.join("settings.json");
-        let mut settings = Settings::load(&file);
-        if let Some(list) = recent_of(&mut settings, toy) {
-            if list.contains(&old) {
+        let _ = Settings::edit(&file, |settings| {
+            if let Some(list) = recent_of(settings, toy).filter(|list| list.contains(&old)) {
                 list.retain(|used| *used != new);
                 if let Some(used) = list.iter_mut().find(|used| **used == old) {
                     *used = new.clone();
                 }
-                let _ = settings.save(&file);
             }
-        }
+        });
     }
     move_backups(&dir.join("Backups"), &old, &new, same_file);
     Ok(target.to_string_lossy().into_owned())
-}
-
-/// Renames a file, failing rather than replacing one already there:
-/// MoveFileExW without MOVEFILE_REPLACE_EXISTING (Microsoft Learn), where
-/// `std::fs::rename` replaces.
-fn move_without_replacing(from: &Path, to: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
-    let wide = |path: &Path| path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    let (from, to) = (wide(from), wide(to));
-    unsafe { MoveFileExW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), MOVE_FILE_FLAGS(0)) }.map_err(|err| err.to_string())
-}
-
-/// A renamed figure's backups (`back_up`) go with it, so putting it back as
-/// it was still finds them. Where copies are kept under the new name
-/// already, from a figure of that name deleted before, they stay, and these
-/// join them under names of their own. Where only the case changes, Windows
-/// sees one folder, which is renamed.
-fn move_backups(backups: &Path, old: &str, new: &str, same_file: bool) {
-    let (from, to) = (backups.join(old), backups.join(new));
-    if !from.is_dir() {
-        return;
-    }
-    if same_file || !to.exists() {
-        let _ = move_without_replacing(&from, &to);
-        return;
-    }
-    for copy in std::fs::read_dir(&from).into_iter().flatten().flatten() {
-        let copy = copy.path();
-        let (Some(second), Some(extension)) =
-            (copy.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok()), copy.extension())
-        else {
-            continue;
-        };
-        let mut second = second;
-        let mut into = to.join(second.to_string()).with_extension(extension);
-        while into.exists() {
-            second += 1;
-            into = to.join(second.to_string()).with_extension(extension);
-        }
-        let _ = move_without_replacing(&copy, &into);
-    }
-    let _ = std::fs::remove_dir(&from);
 }
 
 /// Moves one of the player's toy figures to the Recycle Bin, as the
@@ -946,18 +898,15 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
         .ok_or("That isn't one of your saved figures.")?;
     crate::portal_menu::to_recycle_bin(path)?;
     if let Ok(record) = known_file(app, toy) {
-        let mut known = read_known(&record);
-        if known.forget(&name) {
-            write_known(&record, &known);
-        }
+        change_known(&record, |known| known.forget(&name));
     }
     if let Ok(dir) = crate::portal_menu::data_dir(app) {
         let file = dir.join("settings.json");
-        let mut settings = Settings::load(&file);
-        if let Some(list) = recent_of(&mut settings, toy) {
-            list.retain(|used| *used != name);
-            let _ = settings.save(&file);
-        }
+        let _ = Settings::edit(&file, |settings| {
+            if let Some(list) = recent_of(settings, toy) {
+                list.retain(|used| *used != name);
+            }
+        });
     }
     Ok(())
 }
@@ -1107,7 +1056,10 @@ mod tests {
         let mut known = Known::default();
         known.made.insert("Mr. Incredible.bin".to_string(), figure("Mr. Incredible", 1000001, 1));
         known.seen.insert("from a friend.bin".to_string(), figure("Captain America", 1000100, 2));
-        write_known(&record, &known);
+        change_known(&record, |kept| {
+            kept.clone_from(&known);
+            true
+        });
         let read = read_known(&record);
         assert_eq!(read, known);
         assert_eq!(read.figure(Toy::Infinity, "from a friend.bin").map(|f| f.number), Some(1000100));

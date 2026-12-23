@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { CoopState, Driver, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
 
 export interface CpuInfo {
   brand: string;
@@ -68,6 +69,10 @@ export interface Game {
   /// The version the emulator runs, read from its own files, so an update
   /// put in outside Omoio counts. The one patches are matched against.
   running_version: string | null;
+  /// How long it has been played in Omoio, and when it was last, in Unix
+  /// seconds. 0 for never.
+  played_seconds: number;
+  last_played: number;
   path: string;
   size_bytes: number;
   /// False when the folder isn't reachable right now, e.g. an external drive.
@@ -75,6 +80,8 @@ export interface Game {
   /// Where an unavailable game was looked for: its drive and its folder or
   /// file's name, never the whole path.
   looked_in: string | null;
+  /// Whether that drive is out, rather than the game gone from it.
+  drive_away: boolean;
   /// Cached copy of the dump's own ICON0.PNG, or null if it had none.
   cover: string | null;
   /// False for a game noted from the catalogue that has no files yet. Not the
@@ -84,6 +91,8 @@ export interface Game {
   cover_source: "dump" | "rawg" | null;
   /// Which console the game is for, and so which emulator runs it.
   console: Console;
+  /// How it can be played with a friend, null while its console can't.
+  friend: WithFriend | null;
   /// What its emulator can do beyond starting it.
   features: {
     updates: boolean;
@@ -98,6 +107,8 @@ export interface Game {
     infinity: boolean;
     /// The Toy Pad of a LEGO Dimensions game, filled from the Toy Pad menu.
     toypad: boolean;
+    /// The game starts in the language picked in Settings.
+    language: boolean;
     /// The game stops reading the pad while Omoio is in front of it, so
     /// Big Picture's presses never reach a game waiting behind it.
     quiet_behind: boolean;
@@ -108,7 +119,8 @@ export interface Game {
   /// interface never guesses it from the title.
   portal_menu: boolean;
   /// For a Skylanders game the menu doesn't work in: "The portal menu
-  /// doesn't work in this version yet. It works in the Wii U version."
+  /// doesn't work in this version yet. It works in the Wii U version." Where
+  /// the menu is offered untested, that it is.
   portal_note: string | null;
   /// For Imaginators, what works of the Senseis and Creation Crystals an
   /// emulator makes.
@@ -147,6 +159,11 @@ export function listGames(): Promise<Game[]> {
 /// Set once when reading the library had to keep a copy of it, otherwise null.
 export function libraryNotice(): Promise<string | null> {
   return invoke("library_notice");
+}
+
+/// A game Omoio had unpacked before it was closed is in the library now.
+export function onLibraryChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("library-changed", () => handler());
 }
 
 export function importGame(path: string): Promise<Game> {
@@ -211,10 +228,26 @@ export function launchGame(titleId: string): Promise<void> {
   return invoke("launch_game", { titleId });
 }
 
-/// Why the game would start with nobody answering player 1, asked before
-/// Play. Null when all is well.
-export function launchWarning(titleId: string): Promise<string | null> {
+/// Why the game would start with part of it gone, or with nobody answering
+/// player 1, asked before Play. The text says it all on its own. Null when
+/// all is well.
+export function launchWarning(titleId: string): Promise<{ title: string; text: string } | null> {
   return invoke("launch_warning", { titleId });
+}
+
+/// The game a desktop shortcut started Omoio for, handed out once. Null when
+/// there is none; refused with a message when it isn't in the library.
+export function askedGame(): Promise<string | null> {
+  return invoke("asked_game");
+}
+
+/// Omoio was started again, by a shortcut to a game, while it was open.
+export function onStartAsked(handler: () => void): Promise<UnlistenFn> {
+  return listen("start-asked", () => handler());
+}
+
+export function makeShortcut(titleId: string): Promise<void> {
+  return invoke("make_shortcut", { titleId });
 }
 
 export interface Playing {
@@ -223,12 +256,26 @@ export interface Playing {
   console: Console;
 }
 
+/// Stops the game, or calls off one that is starting: its `launchGame` then
+/// fails with "cancelled", or the game closes again.
 export function stopGame(): Promise<void> {
   return invoke("stop_game");
 }
 
+/// What Omoio is in the middle of that a restart would cut off, said for the
+/// player. Null when nothing is.
+export function restartBlocked(): Promise<string | null> {
+  return invoke("restart_blocked");
+}
+
 export function playingGame(): Promise<Playing | null> {
   return invoke("playing_game");
+}
+
+/// What to say while the running game is prepared for its first start, and
+/// null once it has been.
+export function firstStart(): Promise<string | null> {
+  return invoke("first_start");
 }
 
 export function setGameFullscreen(fullscreen: boolean): Promise<void> {
@@ -239,8 +286,10 @@ export function onGameStarted(handler: (playing: Playing) => void): Promise<Unli
   return listen<Playing>("game-started", (event) => handler(event.payload));
 }
 
-export function onGameStopped(handler: () => void): Promise<UnlistenFn> {
-  return listen("game-stopped", () => handler());
+/// The game that ended, which isn't always the last one started: one stopped
+/// for the next says so while that starts.
+export function onGameStopped(handler: (ended: Playing) => void): Promise<UnlistenFn> {
+  return listen<Playing>("game-stopped", (event) => handler(event.payload));
 }
 
 /// A session's record is written, a few seconds after "game-stopped" when
@@ -260,9 +309,24 @@ export function onPadNotFound(handler: (message: string) => void): Promise<Unlis
 }
 
 /// When the emulator wouldn't start the game and said why, right before
-/// "game-stopped". The message is worded for the person playing.
-export function onGameRefused(handler: (message: string) => void): Promise<UnlistenFn> {
-  return listen<string>("game-refused", (event) => handler(event.payload));
+/// "game-stopped", or right after it when only the emulator's log told. The
+/// message is worded for the person playing. `opengl` is the game to try
+/// again with `useOpenGl`, when Vulkan failed for it.
+export interface Refused {
+  /// The game it is about. A reason read from the log can come once another
+  /// game has been started.
+  title_id: string;
+  message: string;
+  opengl: string | null;
+}
+
+export function onGameRefused(handler: (refused: Refused) => void): Promise<UnlistenFn> {
+  return listen<Refused>("game-refused", (event) => handler(event.payload));
+}
+
+/// Puts one Wii U game on OpenGL. Its settings can put it back.
+export function useOpenGl(titleId: string): Promise<void> {
+  return invoke("use_opengl", { titleId });
 }
 
 export interface Machine {
@@ -353,10 +417,57 @@ export interface GameSettings {
   reasons: Record<string, string>;
   /// The groups the Common tab shows, in order.
   common_groups: string[];
+  /// How large the game is drawn, as one choice above the settings.
+  picture: Picture | null;
+  /// The switch for 60 frames a second, where a community pack offers it.
+  /// "own" is on with choices only Community packs changes. `about` is its
+  /// makers' own words, which say what goes wrong with it.
+  smooth: { now: "off" | "on" | "own"; about: string } | null;
+}
+
+export interface Picture {
+  /// The setting it is, among `options`. Null where it isn't one, and
+  /// `setPicture` sets it.
+  key: string | null;
+  /// What that setting is worth while nothing is chosen for it.
+  standard: string;
+  /// One of the choices' values, or another the player set.
+  now: string;
+  /// How large that is, "1920 x 1080".
+  now_size: string;
+  choices: { id: "original" | "fits" | "best"; value: string; hint: string; what: string }[];
+}
+
+/// The one setting that is Omoio's own rather than the emulator's.
+const OWN_PORTAL = "Controls\nPortal";
+
+/// Whether the emulator's own settings are still to come. RPCS3 has none to
+/// offer until it has run once.
+export function settingsToCome(settings: GameSettings): boolean {
+  return settings.options.every((option) => option.key === OWN_PORTAL);
 }
 
 export function gameSettings(titleId: string): Promise<GameSettings> {
   return invoke("game_settings", { titleId });
+}
+
+/// For a `Picture` that isn't one of the game's settings.
+export function setPicture(titleId: string, value: string): Promise<void> {
+  return invoke("set_picture", { titleId, value });
+}
+
+export function setSmooth(titleId: string, on: boolean): Promise<void> {
+  return invoke("set_smooth", { titleId, on });
+}
+
+/// How many bytes of the graphics made ready for a game can be cleared.
+export function preparedGraphics(titleId: string): Promise<number> {
+  return invoke("prepared_graphics", { titleId });
+}
+
+/// Clears them, and says how much that was.
+export function clearPreparedGraphics(titleId: string): Promise<number> {
+  return invoke("clear_prepared_graphics", { titleId });
 }
 
 export function setGameSettings(titleId: string, chosen: ChosenSettings): Promise<void> {
@@ -368,10 +479,22 @@ export interface Settings {
   start_fullscreen: boolean;
   /// Open Omoio in Big Picture, for a PC under a TV.
   start_in_big_picture: boolean;
+  /// Copy a game's saves each time it was played.
+  copy_saves_after_play: boolean;
+  show_fps: boolean;
+  big_picture_text: BigPictureText;
   /// Look for and download new versions of Omoio without being asked.
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
   auto_update_emulators: boolean;
+  /// The player went back to an earlier RPCS3, which stays until they ask.
+  hold_rpcs3: boolean;
+  /// Leave the toy menus out of streams, recordings and screenshots.
+  hide_menu_from_capture: boolean;
+  /// The toys whose first-time guide has been shown.
+  toy_guides_seen: Toy[];
+  /// Skylanders among the places at the top, once one has been played.
+  show_skylanders: boolean;
   keep_sessions: number;
   /// The resolution scale Omoio set for this machine, once it has.
   tuned_scale: number | null;
@@ -382,26 +505,76 @@ export interface Settings {
   /// The language games start in, by LanguageChoice id. Absent while each
   /// emulator keeps its own.
   game_language?: string;
+  /// The kind of pad every pad's buttons are named as. Absent while they go
+  /// by the pad.
+  buttons_shown_as?: string;
 }
 
 export function getSettings(): Promise<Settings> {
   return invoke("get_settings");
 }
 
+/// Whether this version of Omoio has news its player hasn't been shown.
+export function whatsNewDue(): Promise<boolean> {
+  return invoke("whats_new_due");
+}
+
+export function whatsNewSeen(): Promise<void> {
+  return invoke("whats_new_seen");
+}
+
 export function setStartFullscreen(on: boolean): Promise<void> {
   return invoke("set_start_fullscreen", { on });
+}
+
+/// How large Big Picture is drawn. Anything else is "standard".
+export type BigPictureText = "standard" | "large" | "larger";
+
+export function setBigPictureText(size: BigPictureText): Promise<void> {
+  return invoke("set_big_picture_text", { size });
 }
 
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
 }
 
+export function setShowFps(on: boolean): Promise<void> {
+  return invoke("set_show_fps", { on });
+}
+
+export function setCopySavesAfterPlay(on: boolean): Promise<void> {
+  return invoke("set_copy_saves_after_play", { on });
+}
+
+export function setToyGuideSeen(toy: Toy): Promise<void> {
+  return invoke("set_toy_guide_seen", { toy });
+}
+
+export function setHideMenuFromCapture(on: boolean): Promise<void> {
+  return invoke("set_hide_menu_from_capture", { on });
+}
+
 export function setAutoUpdate(on: boolean): Promise<void> {
   return invoke("set_auto_update", { on });
 }
 
+/// `kind` is a value of BUTTONS_AS (components/padNames.ts).
+export function setButtonsShownAs(kind: string): Promise<void> {
+  return invoke("set_buttons_shown_as", { kind });
+}
+
 export function setAutoUpdateEmulators(on: boolean): Promise<void> {
   return invoke("set_auto_update_emulators", { on });
+}
+
+export function setShowSkylanders(on: boolean): Promise<void> {
+  return invoke("set_show_skylanders", { on });
+}
+
+/// Whether Skylanders is a place: one has been played, and it isn't switched
+/// off.
+export function showsSkylanders(): Promise<boolean> {
+  return invoke("shows_skylanders");
 }
 
 export interface BigPictureState {
@@ -440,6 +613,12 @@ export function forgetAllGames(): Promise<void> {
   return invoke("forget_all_games");
 }
 
+/// Writes one text file to send when asking for help, about a session or
+/// about Omoio alone.
+export function saveReport(logFile: string | null, to: string): Promise<void> {
+  return invoke("save_report", { logFile, to });
+}
+
 /// Omoio's own log, omoio.log in the logs folder.
 export function readOmoioLog(): Promise<string> {
   return invoke("read_omoio_log");
@@ -459,6 +638,23 @@ export function setGamesFolder(path: string): Promise<void> {
 
 export function importArchive(path: string): Promise<Game> {
   return invoke("import_archive", { path });
+}
+
+/// What the archives among several files need unpacked, in bytes. Null with
+/// no archive among them. `free` is null when Windows doesn't say.
+export interface ImportRoom {
+  needed: number;
+  free: number | null;
+  unknown: number;
+}
+
+export function importRoom(paths: string[]): Promise<ImportRoom | null> {
+  return invoke("import_room", { paths });
+}
+
+/// Before the first of a new import's calls: a Cancel from then on counts.
+export function beginImport(): Promise<void> {
+  return invoke("begin_import");
 }
 
 export function cancelImport(): Promise<void> {
@@ -596,10 +792,22 @@ export interface ScanProgress {
 
 export interface ScanResult {
   added: number;
+  /// Games the library had without their files, which play again now.
+  found_again: number;
   already_there: number;
   not_games: number;
   /// PS3 disc images left out because their key file isn't beside them.
   encrypted: number;
+  /// Wii U disc images left out for want of the user's keys.
+  without_keys: number;
+  /// Wii U disc images left out because another game's file has their name.
+  same_name: number;
+  /// 3DS games left out because they are encrypted, .cia files, which are
+  /// imported one at a time because each has to be unpacked, and compressed
+  /// 3DS files.
+  encrypted_3ds: number;
+  packages: number;
+  compressed_3ds: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];
@@ -651,6 +859,11 @@ export function onUpdateProgress(handler: (progress: UpdateProgress) => void): P
   return listen<UpdateProgress>("update-progress", (event) => handler(event.payload));
 }
 
+/// The saves couldn't be copied before an update, which goes ahead anyway.
+export function onSavesBackupFailed(handler: () => void): Promise<UnlistenFn> {
+  return listen("saves-backup-failed", () => handler());
+}
+
 export interface SaveBackup {
   /// Seconds since the epoch, like the session logs use.
   made: number;
@@ -658,10 +871,52 @@ export interface SaveBackup {
   /// Not always one: a game can keep several save folders, or several
   /// files on a GameCube memory card.
   saves: number;
+  /// Omoio took it after the game was played, and removes it once there are
+  /// enough newer ones.
+  automatic: boolean;
+  /// What the game had before another copy was put back.
+  replaced: boolean;
 }
 
-export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[]]> {
+/// Whether the game has saved anything, the copies kept, and why Omoio took
+/// none after it was last played, if it couldn't.
+export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
   return invoke("game_saves", { titleId });
+}
+
+/// Omoio copied a game's saves after it was played.
+export function onSavesCopied(handler: (titleId: string) => void): Promise<UnlistenFn> {
+  return listen<string>("saves-copied", (event) => handler(event.payload));
+}
+
+/// Makes a copy Omoio took the player's own, so Omoio never removes it.
+export function keepBackup(titleId: string, made: number): Promise<void> {
+  return invoke("keep_backup", { titleId, made });
+}
+
+export interface Trophy {
+  id: number;
+  name: string;
+  detail: string;
+  grade: "platinum" | "gold" | "silver" | "bronze" | null;
+  /// Kept secret until it is unlocked.
+  hidden: boolean;
+  unlocked: boolean;
+  /// Seconds since the epoch.
+  unlocked_at: number | null;
+}
+
+export interface Trophies {
+  /// Nearly always one; empty for a game without trophies.
+  sets: { id: string; title: string; trophies: Trophy[] }[];
+  /// The game has trophies Omoio can't list until it has run once.
+  waiting: boolean;
+  /// Its files can't be found, so Omoio can't tell which trophies it has.
+  missing: boolean;
+}
+
+export function gameTrophies(titleId: string): Promise<Trophies> {
+  return invoke("game_trophies", { titleId });
 }
 
 export function backUpSaves(titleId: string): Promise<SaveBackup | null> {
@@ -670,6 +925,16 @@ export function backUpSaves(titleId: string): Promise<SaveBackup | null> {
 
 export function restoreSaves(titleId: string, made: number): Promise<void> {
   return invoke("restore_saves", { titleId, made });
+}
+
+/// Copies a backup into a folder made in `folder`, and says what it is called.
+export function takeOutBackup(titleId: string, made: number, folder: string): Promise<string> {
+  return invoke("take_out_backup", { titleId, made, folder });
+}
+
+/// Brings in a folder takeOutBackup made, as one more backup.
+export function bringInBackup(titleId: string, folder: string): Promise<SaveBackup> {
+  return invoke("bring_in_backup", { titleId, folder });
 }
 
 export function forgetBackup(titleId: string, made: number): Promise<void> {
@@ -740,13 +1005,13 @@ export function pendingUpdates(): Promise<[boolean, PendingUpdate[]]> {
   return invoke("pending_updates");
 }
 
-export type Console = "ps3" | "wiiu" | "wii" | "gamecube";
+export type Console = "ps3" | "wiiu" | "wii" | "gamecube" | "n3ds";
 
 /// Each console as it is usually shortened, where room is short.
-export const CONSOLE_SHORT: Record<Console, string> = { ps3: "PS3", wiiu: "Wii U", wii: "Wii", gamecube: "GameCube" };
+export const CONSOLE_SHORT: Record<Console, string> = { ps3: "PS3", wiiu: "Wii U", wii: "Wii", gamecube: "GameCube", n3ds: "3DS" };
 
 /// The emulator that runs each console. Dolphin runs two.
-export const EMULATOR_OF: Record<Console, string> = { ps3: "RPCS3", wiiu: "Cemu", wii: "Dolphin", gamecube: "Dolphin" };
+export const EMULATOR_OF: Record<Console, string> = { ps3: "RPCS3", wiiu: "Cemu", wii: "Dolphin", gamecube: "Dolphin", n3ds: "Azahar" };
 
 export interface Release {
   title_id: string;
@@ -775,7 +1040,8 @@ export interface Listing {
   /// For a Skylanders game, whether Omoio's portal menu works in it. Null
   /// for any other game.
   portal_menu: boolean | null;
-  /// For a Skylanders game the menu doesn't work in, where it does.
+  /// For a Skylanders game the menu doesn't work in, where it does. Where
+  /// the menu is offered untested, that it is.
   portal_note: string | null;
   /// For Imaginators, what works of the figures an emulator makes.
   figures_note: string | null;
@@ -820,6 +1086,8 @@ export function addToLibrary(console: Console, titleId: string, title: string): 
 }
 
 export interface InstalledPackage {
+  /// The folder it is installed in, which removing it takes.
+  folder: string;
   title_id: string;
   title: string;
   version: string;
@@ -834,8 +1102,8 @@ export function installPackage(path: string): Promise<void> {
   return invoke("install_package", { path });
 }
 
-export function removePackage(titleId: string): Promise<void> {
-  return invoke("remove_package", { titleId });
+export function removePackage(folder: string): Promise<void> {
+  return invoke("remove_package", { folder });
 }
 
 export type DroppedKind = "folder" | "archive" | "unknown";
@@ -914,6 +1182,11 @@ export function controllerView(titleId: string): Promise<ControllerView> {
   return invoke("controller_view", { titleId });
 }
 
+/// Whether Steam is open, which can keep a pad to itself.
+export function steamRunning(): Promise<boolean> {
+  return invoke("steam_running");
+}
+
 export function setUpController(titleId: string): Promise<void> {
   return invoke("set_up_controller", { titleId });
 }
@@ -944,6 +1217,12 @@ export function padInput(device: string): Promise<string[] | null> {
 /// Everything held on any pad plugged in.
 export function padsHeld(): Promise<string[]> {
   return invoke("pads_held");
+}
+
+/// The pads low on battery by name, and those of them not told of before.
+/// Only Xbox-style ones say.
+export function padBatteries(): Promise<{ low: string[]; news: string[] }> {
+  return invoke("pad_batteries");
 }
 
 /// The pads plugged in right now.
@@ -985,9 +1264,13 @@ export type Casing = "angel" | "pyramid" | "lantern" | "rune" | "reactor" | "aco
 export interface Figure {
   name: string;
   path: string;
-  /// Known for figures Omoio had the emulator make, null for the user's own files.
+  /// Null for a file that isn't a figure Omoio knows.
   id: number | null;
   variant: number | null;
+  /// A file the user brought, rather than one the emulator made.
+  brought: boolean;
+  /// The character's plain figure, whichever number its emulator gave it.
+  plain: boolean;
   element: FigureElement | null;
   kind: FigureKind | null;
   /// Set where the figure's name doesn't say its series, as with SWAP
@@ -1005,6 +1288,9 @@ export interface Figure {
   casing: Casing | null;
   /// The villain a Trap Team trap holds, read from the trap's own data.
   holds: Trapped | null;
+  favourite: boolean;
+  /// On the running game's portal at some time since the game started.
+  been_on: boolean;
 }
 
 export interface Trapped {
@@ -1021,6 +1307,7 @@ export function figures(playable = false): Promise<Figure[]> {
 }
 
 /// A Trap Team villain: caught or not, and the saved trap that holds it now.
+/// One in several traps is listed once for each, a variant by its own name.
 export interface Villain {
   id: number;
   name: string;
@@ -1051,6 +1338,71 @@ export function addFigures(paths: string[]): Promise<number> {
 /// Moves one of the user's saved figures to the Recycle Bin.
 export function deleteFigure(path: string): Promise<void> {
   return invoke("delete_figure", { path });
+}
+
+/// A kept copy of a figure's file, and when it was taken, in seconds.
+export interface FigureCopy {
+  path: string;
+  taken: number;
+}
+
+/// The earlier copies of a saved figure that differ from it, newest first.
+export function figureCopies(path: string): Promise<FigureCopy[]> {
+  return invoke("figure_copies", { path });
+}
+
+/// Puts an earlier copy of a saved figure back in its place. The figure as it
+/// is now is kept as a copy.
+export function restoreFigure(path: string, copy: string): Promise<void> {
+  return invoke("restore_figure", { path, copy });
+}
+
+/// Stars a saved figure, or takes the star away.
+export function favouriteFigure(path: string, on: boolean): Promise<void> {
+  return invoke("favourite_figure", { path, on });
+}
+
+/// Gives a saved figure's file another name. Resolves to its new path.
+export function renameFigure(path: string, name: string): Promise<string> {
+  return invoke("rename_figure", { path, name });
+}
+
+/// Has a new figure of `character` made in the place of a saved one, which
+/// goes to the Recycle Bin, and puts it on the portal in `slot`. `names` is
+/// null when it was made but isn't on. `old` is what the old one is called
+/// now, among its copies in the figures folder's Backups too, and whether the
+/// Recycle Bin took it. If not, it is still among the saved figures.
+export function startFigureOver(
+  path: string,
+  slot: number,
+  character: Character
+): Promise<{ path: string; names: string[] | null; old: { name: string; binned: boolean } }> {
+  return invoke("start_figure_over", { path, slot, character });
+}
+
+/// The Skylanders to offer to bring back, the best first: the file of each,
+/// or a swapper's two.
+export function lastFigure(): Promise<string[][]> {
+  return invoke("last_figure");
+}
+
+/// A swapper put together of two Skylanders' halves, each an id and variant.
+export interface SwapperPair {
+  top: [number, number];
+  bottom: [number, number];
+}
+
+/// The mixed swappers, the one put on last first.
+export function swapperPairs(): Promise<SwapperPair[]> {
+  return invoke("swapper_pairs");
+}
+
+export function notePair(pair: SwapperPair): Promise<void> {
+  return invoke("note_pair", { pair });
+}
+
+export function forgetPair(pair: SwapperPair): Promise<void> {
+  return invoke("forget_pair", { pair });
 }
 
 /// The figures on the running game's portal, by slot, empty where none is.
@@ -1092,6 +1444,8 @@ export interface Character {
 /// A character as the portal menu lists it: what the game reads, with the
 /// element and kind that decide its tab.
 export interface Offer extends Character {
+  /// The character's plain figure, whichever number its emulator gives it.
+  plain: boolean;
   element: FigureElement | null;
   kind: FigureKind;
   /// A Swap Force swapper is two figures, a top and a bottom.
@@ -1112,7 +1466,16 @@ export interface Offer extends Character {
   battle_class: BattleClass | null;
   /// A Creation Crystal's casing.
   casing: Casing | null;
+  /// Why the figure is a special edition, null for an ordinary one.
+  edition: Edition | null;
+  /// A special edition that looks like the ordinary figure in the game.
+  same_look: boolean;
 }
+
+/// The special editions: made for a day of the year, Legendary, with a look
+/// of their own, or a chase variant, which is an ordinary Skylander in gold,
+/// glitter or glow in the dark plastic.
+export type Edition = "christmas" | "halloween" | "easter" | "valentines" | "birthday" | "legendary" | "alternate" | "chase";
 
 /// The kinds of Skylander the games' checklists mark apart: the Giants,
 /// Trap Team's Trap Masters, the Minis, SuperChargers' own Skylanders, and
@@ -1323,14 +1686,115 @@ export function toypadLights(): Promise<PadLight[] | null> {
 export interface FigurePictures {
   folder: string;
   names: string[];
-  /// Badges this game lacks that another of the user's games had, by name,
-  /// with the file.
+  /// What this game has no picture of and another of the user's games had,
+  /// by name, with the file.
   elsewhere: Record<string, string>;
+  /// None yet, and they can be read from this game.
+  to_get: boolean;
 }
 
 /// Without a title id, the running game's, which is how the toys' menus ask.
 export function figurePictures(titleId?: string): Promise<FigurePictures> {
   return invoke("figure_pictures", { titleId: titleId ?? null });
+}
+
+/// A Skylander the player has used, and how far it has come, read from its
+/// own file. Whatever isn't known for certain is null.
+export interface UsedSkylander {
+  name: string;
+  id: number;
+  variant: number;
+  element: FigureElement | null;
+  kind: FigureKind;
+  class: FigureClass | null;
+  half: "top" | "bottom" | null;
+  /// Files with its picture and its element's symbol, from the player's games.
+  picture: string | null;
+  symbol: string | null;
+  /// Seconds, as the games count them.
+  seconds: number | null;
+  level: number | null;
+  experience: number | null;
+  gold: number | null;
+  path: "left" | "right" | null;
+  upgrades: {
+    basic: boolean[];
+    path: boolean[];
+    soul_gem: boolean;
+    other_path: boolean[];
+    wow_pow: boolean;
+  } | null;
+  nickname: string | null;
+  hat: string | null;
+  hero_points: number | null;
+  /// Year, month and day.
+  last_used: [number, number, number] | null;
+}
+
+export function usedSkylanders(): Promise<UsedSkylander[]> {
+  return invoke("used_skylanders");
+}
+
+/// A name and what it is about, in the game's own words. A button in it is
+/// `{attack1}`, `{attack2}`, `{attack3}` or `{jump}`.
+export interface UpgradeWords {
+  name: string;
+  description: string;
+}
+
+export interface SkylanderUpgrade extends UpgradeWords {
+  kind: "basic" | "path" | "soul_gem" | "wow_pow";
+  path: "left" | "right" | null;
+  /// Its place among its kind, on its own path, from 1.
+  order: number;
+  /// In gold, and the file its icon is in. Null where the game has none.
+  price: number | null;
+  icon: string | null;
+  bought: boolean;
+}
+
+export interface SkylanderUpgrades {
+  /// The left path and the right.
+  paths: UpgradeWords[];
+  /// Empty when none of the games Omoio has read knows them.
+  upgrades: SkylanderUpgrade[];
+  /// While there are none: a game in the library to get them from. `again`
+  /// is one whose pictures were got before Omoio read the upgrades.
+  read_from: { title_id: string; title: string; again: boolean } | null;
+}
+
+/// What a saved Skylander's upgrades are, by its file's name. Null for one
+/// that has none to show.
+export function skylanderUpgrades(name: string): Promise<SkylanderUpgrades | null> {
+  return invoke("skylander_upgrades", { name });
+}
+
+/// A Skylanders figure on the Skylanders page, saved or not.
+export interface CollectedFigure extends Offer {
+  /// The games that read it, the oldest first.
+  games: SkylandersGame[];
+  /// Only the Wii U versions of those read it.
+  nintendo_only: boolean;
+  picture: string | null;
+  /// Its saved files by name, the last written first, each with when that
+  /// was, in seconds since the epoch.
+  saved: { name: string; at: number }[];
+}
+
+export interface SkylandersCollection {
+  /// The Skylanders games in the library, the oldest first.
+  games: SkylandersGame[];
+  /// How many different Skylanders each of those takes, and how many of
+  /// them the player has used, in whichever game and version.
+  used: { game: SkylandersGame; used: number; of: number }[];
+  figures: CollectedFigure[];
+  /// The pictures that are of no figure, by name: "element-air",
+  /// "class-giant", "villain-1001".
+  pictures: Record<string, string>;
+}
+
+export function skylandersCollection(): Promise<SkylandersCollection> {
+  return invoke("skylanders_collection");
 }
 
 /// What asking for the pictures came to: how many were kept, or, for a game
@@ -1383,14 +1847,20 @@ export interface EmulatorVersion {
   console: Console;
   /// Null when it is not installed.
   version: string | null;
+  /// The player chose this release, and updates leave it alone.
+  chosen: boolean;
+  /// It is the emulator's own release, where Omoio has its own build too.
+  official: boolean;
 }
 
 export function emulatorVersions(): Promise<EmulatorVersion[]> {
   return invoke("emulator_versions");
 }
 
-export function installCemu(): Promise<string> {
-  return invoke("install_cemu");
+/// `official` switches to the official Cemu or back to Omoio's own build.
+/// Left out, it installs whichever was chosen last.
+export function installCemu(official?: boolean): Promise<string> {
+  return invoke("install_cemu", { official });
 }
 
 export function cancelCemuInstall(): Promise<void> {
@@ -1455,8 +1925,35 @@ export function cancelDolphinInstall(): Promise<void> {
   return invoke("cancel_dolphin_install");
 }
 
+/// Whether Dolphin's RetroAchievements are on, and whether the player has
+/// logged in to them in Dolphin.
+export function retroAchievements(): Promise<{ on: boolean; logged_in: boolean }> {
+  return invoke("retro_achievements");
+}
+
+export function setRetroAchievements(on: boolean): Promise<void> {
+  return invoke("set_retro_achievements", { on });
+}
+
+/// Opens Dolphin's own Achievements window, where the player logs in.
+export function openRetroAchievements(): Promise<void> {
+  return invoke("open_retro_achievements");
+}
+
 export function onDolphinInstallProgress(handler: (progress: InstallProgress) => void): Promise<UnlistenFn> {
   return listen<InstallProgress>("dolphin-install-progress", (event) => handler(event.payload));
+}
+
+export function installAzahar(): Promise<string> {
+  return invoke("install_azahar");
+}
+
+export function cancelAzaharInstall(): Promise<void> {
+  return invoke("cancel_azahar_install");
+}
+
+export function onAzaharInstallProgress(handler: (progress: InstallProgress) => void): Promise<UnlistenFn> {
+  return listen<InstallProgress>("azahar-install-progress", (event) => handler(event.payload));
 }
 
 /// An installed emulator with a newer official release.
@@ -1467,6 +1964,368 @@ export interface EmulatorUpdate {
   newest: string;
 }
 
-export function emulatorUpdates(): Promise<EmulatorUpdate[]> {
-  return invoke("emulator_updates");
+/// An RPCS3 the player went back to is left out unless they `asked`.
+export function emulatorUpdates(asked: boolean): Promise<EmulatorUpdate[]> {
+  return invoke("emulator_updates", { asked });
+}
+
+/// The RPCS3 builds Omoio can go back to, the newest first.
+export function previousRpcs3(): Promise<string[]> {
+  return invoke("previous_rpcs3");
+}
+
+/// Resolves to the version RPCS3 is at afterwards.
+export function goBackRpcs3(version: string): Promise<string> {
+  return invoke("go_back_rpcs3", { version });
+}
+
+// ---- the Skylanders game modes (src-tauri/src/runs.rs) ----
+
+export type Mode = "unboxing" | "last_standing" | "surprise" | "one_element" | "daily";
+/// What happens to a Skylander that falls.
+export type Falls = "out" | "rests" | "nothing";
+/// Who picks from a pack.
+export type Picks = "you" | "friend" | "luck";
+export type Players = "one" | "one_team" | "team_each";
+export type DailyRule = "in_order" | "no_going_back" | "blind" | "take_turns" | "second_chance" | "half_hour";
+
+/// What a run is drawn from, which is what its code holds.
+export interface Setup {
+  mode: Mode;
+  game: SkylandersGame;
+  /// `null` for one the ring draws.
+  element: FigureElement | null;
+  team: number;
+  falls: Falls;
+  /// How often a Surprise brings someone new by itself.
+  minutes: number | null;
+  players: Players;
+  seed: number;
+}
+
+/// A Skylander in a run. A swapper goes by its top's id.
+export interface Member {
+  id: number;
+  bottom: number | null;
+  /// Whose team, 0 or 1, where each player has one.
+  seat: number | null;
+}
+
+export type MemberState = "ready" | "out" | "rests" | "waits" | "later" | "hidden" | "met";
+
+export interface RunMember extends Member {
+  name: string;
+  /// Every id the same Skylander goes by, such as its Legendary's.
+  versions: number[];
+  element: FigureElement | null;
+  class: FigureClass | null;
+  state: MemberState;
+  /// The state in words, such as "Fell in chapter 4".
+  words: string | null;
+  on: boolean;
+}
+
+export type RunEnd = "nobody_left" | "finished" | "stopped" | "time_up";
+
+export interface Run {
+  id: string;
+  title: string;
+  /// "4 of 6 left".
+  count: string;
+  setup: Setup;
+  code: string | null;
+  day: number | null;
+  rule: DailyRule | null;
+  picks: Picks;
+  own: boolean;
+  guests_allowed: boolean;
+  on_in: string | null;
+  games: { title_id: string; title: string; game: SkylandersGame }[];
+  kept: boolean;
+  members: RunMember[];
+  chapters: number;
+  seconds: number;
+  guests: number;
+  /// The pack waiting to be picked from.
+  pack: { cards: RunMember[]; picked: number[]; seat: number } | null;
+  /// The one put on last.
+  last: number | null;
+  undo: "fall" | "chapter" | "pick" | "end" | null;
+  can_fall: boolean;
+  can_redraw: boolean;
+  ended: RunEnd | null;
+  practice: boolean;
+}
+
+/// The run on in the running game, the slots its figures are in with whose
+/// each is and the name it showed then, and every other run.
+export interface Here {
+  run: Run | null;
+  slots: [slot: number, id: number, name: string][];
+  others: Run[];
+  /// How many runs there are whose file can't be read.
+  unread: number;
+}
+
+export type RunAction =
+  | "chapter"
+  | "undo"
+  | "pause"
+  | { again: { id: number } }
+  | { pick: { id: number } }
+  | { fell: { id: number } }
+  | { off: { id: number } }
+  | { guest: { id: number } }
+  | { end: "finished" | "stopped" };
+
+/// What can be set up in the running game.
+export interface ModesSetup {
+  game: SkylandersGame;
+  without_senseis: boolean;
+  elements: FigureElement[];
+  /// How many Skylanders can be drawn from the player's saved figures.
+  saved: number;
+  timed: boolean;
+  daily: { day: number; rule: DailyRule; next_at: number; tried: boolean };
+}
+
+/// What a game's page shows of its game modes.
+export function gameModes(titleId: string): Promise<{ offered: boolean; on: Run | null }> {
+  return invoke("game_modes", { titleId });
+}
+
+/// Opens the menu at `mode`, or at the run that is on. Resolves to false
+/// when the game isn't running: it opens by itself once the game is up.
+export function startModes(titleId: string, mode: Mode | null): Promise<boolean> {
+  return invoke("start_modes", { titleId, mode });
+}
+
+/// What the menu was opened for from a game's page, told once.
+export function modesOpening(): Promise<{ mode: Mode | null } | null> {
+  return invoke("modes_opening");
+}
+
+export function modesSetup(): Promise<ModesSetup> {
+  return invoke("modes_setup");
+}
+
+export function runHere(): Promise<Here> {
+  return invoke("run_here");
+}
+
+export function runReadCode(text: string): Promise<Setup> {
+  return invoke("run_read_code", { text });
+}
+
+export function runStart(setup: Setup, picks: Picks, own: boolean, guests: boolean): Promise<Here> {
+  return invoke("run_start", { setup, picks, own, guests });
+}
+
+export function runDo(run: string, action: RunAction): Promise<Here> {
+  return invoke("run_do", { run, action });
+}
+
+/// Puts a run's Skylander on in `slots`, a swapper's halves in two.
+export function runPutOn(run: string, id: number, seat: number, slots: number[]): Promise<{ names: string[]; here: Here; note: string | null }> {
+  return invoke("run_put_on", { run, id, seat, slots });
+}
+
+/// Puts anything but a Skylander on for a run with new figures, such as a
+/// trap: one of the run's own, so the player's stays as it is.
+export function runPutOther(run: string, character: Character, slot: number): Promise<{ names: string[]; here: Here }> {
+  return invoke("run_put_other", { run, character, slot });
+}
+
+/// Notes that one of the player's own saved figures went on for a run.
+export function runWentOn(run: string, id: number, seat: number, slots: number[], names: string[]): Promise<Here> {
+  return invoke("run_went_on", { run, id, seat, slots, names });
+}
+
+/// Makes the figures a timed Surprise takes turns with, where it has to.
+export function runMakeAhead(run: string, slot: number): Promise<void> {
+  return invoke("run_make_ahead", { run, slot });
+}
+
+/// Goes on with a run in the running game. Resolves to `null`, with nothing
+/// changed, when nobody in it could play here and `sure` is false.
+export function runMoveHere(run: string, sure: boolean): Promise<Here | null> {
+  return invoke("run_move_here", { run, sure });
+}
+
+/// Copies a run's figures into the saved ones. Resolves to how many.
+export function runKeep(run: string): Promise<number> {
+  return invoke("run_keep", { run });
+}
+
+export function runDelete(run: string): Promise<void> {
+  return invoke("run_delete", { run });
+}
+
+/// Saves a PNG in Pictures, and resolves to what it is called there.
+export function runSavePicture(png: Uint8Array): Promise<string> {
+  return invoke("run_save_picture", png);
+}
+
+/// The largest picture of each Skylander among the player's games, a
+/// swapper's top and bottom from the same one. Empty for one without.
+export function runPictures(members: Member[]): Promise<{ file: string; width: number }[][]> {
+  return invoke("run_pictures", { members });
+}
+
+/// Someone new came in by the timer while the menu was away.
+export function onRunChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("run-changed", () => handler());
+}
+
+// ---- playing with a friend ----
+
+/// The session now, or none. Every change after it comes to `onCoop`.
+export function coopState(): Promise<CoopState> {
+  return invoke("coop_state");
+}
+
+export function onCoop(handler: (state: CoopState) => void): Promise<UnlistenFn> {
+  return listen<CoopState>("coop", (event) => handler(event.payload));
+}
+
+/// What a friend would play this game with. Rejects with why they can't.
+export function coopCheck(titleId: string, way: Way): Promise<Seat> {
+  return invoke("coop_check", { titleId, way });
+}
+
+/// The running game a friend can be invited back into, or null.
+export function coopSeated(): Promise<string | null> {
+  return invoke("coop_seated");
+}
+
+/// The kind of pad this player plays a friend's game with, or null when none
+/// is there.
+export function coopHands(): Promise<PadFamily | null> {
+  return invoke("coop_hands");
+}
+
+/// What friends see this player called, null before they have said.
+export function coopName(): Promise<string | null> {
+  return invoke("coop_name");
+}
+
+/// Keeps the name, and resolves to it as it was kept.
+export function coopSetName(name: string): Promise<string> {
+  return invoke("coop_set_name", { name });
+}
+
+/// Invites a friend with a short code, which comes in the state.
+export function coopCode(titleId: string, way: Way, place: Place): Promise<void> {
+  return invoke("coop_code", { titleId, way, place });
+}
+
+/// Invites a friend with a long code, which comes the same way.
+export function coopInvite(titleId: string, way: Way, place: Place): Promise<void> {
+  return invoke("coop_invite", { titleId, way, place });
+}
+
+/// Takes the friend's long code from the clipboard.
+export function coopPasteReply(): Promise<void> {
+  return invoke("coop_paste_reply");
+}
+
+export function coopLetIn(): Promise<void> {
+  return invoke("coop_let_in");
+}
+
+/// Doesn't let the one who asks in.
+export function coopDont(): Promise<void> {
+  return invoke("coop_dont");
+}
+
+/// Gives up an invite or a code being joined.
+export function coopCancel(): Promise<void> {
+  return invoke("coop_cancel");
+}
+
+/// Starts the game with the friend in it.
+export function coopStartGame(): Promise<void> {
+  return invoke("coop_start_game");
+}
+
+/// Joins a friend with either kind of code. After a long one, the code to
+/// send back comes in the state.
+export function coopJoin(code: string): Promise<void> {
+  return invoke("coop_join", { code });
+}
+
+export function coopLeave(): Promise<void> {
+  return invoke("coop_leave");
+}
+
+/// Gives the controller to the host or the friend. For the host only.
+export function coopTurn(to: Turn): Promise<void> {
+  return invoke("coop_turn", { to });
+}
+
+/// Opens or closes the host's card over the game.
+export function coopCard(open: boolean): Promise<void> {
+  return invoke("coop_card", { open });
+}
+
+/// Sends the friend away.
+export function coopRemove(): Promise<void> {
+  return invoke("coop_remove");
+}
+
+export function driverState(): Promise<Driver> {
+  return invoke("driver_state");
+}
+
+/// Downloads the driver's installer and starts it. Resolves once that has
+/// begun, and the rest comes to `onDriver`.
+export function driverInstall(): Promise<void> {
+  return invoke("driver_install");
+}
+
+export function driverCancel(): Promise<void> {
+  return invoke("driver_cancel");
+}
+
+export function onDriver(handler: (driver: Driver) => void): Promise<UnlistenFn> {
+  return listen<Driver>("driver", (event) => handler(event.payload));
+}
+
+// The window with the host's picture in it calls these, and nothing else.
+
+/// Hears from Omoio through `handler` from now on.
+export function visitOpen(handler: (message: ToPage) => void): Promise<void> {
+  return invoke("visit_open", { toPage: new Channel<ToPage>(handler) });
+}
+
+/// The fingerprint of the page's own certificate.
+export function visitKey(fingerprint: string): Promise<void> {
+  return invoke("visit_key", { fingerprint });
+}
+
+/// The page's answer to `open`.
+export function visitAnswer(epoch: number, ufrag: string, pass: string): Promise<void> {
+  return invoke("visit_answer", { epoch, ufrag, pass });
+}
+
+/// Something the host said on the ordered channel.
+export function visitHeard(text: string): Promise<void> {
+  return invoke("visit_heard", { text });
+}
+
+/// How long a press takes to show in the picture, in whole milliseconds.
+export function visitLine(delayMs: number): Promise<void> {
+  return invoke("visit_line", { delayMs });
+}
+
+export function visitAskTurn(): Promise<void> {
+  return invoke("visit_ask_turn");
+}
+
+export function visitGiveBack(): Promise<void> {
+  return invoke("visit_give_back");
+}
+
+export function visitLeave(): Promise<void> {
+  return invoke("visit_leave");
 }

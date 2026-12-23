@@ -17,6 +17,9 @@ use tauri::AppHandle;
 /// One title sitting on the virtual hard drive.
 #[derive(Debug, Clone, Serialize)]
 pub struct Installed {
+    /// The folder it is in, which is what `remove` takes: the id in its
+    /// PARAM.SFO can be another one, even that of another title.
+    pub folder: String,
     pub title_id: String,
     pub title: String,
     pub version: String,
@@ -33,14 +36,11 @@ fn is_rpcs3s_own(name: &str) -> bool {
     name.starts_with('＄') || name.starts_with('$')
 }
 
-/// A title id is one folder name. Anything with a separator in it is a bug
+/// A title sits in one folder. Anything with a separator in it is a bug
 /// somewhere above, and building a path from it would reach outside the game
 /// folder, so it is refused before any path exists.
-fn is_plain_folder_name(title_id: &str) -> bool {
-    !title_id.is_empty()
-        && !title_id.contains(['/', '\\', ':'])
-        && title_id != "."
-        && title_id != ".."
+fn is_plain_folder_name(folder: &str) -> bool {
+    !folder.is_empty() && !folder.contains(['/', '\\', ':']) && folder != "." && folder != ".."
 }
 
 /// What is installed, in name order.
@@ -49,10 +49,13 @@ fn is_plain_folder_name(title_id: &str) -> bool {
 /// game's own id with `CATEGORY` of `GD`, and it belongs to that game in the
 /// library rather than being a title of its own.
 pub fn installed(app: &AppHandle) -> Result<Vec<Installed>, String> {
-    let dir = game_dir(app)?;
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    Ok(installed_in(&game_dir(app)?))
+}
+
+fn installed_in(dir: &Path) -> Vec<Installed> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         // Nothing installed yet, which is not a failure worth reporting.
-        return Ok(Vec::new());
+        return Vec::new();
     };
 
     let mut found: Vec<Installed> = entries
@@ -66,7 +69,7 @@ pub fn installed(app: &AppHandle) -> Result<Vec<Installed>, String> {
         .collect();
 
     found.sort_by_key(|title| title.title.to_lowercase());
-    Ok(found)
+    found
 }
 
 /// `None` for update data. A folder with no readable PARAM.SFO is still listed,
@@ -82,6 +85,7 @@ fn read_title(path: &Path, folder: &str) -> Option<Installed> {
     }
 
     Some(Installed {
+        folder: folder.to_string(),
         title_id: sfo
             .as_ref()
             .and_then(|s| s.title_id())
@@ -108,12 +112,17 @@ pub fn install(app: &AppHandle, package: &Path) -> Result<(), String> {
     super::launch::install_package(app, package)
 }
 
-/// Takes a title back off the virtual hard drive.
-pub fn remove(app: &AppHandle, title_id: &str) -> Result<(), String> {
-    if !is_plain_folder_name(title_id) {
+/// Takes a title back off the virtual hard drive, by the folder it is in.
+/// There is no way back, so the screen asks first.
+pub fn remove(app: &AppHandle, folder: &str) -> Result<(), String> {
+    remove_in(&game_dir(app)?, folder)
+}
+
+fn remove_in(dir: &Path, folder: &str) -> Result<(), String> {
+    if !is_plain_folder_name(folder) {
         return Err("Couldn't remove that.".to_string());
     }
-    let path = game_dir(app)?.join(title_id);
+    let path = dir.join(folder);
     if !path.is_dir() {
         return Ok(());
     }
@@ -145,6 +154,23 @@ mod tests {
         assert!(is_rpcs3s_own("$locks"));
         assert!(!is_rpcs3s_own("BCES00850"));
         assert!(!is_rpcs3s_own("NPEA00243"));
+    }
+
+    #[test]
+    fn a_title_whose_folder_has_another_name_is_removed_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("omoio-packages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (folder, title) in [("HOMEBREW1", "Homebrew"), ("NPEA00243", "Another title")] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            // Both say they are NPEA00243.
+            let sfo = crate::import::tests::sfo(&[("CATEGORY", "HG"), ("TITLE", title), ("TITLE_ID", "NPEA00243")]);
+            std::fs::write(dir.join(folder).join("PARAM.SFO"), sfo).unwrap();
+        }
+        let homebrew = installed_in(&dir).into_iter().find(|title| title.title == "Homebrew").unwrap();
+        remove_in(&dir, &homebrew.folder).unwrap();
+        assert!(!dir.join("HOMEBREW1").exists());
+        assert!(dir.join("NPEA00243").is_dir(), "the other title stays");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

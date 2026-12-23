@@ -18,3 +18,12 @@ export function image(source: string): HTMLImageElement {
   made.decoding = "async";
   return made;
 }
+
+/// Brings half a swapper to the middle of its spot. Only SWAP Force draws a
+/// half where it sits on the whole figure, and only its pictures are this
+/// large; the games after it draw each half on its own.
+export function centreHalf(picture: HTMLImageElement, half: "top" | "bottom"): void {
+  picture.addEventListener("load", () => {
+    if (picture.naturalWidth >= 512) picture.classList.add(`half-${half}`);
+  });
+}

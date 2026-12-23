@@ -1,0 +1,405 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Omoio connection test</title>
+<link rel="stylesheet" href="/tokens.css">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; background: var(--void); color: var(--ink); font: 14px/1.5 system-ui; }
+  [hidden] { display: none !important; }
+  main { max-width: 620px; margin: 0 auto; padding: 36px 28px; display: grid; gap: 16px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  p { margin: 0; }
+  small { color: var(--mute); }
+  label { display: grid; gap: 6px; color: var(--mute); font-size: 12px; }
+  input, textarea, select { width: 100%; background: var(--raise); color: var(--ink); border: 1px solid var(--line2); border-radius: 7px; padding: 9px 11px; font: 13px system-ui; }
+  textarea { height: 92px; resize: none; font: 11px/1.5 ui-monospace, Consolas, monospace; word-break: break-all; }
+  button { font: 13px system-ui; color: var(--ink); background: var(--raise); border: 1px solid var(--line2); border-radius: 7px; padding: 9px 15px; }
+  button:active { background: var(--raise2); }
+  button.first { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #pad { display: flex; gap: 8px; align-items: center; color: var(--mute); font: 12px ui-monospace, Consolas, monospace; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line2); flex: none; }
+  .dot.on { background: var(--go); }
+  #play { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr; background: var(--void); }
+  #bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #bar .data { font: 12px ui-monospace, Consolas, monospace; color: var(--mute); }
+  #bar button { padding: 5px 10px; }
+  #bar .words { flex: 1; min-width: 140px; }
+  #view { position: relative; min-height: 0; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #away { position: absolute; inset: 0; display: grid; place-items: center; background: var(--scrim); font-size: 20px; }
+</style>
+<main>
+  <h1>Omoio connection test</h1>
+  <p id="text"></p>
+  <label id="names">Your name, which the other player sees<input id="name" maxlength="24" spellcheck="false"></label>
+  <div class="row" id="buttons"></div>
+  <small id="asks">Somewhere else asks stun.cloudflare.com for this PC's internet address. In this home asks no one.</small>
+  <textarea id="code" readonly spellcheck="false" aria-label="Your code"></textarea>
+  <div id="pastes">
+    <textarea id="paste" spellcheck="false"></textarea>
+    <div class="row" style="margin-top: 8px"><button data-do="paste">Use the pasted code</button></div>
+  </div>
+  <div id="host">
+    <div id="pad"><span class="dot"></span><span></span></div>
+    <label style="margin-top: 16px">The line between the two PCs<select id="line"></select></label>
+  </div>
+</main>
+<section id="play" hidden>
+  <div id="bar"><span class="words"></span><span class="data" id="late"></span><span class="data" id="beep"><span class="dot" style="display: inline-block"></span> sound</span><span class="data" id="figure"></span><span class="row" id="inPlay"></span></div>
+  <div id="view"><video muted autoplay playsinline></video><div id="away" hidden></div></div>
+</section>
+<audio autoplay></audio>
+<script>
+const $ = (one) => document.querySelector(one);
+const say = (what, body = {}) => fetch('/' + what, { method: 'POST', body: JSON.stringify(body) }).then((answer) => answer.json());
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const video = $('video'), audio = $('audio');
+window.onerror = (message, _file, line) => { say('log', { line: message + ' at ' + line }); };
+window.onunhandledrejection = (event) => { say('log', { line: String(event.reason?.stack || event.reason) }); };
+
+// What the player does. `pair` presses the same buttons.
+function press(what) {
+  const button = [...document.querySelectorAll(`[data-do="${what}"]`)].find((one) => one.offsetParent);
+  if (button) button.click();
+  else say('log', { line: 'there is no button for ' + what });
+}
+function paste(text) {
+  $('#paste').value = text;
+  if ($('#paste').offsetParent) press('paste');
+  else say('do', { what: 'paste', text });
+}
+document.addEventListener('click', async (event) => {
+  const what = event.target.dataset?.do;
+  if (!what) return;
+  sees.resume();
+  if (what === 'copy') {
+    await navigator.clipboard.writeText($('#code').value);
+    event.target.textContent = 'Copied';
+  } else if (what === 'figure') sendFigure();
+  else say('do', { what, text: $('#paste').value, name: $('#name').value });
+});
+$('#line').onchange = (event) => say('do', { what: event.target.value });
+const lines = (all) => $('#line').replaceChildren(...all.map(([name, words]) => new Option(words, name)));
+
+// What Rust says to show.
+let shown = '';
+function show({ step, text, buttons, code, paste, name, line }) {
+  const plays = step === 'watching' || step === 'away';
+  $('main').hidden = plays;
+  $('#play').hidden = !plays;
+  $('#text').textContent = $('.words').textContent = $('#away').textContent = text;
+  $('#away').hidden = step !== 'away';
+  $('#names').hidden = $('#asks').hidden = name === undefined;
+  if (name !== undefined) $('#name').value = name;
+  $('#code').hidden = !code;
+  $('#code').value = code ?? '';
+  $('#pastes').hidden = !paste;
+  if (paste) $('#paste').placeholder = paste;
+  if (step !== shown) $('#paste').value = '';
+  $('#host').hidden = step !== 'hosting';
+  if (line) $('#line').value = line;
+  shown = step;
+  const list = buttons.map(([what, words], at) => {
+    const button = document.createElement('button');
+    button.dataset.do = what;
+    button.textContent = words;
+    if (!at && step !== 'hosting') button.className = 'first';
+    return button;
+  });
+  $(plays ? '#inPlay' : '#buttons').replaceChildren(...list);
+}
+
+// The other player's pad, bytes 6 to 14 of the packet.
+const BUTTONS = ['Share', 'L3', 'R3', 'Options', 'up', 'right', 'down', 'left', 'L2', 'R2', 'L1', 'R1', 'triangle', 'circle', 'cross', 'square'];
+function light(bytes) {
+  const on = BUTTONS.filter((_, at) => (bytes[at >> 3] >> (at & 7)) & 1);
+  if (Math.abs(bytes[2] - 128) > 30 || Math.abs(bytes[3] - 128) > 30) on.push('left stick');
+  if (Math.abs(bytes[4] - 128) > 30 || Math.abs(bytes[5] - 128) > 30) on.push('right stick');
+  $('#pad .dot').classList.toggle('on', on.length > 0);
+  $('#pad span:last-child').textContent = on.length ? on.join(', ') : 'at rest';
+}
+light([0, 0, 128, 128, 128, 128, 0, 0]);
+
+// The description of the host's side, as the table in src/coop/peer.rs has it.
+function offer({ port, ufrag, pass, fingerprint }) {
+  const each = (mid, media) => ['c=IN IP4 0.0.0.0', 'a=mid:' + mid, 'a=ice-ufrag:' + ufrag, 'a=ice-pwd:' + pass, 'a=fingerprint:sha-256 ' + fingerprint, 'a=setup:actpass',
+    ...(media ? ['a=rtcp-mux', 'a=sendonly', 'a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time', 'a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01', 'a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid', 'a=msid:' + mid + ' ' + mid] : [])];
+  return ['v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=group:BUNDLE v a d',
+    'm=video 9 UDP/TLS/RTP/SAVPF 114 115', ...each('v', true), 'a=extmap:6 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay', 'a=rtcp-rsize', 'a=rtcp-xr:rcvr-rtt=all',
+    'a=rtpmap:114 H264/90000', 'a=fmtp:114 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d0020', 'a=rtcp-fb:114 nack', 'a=rtcp-fb:114 nack pli',
+    'a=rtpmap:115 rtx/90000', 'a=fmtp:115 apt=114', 'a=ssrc-group:FID 1001 1002', 'a=ssrc:1001 cname:o', 'a=ssrc:1002 cname:o',
+    `a=candidate:1 1 udp 2130706431 127.0.0.1 ${port} typ host`,
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111', ...each('a', true), 'a=rtpmap:111 opus/48000/2', 'a=fmtp:111 minptime=10;useinbandfec=1;stereo=1', 'a=ssrc:1003 cname:o',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', ...each('d', false), 'a=sctp-port:5000', 'a=max-message-size:16384', ''].join('\r\n');
+}
+
+let pc = null, pad = null, ctl = null;
+function close() {
+  pc?.close();
+  pc = pad = ctl = null;
+  audio.srcObject = video.srcObject = null;
+}
+async function open(with_) {
+  pc?.close();
+  const mine = pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle', certificates: [await certificate] });
+  mine.onconnectionstatechange = () => { if (mine === pc) say('state', { state: mine.connectionState, dtls: mine.sctp?.transport?.state }); };
+  mine.ontrack = ({ receiver, track }) => {
+    receiver.jitterBufferTarget = 0;
+    // Each in its own stream, or the page holds the picture back for the
+    // sound.
+    const player = track.kind === 'video' ? video : audio;
+    player.srcObject = new MediaStream([track]);
+    player.play().catch(() => {});
+    if (player === audio) listenTo(audio.srcObject);
+  };
+  pad = mine.createDataChannel('pad', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+  ctl = mine.createDataChannel('ctl', { negotiated: true, id: 1 });
+  ctl.onopen = () => { said({ t: 'hello', v: 1, name: with_.name }); ping(); };
+  ctl.onmessage = ({ data }) => hear(JSON.parse(data));
+  await mine.setRemoteDescription({ type: 'offer', sdp: offer(with_) });
+  await mine.setLocalDescription();
+  const of = (name) => mine.localDescription.sdp.match(new RegExp(`a=${name}:(\\S+)`))[1];
+  say('answer', { epoch: with_.epoch, ufrag: of('ice-ufrag'), pass: of('ice-pwd') });
+}
+const certificate = RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+certificate.then((made) => say('fingerprint', { hex: made.getFingerprints()[0].value }));
+
+// The words, as in src/core/coop/words.rs.
+const said = (word) => { if (ctl?.readyState === 'open') ctl.send(JSON.stringify(word)); };
+const pings = [], pongs = [];
+// Whether the host is another PC, whose clock is known by its pongs alone.
+let far = false;
+let asks = 0;
+const ping = () => said({ t: 'ping', n: asks++, at: Math.round(performance.now() * 1000) });
+setInterval(ping, 1000);
+function hear(word) {
+  if (word.t === 'pong') {
+    // The host's clock less this page's, by the quickest of the last ten.
+    const now = performance.now(), trip = now - word.at / 1000;
+    pongs.push(trip);
+    pings.push([trip, word.host_at / 1000 - (now - trip / 2)]);
+    if (pings.length > 10) pings.shift();
+    if (far) offset = hostClock();
+  } else if (word.t === 'version') figureCame(word);
+}
+const hostClock = () => pings.length ? pings.reduce((best, one) => (one[0] < best[0] ? one : best))[1] : null;
+
+// A figure of made-up bytes, which has to come back as it went.
+const figures = new Map(), backs = [];
+let spoiled = 0;
+function sendFigure() {
+  const ask = ++asks, bytes = crypto.getRandomValues(new Uint8Array(1024)), figure = btoa(String.fromCharCode(...bytes));
+  figures.set(figure, performance.now());
+  $('#figure').textContent = 'figure sent';
+  said({ t: 'put', ask, figure });
+}
+function figureCame({ slot, version, figure }) {
+  const sent = figures.get(figure);
+  figures.delete(figure);
+  if (sent === undefined) spoiled++;
+  else backs.push(performance.now() - sent);
+  $('#figure').textContent = sent === undefined ? 'figure changed on the way' : `figure back whole in ${Math.round(performance.now() - sent)} ms`;
+  said({ t: 'have', slot, version });
+}
+
+// The keyboard and the first controller, sent on each change with 5 ms between
+// two at least, and again every 8 ms.
+const APART = 5, REPEATS = 8;
+let sentAt = -APART, waits = 0;
+const KEYS = { ArrowUp: 4, ArrowRight: 5, ArrowDown: 6, ArrowLeft: 7, KeyS: 14, Space: 14, KeyD: 13, KeyA: 15, KeyW: 12, KeyQ: 10, KeyE: 11, Enter: 3, Backspace: 0 };
+const FROM_PAD = [14, 13, 15, 12, 10, 11, 8, 9, 0, 3, 1, 2, 4, 6, 7, 5];
+const HOLDS = 14;
+const keys = new Set();
+let number = 0, holds = false;
+const sentPads = [];
+function sendPad() {
+  clearTimeout(waits);
+  const early = sentAt + APART - performance.now();
+  if (early > 0) {
+    waits = setTimeout(sendPad, early);
+    return;
+  }
+  // While the line is gone they would pile up, and the host would get every
+  // old press at once when it is back.
+  if (pad?.readyState !== 'open' || pad.bufferedAmount > 32) return;
+  const bytes = new DataView(new ArrayBuffer(16)), player = [...navigator.getGamepads()].find(Boolean);
+  let buttons = holds << HOLDS;
+  keys.forEach((key) => { buttons |= 1 << KEYS[key]; });
+  player?.buttons.slice(0, 16).forEach((button, at) => { buttons |= button.pressed << FROM_PAD[at]; });
+  // The arrows move the square as a stick does, for those with no controller.
+  const arrow = (more, less) => keys.has(more) - keys.has(less);
+  const sticks = [(player?.axes[0] ?? 0) || arrow('ArrowRight', 'ArrowLeft'), (-(player?.axes[1] ?? 0)) || arrow('ArrowUp', 'ArrowDown'), player?.axes[2] ?? 0, -(player?.axes[3] ?? 0)];
+  bytes.setUint8(0, 1);
+  bytes.setUint32(2, number, true);
+  bytes.setUint16(6, buttons, true);
+  sticks.forEach((stick, at) => bytes.setUint8(8 + at, Math.round(127.5 + 127.5 * Math.max(-1, Math.min(1, stick)) + (Math.abs(stick) < 0.01 ? 0.5 : 0))));
+  [6, 7].forEach((trigger, at) => bytes.setUint8(12 + at, Math.round(255 * (player?.buttons[trigger]?.value ?? 0))));
+  if (measuring) sentPads.push([number, performance.now() + offset]);
+  number++;
+  sentAt = performance.now();
+  pad.send(bytes);
+}
+setInterval(sendPad, REPEATS);
+const hold = (on) => { holds = on; sendPad(); };
+document.addEventListener('keydown', (event) => {
+  if ($('#play').hidden || !(event.code in KEYS) || event.target.tagName === 'BUTTON') return;
+  event.preventDefault();
+  if (!event.repeat) { keys.add(event.code); sendPad(); }
+});
+document.addEventListener('keyup', (event) => { if (keys.delete(event.code)) sendPad(); });
+window.addEventListener('blur', () => keys.clear());
+
+// The sound. It is looked at a hundred times a second for the start of a
+// beep, which is at the start of a second by the host's clock.
+const sees = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }), looks = new AnalyserNode(sees, { fftSize: 2048 }), samples = new Float32Array(2048);
+const LOUD = 0.002, beeps = [];
+let source = null, quiet = false, lit = 0;
+function listenTo(stream) {
+  source?.disconnect();
+  source = sees.createMediaStreamSource(stream);
+  source.connect(looks);
+}
+setInterval(() => {
+  if (!source) return;
+  looks.getFloatTimeDomainData(samples);
+  const now = performance.now(), first = samples.findIndex((one) => Math.abs(one) > LOUD);
+  if (first > 0 && quiet) {
+    if (measuring) beeps.push(now + offset - (samples.length - first) / 48);
+    lit = now + 100;
+  }
+  quiet = first < 0;
+  $('#beep .dot').classList.toggle('on', now < lit);
+}, 10);
+
+// The picture. Each carries the time it was drawn, in tenths of a
+// millisecond by the host's clock, which goes round at 2^32.
+let measuring = false, offset = 0, colours = null, pressedAt = null, turn = 0;
+const pictures = [], presses = [];
+const canvas = new OffscreenCanvas(960, 56).getContext('2d', { willReadFrequently: true, alpha: false }),
+  grain = new OffscreenCanvas(128, 72).getContext('2d', { willReadFrequently: true, alpha: false });
+function look(height) {
+  const scale = height / 720;
+  canvas.drawImage(video, 0, 0, 960 * scale, 56 * scale, 0, 0, 960, 56);
+  const row = canvas.getImageData(0, 8, 512, 1).data;
+  let drawn = 0;
+  for (let bit = 0; bit < 32; bit++) if (row[(bit * 16 + 8) * 4 + 1] > 128) drawn = (drawn | (1 << bit)) >>> 0;
+  return drawn;
+}
+const since = (at, drawn) => { const tenths = (((at * 10 - drawn) % 2 ** 32) + 2 ** 32) % 2 ** 32; return (tenths > 2 ** 31 ? tenths - 2 ** 32 : tenths) / 10; };
+const live = [];
+function seen(now, { height, expectedDisplayTime }) {
+  video.requestVideoFrameCallback(seen);
+  if (measuring) {
+    const drawn = look(height);
+    if (!colours && height === 720) colours = [0, 1, 2, 3, 4, 5].map((at) => [...canvas.getImageData(660 + at * 40, 28, 1, 1).data].slice(0, 3));
+    if (pressedAt !== null && canvas.getImageData(916, 28, 1, 1).data[1] > 128) {
+      presses.push(now - pressedAt);
+      pressedAt = null;
+    }
+    pictures.push([now + offset, since(now + offset, drawn), height, since(expectedDisplayTime + offset, drawn)]);
+  } else if (turn++ % 6 === 0 && hostClock() !== null) {
+    live.push(since(now + hostClock(), look(height)));
+    if (live.length >= 10) {
+      $('#late').textContent = `${Math.round(live.sort((one, other) => one - other)[5])} ms behind`;
+      live.length = 0;
+    }
+  }
+}
+video.requestVideoFrameCallback(seen);
+
+const stats = async (type, kind) => [...((await pc?.getStats())?.values() ?? [])].find((one) => one.type === type && one.kind === kind) ?? {};
+
+// The same as `measure` with the host on another PC, told every ten seconds
+// for as long as it lasts, over every new connection.
+async function watch() {
+  while (hostClock() === null) await sleep(100);
+  [far, offset] = [true, hostClock()];
+  const lists = { pictures, presses, beeps, pads: sentPads, pongs, backs };
+  const take = () => Object.fromEntries(Object.entries(lists).map(([name, list]) => [name, list.splice(0)]));
+  take();
+  [measuring, spoiled] = [true, 0];
+  (async () => {
+    for (;;) {
+      await sleep(400 + Math.random() * 300);
+      if (holds) continue;
+      pressedAt = performance.now();
+      hold(true);
+      await sleep(200);
+      hold(false);
+      pressedAt = null;
+    }
+  })();
+  let [last, before, beforeSound] = [pc, await stats('inbound-rtp', 'video'), await stats('inbound-rtp', 'audio')], from = performance.now(), figuresSent = 0;
+  for (;;) {
+    for (let second = 0; second < 10; second++) {
+      await sleep(1000);
+      if (ctl?.readyState === 'open') { sendFigure(); figuresSent++; }
+    }
+    const now = await stats('inbound-rtp', 'video'), sound = await stats('inbound-rtp', 'audio');
+    if (pc !== last) [last, before, beforeSound] = [pc, {}, {}];
+    const change = (name) => (now[name] ?? 0) - (before[name] ?? 0), heard = (name) => (sound[name] ?? 0) - (beforeSound[name] ?? 0);
+    say('measured', { ...take(), from: from + offset, to: performance.now() + offset, height: now.frameHeight, decoder: now.decoderImplementation, colours, spoiled, figuresSent,
+      bytes: change('bytesReceived'), received: change('framesReceived'), decoded: change('framesDecoded'), dropped: change('framesDropped'), freezes: change('freezeCount'),
+      asked: change('pliCount'), nacks: change('nackCount'), keys: change('keyFramesDecoded'), packets: change('packetsReceived'), packetsLost: change('packetsLost'),
+      decodeMs: change('totalDecodeTime') * 1000, held: change('jitterBufferDelay') * 1000, emitted: change('jitterBufferEmittedCount'),
+      soundHeld: heard('jitterBufferDelay') * 1000, soundEmitted: heard('jitterBufferEmittedCount'), soundMadeUp: heard('concealedSamples'), soundSamples: heard('totalSamplesReceived') });
+    [before, beforeSound, from, figuresSent, spoiled] = [now, sound, performance.now(), 0, 0];
+  }
+}
+
+async function measure(seconds) {
+  const trips = [];
+  for (let turn = 0; turn < 60; turn++) {
+    const asked = performance.now(), { ms } = await say('clock'), now = performance.now();
+    trips.push([now - asked, ms - (asked + now) / 2]);
+    await sleep(5);
+  }
+  trips.sort((one, other) => one[0] - other[0]);
+  offset = trips[0][1];
+  const stat = async (type, kind) => [...(await pc.getStats()).values()].find((one) => one.type === type && one.kind === kind) ?? {};
+  // How much is left of the grain in the middle, of the 37 it is drawn with.
+  const detail = () => {
+    grain.drawImage(video, video.videoWidth * 384 / 1280, video.videoHeight / 2 - 36 * video.videoHeight / 720, video.videoWidth / 10, video.videoHeight / 10, 0, 0, 128, 72);
+    const all = grain.getImageData(0, 0, 128, 72).data.filter((_, at) => at % 4 === 1), mean = all.reduce((sum, one) => sum + one, 0) / all.length;
+    return Math.sqrt(all.reduce((sum, one) => sum + (one - mean) ** 2, 0) / all.length) / 37 * 100;
+  };
+  // Reading pictures back is slow to start.
+  look(video.videoHeight || 720);
+  detail();
+  await sleep(1500);
+  [pictures, presses, beeps, sentPads, pongs, backs].forEach((list) => { list.length = 0; });
+  [measuring, colours, pressedAt, spoiled] = [true, null, null, 0];
+  const each = [], first = await stat('inbound-rtp', 'video'), firstSound = await stat('inbound-rtp', 'audio');
+  let before = first, figuresSent = 0;
+  // Presses at moments that have nothing to do with the pictures.
+  const presser = (async () => {
+    while (measuring) {
+      await sleep(400 + Math.random() * 300);
+      if (!measuring || holds) continue;
+      pressedAt = performance.now();
+      hold(true);
+      await sleep(200);
+      hold(false);
+      pressedAt = null;
+    }
+  })();
+  for (let second = 0; second < seconds; second++) {
+    await sleep(1000);
+    if (ctl?.readyState === 'open') { sendFigure(); figuresSent++; }
+    const now = await stat('inbound-rtp', 'video');
+    each.push([performance.now() + offset, detail(), now.frameHeight, (now.bytesReceived - before.bytesReceived) * 8 / 1000]);
+    before = now;
+  }
+  measuring = false;
+  await presser;
+  await sleep(300);
+  const sound = await stat('inbound-rtp', 'audio'), change = (name) => (before[name] ?? 0) - (first[name] ?? 0), heard = (name) => (sound[name] ?? 0) - (firstSound[name] ?? 0);
+  await say('measured', { trip: (await stat('remote-outbound-rtp', 'video')).roundTripTime, pictures, each, pongs, colours, presses, beeps, pads: sentPads, backs, spoiled, figuresSent, clockTrip: trips[0][0], clockOff: hostClock() - offset,
+    decoder: before.decoderImplementation, decodeMs: change('totalDecodeTime') / change('framesDecoded') * 1000, held: change('jitterBufferDelay') / change('jitterBufferEmittedCount') * 1000, dropped: change('framesDropped'),
+    freezes: change('freezeCount'), asked: change('pliCount'), nacks: change('nackCount'), keys: change('keyFramesDecoded'),
+    soundHeld: heard('jitterBufferDelay') / heard('jitterBufferEmittedCount') * 1000, soundMadeUp: heard('concealedSamples') / heard('totalSamplesReceived') * 100 });
+}
+</script>

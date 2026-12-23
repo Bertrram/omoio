@@ -18,6 +18,7 @@
 //! no key and nothing from the internet.
 
 use crate::core::console::Console;
+use crate::core::library::is_plain_id;
 use std::path::{Path, PathBuf};
 
 const SEARCH: &str = "https://api.rawg.io/api/games";
@@ -31,6 +32,7 @@ fn platform(console: Console) -> &'static str {
         Console::WiiU => "Wii U",
         Console::Wii => "Wii",
         Console::GameCube => "GameCube",
+        Console::N3ds => "Nintendo 3DS",
     }
 }
 
@@ -65,14 +67,6 @@ pub fn keep_own(covers: &Path, title_id: &str, picture: impl FnOnce() -> Option<
 /// Marks a title RAWG had nothing for, so it is not asked again.
 fn miss_path(covers: &Path, title_id: &str) -> PathBuf {
     covers.join(format!("{title_id}.rawg.none"))
-}
-
-/// A title id is letters and digits and nothing else. It becomes part of a
-/// file name here, so anything with a separator or a dot is refused before a
-/// path is built from it.
-fn is_plain_id(id: &str) -> bool {
-    // Nine characters on the PS3, sixteen hex digits on the Wii U.
-    !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Downloads an image, or nothing if what comes back is not one.
@@ -144,6 +138,35 @@ fn pick(results: &[serde_json::Value], name: &str, platform: &str) -> Option<Str
         .and_then(|game| image(game))
 }
 
+const UNREACHABLE: &str = "Couldn't reach RAWG.";
+const KEY_REFUSED: &str = "RAWG didn't accept that key.";
+
+/// Asks about each game in turn and counts the covers there are. One game's
+/// failure is passed over, so a picture that won't download never keeps the
+/// games after it without theirs, and is said only when nothing came of the
+/// rest. Without RAWG or a key it takes, every game would fail alike.
+pub async fn each<T, F>(games: Vec<T>, ask: impl Fn(T) -> F) -> Result<usize, String>
+where
+    F: std::future::Future<Output = Result<bool, String>>,
+{
+    let mut found = 0;
+    let mut failed = None;
+    for game in games {
+        match ask(game).await {
+            Ok(there) => found += usize::from(there),
+            Err(why) if why == UNREACHABLE || why == KEY_REFUSED => return Err(why),
+            Err(why) => {
+                crate::omoio_log::line(&format!("Covers: passed over a game: {why}"));
+                failed.get_or_insert(why);
+            }
+        }
+    }
+    match failed {
+        Some(why) if found == 0 => Err(why),
+        _ => Ok(found),
+    }
+}
+
 /// Fetches and keeps the cover for one title. Returns whether there is one
 /// now. A title already asked about is not asked again.
 pub async fn fetch(
@@ -179,10 +202,10 @@ pub async fn fetch(
         .header("User-Agent", "Omoio")
         .send()
         .await
-        .map_err(|_| "Couldn't reach RAWG.".to_string())?;
+        .map_err(|_| UNREACHABLE.to_string())?;
     match response.status().as_u16() {
         200 => {}
-        401 | 403 => return Err("RAWG didn't accept that key.".to_string()),
+        401 | 403 => return Err(KEY_REFUSED.to_string()),
         _ => return Err("RAWG isn't answering right now.".to_string()),
     }
     let body: serde_json::Value = response
@@ -250,20 +273,25 @@ mod tests {
     }
 
     #[test]
+    fn one_cover_that_fails_leaves_the_rest_theirs() {
+        let ask = |answers: Vec<Result<bool, &str>>| {
+            let asked = std::cell::Cell::new(0);
+            let done = tauri::async_runtime::block_on(each(answers, |answer| {
+                asked.set(asked.get() + 1);
+                async move { answer.map_err(str::to_string) }
+            }));
+            (done, asked.get())
+        };
+        assert_eq!(ask(vec![Ok(true), Err("no picture"), Ok(false), Ok(true)]), (Ok(2), 4));
+        assert_eq!(ask(vec![Err("no picture"), Ok(false)]), (Err("no picture".to_string()), 2));
+        assert_eq!(ask(vec![Ok(true), Err(KEY_REFUSED), Ok(true)]), (Err(KEY_REFUSED.to_string()), 2));
+    }
+
+    #[test]
     fn two_spellings_of_one_name_simplify_to_the_same() {
         assert_eq!(simplify("LittleBigPlanet™2 (EU)"), "littlebigplanet 2");
         assert_eq!(simplify("LittleBigPlanet™2 (EU)"), simplify("LittleBigPlanet 2"));
         assert_eq!(simplify("Demon's Souls™"), simplify("Demon s Souls"));
-    }
-
-    #[test]
-    fn only_a_plain_id_is_allowed_near_a_file_name() {
-        for id in ["BLES01689", "NPEA00243", "MRTC00002", "0005000010101E00"] {
-            assert!(is_plain_id(id), "{id} should pass");
-        }
-        for bad in ["", "..", "../x", "a/b", "a\\b", "C:", "BLES01689.jpg", "WAYTOOLONGTITLEID"] {
-            assert!(!is_plain_id(bad), "{bad:?} should be refused");
-        }
     }
 
     #[test]

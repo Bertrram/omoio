@@ -1,0 +1,835 @@
+/* Playing with a friend: the screen on the desktop, the card and the line
+   over the game, and what the running bar says of it. Big Picture's own
+   rules are at the end. */
+
+.friend {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(250px, 34%) minmax(0, 1fr);
+}
+
+/* ---------- the game's picture ---------- */
+.fr-side {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.fr-side > .mark {
+  position: absolute;
+  inset: 0 0 25%;
+  width: 72px;
+  height: 72px;
+  margin: auto;
+  color: var(--line2);
+}
+.fr-art {
+  position: absolute;
+  left: var(--s5);
+  right: var(--s5);
+  top: 18%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--r-l);
+  z-index: -1;
+}
+.fr-art img,
+.fr-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fr-side.sharp .fr-art {
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+.fr-side::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to top, var(--void), transparent 62%);
+}
+.fr-side-words {
+  padding: var(--s5);
+}
+.fr-side-title {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.fr-side-line {
+  margin-top: var(--s2);
+  color: var(--mute);
+  line-height: 1.5;
+}
+
+/* ---------- the steps ---------- */
+.fr-right {
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--s5) var(--s6) var(--s6);
+}
+.fr-right > * {
+  max-width: 720px;
+}
+.fr-head {
+  margin-bottom: var(--s5);
+}
+.fr-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--s3) -6px;
+  padding: 4px 6px;
+  border-radius: var(--r-s);
+  color: var(--mute);
+  font-size: 13px;
+}
+.fr-back:active {
+  background: var(--held);
+}
+.fr-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.fr-beta {
+  padding: 3px 7px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
+  color: var(--mute);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.fr-line {
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.fr-line.mono {
+  color: var(--dim);
+  font-size: var(--fs-small);
+  white-space: normal;
+}
+.fr-line.quiet {
+  color: var(--dim);
+  font-size: var(--fs-small);
+}
+.fr-head .fr-line {
+  margin-top: 6px;
+}
+.fr-steps {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+.fr-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  padding: 14px var(--s4);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+}
+.fr-step.now {
+  padding-block: 18px;
+  background: var(--raise);
+  border-color: var(--brand);
+}
+.fr-step .fr-words {
+  flex: 1;
+  min-width: 0;
+}
+.fr-step h2 {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+}
+.fr-step.later h2 {
+  color: var(--dim);
+}
+.fr-step > .link-btn {
+  flex: none;
+  line-height: 26px;
+}
+.fr-step.now > .fr-words > * + * {
+  margin-top: var(--s3);
+}
+.fr-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--raise2);
+  color: var(--dim);
+  font: 650 13px/1 var(--mono);
+}
+.now > .fr-n {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.done > .fr-n {
+  background: var(--go);
+  color: var(--on-console);
+}
+.fr-n .ico {
+  width: 14px;
+  height: 14px;
+}
+.fr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px var(--s3);
+}
+.fr-start {
+  width: auto;
+  min-width: 168px;
+  margin: 0;
+  padding: 0 var(--s5);
+}
+.fr-step .start-says {
+  margin-inline: 0;
+}
+.fr-lead {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.fr-steps + .fr-lead,
+.fr-lead + .fr-actions {
+  margin-top: var(--s4);
+}
+.fr-said {
+  padding-left: 11px;
+  border-left: 2px solid var(--warn);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- how to play ---------- */
+.fr-ways {
+  display: grid;
+  gap: 10px;
+}
+.fr-way {
+  display: flex;
+  gap: var(--s3);
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  text-align: left;
+  transition: background-color var(--t-fast) ease;
+}
+.fr-way > .ico {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--brand-text);
+}
+.fr-way .fr-words {
+  display: grid;
+  gap: 2px;
+}
+.fr-way-name {
+  font-weight: 650;
+}
+.fr-way:active {
+  background: var(--raise2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fr-way:hover {
+    border-color: var(--edge);
+  }
+  .fr-back:hover {
+    color: var(--ink);
+  }
+}
+.fr-driver {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+}
+
+/* ---------- codes ---------- */
+.fr-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+}
+.fr-code {
+  color: var(--ink);
+  font: 700 34px/1.2 var(--mono);
+  letter-spacing: 0.04em;
+  user-select: text;
+}
+.fr-code.long {
+  max-height: 62px;
+  padding: 9px 11px;
+  overflow: hidden auto;
+  background: var(--void);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--mute);
+  font: 12px/1.5 var(--mono);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.fr-left {
+  color: var(--mute);
+}
+.fr-field {
+  display: grid;
+  gap: 6px;
+  max-width: 320px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.fr-code-field {
+  max-width: 420px;
+}
+.fr-code-field .text-in:not(.long) {
+  height: 52px;
+  font: 650 24px/1 var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.fr-code-field .text-in.long {
+  font-family: var(--mono);
+}
+.fr-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.fr-spin {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line2);
+  border-top-color: var(--brand-lit);
+  border-radius: 50%;
+  animation: fr-spin 0.9s linear infinite;
+}
+@keyframes fr-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fr-spin {
+    animation-duration: 3s;
+  }
+}
+
+/* ---------- both controllers ---------- */
+.fr-pads {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.fr-pads.one {
+  grid-template-columns: minmax(0, 340px);
+}
+.fr-pad {
+  min-width: 0;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  transition: border-color var(--t-fast) ease;
+}
+.fr-pad.ready {
+  border-color: var(--go);
+}
+/* A button is down on it. */
+.fr-pad.lit {
+  background: var(--raise2);
+  box-shadow: 0 0 0 1px var(--go);
+}
+.fr-pad-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--s2);
+  margin-bottom: 4px;
+}
+.fr-pad-h .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--mute);
+}
+.fr-pad.ready .fr-pad-h .ico,
+.fr-pad.ready .fr-pad-state {
+  color: var(--go);
+}
+.fr-pad-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fr-pad-state {
+  margin-left: auto;
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+.fr-invite,
+.fr-after {
+  margin-bottom: var(--s4);
+  padding: var(--s4);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+}
+.fr-invite h2,
+.fr-after h2 {
+  font-size: var(--fs-head);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.fr-after .fr-actions {
+  margin-top: var(--s4);
+}
+.fr-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin: 0 2px;
+  padding: 0 5px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
+  color: var(--ink);
+  font: 650 12px/1 var(--ui);
+  vertical-align: middle;
+}
+.fr-key svg {
+  height: 14px;
+}
+@media (max-width: 1159px) {
+  .fr-right {
+    padding-inline: var(--s5);
+  }
+  .playbar:has(#detail-friend:not(.gone)) .playbar-end .btn {
+    width: 34px;
+    padding: 0;
+    font-size: 0;
+  }
+}
+
+/* ---------- the running bar ---------- */
+/* A long name gives way before anything else on the bar does. */
+.playing-actions:has(.playing-friend:not(.gone)) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* A note takes what the buttons leave, or Stop would end up under the
+   window's own buttons. */
+.playing-note:not(:empty):has(~ .playing-actions .playing-friend:not(.gone)) {
+  flex-basis: 0;
+}
+/* What is said of a friend is over the game in full as it happens
+   (strip.html), so here it is cut short, with all of it in the tooltip. */
+.playing-note.brief {
+  -webkit-line-clamp: 2;
+}
+.playing-actions > .btn {
+  flex: none;
+}
+.playing-actions > .playing-turn,
+.playing-actions > .playing-friend {
+  flex: 0 1 auto;
+  min-width: 84px;
+}
+.playing-friend {
+  max-width: 190px;
+}
+.playing-turn .long,
+.playing-friend > span:last-child {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.friend-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--go);
+}
+.friend-dot.slow {
+  background: var(--warn);
+}
+.friend-dot.lost {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--warn);
+}
+.playing-turn .short {
+  display: none;
+}
+/* What went wrong is said in full before a key's name or a long label is. */
+.playing-note:not(:empty) ~ .playing-actions:has(.playing-turn:not(.gone)) {
+  .cap,
+  .long {
+    display: none;
+  }
+  .short {
+    display: inline;
+  }
+  .playing-friend {
+    max-width: 120px;
+  }
+}
+@media (max-width: 1159px) {
+  .playing-actions:has(.playing-friend:not(.gone)) .cap,
+  .playing-turn .long {
+    display: none;
+  }
+  .playing-turn .short {
+    display: inline;
+  }
+  .playing-friend {
+    max-width: 120px;
+  }
+}
+
+/* ---------- the card over the game ---------- */
+.fr-card {
+  display: grid;
+  gap: 14px;
+  width: min(560px, 90vw);
+  padding: 26px 28px 20px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-l);
+  box-shadow: 0 24px 80px rgb(var(--shadow) / 0.55);
+}
+/* The question takes its place. */
+.fr-card:has(~ .portal-rename) {
+  visibility: hidden;
+}
+.fr-card-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fr-card-line,
+.fr-card-now {
+  margin: 0;
+  color: var(--mute);
+  font-size: 16px;
+}
+.fr-card-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: -6px;
+}
+.fr-card-now {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.fr-card .fr-said {
+  margin: 0;
+  font-size: 16px;
+}
+
+/* ---------- the line over the game ---------- */
+#strip {
+  position: fixed;
+  inset: 16px 16px auto;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 8px 18px;
+  border-radius: var(--r-l);
+  background: var(--glass);
+  color: var(--ink);
+  font: 600 18px/28px var(--ui);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity var(--t-leave) var(--ease-out),
+    transform var(--t-leave) var(--ease-out);
+}
+#strip.on {
+  opacity: 1;
+  transform: none;
+}
+#strip .fr-key {
+  min-width: 26px;
+  height: 26px;
+  font-size: 14px;
+}
+html:has(> body > #strip),
+body:has(> #strip) {
+  overflow: hidden;
+  background: transparent;
+}
+
+/* ---------- Big Picture ---------- */
+.bp-fr {
+  padding-inline: var(--gutter);
+}
+.bp-fr > * {
+  max-width: 58em;
+}
+.bp-fr .bp-page-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.bp-fr .fr-beta {
+  padding: 0.25em 0.55em;
+  font-size: max(14px * var(--bp-text), 0.34em);
+}
+.bp-fr-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6em 1.6em;
+  margin-bottom: 1.6em;
+  list-style: none;
+  color: var(--dim);
+  font-weight: 600;
+}
+.bp-fr-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+}
+.bp-fr-steps .now {
+  color: var(--ink);
+}
+.bp-fr .fr-n {
+  width: 1.7em;
+  height: 1.7em;
+  font-size: max(14px * var(--bp-text), 0.85em);
+}
+.bp-fr .fr-n .ico {
+  width: 0.9em;
+  height: 0.9em;
+}
+.bp-fr-h {
+  margin-bottom: 0.6em;
+  font-size: 1.4em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.bp-fr-line,
+.bp-fr-lead,
+.bp-fr-said,
+.bp-fr-working {
+  max-width: 46em;
+  margin-bottom: 0.8em;
+  color: var(--mute);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bp-fr-lead {
+  color: var(--ink);
+  font-size: 1.2em;
+  font-weight: 600;
+}
+.bp-fr-said {
+  padding-left: 0.8em;
+  border-left: 0.16em solid var(--warn);
+  color: var(--ink);
+}
+.bp-fr-line.quiet {
+  margin-top: 1em;
+  color: var(--dim);
+  font-size: max(14px * var(--bp-text), 0.82em);
+}
+.bp-fr-working {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+}
+.bp-fr .fr-spin {
+  width: 1.1em;
+  height: 1.1em;
+}
+.bp-fr .bp-page-actions {
+  margin-top: 1.2em;
+}
+.bp-fr .bp-list {
+  margin-bottom: 1em;
+}
+.bp-fr .progress {
+  max-width: 34em;
+}
+.bp-fr-code {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.2em 1.4em;
+  margin-bottom: 0.6em;
+}
+.bp-fr-code > :first-child {
+  font: 700 3.4em/1.2 var(--mono);
+  letter-spacing: 0.04em;
+}
+.bp-fr-left {
+  color: var(--mute);
+  font-family: var(--mono);
+}
+.bp-page-actions + .bp-fr-left {
+  display: block;
+}
+.bp-page-actions + .bp-fr-left,
+.bp-page-actions + .bp-fr-working {
+  margin-top: 1.2em;
+}
+.bp-now-friend {
+  margin-top: 0.25em;
+  overflow: hidden;
+  color: var(--mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bp-fr-pads {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1em;
+  margin-bottom: 1.2em;
+}
+.bp-fr-pads.one {
+  grid-template-columns: minmax(0, 28em);
+}
+.bp-fr-pad {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  min-width: 0;
+  padding: 1.1em 1.2em;
+  border: 0.12em solid var(--line2);
+  border-radius: var(--bp-r);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  text-align: left;
+}
+.bp-fr-pad > .ico {
+  flex: none;
+  width: 1.8em;
+  height: 1.8em;
+  color: var(--mute);
+}
+.bp-fr-pad .bp-row-words {
+  flex: 1;
+}
+.bp-fr-pad .bp-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bp-fr-pad-state {
+  color: var(--mute);
+}
+.bp-fr-pad.ready {
+  border-color: var(--go);
+}
+.bp-fr-pad.ready > .ico,
+.bp-fr-pad.ready .bp-fr-pad-state {
+  color: var(--go);
+}
+.bp-fr-pad.lit {
+  background: var(--raise2);
+}
+.bp-fr-pad.focused {
+  box-shadow:
+    0 0 0 0.14em var(--void),
+    0 0 0 0.28em var(--mute);
+}
+.bp-board-label {
+  margin-bottom: 0.6em;
+  color: var(--mute);
+}
+.bp-board-field {
+  text-align: left;
+  display: inline-block;
+  min-width: 11em;
+  max-width: 100%;
+  margin-bottom: 0.7em;
+  padding: 0.35em 0.6em;
+  border: 1px solid var(--edge);
+  border-radius: var(--bp-r);
+  background: var(--void);
+  font: 700 1.9em/1.2 var(--mono);
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+.bp-board.name .bp-board-field {
+  font-family: var(--ui);
+  letter-spacing: 0;
+}
+.bp-board-field.empty {
+  color: var(--dim);
+}
+.bp-letters {
+  display: grid;
+  grid-template-columns: repeat(8, 3.2em);
+  gap: 0.45em;
+}
+.bp-board.name .bp-letters {
+  grid-template-columns: repeat(12, 3.2em);
+}
+.bp-letter {
+  height: 2.6em;
+  border-radius: var(--bp-r);
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  font: 650 1em/1 var(--mono);
+}
+.bp-letter.focused {
+  background: var(--ink);
+  color: var(--void);
+}
+.bp-letter.pressed {
+  transform: scale(0.94);
+}
+.bp-board + .bp-fr-line {
+  margin-top: 1.2em;
+}
+/* As wide as the box over it, so down from there lands on it and not on
+   Remove beside it. */
+.bp-fr-start {
+  width: calc(50% - 0.5em);
+}

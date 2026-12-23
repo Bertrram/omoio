@@ -1,0 +1,35 @@
+{
+ "pool_sizes": {"spyro":32,"giants":48,"swapforce":80,"trapteam":132,"superchargers":142,"imaginators":173},
+ "drawn": [
+  {"seed":0,"game":"spyro","first":[[24,null],[21,null],[17,null],[31,null],[5,null],[3,null],[15,null],[11,null],[16,null],[1,null],[4,null],[14,null]]},
+  {"seed":0,"game":"giants","first":[[110,null],[26,null],[7,null],[13,null],[109,null],[114,null],[8,null],[0,null],[111,null],[4,null],[108,null],[29,null]]},
+  {"seed":0,"game":"swapforce","first":[[12,null],[2007,1000],[2013,1010],[104,null],[22,null],[6,null],[17,null],[0,null],[15,null],[111,null],[2004,1001],[3006,null]]},
+  {"seed":0,"game":"trapteam","first":[[109,null],[484,null],[502,null],[483,null],[113,null],[504,null],[3005,null],[2000,1000],[106,null],[110,null],[3008,null],[25,null]]},
+  {"seed":0,"game":"superchargers","first":[[476,null],[110,null],[463,null],[3005,null],[2003,1000],[3009,null],[3400,null],[3,null],[485,null],[483,null],[24,null],[514,null]]},
+  {"seed":0,"game":"imaginators","first":[[460,null],[628,null],[23,null],[611,null],[106,null],[479,null],[477,null],[502,null],[631,null],[3426,null],[627,null],[10,null]]},
+  {"seed":1234,"game":"spyro","first":[[21,null],[16,null],[26,null],[15,null],[30,null],[10,null],[0,null],[7,null],[27,null],[17,null],[13,null],[8,null]]},
+  {"seed":1234,"game":"giants","first":[[104,null],[23,null],[5,null],[30,null],[13,null],[0,null],[111,null],[26,null],[21,null],[16,null],[100,null],[103,null]]},
+  {"seed":1234,"game":"swapforce","first":[[2015,1015],[2010,1000],[102,null],[30,null],[8,null],[100,null],[3009,null],[27,null],[3010,null],[2012,1009],[3014,null],[1,null]]},
+  {"seed":1234,"game":"trapteam","first":[[2005,1015],[455,null],[110,null],[540,null],[3,null],[23,null],[13,null],[485,null],[115,null],[483,null],[104,null],[476,null]]},
+  {"seed":1234,"game":"superchargers","first":[[2011,1015],[484,null],[2005,1000],[27,null],[2000,1009],[2012,1002],[4,null],[467,null],[13,null],[483,null],[461,null],[519,null]]},
+  {"seed":1234,"game":"imaginators","first":[[543,null],[105,null],[503,null],[3416,null],[3011,null],[621,null],[3413,null],[464,null],[617,null],[627,null],[624,null],[481,null]]},
+  {"seed":524287,"game":"spyro","first":[[24,null],[4,null],[3,null],[12,null],[10,null],[32,null],[23,null],[19,null],[2,null],[7,null],[25,null],[11,null]]},
+  {"seed":524287,"game":"giants","first":[[11,null],[19,null],[114,null],[12,null],[7,null],[24,null],[3,null],[18,null],[10,null],[15,null],[29,null],[6,null]]},
+  {"seed":524287,"game":"swapforce","first":[[16,null],[19,null],[3014,null],[27,null],[2003,1000],[1,null],[3013,null],[3005,null],[3009,null],[110,null],[4,null],[101,null]]},
+  {"seed":524287,"game":"trapteam","first":[[108,null],[2000,1000],[107,null],[478,null],[27,null],[3003,null],[507,null],[473,null],[484,null],[482,null],[15,null],[2006,1005]]},
+  {"seed":524287,"game":"superchargers","first":[[25,null],[106,null],[7,null],[3,null],[2008,1000],[2011,1005],[2004,1009],[484,null],[483,null],[32,null],[17,null],[1,null]]},
+  {"seed":524287,"game":"imaginators","first":[[3425,null],[615,null],[2011,1000],[461,null],[606,null],[483,null],[476,null],[484,null],[506,null],[504,null],[627,null],[12,null]]},
+  {"seed":1234,"game":"swapforce","element":"fire","first":[[105,null],[2004,1005],[104,null],[3004,null],[8,null],[11,null],[3005,null],[10,null],[2005,1004],[9,null]]}
+ ],
+ "daily": [
+  {"day":20809,"three":[30,25,17],"rule":3},
+  {"day":20810,"three":[1,24,14],"rule":4},
+  {"day":20811,"three":[26,6,1],"rule":5}
+ ],
+ "codes": [
+  {"version":1,"mode":2,"game":3,"element":0,"team":2,"falls":0,"minutes":0,"players":0,"seed":1234,"code":"562-001-6JP"},
+  {"version":1,"mode":1,"game":0,"element":0,"team":0,"falls":1,"minutes":0,"players":1,"seed":0,"code":"4G0-8G0-005"},
+  {"version":1,"mode":4,"game":5,"element":3,"team":0,"falls":2,"minutes":0,"players":0,"seed":524287,"code":"6AC-GFZ-ZZP"},
+  {"version":1,"mode":3,"game":4,"element":0,"team":0,"falls":2,"minutes":2,"players":2,"seed":77777,"code":"5R0-N2B-YHY"}
+ ]
+}

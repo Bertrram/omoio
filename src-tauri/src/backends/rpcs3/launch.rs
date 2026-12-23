@@ -17,6 +17,17 @@ fn eboot_path(root: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// Why the game most likely won't start: the program RPCS3 boots, where
+/// `eboot_path` looks for it, is gone or empty, or the disc image is.
+pub fn missing_file(path: &Path) -> Option<String> {
+    if !path.is_dir() {
+        return crate::backends::empty_image(path);
+    }
+    let disc = path.join("PS3_GAME");
+    let program = if disc.is_dir() { disc } else { path.to_path_buf() }.join("USRDIR").join("EBOOT.BIN");
+    (crate::backends::holds_bytes(&program) == Some(false)).then(|| crate::backends::no_program("EBOOT.BIN"))
+}
+
 /// RPCS3 keeps its own list of games as `TITLE_ID: path/`, one per line, with
 /// forward slashes and a trailing slash. Read off a working install rather than
 /// guessed at, and written back the same way so RPCS3 recognises its own file.
@@ -56,12 +67,11 @@ fn merged_list(existing: &str, title_id: &str, root: &Path) -> String {
 
 pub fn register(app: &AppHandle, game: &Game) -> Result<(), String> {
     let config_dir = super::install_dir(app)?.join("config");
-    std::fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
     let list = config_dir.join("games.yml");
 
-    let existing = std::fs::read_to_string(&list).unwrap_or_default();
+    let existing = crate::core::files::read_text(&list).map_err(|_| "Couldn't read RPCS3's list of games.".to_string())?;
     let merged = merged_list(&existing, &game.title_id, &game.path);
-    std::fs::write(&list, merged).map_err(|e| e.to_string())
+    crate::core::files::replace(&list, merged).map_err(|e| e.to_string())
 }
 
 /// RPCS3 greets a fresh install with a window about itself, its funding and
@@ -250,14 +260,14 @@ pub fn lock_mouse(game: isize) -> bool {
 
 fn prepare_gui_settings(app: &AppHandle, keyboard: bool) -> Result<(), String> {
     let dir = super::install_dir(app)?.join("GuiConfigs");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("CurrentSettings.ini");
-    let existing = std::fs::read_to_string(&file).unwrap_or_default();
+    let existing =
+        crate::core::files::read_text(&file).map_err(|_| "Couldn't read RPCS3's window settings.".to_string())?;
     let updated = with_cursor_for(&with_keys_freed(&with_welcome_disabled(&existing)), keyboard);
     if updated == existing {
         return Ok(());
     }
-    std::fs::write(&file, updated).map_err(|e| e.to_string())
+    crate::core::files::replace(&file, updated).map_err(|e| e.to_string())
 }
 
 /// RPCS3 reads the pad even while its window is not the one in front:
@@ -273,13 +283,24 @@ fn keep_pad_to_the_game(app: &AppHandle) {
 /// Omoio sizes and places the game window itself. Started in RPCS3's own
 /// fullscreen, the window left it at a press of Esc in the game and came back
 /// with its frame, out of Omoio's window.
+///
+/// Left on Automatic, the graphics driver takes the screen for itself once
+/// the game covers it, and Windows then has no new picture of the window: a
+/// friend's picture stood still from the moment the host went full screen
+/// (seen with Giants, RPCS3 0.0.44-20783, 23 December 2026). "Disable" is
+/// RPCS3's word for never (`vk_exclusive_fs_mode`, Emu/system_config_types.cpp;
+/// used in Emu/RSX/VK/vkutils/swapchain.cpp).
 fn leave_fullscreen_to_omoio(app: &AppHandle) {
     switch_off(app, "Start games in fullscreen mode");
+    set(app, "Exclusive Fullscreen Mode", "Disable");
 }
 
-/// One of RPCS3's settings in its config.yml, switched off before a game
-/// starts.
 fn switch_off(app: &AppHandle, key: &str) {
+    set(app, key, "false");
+}
+
+/// One of RPCS3's settings in its config.yml, set before a game starts.
+fn set(app: &AppHandle, key: &str, value: &str) {
     let Ok(dir) = super::install_dir(app) else {
         return;
     };
@@ -287,9 +308,9 @@ fn switch_off(app: &AppHandle, key: &str) {
     let Ok(config) = std::fs::read_to_string(&path) else {
         return;
     };
-    let updated = super::account::replace_setting(&config, key, "false");
+    let updated = super::account::replace_setting(&config, key, value);
     if updated != config {
-        let _ = std::fs::write(&path, updated);
+        let _ = crate::core::files::replace(&path, updated);
     }
 }
 
@@ -303,6 +324,46 @@ fn switch_off(app: &AppHandle, key: &str) {
 /// toy's menu, so every toy game on the PS3 starts with the window.
 fn with_main_window(toy: Option<Toy>) -> bool {
     matches!(toy, Some(Toy::Skylanders | Toy::Infinity | Toy::ToyPad))
+}
+
+/// What to say of a game RPCS3 has never drawn, since it first translates
+/// the whole game for this PC. Players took the wait for a hang and stopped it
+/// (Discord, October to December 2026).
+///
+/// Left out for a game whose settings leave no sign that it has drawn, since
+/// it would then be said at every start, for as long as the game is played.
+pub fn first_start(app: &AppHandle, title_id: &str) -> Option<&'static str> {
+    let cache = super::install_dir(app).ok()?.join("cache").join(title_id);
+    (!has_drawn(&cache) && stores_shaders(&super::game_config::in_use(app, title_id))).then_some(
+        "RPCS3 is preparing this game for its first start. It can take many minutes and happens once, so leave it running.",
+    )
+}
+
+/// Whether RPCS3 stores a shader as a game with these settings draws. It
+/// stores one as it builds it, which "Shader Interpreter only" never does, on
+/// Vulkan or OpenGL (VKGSRender.cpp lines 610 and 1974, GLGSRender.cpp lines
+/// 438 and 852), nor with the cache on disk switched off (rsx_cache.h line
+/// 239) or nothing drawn at all (RPCS3/rpcs3 7172747, read 22 December 2026).
+fn stores_shaders(settings: &super::game_config::Chosen) -> bool {
+    let is = |key: &str, value: &str| settings.get(key).is_some_and(|set| set == value);
+    !is("Video\nShader Mode", "Shader Interpreter only")
+        && !is("Video\nDisable On-Disk Shader Cache", "true")
+        && !is("Video\nRenderer", "Null")
+}
+
+/// Whether a game's cache holds a shader, which RPCS3 writes as the game
+/// draws, after the game's code is ready: `ppu-<hash>-<program>/shaders_cache/
+/// pipelines/<renderer>/<version>/<shader>.bin` (Emu/RSX/rsx_cache.h lines 243
+/// and 257, RPCS3/rpcs3 7172747, and Giants' own cache, read 22 December
+/// 2026). A first start stopped half way leaves code and no shaders.
+fn has_drawn(cache: &Path) -> bool {
+    let inside = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    inside(cache.to_path_buf())
+        .flat_map(|program| inside(program.join("shaders_cache").join("pipelines")))
+        .flat_map(inside)
+        .flat_map(inside)
+        .next()
+        .is_some()
 }
 
 pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
@@ -332,16 +393,27 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     // its own over them.
     super::end_running(&exe);
     register(app, game)?;
+    if let Err(why) = super::game_config::refresh(app, &game.title_id) {
+        crate::omoio_log::line(&format!("RPCS3: couldn't bring {}'s settings up to date: {why}", game.title_id));
+    }
     prepare_gui_settings(app, super::controllers::keyboard_plays(app, &game.title_id))?;
     keep_pad_to_the_game(app);
     leave_fullscreen_to_omoio(app);
     super::account::start_in_game_language(app);
+    super::trophies::remember(app, game);
 
     // Spawned rather than waited on, so Omoio stays usable while the game runs.
     let toy = toys::plugged_in(Console::Ps3, &game.title_id, &game.title);
-    if toy.is_some() && crate::portal_menu::button(app) == "Guide" {
+    // On the player's own portal too, where the button opens Omoio's note.
+    // With a friend in the game it is Omoio's in every game, for the card
+    // about the session, and a press of theirs may never stop the host's
+    // game under RPCS3's own menu.
+    if crate::coop::seating(app).is_some() || toy.is_some() && crate::portal_menu::button(app) == "Guide" {
         super::controllers::leave_ps_button_to_omoio(app, &game.title_id);
     }
+    // On the player's own portal RPCS3 has no window or server of its own to
+    // be filled: it finds the real one by itself (own_portal.rs).
+    let toy = toy.filter(|_| !crate::own_portal::picked(app, &game.title_id));
     let mut command = super::command(&exe);
     if with_main_window(toy) {
         command.env("QT_QPA_PLATFORM", super::portal::QT_PLATFORM);
@@ -349,6 +421,10 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
         command.arg("--no-gui");
     }
     let child = command.arg(&boot).spawn().map_err(|e| e.to_string())?;
+    // The friend's pad plays only while this process has the front.
+    if crate::pads::apart().is_some() {
+        crate::dsu::follow(child.id());
+    }
     match toy {
         Some(Toy::Skylanders) => super::portal::prepare(child.id()),
         Some(Toy::Infinity) => super::infinity::prepare(child.id()),
@@ -400,6 +476,32 @@ mod tests {
         assert_eq!(target_version(nothing_installed).as_deref(), Some("01.32"));
 
         assert_eq!(target_version("\u{b7}! nothing of the sort\n"), None);
+    }
+
+    #[test]
+    fn a_game_is_on_its_first_start_until_it_has_drawn() {
+        let cache = std::env::temp_dir().join(format!("omoio-first-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache);
+        assert!(!has_drawn(&cache));
+        let program = cache.join("ppu-2LKRfJ51PMCLf-EBOOT.BIN");
+        let shaders = program.join("shaders_cache").join("pipelines").join("vulkan").join("v1.95");
+        std::fs::create_dir_all(&shaders).unwrap();
+        std::fs::write(program.join("v8-kusa-8KoQcdp-znver3.obj.gz"), b"code").unwrap();
+        assert!(!has_drawn(&cache), "stopped while its code was being translated");
+        std::fs::write(shaders.join("1941A3676017517.bin"), b"shader").unwrap();
+        assert!(has_drawn(&cache));
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn a_first_start_is_only_told_where_rpcs3_stores_what_it_draws() {
+        let with = |key: &str, value: &str| {
+            stores_shaders(&[(format!("Video\n{key}"), value.to_string())].into_iter().collect())
+        };
+        assert!(with("Shader Mode", "Async Recompiler with Shader Interpreter"));
+        assert!(!with("Shader Mode", "Shader Interpreter only"));
+        assert!(!with("Disable On-Disk Shader Cache", "true"));
+        assert!(!with("Renderer", "Null"));
     }
 
     #[test]
@@ -629,7 +731,7 @@ fn boot_refusal(log: &str) -> Option<&'static str> {
         return None;
     }
     Some(
-        crate::core::ending::early_end(crate::core::console::Console::Ps3, log, false)
+        crate::core::ending::early_end(crate::core::console::Console::Ps3, log, false, false)
             .unwrap_or("RPCS3 couldn't start the game. The Logs page has its reason."),
     )
 }

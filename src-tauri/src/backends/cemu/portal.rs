@@ -382,17 +382,88 @@ fn clear_through(server: &Server, slot: usize) -> Result<(), String> {
 /// `SkylanderPortalIPC.cpp` lines 166 to 170), and none is: the menu picks
 /// a name not taken (`portal_menu::new_figure`).
 fn create_through(server: &Server, slot: usize, character: &Character, file: &Path) -> Result<(), String> {
+    make_through(server, character, file)?;
+    load_through(server, slot, file)
+}
+
+fn make_through(server: &Server, character: &Character, file: &Path) -> Result<(), String> {
     let path = file.to_str().ok_or(MAKE_FAILED)?;
     match server.ask(&format!("create {} {} {path}", character.id, character.variant)) {
-        Ok(_) => load_through(server, slot, file),
+        Ok(_) => Ok(()),
         Err(Failed::Refused(_)) => Err(MAKE_FAILED.to_string()),
         Err(_) => Err(NOT_ANSWERING.to_string()),
     }
 }
 
-/// Whether the server has the game deaf, or hearing again, as asked.
-fn hush_through(server: &Server, hushed: bool) -> bool {
-    server.ask(if hushed { "hush on" } else { "hush off" }).is_ok()
+/// Whether the server fills the portal of `pid`, with no window.
+pub fn is_quiet(pid: u32) -> bool {
+    server(pid).is_some()
+}
+
+/// Makes a figure without putting it on, which only the server does.
+pub fn make(pid: u32, character: &Character, file: &Path) -> Result<bool, String> {
+    let _turn = turn();
+    server(pid).map_or(Ok(false), |server| make_through(&server, character, file).map(|()| true))
+}
+
+/// How a server was made to keep the game deaf.
+#[derive(Debug, PartialEq)]
+enum Deaf {
+    /// For `DEAF_FOR` seconds, so it has to be asked again before then.
+    ForAWhile,
+    /// Until it is told otherwise.
+    UntilTold,
+    NotAtAll,
+}
+
+/// How long the game is kept deaf by one asking, in seconds, and how often
+/// it is asked while a menu is open. Cemu then lets the game hear by itself
+/// soon after an Omoio that ended with a menu open, and one asking may go
+/// unanswered.
+const DEAF_FOR: u32 = 5;
+const DEAF_AGAIN: Duration = Duration::from_secs(2);
+
+/// Asks the server to keep the game deaf. The builds before v2.6-3 know only
+/// a plain `hush on` and answer the timed one "invalid argument"
+/// (`HandleHush`, the build's SkylanderPortalIPC.cpp, v2.6-2 and commit
+/// 5dde1dd, read 23 December 2026).
+fn deafen(server: &Server) -> Deaf {
+    match server.ask(&format!("hush on {DEAF_FOR}")) {
+        Ok(_) => Deaf::ForAWhile,
+        Err(Failed::Refused(why)) if why == "invalid argument" && server.ask("hush on").is_ok() => Deaf::UntilTold,
+        Err(_) => Deaf::NotAtAll,
+    }
+}
+
+/// Counts up each time the game is to be deaf or to hear, so what still asks
+/// for the time before stops. Held while the server is asked, so a last
+/// asking to be deaf never arrives after the one to hear.
+static HUSHES: Mutex<u64> = Mutex::new(0);
+
+/// Whether the server has the game deaf, or hearing again, as asked. Kept
+/// deaf it is asked again every `again`, until it is to hear or `gone` says
+/// so when the server doesn't answer.
+fn hush_through(server: Server, hushed: bool, again: Duration, gone: impl Fn() -> bool + Send + 'static) -> bool {
+    let mut hushes = HUSHES.lock().unwrap_or_else(PoisonError::into_inner);
+    *hushes += 1;
+    let this = *hushes;
+    if !hushed {
+        return server.ask("hush off").is_ok();
+    }
+    match deafen(&server) {
+        Deaf::NotAtAll => return false,
+        Deaf::UntilTold => return true,
+        Deaf::ForAWhile => {}
+    }
+    drop(hushes);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(again);
+        let hushes = HUSHES.lock().unwrap_or_else(PoisonError::into_inner);
+        if *hushes != this || (deafen(&server) == Deaf::NotAtAll && gone()) {
+            return;
+        }
+    });
+    true
 }
 
 /// A command from Cemu's menu bar, waiting for the bar to be read if Cemu
@@ -715,13 +786,15 @@ pub fn tidy(pid: u32) {
 /// A portal server that answered keeps the game deaf itself, with no
 /// window: the build's `VPADRead` and `_KPADRead` skip every read while it
 /// is hushed, as while the window is open (vpad.cpp line 267, padscore.cpp
-/// line 474, commit 4607241). The window is used only if the server doesn't
-/// do as asked. The two are apart, and `hush off` doesn't let the game hear
-/// while the window is open, so letting it hear also closes any input
-/// settings window, which there is when the game was made deaf before the
-/// server answered.
+/// line 474, commit 4607241), and from v2.6-3 so do `WPADRead` and the
+/// GamePad's microphone button (commit b373758). The window is used only if
+/// the server doesn't do as asked. The two are apart, and `hush off` doesn't
+/// let the game hear while the window is open, so letting it hear also closes
+/// any input settings window, which there is when the game was made deaf
+/// before the server answered.
 pub fn hush(pid: u32, hushed: bool) -> Result<(), String> {
-    let done = answered(pid).map(|server| hush_through(&server, hushed));
+    let gone = move || main_window(pid).is_none();
+    let done = answered(pid).map(|server| hush_through(server, hushed, DEAF_AGAIN, gone));
     if !hushed {
         let mut quiet = quiet();
         quiet.deaf = false;
@@ -1522,7 +1595,6 @@ mod tests {
                 std::fs::write(words[2], data).unwrap();
                 "ok\n".to_string()
             }
-            "hush" if rest == "on" || rest == "off" => "ok\n".to_string(),
             _ => "error unknown command\n".to_string(),
         }
     }
@@ -1532,7 +1604,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("omoio-cemu-portal-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (spyro, king_pen) = (dir.join("Spyro.sky"), dir.join("King Pen.sky"));
-        let (server, heard) = fork_like(12);
+        let (server, heard) = fork_like(10);
         assert!(says_hello(&server));
         create_through(&server, 3, &Character { name: "Spyro".into(), id: 16, variant: 0 }, &spyro).unwrap();
         // Made where Spyro is, who comes off first, as the window's Load
@@ -1546,10 +1618,8 @@ mod tests {
         assert_eq!(named(&slots, &list())[3], "King Pen");
         clear_through(&server, 3).unwrap();
         clear_through(&server, 3).unwrap();
-        assert!(hush_through(&server, true));
-        assert!(hush_through(&server, false));
 
-        let heard: Vec<String> = heard.iter().take(12).collect();
+        let heard: Vec<String> = heard.iter().take(10).collect();
         let (spyro, king_pen) = (spyro.to_str().unwrap(), king_pen.to_str().unwrap());
         let said = [
             "hello".to_string(),
@@ -1562,8 +1632,6 @@ mod tests {
             "status".to_string(),
             "remove 3".to_string(),
             "remove 3".to_string(),
-            "hush on".to_string(),
-            "hush off".to_string(),
         ];
         assert_eq!(heard, said);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1581,8 +1649,53 @@ mod tests {
         let gone = nobody();
         assert_eq!(load_through(&gone, 0, &notes), Err(NOT_ANSWERING.to_string()));
         assert_eq!(clear_through(&gone, 0), Err(NOT_ANSWERING.to_string()));
-        assert!(!hush_through(&gone, true));
+        assert_eq!(deafen(&gone), Deaf::NotAtAll);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A build that has a portal server and answers `hush` alone, `timed` when
+    /// it takes a time as v2.6-3 does.
+    fn hushing(timed: bool) -> (Server, mpsc::Receiver<String>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tell, heard) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let stream = stream.unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let line = line.trim_end().to_string();
+                let known = ["hush on", "hush off"].contains(&line.as_str()) || (timed && line == "hush on 5");
+                let _ = (&stream).write_all(if known { b"ok\n" } else { b"error invalid argument\n" });
+                if tell.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        (Server::new(port, SLOTS), heard)
+    }
+
+    // One test, since what is asked for is counted for the whole program.
+    #[test]
+    fn the_game_is_kept_deaf_for_as_long_as_a_menu_is_open() {
+        let again = Duration::from_millis(20);
+        let soon = Duration::from_secs(5);
+        let (server, heard) = hushing(true);
+        let port = server.port();
+        assert!(hush_through(server, true, again, || false));
+        for _ in 0..4 {
+            assert_eq!(heard.recv_timeout(soon).unwrap(), "hush on 5");
+        }
+        assert!(hush_through(Server::new(port, SLOTS), false, again, || false));
+        let rest: Vec<String> = std::iter::from_fn(|| heard.recv_timeout(again * 10).ok()).collect();
+        assert_eq!(rest.last().map(String::as_str), Some("hush off"), "nothing asked after it: {rest:?}");
+        assert_eq!(rest.iter().filter(|line| *line == "hush off").count(), 1);
+
+        // One before it is told once, in the words it knows.
+        let (server, heard) = hushing(false);
+        assert!(hush_through(server, true, again, || false));
+        let said: Vec<String> = std::iter::from_fn(|| heard.recv_timeout(again * 10).ok()).collect();
+        assert_eq!(said, ["hush on 5", "hush on"]);
     }
 
     #[test]

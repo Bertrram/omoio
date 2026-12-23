@@ -22,6 +22,9 @@ use std::path::{Path, PathBuf};
 /// A section and key, joined as the settings sheet keys every setting.
 const SEP: char = '\n';
 
+/// The graphics API's key in the settings sheet.
+pub const GRAPHICS_API: &str = "Graphics\ngraphics_api";
+
 struct Offered {
     section: &'static str,
     key: &'static str,
@@ -200,6 +203,14 @@ fn value_of(lines: &[String], section: &str, key: &str) -> Option<String> {
     find(lines, section, key).and_then(|at| lines[at].split_once('=').map(|(_, value)| value.trim().to_string()))
 }
 
+/// The controller profile this game's profile names for a player, counted
+/// from 0: the game's own when there is one, else the one Cemu ships, as Cemu
+/// picks it (`GameProfile::Load`, GameProfile.cpp, v2.6).
+pub fn controller(install: &Path, title_id: &str, player: usize) -> Option<String> {
+    let lines = read_lines(&own_path(install, title_id)).or_else(|| read_lines(&shipped_path(install, title_id)))?;
+    value_of(&lines, "Controller", &format!("controller{}", player + 1)).filter(|name| !name.is_empty())
+}
+
 /// Sets `key` in `section`, adding the line at the end of the section, and
 /// the section at the end of the file, where they are missing.
 fn set(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
@@ -268,7 +279,11 @@ pub fn write(install: &Path, title_id: &str, title: &str, chosen: &Chosen) -> Re
         return Ok(());
     }
     let shipped = read_lines(&shipped_path(install, title_id)).unwrap_or_default();
-    let mut lines = read_lines(&own).unwrap_or_else(|| shipped.clone());
+    let mut lines = match read_lines(&own) {
+        Some(lines) => lines,
+        None if own.exists() => return Err("Couldn't read this game's settings, so nothing was changed.".to_string()),
+        None => shipped.clone(),
+    };
     if lines.is_empty() {
         lines.push(format!("# {title}"));
     }
@@ -280,10 +295,7 @@ pub fn write(install: &Path, title_id: &str, title: &str, chosen: &Chosen) -> Re
             (None, None) => remove(&mut lines, offered.section, offered.key),
         }
     }
-    if let Some(folder) = own.parent() {
-        std::fs::create_dir_all(folder).map_err(|_| "Couldn't save this game's settings.".to_string())?;
-    }
-    std::fs::write(&own, lines.join("\n") + "\n").map_err(|_| "Couldn't save this game's settings.".to_string())
+    crate::core::files::replace(&own, lines.join("\n") + "\n").map_err(|_| "Couldn't save this game's settings.".to_string())
 }
 
 #[cfg(test)]
@@ -326,7 +338,7 @@ mod tests {
         let text = std::fs::read_to_string(own_path(&install, ID)).unwrap();
         assert!(text.contains("cpuMode = Singlecore-Recompiler"), "{text}");
         assert!(text.contains("[Graphics]\ngraphics_api = 0"), "{text}");
-        assert_eq!(read(&install, ID), chosen(&[("Graphics\ngraphics_api", "OpenGL")]), "the shipped fix is no choice of ours");
+        assert_eq!(read(&install, ID), chosen(&[(GRAPHICS_API, "OpenGL")]), "the shipped fix is no choice of ours");
 
         write(&install, ID, "LEGO City Undercover", &chosen(&[("CPU\ncpuMode", "Auto")])).unwrap();
         let text = std::fs::read_to_string(own_path(&install, ID)).unwrap();

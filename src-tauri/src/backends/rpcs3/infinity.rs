@@ -451,7 +451,7 @@ fn kept_or_read(
     if let (Some(file), Some(keep)) = (file, keep) {
         let fresh = Kept { version: version.to_string(), whole: keep.whole, figures: keep.items };
         if let Ok(text) = serde_json::to_string(&fresh) {
-            let _ = std::fs::write(file, text);
+            let _ = crate::core::files::replace(file, text);
         }
     }
     offered.map(|items| Listed { items, whole })

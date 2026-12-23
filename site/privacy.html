@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#0b0f1c" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=4">
 </head>
 <body>
   <header class="top">
@@ -25,21 +25,42 @@
 
   <main class="page">
     <h1>Privacy</h1>
-    <p class="lede">Omoio has no accounts, no telemetry and no tracking. It never sends anything about you or your games to the people who make it.</p>
+    <p class="lede">Omoio has no accounts, no telemetry and no tracking. Your games, saves and settings are never sent to the people who make it. If you play with a friend, your two PCs connect to each other, and a small server of ours can help them meet.</p>
 
     <section class="section">
       <h2>What the app connects to</h2>
-      <p>Omoio only connects to the internet to fetch things for you. Each of these gets the ordinary details any download sends, such as your IP address, and nothing else from Omoio.</p>
+      <p>Unless you play with a friend, Omoio only connects to the internet to fetch things for you. Each of these gets the ordinary details any download sends, such as your IP address, and nothing else from Omoio.</p>
       <ul class="plain">
-        <li><strong>GitHub</strong>, to check for and download Omoio's own updates, Cemu, Cemu's graphic packs, and the small program that reads Skylanders pictures from your copy of the game.</li>
-        <li><strong>rpcs3.net</strong>, to download RPCS3 and to look up compatibility and community patches for PS3 games.</li>
+        <li><strong>GitHub</strong>, to check for and download Omoio's own updates, RPCS3, Cemu, Azahar, Cemu's graphic packs, and the small program that reads the figures' pictures from your copy of the game. Also the driver a PS3 game needs before a friend can join, only when you press the button for it.</li>
+        <li><strong>rpcs3.net</strong>, to look up compatibility and community patches for PS3 games.</li>
         <li><strong>The Cemu wiki</strong>, to look up how well Wii U games run.</li>
         <li><strong>dolphin-emu.org</strong>, to download Dolphin. Omoio switches off Dolphin's own update check and leaves its usage statistics off.</li>
         <li><strong>The Dolphin wiki</strong>, to look up how well Wii and GameCube games run.</li>
         <li><strong>Sony's update server</strong>, to check for and download official updates for PS3 games you have. It is asked about one game at a time, by its title ID.</li>
+        <li><strong>Microsoft</strong>, to download the Visual C++ runtime when an emulator needs it and your PC doesn't have it.</li>
         <li><strong>RAWG</strong>, only if you turn covers on and add your own key. It is sent game names to find their covers.</li>
       </ul>
-      <p>The PS3 firmware page and other links open in your own browser. Your library, saves, settings and logs stay on your computer, and logs are only shared if you attach one to a bug report yourself.</p>
+      <p>You can switch off automatic updates in Settings, for Omoio and for the emulators. If you turn on RetroAchievements for Wii and GameCube games, Dolphin connects to that service and you log in there. The PS3 firmware page and other links open in your own browser. Your library, saves, settings and logs stay on your computer, and logs are only shared if you attach one to a bug report yourself.</p>
+    </section>
+
+    <section class="section" id="friend">
+      <h2>Playing with a friend</h2>
+      <p>This is in beta, and it happens only when you invite a friend or join one.</p>
+      <p><strong>You and your friend see each other's internet address.</strong> The two PCs connect straight to each other, and that can't be done without it. An internet address can show roughly where you live and who your provider is, so only play with someone you know. Each of you also sees the name the other has typed in.</p>
+      <p><strong>Your friend sees and hears the game.</strong> Omoio sends the picture of the game's window and the sound of the emulator, and not the rest of your screen or your microphone. That includes anything the game shows, such as a name in a save. Your friend sends back what they press on their controller or keyboard. All of it is encrypted between the two PCs and doesn't pass through a server of ours.</p>
+      <h3>The server behind short codes</h3>
+      <p>A short code goes through a small server we run at Cloudflare, so the two PCs can find each other. It is out of it once they have.</p>
+      <ul class="plain">
+        <li><strong>What it sees:</strong> both internet addresses, that they used the same code, and when.</li>
+        <li><strong>What passes through it locked:</strong> your names, which game it is, and the addresses the PCs send each other. Only the two PCs have the key, and part of the code never reaches the server.</li>
+        <li><strong>What it keeps:</strong> nothing on disk. A code is in memory until it has been used or cancelled, and for about 10 minutes at most. To stop misuse it counts tries from each address for 10 minutes, with the address scrambled first.</li>
+        <li><strong>Logs:</strong> it writes none, and we have switched off Cloudflare's logs for it. What Cloudflare keeps for its own running is up to <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>.</li>
+      </ul>
+      <p>A long code doesn't use this server. You send it to your friend yourself, and they send one back. Each holds its sender's name and internet address, and yours the game's name too, so use a private chat.</p>
+      <h3>Finding your own address</h3>
+      <p>To play over the internet, with either kind of code, both PCs ask a public Cloudflare server what their internet address is. It gets that address and nothing else from Omoio. When you play over your own network, it isn't asked.</p>
+      <!-- [only if tried] [If your friend puts their own Skylanders on your portal, a copy of each figure file goes to your PC while it is on, and is deleted there once it is home again.] -->
+      <!-- [only if tried] [In a duel, the Skylanders Omoio lends are files on the host's PC only, and are deleted after the fight.] -->
     </section>
 
     <section class="section">

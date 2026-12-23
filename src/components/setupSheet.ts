@@ -1,357 +1,287 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
+  EMULATOR_OF,
   emulatorVersions,
   finishSetup,
   getAccount,
   getFirmwareVersion,
-  getRpcs3Version,
-  installCemu,
-  installDolphin,
-  installFirmware,
-  installRpcs3,
   listRegions,
   needsSetup,
-  onCemuInstallProgress,
-  onDolphinInstallProgress,
-  onRpcs3InstallProgress,
   setRegion,
   setUsername,
   type Console,
-  type InstallProgress,
-  type RegionChoice,
 } from "../api";
 import { store } from "../state";
+import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstalls } from "./emulatorInstall";
+import { chooseFirmware, FIRMWARE_BAR, firmwareFailed, openSonyPage } from "./firmware";
+import { icon } from "./icons";
+import { openImportSheet } from "./importSheet";
+import { row, select } from "./settingRow";
+import { openSheet } from "./sheet";
 
-/// Sony publishes the firmware free. We never fetch it: the user downloads the
-/// file themselves and points us at it, which is what RPCS3 does too.
-const SONY_FIRMWARE_PAGE =
-  "https://www.playstation.com/en-us/support/hardware/ps3/system-software/";
+/// What a step came to. One that is skipped turns up again in the library, in
+/// the card for what is left to set up.
+type Ended = "done" | "skipped";
 
-const STAGE: Record<InstallProgress["stage"], string> = {
-  checking: "Looking for the latest build",
-  runtime: "Installing Microsoft's Visual C++ runtime",
-  downloading: "Downloading",
-  verifying: "Checking the download",
-  extracting: "Unpacking",
-  done: "Done",
-};
-
-type Emulator = {
-  console: Console;
-  games: string;
+interface Step {
   name: string;
-  install: () => Promise<string>;
-  progress: (handler: (progress: InstallProgress) => void) => Promise<() => void>;
-};
-
-/// The consoles Omoio plays, each with the emulator it downloads for them.
-const EMULATORS: Emulator[] = [
-  { console: "ps3", games: "PS3 games", name: "RPCS3", install: installRpcs3, progress: onRpcs3InstallProgress },
-  { console: "wiiu", games: "Wii U games", name: "Cemu", install: installCemu, progress: onCemuInstallProgress },
-  {
-    console: "wii",
-    games: "Wii and GameCube games",
-    name: "Dolphin",
-    install: installDolphin,
-    progress: onDolphinInstallProgress,
-  },
-];
-
-/// Asked once, on the first run.
-///
-/// It does the work rather than listing it. Everything here was previously
-/// something the user had to discover on their own, after being turned away
-/// from the Play button with an instruction and no route.
-export async function openSetupIfNeeded(): Promise<void> {
-  if (!(await needsSetup())) return;
-
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
-
-  function close() {
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
-  }
-
-  await askWhoAndWhere(sheet);
-  for (const emulator of await askWhatToPlay(sheet)) {
-    await getEmulator(sheet, emulator);
-  }
-  await getFirmware(sheet);
-
-  await finishSetup();
-  close();
+  /// Only PS3 games need Sony's firmware, and the name and region are the
+  /// PS3's, so nobody else is asked for them.
+  ps3?: boolean;
+  run: (body: HTMLElement) => Promise<Ended>;
 }
 
-async function askWhoAndWhere(sheet: HTMLElement): Promise<void> {
+const installed = (kind: Console) => store.get().emulators?.some((one) => one.console === kind && one.version) ?? false;
+
+/// Asked once, on the first run. It does the work rather than listing it, a
+/// step at a time.
+export async function openSetupIfNeeded(): Promise<void> {
+  if (!(await needsSetup())) return;
+  store.setEmulators(await emulatorVersions());
+
+  const chosen = new Set<Console>();
+  const steps: Step[] = [
+    { name: "What you play", run: (body) => whatYouPlay(body, chosen) },
+    { name: "Emulators", run: (body) => emulators(body, chosen) },
+    { name: "PS3 firmware", ps3: true, run: firmware },
+    { name: "Name and region", ps3: true, run: nameAndRegion },
+    { name: "First game", run: (body) => firstGame(body, () => (importNext = true)) },
+  ];
+  let importNext = false;
+
+  // Left only by its own buttons.
+  const { sheet, close } = openSheet("Set up Omoio", () => {}, "setup");
+  sheet.setAttribute("aria-labelledby", "setup-h");
+  sheet.innerHTML = `<ol class="setup-steps"></ol><div class="setup-body"></div>`;
+  const list = sheet.querySelector<HTMLElement>(".setup-steps")!;
+  const body = sheet.querySelector<HTMLElement>(".setup-body")!;
+
+  const ended = new Map<Step, Ended>();
+  try {
+    for (const step of steps) {
+      // Without a PS3 game among them its two steps go once that is known.
+      if (step.ps3 && !chosen.has("ps3")) continue;
+      const shown = steps.filter((one) => !one.ps3 || ended.size === 0 || chosen.has("ps3"));
+      list.replaceChildren(...shown.map((one, at) => stepItem(one.name, at + 1, one === step ? "now" : ended.get(one))));
+      body.replaceChildren();
+      body.scrollTop = 0;
+      ended.set(step, await step.run(body));
+    }
+    await finishSetup();
+  } catch (err) {
+    // Asked again next time, which beats a sheet that can't be left.
+    console.error("Couldn't finish setting up:", err);
+    store.setNotice("Couldn't finish setting up. What is missing is listed here, and Omoio asks again next time it starts.");
+  }
+  close();
+  if (importNext) openImportSheet();
+}
+
+function stepItem(name: string, number: number, state?: "now" | Ended): HTMLElement {
+  const item = document.createElement("li");
+  if (state) item.className = state;
+  if (state === "now") item.setAttribute("aria-current", "step");
+  const mark = state === "done" ? `<span class="setup-n" role="img" aria-label="Done">${icon("check")}</span>` : `<span class="setup-n">${number}</span>`;
+  item.innerHTML = `${mark}<span>${name}</span>`;
+  if (state === "skipped") {
+    const said = document.createElement("span");
+    said.className = "setup-skipped";
+    said.textContent = "Skipped";
+    item.append(said);
+  }
+  return item;
+}
+
+/// The heading, a line under it, what the step is about and its buttons.
+/// Focus goes to the heading, so a new step is read out from its top.
+function show(body: HTMLElement, heading: string, line: string, middle: HTMLElement[], buttons: HTMLElement[]): void {
+  body.innerHTML = `<h2 class="setup-h" id="setup-h" tabindex="-1"></h2><p class="sheet-p"></p><div class="setup-mid"></div><div class="setup-foot"></div>`;
+  body.querySelector(".setup-h")!.textContent = heading;
+  body.querySelector(".sheet-p")!.textContent = line;
+  body.querySelector(".setup-mid")!.append(...middle);
+  body.querySelector(".setup-foot")!.append(...buttons);
+  body.querySelector<HTMLElement>(".setup-h")!.focus();
+}
+
+function action(label: string, look: "solid" | "ghost", run: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.className = `btn ${look}`;
+  button.textContent = label;
+  button.onclick = run;
+  return button;
+}
+
+/// Which consoles to play, and so which emulators to get. Only what is
+/// already installed is chosen beforehand, and without an emulator Omoio
+/// could start nothing, so at least one it has to be.
+function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
+  return new Promise((done) => {
+    const next = action("Continue", "solid", () => done("done"));
+    const picks = EMULATORS.map(({ console: kind, games }) => {
+      const pick = document.createElement("label");
+      pick.className = "pick";
+      pick.innerHTML = `<input type="checkbox"><span><span class="setting-k"></span><span class="setting-hint"></span></span>`;
+      pick.querySelector(".setting-k")!.textContent = games;
+      pick.querySelector(".setting-hint")!.textContent =
+        kind === "ps3" ? "Played with RPCS3. Also needs Sony's firmware, two steps on." : `Played with ${EMULATOR_OF[kind]}.`;
+      const box = pick.querySelector("input")!;
+      box.checked = installed(kind);
+      if (box.checked) chosen.add(kind);
+      box.onchange = () => {
+        if (box.checked) chosen.add(kind);
+        else chosen.delete(kind);
+        next.disabled = chosen.size === 0;
+      };
+      return pick;
+    });
+    next.disabled = chosen.size === 0;
+    show(body, "What do you want to play?", "Choose at least one. Omoio gets the emulator for each, and you can add more later.", picks, [next]);
+  });
+}
+
+/// The chosen emulators, all at once. They are Omoio's own downloads of
+/// official builds, so there is nothing more to decide and they start by
+/// themselves.
+function emulators(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
+  const wanted = EMULATORS.filter((one) => chosen.has(one.console));
+  const missing = wanted.map((one) => one.console).filter((kind) => !installed(kind));
+  if (missing.length === 0) return Promise.resolve("done");
+
+  return new Promise((done) => {
+    const rows = wanted.map(({ console: kind, games }) => {
+      const line = row(EMULATOR_OF[kind], `For ${games}`);
+      const ready = document.createElement("span");
+      ready.className = "install-said";
+      ready.textContent = "Installed";
+      const get = installer(kind, "Install");
+      line.right.append(ready, get);
+      return { kind, row: line.row, ready, get };
+    });
+
+    const next = action("", "solid", () => {
+      stopListening();
+      for (const kind of missing.filter(isInstalling)) void INSTALL[kind].cancel();
+      done(missing.every(installed) ? "done" : "skipped");
+    });
+    const refresh = () => {
+      const busy = missing.some(isInstalling);
+      next.textContent = busy ? "Skip for now" : "Continue";
+      next.className = `btn ${busy ? "ghost" : "solid"}`;
+      for (const { kind, ready, get } of rows) {
+        ready.classList.toggle("gone", !installed(kind));
+        get.classList.toggle("gone", installed(kind));
+      }
+    };
+    const stopListening = onInstalls(refresh);
+    missing.forEach((kind) => void installEmulator(kind));
+    show(
+      body,
+      wanted.length === 1 ? "Getting the emulator" : "Getting the emulators",
+      "Omoio downloads what is needed and keeps it up to date.",
+      rows.map((line) => line.row),
+      [next]
+    );
+    refresh();
+  });
+}
+
+/// Firmware is the one thing Omoio doesn't fetch. Sony publishes it free, the
+/// user downloads it and Omoio takes the file from there.
+async function firmware(body: HTMLElement): Promise<Ended> {
+  // RPCS3 does the installing.
+  if (!installed("ps3")) return "skipped";
+  if (await getFirmwareVersion()) return "done";
+
+  return new Promise((done) => {
+    const tasks = document.createElement("ol");
+    tasks.className = "setup-tasks";
+    tasks.innerHTML = `
+      <li><span>Download the file from Sony's page.</span><button class="small-btn">Open Sony's page</button></li>
+      <li><span>Show Omoio where it is. It is named PS3UPDAT.PUP.</span><button class="small-btn">Choose the file</button></li>
+    `;
+    const [sony, choose] = tasks.querySelectorAll("button");
+    const doing = document.createElement("div");
+    doing.setAttribute("role", "status");
+    sony.onclick = openSonyPage;
+    choose.onclick = async () => {
+      const added = await chooseFirmware(() => {
+        choose.disabled = true;
+        doing.innerHTML = FIRMWARE_BAR;
+      });
+      if (added) return done("done");
+      choose.disabled = false;
+      doing.innerHTML = `<div class="progress-error"></div>`;
+      doing.querySelector(".progress-error")!.textContent = firmwareFailed();
+    };
+    show(body, "PS3 firmware", "PS3 games need it. Sony publishes it free, and you download it yourself.", [tasks, doing], [
+      action("Skip for now", "ghost", () => done("skipped")),
+    ]);
+  });
+}
+
+async function nameAndRegion(body: HTMLElement): Promise<Ended> {
+  if (!installed("ps3")) return "skipped";
   const [account, regions] = await Promise.all([getAccount(), listRegions()]);
 
-  sheet.innerHTML = `
-    <div class="sheet-h">Before you play</div>
-    <div class="sheet-p">Both can be changed later in Settings.</div>
+  return new Promise((done) => {
+    const name = document.createElement("input");
+    name.className = "text-in";
+    name.maxLength = 16;
+    name.spellcheck = false;
+    name.value = account.username || "User";
+    name.setAttribute("aria-label", "Username");
+    const nameRow = row("Username", "The name PS3 games show for you.");
+    nameRow.right.append(name);
 
-    <div class="setting">
-      <div>
-        <div class="setting-k">Username</div>
-        <div class="setting-hint">The name games show for you.</div>
-      </div>
-      <div class="row-actions">
-        <input class="text-in" id="setup-name" maxlength="16" spellcheck="false">
-      </div>
-    </div>
+    const region = select(
+      regions.map((one) => ({ value: one.id, label: `${one.name} · ${one.language}` })),
+      account.region || "eu-en"
+    );
+    region.setAttribute("aria-label", "Region");
+    const regionRow = row("Region", "For PS3 games. Also their language, unless you pick one in Settings.");
+    regionRow.right.append(region);
 
-    <div class="setting">
-      <div>
-        <div class="setting-k">Region</div>
-        <div class="setting-hint">Sets the PS3's region, and the language its games start in unless a game language is picked in Settings. It doesn't change games for other consoles.</div>
-      </div>
-      <div class="row-actions">
-        <select class="select" id="setup-region"></select>
-      </div>
-    </div>
-
-    <div class="note plain" id="setup-note"></div>
-    <div class="sheet-actions">
-      <button class="btn solid" id="setup-next">Continue</button>
-    </div>
-  `;
-
-  const name = sheet.querySelector<HTMLInputElement>("#setup-name")!;
-  name.value = account.username || "User";
-
-  const region = sheet.querySelector<HTMLSelectElement>("#setup-region")!;
-  for (const choice of regions as RegionChoice[]) {
-    const option = document.createElement("option");
-    option.value = choice.id;
-    option.textContent = `${choice.name} · ${choice.language}`;
-    option.selected = choice.id === account.region;
-    region.appendChild(option);
-  }
-  if (!account.region) region.value = "eu-en";
-
-  const note = sheet.querySelector<HTMLElement>("#setup-note")!;
-  const next = sheet.querySelector<HTMLButtonElement>("#setup-next")!;
-
-  await new Promise<void>((done) => {
-    next.onclick = async () => {
+    let told = false;
+    const next = action("Continue", "solid", async () => {
       next.disabled = true;
       try {
         await setUsername(name.value);
-        // The region needs RPCS3's config, which may not exist yet on a fresh
-        // machine. Remembered and applied once the emulator is there.
-        pendingRegion = region.value;
-        done();
+        nameRow.say("");
       } catch (err) {
-        note.textContent = typeof err === "string" ? err : "Couldn't save that.";
+        nameRow.say(typeof err === "string" ? err : "Couldn't save that name.", name);
+        next.disabled = false;
+        name.focus();
+        return;
+      }
+      try {
+        if (!told) await setRegion(region.value);
+        done("done");
+      } catch (err) {
+        // RPCS3 may not have written its settings yet, and there is nothing
+        // the user could do about that here.
+        console.warn("Couldn't set the region:", err);
+        told = true;
+        regionRow.say("RPCS3 can't take a region until it has run a game. Pick it then in Settings, General.");
         next.disabled = false;
       }
-    };
+    });
+    show(body, "Name and region", "Both can be changed later in Settings.", [nameRow.row, regionRow.row], [next]);
   });
 }
 
-let pendingRegion = "";
-
-/// Which consoles to play, and so which emulators to download. Nothing is
-/// chosen for the user except what is already installed, and Omoio with no
-/// emulator could start nothing, so at least one it has to be.
-async function askWhatToPlay(sheet: HTMLElement): Promise<Emulator[]> {
-  const versions = await emulatorVersions();
-  // Dolphin answers for the Wii and the GameCube; its row is the Wii's.
-  const chosen = new Set<Console>(
-    versions
-      .filter((v) => v.version && EMULATORS.some((emulator) => emulator.console === v.console))
-      .map((v) => v.console)
-  );
-
-  sheet.innerHTML = `
-    <div class="sheet-h">What do you want to play?</div>
-    <div class="sheet-p">Choose at least one. Omoio downloads the emulator for each and keeps it up to date. You can add more later under Emulators.</div>
-    <div id="setup-emulators"></div>
-    <div class="sheet-actions">
-      <button class="btn solid" id="setup-next">Continue</button>
-    </div>
-  `;
-  const list = sheet.querySelector<HTMLElement>("#setup-emulators")!;
-  const next = sheet.querySelector<HTMLButtonElement>("#setup-next")!;
-  const refresh = () => {
-    next.disabled = chosen.size === 0;
-  };
-
-  for (const emulator of EMULATORS) {
-    const row = document.createElement("div");
-    row.className = "setting";
-    const left = document.createElement("div");
-    const games = document.createElement("div");
-    games.className = "setting-k";
-    games.textContent = emulator.games;
-    const with_ = document.createElement("div");
-    with_.className = "setting-hint";
-    with_.textContent = `With ${emulator.name}`;
-    left.append(games, with_);
-
-    const right = document.createElement("div");
-    right.className = "row-actions";
-    const toggle = document.createElement("button");
-    toggle.setAttribute("role", "switch");
-    toggle.setAttribute("aria-label", emulator.games);
-    toggle.innerHTML = `<span class="switch-dot"></span>`;
-    const paint = () => {
-      const on = chosen.has(emulator.console);
-      toggle.className = on ? "switch on" : "switch";
-      toggle.setAttribute("aria-checked", String(on));
-    };
-    toggle.onclick = () => {
-      if (chosen.has(emulator.console)) chosen.delete(emulator.console);
-      else chosen.add(emulator.console);
-      paint();
-      refresh();
-    };
-    paint();
-    right.appendChild(toggle);
-    row.append(left, right);
-    list.appendChild(row);
-  }
-  refresh();
-
-  await new Promise<void>((done) => {
-    next.onclick = () => {
-      if (chosen.size > 0) done();
-    };
-  });
-  return EMULATORS.filter((emulator) => chosen.has(emulator.console));
-}
-
-/// Downloads a chosen emulator without being asked again.
-///
-/// This is Omoio's own download of an official build, so there is nothing more
-/// for the user to decide. It shows what it is doing and can be skipped, but
-/// it starts on its own.
-async function getEmulator(sheet: HTMLElement, emulator: Emulator): Promise<void> {
-  const versions = await emulatorVersions();
-  if (versions.some((v) => v.console === emulator.console && v.version)) {
-    if (emulator.console === "ps3") await applyRegion();
-    return;
-  }
-
-  sheet.innerHTML = `
-    <div class="sheet-h"></div>
-    <div class="sheet-p">Omoio downloads it and manages it for you. Nothing to install by hand.</div>
-    <div class="progress-row" style="margin-top:14px">
-      <div class="progress-label">
-        <span id="setup-stage">Starting</span>
-        <span class="pct" id="setup-pct"></span>
-      </div>
-      <div class="progress"><div class="progress-fill indeterminate" id="setup-bar"></div></div>
-    </div>
-    <div class="note plain" id="setup-note"></div>
-    <div class="sheet-actions">
-      <button class="btn ghost" id="setup-skip">Skip for now</button>
-    </div>
-  `;
-  sheet.querySelector<HTMLElement>(".sheet-h")!.textContent = `Getting ${emulator.name}`;
-
-  const stage = sheet.querySelector<HTMLElement>("#setup-stage")!;
-  const pct = sheet.querySelector<HTMLElement>("#setup-pct")!;
-  const bar = sheet.querySelector<HTMLElement>("#setup-bar")!;
-  const note = sheet.querySelector<HTMLElement>("#setup-note")!;
-  const skip = sheet.querySelector<HTMLButtonElement>("#setup-skip")!;
-
-  const unlisten = await emulator.progress((p) => {
-    stage.textContent = STAGE[p.stage];
-    if (p.stage === "downloading" && p.total > 0) {
-      const done = Math.round((p.bytes / p.total) * 100);
-      pct.textContent = `${done}%`;
-      bar.classList.remove("indeterminate");
-      bar.style.width = `${done}%`;
-    } else {
-      pct.textContent = "";
-      bar.classList.add("indeterminate");
-      bar.style.width = "";
-    }
-  });
-
-  await new Promise<void>((done) => {
-    skip.onclick = () => done();
-    emulator
-      .install()
-      .then(async (version) => {
-        if (emulator.console === "ps3") {
-          store.setRpcs3Version(version);
-          await applyRegion();
-        }
-        done();
-      })
-      .catch(() => {
-        note.textContent = `Couldn't get ${emulator.name}. You can install it later from Emulators.`;
-        skip.textContent = "Continue";
-      });
-  });
-  unlisten();
-}
-
-/// The region is two lines in RPCS3's config, which only exists once the
-/// emulator does.
-async function applyRegion(): Promise<void> {
-  if (!pendingRegion) return;
-  try {
-    await setRegion(pendingRegion);
-  } catch {
-    // Settings can still set it; not worth stopping setup over.
-  }
-  pendingRegion = "";
-}
-
-/// Firmware is the one thing Omoio cannot fetch. Sony publishes it free, the
-/// user downloads it, and we take the file from there.
-async function getFirmware(sheet: HTMLElement): Promise<void> {
-  if (!(await getRpcs3Version())) return;
-  if (await getFirmwareVersion()) return;
-
-  sheet.innerHTML = `
-    <div class="sheet-h">PS3 firmware</div>
-    <div class="sheet-p">Games need it. Sony publishes it free, and you download the file yourself.</div>
-    <div class="note plain" id="setup-note"></div>
-    <div class="sheet-actions">
-      <button class="btn ghost" id="setup-skip">Skip for now</button>
-      <button class="btn ghost" id="setup-open">Open Sony's page</button>
-      <button class="btn solid" id="setup-pick">Choose the file</button>
-    </div>
-  `;
-
-  const note = sheet.querySelector<HTMLElement>("#setup-note")!;
-  const skip = sheet.querySelector<HTMLButtonElement>("#setup-skip")!;
-  const pick = sheet.querySelector<HTMLButtonElement>("#setup-pick")!;
-  sheet.querySelector<HTMLButtonElement>("#setup-open")!.onclick = () =>
-    openUrl(SONY_FIRMWARE_PAGE);
-
-  await new Promise<void>((done) => {
-    skip.onclick = () => done();
-    pick.onclick = async () => {
-      const picked = await open({
-        multiple: false,
-        directory: false,
-        title: "Choose the firmware file",
-        filters: [{ name: "PS3 firmware", extensions: ["PUP", "pup"] }],
-      });
-      if (typeof picked !== "string") return;
-
-      pick.disabled = true;
-      note.textContent = "Installing…";
-      try {
-        const version = await installFirmware(picked);
-        store.setFirmwareVersion(version);
-        done();
-      } catch (err) {
-        note.textContent =
-          typeof err === "string" ? err : "Couldn't read that firmware file.";
-        pick.disabled = false;
-      }
-    };
+function firstGame(body: HTMLElement, importIt: () => void): Promise<Ended> {
+  return new Promise((done) => {
+    show(
+      body,
+      "Your first game",
+      "Point Omoio at a game you already have: its folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.",
+      [],
+      [
+        action("Skip for now", "ghost", () => done("skipped")),
+        action("Import game", "solid", () => {
+          importIt();
+          done("done");
+        }),
+      ]
+    );
   });
 }

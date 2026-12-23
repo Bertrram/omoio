@@ -1,0 +1,553 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
+import {
+  skylandersCollection,
+  usedSkylanders,
+  villains as listVillains,
+  type CollectedFigure,
+  type FigureClass,
+  type FigureElement,
+  type FigureKind,
+  type SkylandersCollection,
+  type SkylandersGame,
+  type UsedSkylander,
+  type Villain,
+} from "../api";
+import { icon } from "../components/icons";
+import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
+import { upgradePath } from "../components/upgradePath";
+import { openUpgrades } from "../components/upgrades";
+import { image, node, svg } from "../menu/dom";
+import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "../menu/elements";
+import { KIND_MARKS } from "../menu/kinds";
+import { playTimeText, whenText } from "../playTime";
+import { dayOf, SKYLANDER_GAMES as GAMES, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderSort } from "../skylanders";
+import { emptyState } from "./view";
+
+/// Every Skylander there is, the ones the player has saved lit and with how
+/// far each has come, read from its own file. The files and pictures come
+/// from the player's own games.
+
+type Kept = "all" | "saved" | "not";
+type Section = "every" | FigureElement | Exclude<FigureKind, "character"> | "villain";
+
+/// One tile: a figure, or a villain of Trap Team's.
+interface Entry {
+  key: string;
+  name: string;
+  section: Section[];
+  tint: string;
+  picture: string | null;
+  /// Its icon, for one with no picture.
+  mark: string;
+  saved: boolean;
+  /// How far each of its files has come, by name, the most played first.
+  used: UsedSkylander[];
+  figure?: CollectedFigure;
+  villain?: Villain;
+}
+
+const CLASSES: Record<FigureClass, string> = {
+  giant: "Giant",
+  trap_master: "Trap Master",
+  mini: "Mini",
+  supercharger: "SuperCharger",
+  sensei: "Sensei",
+  villain_sensei: "Villain Sensei",
+};
+
+/// What is listed under "Also": what each is called in the rail, and one of
+/// them alone.
+const ALSO: [Exclude<FigureKind, "character"> | "villain", string, string][] = [
+  ["trap", "Traps", "Trap"],
+  ["villain", "Villains caught", "Villain"],
+  ["vehicle", "Vehicles", "Vehicle"],
+  ["item", "Items", "Item"],
+  ["adventure", "Adventure packs", "Adventure pack"],
+  ["trophy", "Racing trophies", "Racing trophy"],
+  ["crystal", "Creation Crystals", "Creation Crystal"],
+];
+
+let collection: SkylandersCollection | null = null;
+let entries: Entry[] = [];
+/// The figures could not be read at all, which is not the same as none.
+let unread = false;
+let query = "";
+let game: SkylandersGame | "" = "";
+let kept: Kept = "all";
+let section: Section = "every";
+let sort: SkylanderSort = "time";
+/// The tile open in the drawer, and which of its files.
+let open: string | null = null;
+let file: string | null = null;
+
+/// Its element's symbol, the game's own once Omoio has read it.
+function symbol(element: string): HTMLElement {
+  const spot = node("span", `fig-symbol tint-${element}`);
+  const picture = collection?.pictures[`element-${element}`];
+  if (picture) spot.style.maskImage = `url("${convertFileSrc(picture)}")`;
+  else spot.innerHTML = svg(ELEMENT_MARKS[element] ?? ELEMENT_MARKS.figure);
+  spot.classList.toggle("drawn", !picture);
+  return spot;
+}
+
+function kindMark(kind: (typeof ALSO)[number][0]): HTMLElement {
+  const mark = node("span", `fig-symbol drawn tint-${kind}`);
+  mark.innerHTML = svg(kind === "crystal" ? ELEMENT_MARKS.crystal : KIND_MARKS[kind]);
+  return mark;
+}
+
+function readEntries(found: SkylandersCollection, used: UsedSkylander[], villains: Villain[]): Entry[] {
+  const progress = new Map(used.map((each) => [each.name, each]));
+  const figures = found.figures.map(withKaos).map((figure): Entry => {
+    const files = figure.saved.flatMap(({ name }) => progress.get(name) ?? []);
+    files.sort((a, b) => (b.seconds ?? 0) - (a.seconds ?? 0));
+    const { kind, element } = figure;
+    const mark = kind === "crystal" ? ELEMENT_MARKS.crystal : (KIND_MARKS as Record<string, string>)[element === "kaos" ? "" : kind];
+    return {
+      key: `${figure.id}-${figure.variant}`,
+      name: figure.name,
+      section: kind === "character" ? ["every", ...(element ? [element] : [])] : [kind],
+      tint: element ?? (kind === "character" ? "none" : kind),
+      picture: figure.picture,
+      mark: mark ?? ELEMENT_MARKS[element ?? "figure"],
+      saved: figure.saved.length > 0,
+      used: files,
+      figure,
+    };
+  });
+  const caught = villains.map((villain, at): Entry => {
+    const own = found.pictures[`villain-${villain.id}`];
+    const loose = villain.caught && !villain.trap ? found.pictures[`villain-${villain.id}-loose`] : undefined;
+    return {
+      key: `villain-${villain.id}-${at}`,
+      name: villain.name,
+      section: ["villain"],
+      tint: villain.element ?? "kaos",
+      picture: loose ?? own ?? null,
+      mark: KIND_MARKS.villain,
+      saved: villain.caught,
+      used: [],
+      villain,
+    };
+  });
+  return [...figures, ...caught];
+}
+
+/// Whether the chosen game takes it, or any of the player's games when none
+/// is chosen. What is saved shows whichever games are in the library.
+function inGame(entry: Entry): boolean {
+  const mine = collection?.games ?? [];
+  if (entry.villain) return game ? game === "trapteam" : mine.includes("trapteam") || entry.saved;
+  const { games, saved } = entry.figure!;
+  return game ? games.includes(game) : saved.length > 0 || games.some((each) => mine.includes(each));
+}
+
+/// The best first, then the ones saved, then the rest from the oldest game.
+function inOrder(a: Entry, b: Entry): number {
+  const rank = ({ used: [best], figure, villain }: Entry): number => {
+    if (sort === "time") return -(best?.seconds ?? -1);
+    if (sort === "level") return -(best?.experience ?? -1);
+    if (sort === "used") return best?.last_used ? -dayOf(best.last_used).getTime() : 0;
+    if (sort === "element") return ELEMENTS.findIndex(([element]) => element === (figure ?? villain)?.element) + 1 || ELEMENTS.length + 1;
+    return 0;
+  };
+  const byWorth =
+    sort === "name" || sort === "element"
+      ? 0
+      : Number(b.saved) - Number(a.saved) || (b.figure?.games.length ?? 0) - (a.figure?.games.length ?? 0);
+  return rank(a) - rank(b) || byWorth || a.name.localeCompare(b.name);
+}
+
+function lastUsed({ last_used: day }: UsedSkylander): string | null {
+  return day && whenText(dayOf(day));
+}
+
+/// "Level 12 · 2 h 5 min".
+function progressText(used: UsedSkylander): string {
+  const time = used.seconds !== null && used.seconds >= 60 ? playTimeText(used.seconds) : null;
+  return [used.level && `Level ${used.level}`, time].filter(Boolean).join(" · ") || "Saved";
+}
+
+function tileFacts({ saved, used, villain }: Entry): string {
+  if (villain) return villain.trap ? `In ${villain.trap.name}` : villain.caught ? "Caught, not in a trap" : "Not caught yet";
+  if (!saved) return "Not saved yet";
+  return used[0] ? progressText(used[0]) : "Saved";
+}
+
+/// A swapper's bottom half has its top half's number and 1000 less.
+function otherHalf({ figure }: Entry): Entry | undefined {
+  if (!figure?.half) return undefined;
+  const key = `${figure.id + (figure.half === "top" ? -1000 : 1000)}-${figure.variant}`;
+  return entries.find((entry) => entry.key === key);
+}
+
+/// Its picture on its element's light, or its icon over a portal.
+function art(entry: Entry, className: string): HTMLElement {
+  const spot = node("span", `${className} tint-${entry.tint}${entry.saved ? "" : " not"}`);
+  const drawing = `<svg viewBox="0 0 100 100" aria-hidden="true"><ellipse class="ring" cx="50" cy="79" rx="31" ry="8.5"/><svg x="29" y="24" width="42" height="42" viewBox="0 0 24 24">${entry.mark}</svg></svg>`;
+  if (!entry.picture) {
+    spot.innerHTML = drawing;
+    return spot;
+  }
+  const picture = image(convertFileSrc(entry.picture));
+  picture.loading = "lazy";
+  picture.onerror = () => {
+    picture.remove();
+    spot.insertAdjacentHTML("afterbegin", drawing);
+  };
+  spot.append(picture);
+  // A swapper is a whole Skylander with its other half faint behind it. The
+  // two are drawn to meet only in one and the same game's pictures.
+  const other = otherHalf(entry)?.picture;
+  const folder = (path: string) => path.replace(/[^\\/]+$/, "");
+  if (other && folder(other) === folder(entry.picture)) {
+    const behind = image(convertFileSrc(other));
+    behind.loading = "lazy";
+    behind.className = "fig-other";
+    spot.prepend(behind);
+  }
+  return spot;
+}
+
+function tile(entry: Entry): HTMLButtonElement {
+  const made = node("button", `fig${entry.saved ? "" : " not"}`);
+  made.tabIndex = -1;
+  made.dataset.key = entry.key;
+  made.setAttribute("aria-pressed", String(entry.key === open));
+  const picture = art(entry, "fig-art");
+  if (entry.saved) picture.insertAdjacentHTML("beforeend", `<span class="fig-have">${icon("check")}</span>`);
+  made.append(picture, node("span", "fig-name", entry.name), node("span", "fig-facts", tileFacts(entry)));
+  made.title = entry.name;
+  made.onclick = () => show(entry.key === open ? null : entry);
+  return made;
+}
+
+/// The Skylander played the most, over everything else.
+function hero(entry: Entry): HTMLElement {
+  const best = entry.used[0];
+  const made = node("button", `fig-hero tint-${entry.tint}`);
+  const words = node("span", "fig-hero-words");
+  const facts = node("span", "fig-hero-facts");
+  const fact = (value: string, label: string) => {
+    const one = node("span", "", label);
+    one.prepend(node("b", "", value));
+    facts.append(one);
+  };
+  if (best.seconds !== null) fact(playTimeText(best.seconds), "played");
+  if (best.level !== null) {
+    const level = node("span", "", "Level");
+    level.append(node("b", "", String(best.level)));
+    facts.append(level);
+  }
+  if (best.gold !== null) fact(best.gold.toLocaleString(), "gold");
+  words.append(node("span", "fig-label", "Most played"), node("span", "fig-hero-name", best.nickname ?? entry.name), about(entry), facts);
+  made.append(words, art(entry, "fig-hero-art"));
+  made.onclick = () => show(entry);
+  return made;
+}
+
+/// Its element and what it is.
+function about({ figure, villain, tint }: Entry): HTMLElement {
+  const element = (figure ?? villain)?.element ?? null;
+  const line = node("span", `fig-about tint-${tint}`);
+  if (element) line.append(symbol(element), node("span", "fig-element", ELEMENT_NAMES.get(element)));
+  const kind = villain ? "Villain" : ALSO.find(([each]) => each === figure!.kind)?.[2];
+  const half = figure?.half && (figure.half === "top" ? "Top half" : "Bottom half");
+  const rest = [kind, figure?.class && CLASSES[figure.class], half, figure?.series && `Series ${figure.series}`].filter(Boolean);
+  if (rest.length > 0) line.append(node("span", "", rest.join(" · ")));
+  return line;
+}
+
+function facts(rows: [string, string][]): HTMLElement {
+  const list = node("dl", "fig-rows");
+  for (const [label, value] of rows) {
+    const row = node("div", "");
+    row.append(node("dt", "", label), node("dd", "", value));
+    list.append(row);
+  }
+  return list;
+}
+
+/// Everything about one: its picture large, how far it has come, its files
+/// and the games that take it.
+function details(entry: Entry): HTMLElement[] {
+  const { figure, villain } = entry;
+  const top = art(entry, "fig-big");
+  const other = otherHalf(entry);
+  const close = node("button", "d-close");
+  close.innerHTML = icon("x");
+  close.setAttribute("aria-label", "Close");
+  close.onclick = () => show(null);
+  top.append(close);
+
+  const body = node("div", "fig-body");
+  body.append(node("h2", "", entry.name), about(entry));
+  if (villain) {
+    const { trap } = villain;
+    body.append(
+      trap
+        ? facts([["Trap", trap.name], ...(trap.variant_form || trap.evolved ? [["Form", trap.evolved ? "Evolved" : "Variant"] as [string, string]] : [])])
+        : node("p", "fig-note", villain.caught ? "Caught before, and in none of your traps now." : "Not caught yet. Beat it in Trap Team with a trap of its element on the portal.")
+    );
+    return [top, body];
+  }
+
+  const { saved, games, nintendo_only: nintendo } = figure!;
+  const chosen = saved.find(({ name }) => name === file) ?? saved.find(({ name }) => name === entry.used[0]?.name) ?? saved[0];
+  const used = entry.used.find(({ name }) => name === chosen?.name);
+  if (used) {
+    const stats = node("div", "fig-stats");
+    for (const [label, value] of [
+      ["Level", used.level?.toString()],
+      ["Gold", used.gold?.toLocaleString()],
+      ["Played", used.seconds === null ? undefined : playTimeText(used.seconds)],
+    ]) {
+      if (!value) continue;
+      const stat = node("div", "");
+      stat.append(node("span", "fig-label", label), node("b", "", value));
+      stats.append(stat);
+    }
+    if (stats.childElementCount > 0) body.append(stats);
+    body.append(node("p", "fig-note", skylanderNote(used) ?? "Read from its saved figure. Omoio never changes it."));
+    const path = upgradePath(used);
+    if (path) {
+      const see = node("button", "small-btn wide", "Show upgrades");
+      see.onclick = () => void openUpgrades(root, used);
+      body.append(node("h3", "", "Upgrade path"), path, see);
+    }
+    const shown = new Set(["Level", "Gold", "Time played", "Last used"]);
+    const rest = skylanderFacts(used).filter(([label]) => !shown.has(label));
+    if (used.upgrades?.wow_pow) rest.push([figure!.class?.endsWith("sensei") ? "Sky-Chi" : "Wow Pow", "Bought"]);
+    const day = lastUsed(used);
+    if (day) rest.push(["Last on a portal", day[0].toUpperCase() + day.slice(1)]);
+    if (rest.length > 0) body.append(facts(rest));
+  } else if (saved.length === 0) {
+    body.append(node("p", "fig-note", "Not saved yet. Pick it in the portal menu while a game that takes it is running, and it is saved here."));
+  } else if (figure!.kind === "character") {
+    body.append(node("p", "fig-note", "Its level and time played show here once a game has saved to it."));
+  }
+
+  if (other) {
+    const swap = node("button", "small-btn wide", figure!.half === "top" ? "Show the bottom half" : "Show the top half");
+    swap.onclick = () => show(other);
+    body.append(swap);
+  }
+  if (saved.length > 0) {
+    const files = node("div", "fig-files");
+    for (const one of saved) {
+      const row = node("button", "fig-file");
+      const far = entry.used.find(({ name }) => name === one.name);
+      row.append(node("span", "fig-file-name", one.name), node("span", "", [far?.level && `Level ${far.level}`, whenText(new Date(one.at * 1000))].filter(Boolean).join(" · ")));
+      row.disabled = saved.length === 1;
+      if (saved.length > 1) row.setAttribute("aria-pressed", String(one === chosen));
+      row.onclick = () => {
+        file = one.name;
+        fillDrawer(entry);
+      };
+      files.append(row);
+    }
+    body.append(node("h3", "", saved.length === 1 ? "Saved figure" : "Saved figures"), files);
+  }
+  const works = node("div", "fig-games");
+  for (const each of games) {
+    const mine = collection!.games.includes(each);
+    const pill = node("span", mine ? "mine" : "", GAMES[each]);
+    if (mine) {
+      pill.insertAdjacentHTML("afterbegin", icon("check"));
+      pill.title = "In your library";
+    }
+    works.append(pill);
+  }
+  body.append(node("h3", "", nintendo ? "Works in, on the Wii U only" : "Works in"), works);
+  return [top, body];
+}
+
+function fillDrawer(entry: Entry): void {
+  const at = drawer.scrollTop;
+  drawer.setAttribute("aria-label", entry.name);
+  keepFocus(drawer, () => drawer.replaceChildren(...details(entry)));
+  drawer.scrollTop = at;
+}
+
+function show(entry: Entry | null): void {
+  if (entry?.key !== open) file = null;
+  const was = open;
+  open = entry?.key ?? null;
+  // Its button is about to go with the drawer. Past the drawer's last one the
+  // focus is on the page itself.
+  const at = document.activeElement;
+  const had = drawer.contains(at) || (!entry && was !== null && at === document.body);
+  if (entry) {
+    fillDrawer(entry);
+    drawer.scrollTop = 0;
+  }
+  drawer.classList.toggle("hidden", !entry);
+  root.classList.toggle("with-drawer", entry !== null);
+  for (const each of stage.querySelectorAll<HTMLElement>(".fig")) {
+    each.setAttribute("aria-pressed", String(each.dataset.key === open));
+  }
+  // The tiles are laid out anew beside the drawer, which can take the one
+  // picked, or the one just closed, off the screen.
+  const tile = stage.querySelector<HTMLElement>(`.fig[data-key="${CSS.escape(entry?.key ?? was ?? "")}"]`);
+  tile?.scrollIntoView({ block: "nearest" });
+  if (had) (entry ? drawer.querySelector<HTMLElement>(".d-close") : (tile ?? stage.querySelector<HTMLElement>('.fig[tabindex="0"]')))?.focus();
+}
+
+function drawRail(): void {
+  const here = entries.filter(inGame);
+  // A villain in two traps is one villain caught.
+  const count = (of: Section): [string, number] => {
+    const all = here.filter((entry) => entry.section.includes(of));
+    const each = (some: Entry[]) => new Set(some.map((entry) => entry.villain?.id ?? entry.key)).size;
+    return [`${each(all.filter((entry) => entry.saved))}/${each(all)}`, all.length];
+  };
+  const item = (of: Section, mark: HTMLElement | string, label: string) => {
+    const [text, any] = count(of);
+    if (any === 0 && of !== "every") return [];
+    return [
+      railItem(mark, label, text, of === section, () => {
+        section = of;
+        drawKept();
+        drawStage(true);
+      }),
+    ];
+  };
+  const elements = [...ELEMENTS, ["kaos", "Kaos"] as const].flatMap(([id, label]) => item(id, symbol(id), label));
+  const also = ALSO.flatMap(([kind, label]) => item(kind, kindMark(kind), label));
+  if (section !== "every" && count(section)[1] === 0) {
+    section = "every";
+    drawKept();
+  }
+  keepFocus(list, () =>
+    list.replaceChildren(
+      ...item("every", icon("layout-grid"), "Every element"),
+      ...(elements.length > 0 ? [node("div", "rail-h", "Elements"), ...elements] : []),
+      ...(also.length > 0 ? [node("div", "rail-h", "Also"), ...also] : [])
+    )
+  );
+  stopInRail(list.querySelector<HTMLElement>("[aria-current]") ?? undefined);
+}
+
+/// `top` for another set of tiles, which starts from its first.
+function drawStage(top: boolean): void {
+  const at = stage.scrollTop;
+  // A search from the first line looks through everything there is.
+  const wide = query !== "" && section === "every";
+  const here = entries.filter((entry) => inGame(entry) && (wide || entry.section.includes(section)));
+  const words = query.toLowerCase();
+  const shown = here
+    .filter((entry) => (kept === "all" || entry.saved === (kept === "saved")) && (!words || [entry.name, ...entry.used.map((each) => each.nickname ?? "")].some((name) => name.toLowerCase().includes(words))))
+    .sort(inOrder);
+
+  const saved = here.filter((entry) => entry.saved).length;
+  const seconds = here.flatMap((entry) => entry.used).reduce((sum, each) => sum + (each.seconds ?? 0), 0);
+  const title = section === "every" ? "Skylanders" : (ELEMENT_NAMES.get(section as FigureElement) ?? ALSO.find(([kind]) => kind === section)![1]);
+  // The Skylanders of the chosen game, whatever version of each was used.
+  const count = section === "every" ? collection?.used.find((each) => each.game === game) : undefined;
+  const said = words
+    ? `${shown.length} found`
+    : [here.length > 0 && `${saved} of ${here.length} ${section === "villain" ? "caught" : "saved"}`, count && `${count.used} of ${count.of} Skylanders used`, seconds >= 60 && `${playTimeText(seconds)} played`].filter(Boolean).join(" · ");
+  const head = stageHead(title, said);
+  // A villain and a piece keep no level or time to sort by.
+  if (here.length > 0 && (section === "every" || ELEMENT_NAMES.has(section as FigureElement))) {
+    head.append(
+      select("Sort", SKYLANDER_SORTS, sort, (next) => {
+        sort = next;
+        drawStage(true);
+      })
+    );
+  }
+
+  const grid = node("div", "figs");
+  grid.append(...shown.map(tile));
+  const stopInGrid = roving(grid);
+  stopInGrid(grid.querySelector<HTMLElement>('[aria-pressed="true"]') ?? (grid.firstElementChild as HTMLElement | null) ?? undefined);
+
+  const best = here
+    .filter((entry) => entry.used[0]?.seconds)
+    .reduce<Entry | null>((most, entry) => (!most || entry.used[0].seconds! > most.used[0].seconds! ? entry : most), null);
+  const parts: HTMLElement[] = [head];
+  if (best && !words && kept !== "not" && best.used[0].seconds! >= 60) parts.push(hero(best));
+  if (shown.length > 0) parts.push(grid);
+  else if (words) parts.push(emptyState(`No Skylanders match "${query}"`, section === "every" ? "Try a different name." : `This looks only under ${title}. Every element looks through them all.`));
+  else if (unread) parts.push(emptyState("Couldn't read your figures", "Go to another page and back to try again."));
+  else if (saved === 0 && kept !== "not")
+    parts.push(emptyState("No figures saved yet", "Open the portal menu in a Skylanders game and pick a character. It is saved here."));
+  else parts.push(emptyState("Every one is saved", "There is nothing here you don't have."));
+  keepFocus(stage, () => stage.replaceChildren(...parts));
+  stage.scrollTop = top ? 0 : at;
+}
+
+/// The games to choose between, once it is known which are in the library.
+function drawGames(): void {
+  const mine = collection!.games;
+  if (game && !mine.includes(game)) game = "";
+  gameSpot.replaceChildren();
+  if (mine.length < 2) return;
+  gameSpot.append(
+    select<SkylandersGame | "">("Game", [["", "Every game"], ...mine.map((each): [SkylandersGame, string] => [each, GAMES[each]])], game, (next) => {
+      game = next;
+      drawRail();
+      drawStage(true);
+    })
+  );
+}
+
+/// Which of them to show. A villain is caught rather than saved.
+function drawKept(): void {
+  const word = section === "villain" ? "caught" : "saved";
+  keptSpot.replaceChildren(
+    segmented<Kept>(
+      "Show",
+      [
+        ["all", "All"],
+        ["saved", word === "caught" ? "Caught" : "Saved"],
+        ["not", `Not ${word}`],
+      ],
+      kept,
+      (next) => {
+        kept = next;
+        drawStage(true);
+      }
+    )
+  );
+}
+
+let asked = 0;
+
+/// Read again each time the page comes up, since a game may have written to
+/// a figure. What is on the screen stays until the answer is there.
+async function arrived(): Promise<void> {
+  const ask = ++asked;
+  const [found, used, villains] = await Promise.all([
+    skylandersCollection().catch(() => null),
+    usedSkylanders().catch((): UsedSkylander[] => []),
+    listVillains().catch((): Villain[] => []),
+  ]);
+  if (ask !== asked) return;
+  unread = found === null;
+  collection = found ?? { games: [], used: [], figures: [], pictures: {} };
+  entries = readEntries(collection, used, villains);
+  drawGames();
+  drawRail();
+  drawStage(false);
+  const still = entries.find((entry) => entry.key === open);
+  if (still) fillDrawer(still);
+  else show(null);
+}
+
+const { root, head, list, stage, drawer } = place("skylanders", "Skylanders", () => void arrived(), () => show(null));
+const stopInRail = roving(list);
+const gameSpot = node("div", "rail-game");
+const keptSpot = node("div", "");
+head.append(
+  searchField("Search Skylanders", (text) => {
+    query = text;
+    drawStage(true);
+  }),
+  gameSpot,
+  keptSpot
+);
+drawKept();
+
+export const skylandersPlace = root;

@@ -34,6 +34,7 @@
 //! 2026, and in the SDL it builds with, SDL 3.4 at commit 829a65d.
 
 use super::keyboard::{self, Layout};
+use crate::core::files::replace;
 use crate::core::keys;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use std::collections::BTreeMap;
@@ -573,14 +574,14 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
     if !players.iter().all(usable) {
         return Err("Couldn't save the controller settings.".to_string());
     }
-    std::fs::create_dir_all(profile_dir(app, title_id)?).map_err(|e| e.to_string())?;
-    std::fs::write(profile_path(app, title_id)?, profile_text(players, &plugged(), &keyboard::layout_now()))
+    replace(&profile_path(app, title_id)?, profile_text(players, &plugged(), &keyboard::layout_now()))
         .map_err(|_| "Couldn't save the controller settings.".to_string())
 }
 
 /// Leaves the PS button bound to nothing on every pad in the profile RPCS3
 /// reads for `title_id` (`cfg_input::load`, pad_config.cpp lines 130 to
-/// 158): for a game with a toy whose menu opens on that button. RPCS3 opens
+/// 158): for a game with a toy whose menu opens on that button, and for any
+/// game with a friend in it. RPCS3 opens
 /// its own Home menu on any press bound to "PS Button" while a game runs
 /// (`pad_thread::operator()`, rpcs3/Input/pad_thread.cpp lines 701 to 742,
 /// RPCS3/rpcs3 10714e5, read 9 December 2026), and opening it tells the
@@ -601,8 +602,31 @@ pub fn leave_ps_button_to_omoio(app: &AppHandle, title_id: &str) {
     };
     let updated = without_ps_button(&text);
     if updated != text {
-        let _ = std::fs::write(path, updated);
+        let _ = replace(&path, updated);
     }
+}
+
+/// Whether RPCS3 plays this game with a controller setup picked in RPCS3
+/// itself, which Omoio doesn't write, so no friend would be heard in it. It
+/// reads a game's own profile first, then the one picked for the game, then
+/// the one picked for every game, and `Default`, Omoio's, when none is
+/// (`pad_thread::Init`, pad_thread.cpp lines 135 to 145, `cfg_input::load`,
+/// pad_config.cpp lines 302 to 330, and `cfg_input_configurations`,
+/// pad_config.h lines 239 to 250, RPCS3/rpcs3 master, read 23 December
+/// 2026).
+pub fn plays_on_another_setup(app: &AppHandle, title_id: &str) -> bool {
+    let picked = super::install_dir(app)
+        .and_then(|dir| {
+            let picks = dir.join("config").join("input_configs").join("active_input_configurations.yml");
+            std::fs::read_to_string(picks).map_err(|e| e.to_string())
+        })
+        .is_ok_and(|text| picks_another(&text, title_id));
+    picked && !profile_path(app, title_id).is_ok_and(|own| own.is_file())
+}
+
+fn picks_another(picks: &str, title_id: &str) -> bool {
+    let pick = |scope: &str| read_value(picks, scope).filter(|name| !name.is_empty());
+    pick(title_id).or_else(|| pick("global")).is_some_and(|name| name != "Default")
 }
 
 fn without_ps_button(profile: &str) -> String {
@@ -797,6 +821,47 @@ mod tests {
         assert_eq!(without_ps_button(&freed), freed);
         let windows = profile.replace('\n', "\r\n");
         assert_eq!(without_ps_button(&windows), freed.replace('\n', "\r\n"));
+    }
+
+    /// The players one start is given with a friend on the XInput slot
+    /// Windows gave their pad (controllers.rs, `for_this_start`).
+    #[test]
+    fn a_friend_on_a_plugged_in_pad_is_a_player_like_any_other() {
+        use crate::core::coop::turns::Way;
+        let friends = crate::pads::xinput_slot(2);
+        let host = [dualsense().pad, pad("XInput", "XInput Pad #1"), Pad::none(), Pad::none()].map(Player::on);
+        let devices = |players: &[Player]| -> Vec<(String, String)> {
+            let text = profile_text(players, &[dualsense()], &us);
+            sections(&without_ps_button(&text))
+                .iter()
+                .map(|section| {
+                    assert_eq!(read_value(section, "PS Button").as_deref(), Some(""));
+                    (read_value(section, "Handler").unwrap(), read_value(section, "Device").unwrap())
+                })
+                .collect()
+        };
+        let named = |handler: &str, device: &str| (handler.to_string(), device.to_string());
+        let nobody = named("Null", "");
+        let two = pad_layout::with_friend(&host, Way::Two, friends.clone());
+        assert_eq!(
+            devices(&two),
+            [named("DualSense", "DualSense Pad #1"), named("XInput", "XInput Pad #3"), nobody.clone(), nobody.clone()]
+        );
+        let turns = pad_layout::with_friend(&host, Way::Turns, friends);
+        assert_eq!(devices(&turns)[0], named("XInput", "XInput Pad #3"));
+        // The friend's own layout was applied on their PC.
+        let text = profile_text(&turns, &[dualsense()], &us);
+        assert!(text.contains("    Cross: \"A\"\n"));
+    }
+
+    #[test]
+    fn a_setup_picked_in_rpcs3_is_noticed() {
+        let picks = "Active Configurations:\n  global: Sofa\n  BLES01689: Default\n  BLES00001: \"\"\n";
+        assert!(!picks_another(picks, "BLES01689"));
+        assert!(picks_another(picks, "BLES00001"), "with none for the game, the one for every game");
+        assert!(picks_another(picks, "BLES99999"));
+        assert!(!picks_another("Active Configurations:\n  global: Default\n", "BLES01689"));
+        assert!(!picks_another("", "BLES01689"));
     }
 
     #[test]

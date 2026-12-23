@@ -1,0 +1,171 @@
+//! What Omoio's own pages are told about a session: `CoopState` with every
+//! `coop` event and from the `coop_state` command, and what the page with the
+//! friend's picture gets over its channel. The same as in
+//! src/coop/types.ts.
+//!
+//! These hold names, codes and passwords, so none is `Debug`.
+
+use super::stopped;
+use super::turns::{Turn, Way};
+use crate::core::console::Console;
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Who {
+    Host,
+    Friend,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Step {
+    #[default]
+    Idle,
+    /// The host waits for someone to use the code. Without `code`, it is
+    /// still being made.
+    Inviting,
+    /// Someone with the code waits to be let in.
+    Asked,
+    Connecting,
+    Ready,
+    Playing,
+    /// The line is gone and may come back.
+    Waiting,
+    Ending,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Line {
+    Good,
+    Slow,
+    Lost,
+}
+
+/// What the player can press under a problem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Can {
+    Swap,
+    Home,
+    Again,
+    /// A new short code.
+    Code,
+    /// A long code instead.
+    Long,
+}
+
+impl From<stopped::Can> for Can {
+    fn from(can: stopped::Can) -> Can {
+        match can {
+            stopped::Can::Code => Can::Code,
+            stopped::Can::Long => Can::Long,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Problem {
+    pub text: String,
+    pub can: Vec<Can>,
+}
+
+/// The session as this PC sees it. `default` is none at all.
+#[derive(Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoopState {
+    pub side: Option<Who>,
+    pub step: Step,
+    /// Set on the host from the start, on the friend once the host has said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub way: Option<Way>,
+    /// The other player's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub console: Option<Console>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The code to give the other player, short or long.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// Why the code before this one went, in words for the player.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_note: Option<String>,
+    /// What the friend's place in the game plays with, in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seat: Option<String>,
+    /// Who has the controller, in `Way::Turns` once the game runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<Turn>,
+    /// The friend asks for the controller.
+    pub asked: bool,
+    /// The friend can bring figures of their own.
+    pub figures: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<Line>,
+    /// From a press on the friend's pad to the picture that shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delay_ms: Option<u32>,
+    /// Whether a pad is held on each side right now, for its light.
+    pub friend_pad: bool,
+    pub host_pad: bool,
+    /// How long an invite still works, or how long a lost line is waited for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds_left: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<Problem>,
+}
+
+/// What Omoio tells the page with the host's picture in it.
+#[derive(Clone, Serialize)]
+#[serde(tag = "t", rename_all = "kebab-case")]
+pub enum ToPage {
+    Open { port: u16, epoch: u16, ufrag: String, pass: String, fingerprint: String },
+    Say { text: String },
+    Pad { bytes: [u8; 16] },
+    /// The player's menu button, or View with Menu: opens the card about the
+    /// session, or closes it.
+    Menu {},
+    /// What is in the player's hands, said before any `Pad` and at each
+    /// change: the kind of pad its buttons are to be named as, "keyboard", or
+    /// none once the controller is out. `opener` is the menu button's place
+    /// on it, such as "Guide".
+    Hands { family: Option<String>, opener: String },
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pages_read_it_as_it_is_written() {
+        assert_eq!(
+            serde_json::to_string(&CoopState::default()).unwrap(),
+            r#"{"side":null,"step":"idle","asked":false,"figures":false,"friendPad":false,"hostPad":false}"#
+        );
+        let full = CoopState {
+            side: Some(Who::Host),
+            step: Step::Waiting,
+            way: Some(Way::Turns),
+            code_note: Some("A".into()),
+            turn: Some(Turn::Friend),
+            line: Some(Line::Lost),
+            delay_ms: Some(42),
+            seconds_left: Some(57),
+            problem: Some(Problem { text: "B".into(), can: vec![Can::Swap, stopped::Can::Long.into()] }),
+            ..CoopState::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&full).unwrap(),
+            r#"{"side":"host","step":"waiting","way":"turns","codeNote":"A","turn":"friend","asked":false,"figures":false,"line":"lost","delayMs":42,"friendPad":false,"hostPad":false,"secondsLeft":57,"problem":{"text":"B","can":["swap","long"]}}"#
+        );
+        let pad = ToPage::Pad { bytes: [0; 16] };
+        assert_eq!(serde_json::to_string(&pad).unwrap(), r#"{"t":"pad","bytes":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"#);
+        assert_eq!(serde_json::to_string(&ToPage::Menu {}).unwrap(), r#"{"t":"menu"}"#);
+        let hands = ToPage::Hands { family: None, opener: "Guide".into() };
+        assert_eq!(serde_json::to_string(&hands).unwrap(), r#"{"t":"hands","family":null,"opener":"Guide"}"#);
+    }
+}

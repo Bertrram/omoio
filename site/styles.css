@@ -724,6 +724,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
 .page .lede { color: var(--text); }
 .page .section { padding-top: 40px; }
 .page .section h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+.page .section h3 { margin: 28px 0 0; font-size: 18px; line-height: 1.4; }
 .page .section p { margin: 12px 0 0; font-size: 17px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
 .plain { margin: 12px 0 0; padding-left: 20px; color: var(--text); font-size: 17px; line-height: 1.5; }
 .plain li { margin-top: 8px; }

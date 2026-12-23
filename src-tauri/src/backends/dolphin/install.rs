@@ -3,11 +3,13 @@
 //! folder, where it keeps everything of its own beside itself.
 
 use super::release;
+use crate::backends::processes;
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
@@ -69,26 +71,7 @@ pub fn running(app: &AppHandle) -> bool {
     [exe_path(app), tool_path(app)]
         .into_iter()
         .flatten()
-        .any(|exe| !copies(&exe).1.is_empty())
-}
-
-/// The processes running Omoio's Dolphin, by the file they were started
-/// from, the same way backends/rpcs3 finds RPCS3's.
-pub fn copies(exe: &Path) -> (sysinfo::System, Vec<sysinfo::Pid>) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
-    let ours = system
-        .processes()
-        .iter()
-        .filter(|(_, process)| process.exe().is_some_and(|own| own.as_os_str().eq_ignore_ascii_case(exe.as_os_str())))
-        .map(|(&pid, _)| pid)
-        .collect();
-    (system, ours)
+        .any(|exe| processes::running(&exe))
 }
 
 /// Downloads the release Omoio was checked against, checks it is that file,
@@ -103,11 +86,10 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let archive = dir.join(release::FILE);
 
-    let download = reqwest::Client::new()
-        .get(release::DOWNLOAD)
-        .header("User-Agent", "Omoio")
-        .send()
+    let request = crate::net::client().get(release::DOWNLOAD).header("User-Agent", "Omoio").send();
+    let download = or_cancelled(&cancel, request)
         .await
+        .ok_or("cancelled")?
         .map_err(|_| "Couldn't download Dolphin. Check your internet connection and try again.".to_string())?;
     if !download.status().is_success() {
         return Err("Dolphin's download server isn't handing it out right now. Try again in a while.".to_string());
@@ -117,12 +99,15 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     let mut stream = download.bytes_stream();
     let mut done: u64 = 0;
     let mut hasher = Sha256::new();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
+    loop {
+        let Some(next) = or_cancelled(&cancel, stream.next()).await else {
             drop(file);
             let _ = std::fs::remove_file(&archive);
             return Err("cancelled".to_string());
-        }
+        };
+        let Some(chunk) = next else {
+            break;
+        };
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         hasher.update(&chunk);
@@ -159,15 +144,15 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
 }
 
 /// The archive holds one folder, `Dolphin-x64`, around everything. It is
-/// dropped, so Dolphin.exe sits in Omoio's folder whatever the release. The
-/// archive carries nothing of the `User` folder, so settings and saves stay
-/// as they are through an update.
+/// dropped, so Dolphin.exe sits in Omoio's folder whatever the release.
+/// Nothing is ever unpacked into the `User` folder, so settings and saves
+/// stay as they are through an update or a second install.
 fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
     let top = dest.join(release::TOP_FOLDER);
     sevenz_rust2::decompress_file_with_extract_fn(archive, dest, |entry, reader, path| {
         // The library has already refused any name that climbs out of `dest`.
         match path.strip_prefix(&top) {
-            Ok(inner) if !inner.as_os_str().is_empty() => {
+            Ok(inner) if inner.components().next().is_some_and(|first| !first.as_os_str().eq_ignore_ascii_case("User")) => {
                 sevenz_rust2::default_entry_extract_fn(entry, reader, &dest.join(inner))
             }
             _ => Ok(true),
@@ -196,7 +181,7 @@ pub fn command(exe: &Path) -> std::process::Command {
 /// close first, as Omoio's Stop asks, so it writes out what it holds
 /// (`backends::close`), and ended if it doesn't.
 pub fn end_running(exe: &Path) {
-    let (system, ours) = copies(exe);
+    let (system, ours) = processes::copies(exe);
     for pid in &ours {
         if crate::backends::close(&super::WII, pid.as_u32()) {
             continue;
@@ -206,7 +191,7 @@ pub fn end_running(exe: &Path) {
         }
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ours.is_empty() && !copies(exe).1.is_empty() && std::time::Instant::now() < until {
+    while !ours.is_empty() && processes::running(exe) && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
@@ -214,6 +199,32 @@ pub fn end_running(exe: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpacking_again_replaces_the_program_and_leaves_the_users_folder() {
+        let root = std::env::temp_dir().join(format!("omoio-dolphin-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |at: &str, text: &str| {
+            let path = root.join(at);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("new/Dolphin-x64/Dolphin.exe", "new");
+        write("new/Dolphin-x64/user/GC/EUR/Card A/a.gci", "an empty card");
+        write("dolphin/Dolphin.exe", "broken");
+        write("dolphin/User/GC/EUR/Card A/a.gci", "level 20");
+        write("dolphin/User/Config/Dolphin.ini", "settings");
+        let archive = root.join("new.7z");
+        sevenz_rust2::compress_to_path(root.join("new"), &archive).unwrap();
+
+        unpack(&archive, &root.join("dolphin")).unwrap();
+
+        let read = |at: &str| std::fs::read_to_string(root.join("dolphin").join(at)).unwrap();
+        assert_eq!(read("Dolphin.exe"), "new");
+        assert_eq!(read("User/GC/EUR/Card A/a.gci"), "level 20");
+        assert_eq!(read("User/Config/Dolphin.ini"), "settings");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// Needs the release archive on disk, so it runs only by hand:
     /// `OMOIO_DOLPHIN_7Z=<dolphin-2609a-x64.7z> cargo test unpacks_the_release -- --ignored`

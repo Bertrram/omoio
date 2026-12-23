@@ -1,29 +1,17 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   EMULATOR_OF,
   listSessions,
   readOmoioLog,
   readSessionLog,
+  saveReport,
   sessionPrompt,
   type PlaySession,
 } from "../api";
+import { button, row, section } from "../components/settingRow";
+import { momentText, playTimeText } from "../playTime";
+import { logSettings } from "./settings";
 import { emptyState, type View } from "./view";
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-}
-
-function formatWhen(unixSeconds: string): string {
-  const at = new Date(Number(unixSeconds) * 1000);
-  if (Number.isNaN(at.getTime())) return "";
-  return at.toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 const ENDING: Record<PlaySession["ending"], { label: string; tone: string }> = {
   stopped: { label: "Stopped from Omoio", tone: "" },
@@ -37,6 +25,25 @@ async function copy(text: string, button: HTMLButtonElement, done: string): Prom
   const was = button.textContent;
   button.textContent = done;
   setTimeout(() => (button.textContent = was), 1600);
+}
+
+/// Asks where the report goes and writes it, saying on the button how it went.
+async function report(session: PlaySession | undefined, button: HTMLButtonElement): Promise<void> {
+  const to = await save({
+    title: "Save a report",
+    defaultPath: "Omoio report.txt",
+    filters: [{ name: "Text file", extensions: ["txt"] }],
+  });
+  if (!to) return;
+  button.disabled = true;
+  button.textContent = "Saving…";
+  try {
+    await saveReport(session?.log_file ?? null, to);
+    button.textContent = "Saved";
+  } catch (err) {
+    button.textContent = typeof err === "string" ? err : "Couldn't save the report.";
+  }
+  button.disabled = false;
 }
 
 function span(className: string, text: string): HTMLSpanElement {
@@ -55,9 +62,7 @@ function sessionCard(session: PlaySession): HTMLElement {
       <div>
         <div class="session-title"></div>
         <div class="session-meta">
-          <span class="id">${session.title_id}</span>
-          <span>· ${formatWhen(session.started)}</span>
-          <span>· played ${formatDuration(session.seconds)}</span>
+          <span class="id"></span> · ${momentText(Number(session.started))} · played ${playTimeText(session.seconds)}
         </div>
       </div>
       <span class="session-ending ${ending.tone}">${ending.label}</span>
@@ -66,10 +71,12 @@ function sessionCard(session: PlaySession): HTMLElement {
     <div class="row-actions">
       <button class="small-btn" data-act="prompt">Copy prompt for an AI</button>
       <button class="small-btn" data-act="log">Copy full log</button>
+      <button class="small-btn" data-act="report">Save a report</button>
       <button class="small-btn" data-act="show">Show errors</button>
     </div>
   `;
   card.querySelector<HTMLElement>(".session-title")!.textContent = session.title;
+  card.querySelector<HTMLElement>(".id")!.textContent = session.title_id;
 
   // Sessions kept before the console was recorded were all PS3 (api.ts).
   const emulator = EMULATOR_OF[session.console ?? "ps3"];
@@ -134,53 +141,57 @@ function sessionCard(session: PlaySession): HTMLElement {
     await copy(await readSessionLog(session.log_file), logButton, "Copied");
   };
 
+  const reportButton = card.querySelector<HTMLButtonElement>('[data-act="report"]')!;
+  reportButton.onclick = () => report(session, reportButton);
+
   return card;
 }
 
 /// Omoio's own log, omoio.log beside the sessions' logs: what Omoio saw of
 /// pads and portals, which no emulator's log holds.
 function omoioLogRow(): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "notice plain";
-  row.textContent = "Omoio's own log says which controllers it found and what it did on a portal. ";
-  const button = document.createElement("button");
-  button.className = "small-btn";
-  button.textContent = "Copy Omoio's log";
-  button.onclick = async () => {
-    await copy(await readOmoioLog().catch((why: string) => why), button, "Copied");
-  };
-  row.appendChild(button);
-  return row;
+  const { row: line, right } = row("Omoio's own log", "Which controllers it found and what it did on a portal.");
+  right.append(
+    button("Copy Omoio's log", async (b) => {
+      await copy(await readOmoioLog().catch((why: string) => why), b, "Copied");
+    })
+  );
+  return line;
+}
+
+/// For someone asking for help, who shouldn't have to know which log matters.
+function reportRow(latest: PlaySession | undefined): HTMLElement {
+  const { row: line, right } = row(
+    "Asking for help?",
+    `${
+      latest
+        ? "A report is one text file with your last session's log, Omoio's log, your versions and your hardware."
+        : "A report is one text file with Omoio's log, your versions and your hardware."
+    } Your name, your folders, internet addresses and anything that looks like a key are taken out of it.`
+  );
+  right.append(button("Save a report", (b) => report(latest, b)));
+  return line;
 }
 
 export async function renderLogs(): Promise<View> {
   const sessions = await listSessions();
 
   const content = document.createElement("div");
-  content.appendChild(omoioLogRow());
+  content.className = "hw";
+  content.append(section(null, reportRow(sessions[0]), ...(await logSettings()), omoioLogRow()));
   if (sessions.length === 0) {
-    content.appendChild(
+    content.append(
       emptyState(
         "Nothing recorded yet",
         "Play a game and Omoio keeps what the emulator said about it, so you can look into it afterwards."
       )
     );
   } else {
-    // The list can hold sessions from every emulator, so the note names none.
-    // RPCS3 starts its log afresh when it starts (it opens it with
-    // fs::rewrite, logs::file_writer in rpcs3/util/logs.cpp, v0.0.43-20267,
-    // commit ff91404b) and Cemu once a game loads (cemuLog_createLogFile in
-    // src/Cemu/Logging/CemuLogging.cpp opens log.txt with std::ios::out, and
-    // until something calls it the lines wait in memory; for a game that is
-    // InfoLog_TitleLoaded in src/Cafe/CafeSystem.cpp, Omoio's Cemu build
-    // v2.6-2, read 4 November 2026). Dolphin only adds to its log, so Omoio
-    // empties it before each game (backends/dolphin/log.rs).
-    const note = document.createElement("div");
-    note.className = "notice plain";
-    note.textContent =
-      "Each emulator's log starts afresh with every game. Omoio keeps a copy of every session so a crash is still there afterwards.";
-    content.appendChild(note);
-    sessions.forEach((session) => content.appendChild(sessionCard(session)));
+    const list = document.createElement("section");
+    list.className = "set";
+    list.innerHTML = "<h2>Sessions</h2>";
+    list.append(...sessions.map(sessionCard));
+    content.append(list);
   }
 
   const crashes = sessions.filter((s) => s.ending === "crashed").length;

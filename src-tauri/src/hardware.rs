@@ -1,3 +1,4 @@
+use crate::core::picture::Screen;
 use crate::core::types::{CpuInfo, DisplayInfo, GpuInfo, HardwareInfo, MemoryInfo};
 use sysinfo::System;
 use windows::core::PCWSTR;
@@ -14,6 +15,20 @@ pub fn detect() -> HardwareInfo {
         gpu: detect_gpu(),
         display: detect_display(),
     }
+}
+
+/// The screen Omoio's window is on, which a game opens on too, and the
+/// graphics card's memory. The main screen when the window's isn't known.
+/// `None` when Windows names no screen or no graphics card.
+pub fn screen(app: &tauri::AppHandle) -> Option<Screen> {
+    use tauri::Manager;
+    let graphics_memory = detect_gpu()?.dedicated_memory_bytes;
+    let on = app.get_webview_window("main").and_then(|window| window.current_monitor().ok().flatten());
+    let (width, height) = match on {
+        Some(monitor) => (monitor.size().width, monitor.size().height),
+        None => detect_display().map(|display| (display.width, display.height))?,
+    };
+    Some(Screen { width, height, graphics_memory })
 }
 
 fn detect_cpu_and_memory() -> (CpuInfo, MemoryInfo) {

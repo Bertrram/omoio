@@ -10,6 +10,7 @@
 //! the user says so for that one game, and then what was there is moved aside
 //! first, as restoring an RPCS3 backup does.
 
+use crate::core::files::move_folder;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
@@ -74,7 +75,7 @@ fn omoio_places(app: &AppHandle) -> Result<Places, String> {
     })
 }
 
-/// Where a save Omoio's Cemu had is moved before the user's replaces it.
+/// Where a save Omoio's Cemu had is copied before the user's replaces it.
 fn set_aside_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(super::install_dir(app)?.join("replaced-saves"))
 }
@@ -217,14 +218,13 @@ fn state(from: &Path, to_saves: &Path, title_id: &str) -> SaveState {
 const CANT_READ_THEIR_KEYS: &str = "Couldn't read your keys.txt, so your keys were left out. \
 Close any program that has it open, then choose the folder again.";
 
-/// A keys.txt `keys::plain_text` refuses that still holds keys, saved as
-/// ANSI with an accent in a comment or as UTF-16 with no mark, reads once
-/// it is saved again as UTF-8.
+/// A keys.txt `keys::keys_text` refuses that still holds keys, saved as
+/// UTF-16 with no mark, reads once it is saved again as UTF-8.
 const THEIR_KEYS_NOT_TEXT: &str = "Your keys.txt isn't plain text, so your keys were left out. \
 Save it as UTF-8 in Notepad, then choose the folder again.";
 
 /// The text of the user's keys.txt, read the way a keys file they add is
-/// read (`keys::plain_text`). Read as UTF-8 only, one saved as UTF-16
+/// read (`keys::keys_text`). Read as UTF-8 only, one saved as UTF-16
 /// showed no keys and no reason, and one with a byte order mark was turned
 /// down at line 1. None when their Cemu has no keys.txt.
 fn their_keys(file: &Path) -> Result<Option<String>, String> {
@@ -237,7 +237,7 @@ fn their_keys(file: &Path) -> Result<Option<String>, String> {
 
 /// `their_keys`, from the file's bytes, or why its keys are left out.
 fn their_keys_text(bytes: &[u8]) -> Result<String, String> {
-    let text = super::keys::plain_text(bytes).ok_or_else(|| THEIR_KEYS_NOT_TEXT.to_string())?;
+    let text = super::keys::keys_text(bytes).ok_or_else(|| THEIR_KEYS_NOT_TEXT.to_string())?;
     if let (_, Some(line)) = super::keys::read(&text) {
         return Err(format!(
             "Line {line} of your keys.txt isn't a key, so your keys were left out."
@@ -287,24 +287,25 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
     Ok(copied)
 }
 
+const COULDNT_COPY: &str = "Couldn't copy the saves. Nothing of yours was changed.";
+
 /// Copies a save in beside where it goes and then moves it into place, so a
-/// copy that stops part way never leaves half a save for Cemu to load.
+/// copy that stops part way never leaves half a save for Cemu to load. Only
+/// for a game Omoio's Cemu has no save for.
 fn put_in_place(from: &Path, there: &Path) -> Result<(), String> {
-    let couldnt = || "Couldn't copy the saves. Nothing of yours was changed.".to_string();
     let part = there.with_extension("omoio-part");
     let _ = std::fs::remove_dir_all(&part);
-    if copy_tree(from, &part).is_err() {
+    let placed = copy_tree(from, &part).map_err(|_| COULDNT_COPY.to_string()).and_then(|_| {
+        if there.exists() {
+            // An empty folder Cemu left.
+            let _ = std::fs::remove_dir_all(there);
+        }
+        move_folder(&part, there).map_err(|_| COULDNT_COPY.to_string())
+    });
+    if placed.is_err() {
         let _ = std::fs::remove_dir_all(&part);
-        return Err(couldnt());
     }
-    if there.exists() {
-        // An empty folder Cemu left. A save with files in it never gets here.
-        let _ = std::fs::remove_dir_all(there);
-    }
-    std::fs::rename(&part, there).map_err(|_| {
-        let _ = std::fs::remove_dir_all(&part);
-        couldnt()
-    })
+    placed
 }
 
 /// Adds the keys Omoio's Cemu lacks and copies the saves of games it has no
@@ -332,8 +333,17 @@ pub(super) fn bring(from: &Places, to: &Places) -> Result<Brought, String> {
 }
 
 /// Puts the user's save for one game in place of the one Omoio's Cemu has,
-/// which is moved into `aside` first, under the time and the title id.
-pub(super) fn replace(from: &Places, to: &Places, title_id: &str, aside: &Path, now: u64) -> Result<(), String> {
+/// which is copied into `aside` first, under the time and the title id. The
+/// swap is noted in `notes` (`saves::put_in`), so one Omoio ends in the
+/// middle of is finished later.
+pub(super) fn replace(
+    from: &Places,
+    to: &Places,
+    title_id: &str,
+    aside: &Path,
+    notes: &Path,
+    now: u64,
+) -> Result<(), String> {
     let title_id = title_id.to_ascii_lowercase();
     let ours = game_saves(&from.saves)
         .into_iter()
@@ -341,19 +351,24 @@ pub(super) fn replace(from: &Places, to: &Places, title_id: &str, aside: &Path, 
         .map(|(_, folder)| folder)
         .ok_or("Your Cemu has no save for that game any more.")?;
     let there = save_folder(&to.saves, &title_id);
-    if has_files(&there) {
-        let couldnt = || "Couldn't move Omoio's save aside, so it was left as it was.".to_string();
-        let held = aside.join(now.to_string());
-        let kept = held.join(&title_id);
-        std::fs::create_dir_all(&held).map_err(|_| couldnt())?;
-        // Renaming keeps it whole. Should the two be on different drives, it
-        // is copied and only then removed.
-        if std::fs::rename(&there, &kept).is_err() {
-            copy_tree(&there, &kept).map_err(|_| couldnt())?;
-            std::fs::remove_dir_all(&there).map_err(|_| couldnt())?;
-        }
+    let held = aside.join(now.to_string());
+    let kept = held.join(&title_id);
+    let not_kept = || {
+        let _ = std::fs::remove_dir_all(&kept);
+        // Only when nothing else is in them.
+        let _ = std::fs::remove_dir(&held).and_then(|()| std::fs::remove_dir(aside));
+    };
+    if copy_tree(&there, &kept).is_err() {
+        not_kept();
+        return Err("Couldn't copy Omoio's save aside, so it was left as it was.".to_string());
     }
-    put_in_place(&ours, &there)
+    crate::saves::put_in(notes, &ours, &there).map_err(|as_it_was| {
+        if as_it_was {
+            not_kept();
+            return COULDNT_COPY.to_string();
+        }
+        "Couldn't put your save in place. Omoio's is in the replaced-saves folder beside its Cemu.".to_string()
+    })
 }
 
 /// What the Cemu in the folder the user picked has to bring over.
@@ -373,7 +388,7 @@ pub fn replace_save(app: &AppHandle, picked: &str, title_id: &str) -> Result<(),
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    replace(&from, &omoio_places(app)?, title_id, &set_aside_dir(app)?, now)
+    replace(&from, &omoio_places(app)?, title_id, &set_aside_dir(app)?, &crate::saves::notes_dir(app)?, now)
 }
 
 #[cfg(test)]
@@ -573,19 +588,40 @@ mod tests {
         );
 
         let aside = scratch.0.join("Omoio").join("replaced-saves");
-        replace(&from, &to, GAME, &aside, 1_700_000_000).unwrap();
+        let notes = scratch.0.join("notes");
+        replace(&from, &to, GAME, &aside, &notes, 1_700_000_000).unwrap();
+        assert_eq!(std::fs::read_dir(&notes).unwrap().count(), 0, "nothing is left to finish");
         assert_eq!(read_save(&omoio_mlc, GAME), "theirs");
         let kept = aside.join("1700000000").join(GAME);
         assert_eq!(
             std::fs::read_to_string(kept.join("user").join("80000001").join("game.dat")).unwrap(),
             "omoio's",
-            "Omoio's save is moved aside, not lost"
+            "Omoio's save is kept aside, not lost"
         );
         assert_eq!(snapshot(&theirs), before, "the user's Cemu is only read");
         assert!(
-            replace(&from, &to, "0005000010000000", &aside, 1).is_err(),
+            replace(&from, &to, "0005000010000000", &aside, &notes, 1).is_err(),
             "no such save of theirs"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_save_that_cant_be_copied_in_leaves_omoios_where_it_was() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let scratch = Scratch::new("replace-fails");
+        let (_, from, to) = two_cemus(&scratch);
+        let mlc = to.saves.parent().unwrap().parent().unwrap();
+        save(mlc, GAME, "omoio's");
+        let theirs = save_folder(&from.saves, GAME).join("user").join("80000001").join("game.dat");
+        // As their Cemu holds it while the game runs.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&theirs).unwrap();
+        let aside = scratch.0.join("replaced-saves");
+        assert_eq!(replace(&from, &to, GAME, &aside, &scratch.0.join("notes"), 1).unwrap_err(), COULDNT_COPY);
+        drop(held);
+        assert_eq!(read_save(mlc, GAME), "omoio's");
+        assert!(!aside.exists(), "nothing is kept aside for nothing");
+        assert!(!save_folder(&to.saves, GAME).with_extension("omoio-part").exists());
     }
 
     #[test]
@@ -618,7 +654,7 @@ mod tests {
         let zip = b"PK\x03\x04\x14\x00\x00\x00\x08\x00";
         assert_eq!(their_keys_text(zip), Err(THEIR_KEYS_NOT_TEXT.to_string()));
         let ansi = [b"# caf\xE9\r\n".as_slice(), KEY.as_bytes()].concat();
-        assert_eq!(their_keys_text(&ansi), Err(THEIR_KEYS_NOT_TEXT.to_string()), "ANSI");
+        assert!(their_keys_text(&ansi).is_ok_and(|text| super::super::keys::read(&text).0 == [KEY]), "ANSI");
         assert!(their_keys_text(b"not a key\r\n").unwrap_err().contains("Line 1"));
     }
 

@@ -1,6 +1,6 @@
 [package]
 name = "omoio"
-version = "0.4.0"
+version = "0.5.0"
 description = "A game library for Windows that sets up and runs PS3 and Wii U games through RPCS3 and Cemu"
 authors = ["Bertram Bech"]
 license = "MIT"
@@ -21,6 +21,9 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+# Hands a second start of Omoio, a shortcut to a game or the icon pressed
+# again, to the Omoio already open. See start_game.rs.
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = "0.39"
@@ -28,28 +31,64 @@ sysinfo = "0.39"
 # whose widgets are not windows of their own. See backends/rpcs3/portal.rs.
 # The HID and device-setup pieces read pads the way Cemu's SDL does, to name
 # them in its profiles. See backends/cemu/sdl.rs. The registry and
-# ShellExecuteEx find and install the Visual C++ runtime the emulators need.
-# See vc_runtime.rs. Raw Input reads the keyboard and mouse while Cemu is in
+# ShellExecuteEx find and install the Visual C++ runtime the emulators need,
+# and WinTrust checks Microsoft signed it. See vc_runtime.rs. The same two,
+# with the device functions and DeviceIoControl, find, ask and install the
+# driver a friend's controller needs in a PS3 game. See pad_driver.rs. Raw
+# Input reads the keyboard and mouse while Cemu is in
 # front, for the pad Omoio plays it through. See raw_input.rs. The event log
 # says what Windows wrote down about an emulator that ended on its own. See
 # event_log.rs. Windows' own joystick functions say whether a controller is
-# plugged in that Omoio can't read. See pads.rs, `windows_lists`.
+# plugged in that Omoio can't read. See pads.rs, `windows_lists`. The clock
+# that stands still while the PC sleeps times a session. See session.rs.
+# Playing with a friend captures the game's window (Graphics Capture,
+# Direct3D 11), encodes it (Media Foundation), captures the emulator's sound
+# (Core Audio), lists this PC's networks (IP Helper) and reads a pasted code
+# (the clipboard). See coop/.
 windows = { version = "0.62", features = [
+    "Graphics_Capture",
+    "Graphics_DirectX_Direct3D11",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
     "Win32_Media_Multimedia",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
     "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
     "Win32_System_EventLog",
+    "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
     "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_System_WindowsProgramming",
     "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -59,7 +98,8 @@ windows = { version = "0.62", features = [
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
 sevenz-rust2 = "0.22"
 zip = "4"
-tokio = { version = "1", features = ["fs", "io-util"] }
+# The timers and the channel are for the short codes, see coop/meeting.rs.
+tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
 futures-util = "0.3"
 sha2 = "0.11"
 # RPCS3's patch file is real YAML: anchors, aliases, and the same key repeated
@@ -102,6 +142,39 @@ flate2 = "1.1"
 # Windows-1252, and it is turned into text with this. See
 # backends/dolphin/disc.rs.
 encoding_rs = "0.8"
+# Playing with a friend over the internet: WebRTC, the way browsers send
+# picture and sound to each other, since the friend's side is a WebView2
+# page. Its encryption is Windows' own (wincrypto), so no second crypto
+# library comes with it. See coop/peer.rs.
+str0m = { version = "0.26", default-features = false, features = ["wincrypto"] }
+# The game's sound for a friend, in Opus, the only good codec every browser
+# reads. It builds libopus 1.6.1 from source, which needs CMake: point the
+# CMAKE variable at cmake.exe where it isn't on PATH. See coop/sound.rs.
+opus = "0.4"
+# The codes two friends paste, and the signatures on what Omoio sends between
+# their PCs. All three are in the build already, hmac in an older version:
+# 0.13 is the first that takes sha2 0.11. See core/coop/.
+hmac = "0.13"
+getrandom = "0.4"
+base64 = "0.22"
+# The short codes: OPAQUE (RFC 9807), the exchange that turns five characters
+# into a strong key without giving whoever carries it a way to guess them. By
+# Kevin Lewi and Francois Garillot of Meta, MIT or Apache-2.0. NCC Group
+# audited 0.5.0 in 2021. No audit of 4.0.1 was found. It needs rand 0.8 and
+# sha2 0.10, so both are named here in those versions, sha2 beside our own.
+# aws-lc-rs, already in the build under rustls, locks the messages; without
+# prebuilt-nasm it asks for NASM on the PC that builds. Omoio must be built
+# with stable Rust: on nightly, curve25519-dalek may pick code that has a
+# published fault (RUSTSEC-2026-0620). See core/coop/meet.rs.
+opaque-ke = { version = "=4.0.1", default-features = false, features = ["ristretto255"] }
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+rand = { version = "0.8", default-features = false, features = ["getrandom"] }
+sha2-opaque = { package = "sha2", version = "0.10", default-features = false }
+
+# The tests of the short codes run the key exchange thousands of times, which
+# takes minutes when its sums aren't optimised.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

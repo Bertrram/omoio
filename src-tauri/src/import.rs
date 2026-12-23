@@ -5,7 +5,7 @@
 
 use crate::core::console::Console;
 use crate::core::import_warning::Imported;
-use crate::core::library::Game;
+use crate::core::library::{is_plain_id, Game};
 use crate::core::ps3_image;
 use crate::core::sfo::{Category, Sfo};
 use std::path::{Path, PathBuf};
@@ -49,7 +49,7 @@ impl std::fmt::Display for Error {
                 write!(f, "This is a game update, not a game. Import the game itself first.")
             }
             Self::NoTitleId => {
-                write!(f, "This dump is missing its title ID, so it can't be identified.")
+                write!(f, "This dump has no title ID Omoio can read, so it can't be identified.")
             }
             Self::UnreadableImage => {
                 write!(f, "Couldn't read PARAM.SFO in this disc image. The image may be incomplete.")
@@ -80,6 +80,11 @@ impl std::fmt::Display for Error {
             }
         }
     }
+}
+
+/// Whether a folder is itself a PS3 dump, not one a level above it.
+pub fn is_dump(folder: &Path) -> bool {
+    sfo_path(folder).is_some()
 }
 
 /// Where a dump keeps its PARAM.SFO. A disc dump puts it under PS3_GAME; an
@@ -182,7 +187,7 @@ fn find_dump_root(picked: &Path) -> Option<PathBuf> {
     let mut candidate = None;
     for entry in std::fs::read_dir(picked).ok()?.flatten() {
         let path = entry.path();
-        if path.is_dir() && sfo_path(&path).is_some() {
+        if path.is_dir() && !crate::archive::is_partial(&path) && sfo_path(&path).is_some() {
             // Only unambiguous when there is exactly one dump inside.
             if candidate.is_some() {
                 return None;
@@ -210,7 +215,7 @@ fn read_sfo(bytes: &[u8]) -> Result<(String, String, Option<String>), Error> {
         return Err(Error::IsAnUpdate);
     }
 
-    let title_id = sfo.title_id().ok_or(Error::NoTitleId)?.to_string();
+    let title_id = sfo.title_id().map(str::trim).filter(|id| is_plain_id(id)).ok_or(Error::NoTitleId)?.to_string();
     let title = sfo
         .title()
         .map(str::to_string)
@@ -345,7 +350,7 @@ pub(crate) fn directory_size(root: &Path) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     struct TempDir(PathBuf);
@@ -373,7 +378,7 @@ mod tests {
     }
 
     /// A PARAM.SFO with null-terminated text entries, matching real dumps.
-    fn sfo(entries: &[(&str, &str)]) -> Vec<u8> {
+    pub(crate) fn sfo(entries: &[(&str, &str)]) -> Vec<u8> {
         const HEADER: usize = 20;
         let (mut keys, mut data, mut index) = (Vec::new(), Vec::new(), Vec::new());
         for (key, value) in entries {
@@ -534,6 +539,15 @@ mod tests {
         let dir = TempDir::new("no-id");
         dir.write("PARAM.SFO", &sfo(&[("CATEGORY", "HG"), ("TITLE", "Save data")]));
         assert_eq!(identify(&dir.0).unwrap_err(), Error::NoTitleId);
+    }
+
+    #[test]
+    fn rejects_a_dump_whose_title_id_is_a_path_or_markup() {
+        for (n, id) in ["", "C:\\Users\\x", "\\\\host\\x", "..", "<img src=x>", "A\nB: \"C\""].into_iter().enumerate() {
+            let dir = TempDir::new(&format!("made-up-id-{n}"));
+            dir.write("PARAM.SFO", &sfo(&[("CATEGORY", "HG"), ("TITLE", "A game"), ("TITLE_ID", id)]));
+            assert_eq!(identify(&dir.0).unwrap_err(), Error::NoTitleId, "{id:?}");
+        }
     }
 
     #[test]
@@ -733,8 +747,9 @@ mod tests {
 const SCAN_DEPTH: usize = 4;
 
 /// Every dump under a folder, found by walking rather than by asking the user
-/// to point at each one: PS3 dumps, and files an emulator takes as a whole
-/// game, such as a Wii U .wua.
+/// to point at each one: folders an emulator takes as a game, and files one
+/// takes as a whole game, such as a Wii U .wua. Each is under the folder as
+/// it was picked.
 ///
 /// A folder that is itself a dump is not descended into: a game contains no
 /// other game, and `PS3_GAME` sitting inside would otherwise be offered twice.
@@ -744,14 +759,15 @@ pub fn find_dumps(
     found: &mut dyn FnMut(&Path),
 ) -> Vec<PathBuf> {
     let mut dumps = Vec::new();
+    let walked = crate::archive::extended_length(root);
     // Depth alongside each folder, so the walk stays iterative.
-    let mut stack = vec![(crate::archive::extended_length(root), 0usize)];
+    let mut stack = vec![(walked.clone(), 0usize)];
 
     while let Some((dir, depth)) = stack.pop() {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
-        if sfo_path(&dir).is_some() {
+        if crate::backends::is_game_folder(&dir) {
             found(&dir);
             dumps.push(dir);
             continue;
@@ -763,9 +779,15 @@ pub fn find_dumps(
             continue;
         };
         for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
             match entry.file_type() {
-                Ok(kind) if kind.is_dir() => stack.push((entry.path(), depth + 1)),
-                Ok(kind) if kind.is_file() && crate::backends::is_game_file(&entry.file_name().to_string_lossy()) => {
+                Ok(kind) if kind.is_dir() => {
+                    let path = entry.path();
+                    if !crate::archive::is_partial(&path) && name != crate::figure_pictures::COPY_BESIDE {
+                        stack.push((path, depth + 1));
+                    }
+                }
+                Ok(kind) if kind.is_file() && crate::backends::is_game_file(&name) => {
                     found(&entry.path());
                     dumps.push(entry.path());
                 }
@@ -777,18 +799,21 @@ pub fn find_dumps(
     // read_dir gives no order worth relying on, and a list that reshuffles
     // between scans reads as though something changed.
     dumps.sort();
-    dumps.into_iter().map(plain).collect()
+    dumps.into_iter().map(|dump| as_picked(root, &walked, dump)).collect()
 }
 
-/// Undoes the extended-length prefix.
+/// A path found under `walked`, put back under the folder as it was picked.
 ///
-/// The walk needs it to see past Windows' 260-character limit, but every path
-/// found underneath inherits it, and `\\?\C:\...` would then be what we store
-/// in the library, hand to the emulator, and show on screen.
-fn plain(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
-        Some(stripped) => PathBuf::from(stripped),
-        None => path,
+/// The walk needs the extended-length form to see past Windows' 260-character
+/// limit, but `\\?\C:\...`, or `\\?\UNC\nas\...` for a mapped drive, would
+/// then be what we store in the library, hand to the emulator, and show on
+/// screen.
+fn as_picked(root: &Path, walked: &Path, found: PathBuf) -> PathBuf {
+    match found.strip_prefix(walked) {
+        // Joined on, nothing would leave a slash at the end.
+        Ok(inside) if inside.as_os_str().is_empty() => root.to_path_buf(),
+        Ok(inside) => root.join(inside),
+        Err(_) => found,
     }
 }
 
@@ -879,6 +904,48 @@ mod scan_tests {
         assert_eq!(found.len(), 3, "{found:?}");
         assert!(found.iter().any(|path| path.ends_with("Game B.WUA")));
         assert!(found.iter().any(|path| path.ends_with("Game C.wua")));
+    }
+
+    #[test]
+    fn finds_unpacked_and_disc_image_games_for_the_other_consoles() {
+        let tree = Tree::new("others");
+        for part in ["code", "content", "meta"] {
+            tree.folder(&format!("Wii U/Game A/{part}"));
+        }
+        let discs: [(&str, usize, [u8; 4]); 2] = [
+            ("Wii/Game B/DATA/sys", 0x18, [0x5D, 0x1C, 0x9E, 0xA3]),
+            ("GameCube/Game C/sys", 0x1C, [0xC2, 0x33, 0x9F, 0x3D]),
+        ];
+        for (sys, at, console) in discs {
+            tree.folder(sys);
+            let mut boot = [0; 0x440];
+            boot[at..at + 4].copy_from_slice(&console);
+            std::fs::write(tree.0.join(sys).join("main.dol"), b"x").unwrap();
+            std::fs::write(tree.0.join(sys).join("boot.bin"), boot).unwrap();
+        }
+        std::fs::write(tree.0.join("Wii U").join("Game D.wux"), b"x").unwrap();
+        let found = scan(&tree.0);
+        let expected = ["GameCube/Game C", "Wii/Game B", "Wii U/Game A", "Wii U/Game D.wux"];
+        assert_eq!(found.len(), 4, "{found:?}");
+        assert!(expected.iter().all(|game| found.contains(&tree.0.join(Path::new(game)))), "{found:?}");
+    }
+
+    #[test]
+    fn passes_over_a_game_that_was_never_unpacked_whole() {
+        let tree = Tree::new("part");
+        tree.disc_dump("Game A.omoio-part");
+        tree.disc_dump(".omoio-picture-copy/Game B");
+        tree.disc_dump("Game C");
+        assert_eq!(scan(&tree.0), [tree.0.join("Game C")]);
+    }
+
+    #[test]
+    fn games_on_a_network_drive_keep_the_path_they_were_picked_by() {
+        let walked = Path::new(r"\\?\UNC\nas\games");
+        let found = || walked.join("PS3").join("Game A");
+        assert_eq!(as_picked(Path::new(r"\\nas\games"), walked, found()), Path::new(r"\\nas\games\PS3\Game A"));
+        assert_eq!(as_picked(Path::new("Z:\\"), walked, found()), Path::new("Z:\\PS3\\Game A"));
+        assert_eq!(as_picked(Path::new("Z:\\"), walked, walked.to_path_buf()), Path::new("Z:\\"));
     }
 
     #[test]

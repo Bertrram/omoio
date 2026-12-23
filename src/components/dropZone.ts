@@ -1,5 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { importDropped } from "./importSheet";
+import { icon } from "./icons";
+import { importDropped, importing } from "./importSheet";
 import { store } from "../state";
 
 /// Files dragged onto the window import the same way the Import button does.
@@ -12,11 +13,9 @@ export async function watchForDroppedGames(): Promise<void> {
   overlay.className = "drop-over";
   overlay.innerHTML = `
     <div class="drop-card">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-        <path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>
-      </svg>
+      ${icon("download")}
       <div class="drop-t">Drop to import</div>
-      <div class="drop-s">A game folder, a disc image, or a .7z or .zip archive.</div>
+      <div class="drop-s">A game folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.</div>
     </div>
   `;
   document.body.appendChild(overlay);
@@ -26,7 +25,8 @@ export async function watchForDroppedGames(): Promise<void> {
   await getCurrentWebview().onDragDropEvent((event) => {
     // Nothing is offered while a game is running: the window is the game's
     // picture then, and there is nowhere for this to land.
-    if (store.get().playing) return;
+    // Nor while something is being imported, which the window is showing.
+    if (store.get().playing || importing()) return;
 
     if (event.payload.type === "enter") {
       show(event.payload.paths.length > 0);

@@ -1,0 +1,160 @@
+import { skylandersCollection, usedSkylanders, type SkylandersCollection, type UsedSkylander } from "../api";
+import { upgradePath } from "../components/upgradePath";
+import { playTimeText } from "../playTime";
+import {
+  NO_SKYLANDERS,
+  SKYLANDER_GAMES,
+  SKYLANDER_SORTS,
+  SKYLANDERS_UNREAD,
+  skylanderElement,
+  skylanderFacts,
+  skylanderNote,
+  skylanderPicture,
+  sortSkylanders,
+  type SkylanderSort,
+} from "../skylanders";
+import { upgradesScreen } from "./upgrades";
+import { h, listPage, navButton, row, type Kit, type Screen } from "./kit";
+
+/// The Skylanders the player has used, and each one's own page.
+
+export function skylandersScreen(kit: Kit, cap: (input: string) => string): Screen {
+  let all: UsedSkylander[] | null = null;
+  /// How many of the Skylanders in the newest of the player's games, which
+  /// takes those of the older ones too, have been used.
+  let count: SkylandersCollection["used"][number] | undefined;
+  let state: "" | "reading" | "failed" = "";
+  let sort: SkylanderSort = "time";
+
+  const show = (next: SkylanderSort) => {
+    sort = next;
+    screen.left = undefined;
+    kit.redraw(screen);
+  };
+
+  const find = async () => {
+    state = "reading";
+    try {
+      [all, count] = await Promise.all([usedSkylanders(), skylandersCollection().then(({ used }) => used.slice(-1)[0]).catch(() => undefined)]);
+      state = "";
+    } catch {
+      state = "failed";
+    }
+    kit.redraw(screen);
+  };
+
+  const most = () => {
+    const best = all && sortSkylanders(all, "time")[0];
+    return best?.seconds ? best : null;
+  };
+
+  const screen: Screen = {
+    section: "home",
+    first: () => (!all?.length ? "sky:none" : most() ? "sky:most" : `sky:${sortSkylanders(all, sort)[0].name}`),
+    draw() {
+      const { page, list } = listPage("", "Skylanders");
+      if (state === "failed") {
+        list.append(row("sky:none", SKYLANDERS_UNREAD, "Try again", () => void find()));
+        return page;
+      }
+      if (!all) {
+        if (!state) void find();
+        list.append(h("div", "bp-quiet", "Reading…"));
+        return page;
+      }
+      if (all.length === 0) {
+        list.append(row("sky:none", NO_SKYLANDERS[0], "", undefined, NO_SKYLANDERS[1]));
+        return page;
+      }
+      const tabs = h("div", "bp-tabs");
+      tabs.innerHTML = cap("LB");
+      for (const [id, label] of SKYLANDER_SORTS) {
+        const tab = h("button", `bp-tab${id === sort ? " on" : ""}`, label);
+        tab.tabIndex = -1;
+        tab.onclick = () => show(id);
+        tabs.append(tab);
+      }
+      tabs.insertAdjacentHTML("beforeend", cap("RB"));
+      const head = page.querySelector(".bp-listpage-head")!;
+      head.classList.add("bp-library-head");
+      head.append(h("span", "bp-count", count ? `${count.used} of the ${count.of} in ${SKYLANDER_GAMES[count.game]} used` : `${all.length} used`), tabs);
+
+      const grid = h("div", "bp-figs");
+      grid.append(...sortSkylanders(all, sort).map((figure) => tile(kit, figure)));
+      const best = most();
+      list.replaceWith(...(best ? [hero(kit, best)] : []), grid);
+      return page;
+    },
+    tab(step) {
+      if (!all?.length) return;
+      const at = SKYLANDER_SORTS.findIndex(([id]) => id === sort);
+      show(SKYLANDER_SORTS[(at + step + SKYLANDER_SORTS.length) % SKYLANDER_SORTS.length][0]);
+    },
+    tabName: () => (all?.length ? "Sort" : null),
+  };
+  return screen;
+}
+
+function opens(className: string, key: string, kit: Kit, figure: UsedSkylander): HTMLButtonElement {
+  const made = navButton(`${className} tint-${figure.element ?? "none"}`, key, () => kit.open(skylanderScreen(kit, figure)), "sky");
+  made.dataset.hint = "Open";
+  return made;
+}
+
+function tile(kit: Kit, figure: UsedSkylander): HTMLElement {
+  const made = opens("bp-fig", `sky:${figure.name}`, kit, figure);
+  const far = [figure.level === null ? "" : `Level ${figure.level}`, figure.seconds === null ? "" : playTimeText(figure.seconds)];
+  made.append(skylanderPicture(figure), h("span", "bp-tile-name", figure.name), h("span", "bp-tile-meta", far.filter(Boolean).join(" · ")));
+  return made;
+}
+
+/// The Skylander played the most, over everything else as on the desktop.
+function hero(kit: Kit, figure: UsedSkylander): HTMLElement {
+  const made = opens("bp-fig-hero", "sky:most", kit, figure);
+  const words = h("span", "bp-fig-hero-words");
+  words.append(h("span", "bp-fig-label", "Most played"), h("span", "bp-spot-title", figure.nickname ?? figure.name), skylanderElement(figure), stats(figure));
+  made.append(words, skylanderPicture(figure));
+  return made;
+}
+
+function stats(figure: UsedSkylander): HTMLElement {
+  const made = h("span", "bp-fig-stats");
+  for (const [before, value, after] of [
+    ["", figure.seconds === null ? null : playTimeText(figure.seconds), "played"],
+    ["Level", figure.level?.toString(), ""],
+    ["", figure.gold?.toLocaleString(), "gold"],
+  ]) {
+    if (!value) continue;
+    const one = h("span");
+    one.append(before!, h("b", "", value), after!);
+    made.append(one);
+  }
+  return made;
+}
+
+function skylanderScreen(kit: Kit, figure: UsedSkylander): Screen {
+  const facts = skylanderFacts(figure).filter(([label]) => !["Level", "Gold", "Time played"].includes(label));
+  const path = upgradePath(figure);
+  return {
+    section: "home",
+    first: () => (path ? "upgrades" : facts[0] && `fact:${facts[0][0]}`),
+    draw() {
+      const page = h("div", `bp-screen bp-scroll bp-figure tint-${figure.element ?? "none"}`);
+      const side = h("div", "bp-figure-side");
+      side.append(h("div", "bp-listpage-over", "Skylanders"), h("h1", "bp-page-title", figure.name), skylanderElement(figure), stats(figure));
+      const note = skylanderNote(figure);
+      if (note) side.append(h("p", "bp-list-note", note));
+      if (path) {
+        const open = navButton("bp-btn", "upgrades", () => kit.open(upgradesScreen(kit, figure)));
+        open.textContent = "Show upgrades";
+        open.dataset.hint = "Open";
+        side.append(path, open);
+      }
+      const list = h("div", "bp-list");
+      list.append(...facts.map(([label, value]) => row(`fact:${label}`, label, value)));
+      side.append(list);
+      page.append(skylanderPicture(figure), side);
+      return page;
+    },
+  };
+}

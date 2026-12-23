@@ -5,13 +5,14 @@ pub mod controllers;
 mod dimensions;
 pub mod firmware;
 pub mod fixes;
+mod fps;
 pub mod game_config;
 mod image_copy;
 pub use image_copy::{encrypted as image_encrypted, ENCRYPTED as ENCRYPTED_IMAGE};
 pub mod graphics;
 #[cfg(windows)]
 mod infinity;
-mod keyboard;
+pub mod keyboard;
 pub mod launch;
 #[cfg(windows)]
 pub mod overlay;
@@ -20,10 +21,15 @@ pub mod patches;
 #[cfg(windows)]
 pub mod portal;
 pub mod portal_ipc;
+mod previous;
 pub mod saves;
+mod trophies;
 pub mod updates;
 
+use crate::core::library::is_plain_id;
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
+use crate::prepared_graphics::{folders_named, Prepared};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -53,6 +59,19 @@ struct Asset {
 pub fn install_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let local_data = app.path().local_data_dir().map_err(|e| e.to_string())?;
     Ok(local_data.join("Omoio").join("rpcs3"))
+}
+
+/// Every `shaders_cache` in the game's cache, which is what RPCS3's own
+/// Remove Shader Cache removes (`remove_shader_cache`,
+/// rpcs3qt/game_list_actions.cpp lines 1240 to 1288, RPCS3/rpcs3 c365ea7).
+/// The `ppu-` folders beside them are the game's own program made ready,
+/// which takes minutes, and stay.
+fn prepared_graphics(install: &Path, title_id: &str) -> Prepared {
+    if !is_plain_id(title_id) {
+        return Prepared::default();
+    }
+    let folder = install.join("cache");
+    Prepared { parts: folders_named(&folder.join(title_id), "shaders_cache"), folder }
 }
 
 fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -109,42 +128,12 @@ pub fn detect_version(app: &AppHandle) -> Option<String> {
     Some(version)
 }
 
-/// The processes running Omoio's RPCS3. It allows one copy of itself at a
+/// Whether Omoio's RPCS3 is running. It allows one copy of itself at a
 /// time: a second, even one asked only for `--version`, puts up a "Fatal
 /// Error" window over the game and waits there until someone presses OK, and
 /// whatever started it waits with it.
-fn copies(exe: &Path) -> (sysinfo::System, Vec<sysinfo::Pid>) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
-    // Compared with every link followed: Windows reports a running program
-    // by the path it found it at, and a folder on the way may be a link, as
-    // Omoio's own data folder is on one PC (seen 20 October 2026: Omoio took
-    // a running game's RPCS3 for none, started `rpcs3 --version` beside it to
-    // learn its version, and RPCS3 0.0.43-20351 met it with "Another instance
-    // of RPCS3 is running", which held the portal menu up).
-    let wanted = std::fs::canonicalize(exe).ok();
-    let same = |own: &Path| {
-        own.as_os_str().eq_ignore_ascii_case(exe.as_os_str())
-            || (own.file_name().zip(exe.file_name()).is_some_and(|(own, exe)| own.eq_ignore_ascii_case(exe))
-                && wanted.is_some()
-                && std::fs::canonicalize(own).ok() == wanted)
-    };
-    let ours = system
-        .processes()
-        .iter()
-        .filter(|(_, process)| process.exe().is_some_and(same))
-        .map(|(&pid, _)| pid)
-        .collect();
-    (system, ours)
-}
-
 fn running(exe: &Path) -> bool {
-    !copies(exe).1.is_empty()
+    super::processes::running(exe)
 }
 
 /// For anything that starts RPCS3 to do one job and waits for it, such as
@@ -161,7 +150,7 @@ pub fn refuse_while_running(app: &AppHandle) -> Result<(), String> {
 /// nothing to close it by. The new game would otherwise meet RPCS3's "Fatal
 /// Error" window. Starting a game ends the one before it anyway.
 fn end_running(exe: &Path) {
-    let (system, ours) = copies(exe);
+    let (system, ours) = super::processes::copies(exe);
     for pid in &ours {
         if let Some(process) = system.process(*pid) {
             process.kill();
@@ -242,7 +231,7 @@ fn version_from_archive(name: &str) -> Option<&str> {
 }
 
 pub async fn newest_version() -> Result<String, String> {
-    let release = latest_release(&reqwest::Client::new()).await?;
+    let release = latest_release(&crate::net::client()).await?;
     release
         .assets
         .iter()
@@ -252,7 +241,7 @@ pub async fn newest_version() -> Result<String, String> {
 }
 
 pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
-    let client = reqwest::Client::new();
+    let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
     let release = latest_release(&client).await?;
@@ -308,11 +297,21 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     // Its files are held open while it runs, and an update that met one part
     // way through would leave RPCS3 half old, half new.
     refuse_while_running(&app)?;
+    // The build to go back to, unless this one is only being put in again.
+    let before = detect_version(&app).filter(|now| version_from_archive(&archive.name) != Some(now));
     INSTALLING.store(true, Ordering::Relaxed);
     let _installing = Installing;
     let extract_dir = dest_dir.clone();
     let archive_path_clone = archive_path.clone();
     let unpacked = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(before) = before {
+            // An update goes on without a way back rather than not at all.
+            let kept = crate::archive::names(&archive_path_clone, crate::archive::Kind::SevenZip)
+                .and_then(|names| previous::keep(&extract_dir, &before, &names).map_err(|e| e.to_string()));
+            if let Err(why) = kept {
+                crate::omoio_log::line(&format!("RPCS3: couldn't keep {before} to go back to: {why}"));
+            }
+        }
         sevenz_rust2::decompress_file(&archive_path_clone, &extract_dir)
     })
     .await
@@ -326,6 +325,30 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     Ok(version)
 }
 
+/// The builds from before the one installed that can be put back, the newest
+/// first.
+pub fn previous_versions(app: &AppHandle) -> Vec<String> {
+    match (install_dir(app), detect_version(app)) {
+        (Ok(dir), Some(installed)) => previous::before(&dir, &installed),
+        _ => Vec::new(),
+    }
+}
+
+/// Puts one of `previous_versions` back, and gives the version RPCS3 is at.
+pub fn go_back(app: &AppHandle, version: &str) -> Result<String, String> {
+    refuse_while_running(app)?;
+    if !previous_versions(app).iter().any(|kept| kept == version) {
+        return Err("That RPCS3 isn't kept any more. Open Settings again to see which ones are.".to_string());
+    }
+    INSTALLING.store(true, Ordering::Relaxed);
+    let _installing = Installing;
+    previous::restore(&install_dir(app)?, version).map_err(|e| {
+        crate::omoio_log::line(&format!("RPCS3: couldn't go back: {e}"));
+        "Couldn't put the previous RPCS3 back. Try again, or reinstall RPCS3 to get the newest one.".to_string()
+    })?;
+    read_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
+}
+
 async fn download(
     client: &reqwest::Client,
     url: &str,
@@ -333,21 +356,17 @@ async fn download(
     app: &AppHandle,
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let response = client
-        .get(url)
-        .header("User-Agent", USER_AGENT)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    // Stopping isn't told apart here: the caller looks at `cancel` after.
+    let Some(response) = or_cancelled(cancel, client.get(url).header("User-Agent", USER_AGENT).send()).await else {
+        return Ok(());
+    };
+    let response = response.map_err(|e| e.to_string())?;
     let total = response.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(dest).await.map_err(|e| e.to_string())?;
     let mut downloaded: u64 = 0;
     let mut stream = response.bytes_stream();
 
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
-        }
+    while let Some(chunk) = or_cancelled(cancel, stream.next()).await.flatten() {
         let chunk = chunk.map_err(|e| e.to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         downloaded += chunk.len() as u64;
@@ -414,12 +433,17 @@ impl super::EmulatorBackend for Rpcs3 {
         Box::pin(newest_version())
     }
 
+    fn is_running(&self, app: &AppHandle) -> bool {
+        exe_path(app).is_ok_and(|exe| running(&exe))
+    }
+
     fn features(&self) -> crate::core::console::Features {
         crate::core::console::Features {
             updates: true,
             packs: true,
             settings: true,
             saves: true,
+            language: true,
             compatibility: true,
             portal: true,
             // Omoio switches RPCS3's background input off before each game.
@@ -437,14 +461,30 @@ impl super::EmulatorBackend for Rpcs3 {
         }
     }
 
-    /// RPCS3's portal server on for a Skylanders game and off for any other,
+    fn missing_file(&self, game: &crate::core::library::Game) -> Option<String> {
+        launch::missing_file(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &crate::core::library::Game) -> Prepared {
+        install_dir(app).map(|dir| prepared_graphics(&dir, &game.title_id)).unwrap_or_default()
+    }
+
+    /// RPCS3's portal server on for a Skylanders game, unless it is played on
+    /// the player's own portal (own_portal.rs), and off for any other,
     /// written before RPCS3 starts, which is when it reads it. A file that
     /// couldn't be written leaves the portal to RPCS3's windows, so the game
     /// starts all the same.
+    ///
+    /// A friend's pad is plugged in first: RPCS3 reads none that Omoio could
+    /// serve it, and a start without the friend is no start.
     fn prepare(&self, app: &AppHandle, game: &crate::core::library::Game) -> Result<(), String> {
-        let skylanders = crate::core::figures::is_skylanders(&game.title);
+        crate::coop::plug_in(app, &game.title_id)?;
+        let skylanders =
+            crate::core::figures::is_skylanders(&game.title) && !crate::own_portal::picked(app, &game.title_id);
         if exe_path(app)?.exists() {
-            let _ = portal_ipc::get_ready(&install_dir(app)?.join("config"), skylanders);
+            let config = install_dir(app)?.join("config");
+            let _ = portal_ipc::get_ready(&config, skylanders);
+            crate::fps_counter::prepare(app, &config.join("config.yml"), &fps::COUNTER);
         }
         #[cfg(windows)]
         if skylanders {
@@ -480,6 +520,10 @@ impl super::EmulatorBackend for Rpcs3 {
         file: &Path,
     ) -> Result<Vec<String>, String> {
         portal::create(pid, slot, character, file)
+    }
+
+    fn portal_is_quiet(&self, pid: u32) -> bool {
+        portal::is_quiet(pid)
     }
 
     fn toy_places(&self, pid: u32, toy: crate::core::toys::Toy) -> Result<Vec<String>, String> {
@@ -563,6 +607,10 @@ impl super::EmulatorBackend for Rpcs3 {
         portal::close_after_game(pid)
     }
 
+    fn first_start(&self, app: &AppHandle, title_id: &str) -> Option<String> {
+        launch::first_start(app, title_id).map(str::to_string)
+    }
+
     fn refused_start(&self, app: &AppHandle, since: std::time::SystemTime) -> Option<String> {
         launch::refused_image(app, since).map(str::to_string)
     }
@@ -638,7 +686,13 @@ impl super::EmulatorBackend for Rpcs3 {
                 .map(|(key, reason)| (key.to_string(), reason.to_string()))
                 .collect(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
+            picture: None,
+            smooth: None,
         })
+    }
+
+    fn picture(&self, app: &AppHandle, game: &crate::core::library::Game, screen: &crate::core::picture::Screen) -> Option<crate::core::picture::Picture> {
+        game_config::picture(app, &game.title_id, screen)
     }
 
     fn set_game_settings(
@@ -656,6 +710,22 @@ impl super::EmulatorBackend for Rpcs3 {
 
     fn save_folder(&self, app: &AppHandle, _game: &crate::core::library::Game, kept_as: &str) -> Option<PathBuf> {
         saves::folder(app, kept_as)
+    }
+
+    fn is_save_of(&self, game: &crate::core::library::Game, _kept_as: &str, save: &Path) -> bool {
+        saves::is_save_of(&game.title_id, save)
+    }
+
+    fn is_game_folder(&self, folder: &Path) -> bool {
+        crate::import::is_dump(folder)
+    }
+
+    fn trophies(&self, app: &AppHandle, game: &crate::core::library::Game) -> crate::core::trophies::Trophies {
+        trophies::read(app, game)
+    }
+
+    fn trophy_picture(&self, app: &AppHandle, game: &crate::core::library::Game, set: &str, trophy: u32) -> Option<Vec<u8>> {
+        trophies::picture(app, game, set, trophy)
     }
 
     fn recognises(&self, path: &Path) -> bool {
@@ -689,6 +759,30 @@ impl super::EmulatorBackend for Rpcs3 {
         players: &[crate::core::pad_layout::Player],
     ) -> Result<(), String> {
         controllers::write(app, title_id, players)
+    }
+
+    /// The driver a friend's pad needs isn't asked about here: the host is
+    /// offered it on the way in (pad_driver.rs).
+    fn takes_a_friend(
+        &self,
+        app: &AppHandle,
+        game: &crate::core::library::Game,
+        way: crate::core::coop::turns::Way,
+    ) -> Result<super::Seat, String> {
+        use crate::core::coop::turns::Way;
+        if self.detect_version(app).is_none() {
+            return Err("Install RPCS3 from the Emulators screen first.".to_string());
+        }
+        if controllers::plays_on_another_setup(app, &game.title_id) {
+            return Err("This game uses a controller setup made in RPCS3, so Omoio can't add your friend to it. \
+                        In RPCS3, open Pads and choose the setup called Default, then try again."
+                .to_string());
+        }
+        let plays_with = match way {
+            Way::Two => "Player 2 has a PS3 controller.",
+            Way::Turns => "You pass one PS3 controller between you.",
+        };
+        Ok(super::Seat { plays_with: plays_with.to_string() })
     }
 
     fn unfound_pad(&self, app: &AppHandle, title_id: &str) -> Option<String> {
@@ -816,6 +910,27 @@ impl super::EmulatorBackend for Rpcs3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_games_prepared_graphics_go_and_its_program_stays() {
+        let tree = crate::prepared_graphics::testing::Tree::new("rpcs3", &[
+            "cache/BLES01234/ppu-a-EBOOT.BIN/v7-kusa.obj.gz",
+            "cache/BLES01234/ppu-a-EBOOT.BIN/shaders_cache/raw/1.fp",
+            "cache/BLES01234/ppu-a-EBOOT.BIN/shaders_cache/pipelines/VK/v1.95/1.bin",
+            "cache/BLES01234/ppu-b-EBOOT.BIN/shaders_cache/raw/2.fp",
+            "cache/BLES09999/ppu-a-EBOOT.BIN/shaders_cache/raw/1.fp",
+            "cache/ppu-c-liblv2.sprx/v7.obj.gz",
+        ]);
+        for no_id in ["", "..", "BLES01234/..", "BLES0"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(prepared_graphics(&tree.0, "BLES01234").clear(), Ok(12));
+        assert_eq!(tree.left(), [
+            "cache/BLES01234/ppu-a-EBOOT.BIN/v7-kusa.obj.gz",
+            "cache/BLES09999/ppu-a-EBOOT.BIN/shaders_cache/raw/1.fp",
+            "cache/ppu-c-liblv2.sprx/v7.obj.gz",
+        ]);
+    }
 
     #[test]
     fn a_builds_version_is_read_from_its_archive_name() {

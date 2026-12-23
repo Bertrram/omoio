@@ -6,9 +6,8 @@
 //! real install rather than assumed. A backup keeps each user's part under
 //! the user's folder name.
 //!
-//! Only saves. Trophies sit under `trophy/NPWR00160_00`, keyed by a trophy
-//! identifier with no obvious link back to a title, and guessing at that
-//! mapping would either miss trophies or claim the wrong ones.
+//! Only saves. Trophies are kept apart, in `trophy/`, and are read in
+//! trophies.rs.
 
 use crate::backends::SaveFolder;
 use std::path::{Path, PathBuf};
@@ -25,6 +24,12 @@ pub fn folders(app: &AppHandle, title_id: &str) -> Vec<SaveFolder> {
 /// The folder a backup's part for the user `kept_as` goes back into.
 pub fn folder(app: &AppHandle, kept_as: &str) -> Option<PathBuf> {
     Some(home(app).ok()?.join(kept_as).join("savedata"))
+}
+
+/// A game's own folders all begin with its title id, which is how RPCS3
+/// groups saves and their variants.
+pub fn is_save_of(title_id: &str, save: &Path) -> bool {
+    save.is_dir() && save.file_name().is_some_and(|name| name.to_string_lossy().starts_with(title_id))
 }
 
 /// Every user's save folder that holds some of this game's saves.
@@ -45,10 +50,8 @@ fn folders_in(home: &Path, title_id: &str) -> Vec<SaveFolder> {
         };
         let mut mine: Vec<PathBuf> = saves
             .flatten()
-            // A game's own folders all begin with its title id, which is how
-            // RPCS3 groups saves and their variants.
-            .filter(|save| save.file_name().to_string_lossy().starts_with(title_id) && save.path().is_dir())
             .map(|save| save.path())
+            .filter(|save| is_save_of(title_id, save))
             .collect();
         if mine.is_empty() {
             continue;

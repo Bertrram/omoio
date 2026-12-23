@@ -2,9 +2,9 @@
 //!
 //! On the keyboard and mouse, moving the mouse turns the game's camera or
 //! aims, the way a stick does. The game's window sits inside Omoio's, with
-//! Omoio's sidebar and bar around it and other programs beyond, so a cursor
-//! free to wander would leave the game mid-turn, and a click meant as a
-//! shot would land in Omoio or another program. So while the game's window
+//! Omoio's bar above it and other programs beyond, so a cursor free to
+//! wander would leave the game mid-turn, and a click meant as a shot would
+//! land in Omoio or another program. So while the game's window
 //! is in front, the cursor is kept inside it with ClipCursor, and the moment
 //! anything else is in front, the portal menu, Big Picture or another
 //! program, it is let go. Omoio never brings anything to the front for this:

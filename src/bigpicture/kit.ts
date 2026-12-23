@@ -1,6 +1,8 @@
 /// What every Big Picture screen is built from, and what a screen may ask of
 /// Big Picture around it.
 
+import type { BigPictureText } from "../api";
+
 export type Section = "home" | "library" | "settings";
 
 export interface Screen {
@@ -25,12 +27,25 @@ export interface Question {
   title: string;
   text: string;
   confirm: string;
-  run: () => void;
+  /// Left out when there is only something to read, which has no Cancel.
+  run?: () => void;
+  /// What the other button says and does, in place of Cancel. Going back
+  /// still only closes the question.
+  other?: { label: string; run: () => void };
+  /// Whether a game starts from it, so the emulators aren't updated meanwhile.
+  starts?: boolean;
+  /// Whether the highlight starts on `confirm` rather than on Cancel: for
+  /// something to read before what was pressed goes on, with nothing to lose.
+  goesOn?: boolean;
+  /// The running game it is about. The question goes when that game stops.
+  about?: string;
 }
 
 export interface Choice {
   value: string;
   label: string;
+  /// A line under it that says what it is.
+  about?: string;
 }
 
 export interface Kit {
@@ -39,12 +54,15 @@ export interface Kit {
   /// keeping the highlight where it was.
   redraw(screen: Screen): void;
   ask(question: Question): void;
-  /// A list to choose from, the current one ticked. Null when backed out of.
-  pick(title: string, choices: Choice[], current: string): Promise<string | null>;
+  /// A list to choose from, the current one ticked, with what to know first
+  /// above it. Null when backed out of.
+  pick(title: string, choices: Choice[], current: string, note?: string): Promise<string | null>;
   /// The next button pressed, by place: on `device` if given, else on any
   /// pad. Null if none came.
   record(title: string, text: string, device?: string): Promise<string | null>;
   say(text: string): void;
+  /// Draws all of Big Picture at another text size.
+  resize(size: BigPictureText): void;
 }
 
 export function h<K extends keyof HTMLElementTagNameMap>(

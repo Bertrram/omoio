@@ -1,0 +1,140 @@
+//! A Skylanders game played on the player's own portal, in place of the one
+//! Omoio's menu fills. Chosen for one game in its settings sheet and kept in
+//! Omoio's settings, since no emulator has such a choice of its own.
+//!
+//! Every emulator Omoio runs can hand a game the real portal with USB id
+//! 1430:0150, the PlayStation, Wii and Wii U kind, through libusb:
+//!
+//! - RPCS3 has it on its list of devices to pass through, and makes its own
+//!   portal only when no real one was found (`device_allow_list` and
+//!   `perform_scan`, rpcs3/Emu/Cell/lv2/sys_usbd.cpp, build eee3f0f7).
+//! - Cemu looks for it first, and plugs its own in only when none is there
+//!   (`AttachDefaultBackends`, src/Cafe/OS/libs/nsyshid/
+//!   AttachDefaultBackends.cpp and Whitelist.cpp, v2.6-2).
+//! - Dolphin passes through what its settings list, and its own portal is a
+//!   switch (`USBScanner::AddNewDevices` and `AddEmulatedDevices`,
+//!   Core/IOS/USB/USBScanner.cpp, 2609a; backends/dolphin/mod.rs,
+//!   `own_portal_args`).
+//!
+//! All read on 22 December 2026, none tried with a real portal. So on RPCS3
+//! and Cemu a real portal that is plugged in is used whatever is chosen, and
+//! the hint says so. libusb needs the WinUSB driver on the portal, which the
+//! player puts there: Omoio never touches a driver.
+
+use crate::core::console::{Console, Features};
+use crate::core::figures::is_skylanders;
+use crate::core::game_settings::{Chosen, GameSettings, Setting};
+use crate::core::library::Game;
+use crate::core::settings::Settings;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::AppHandle;
+
+/// `OWN_PORTAL` in api.ts is the same key.
+const KEY: &str = "Controls\nPortal";
+const OWN: &str = "My own portal";
+const CHOICES: [&str; 2] = ["Omoio's portal", OWN];
+
+/// What the game's page and the menu's key say while a game is on it.
+pub const NOTE: &str =
+    "This game uses your own portal, so the portal menu is off. Put your figures on the portal, or change Portal under Settings.";
+
+/// Whether the running game was started on the player's own portal. The
+/// choice can change while a game runs, and the emulator read it as it
+/// started.
+static IN_THIS_GAME: AtomicBool = AtomicBool::new(false);
+
+fn offered(features: Features, game: &Game) -> bool {
+    features.portal && is_skylanders(&game.title)
+}
+
+fn option(console: Console) -> Setting {
+    let which = if console == Console::Wii {
+        ""
+    } else {
+        " While your own is plugged in, the game uses it whatever is chosen here, so unplug it to use Omoio's."
+    };
+    Setting {
+        key: KEY.to_string(),
+        group: "Controls".to_string(),
+        name: "Portal".to_string(),
+        label: "Portal".to_string(),
+        hint: format!(
+            "Left on default, it is Omoio's, which the portal menu fills. Your own has to be a portal for \
+             PlayStation, Wii or Wii U, plugged in before the game starts. An Xbox portal won't work. It also needs \
+             the WinUSB driver, which you install yourself with a program such as Zadig. Omoio never changes a \
+             driver.{which} This hasn't been tried with a real portal yet."
+        ),
+        kind: "choice".to_string(),
+        choices: &CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+fn kept(app: &AppHandle) -> Settings {
+    crate::commands::settings_path(app).map(|file| Settings::load(&file)).unwrap_or_default()
+}
+
+/// Whether this game is set to the player's own portal. Only a Skylanders
+/// game can be.
+pub fn picked(app: &AppHandle, title_id: &str) -> bool {
+    kept(app).portals.get(title_id).is_some_and(|choice| choice == OWN)
+}
+
+/// Notes down, as a game starts, which portal it is on.
+pub fn starting(app: &AppHandle, title_id: &str) {
+    IN_THIS_GAME.store(picked(app, title_id), Ordering::Relaxed);
+}
+
+pub fn in_this_game() -> bool {
+    IN_THIS_GAME.load(Ordering::Relaxed)
+}
+
+/// Adds the choice to what the game's emulator offers.
+pub fn add(app: &AppHandle, features: Features, game: &Game, settings: &mut GameSettings) {
+    if !offered(features, game) {
+        return;
+    }
+    settings.options.push(option(game.console));
+    if !settings.common_groups.iter().any(|group| group == "Controls") {
+        settings.common_groups.push("Controls".to_string());
+    }
+    if let Some(choice) = kept(app).portals.get(&game.title_id) {
+        settings.chosen.insert(KEY.to_string(), choice.clone());
+    }
+}
+
+/// Takes the choice out of what the sheet saves, so no emulator is handed
+/// it.
+pub fn take(chosen: &mut Chosen) -> Option<String> {
+    chosen.remove(KEY).filter(|choice| CHOICES.contains(&choice.as_str()))
+}
+
+/// Keeps the choice, or forgets it when it was put back on default.
+pub fn keep(app: &AppHandle, title_id: &str, choice: Option<String>) -> Result<(), String> {
+    if kept(app).portals.get(title_id) == choice.as_ref() {
+        return Ok(());
+    }
+    Settings::edit(&crate::commands::settings_path(app)?, |settings| match choice {
+        Some(choice) => settings.portals.insert(title_id.to_string(), choice),
+        None => settings.portals.remove(title_id),
+    })
+    .map_err(|_| "Couldn't save this game's settings.".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_choice_never_reaches_the_emulator() {
+        let mut chosen: Chosen = [(KEY.to_string(), OWN.to_string()), ("Video\nVSync".to_string(), "true".to_string())].into();
+        assert_eq!(take(&mut chosen).as_deref(), Some(OWN));
+        assert_eq!(chosen.len(), 1);
+        chosen.insert(KEY.to_string(), "Something else".to_string());
+        assert_eq!(take(&mut chosen), None);
+        assert_eq!(chosen.len(), 1);
+    }
+}

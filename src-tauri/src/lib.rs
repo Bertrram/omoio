@@ -1,36 +1,64 @@
 pub mod archive;
 pub mod covers;
+mod auto_saves;
 mod backends;
 mod big_picture;
+mod collection;
 mod commands;
 mod controllers;
+pub mod coop;
 mod cursor;
 mod dsu;
 pub mod core;
 mod event_log;
+mod figure_notes;
 mod hardware;
 mod keyboard_pad;
+mod leftovers;
 mod omoio_log;
+mod own_folders;
+mod own_portal;
+mod prepared_graphics;
 pub mod import;
+mod import_room;
+mod net;
+mod pad_battery;
+mod pad_driver;
 mod pads;
 mod figure_pictures;
+mod fps_counter;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
+mod report;
+mod runs;
 mod saves;
 pub mod session;
+mod signed;
 mod sony_pad;
+mod start_game;
 mod switch_pro;
 mod toy_menu;
+mod upgrades;
 mod vc_runtime;
+mod whats_new;
+mod window_place;
+#[cfg(test)]
+mod window_commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     omoio_log::say_if_start_fails();
     cursor::let_go_if_omoio_fails();
+    start_game::first();
     tauri::Builder::default()
+        // Before everything else, so a second Omoio ends before it touches
+        // anything the first one is using.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| start_game::again(app, &args)))
+        .plugin(omoio_log::starting())
         .manage(commands::InstallState::default())
         .manage(session::Session::default())
+        .manage(coop::Coop::default())
         // The game picture is a separate window sitting over ours, so it has to
         // be moved whenever ours is, and taken down when ours closes rather
         // than left running with nothing to sit on.
@@ -38,31 +66,63 @@ pub fn run() {
             use tauri::{Manager, WindowEvent};
             let app = window.app_handle();
             let session = app.state::<session::Session>();
+            if matches!(event, WindowEvent::CloseRequested { .. }) && window.label() == "main" {
+                window_place::keep(app);
+            }
             match event {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                     if let Some(main) = app.get_webview_window("main") {
                         session::place(&main, &session);
                     }
                 }
-                // An emulator asked to close is waited for before our window
-                // goes, since the game's picture sits on it, and the wait is
-                // off this thread, which draws the window. Both are out of
-                // sight meanwhile, as the user asked for them to go.
-                WindowEvent::CloseRequested { api, .. } if window.label() == "main" && session.stops_slowly() => {
+                // A running game is ended, and its play time and log are
+                // kept, before our window goes: the game's picture sits on
+                // it, and Omoio goes with it. Off this thread, which draws
+                // the window, since an emulator asked to close takes seconds.
+                // Both are out of sight meanwhile, as the user asked for
+                // them to go.
+                // Saves on their way are waited for in the same way, so none
+                // is left half in its place.
+                WindowEvent::CloseRequested { api, .. }
+                    if window.label() == "main"
+                        && (session.playing().is_some()
+                            || coop::is_on(app)
+                            || app.state::<commands::InstallState>().is_moving_saves()) =>
+                {
                     api.prevent_close();
-                    session.hide_game();
                     let _ = window.hide();
+                    start_game::closing();
                     let (handle, ours) = (app.clone(), window.clone());
                     std::thread::spawn(move || {
-                        handle.state::<session::Session>().stop();
-                        let _ = ours.destroy();
+                        // Off this thread too: the call waits on the
+                        // emulator's window, which may have hung.
+                        let game = handle.clone();
+                        std::thread::spawn(move || game.state::<session::Session>().hide_game());
+                        // The friend is told before the game goes.
+                        coop::close(&handle);
+                        session::end_game(&handle);
+                        session::finish_keeping();
+                        commands::wait_for_saves(&handle);
+                        // Started again before it was gone: it stays.
+                        if start_game::wanted_back() {
+                            let _ = ours.show();
+                            let _ = ours.set_focus();
+                            start_game::back(&handle);
+                        } else {
+                            let _ = ours.destroy();
+                        }
                     });
                 }
                 // Only for our main window: the portal menu's window closes
                 // as a game ends, and then the next game may already run.
+                // Its session is written here and now: Omoio ends right
+                // after. A close asked for over a game was seen to above.
                 WindowEvent::Destroyed if window.label() == "main" => {
-                    session.stop();
+                    coop::close(app);
+                    session::end_game(app);
+                    session::finish_keeping();
                 }
+                WindowEvent::Destroyed if window.label() == coop::VISIT => coop::visit_closed(app),
                 // Omoio's window came to the front, as Alt+Tab back to Omoio
                 // brings it. Over a game that fills the screen the game gets
                 // the front, since Omoio has nothing there to use. On Windows
@@ -75,14 +135,36 @@ pub fn run() {
                 _ => {}
             }
         })
+        // Trophy pictures lie in RPCS3's folder, in the game's own files or
+        // inside a disc image, so the page asks for each by name and gets
+        // its bytes, instead of a file copied out for it.
+        .register_asynchronous_uri_scheme_protocol("trophy", |context, request, responder| {
+            let app = context.app_handle().clone();
+            let address = request.uri().path().trim_start_matches('/').to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let picture = commands::trophy_picture(&app, &address);
+                let response = tauri::http::Response::builder()
+                    .status(if picture.is_some() { 200 } else { 404 })
+                    .header("Content-Type", "image/png");
+                if let Ok(response) = response.body(picture.unwrap_or_default()) {
+                    responder.respond(response);
+                }
+            });
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             omoio_log::opened();
+            // First, so Big Picture fills the screen Omoio was on.
+            window_place::restore(app.handle());
             #[cfg(desktop)]
-            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
             big_picture::start(app.handle());
             figure_pictures::tidy(app.handle());
+            commands::tidy_unpacking(app.handle());
+            commands::finish_moving_saves(app.handle());
+            own_folders::mark(app.handle());
+            controllers::put_back_left_behind(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -90,6 +172,8 @@ pub fn run() {
             commands::get_rpcs3_version,
             commands::install_rpcs3,
             commands::cancel_rpcs3_install,
+            commands::previous_rpcs3,
+            commands::go_back_rpcs3,
             commands::get_firmware_version,
             commands::install_firmware,
             commands::list_games,
@@ -100,14 +184,49 @@ pub fn run() {
             commands::game_warning,
             commands::launch_game,
             commands::launch_warning,
+            commands::asked_game,
+            commands::make_shortcut,
             commands::game_settings,
             commands::set_game_settings,
+            commands::set_picture,
+            commands::set_smooth,
+            coop::commands::coop_state,
+            coop::commands::coop_check,
+            coop::commands::coop_seated,
+            coop::commands::coop_hands,
+            coop::commands::coop_name,
+            coop::commands::coop_set_name,
+            coop::commands::coop_code,
+            coop::commands::coop_invite,
+            coop::commands::coop_paste_reply,
+            coop::commands::coop_let_in,
+            coop::commands::coop_dont,
+            coop::commands::coop_cancel,
+            coop::commands::coop_start_game,
+            coop::commands::coop_join,
+            coop::commands::coop_leave,
+            coop::commands::coop_turn,
+            coop::commands::coop_card,
+            coop::commands::coop_remove,
+            coop::commands::visit_open,
+            coop::commands::visit_key,
+            coop::commands::visit_answer,
+            coop::commands::visit_heard,
+            coop::commands::visit_line,
+            coop::commands::visit_ask_turn,
+            coop::commands::visit_give_back,
+            coop::commands::visit_leave,
+            pad_driver::driver_state,
+            pad_driver::driver_install,
+            pad_driver::driver_cancel,
             commands::stop_game,
             commands::playing_game,
+            commands::first_start,
             commands::set_game_fullscreen,
             commands::list_sessions,
             commands::read_session_log,
             commands::read_omoio_log,
+            commands::save_report,
             commands::late_pad_note,
             commands::session_prompt,
             commands::game_compatibility,
@@ -121,15 +240,23 @@ pub fn run() {
             commands::install_update,
             commands::cancel_update,
             commands::game_saves,
+            commands::game_trophies,
             commands::back_up_saves,
             commands::restore_saves,
             commands::forget_backup,
+            commands::keep_backup,
+            commands::prepared_graphics,
+            commands::clear_prepared_graphics,
+            commands::take_out_backup,
+            commands::bring_in_backup,
             commands::get_account,
             commands::list_regions,
             commands::set_username,
             commands::set_region,
             commands::list_languages,
             commands::set_game_language,
+            whats_new::whats_new_due,
+            whats_new::whats_new_seen,
             commands::needs_setup,
             commands::finish_setup,
             commands::pending_updates,
@@ -153,8 +280,14 @@ pub fn run() {
             commands::cancel_cemu_install,
             commands::install_dolphin,
             commands::cancel_dolphin_install,
+            commands::retro_achievements,
+            commands::set_retro_achievements,
+            commands::open_retro_achievements,
+            commands::install_azahar,
+            commands::cancel_azahar_install,
             commands::cemu_keys,
             commands::add_cemu_keys,
+            commands::use_opengl,
             commands::look_at_own_cemu,
             commands::bring_own_cemu,
             commands::replace_with_own_save,
@@ -163,13 +296,42 @@ pub fn run() {
             commands::portal_figures,
             commands::portal_load,
             commands::portal_clear,
+            commands::skylanders_collection,
+            commands::skylander_upgrades,
+            runs::game_modes,
+            runs::start_modes,
+            runs::modes_opening,
+            runs::modes_setup,
+            runs::run_here,
+            runs::run_start,
+            runs::run_read_code,
+            runs::run_do,
+            runs::run_put_on,
+            runs::run_put_other,
+            runs::run_went_on,
+            runs::run_make_ahead,
+            runs::run_move_here,
+            runs::run_keep,
+            runs::run_delete,
+            runs::run_save_picture,
+            runs::run_pictures,
             commands::figure_pictures,
             commands::get_figure_pictures,
             commands::stop_figure_pictures,
+            commands::used_skylanders,
             commands::figures,
             commands::villains,
             commands::add_figures,
             commands::delete_figure,
+            commands::figure_copies,
+            commands::restore_figure,
+            figure_notes::favourite_figure,
+            figure_notes::rename_figure,
+            figure_notes::start_figure_over,
+            figure_notes::swapper_pairs,
+            figure_notes::note_pair,
+            figure_notes::forget_pair,
+            figure_notes::last_figure,
             commands::close_portal_menu,
             commands::open_portal_menu,
             commands::portal_menu_family,
@@ -177,6 +339,7 @@ pub fn run() {
             commands::portal_game,
             commands::portal_made_figures,
             commands::pads_held,
+            commands::steam_running,
             commands::figure_characters,
             commands::portal_create,
             commands::portal_button,
@@ -194,6 +357,8 @@ pub fn run() {
             commands::toypad_lights,
             commands::get_settings,
             commands::set_start_fullscreen,
+            commands::set_copy_saves_after_play,
+            commands::set_show_fps,
             commands::set_keep_sessions,
             commands::get_places,
             commands::reveal_folder,
@@ -204,13 +369,23 @@ pub fn run() {
             commands::set_games_folder,
             commands::import_archive,
             commands::cancel_import,
+            commands::begin_import,
+            import_room::import_room,
+            commands::restart_blocked,
             commands::big_picture,
             commands::set_big_picture,
             commands::resume_game,
             commands::set_start_in_big_picture,
+            commands::set_big_picture_text,
+            commands::set_hide_menu_from_capture,
+            commands::set_toy_guide_seen,
             commands::set_auto_update,
             commands::set_auto_update_emulators,
+            commands::set_buttons_shown_as,
+            commands::set_show_skylanders,
+            commands::shows_skylanders,
             commands::pads_connected,
+            pad_battery::pad_batteries,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {

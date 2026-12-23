@@ -1,0 +1,11 @@
+# What the strip over a game played with a friend calls: who is there and whose
+# turn it is, and how the menu button is drawn.
+
+[[permission]]
+identifier = "strip-window"
+description = "What the strip over a game can ask for"
+commands.allow = [
+    "coop_state",
+    "portal_button",
+    "portal_menu_family",
+]

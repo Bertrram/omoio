@@ -1,14 +1,21 @@
 import "./styles/tokens.css";
+import "./styles/elements.css";
 import "./styles/portal.css";
+import "./styles/modes.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   cancelCommunity,
   closePortalMenu,
   deleteFigure,
+  favouriteFigure,
   figureCharacters,
+  figureCopies,
   figurePictures,
   figures as listFigures,
+  forgetPair,
+  lastFigure,
   latePadNote,
+  notePair,
   onCommunityProgress,
   onPortalMenu,
   portalClear,
@@ -20,9 +27,14 @@ import {
   portalMenuFamily,
   portalMenuNote,
   refreshCommunity,
+  renameFigure,
+  restoreFigure,
+  startFigureOver,
+  swapperPairs,
   villains as listVillains,
   type BattleClass,
   type Casing,
+  type Edition,
   type Figure,
   type FigureClass,
   type FigureElement,
@@ -30,17 +42,26 @@ import {
   type MadeFigures,
   type Movement,
   type Offer,
+  type RunMember,
   type SkylandersGame,
+  type SwapperPair,
   type Terrain,
   type Villain,
 } from "./api";
-import adventureIcon from "./icons/adventures.svg";
-import itemIcon from "./icons/items.svg";
-import swapperIcon from "./icons/swappers.svg";
-import { image, node, svg } from "./menu/dom";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, skipHeld, type Move } from "./menu/input";
+import { centreHalf, image, node, svg } from "./menu/dom";
+import { icon, lines } from "./components/icons";
+import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
+import { chooseCopy } from "./menu/earlier";
+import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
+import { KIND_MARKS } from "./menu/kinds";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
+import { getPicturesLine } from "./menu/pictures";
+import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
+import { matches } from "./menu/search";
 import { act, acting, inTurn } from "./menu/turns";
+import { lockBadge } from "./modes/host";
+import * as modes from "./modes/modes";
 
 /// The Skylanders menu, drawn by Omoio over the running game and used with
 /// the pad alone. The shoulder buttons go through the tabs, in the order the
@@ -49,11 +70,14 @@ import { act, acting, inTurn } from "./menu/turns";
 /// swords, and adventure packs. SuperChargers puts its garage of vehicles
 /// next to Saved instead, and the older pieces last. Imaginators puts its
 /// Creation Crystals and its Senseis there, the Senseis by battle class, and
-/// SWAP Force its swappers. The d-pad or left stick moves, the bottom face
-/// button puts a figure on the portal, the left one takes it off, the right
-/// one closes, and in SuperChargers the top one puts a SuperCharger and its
-/// vehicle on together. Mouse and keyboard work as well, and the menu names
-/// the keys when it was opened with one or one was pressed last.
+/// SWAP Force its swappers. The special editions sit right before the
+/// elements. The d-pad or left stick moves, the bottom face button puts a
+/// figure on the portal, the left one takes it off, the right one closes, and
+/// in SuperChargers the top one puts a SuperCharger and its vehicle on
+/// together. Mouse and keyboard work as well, and the menu names the keys
+/// when it was opened with one or one was pressed last. F3 or the pad's
+/// right trigger opens a box to find a figure in by typing. Start, F2 or a
+/// right click on a tile lists what else there is to do with its figure.
 ///
 /// A character is made by the emulator's own figure maker the first time it
 /// is chosen, and saved. After that the saved figure goes on, so it keeps
@@ -61,23 +85,6 @@ import { act, acting, inTurn } from "./menu/turns";
 
 /// How many tiles sit side by side, which is also how far up or down moves.
 const COLUMNS = 5;
-
-const ELEMENTS: [FigureElement, string][] = [
-  ["air", "Air"],
-  ["earth", "Earth"],
-  ["fire", "Fire"],
-  ["water", "Water"],
-  ["life", "Life"],
-  ["undead", "Undead"],
-  ["magic", "Magic"],
-  ["tech", "Tech"],
-  ["light", "Light"],
-  ["dark", "Dark"],
-];
-
-/// Kaos is an element of his own in Imaginators, held by the Kaos Sensei
-/// alone, so he has no tab of it: he is under Senseis.
-const ELEMENT_NAMES = new Map<FigureElement, string>([...ELEMENTS, ["kaos", "Kaos"]]);
 
 const KINDS: [FigureKind, string][] = [
   ["item", "Items"],
@@ -96,13 +103,6 @@ const KIND_NAMES: Partial<Record<FigureKind, string>> = {
   trophy: "Trophy",
   crystal: "Creation Crystal",
 };
-
-/// Omoio's own icons for the tabs without an element and for the figures of
-/// those kinds, drawn in the style of the game's element symbols: shapes,
-/// painted in the kind's colour as the symbols are in the element's.
-const ICONS = { item: itemIcon, adventure: adventureIcon, swapper: swapperIcon };
-
-type Icon = keyof typeof ICONS;
 
 /// SuperChargers' three terrains, Land first, since the game's own path
 /// needs only a Land vehicle (Game Informer and the Skylanders wiki's
@@ -127,88 +127,70 @@ const MOVEMENT_NAMES: Record<Movement, string> = {
   teleport: "Teleport",
 };
 
-/// Omoio's own drawing for each element, for the kinds that have no icon,
-/// and for SuperChargers' terrains: a tyre, waves and a plane. Used until
-/// Omoio has read the game's own symbols out of the game, and for an element
-/// that game doesn't have. A child who can't read yet goes by the shape and
-/// colour, which the games use too.
+/// The icons for the kinds of figure and for SuperChargers' terrains, beside
+/// those of the elements (elements.ts).
 const MARKS: Record<string, string> = {
-  air: `<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
-  earth: `<path d="M2 20 9 8l4 6 3-4 6 10z" fill="currentColor"/>`,
-  fire: `<path d="M12 2c1 4 6 6.5 6 12a6 6 0 0 1-12 0c0-2.6 1.3-4 2.5-5 0 2 .8 3.3 2 3.8C10 9 10.8 5 12 2z" fill="currentColor"/>`,
-  water: `<path d="M12 2.5c3.5 5 6.5 8.4 6.5 12a6.5 6.5 0 0 1-13 0c0-3.6 3-7 6.5-12z" fill="currentColor"/>`,
-  life: `<path d="M4 20C4 11 9 4 20 4c0 11-7 16-16 16zM4 20l9-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
-  undead: `<path fill-rule="evenodd" d="M12 2.5a8 8 0 0 0-8 8c0 2.8 1.3 4.6 3.2 5.7V20a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1v-3.8c1.9-1.1 3.2-2.9 3.2-5.7a8 8 0 0 0-8-8zM9 9.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zm6 0a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z" fill="currentColor"/>`,
-  magic: `<path d="m12 2 2.6 6.6 7.1.5-5.5 4.6 1.8 6.9L12 16.8l-6 3.8 1.8-6.9-5.5-4.6 7.1-.5z" fill="currentColor"/>`,
-  tech: `<circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>`,
-  light: `<path d="M12 6.2a5.8 5.8 0 1 1 0 11.6a5.8 5.8 0 1 1 0-11.6ZM10.05 5.69L12.00 0.70L13.95 5.69ZM15.08 6.16L19.99 4.01L17.84 8.92ZM18.31 10.05L23.30 12.00L18.31 13.95ZM17.84 15.08L19.99 19.99L15.08 17.84ZM13.95 18.31L12.00 23.30L10.05 18.31ZM8.92 17.84L4.01 19.99L6.16 15.08ZM5.69 13.95L0.70 12.00L5.69 10.05ZM6.16 8.92L4.01 4.01L8.92 6.16Z" fill="currentColor"/>`,
-  dark: `<path d="M14.6 2.4A10 10 0 1 0 21.8 16.6A8.3 8.3 0 0 1 14.6 2.4Z" fill="currentColor"/>`,
-  trap: `<path d="M12 2.5 17.5 9 12 17 6.5 9z" fill="currentColor"/><path d="M8 19.5h8M12 17v2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
-  villain: `<path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>`,
-  vehicle: `<circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="m3.8 10.8 5.9.8m10.5-.8-5.9.8M12 14.4v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
-  land: `<circle cx="12" cy="12" r="7.64" fill="none" stroke="currentColor" stroke-width="4.4" stroke-dasharray="3.1 0.9"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>`,
-  sea: `<path d="M2.5 9.5q2.4-3 4.8 0t4.7 0 4.8 0 4.7 0M2.5 15.5q2.4-3 4.8 0t4.7 0 4.8 0 4.7 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
-  sky: `<path d="M12 2.2c.9 0 1.6 1.1 1.6 2.6v4.6l7.6 4.6v2.2l-7.6-2.4v4.1l2.3 1.8V22L12 21l-3.9 1v-2.3l2.3-1.8v-4.1l-7.6 2.4v-2.2l7.6-4.6V4.8c0-1.5.7-2.6 1.6-2.6z" fill="currentColor"/>`,
-  supercharged: `<path d="M13.6 2 4.8 13.4h6.1L9.6 22l9.6-12.2h-6.3z" fill="currentColor"/>`,
-  trophy: `<path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H4a3 3 0 0 0 3.3 4M17 5h3a3 3 0 0 1-3.3 4M12 13v4M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
-  figure: `<circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21a8 8 0 0 1 16 0z" fill="currentColor"/>`,
-  // Imaginators: Kaos's own element as a spiral, a Creation Crystal as a
-  // cut gem, and a Sensei as the knot of a belt.
-  kaos: `<path d="M10.5 12a1.5 1.5 0 0 1 3 0 3 3 0 0 1-6 0 4.5 4.5 0 0 1 9 0 6 6 0 0 1-12 0 7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
-  crystal: `<path d="M7 3h10l4.5 6L12 21.5 2.5 9z" fill="currentColor" opacity=".35"/><path d="M7 3h10l4.5 6L12 21.5 2.5 9zM2.5 9h19M9.2 3 7.8 9 12 21.5 16.2 9 14.8 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>`,
-  sensei: `<path d="M2.5 8.5h19v4.5h-19z" fill="currentColor"/><path d="m10 12-3.2 9M14 12l3.2 9" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><rect x="8.8" y="6.8" width="6.4" height="8" rx="1.6" fill="currentColor"/>`,
+  modes: lines("dices"),
+  ...ELEMENT_MARKS,
+  ...KIND_MARKS,
+  land: lines("road"),
+  sea: lines("waves"),
+  sky: lines("plane"),
+  supercharged: lines("zap"),
+  sensei: lines("graduation-cap"),
+  swapper: lines("shuffle"),
+  special: lines("tag"),
+  search: lines("search"),
 };
 
 /// Imaginators' battle classes in the game's order, which it numbers 1 to
 /// 11 on an Imaginator (NefariousTechSupport's Runes notes on the figure
-/// format, read 7 October 2026), each with Omoio's own drawing until the
-/// game's symbol is read: a sword, a bow, a sight, a ninja's mask, a glove,
-/// a hammer, a staff, crossed sabres, a shield, a launcher, and Kaos's
-/// spiral for the class only he has.
+/// format, read 7 October 2026), each with an icon until the game's
+/// symbol is read.
 const BATTLE_CLASSES: Record<BattleClass, { words: string; shape: string }> = {
   knight: {
     words: "Knight",
-    shape: `<path d="M12 1.8 14.2 4.5V15H9.8V4.5z" fill="currentColor"/><path d="M6.5 15.4h11M12 15.4v4.4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21.2" r="1.7" fill="currentColor"/>`,
+    shape: lines("sword"),
   },
   bowslinger: {
     words: "Bowslinger",
-    shape: `<path d="M7 2.5c6.5 3.5 6.5 15.5 0 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M7 2.5v19" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m16 8.2 5.5 3.8-5.5 3.8z" fill="currentColor"/>`,
+    shape: lines("bow-arrow"),
   },
   quickshot: {
     words: "Quickshot",
-    shape: `<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2v5.5M12 16.5V22M2 12h5.5M16.5 12H22" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/>`,
+    shape: lines("crosshair"),
   },
   ninja: {
     words: "Ninja",
-    shape: `<path fill-rule="evenodd" d="M12 3a8 8 0 0 0-8 8v3a7 7 0 0 0 7 7h2a7 7 0 0 0 7-7v-3a8 8 0 0 0-8-8zM7.2 10.2h9.6a1.6 1.6 0 0 1 0 3.2H7.2a1.6 1.6 0 0 1 0-3.2z" fill="currentColor"/><path d="M19.6 8.6 22.5 6M20 11l3 .6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+    shape: lines("venetian-mask"),
   },
   brawler: {
     words: "Brawler",
-    shape: `<path fill-rule="evenodd" d="M8.5 2.5h6A6.5 6.5 0 0 1 21 9v3.5a5.5 5.5 0 0 1-5.5 5.5H9.5A5.5 5.5 0 0 1 4 12.5V7a4.5 4.5 0 0 1 4.5-4.5zM4 10.6h7.4a1 1 0 0 1 0 2H4z" fill="currentColor"/><rect x="7" y="19" width="10" height="3.2" rx="1" fill="currentColor"/><path d="M9.5 3v5.6M13.5 3v5.6" stroke="currentColor" stroke-width="1" opacity=".35"/>`,
+    shape: lines("hand-fist"),
   },
   smasher: {
     words: "Smasher",
-    shape: `<rect x="3.5" y="3" width="15" height="7" rx="1.5" fill="currentColor"/><path d="M11 10v11.2" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><path d="M18.5 4.5h2v4h-2" fill="currentColor"/>`,
+    shape: lines("hammer"),
   },
   sorcerer: {
     words: "Sorcerer",
-    shape: `<path d="M5.5 21.5 14 9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="6.5" r="3.6" fill="currentColor"/><path d="M5 4.5 6 7l2.5 1L6 9 5 11.5 4 9 1.5 8 4 7z" fill="currentColor"/>`,
+    shape: lines("wand"),
   },
   swashbuckler: {
     words: "Swashbuckler",
-    shape: `<path d="M4 3c5.5 3 10 9 13.8 15.5M20 3C14.5 6 10 12 6.2 18.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><path d="m15.2 19.6 4.6-2.4M8.8 19.6 4.2 17.2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>`,
+    shape: lines("anchor"),
   },
   sentinel: {
     words: "Sentinel",
-    shape: `<path fill-rule="evenodd" d="M12 2.2 20.5 5.4v6.2c0 5.2-3.6 8.9-8.5 10.3-4.9-1.4-8.5-5.1-8.5-10.3V5.4zM12 7.4l4.2 1.6v2.9c0 2.5-1.7 4.4-4.2 5.3-2.5-.9-4.2-2.8-4.2-5.3V9z" fill="currentColor"/>`,
+    shape: lines("shield-half"),
   },
   bazooker: {
     words: "Bazooker",
-    shape: `<path d="M2.8 15.2 16.6 6.4l2.4 3.7-13.8 8.8z" fill="currentColor"/><path d="m8.4 16.4 1.8 4.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M20.4 4.4 22 2.8M21.6 7.6h1.9M18.6 3.2V1.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`,
+    shape: lines("bomb"),
   },
   kaos: {
     words: "Kaos",
-    shape: `<path d="M10.5 12a1.5 1.5 0 0 1 3 0 3 3 0 0 1-6 0 4.5 4.5 0 0 1 9 0 6 6 0 0 1-12 0 7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+    shape: lines("crown"),
   },
 };
 
@@ -230,6 +212,25 @@ const CASINGS: Record<Casing, string> = {
   rocket: "Rocket",
 };
 
+/// The special editions in the order their tab shows them, with the line a
+/// tile has for one, and more words it is found by: a player looks for
+/// "Christmas" and "holiday", which no figure has in its name.
+const EDITIONS: Record<Edition, { line?: string; found: string }> = {
+  christmas: { line: "Christmas edition", found: "Christmas Xmas holiday winter" },
+  halloween: { line: "Halloween edition", found: "Halloween holiday" },
+  easter: { line: "Easter edition", found: "Easter holiday spring" },
+  valentines: { line: "Valentine's Day edition", found: "Valentine's Day holiday" },
+  birthday: { line: "Birthday edition", found: "Birthday" },
+  legendary: { found: "Legendary" },
+  alternate: { found: "variant" },
+  chase: { found: "chase variant" },
+};
+
+const EDITION_ORDER = Object.keys(EDITIONS) as Edition[];
+
+/// The tab the search box fills.
+const SEARCH = "Search";
+
 /// How many saved crystals sit side by side in the Imaginators tab, next to
 /// the card of the one picked.
 const SHELF = 4;
@@ -239,11 +240,9 @@ const SHELF = 4;
 const TAB_BADGES: Partial<Record<keyof typeof MARKS, string>> = { sensei: "class-sensei", crystal: "class-imaginator" };
 
 /// The kinds the games' checklists mark apart, with their names, where they
-/// sort in an element, and Omoio's own mark where it has one: Imaginators'
-/// Senseis first, with a belt, and the villains among them with horns, then
-/// SuperChargers, with a bolt, then Giants and Trap Masters, with a crown
-/// with a Traptanium crystal at its heart for a Trap Master, and Minis last,
-/// with a small figure in a ring.
+/// sort in an element, and an icon where the game may give none:
+/// Imaginators' Senseis first, then SuperChargers, then Giants and Trap
+/// Masters, and Minis last.
 const CLASSES: Record<FigureClass, { words: string; order: number; shape: string | null }> = {
   sensei: {
     words: "Sensei",
@@ -253,7 +252,7 @@ const CLASSES: Record<FigureClass, { words: string; order: number; shape: string
   villain_sensei: {
     words: "Villain Sensei",
     order: -2,
-    shape: `<path d="M5 3c-.6 4 .6 6.8 3.4 8.4M19 3c.6 4-.6 6.8-3.4 8.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path fill-rule="evenodd" d="M12 9a6.8 6.8 0 0 1 6.8 6.8c0 3.4-3 5.7-6.8 5.7s-6.8-2.3-6.8-5.7A6.8 6.8 0 0 1 12 9zM8.4 14.2l2.6 1.4-2.6 1zM15.6 14.2 13 15.6l2.6 1z" fill="currentColor"/>`,
+    shape: lines("angry"),
   },
   supercharger: {
     words: "SuperCharger",
@@ -268,22 +267,22 @@ const CLASSES: Record<FigureClass, { words: string; order: number; shape: string
   trap_master: {
     words: "Trap Master",
     order: 0,
-    shape: `<path d="M3 18.5h18l-1.4-10-4.4 4.2L12 4.5l-3.2 8.2-4.4-4.2z" fill="currentColor" opacity=".55"/><path d="M12 4.5 8.8 12.7l3.2 5.8 3.2-5.8z" fill="currentColor"/><rect x="3" y="19.5" width="18" height="2.2" rx="1.1" fill="currentColor"/>`,
+    shape: lines("axe"),
   },
   mini: {
     words: "Mini",
     order: 2,
-    shape: `<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9.6" r="2.6" fill="currentColor"/><path d="M7.9 17.2a4.1 4.1 0 0 1 8.2 0z" fill="currentColor"/>`,
+    shape: lines("shrink"),
   },
 };
 
 /// The corner of a tile says when its figure is on the portal, saved, or
 /// picked as a swapper's top, with a shape as well as words.
 const BADGES = {
-  on: ["On the portal", `<path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`],
-  saved: ["Saved", `<path d="M6 3h12v18l-6-4.5L6 21z" fill="currentColor"/>`],
-  picked: ["Top picked", `<path d="M12 3.5 20 13h-5v7.5H9V13H4z" fill="currentColor"/>`],
-  new: ["New", `<path d="M12 2.5 14 10l7.5 2-7.5 2-2 7.5-2-7.5L2.5 12 10 10z" fill="currentColor"/>`],
+  on: ["On the portal", lines("check")],
+  saved: ["Saved", lines("bookmark")],
+  picked: ["Top picked", lines("thumbs-up")],
+  new: ["New", lines("sparkle")],
 } as const;
 
 /// One tile: a saved figure, a character the emulator can make, or both when
@@ -296,6 +295,9 @@ interface Entry {
   offer?: Offer;
   /// A Swap Force swapper: both halves of one character.
   swap?: { top: Offer; bottom: Offer };
+  /// A swapper of two Skylanders' halves put together before, in the Saved
+  /// tab: both go on at once.
+  pair?: true;
   /// A blank Creation Crystal: always made new, never a saved one, since a
   /// crystal holds one Imaginator for good.
   fresh?: true;
@@ -304,8 +306,7 @@ interface Entry {
 interface Tab {
   label: string;
   element?: FigureElement;
-  icon?: Icon;
-  /// One of Omoio's own drawings, for a tab with neither element nor icon.
+  /// The icon of a tab without an element.
   mark?: keyof typeof MARKS;
   entries: Entry[];
   /// The villains tab, laid out as a collector's tray rather than a grid.
@@ -320,6 +321,8 @@ interface Tab {
   senseis?: true;
   /// The user's saved figures.
   mine?: true;
+  /// The game modes: the run that is on, or the modes to start one with.
+  modes?: true;
 }
 
 /// The tray's columns, one to each element, as the villains fit the traps,
@@ -338,6 +341,11 @@ let onPortal: string[] = [];
 /// name, and the emulator names a file the user brought by its character.
 let slotFiles: ({ path: string; name: string } | null)[] = [];
 let mine: Figure[] = [];
+/// The swappers the user has put together of two, the last one first.
+let pairs: SwapperPair[] = [];
+/// The Skylanders to offer to bring back, the best first: each by its file
+/// or a swapper's two.
+let lately: string[][] = [];
 let offers: Offer[] = [];
 /// Trap Team's villains, which the user has caught and which trap holds each.
 let villainList: Villain[] = [];
@@ -361,6 +369,13 @@ let ready = false;
 let unavailable: string | null = null;
 /// The top half picked for a swapper, while waiting for its bottom.
 let pickedTop: { name: string; top: Offer } | null = null;
+/// Whether the search box is open, the tab to go back to from it, and
+/// whether the keyboard is in it. The box itself is kept while the menu is
+/// drawn again around it, with what is typed in it.
+let searching = false;
+let searchedFrom = "";
+let typing = false;
+const field = node("input", "portal-search-field");
 /// Whether the running game takes the figures the emulator makes: in
 /// Imaginators, whether Cemu's Signature Patch is on. Asked each time the
 /// menu opens.
@@ -369,26 +384,32 @@ let made: MadeFigures | null = null;
 /// stops.
 let gettingPacks = false;
 /// The figures' pictures Omoio has read out of this game, by name, for each
-/// figure id the picture of its lowest variant, and the badges this game
-/// lacks that another of the user's games had.
+/// figure id the picture of its lowest variant, and those this game lacks
+/// that another of the user's games had.
 let pictures: {
   folder: string;
   names: Set<string>;
   firstOf: Map<number, string>;
   elsewhere: Record<string, string>;
+  toGet: boolean;
+  firstElsewhere: Map<number, string>;
 } | null = null;
 
 /// A figure's picture, or its plain version's when its variant has none of
 /// its own, or failing that any version's: Trap Team names its pictures by
 /// the game's own variants, which Cemu's list doesn't give its Trap Masters.
-/// `null` when Omoio has no picture of it. A Creation Crystal's variant is
+/// One this game has no picture of, such as a SWAP Force bottom half in Trap
+/// Team, gets another game's the same way. `null` when Omoio has none. A Creation Crystal's variant is
 /// its casing, so another variant's picture would show the wrong one.
 function pictureOf(id: number | null | undefined, variant: number | null | undefined): string | null {
   if (id == null) return null;
   const four = (value: number) => value.toString(16).padStart(4, "0");
-  const own = fileOf(`${id}-${four(variant ?? 0)}`);
-  if (offers.some((offer) => offer.id === id && offer.kind === "crystal")) return own;
-  return own ?? fileOf(`${id}-0000`) ?? fileOf(pictures?.firstOf.get(id) ?? "");
+  const own = `${id}-${four(variant ?? 0)}`;
+  if (offers.some((offer) => offer.id === id && offer.kind === "crystal")) return fileOf(own);
+  const plain = `${id}-0000`;
+  const here = [own, plain].find((name) => pictures?.names.has(name)) ?? pictures?.firstOf.get(id);
+  if (here) return fileOf(here);
+  return fileOf(own) ?? fileOf(plain) ?? fileOf(pictures?.firstElsewhere.get(id) ?? "");
 }
 
 /// For each figure id, the name of its picture with the lowest variant.
@@ -402,7 +423,7 @@ function firstPictures(names: string[]): Map<number, string> {
 }
 
 /// One of the pictures Omoio read out of the game, by name, when it has it,
-/// or a badge from another of the user's games.
+/// or out of another of the user's games.
 function fileOf(name: string): string | null {
   if (!pictures) return null;
   if (pictures.names.has(name)) return convertFileSrc(`${pictures.folder}\\${name}.png`);
@@ -434,6 +455,14 @@ function readPortal(names: string[]) {
   slotFiles = names.map((name, slot) => (name && slotFiles[slot]?.name === name ? slotFiles[slot] : null));
 }
 
+/// What the figure in `slot` is called: as its tile is, by the saved figure
+/// Omoio put there, or else as the emulator names it. Two of one Skylander
+/// have the same name there, whatever their files are called.
+function calledIn(slot: number): string {
+  const path = slotFiles[slot]?.path;
+  return mine.find((figure) => figure.path === path)?.name ?? onPortal[slot];
+}
+
 /// The slot Omoio put the file at `path` in, or -1.
 function slotOfFile(path: string | undefined): number {
   return path ? slotFiles.findIndex((file) => file?.path === path) : -1;
@@ -442,8 +471,7 @@ function slotOfFile(path: string | undefined): number {
 /// The name the portal shows for a tile's figure, which is the emulator's
 /// name for the character rather than the file's.
 function portalName(entry: Entry): string {
-  const figure = entry.figure;
-  const madeAs = figure && offers.find((offer) => offer.id === figure.id && offer.variant === figure.variant);
+  const madeAs = entry.figure && offerOf(entry.figure);
   return entry.offer?.name ?? madeAs?.name ?? entry.name;
 }
 
@@ -453,8 +481,35 @@ function baseName(name: string): string {
   return name.replace(/\s*\((Top|Bottom)\)\s*$/i, "").trim();
 }
 
+/// The halves a kept pair is made of here, by the same rule as `offerOf`.
+function halvesOf(pair: SwapperPair): { top?: Offer; bottom?: Offer } {
+  const half = ([id, variant]: [number, number]) => {
+    const same = offers.filter((offer) => offer.id === id);
+    return same.find((offer) => offer.variant === variant) ?? same.find((offer) => offer.plain);
+  };
+  return { top: half(pair.top), bottom: half(pair.bottom) };
+}
+
+/// A swapper made of two Skylanders goes by the first word of its top and the
+/// last of its bottom, "Blast Buckler", whatever edition each is
+/// (`mixed_name` in src-tauri/src/core/roster.rs).
+function mixedName(top: Offer, bottom: Offer): string {
+  const words = ({ id, name }: Offer) => baseName(nameOfId(id) ?? name).split(" ");
+  return `${words(top)[0]} ${words(bottom).slice(-1)[0]}`;
+}
+
+/// The saved figure of a character. One emulator's list numbers a plain
+/// figure otherwise than another's, so failing the same number, a plain
+/// figure saved under the other one is it.
 function savedFor(offer: Offer): Figure | undefined {
-  return mine.find((figure) => figure.id === offer.id && figure.variant === offer.variant);
+  const same = mine.filter((figure) => figure.id === offer.id);
+  return same.find((figure) => figure.variant === offer.variant) ?? (offer.plain ? same.find((figure) => figure.plain) : undefined);
+}
+
+/// The character a saved figure is, the same way.
+function offerOf(figure: Figure): Offer | undefined {
+  const same = offers.filter((offer) => offer.id === figure.id);
+  return same.find((offer) => offer.variant === figure.variant) ?? (figure.plain ? same.find((offer) => offer.plain) : undefined);
 }
 
 /// The slot holding what a tile stands for, or -1: its saved figure's file
@@ -471,11 +526,14 @@ function slotOf(entry: Entry): number {
   // name, each holding an Imaginator of its own.
   if (entry.kind === "crystal") return -1;
   const name = portalName(entry);
-  return onPortal.findIndex((held, slot) => held === name && (Boolean(entry.offer) || !slotFiles[slot]));
+  return onPortal.findIndex((held, slot) => held === name && (Boolean(entry.offer) || !(slotFiles[slot] || modes.holds(slot))));
 }
 
 function isOn(entry: Entry): boolean {
-  if (entry.swap) return [entry.swap.top, entry.swap.bottom].some((half) => onPortal.includes(half.name));
+  if (entry.swap) {
+    const halves = [entry.swap.top, entry.swap.bottom].map((half) => onPortal.includes(half.name));
+    return entry.pair ? halves.every(Boolean) : halves.some(Boolean);
+  }
   return slotOf(entry) >= 0;
 }
 
@@ -544,7 +602,7 @@ function classOf(entry: Entry): FigureClass | null {
 }
 
 /// A kind's mark: the game's own badge when Omoio has read it out of the
-/// game, Omoio's own drawing when not, or nothing.
+/// game, an icon when not, or nothing.
 function classMark(kind: FigureClass): HTMLElement | null {
   const badge = fileOf(`class-${kind}`);
   if (badge) return image(badge);
@@ -553,6 +611,15 @@ function classMark(kind: FigureClass): HTMLElement | null {
   const drawn = node("span", "portal-class-shape");
   drawn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
   return drawn;
+}
+
+/// A kind's mark for the corner of a picture.
+function classCorner(kind: FigureClass): HTMLElement | null {
+  const mark = classMark(kind);
+  if (!mark) return null;
+  const corner = node("span", `portal-class-corner ${kind}`);
+  corner.appendChild(mark);
+  return corner;
 }
 
 /// Where a tile sorts among its element: Giants and Trap Masters first and
@@ -566,6 +633,7 @@ function rank(entry: Entry): number {
 /// What a tile stands for, to find it again once the lists are made anew.
 function keyOf(entry: Entry | undefined): string | null {
   if (entry?.fresh && entry.offer) return `new-${entry.offer.id}-${entry.offer.variant}`;
+  if (entry?.pair && entry.swap) return `pair-${[entry.swap.top, entry.swap.bottom].map((half) => `${half.id}-${half.variant}`).join("-")}`;
   if (entry?.offer) return `${entry.offer.id}-${entry.offer.variant}`;
   return entry?.figure ? `file-${entry.figure.path}` : null;
 }
@@ -586,19 +654,25 @@ function signed(entry: Entry): boolean {
   return (entry.offer?.kind ?? entry.figure?.kind) === "crystal" || kind === "sensei" || kind === "villain_sensei";
 }
 
-/// Whether putting a tile on makes a new Sensei or crystal the game would
-/// turn away now, since Cemu's Signature Patch isn't on in it.
-function turnedAway(entry: Entry | undefined): boolean {
+/// Whether the game would turn away a Sensei or crystal made now, since
+/// Cemu's Signature Patch isn't on in it.
+function refused(offer: Offer): boolean {
   const check = made?.check ?? "none";
-  return Boolean(entry && signed(entry) && !entry.figure && entry.offer) && check !== "none" && check !== "passed";
+  return signed({ name: offer.name, element: offer.element, kind: offer.kind, offer }) && check !== "none" && check !== "passed";
+}
+
+/// Whether putting a tile on makes such a one.
+function turnedAway(entry: Entry | undefined): boolean {
+  return Boolean(entry?.offer && !entry.figure && refused(entry.offer));
 }
 
 function buildTabs() {
   const kept = tabs[tab]?.label;
   // The garage puts saved vehicles first, so a vehicle made moves up its
-  // column, and a crystal made goes in front of the blank ones. The
-  // selection stays on what it was on.
-  const follows = tabs[tab]?.garage || tabs[tab]?.crystals || tabs[tab]?.senseis;
+  // column, a crystal made goes in front of the blank ones, and a favourite
+  // or a figure put on goes in front of the other saved ones. The selection
+  // stays on what it was on.
+  const follows = tabs[tab]?.garage || tabs[tab]?.crystals || tabs[tab]?.senseis || tabs[tab]?.mine;
   const picked = zone === "grid" && follows ? keyOf(tabs[tab]?.entries[at]) : null;
   const byName = (a: Entry, b: Entry) => rank(a) - rank(b) || a.name.localeCompare(b.name);
   const entry = (offer: Offer): Entry => ({
@@ -608,11 +682,26 @@ function buildTabs() {
     offer,
     figure: savedFor(offer),
   });
-  const characters = offers.filter((offer) => offer.kind === "character" && !offer.half);
+  // A special edition that looks like the ordinary figure in the game would
+  // fill the other tabs with the same picture over and over, so those are in
+  // the special editions' own tab, and in the search.
+  const usualLook = offers.filter((offer) => !offer.same_look);
+  const characters = usualLook.filter((offer) => offer.kind === "character" && !offer.half);
+  const own = (figures: Figure[]): Entry[] => figures.map((figure) => ({ name: figure.name, element: figure.element, kind: figure.kind, figure }));
+  // One is there where this game offers both halves, and once, though two
+  // emulators number its plain halves each their own way.
+  const mixed = pairs
+    .flatMap((pair): Entry[] => {
+      const { top, bottom } = halvesOf(pair);
+      return top && bottom ? [{ name: mixedName(top, bottom), element: top.element, kind: top.kind, swap: { top, bottom }, pair: true }] : [];
+    })
+    .filter((each, index, all) => all.findIndex((other) => keyOf(other) === keyOf(each)) === index);
+  // The favourites first, and only here: the first of a character in `mine`
+  // is the one its tile puts on, the one used last.
   const saved: Tab = {
     label: "Saved",
     mine: true,
-    entries: mine.map((figure) => ({ name: figure.name, element: figure.element, kind: figure.kind, figure })),
+    entries: [...own(mine.filter((figure) => figure.favourite)), ...mixed, ...own(mine.filter((figure) => !figure.favourite))],
   };
   const traps = offers.filter((offer) => offer.kind === "trap").map(entry).sort(byName);
   const trapTab: Tab = { label: "Traps", mark: "trap", entries: traps };
@@ -632,12 +721,19 @@ function buildTabs() {
       return bottom ? [{ name: baseName(top.name), element: top.element, kind: top.kind, swap: { top, bottom } }] : [];
     })
     .sort(byName);
-  const swapperTab: Tab = { label: "Swappers", icon: "swapper", entries: swappers };
+  const swapperTab: Tab = { label: "Swappers", mark: "swapper", entries: swappers.filter((each) => !each.swap?.top.same_look) };
+  const editionRank = (each: Entry) => EDITION_ORDER.indexOf(editionOf(each)!);
+  const specialTab: Tab = {
+    label: "Special editions",
+    mark: "special",
+    entries: [...offers.filter((offer) => !offer.half).map(entry), ...swappers]
+      .filter(editionOf)
+      .sort((a, b) => editionRank(a) - editionRank(b) || a.name.localeCompare(b.name)),
+  };
   const kindTab = (kind: FigureKind): Tab => ({
     label: KINDS.find(([each]) => each === kind)?.[1] ?? "",
-    icon: kindIcon(kind) ?? undefined,
-    mark: kind === "vehicle" || kind === "trophy" ? kind : undefined,
-    entries: offers.filter((offer) => offer.kind === kind).map(entry).sort(byName),
+    mark: kind,
+    entries: usualLook.filter((offer) => offer.kind === kind).map(entry).sort(byName),
   });
   // SuperChargers' trophies in the order of the terrains, and Kaos's last.
   const trophies = kindTab("trophy");
@@ -653,9 +749,7 @@ function buildTabs() {
     mark: "crystal",
     crystals: true,
     entries: [
-      ...mine
-        .filter((figure) => figure.kind === "crystal")
-        .map((figure) => ({ name: figure.name, element: figure.element, kind: figure.kind, figure })),
+      ...own(mine.filter((figure) => figure.kind === "crystal")),
       ...ELEMENTS.flatMap(([element]) =>
         offers
           .filter((offer) => offer.kind === "crystal" && offer.element === element)
@@ -668,7 +762,7 @@ function buildTabs() {
     label: "Senseis",
     mark: "sensei",
     senseis: true,
-    entries: offers
+    entries: usualLook
       .filter((offer) => offer.class === "sensei" || offer.class === "villain_sensei")
       .map(entry)
       .sort(byBattle),
@@ -691,6 +785,7 @@ function buildTabs() {
   const usual: (Tab | null)[] = [
     trapTab,
     villainTab,
+    specialTab,
     ...elementTabs,
     otherTab,
     swapperTab,
@@ -700,16 +795,66 @@ function buildTabs() {
     kindTab("trophy"),
   ];
   const orders: Partial<Record<SkylandersGame, (Tab | null)[]>> = {
-    superchargers: [garage(offers.filter((offer) => offer.kind === "vehicle").map(entry)), ...elementTabs, otherTab, swapperTab, trophies, trapTab, kindTab("item"), kindTab("adventure")],
-    imaginators: [crystalTab, senseiTab, ...elementTabs, otherTab, swapperTab, trapTab, kindTab("item"), kindTab("adventure"), kindTab("vehicle"), trophies],
+    superchargers: [garage(usualLook.filter((offer) => offer.kind === "vehicle").map(entry)), specialTab, ...elementTabs, otherTab, swapperTab, trophies, trapTab, kindTab("item"), kindTab("adventure")],
+    imaginators: [crystalTab, senseiTab, specialTab, ...elementTabs, otherTab, swapperTab, trapTab, kindTab("item"), kindTab("adventure"), kindTab("vehicle"), trophies],
     swapforce: [swapperTab, ...usual.filter((each) => each !== swapperTab)],
   };
   const order: (Tab | null)[] = (game && orders[game]) || usual;
   tabs = [saved, ...order.filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
+  // Last, out of the way of everyone who doesn't use them, and first while
+  // a run is on.
+  const modesTab: Tab = { label: "Game modes", mark: "modes", entries: [], modes: true };
+  if (modes.running()) tabs.unshift(modesTab);
+  else if (game) tabs.push(modesTab);
+  if (searching) {
+    // Everything the menu can put on, and the user's files that no character
+    // stands for: one they brought goes by the name they gave it, and a
+    // character's tile holds only one file.
+    const held = new Set(offers.map((offer) => savedFor(offer)?.path));
+    const loose = mine.filter((figure) => figure.brought || figure.kind === "crystal" || !held.has(figure.path));
+    const all: Entry[] = [
+      ...own(loose),
+      ...offers
+        .filter((offer) => !offer.half)
+        .map((offer) => (offer.kind === "crystal" ? { name: offer.name, element: offer.element, kind: offer.kind, offer, fresh: true as const } : entry(offer))),
+      ...swappers,
+    ];
+    // One whose own name has it comes before one found by its other words.
+    const byOtherWords = (each: Entry) => Number(!matches(field.value, [each.name]));
+    const found = all
+      .filter((each) => matches(field.value, wordsOf(each)))
+      .sort((a, b) => byOtherWords(a) - byOtherWords(b) || a.name.localeCompare(b.name));
+    tabs.push({ label: SEARCH, entries: found });
+  }
   const again = tabs.findIndex((each) => each.label === kept);
   tab = again >= 0 ? again : Math.min(tab, tabs.length - 1);
   const found = again >= 0 && picked ? tabs[tab].entries.findIndex((entry) => keyOf(entry) === picked) : -1;
   if (found >= 0) at = found;
+}
+
+function editionOf(entry: Entry): Edition | null {
+  return (entry.offer ?? entry.swap?.top)?.edition ?? null;
+}
+
+/// The words a figure is found by beside its name: what its tile says of
+/// it, and the occasion of a special edition.
+function wordsOf(entry: Entry): (string | null | undefined)[] {
+  const edition = editionOf(entry);
+  const kind = classOf(entry);
+  const battle = battleOf(entry);
+  const terrain = terrainOf(entry);
+  const moves = entry.swap?.bottom.movement;
+  return [
+    entry.name,
+    entry.element && ELEMENT_NAMES.get(entry.element),
+    entry.kind && KIND_NAMES[entry.kind],
+    kind && CLASSES[kind].words,
+    battle && BATTLE_CLASSES[battle].words,
+    terrain && TERRAIN_NAMES.get(terrain),
+    entry.swap && "Swapper",
+    moves && MOVEMENT_NAMES[moves],
+    edition && `${EDITIONS[edition].found} special edition`,
+  ];
 }
 
 /// The vehicles tab: a column to each terrain, and in each, the vehicles
@@ -793,11 +938,25 @@ function count(): number {
   return current?.tray ? trayOrder().length : (current?.entries.length ?? 0);
 }
 
+/// How many things the selection can be on in the portal row: the figures
+/// on it, and the one to bring back.
+function rowLength(): number {
+  return placed().length + Number(toBringBack() !== null);
+}
+
+/// Moves the selection up from the grid's `column` to the portal row, onto
+/// a figure rather than the one to bring back where there is one.
+function upToRow(column: number) {
+  if (rowLength() === 0) return;
+  zone = "portal";
+  chip = Math.max(0, Math.min(column, placed().length - 1));
+}
+
 /// Keeps the selection on something that is there. An empty portal row
 /// hands it back to the grid.
 function settle() {
   at = Math.max(0, Math.min(at, count() - 1));
-  const on = placed().length;
+  const on = rowLength();
   if (on === 0) zone = "grid";
   chip = Math.max(0, Math.min(chip, on - 1));
 }
@@ -807,25 +966,20 @@ function drawing(element: FigureElement | null, kind: FigureKind | null): string
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${MARKS[shape]}</svg>`;
 }
 
-/// The kinds of figure with an icon of their own.
-function kindIcon(kind: FigureKind | null): Icon | null {
-  return kind === "item" || kind === "adventure" ? kind : null;
-}
-
 /// The colour a figure is shown in: its element's, or its kind's icon's. A
 /// trophy has the colour of the races it is for, and the Kaos Trophy Kaos's.
 function tintOf(element: FigureElement | null, kind: FigureKind | null, terrain: Terrain | null = null): string {
   if (!element && kind === "trophy") return `tint-${terrain ?? "kaos"}`;
-  return `tint-${element ?? kindIcon(kind) ?? "none"}`;
+  return `tint-${element ?? (kind === "item" || kind === "adventure" ? kind : "none")}`;
 }
 
-/// Omoio's drawing of a terrain, in the terrain's colour.
+/// A terrain's icon, in the terrain's colour.
 function terrainMark(terrain: Terrain): string {
   return `<svg class="portal-terrain-mark tint-${terrain}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[terrain]}</svg>`;
 }
 
-/// A terrain's own symbol from the game when Omoio has read it, Omoio's
-/// drawing when not.
+/// A terrain's own symbol from the game when Omoio has read it, an
+/// icon when not.
 function terrainShape(into: HTMLElement, terrain: Terrain) {
   const source = fileOf(`terrain-${terrain}`);
   if (source) into.appendChild(painted(source, `tint-${terrain}`));
@@ -853,8 +1007,7 @@ function cornerFace(id: number, className: string): HTMLElement {
   return corner;
 }
 
-/// A shape painted in a colour through it, as the game's element symbols
-/// and Omoio's own icons are.
+/// A shape painted in a colour through it, as the game's element symbols are.
 function painted(source: string, tint: string): HTMLElement {
   const shape = node("span", `portal-symbol ${tint}`);
   const mask = `url("${source}")`;
@@ -870,15 +1023,10 @@ function symbol(element: FigureElement | null): HTMLElement | null {
   return source ? painted(source, `tint-${element}`) : null;
 }
 
-function icon(kind: Icon): HTMLElement {
-  return painted(ICONS[kind], `tint-${kind} portal-icon`);
-}
-
-/// An element's shape: the game's own symbol when Omoio has it, its drawing
-/// when not. A figure with no element gets its kind's icon or drawing.
+/// An element's shape: the game's own symbol when Omoio has it, an icon
+/// when not. A figure with no element gets its kind's.
 function emblem(into: HTMLElement, element: FigureElement | null, kind: FigureKind | null) {
-  const own = element ? null : kindIcon(kind);
-  const shape = own ? icon(own) : symbol(element);
+  const shape = symbol(element);
   if (shape) into.appendChild(shape);
   else into.insertAdjacentHTML("beforeend", drawing(element, kind));
 }
@@ -910,25 +1058,29 @@ function artless(into: HTMLElement, entry: Entry) {
 
 /// The picture spot at the top of a tile, with its corner badge: the
 /// figure's own picture from the game when Omoio has it, its element's
-/// drawing when not. A swapper is its bottom with a top laid over it: its
+/// icon when not. A swapper is its bottom with a top laid over it: its
 /// own, or while a top is picked, that one, so each bottom shows the mix.
 function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
+  // A swapper's bottom half is numbered from 1000 and its top from 2000
+  // (`element` in src-tauri/src/core/figures.rs).
+  const id = entry.offer?.id ?? entry.figure?.id ?? 0;
+  const half = id % 1000 < 16 ? ([null, "bottom", "top"] as const)[Math.floor(id / 1000)] : null;
   const spot = node("span", `portal-art ${tintOf(entry.element, entry.kind, terrainOf(entry))}`);
   const sources = entry.swap
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
-    for (const source of sources) spot.appendChild(image(source!));
+    for (const source of sources) {
+      const drawn = image(source!);
+      if (half && !entry.swap) centreHalf(drawn, half);
+      spot.appendChild(drawn);
+    }
   } else {
     artless(spot, entry);
   }
   const kind = classOf(entry);
-  const mark = kind && classMark(kind);
-  if (mark) {
-    const corner = node("span", `portal-class-corner ${kind}`);
-    corner.appendChild(mark);
-    spot.appendChild(corner);
-  }
+  const corner = kind && classCorner(kind);
+  if (corner) spot.appendChild(corner);
   if (badge) {
     const [words, shape] = BADGES[badge];
     const corner = node("span", `portal-badge ${badge}`);
@@ -940,7 +1092,22 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
   if (partner != null && (entry.offer?.kind ?? entry.figure?.kind) === "vehicle") {
     spot.appendChild(cornerFace(partner, "portal-art-face"));
   }
+  if (goesOn(entry).some((figure) => figure.favourite)) spot.appendChild(starMark());
   return spot;
+}
+
+/// The saved figures a tile puts on: one, or a swapper's two.
+function goesOn(entry: Entry): Figure[] {
+  const figures = entry.swap ? [savedFor(entry.swap.top), savedFor(entry.swap.bottom)] : [entry.figure];
+  return figures.filter((figure) => figure !== undefined);
+}
+
+function starMark(): HTMLElement {
+  const star = node("span", "portal-star");
+  star.innerHTML = svg(lines("star"));
+  star.setAttribute("role", "img");
+  star.setAttribute("aria-label", "Favourite");
+  return star;
 }
 
 /// The line under a tile's name: the element in its colour and shape, or
@@ -953,9 +1120,7 @@ function kindLine(entry: Entry): HTMLElement {
     emblem(line, entry.element, null);
     line.append(ELEMENT_NAMES.get(entry.element) ?? "");
   } else if (entry.kind) {
-    const own = kindIcon(entry.kind);
-    if (own) line.appendChild(icon(own));
-    else if (entry.kind in MARKS) line.insertAdjacentHTML("beforeend", svg(MARKS[entry.kind]));
+    if (entry.kind in MARKS) line.insertAdjacentHTML("beforeend", svg(MARKS[entry.kind]));
     line.append(KIND_NAMES[entry.kind] ?? "");
   }
   const kind = classOf(entry);
@@ -989,8 +1154,17 @@ function drivesLine(entry: Entry): HTMLElement | null {
   return line;
 }
 
+/// Whose halves a mixed swapper has, or while a top is picked, what it makes
+/// with this bottom.
+function mixLine({ swap, pair }: Entry): HTMLElement | null {
+  if (!swap) return null;
+  if (pair) return node("span", "portal-drives", `${baseName(swap.top.name)}, ${baseName(swap.bottom.name)}`);
+  if (!pickedTop || pickedTop.top.id === swap.top.id) return null;
+  return node("span", "portal-drives", `Makes ${mixedName(pickedTop.top, swap.bottom)}`);
+}
+
 /// A battle class's symbol: the game's own white shape when Omoio has read
-/// it, painted in the text's colour, Omoio's drawing when not.
+/// it, painted in the text's colour, an icon when not.
 function battleMark(battle: BattleClass): HTMLElement {
   const source = fileOf(`class-${battle}`);
   if (source) return painted(source, "tint-ink portal-battle-shape");
@@ -1037,7 +1211,7 @@ function doesInSuperChargers(entry: Entry): string[] {
     ];
   }
   if (kind === "trap") {
-    const held = villainList.find((villain) => villain.id === entry.figure?.holds?.villain);
+    const held = entry.figure && villainList.find((villain) => villain.trap?.path === entry.figure!.path);
     if (held) return [`Opens ${held.name}'s Skystones card, and gives a special attack`];
   }
   const words = kind ? OLDER_PIECES[kind] : undefined;
@@ -1083,15 +1257,20 @@ function doesInImaginators(entry: Entry): string[] {
   return words ? [words] : [];
 }
 
-/// What an older piece does in the game running, under its name, in the
-/// games where it does something else than in its own.
+/// What an older piece does in the game running, in the games where it does
+/// something else than in its own.
 const NOTES: Partial<Record<SkylandersGame, (entry: Entry) => string[]>> = {
   superchargers: doesInSuperChargers,
   imaginators: doesInImaginators,
 };
 
+/// What a tile says under its figure's name: what an older piece does, what
+/// a special edition was made for, and that one looks like any other.
 function noteLines(entry: Entry): HTMLElement[] {
-  const lines = (game && NOTES[game]?.(entry)) || [];
+  const lines = [...((game && NOTES[game]?.(entry)) || [])];
+  const edition = editionOf(entry);
+  if (edition && EDITIONS[edition].line) lines.push(EDITIONS[edition].line);
+  if ((entry.offer ?? entry.swap?.top)?.same_look) lines.push("Looks like the ordinary one in the game");
   return lines.map((words) => node("span", "portal-note", words));
 }
 
@@ -1108,10 +1287,14 @@ function renderHead(): HTMLElement {
   let frame: HTMLElement | null = null;
   on.forEach((figure, index) => {
     const known = offers.find((offer) => offer.name === figure.name);
+    const called = calledIn(figure.slot);
+    // Two that go by one name are told apart by their files' names.
+    const twins = on.filter((other) => calledIn(other.slot) === called).length > 1;
+    const file = slotFiles[figure.slot];
     const button = node("button", zone === "portal" && index === chip ? "portal-chip sel" : "portal-chip");
     button.append(
       mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)),
-      node("span", "", figure.name)
+      node("span", "", twins && file ? fileName(file.path) : called)
     );
     if (unmanned && holds(figure.slot, "vehicle")) {
       const alone = node("span", "portal-chip-alone");
@@ -1151,36 +1334,67 @@ function renderHead(): HTMLElement {
       row.appendChild(button);
     }
   });
+  const last = toBringBack();
+  if (last) row.appendChild(backChip(last, zone === "portal" && chip === on.length));
   head.appendChild(row);
   return head;
 }
 
+/// The last thing in the portal row: the Skylander that was on last, to
+/// swap back for.
+function backChip(figures: Figure[], selected: boolean): HTMLElement {
+  const button = node("button", `portal-chip portal-back${selected ? " sel" : ""}`);
+  const [first] = figures;
+  button.append(mark(first.element, first.kind, pictureOf(first.id, first.variant)), node("span", "", `Bring back ${nameOf(figures)}`));
+  // The pad's button that closes the menu can't do this too. The key can.
+  if (opener !== "LT" || named("LT") === "L") button.appendChild(node("kbd", "", named("LT")));
+  button.onclick = () => void act(bringBack);
+  return button;
+}
+
+/// The search box, in the tabs' place while it is open.
+function renderSearch(): HTMLElement {
+  const nav = node("div", "portal-nav portal-search");
+  nav.insertAdjacentHTML("beforeend", svg(MARKS.search));
+  const close = node("button", "portal-bumper", "Close search");
+  close.tabIndex = -1;
+  close.onclick = closeSearch;
+  nav.append(field, close);
+  return nav;
+}
+
 function renderTabs(): HTMLElement {
+  if (searching) return renderSearch();
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
+  bar.onscroll = fadeTabs;
   bar.setAttribute("role", "tablist");
   tabs.forEach((each, index) => {
     const button = node("button", index === tab ? "portal-tab sel" : "portal-tab");
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", String(index === tab));
-    // An element without the game's own symbol yet gets Omoio's drawing of
+    // An element without the game's own symbol yet gets an icon for
     // it, as its figures' tiles do, so every tab has a shape to go by.
     if (each.element) {
       const own = symbol(each.element);
       if (own) button.appendChild(own);
       else button.insertAdjacentHTML("beforeend", `<svg class="portal-tab-mark tint-${each.element}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[each.element]}</svg>`);
-    } else if (each.icon) button.appendChild(icon(each.icon));
-    else if (each.mark) {
+    } else if (each.mark) {
       const badge = TAB_BADGES[each.mark];
       const own = badge ? fileOf(badge) : null;
       if (own) button.appendChild(image(own)).className = "portal-tab-badge";
-      else button.insertAdjacentHTML("beforeend", `<svg class="portal-tab-mark ${each.mark}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[each.mark]}</svg>`);
+      else button.insertAdjacentHTML("beforeend", `<svg class="portal-tab-mark ${each.mark} tint-${each.mark}" viewBox="0 0 24 24" aria-hidden="true">${MARKS[each.mark]}</svg>`);
     }
     button.append(each.label);
     button.onclick = () => showTab(index);
     bar.appendChild(button);
   });
-  nav.append(bumper("LB", "Previous tab"), bar, bumper("RB", "Next tab"));
+  const search = node("button", "portal-bumper portal-search-open");
+  search.tabIndex = -1;
+  search.innerHTML = svg(MARKS.search);
+  search.append("Search", node("kbd", "", named("RT")));
+  search.onclick = openSearch;
+  nav.append(bumper("LB", "Previous tab"), bar, bumper("RB", "Next tab"), search);
   return nav;
 }
 
@@ -1189,6 +1403,7 @@ function renderBody(): HTMLElement {
   if (tabs[tab]?.garage) return renderGarage();
   if (tabs[tab]?.crystals) return renderCrystals();
   if (tabs[tab]?.senseis) return renderSenseis();
+  if (tabs[tab]?.modes) return modes.body();
   const body = node("div", "portal-body");
   const current = tabs[tab];
   if (!current || current.entries.length === 0) {
@@ -1198,7 +1413,11 @@ function renderBody(): HTMLElement {
         "portal-quiet",
         asking
           ? "Getting the characters…"
-          : "No saved figures yet. Choose a character under its element and it is saved here."
+          : searching
+            ? field.value.trim()
+              ? "No figure found. Try fewer letters."
+              : "Type a name, an element or an occasion, such as Christmas."
+            : "No saved figures yet. Choose a character under its element and it is saved here."
       )
     );
     return body;
@@ -1213,30 +1432,67 @@ function renderBody(): HTMLElement {
     );
     const badge = chosen ? "picked" : on ? "on" : entry.offer && entry.figure ? "saved" : null;
     tile.append(picture(entry, badge), node("span", "portal-name", entry.name), kindLine(entry));
-    const drives = drivesLine(entry) ?? battleLine(entry);
+    lock(tile, entry);
+    const drives = drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry);
     if (drives) tile.appendChild(drives);
     tile.append(...noteLines(entry));
-    tile.onclick = () => {
-      zone = "grid";
-      at = index;
-      void act(choose);
-    };
+    pressed(tile, index);
     grid.appendChild(tile);
   });
   body.appendChild(grid);
   return body;
 }
 
+/// A click on a tile does what the bottom face button does, and a right
+/// click lists the rest.
+function pressed(tile: HTMLElement, index: number) {
+  const pick = () => {
+    zone = "grid";
+    at = index;
+  };
+  tile.onclick = () => {
+    pick();
+    void act(choose);
+  };
+  tile.oncontextmenu = (event) => {
+    event.preventDefault();
+    if (questionUp() || renaming()) return;
+    pick();
+    render();
+    void act(more);
+  };
+}
+
+/// Whether a tile's figure only follows a Skylander, as a Sidekick does in
+/// the games before Trap Team, where it counts as nobody.
+function follows(kind: FigureClass | null): boolean {
+  return kind === "mini" && (game === "spyro" || game === "giants" || game === "swapforce");
+}
+
+function lockedOut(entry: Entry): boolean {
+  const half = pickedTop ? entry.swap?.bottom : entry.swap?.top;
+  const id = half?.id ?? entry.offer?.id ?? entry.figure?.id;
+  return id != null && modes.locked(id, entry.kind, follows(classOf(entry)));
+}
+
+/// Marks a tile whose Skylander isn't in the run that is on. It can still
+/// go on, as a guest.
+function lock(tile: HTMLElement, entry: Entry) {
+  if (!lockedOut(entry)) return;
+  tile.classList.add("locked");
+  tile.firstElementChild!.appendChild(lockBadge());
+}
+
 // ---- the villains ----
 
-/// An empty slot in the tray: the hollow a villain sits in once caught.
-const SLOT = `<svg class="portal-slot" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6 21 6.8v10.4L12 22.4 3 17.2V6.8z"/><text x="12" y="15.3" text-anchor="middle">?</text></svg>`;
+/// A villain not caught yet: the shape the villains go by, empty.
+const SLOT = icon("hexagon", "portal-slot");
 
 /// The shapes the tally's three counts go by, as well as by their words.
 const TALLY_SHAPES = {
-  trapped: `<path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z" fill="currentColor"/>`,
-  loose: `<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>`,
-  none: `<path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.6 2.2"/>`,
+  trapped: lines("gem"),
+  loose: lines("circle"),
+  none: lines("circle-dashed"),
 };
 
 /// The saved trap figure that holds a villain.
@@ -1257,7 +1513,7 @@ function trapSlot(villain: Villain): number {
   const byFile = slotOfFile(villain.trap.path);
   if (byFile >= 0) return byFile;
   const name = trapName(villain);
-  return onPortal.findIndex((held, slot) => held === name && !slotFiles[slot]);
+  return onPortal.findIndex((held, slot) => held === name && !slotFiles[slot] && !modes.holds(slot));
 }
 
 function trapOn(villain: Villain): boolean {
@@ -1270,6 +1526,7 @@ function trapOn(villain: Villain): boolean {
 function heldIn(slot: number): Villain | undefined {
   const file = slotFiles[slot];
   if (file) return villainList.find((villain) => villain.trap?.path === file.path);
+  if (modes.holds(slot)) return undefined;
   const holding = villainList.filter((villain) => villain.trap && trapName(villain) === onPortal[slot]);
   return holding.length === 1 ? holding[0] : undefined;
 }
@@ -1294,12 +1551,17 @@ function catchWith(villain: Villain): string {
   return `Catch it with ${/^[AEIOU]/.test(words) ? "an" : "a"} ${words} trap.`;
 }
 
+/// How many different villains these are: one in two traps counts once.
+function countVillains(villains: Villain[]): number {
+  return new Set(villains.map((villain) => villain.id)).size;
+}
+
 /// How many villains are caught, how many of those sit in a trap, and a bar
 /// that fills as the collection does.
 function renderTally(): HTMLElement {
-  const total = villainList.length;
-  const trapped = villainList.filter((villain) => villain.trap).length;
-  const caught = villainList.filter((villain) => villain.caught).length;
+  const total = countVillains(villainList);
+  const trapped = countVillains(villainList.filter((villain) => villain.trap));
+  const caught = countVillains(villainList.filter((villain) => villain.caught));
   const tally = node("div", "portal-tally");
   const said = node("div", "portal-count");
   said.append(node("b", "", String(caught)), node("span", "", `of ${total} villains caught`));
@@ -1346,12 +1608,9 @@ function villainTile(villain: Villain, index: number): HTMLElement {
     art.appendChild(badge);
   }
   if (fresh) art.appendChild(node("span", "portal-villain-new", "New"));
+  else if (villain.trap?.variant_form) art.appendChild(node("span", "portal-villain-new", "Variant"));
   tile.append(art, node("span", "portal-villain-name", villain.name));
-  tile.onclick = () => {
-    zone = "grid";
-    at = index;
-    void act(choose);
-  };
+  pressed(tile, index);
   return tile;
 }
 
@@ -1367,6 +1626,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
   const line = node("div", "portal-kind");
   if (villain.element) emblem(line, villain.element, null);
   line.append(villain.element ? `${elementWords(villain.element)} villain` : "Kaos");
+  if (villain.trap?.variant_form) line.append(", variant");
   card.append(art, node("div", "portal-villain-card-name", villain.name), line);
   if (villain.trap) {
     card.appendChild(node("div", "portal-label", "In this trap"));
@@ -1394,7 +1654,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
     card.appendChild(node("div", "portal-label", `${elementWords(villain.element)} villains`));
     const row = node("div", "portal-kin");
     for (const other of kin) {
-      const spot = node("span", other.id === villain.id ? "portal-kin-villain me" : "portal-kin-villain");
+      const spot = node("span", other === villain ? "portal-kin-villain me" : "portal-kin-villain");
       const face = villainPicture(other);
       if (face) spot.appendChild(image(face));
       else spot.insertAdjacentHTML("beforeend", SLOT);
@@ -1416,10 +1676,10 @@ function renderTray(): HTMLElement {
     const tint = `tint-${column.element ?? "kaos"}`;
     const shown = node("div", `portal-tray-column ${tint}`);
     const name = node("div", "portal-tray-column-name");
-    if (column.element) emblem(name, column.element, null);
+    emblem(name, column.element ?? "kaos", null);
     name.append(column.label);
-    const got = column.villains.filter((villain) => villain.caught).length;
-    const all = column.villains.length;
+    const got = countVillains(column.villains.filter((villain) => villain.caught));
+    const all = countVillains(column.villains);
     shown.append(name, node("div", got === all ? "portal-tray-column-n full" : "portal-tray-column-n", `${got} of ${all}`));
     for (const villain of column.villains) shown.appendChild(villainTile(villain, order.indexOf(villain)));
     columns.appendChild(shown);
@@ -1496,6 +1756,7 @@ function vehicleTile(entry: Entry, index: number, variant: boolean): HTMLElement
   if (source) art.appendChild(image(source));
   else emblem(art, entry.element, entry.kind);
   if (driver != null) art.appendChild(cornerFace(driver, "portal-car-face"));
+  if (entry.figure?.favourite) art.appendChild(starMark());
   const line = node("span", `portal-car-state ${charged ? "charged" : on ? "on" : entry.figure ? "saved" : "new"}`);
   if (charged) line.innerHTML = svg(MARKS.supercharged);
   else if (on) line.innerHTML = svg(BADGES.on[1]);
@@ -1505,11 +1766,8 @@ function vehicleTile(entry: Entry, index: number, variant: boolean): HTMLElement
   const words = node("span", "portal-car-words");
   words.append(node("span", "portal-car-name", entry.name), line);
   tile.append(art, words);
-  tile.onclick = () => {
-    zone = "grid";
-    at = index;
-    void act(choose);
-  };
+  lock(tile, entry);
+  pressed(tile, index);
   return tile;
 }
 
@@ -1532,16 +1790,16 @@ function renderGarageStatus(): HTMLElement {
     const partnerName = partner == null ? null : nameOfId(partner);
     if (pair) {
       status.classList.add("charged");
-      words.append(node("b", "", `${vehicle.name} is SuperCharged`), node("span", "", `${onPortal[pair.driver]} is driving it.`));
+      words.append(node("b", "", `${calledIn(vehicle.slot)} is SuperCharged`), node("span", "", `${calledIn(pair.driver)} is driving it.`));
     } else if (!driverOn()) {
       status.classList.add("alone");
       words.append(
-        node("b", "", `${vehicle.name} needs a driver`),
+        node("b", "", `${calledIn(vehicle.slot)} needs a driver`),
         node("span", "", partnerName ? `Put a Skylander on. ${partnerName} would SuperCharge it.` : "Put a Skylander on to drive it.")
       );
     } else {
       words.append(
-        node("b", "", `${vehicle.name} is on the portal`),
+        node("b", "", `${calledIn(vehicle.slot)} is on the portal`),
         node("span", "", partnerName ? `${partnerName} would SuperCharge it.` : "A Skylander on the portal drives it.")
       );
     }
@@ -1743,11 +2001,7 @@ function crystalTile(entry: Entry, index: number): HTMLElement {
     line.append(`${element} Imaginator`);
   }
   tile.append(picture(entry, on ? "on" : null), node("span", "portal-name", entry.name), line);
-  tile.onclick = () => {
-    zone = "grid";
-    at = index;
-    void act(choose);
-  };
+  pressed(tile, index);
   return tile;
 }
 
@@ -1766,11 +2020,8 @@ function blankTile(entry: Entry, index: number): HTMLElement {
   state.append("New");
   words.append(node("span", "portal-car-name", casingWords(entry)), state);
   tile.append(art, words);
-  tile.onclick = () => {
-    zone = "grid";
-    at = index;
-    void act(choose);
-  };
+  lock(tile, entry);
+  pressed(tile, index);
   return tile;
 }
 
@@ -1869,17 +2120,15 @@ function senseiTile(entry: Entry, index: number): HTMLElement {
     kept.innerHTML = svg(BADGES.saved[1]);
     art.appendChild(kept);
   }
+  if (entry.figure?.favourite) art.appendChild(starMark());
   const words = node("span", "portal-car-words");
   const line = node("span", `portal-sensei-element ${tintOf(entry.element, entry.kind)}`);
   emblem(line, entry.element, null);
   line.append(element);
   words.append(node("span", "portal-car-name", entry.name), line);
   tile.append(art, words);
-  tile.onclick = () => {
-    zone = "grid";
-    at = index;
-    void act(choose);
-  };
+  lock(tile, entry);
+  pressed(tile, index);
   return tile;
 }
 
@@ -1897,7 +2146,7 @@ function renderDojoStatus(): HTMLElement {
   for (const figure of on) {
     const known = offers.find((offer) => offer.name === figure.name);
     const row = node("span", "portal-dojo-on");
-    row.append(mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)), figure.name);
+    row.append(mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)), calledIn(figure.slot));
     status.appendChild(row);
   }
   return status;
@@ -1984,7 +2233,7 @@ interface Pick {
 function pickFor(id: number): Pick | null {
   const figure = mine.find((each) => each.id === id);
   if (figure) {
-    const offer = offers.find((each) => each.id === id && each.variant === figure.variant);
+    const offer = offerOf(figure);
     return { id, name: offer?.name ?? figure.name, figure, offer };
   }
   const offer = offers.filter((each) => each.id === id).sort((a, b) => a.variant - b.variant)[0];
@@ -2027,7 +2276,7 @@ function pairOn(entry: Entry | undefined): boolean {
 
 /// What the bottom face button does on a tile.
 function southWords(entry: Entry | undefined): string {
-  if (entry?.swap) return pickedTop ? "Pick bottom" : "Pick top";
+  if (entry?.swap && !entry.pair) return pickedTop ? "Pick bottom" : "Pick top";
   if (turnedAway(entry)) return made?.check === "not_downloaded" ? "Get Cemu's packs" : "See why";
   return entry?.fresh ? "Make crystal" : "Put on";
 }
@@ -2035,9 +2284,11 @@ function southWords(entry: Entry | undefined): string {
 function renderFoot(): HTMLElement {
   const foot = node("div", "portal-foot");
   const entry = tabs[tab]?.entries[at];
-  const hints: [string, string][] = [];
+  const hints: Hint[] = [];
   if (zone === "portal") {
-    hints.push(["South", "Take off"]);
+    hints.push(["South", placed()[chip] ? "Take off" : "Bring back"]);
+  } else if (tabs[tab]?.modes) {
+    hints.push(...modes.hints());
   } else if (tabs[tab]?.tray) {
     const villain = trayOrder()[at];
     if (villain?.trap && trapOn(villain)) hints.push(["West", `Take ${trapName(villain)} off`]);
@@ -2049,8 +2300,9 @@ function renderFoot(): HTMLElement {
     if (deletable(entry)) hints.push([HOLD, "Hold to delete"]);
     else if (entry && pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
-  const closing = !gettingPacks && !pickedTop;
-  hints.push(["East", gettingPacks ? "Stop" : pickedTop ? "Back" : "Close"]);
+  if (moreEntry()) hints.push(["Start", "More", () => press("Start")]);
+  const closing = !gettingPacks && !pickedTop && !searching;
+  hints.push(["East", gettingPacks ? "Stop" : pickedTop ? "Back" : searching ? "Close search" : "Close"]);
   foot.append(hintRow(hints, closing));
   return foot;
 }
@@ -2068,13 +2320,30 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
+/// Fades the ends of the tab bar with more tabs past them. The search has
+/// its field in the bar's place.
+function fadeTabs() {
+  const bar = root.querySelector<HTMLElement>(".portal-tabs");
+  if (!bar) return;
+  bar.classList.toggle("more-before", bar.scrollLeft > 1);
+  bar.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+}
+
 /// Draws the whole menu again, keeping where the grid and tabs were
 /// scrolled so moving doesn't make the list jump.
 function render() {
   if (!ready) return;
   if (unavailable) return renderUnavailable(unavailable);
+  const { page } = modes;
+  if (page) {
+    // It keeps its own element, so what moves on it isn't cut short.
+    if (page.element.parentElement !== root) root.replaceChildren(page.element);
+    page.refresh();
+    return attachAsk(root);
+  }
   settle();
   const scrolled = root.querySelector(".portal-body")?.scrollTop ?? 0;
+  // The search takes the tabs' place while it is open.
   const tabsScrolled = root.querySelector(".portal-tabs")?.scrollLeft ?? 0;
   // The garage's columns scroll on their own, each kept by its name.
   const columnsScrolled = new Map(
@@ -2083,24 +2352,88 @@ function render() {
   const panel = node("div", "portal-panel");
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "Portal");
-  panel.append(renderHead(), renderTabs(), renderBody(), renderFoot());
+  panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
-  panel.querySelector<HTMLElement>(".portal-tabs")!.scrollLeft = tabsScrolled;
+  panel.querySelector(".portal-tabs")?.scrollTo({ left: tabsScrolled });
+  if (typing) field.focus();
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
     column.scrollTop = columnsScrolled.get(column.dataset.scroll) ?? 0;
   }
   panel
-    .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel")
+    .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
   panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  fadeTabs();
   drawHold();
+  attachAsk(root);
+  attachRename(root);
 }
 
 /// The picture of a figure on the portal, by the name the portal gives it.
 function pictureNamed(name: string): (string | null)[] {
   const known = offers.find((offer) => offer.name === name);
   return [pictureOf(known?.id, known?.variant)];
+}
+
+// ---- the search ----
+
+field.type = "text";
+field.placeholder = "Find a figure";
+field.spellcheck = false;
+field.setAttribute("aria-label", "Find a figure");
+field.addEventListener("focus", () => (typing = true));
+field.addEventListener("input", () => {
+  at = 0;
+  zone = "grid";
+  buildTabs();
+  render();
+  root.querySelector(".portal-body")!.scrollTop = 0;
+});
+field.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    // Not to the menu's own keys too, where Esc closes the menu.
+    event.stopPropagation();
+    closeSearch();
+  } else if (event.key === "ArrowDown") {
+    // Out of the box and onto the first figure found.
+    event.preventDefault();
+    event.stopPropagation();
+    stopTyping();
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    if (!event.repeat) press("South");
+  } else if (event.key === "F3") {
+    // The box is open already, and the browser would open its own.
+    event.preventDefault();
+  }
+});
+
+function openSearch() {
+  if (searching) {
+    typing = true;
+    return render();
+  }
+  searchedFrom = tabs[tab]?.label ?? "";
+  searching = true;
+  typing = true;
+  field.value = "";
+  buildTabs();
+  showTab(tabs.length - 1);
+}
+
+function closeSearch() {
+  stopTyping();
+  searching = false;
+  buildTabs();
+  showTab(Math.max(0, tabs.findIndex((each) => each.label === searchedFrom)));
+}
+
+/// Gives the keys back to the menu, so they move through what was found.
+function stopTyping() {
+  typing = false;
+  field.blur();
 }
 
 function showTab(index: number) {
@@ -2122,10 +2455,7 @@ function moveGrid(move: Move) {
   else if (move === "down" && at + COLUMNS < total) at += COLUMNS;
   else if (move === "down" && Math.floor(at / COLUMNS) < lastRow) at = total - 1;
   else if (move === "up" && at >= COLUMNS) at -= COLUMNS;
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(at, placed().length - 1);
-  }
+  else if (move === "up") upToRow(at);
   render();
 }
 
@@ -2157,10 +2487,7 @@ function moveColumns(move: Move, sizes: number[]) {
   else if (move === "right" && column < sizes.length - 1) at = first(column + 1) + Math.min(row, sizes[column + 1] - 1);
   else if (move === "down" && row + 1 < sizes[column]) at += 1;
   else if (move === "up" && row > 0) at -= 1;
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(column, placed().length - 1);
-  }
+  else if (move === "up") upToRow(column);
   render();
 }
 
@@ -2177,10 +2504,7 @@ function moveRows(move: Move) {
   else if (move === "right" && column < sizes[row] - 1) at += 1;
   else if (move === "down" && row < sizes.length - 1) at = first(row + 1) + Math.min(column, sizes[row + 1] - 1);
   else if (move === "up" && row > 0) at = first(row - 1) + Math.min(column, sizes[row - 1] - 1);
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(column, placed().length - 1);
-  }
+  else if (move === "up") upToRow(column);
   render();
 }
 
@@ -2204,10 +2528,7 @@ function moveDojo(move: Move) {
   else if (move === "down" && start + BAND < sizes.length) to(Math.min(column + BAND, sizes.length - 1), 0);
   else if (move === "up" && row > 0) at -= 1;
   else if (move === "up" && start > 0) to(column - BAND, sizes[column - BAND] - 1);
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(column, placed().length - 1);
-  }
+  else if (move === "up") upToRow(column);
   render();
 }
 
@@ -2246,16 +2567,14 @@ async function change(saying: Notice, job: () => Promise<Outcome>, said: (names:
     }
     done = true;
     working = null;
-    notify(said(onPortal));
+    notify(said(onPortal.map((_, slot) => calledIn(slot))));
   } catch (err) {
     working = null;
     notify(problem(err, "That didn't work. Try again."));
     const names = await inTurn(portalFigures).catch(() => null);
     if (names) readPortal(names);
   }
-  mine = await listFigures(true).catch(() => mine);
-  buildTabs();
-  render();
+  await readSaved();
   return done;
 }
 
@@ -2265,13 +2584,16 @@ function freeSlot(): number {
   return onPortal.length === 0 ? 0 : onPortal.indexOf("");
 }
 
-function takeOffSlot(slot: number, name: string): Promise<boolean> {
+async function takeOffSlot(slot: number, name: string): Promise<boolean> {
   const picture = pictureNamed(name);
-  return change(
-    { kind: "working", title: `Taking ${name} off…`, picture },
+  const called = calledIn(slot) || name;
+  const done = await change(
+    { kind: "working", title: `Taking ${called} off…`, picture },
     async () => ({ names: await portalClear(slot) }),
-    () => ({ kind: "done", title: `${name} is off the portal`, picture })
+    () => ({ kind: "done", title: `${called} is off the portal`, picture })
   );
+  if (done) await modes.tookOff(slot, name);
+  return done;
 }
 
 /// Takes off the figure picked in the portal row, or the one the selected
@@ -2280,8 +2602,13 @@ async function takeOff() {
   settle();
   if (zone === "portal") {
     const figure = placed()[chip];
-    if (figure) await takeOffSlot(figure.slot, figure.name);
-    return;
+    if (!figure) return;
+    await takeOffSlot(figure.slot, figure.name);
+    // On to the next figure, not to the one to bring back: pressed again and
+    // again, the button empties the portal.
+    chip = Math.min(chip, placed().length - 1);
+    if (chip < 0) zone = "grid";
+    return render();
   }
   if (tabs[tab]?.tray) {
     const villain = trayOrder()[at];
@@ -2312,41 +2639,68 @@ async function takeOff() {
 /// leave it showing the figure going on for ever (Activision's Gameplay FAQ,
 /// question 1). So a vehicle already on comes off first too, and the notice
 /// says so. Imaginators races SuperChargers' vehicles (its FAQ, question 6),
-/// and the same is taken to hold there. Says whether the figure is on now.
-async function putOn(name: string, figure: Figure | undefined, offer: Offer | undefined): Promise<boolean> {
+/// and the same is taken to hold there. `another` is one more of a character
+/// already saved. Says whether the figure is on now.
+async function putOn(name: string, figure: Figure | undefined, offer: Offer | undefined, another = false): Promise<boolean> {
   const kind = offer?.kind ?? figure?.kind;
-  if (kind === "trap") {
-    for (const other of placed().filter((each) => holds(each.slot, "trap"))) {
-      if (!(await takeOffSlot(other.slot, other.name))) return false;
-    }
+  const id = offer?.id ?? figure?.id;
+  const own = id != null && modes.bringsOwn(id) ? (offer ?? (figure && offerOf(figure)) ?? { name, id, variant: figure?.variant ?? 0 }) : null;
+  const there = own ? onPortal.findIndex((held, slot) => held === own.name && modes.holds(slot)) : -1;
+  if (there >= 0) {
+    already(there);
+    return true;
   }
-  const leaving = kind === "vehicle" ? vehiclesOn() : [];
-  for (const other of leaving) {
-    if (!(await takeOffSlot(other.slot, other.name))) return false;
-  }
-  const slot = freeSlot();
-  if (slot < 0) {
-    notify({ kind: "problem", title: "The portal is full", detail: "Take a figure off first." });
-    return false;
-  }
+  const leavingNames = kind === "vehicle" ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
+  const slot = await makeRoom(kind);
+  if (slot < 0) return false;
   const picture = [pictureOf(offer?.id ?? figure?.id, offer?.variant ?? figure?.variant)];
   const blank = !figure && kind === "crystal";
-  const detail = cameOff(leaving.map((each) => each.name)) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
+  const detail = cameOff(leavingNames) ?? (blank ? "The game asks you to make an Imaginator in it." : undefined);
   let done = false;
-  if (figure) {
+  if (own) {
     done = await change(
-      { kind: "working", title: `Putting ${name} on the portal…`, picture },
+      { kind: "working", title: `Putting ${own.name} on the portal…`, picture },
+      () => modes.putOther(own, slot),
+      (names) => ({ kind: "done", title: `${names[slot] || own.name} is on the portal`, detail: detail ?? "The run has its own. Your saved ones stay as they are.", picture })
+    );
+  } else if (figure) {
+    const called = fileName(figure.path);
+    done = await change(
+      { kind: "working", title: `Putting ${called} on the portal…`, picture },
       async () => ({ names: await portalLoad(slot, figure.path), slot, path: figure.path }),
-      (names) => ({ kind: "done", title: `${names[slot] || name} is on the portal`, detail, picture })
+      () => ({ kind: "done", title: `${called} is on the portal`, detail, picture })
     );
   } else if (offer) {
+    let file = "";
     done = await change(
-      { kind: "working", title: `Making ${offer.name}…`, detail: "A new figure, kept for next time.", picture },
-      async () => ({ ...(await portalCreate(slot, offer)), slot }),
-      (names) => ({ kind: "done", title: `${names[slot] || offer.name} is on the portal`, detail, picture })
+      { kind: "working", title: another ? `Making another ${offer.name}…` : `Making ${offer.name}…`, detail: "A new figure, kept for next time.", picture },
+      async () => {
+        const made = await portalCreate(slot, offer);
+        file = made.path;
+        return { ...made, slot };
+      },
+      (names) => ({ kind: "done", title: `${names[slot] || offer.name} is on the portal`, detail: another ? `Saved as ${fileName(file)}.` : detail, picture })
     );
   }
   return done && Boolean(onPortal[slot]);
+}
+
+/// Takes off what a figure of `kind` stands in for, a trap for a trap and a
+/// vehicle for a vehicle. Gives the slot it can go in, or -1, having said
+/// why, when there is none.
+async function makeRoom(kind: FigureKind | null | undefined): Promise<number> {
+  const others = kind === "trap" ? placed().filter((each) => holds(each.slot, "trap")) : kind === "vehicle" ? vehiclesOn() : [];
+  for (const other of others) {
+    if (!(await takeOffSlot(other.slot, other.name))) return -1;
+  }
+  const slot = freeSlot();
+  if (slot < 0) notify({ kind: "problem", title: "The portal is full", detail: "Take a figure off first." });
+  return slot;
+}
+
+/// What a figure's file is called, as Saved shows it.
+function fileName(path: string): string {
+  return path.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
 }
 
 /// Says which vehicles came off to make way for another.
@@ -2367,7 +2721,7 @@ function tellDriving(id: number, leaving: string[]) {
     return notify({
       kind: "done",
       cheer: MARKS.supercharged,
-      title: `${vehicle} is SuperCharged with ${onPortal[pair.driver]}`,
+      title: `${calledIn(pair.vehicle)} is SuperCharged with ${calledIn(pair.driver)}`,
       detail: cameOff(leaving),
       picture: pictureNamed(vehicle),
     });
@@ -2383,7 +2737,7 @@ function tellDriving(id: number, leaving: string[]) {
   ];
   notify({
     kind: "hint",
-    title: `${vehicle.name} needs a driver`,
+    title: `${calledIn(vehicle.slot)} needs a driver`,
     detail: words.filter(Boolean).join(" "),
     picture: pictureNamed(vehicle.name),
   });
@@ -2401,7 +2755,7 @@ async function pairUp() {
   const driverIn = slotWith(pair.driver.id) >= 0;
   const vehicleIn = slotWith(pair.vehicle.id) >= 0;
   if (driverIn && vehicleIn) return tellDriving(pair.vehicle.id, []);
-  const leaving = vehicleIn ? [] : vehiclesOn().map((each) => each.name);
+  const leaving = vehicleIn ? [] : vehiclesOn().map((each) => calledIn(each.slot));
   const needed = Number(!driverIn) + Number(!vehicleIn);
   const free = onPortal.length === 0 ? needed : onPortal.filter((name) => !name).length + leaving.length;
   if (free < needed) {
@@ -2411,30 +2765,133 @@ async function pairUp() {
       detail: needed > 1 ? `${pair.driver.name} and ${pair.vehicle.name} need two places. Take a figure off first.` : "Take a figure off first.",
     });
   }
-  if (!driverIn && !(await putOn(pair.driver.name, pair.driver.figure, pair.driver.offer))) return;
+  if (!driverIn) {
+    if (await modes.claims([pair.driver.id], "character", pair.driver.name, "North")) {
+      if (slotWith(pair.driver.id) < 0) return;
+    } else {
+      if (!(await putOn(pair.driver.name, pair.driver.figure, pair.driver.offer))) return;
+      await modes.arrived([pair.driver.id]);
+    }
+  }
   if (!vehicleIn && !(await putOn(pair.vehicle.name, pair.vehicle.figure, pair.vehicle.offer))) return;
   tellDriving(pair.vehicle.id, leaving);
 }
 
 /// Both halves of a swapper, one after the other, each the saved figure when
-/// there is one. The top and bottom may be of different characters.
-async function putSwapper(top: Offer, bottom: Offer) {
+/// there is one. The top and bottom may be of different characters, and then
+/// they are kept as a pair in the Saved tab. From there one press asked for
+/// both (`together`), so a first half without its second comes off again.
+async function putSwapper(top: Offer, bottom: Offer, together = false) {
+  if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
   const halves = [top, bottom].filter((half) => !onPortal.includes(half.name));
   const free = onPortal.length === 0 ? halves.length : onPortal.filter((name) => !name).length;
   if (free < halves.length) {
     return notify({ kind: "problem", title: "A swapper needs two free places", detail: "Take a figure off first." });
   }
+  const before = new Set(filled().map(({ slot }) => slot));
   for (const half of halves) {
-    if (!(await putOn(half.name, savedFor(half), half))) return;
+    if (await putOn(half.name, savedFor(half), half)) continue;
+    const alone = together && filled().find(({ slot }) => !before.has(slot));
+    if (!alone) return;
+    const why = notice;
+    await takeOffSlot(alone.slot, alone.name);
+    return notify(why);
   }
+  await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
+  if (!same) {
+    await notePair({ top: [top.id, top.variant], bottom: [bottom.id, bottom.variant] }).catch(() => undefined);
+    pairs = await swapperPairs().catch(() => pairs);
+    buildTabs();
+    render();
+  }
   notify({
     kind: "done",
-    title: same
-      ? `${baseName(top.name)} is on the portal`
-      : `${baseName(top.name)} and ${baseName(bottom.name)} are on the portal`,
+    title: `${same ? baseName(top.name) : mixedName(top, bottom)} is on the portal`,
+    detail: same ? undefined : `${baseName(top.name)} on ${baseName(bottom.name)}.`,
     picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)),
   });
+}
+
+// ---- the last Skylander again ----
+
+/// The Skylander that was on the portal last, or a swapper's halves: the
+/// first of `lately` that this game reads and that isn't on. A run decides
+/// who plays, so none while one is on.
+function toBringBack(): Figure[] | null {
+  if (modes.running()) return null;
+  for (const files of lately) {
+    const figures = files.map((path) => mine.find((figure) => figure.path === path));
+    const there = figures.filter((figure) => figure !== undefined && !follows(figure.class) && !isSavedOn(figure)) as Figure[];
+    if (there.length > 0 && there.length === files.length) return there;
+  }
+  return null;
+}
+
+function isSavedOn(figure: Figure): boolean {
+  return slotOf({ name: figure.name, element: figure.element, kind: figure.kind, figure }) >= 0;
+}
+
+/// What a saved Skylander, or a swapper in two files, is called.
+function nameOf(figures: Figure[]): string {
+  const [one, other] = figures;
+  if (!other) return one.name;
+  const [top, bottom] = [one, other].map(offerOf).sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0));
+  if (!top || !bottom) return `${one.name} and ${other.name}`;
+  return top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom);
+}
+
+/// The Skylanders playing now, each by its slots: one, or a swapper's two.
+function playing(): { slots: number[]; name: string }[] {
+  const found: { slots: number[]; name: string }[] = [];
+  const on = filled().filter(({ slot }) => playsIn(slot));
+  const half = (slot: number) => offers.find((offer) => offer.name === onPortal[slot])?.half ?? null;
+  const bottoms = on.filter(({ slot }) => half(slot) === "bottom");
+  for (const { slot } of on) {
+    if (half(slot) === "bottom") continue;
+    const under = half(slot) === "top" ? bottoms.shift() : undefined;
+    const slots = under ? [slot, under.slot] : [slot];
+    const [top, bottom] = slots.map((each) => offers.find((offer) => offer.name === onPortal[each]));
+    const both = top && bottom && (top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom));
+    found.push({ slots, name: both || calledIn(slot) });
+  }
+  return [...found, ...bottoms.map(({ slot }) => ({ slots: [slot], name: calledIn(slot) }))];
+}
+
+/// Swaps the Skylander on the portal for the one that was on last. That one
+/// is the last then, so once more swaps them back.
+async function bringBack() {
+  const figures = toBringBack();
+  if (!figures) return;
+  const name = nameOf(figures);
+  const picked = zone === "portal";
+  const on = playing();
+  let leaving = on[0];
+  if (on.length > 1) {
+    const answer = await ask(`Which one makes way for ${name}?`, null, on.map((each) => each.name), "Choose");
+    if (answer === null) return;
+    leaving = on[answer];
+  }
+  const free = onPortal.filter((held) => !held).length + (leaving?.slots.length ?? 0);
+  if (onPortal.length > 0 && free < figures.length) {
+    return notify({ kind: "problem", title: free > 0 ? "A swapper needs two free places" : "The portal is full", detail: "Take a figure off first." });
+  }
+  for (const slot of leaving?.slots ?? []) {
+    if (!(await takeOffSlot(slot, onPortal[slot]))) return;
+  }
+  for (const figure of figures) {
+    if (!(await putOn(figure.name, figure, offerOf(figure)))) return;
+  }
+  if (picked) {
+    // Still on the place it was asked from, which has the other one now.
+    zone = "portal";
+    chip = placed().length;
+    render();
+  }
+  const [one] = figures;
+  if (figures.length > 1) {
+    notify({ kind: "done", title: `${name} is on the portal`, picture: figures.sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).map((half) => pictureOf(half.id, half.variant)) });
+  } else if (one.id !== null && one.class === "supercharger" && pairsUp()) tellDriving(one.id, []);
 }
 
 /// Puts the trap that holds the picked villain on the portal, which brings
@@ -2451,23 +2908,30 @@ async function chooseVillain() {
   }
   const slot = trapSlot(villain);
   if (slot >= 0) return already(slot);
+  if (modes.bringsOwn(trapFigure(villain)?.id)) {
+    return notify({ kind: "info", title: `${villain.name} is in your own trap`, detail: "This run has traps of its own. Put one on from Traps.", picture: [villainPicture(villain)] });
+  }
   await putOn(trapName(villain), trapFigure(villain), undefined);
 }
 
 /// Says the figure in `slot` is on the portal already.
 function already(slot: number) {
-  const name = onPortal[slot];
-  notify({ kind: "done", title: `${name} is already on the portal`, picture: pictureNamed(name) });
+  notify({ kind: "done", title: `${calledIn(slot)} is already on the portal`, picture: pictureNamed(onPortal[slot]) });
 }
 
 /// Puts the selected figure on the portal: the saved one when there is one,
 /// otherwise a new one the emulator makes.
 async function choose() {
   settle();
-  if (zone === "portal") return takeOff();
+  if (zone === "portal") return placed()[chip] ? takeOff() : bringBack();
   if (tabs[tab]?.tray) return chooseVillain();
   const entry = tabs[tab]?.entries[at];
   if (!entry) return;
+  if (entry.swap && entry.pair) {
+    const { top, bottom } = entry.swap;
+    if (isOn(entry)) return notify({ kind: "done", title: `${entry.name} is already on the portal`, picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)) });
+    return putSwapper(top, bottom, true);
+  }
   if (entry.swap) {
     if (!pickedTop) {
       const top = entry.swap.top;
@@ -2484,14 +2948,18 @@ async function choose() {
   if (turnedAway(entry)) return explainPatch();
   const id = entry.offer?.id ?? entry.figure?.id;
   const vehicle = (entry.offer?.kind ?? entry.figure?.kind) === "vehicle";
-  const leaving = vehicle ? vehiclesOn().map((each) => each.name) : [];
+  const leaving = vehicle ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
+  if (id != null && !follows(classOf(entry)) && (await modes.claims([id], entry.kind, entry.name))) return;
   const kept = new Set(mine.map((figure) => figure.path));
   const done = await putOn(entry.name, entry.figure, entry.offer);
+  if (done) await modes.arrived(id == null ? [] : [id]);
   if (done && id != null && pairsUp() && (vehicle || classOf(entry) === "supercharger")) tellDriving(id, leaving);
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
   // game turns it away the same, so the menu says why.
-  const words = done && signed(entry) ? patchWords() : null;
+  // A Sensei the user brought can carry a factory signature.
+  const theirs = entry.figure?.brought && entry.figure.kind !== "crystal";
+  const words = done && signed(entry) && !theirs ? patchWords() : null;
   if (words) notify({ kind: "hint", ...words });
 }
 
@@ -2564,7 +3032,7 @@ async function loadOffers() {
   if (ready) notify(getting);
   render();
   try {
-    offers = await inTurn(figureCharacters);
+    offers = (await inTurn(figureCharacters)).map(withKaos);
     if (notice === getting) notify(null);
   } catch (err) {
     notify(problem(err, "Couldn't get the characters."));
@@ -2581,8 +3049,10 @@ async function loadOffers() {
     // portal and a pick of each half (`putSwapper`), a Skylander of an
     // element one place and one press.
     const firstElement = tabs.findIndex((each) => each.element);
-    const elementFirst = game === "superchargers" || game === "imaginators" || game === "swapforce";
-    if (mine.length === 0 && tab === 0 && tabs.length > 1) tab = elementFirst && firstElement > 0 ? firstElement : 1;
+    // The special editions come before the elements, and aren't where anyone
+    // starts either.
+    const elementFirst = game === "superchargers" || game === "imaginators" || game === "swapforce" || tabs[1]?.mark === "special";
+    if (mine.length === 0 && tab === 0 && offers.length > 0 && !tabs[0].modes) tab = elementFirst && firstElement > 0 ? firstElement : 1;
     render();
   }
 }
@@ -2613,8 +3083,15 @@ async function refresh() {
 /// Lists the saved figures and the villains, marking those caught since
 /// `before`.
 async function takeLists(before: Set<number> | null) {
-  const [files, found] = await Promise.all([listFigures(true), listVillains().catch(() => [] as Villain[])]);
+  const [files, found, mixed, last] = await Promise.all([
+    ownFigures(),
+    listVillains().catch(() => [] as Villain[]),
+    swapperPairs().catch(() => pairs),
+    lastFigure().catch(() => lately),
+  ]);
   mine = files;
+  pairs = mixed;
+  lately = last;
   villainList = found;
   const caught = new Set(found.filter((villain) => villain.caught).map((villain) => villain.id));
   caughtNew = before ? new Set([...caught].filter((id) => !before.has(id))) : new Set();
@@ -2631,8 +3108,16 @@ function press(input: string) {
     if (input === "East") void closePortalMenu();
     return;
   }
+  if (questionUp()) return pressAsk(input);
+  if (renaming()) return pressRename(input);
+  const { page } = modes;
+  if (page) return page.press(input);
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
+  if (input !== "South" && input !== "North") modes.forgetGuest();
+  if (input === "RT") return openSearch();
+  // A pad moves through what was found while the box still has the keyboard.
+  if (typing) stopTyping();
   const move = MOVES[input];
   if (move) {
     if (zone === "portal") return movePortal(move);
@@ -2641,19 +3126,25 @@ function press(input: string) {
     if (current?.garage) return moveGarage(move);
     if (current?.crystals) return moveRows(move);
     if (current?.senseis) return moveDojo(move);
+    if (current?.modes) return modes.press(input);
     return moveGrid(move);
   }
+  if (searching && (input === "LB" || input === "RB")) return closeSearch();
   if (input === "LB") return showTab(tab - 1);
   if (input === "RB") return showTab(tab + 1);
   if (input === "East") {
     if (gettingPacks) return void cancelCommunity();
-    if (!pickedTop) return void closePortalMenu();
+    if (!pickedTop) return searching ? closeSearch() : void closePortalMenu();
     pickedTop = null;
     notify(null);
     return render();
   }
+  if (tabs[tab]?.modes && zone === "grid") return modes.press(input);
   if (input === "South") void act(choose);
   else if (input === "West") void act(takeOff);
+  else if (input === "Start") void act(more);
+  else if (input === "LT") void act(bringBack);
+  else if (input === "Favourite") void act(turnFavourite);
   else if (input === "North") {
     if (deletable(tabs[tab]?.entries[at])) startHold("pad");
     else void act(pairUp);
@@ -2723,9 +3214,7 @@ async function finishHold() {
   await act(async () => {
     try {
       await deleteFigure(path);
-      mine = await listFigures(true).catch(() => mine);
-      buildTabs();
-      render();
+      await readSaved();
       notify({ kind: "done", title: `${name} is in the Recycle Bin`, detail: "Restore it from there to get it back." });
     } catch (err) {
       render();
@@ -2733,6 +3222,299 @@ async function finishHold() {
     }
   });
 }
+
+// ---- the rest there is to do with a figure ----
+
+/// What the selected tile stands for, when there may be more to do with it.
+/// A villain is in the trap that holds it.
+function moreEntry(): Entry | undefined {
+  const current = tabs[tab];
+  if (zone === "portal" || !current || current.modes) return undefined;
+  if (!current.tray) return current.entries[at];
+  const villain = trayOrder()[at];
+  const figure = villain && trapFigure(villain);
+  return figure && { name: trapName(villain), element: figure.element, kind: figure.kind, figure };
+}
+
+/// Every saved figure a tile stands for, the one it puts on first: one from
+/// the Saved tab, and all there are of a character.
+function filesOf(entry: Entry): Figure[] {
+  const made = entry.swap ? [entry.swap.top, entry.swap.bottom] : entry.offer && !entry.fresh ? [entry.offer] : [];
+  const first = goesOn(entry);
+  return [...first, ...mine.filter((figure) => !first.includes(figure) && made.some((offer) => offerOf(figure) === offer))];
+}
+
+/// Which of a tile's saved figures is meant, asked when there are several.
+async function whichOf(entry: Entry, files: Figure[]): Promise<Figure | null> {
+  if (files.length < 2) return files[0] ?? null;
+  const note = entry.swap ? null : "The one put on last is first.";
+  const picked = await ask(`Which ${entry.name}?`, note, files.map((file) => file.name), "Choose");
+  return picked === null ? null : files[picked];
+}
+
+/// What a tile's list offers, in order. Only what can be done now is in it.
+function thingsToDo(entry: Entry): [string, () => unknown][] {
+  if (entry.pair) return [["Forget this pair", () => forget(entry)]];
+  const files = filesOf(entry);
+  const things: [string, () => unknown][] = [];
+  const add = (words: string, some: Figure[], what: (figure: Figure) => unknown) => {
+    if (some.length === 0) return;
+    things.push([
+      words,
+      async () => {
+        const figure = await whichOf(entry, some);
+        if (figure) await what(figure);
+      },
+    ]);
+  };
+  add("Add to favourites", files.filter((file) => !file.favourite), (file) => favourite(file, true));
+  add("Take out of favourites", files.filter((file) => file.favourite), (file) => favourite(file, false));
+  const offer = entry.offer ?? (entry.figure && offerOf(entry.figure));
+  const twice = offer?.kind === "character" || offer?.kind === "trap";
+  if (offer && twice && files.length > 0 && !modes.running()) {
+    things.push(["Make another", () => (refused(offer) ? explainPatch() : putOn(offer.name, undefined, offer, true))]);
+  }
+  // A run decides who plays and how, so its figures are left as they are.
+  if (lockedOut(entry) || modes.holds(slotOf(entry))) return things;
+  add("Rename", files, rename);
+  add("Earlier copies", files, earlierCopies);
+  if (!modes.running()) add("Start over", files.filter(canStartOver), startOver);
+  return things;
+}
+
+/// What goes with a figure that is started over. The other kinds keep
+/// nothing worth starting over for.
+const LOSES: Partial<Record<FigureKind, string>> = {
+  character: "Its level, gold and upgrades go",
+  trap: "A villain in it goes",
+  vehicle: "Its mods go",
+};
+
+/// Whether a saved figure can be made anew in its place: one Omoio had made,
+/// of a character this game's emulator makes, that this game hasn't had on
+/// its portal, since it may still know the old one. A crystal's Imaginator
+/// can't be made again.
+function canStartOver(figure: Figure): boolean {
+  const offer = offerOf(figure);
+  return !figure.brought && !figure.been_on && offer !== undefined && offer.kind in LOSES && !isSavedOn(figure);
+}
+
+async function startOver(figure: Figure) {
+  const offer = offerOf(figure);
+  if (!offer) return;
+  if (refused(offer)) return explainPatch();
+  const { name } = figure;
+  const note = `${LOSES[offer.kind]} with the old figure, to the Recycle Bin. A new ${offer.name} is made and put on the portal.`;
+  if ((await ask(`Start ${name} over?`, note, ["Cancel", "Start over"], "Choose")) !== 1) return;
+  const slot = await makeRoom(offer.kind);
+  if (slot < 0) return;
+  const picture = [pictureOf(offer.id, offer.variant)];
+  let old = { name: "", binned: true };
+  await change(
+    { kind: "working", title: `Starting ${name} over…`, picture },
+    async () => {
+      const over = await startFigureOver(figure.path, slot, offer);
+      old = over.old;
+      return { names: over.names ?? (await portalFigures()), slot, path: over.path };
+    },
+    (names) => {
+      if (!old.binned) return { kind: "hint", title: `The new ${name} is ready`, detail: `The old one couldn't go to the Recycle Bin, so it is still in Saved as ${old.name}.`, picture };
+      // Windows deletes for good where the Recycle Bin is off, and doesn't say so.
+      const where = `The old one is in the Recycle Bin. If yours is off, there is a copy in your figures folder, under Backups, called ${old.name}.`;
+      if (!names[slot]) return { kind: "hint", title: `${name} starts over, but isn't on the portal`, detail: `Put it on from Saved. ${where}`, picture };
+      return { kind: "hint", title: `${name} starts over`, detail: where, picture };
+    }
+  );
+}
+
+async function more() {
+  settle();
+  const entry = moreEntry();
+  if (!entry) return;
+  if (typing) stopTyping();
+  const things = thingsToDo(entry);
+  if (things.length === 0) return notify({ kind: "info", title: `Nothing more to do with ${entry.name}` });
+  const picked = await ask(entry.name, null, things.map(([words]) => words), "Choose");
+  if (picked !== null) await things[picked][1]();
+}
+
+async function ownFigures(): Promise<Figure[]> {
+  return (await listFigures(true)).map(withKaos);
+}
+
+/// Lists the saved figures again after one of them changed.
+async function readSaved() {
+  [mine, lately] = await Promise.all([ownFigures().catch(() => mine), lastFigure().catch(() => lately)]);
+  buildTabs();
+  render();
+}
+
+async function favourite(figure: Figure, on: boolean) {
+  try {
+    await favouriteFigure(figure.path, on);
+    await readSaved();
+    notify({
+      kind: "done",
+      title: on ? `${figure.name} is first in Saved now` : `${figure.name} is in its usual place again`,
+      picture: [pictureOf(figure.id, figure.variant)],
+    });
+  } catch (err) {
+    notify(problem(err, "Couldn't save that. Try again."));
+  }
+}
+
+/// F stars the selected tile's figure, or takes the star away.
+async function turnFavourite() {
+  settle();
+  const entry = moreEntry();
+  if (!entry || entry.pair) return;
+  const figure = entry.figure ?? (await whichOf(entry, filesOf(entry)));
+  if (figure) return favourite(figure, !figure.favourite);
+  if (!entry.swap) notify({ kind: "info", title: `${entry.name} isn't saved yet`, detail: "Put it on the portal once, and it can be a favourite." });
+}
+
+/// Says a saved figure has to come off the portal first, when it is on:
+/// the emulator has its file open.
+function isBusy(figure: Figure, then: string): boolean {
+  const on = isSavedOn(figure);
+  if (on) notify({ kind: "info", title: `Take ${figure.name} off the portal first`, detail: then });
+  return on;
+}
+
+function rename(figure: Figure) {
+  if (isBusy(figure, "Then it can be renamed.")) return;
+  startRename(
+    figure,
+    "figure",
+    async (path) => {
+      await readSaved();
+      const { name } = mine.find((each) => each.path === path) ?? figure;
+      const again = tabs[tab]?.entries.findIndex((entry) => entry.figure?.path === path) ?? -1;
+      if (zone === "grid" && again >= 0) at = again;
+      render();
+      notify({ kind: "done", title: `Renamed to ${name}` });
+    },
+    renameFigure,
+  );
+}
+
+async function forget({ swap }: Entry) {
+  try {
+    for (const pair of pairs) {
+      const { top, bottom } = halvesOf(pair);
+      if (top === swap!.top && bottom === swap!.bottom) await forgetPair(pair);
+    }
+    pairs = await swapperPairs();
+    buildTabs();
+    render();
+    notify({ kind: "done", title: "That pair is gone from Saved", detail: "The figures stay." });
+  } catch (err) {
+    notify(problem(err, "Couldn't save that. Try again."));
+  }
+}
+
+/// Lists the copies Omoio kept of a saved figure, to put one back when the
+/// figure has lost what it earned.
+async function earlierCopies(figure: Figure) {
+  if (isBusy(figure, "Then an earlier copy can be put back.")) return;
+  const { name, path } = figure;
+  try {
+    const copies = await figureCopies(path);
+    if (copies.length === 0) {
+      return notify({ kind: "info", title: `No earlier copies of ${name}`, detail: "Omoio keeps one each time a changed figure goes on the portal." });
+    }
+    const copy = await chooseCopy(name, copies);
+    if (copy) await putBack(name, path, copy.path);
+  } catch (err) {
+    notify(problem(err, "Couldn't find that figure's copies."));
+  }
+}
+
+async function putBack(name: string, path: string, copy: string) {
+  try {
+    await restoreFigure(path, copy);
+    notify({ kind: "done", title: `The earlier copy of ${name} is back`, detail: "Put it on the portal to use it." });
+    // A trap's earlier copy can hold another villain.
+    [mine, villainList] = await Promise.all([ownFigures(), listVillains()]);
+    buildTabs();
+    render();
+  } catch (err) {
+    notify(problem(err, "Couldn't put that copy back."));
+  }
+}
+
+// ---- the game modes ----
+
+function showModes() {
+  buildTabs();
+  tab = tabs.findIndex((each) => each.modes);
+  zone = "grid";
+  render();
+}
+
+/// Whether a Skylander that plays is in `slot`, and not one that follows.
+function playsIn(slot: number): boolean {
+  const kind = offers.find((offer) => offer.name === onPortal[slot])?.class ?? null;
+  return (holds(slot, "character") || holds(slot, "crystal")) && !follows(kind);
+}
+
+/// Takes the Skylanders off, or everything, for a run to start with nothing
+/// but its own.
+async function clearPortal(everything: boolean): Promise<boolean> {
+  for (const { slot, name } of filled()) {
+    // A swapper's other half has come off with the first.
+    if (onPortal[slot] !== name || !(everything || playsIn(slot))) continue;
+    if (!(await takeOffSlot(slot, name))) return false;
+  }
+  return true;
+}
+
+/// Puts the player's own figures of a run's Skylander on, whichever version
+/// of it they have, or has the plain one made as from any other tab. Gives
+/// the slots they are in.
+async function putSaved(one: RunMember): Promise<number[] | null> {
+  const slots: number[] = [];
+  for (const ids of one.bottom === null ? [one.versions] : [[one.id], [one.bottom]]) {
+    const picks = ids.map(pickFor);
+    const pick = picks.find((each) => each?.figure) ?? picks.find(Boolean);
+    if (!pick) {
+      notify({ kind: "problem", title: `${one.name} can't be made in this game` });
+      return null;
+    }
+    const there = slotWith(pick.id);
+    const slot = there >= 0 ? there : freeSlot();
+    if (there < 0 && !(await putOn(pick.name, pick.figure, pick.offer))) return null;
+    slots.push(slot);
+  }
+  return slots;
+}
+
+modes.borrow({
+  draw() {
+    buildTabs();
+    render();
+  },
+  names: () => onPortal,
+  change: (saying, job, said) => change(saying, job, said),
+  takeOffSlot,
+  plays: playsIn,
+  clearPortal,
+  async read() {
+    const names = await inTurn(portalFigures).catch(() => null);
+    if (names) readPortal(names);
+  },
+  putSaved,
+  emblem,
+  drawing: (element) => drawing(element, null),
+  classCorner,
+  elementOf: (id) => offers.find((offer) => offer.id === id)?.element ?? null,
+  up() {
+    upToRow(chip);
+    render();
+  },
+  show: showModes,
+  close: () => void closePortalMenu(),
+});
 
 drive({
   press,
@@ -2747,16 +3529,19 @@ drive({
     }
   },
   hold() {
-    if (deletable(tabs[tab]?.entries[at])) startHold("key");
+    if (!questionUp() && !renaming() && !modes.page && deletable(tabs[tab]?.entries[at])) startHold("key");
   },
 });
 
 /// Shown again: what is already held down, such as the button that opened
 /// the menu, is not taken as a press, and a change still under way says so.
 async function show() {
+  closeAsk();
+  stopRename();
   notify(working);
   try {
     openedBy(await portalMenuFamily());
+    await readButtons();
     // Nothing is asked of the portal over a game the menu isn't offered in.
     unavailable = await portalMenuNote().catch(() => null);
     if (unavailable) {
@@ -2767,6 +3552,7 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
+    await modes.load();
     made = await portalMadeFigures().catch(() => null);
     await skipHeld();
     zone = "grid";
@@ -2778,10 +3564,14 @@ async function show() {
         names: new Set(found.names),
         firstOf: firstPictures(found.names),
         elsewhere: found.elsewhere,
+        toGet: found.to_get,
+        firstElsewhere: firstPictures(Object.keys(found.elsewhere)),
       }))
       .catch(() => null);
+    if (modes.running()) showModes();
     await refresh();
     await loadOffers();
+    await modes.opened();
     const late = await latePadNote().catch(() => null);
     if (late) notify({ kind: "info", title: late, detail: "The Controller screen sets who plays on it." });
   } finally {
@@ -2799,6 +3589,10 @@ void onPortalMenu((state) => {
   else {
     shown = false;
     holding = null;
+    closeAsk();
+    stopRename();
+    modes.closed();
+    if (searching) closeSearch();
   }
 });
 void show();

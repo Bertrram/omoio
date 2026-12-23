@@ -78,7 +78,9 @@ FunctionEnd
 ;
 ; First, it deletes the executable and then calls RMDir without /r, which only
 ; removes an empty folder. Omoio keeps the emulators it downloaded inside its
-; own install folder, so that call fails quietly and leaves them behind.
+; own install folder, so that call fails quietly and leaves them behind. With
+; Omoio installed in another folder they still sit in $LOCALAPPDATA\Omoio,
+; which is where every one of them goes, so its folders there go by name.
 ;
 ; Second, the "delete application data" checkbox removes $APPDATA\<bundle id>,
 ; and this app stores nothing there. Its library, save backups, logs and cover
@@ -88,16 +90,99 @@ FunctionEnd
 ; The emulators hold the games' own saves (RPCS3's dev_hdd0, Cemu's
 ; portable\mlc01) and the user's Wii U keys, so they go only with the user's
 ; other things, when the checkbox that already exists is ticked. Left unticked,
-; they stay for a reinstall to find. Their games are never touched: those live
-; wherever they put them, and Omoio only ever referenced them.
+; they stay for a reinstall to find.
+;
+; The user's games are never touched. The install folder is one the user can
+; type, and a games folder can be made inside it, so what goes goes by name:
+; each folder and file here is one Omoio makes. The emulators are always in
+; $LOCALAPPDATA\Omoio, wherever Omoio itself was installed. An RMDir without
+; /r removes a folder only once it is empty.
+;
+; RPCS3 finds games by itself in the games folder inside its own, so that one
+; may hold the player's, and only what RPCS3 puts in it goes.
+;
+; Up to 0.4.0 the games folder could be chosen inside one of Omoio's own.
+; Omoio leaves a file in each that holds games (own_folders.rs), and such a
+; folder stays whole.
+!define OMOIO_HOLDS_GAMES "holds-your-games.txt"
+
+!macro OMOIO_REMOVE_FOLDER folder
+  ${IfNot} ${FileExists} "${folder}\${OMOIO_HOLDS_GAMES}"
+    RMDir /r "${folder}"
+  ${EndIf}
+!macroend
+
+; The desktop shortcuts to games that Omoio made (src/start_game.rs) run its
+; main program, so any shortcut there that does goes with it. The template
+; removes only Omoio's own (lines 842 to 848). IsShortcutTarget, the
+; template's (utils.nsh, line 160), uses $0 to $3.
+;
+; The installer's "Uninstall before installing", chosen from the start in an
+; upgrade run by hand, starts this uninstaller too, without /UPDATE (lines 348
+; to 361), and only Omoio's own shortcuts are made again after it. It gives
+; _?=, which NSIS takes off the command line but which has the uninstaller run
+; where it is, as uninstall.exe. Run any other way, it runs as a copy of
+; itself in the temp folder, Un.exe (both seen in a test build with NSIS 3.11,
+; 22 December 2026). So under its own name it leaves the games' shortcuts,
+; unless the library they start games from goes as well.
+!macro OMOIO_REMOVE_GAME_SHORTCUTS desktop program
+  FindFirst $4 $5 "${desktop}\*.lnk"
+  ${DoUntil} $5 == ""
+    !insertmacro IsShortcutTarget "${desktop}\$5" "${program}"
+    Pop $0
+    ${If} $0 = 1
+      Delete "${desktop}\$5"
+    ${EndIf}
+    FindNext $4 $5
+  ${Loop}
+  FindClose $4
+!macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     SetShellVarContext current
+    ${If} $EXEFILE != "uninstall.exe"
+    ${OrIf} $DeleteAppDataCheckboxState = 1
+      !insertmacro OMOIO_REMOVE_GAME_SHORTCUTS "$DESKTOP" "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${EndIf}
 
     ${If} $DeleteAppDataCheckboxState = 1
-      RMDir /r "$INSTDIR"
-      RMDir /r "$APPDATA\Omoio"
+      ${IfNot} ${FileExists} "$LOCALAPPDATA\Omoio\rpcs3\${OMOIO_HOLDS_GAMES}"
+        RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\games\shortcuts"
+        Delete "$LOCALAPPDATA\Omoio\rpcs3\games\Disc Games Can Be Put Here For Automatic Detection.txt"
+        FindFirst $0 $1 "$LOCALAPPDATA\Omoio\rpcs3\*"
+        ${DoUntil} $1 == ""
+          ${If} $1 != "."
+          ${AndIf} $1 != ".."
+          ${AndIf} $1 != "games"
+            RMDir /r "$LOCALAPPDATA\Omoio\rpcs3\$1"
+            Delete "$LOCALAPPDATA\Omoio\rpcs3\$1"
+          ${EndIf}
+          FindNext $0 $1
+        ${Loop}
+        FindClose $0
+        RMDir "$LOCALAPPDATA\Omoio\rpcs3\games"
+        RMDir "$LOCALAPPDATA\Omoio\rpcs3"
+      ${EndIf}
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\cemu"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\dolphin"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\azahar"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\tools"
+      !insertmacro OMOIO_REMOVE_FOLDER "$LOCALAPPDATA\Omoio\picture-copy"
+      RMDir "$LOCALAPPDATA\Omoio"
+      RMDir "$INSTDIR"
+
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\covers"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\figure-pictures"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\figures"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\logs"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\runs"
+      !insertmacro OMOIO_REMOVE_FOLDER "$APPDATA\Omoio\saves"
+      Delete "$APPDATA\Omoio\*.json"
+      Delete "$APPDATA\Omoio\*.json.*"
+      Delete "$APPDATA\Omoio\picture-copy.txt"
+      Delete "$APPDATA\Omoio\unpacking.txt"
+      RMDir "$APPDATA\Omoio"
     ${EndIf}
   ${EndIf}
 !macroend

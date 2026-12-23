@@ -444,12 +444,23 @@ pub fn set(app: &AppHandle, title_id: &str, revision: Option<u16>, change: &Pack
     if text == files.user[files.own] {
         return Ok(());
     }
+    save_own_file(app, id, &text)
+}
+
+/// The user's file for the game's whole id, which this and the game's
+/// settings (game_config.rs) both change. Empty when there is none.
+pub(super) fn own_file(app: &AppHandle, id: &str) -> Result<String, String> {
+    ini::read(&user_dir(app)?.join(format!("{id}.ini"))).map_err(|_| UNREADABLE.to_string())
+}
+
+/// Writes that file, or takes it away once nothing is left in it.
+pub(super) fn save_own_file(app: &AppHandle, id: &str, text: &str) -> Result<(), String> {
     let failed = |_: std::io::Error| "Couldn't save that in Dolphin's settings for this game.".to_string();
     let path = user_dir(app)?.join(format!("{id}.ini"));
     if text.trim().is_empty() {
         return if path.exists() { std::fs::remove_file(&path).map_err(failed) } else { Ok(()) };
     }
-    ini::write(&path, &text).map_err(failed)
+    ini::write(&path, text).map_err(failed)
 }
 
 #[cfg(test)]

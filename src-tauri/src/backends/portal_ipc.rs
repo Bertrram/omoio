@@ -59,6 +59,11 @@ impl Server {
         Self { port, slots }
     }
 
+    #[cfg(test)]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     /// What each slot holds, counted from 0.
     pub fn status(&self) -> Result<Vec<Slot>, Failed> {
         status_slots(&self.ask("status")?, self.slots).ok_or(Failed::NoAnswer)

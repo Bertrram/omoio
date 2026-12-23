@@ -448,7 +448,7 @@ pub fn save(app: &AppHandle, found: &Found, list: &str) -> Result<(), String> {
     }
     let path = list_path(&super::install::user_dir(app)?, &found.game_id);
     let failed = |_: std::io::Error| "Couldn't save that in Dolphin's list of graphics mods for this game.".to_string();
-    super::ini::replace(&path, list.as_bytes()).map_err(failed)
+    crate::core::files::replace(&path, list).map_err(failed)
 }
 
 #[cfg(test)]

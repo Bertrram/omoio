@@ -43,14 +43,24 @@ pub struct DisplayInfo {
 pub struct GameEntry {
     #[serde(flatten)]
     pub game: crate::core::library::Game,
+    /// How it can be played with a friend, or `None` while its console can't
+    /// (core/coop/shown.rs).
+    pub friend: Option<crate::core::coop::shown::WithFriend>,
     /// The version the emulator runs, read from its own files where it keeps
     /// updates of its own (`EmulatorBackend::running_version`), so the pages
     /// show the one the patches are matched against.
     pub running_version: Option<String>,
+    /// How long it has been played in Omoio and when it was last, in Unix
+    /// seconds (core/playtime.rs). 0 for never.
+    pub played_seconds: u64,
+    pub last_played: u64,
     pub available: bool,
     /// Where an unavailable game was looked for, said without its whole
     /// path: the drive, and the folder or file's own name (`where_it_was`).
     pub looked_in: Option<String>,
+    /// Whether the drive an unavailable game is on is out. When it is there,
+    /// the game was moved or deleted, and reconnecting a drive is no help.
+    pub drive_away: bool,
     pub set_up: bool,
     /// The dump's own tile art, copied somewhere we control so it still shows
     /// when the drive holding the game is unplugged.
@@ -66,7 +76,8 @@ pub struct GameEntry {
     pub portal_menu: bool,
     /// For a Skylanders game the menu doesn't work in, the line its page
     /// shows: "The portal menu doesn't work in this version yet. It works in
-    /// the Wii U version."
+    /// the Wii U version." Where the menu is
+    /// offered untested, that it is.
     pub portal_note: Option<String>,
     /// For Imaginators, what works of the figures an emulator makes
     /// (`figures::made_figures_note`).
@@ -103,9 +114,9 @@ pub struct Progress {
 
 /// Where a game was, for a player whose game isn't there: the drive, and
 /// the name of its folder or file, such as `drive E:, "Skylanders Giants"`.
-/// Never the whole path, which names a player's own folders (CLAUDE.md,
-/// section 7). Players were told to reconnect a drive with nothing unplugged
-/// that they knew of (Discord, tyler_durden100, December 2026).
+/// Never the whole path, which names a player's own folders. Players were
+/// told to reconnect a drive with nothing unplugged that they knew of
+/// (Discord, tyler_durden100, December 2026).
 pub fn where_it_was(path: &std::path::Path) -> String {
     let drive = match path.components().next() {
         Some(std::path::Component::Prefix(prefix)) => Some(prefix.as_os_str().to_string_lossy().into_owned()),
@@ -120,9 +131,21 @@ pub fn where_it_was(path: &std::path::Path) -> String {
     }
 }
 
+/// Whether the drive or share `path` is on can't be reached.
+pub fn drive_is_away(path: &std::path::Path) -> bool {
+    path.ancestors().last().is_some_and(|root| !root.exists())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_gone_from_a_drive_that_is_there_is_told_from_a_drive_that_is_out() {
+        assert!(!drive_is_away(&std::env::temp_dir().join("no such game")));
+        let free = (b'D'..=b'Z').map(|letter| format!("{}:\\", letter as char)).find(|root| !std::path::Path::new(root).exists());
+        assert!(drive_is_away(&std::path::Path::new(&free.unwrap()).join("Games")));
+    }
 
     #[test]
     fn a_missing_game_is_placed_by_its_drive_and_name_only() {

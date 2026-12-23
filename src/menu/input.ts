@@ -1,5 +1,5 @@
-import { padsConnected, padsHeld, type Pad, type PadFamily } from "../api";
-import { nameOf } from "../components/padNames";
+import { getSettings, padsConnected, padsHeld, portalButton, type Pad, type PadFamily } from "../api";
+import { nameOf, showButtonsAs } from "../components/padNames";
 import { node } from "./dom";
 
 /// The keys and the pad in a menu over a game, the same in every menu: what
@@ -22,22 +22,28 @@ export const HOLD = "North held";
 /// them (the keydown listener in `drive`, below), named as Big Picture
 /// names the same keys (src/bigpicture/keys.ts). Backspace and Delete both
 /// take a figure off; Backspace is the one named, since "Delete" beside
-/// "Take off" would read as deleting the figure.
+/// "Take off" would read as deleting the figure. Page Up and Page Down change
+/// tabs as Q and E do, but on some keyboards they are only on the number pad.
 const KEYS: Record<string, string> = {
   South: "Enter",
   East: "Esc",
   West: "Backspace",
   North: "P",
   [HOLD]: "Y",
-  LB: "PgUp",
-  RB: "PgDn",
+  LB: "Q",
+  RB: "E",
   Start: "F2",
+  RT: "F3",
+  LT: "L",
   Dpad: "Arrows",
 };
 
 /// A direction held down keeps moving after a pause, as on a console.
 const REPEAT_AFTER = 380;
 const REPEAT_EVERY = 140;
+
+/// Does Start's job on a pad whose Start opens the menu.
+const STAND_IN = "LS";
 
 export type Move = "up" | "down" | "left" | "right";
 
@@ -74,6 +80,10 @@ let family: PadFamily | null = null;
 /// since.
 let keysNamed = false;
 
+/// The pad's button that opens and closes the menu, which does nothing else
+/// in it: Omoio closes the menu on the same press the page would hear.
+export let opener = "";
+
 /// Whether Y is held down on the keyboard, for a figure held to be deleted.
 export let keyHeld = false;
 
@@ -82,6 +92,7 @@ export let keyHeld = false;
 export function named(place: string): string {
   if (keysNamed) return KEYS[place] ?? place;
   if (place === "Dpad") return "D-pad";
+  if (place === "Start" && opener === "Start") place = STAND_IN;
   return nameOf(family ?? "generic", place === HOLD ? "North" : place);
 }
 
@@ -89,9 +100,18 @@ export function named(place: string): string {
 /// src-tauri/src/portal_menu.rs): a kind of pad, or "keyboard" for Insert,
 /// Tab and the Portal button. The kind of pad that opened it last is kept
 /// for when a pad is pressed in a menu a key opened.
-export function openedBy(opener: string) {
-  keysNamed = opener === "keyboard";
-  if (!keysNamed) family = opener as PadFamily;
+export function openedBy(what: string) {
+  keysNamed = what === "keyboard";
+  if (!keysNamed) family = what as PadFamily;
+}
+
+/// Reads how the player wants buttons named and which one opens the menu,
+/// each time it opens, since the menu's window is kept from one opening to
+/// the next.
+export async function readButtons() {
+  const [settings, button] = await Promise.all([getSettings().catch(() => null), portalButton().catch(() => "")]);
+  showButtonsAs(settings?.buttons_shown_as);
+  opener = button;
 }
 
 /// The names follow what was pressed last, as Big Picture's hints do (`act`
@@ -113,11 +133,19 @@ async function pressedPad() {
   page.render();
 }
 
+/// A button and what it does, and for one a mouse has no other way to do,
+/// what a click on it does.
+export type Hint = [place: string, words: string, press?: () => void];
+
 /// The buttons and what each does. With `closing`, East closes the menu.
-export function hintRow(hints: [string, string][], closing: boolean): HTMLElement {
+export function hintRow(hints: Hint[], closing: boolean): HTMLElement {
   const row = node("div", "portal-hints");
-  for (const [input, words] of hints) {
-    const hint = node("span", "portal-hint");
+  for (const [input, words, press] of hints) {
+    const hint = node(press ? "button" : "span", "portal-hint");
+    if (press) {
+      hint.tabIndex = -1;
+      hint.onclick = press;
+    }
     hint.append(node("kbd", "", named(input)));
     // The keyboard's Tab, on every keyboard, opens and closes the menu as
     // the pad's button does, and so does Insert (MENU_KEY and
@@ -179,10 +207,11 @@ export function drive(menu: Page) {
       const now = await readPads();
       const time = Date.now();
       for (const input of now) {
+        if (input === opener) continue;
         if (!held.has(input)) {
           downSince.set(input, time);
           if (keysNamed) await pressedPad();
-          page.press(input);
+          page.press(input === STAND_IN && opener === "Start" ? "Start" : input);
         } else if (
           MOVES[input] &&
           time - (downSince.get(input) ?? time) > REPEAT_AFTER &&
@@ -224,22 +253,33 @@ export function drive(menu: Page) {
       ArrowRight: () => page.press("Right"),
       PageUp: () => page.press("LB"),
       PageDown: () => page.press("RB"),
+      q: () => page.press("LB"),
+      Q: () => page.press("LB"),
+      e: () => page.press("RB"),
+      E: () => page.press("RB"),
       Enter: () => page.press("South"),
       Delete: () => page.press("West"),
       Backspace: () => page.press("West"),
       Escape: () => page.press("East"),
-      // F2 renames, as it does a file in Windows.
+      // F2 renames, as it does a file in Windows, or lists that and the rest.
       F2: () => page.press("Start"),
+      // F3 searches, as it does there too.
+      F3: () => page.press("RT"),
       // P for pair: a SuperCharger and its vehicle together.
       p: () => page.press("North"),
       P: () => page.press("North"),
+      // L for last, and F for favourite, which no button on a pad does.
+      l: () => page.press("LT"),
+      L: () => page.press("LT"),
+      f: () => page.press("Favourite"),
+      F: () => page.press("Favourite"),
     };
     const act = keys[event.key];
     if (act) {
       event.preventDefault();
       // A key held down repeats; only moving through the menu should, the
-      // arrows and the page keys, so a held Enter never makes a second figure.
-      if (event.repeat && !event.key.startsWith("Arrow") && !event.key.startsWith("Page")) return;
+      // arrows and the tab keys, so a held Enter never makes a second figure.
+      if (event.repeat && !/^(Arrow|Page|[qe]$)/i.test(event.key)) return;
       pressedKey();
       act();
     }

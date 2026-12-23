@@ -1,0 +1,799 @@
+/* Skylanders and trophies: a rail, a stage and a drawer each. */
+
+.collection {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.collection.gone {
+  display: none;
+}
+.collection .stage {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-y: auto;
+  padding: var(--s5);
+  scroll-padding: 76px var(--s5) var(--s5);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+.collection.with-drawer .stage {
+  margin-right: var(--drawer);
+}
+/* Stays in reach while the page under it goes. */
+.collection .stage-h {
+  position: sticky;
+  /* The page's own padding counts, and it is inside the heading's. */
+  top: calc(-1 * var(--s5));
+  z-index: 2;
+  margin: calc(-1 * var(--s5)) calc(-1 * var(--s5)) 0;
+  padding: var(--s5) var(--s5) var(--s4);
+  background: var(--void);
+}
+.collection .stage-h .select {
+  margin-left: auto;
+}
+
+.rail-head .select {
+  width: 100%;
+}
+.rail-game:empty {
+  display: none;
+}
+.collection .cover,
+.collection .cover-behind {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.collection .cover.whole {
+  object-fit: contain;
+}
+.tro-thumb svg,
+.tro-cover svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- an element's symbol ---------- */
+.fig-symbol {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--tint);
+  background: currentColor;
+  -webkit-mask: center / contain no-repeat;
+  mask: center / contain no-repeat;
+}
+.fig-symbol.drawn {
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+}
+.fig-symbol svg,
+.fig-symbol img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.collection .tint-trap { --tint: var(--kind-trap); }
+.collection .tint-vehicle { --tint: var(--kind-vehicle); }
+.collection .tint-trophy { --tint: var(--kind-trophy); }
+.collection .tint-crystal { --tint: var(--kind-crystal); }
+.collection .tint-item { --tint: var(--kind-item); }
+.collection .tint-adventure { --tint: var(--kind-adventure); }
+.collection .tint-villain { --tint: var(--el-kaos); }
+
+/* ---------- the most played Skylander ---------- */
+.fig-hero {
+  --glow: color-mix(in srgb, var(--tint) 40%, var(--panel));
+  position: relative;
+  width: 100%;
+  height: 208px;
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--s5);
+  padding: 0 var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: radial-gradient(60% 150% at 84% 60%, var(--glow), var(--panel));
+  overflow: hidden;
+  text-align: left;
+}
+.fig-hero-words {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fig-label {
+  color: var(--mute);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.fig-hero-name {
+  font-size: var(--fs-hero);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+.fig-hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s5);
+  margin-top: var(--s2);
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+.fig-hero-facts span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.fig-hero-facts b {
+  color: var(--ink);
+  font-size: var(--fs-head);
+  font-weight: 650;
+}
+.fig-hero-art {
+  flex: none;
+  position: relative;
+  width: 200px;
+  height: 200px;
+  margin-left: auto;
+  margin-right: 5%;
+}
+.fig-hero-art img,
+.fig-hero-art > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@container (min-width: 1200px) {
+  .fig-hero {
+    height: 260px;
+    background: radial-gradient(48% 150% at 66% 60%, var(--glow), var(--panel));
+  }
+  .fig-hero-art {
+    width: 244px;
+    height: 244px;
+    margin-right: 22%;
+  }
+}
+/* No room beside the drawer in a small window. */
+@container (max-width: 520px) {
+  .fig-hero {
+    display: none;
+  }
+  .collection .stage-h {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .collection .stage-h .view-sub {
+    order: 1;
+    width: 100%;
+  }
+}
+
+/* What it is, in a line: symbol, element, kind. */
+.fig-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  color: var(--mute);
+  font-size: 13px;
+}
+.fig-about .fig-symbol {
+  width: 18px;
+  height: 18px;
+}
+.fig-element {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---------- the figures ---------- */
+.figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--s4) var(--s3);
+}
+.fig {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  border-radius: var(--r-l);
+  text-align: left;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px auto 200px;
+}
+.fig-art {
+  --glow: color-mix(in srgb, var(--tint) 52%, var(--raise));
+  position: relative;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  margin-bottom: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: radial-gradient(circle at 50% 62%, var(--glow), var(--raise) 74%);
+  overflow: hidden;
+  transition: transform var(--t-press) var(--ease-out);
+}
+.fig-art img {
+  grid-area: 1 / 1;
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+}
+.fig-art > svg,
+.fig-big > svg {
+  width: 100%;
+  height: 100%;
+  color: var(--tint);
+}
+.fig-hero-art > svg {
+  color: var(--tint);
+}
+.collection .ring {
+  fill: none;
+  stroke: var(--tint);
+  stroke-width: 2;
+  opacity: 0.5;
+}
+.fig-art.not {
+  background: var(--panel);
+}
+.fig-art.not img {
+  filter: grayscale(0.6);
+  opacity: 0.5;
+}
+/* A page with nothing saved has nothing to stand back from. */
+.figs:not(:has(> .fig:not(.not))) .fig-art.not img {
+  filter: grayscale(0.35);
+  opacity: 0.7;
+}
+.fig-art.not > svg {
+  color: var(--dim);
+}
+.fig-art.not .ring {
+  stroke: var(--line2);
+}
+/* A swapper's other half, behind the one the figure is. */
+.collection .fig-other {
+  filter: grayscale(1);
+  opacity: 0.26;
+}
+.fig-art.not .fig-other {
+  opacity: 0.12;
+}
+.fig-have {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--go);
+  color: var(--void);
+}
+.fig-have svg {
+  width: 13px;
+  height: 13px;
+}
+.fig-name,
+.fig-facts {
+  padding: 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fig-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+}
+.fig-facts {
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+.fig.not .fig-name {
+  color: var(--mute);
+}
+.fig.not .fig-facts {
+  color: var(--dim);
+}
+.fig[aria-pressed="true"] .fig-art {
+  border-color: var(--brand-lit);
+  box-shadow: 0 0 0 1px var(--brand-lit);
+}
+.fig:active .fig-art {
+  transform: scale(0.98);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fig:hover .fig-art,
+  .fig-hero:hover {
+    border-color: var(--line2);
+  }
+  .fig[aria-pressed="true"]:hover .fig-art {
+    border-color: var(--brand-lit);
+  }
+  .fig:hover .fig-name {
+    color: var(--ink);
+  }
+}
+
+/* ---------- one figure, in the drawer ---------- */
+.fig-drawer {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+.fig-big {
+  --glow: color-mix(in srgb, var(--tint) 52%, var(--panel));
+  flex: none;
+  position: relative;
+  height: 272px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(58% 52% at 50% 48%, var(--glow), var(--panel));
+}
+.fig-big img {
+  grid-area: 1 / 1;
+  width: 256px;
+  height: 256px;
+  object-fit: contain;
+}
+.fig-big.not img {
+  filter: grayscale(0.7);
+  opacity: 0.6;
+}
+.fig-body {
+  padding: var(--s2) var(--s5) var(--s5);
+}
+.fig-body h2 {
+  margin-bottom: 4px;
+  font-size: var(--fs-title);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.fig-body h3 {
+  margin: var(--s5) 0 var(--s2);
+  color: var(--dim);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.fig-stats {
+  display: flex;
+  margin-top: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--raise);
+}
+.fig-stats div {
+  flex: 1 1 auto;
+  padding: 10px var(--s3);
+}
+.fig-stats div + div {
+  border-left: 1px solid var(--line);
+}
+.fig-stats .fig-label {
+  display: block;
+  margin-bottom: 1px;
+}
+.fig-stats b {
+  font-size: var(--fs-head);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.fig-note {
+  margin-top: var(--s2);
+  color: var(--dim);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+.fig-about + .fig-note {
+  margin-top: var(--s4);
+  color: var(--mute);
+}
+.fig-rows {
+  margin-top: var(--s4);
+  font-size: 13px;
+}
+.fig-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.fig-rows dt {
+  color: var(--mute);
+}
+.fig-rows dd {
+  text-align: right;
+  font-weight: 600;
+}
+.fig-body .small-btn.wide {
+  margin-top: var(--s4);
+}
+.fig-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fig-file {
+  width: 100%;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--mute);
+  font-size: var(--fs-small);
+  text-align: left;
+}
+.fig-file span:last-child {
+  flex: none;
+}
+.fig-file-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fig-file[aria-pressed="true"] {
+  border-color: var(--brand-lit);
+  background: var(--brand-soft);
+}
+.fig-file:not([disabled]):active {
+  background: var(--held);
+}
+.fig-games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fig-games span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  color: var(--dim);
+  font-size: var(--fs-small);
+}
+.fig-games .mine {
+  border-color: var(--line2);
+  background: var(--raise);
+  color: var(--ink);
+}
+.fig-games svg {
+  width: 11px;
+  height: 11px;
+  color: var(--go);
+}
+
+/* ---------- the upgrade path ---------- */
+.path svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.path svg > path {
+  fill: none;
+  stroke: var(--line2);
+  stroke-width: 2;
+}
+.path circle {
+  fill: var(--panel);
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+.path svg > path.on {
+  stroke: var(--brand-lit);
+  stroke-width: 3;
+}
+.path .on circle {
+  fill: var(--brand);
+  stroke: var(--brand-lit);
+}
+.path .tick {
+  color: var(--on-brand);
+}
+.path-names {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--dim);
+  font-size: var(--fs-small);
+}
+.path-names .on {
+  color: var(--ink);
+  font-weight: 600;
+}
+.path-names b {
+  margin-left: 6px;
+  color: var(--brand-text);
+}
+.path-said {
+  margin-top: var(--s2);
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+
+/* ---------- trophies ---------- */
+.tro-sum {
+  display: flex;
+  align-items: center;
+  gap: var(--s5);
+  margin-bottom: var(--s5);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+}
+.tro-cover,
+.tro-thumb {
+  background: var(--raise);
+  outline: 1px solid var(--line2);
+  outline-offset: -1px;
+}
+.tro-cover {
+  flex: none;
+  position: relative;
+  width: 232px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.tro-sum-words {
+  flex: 1;
+  min-width: 0;
+}
+.tro-sum-words > p {
+  margin-top: var(--s2);
+  color: var(--mute);
+}
+.tro-sum-h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s4);
+}
+.tro-sum-h h1 {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+}
+.tro-count {
+  flex: none;
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+}
+.tro-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raise2);
+  overflow: hidden;
+}
+.tro-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+.tro-sum .tro-bar {
+  margin: var(--s3) 0 var(--s4);
+}
+.tro-grades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s5);
+}
+.tro-grade {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+.tro-grade svg {
+  width: 16px;
+  height: 16px;
+}
+.tro-grade b {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-weight: 500;
+}
+.tro-grade.platinum svg { color: var(--grade-platinum); }
+.tro-grade.gold svg { color: var(--grade-gold); }
+.tro-grade.silver svg { color: var(--grade-silver); }
+.tro-grade.bronze svg { color: var(--grade-bronze); }
+.tro-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--s3);
+}
+.tro-h h2,
+.tro-h2 {
+  font-size: var(--fs-head);
+  font-weight: 650;
+}
+.tro-h2 {
+  margin: var(--s5) 0 var(--s3);
+}
+.tro-set {
+  margin: var(--s4) 0 var(--s2);
+  color: var(--mute);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tro-list {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+  overflow: hidden;
+}
+/* Two across where a row over the whole width would leave a trophy far from
+   what is said about it. */
+@container (min-width: 1200px) {
+  .tro-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tro-list > .tro:nth-child(2) {
+    border-top: none;
+  }
+  .tro-list > .tro:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+}
+.tro {
+  width: 100%;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  padding: 8px var(--s4) 8px 8px;
+  text-align: left;
+}
+.tro + .tro {
+  border-top: 1px solid var(--line);
+}
+.tro > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--dim);
+}
+button.tro:focus-visible {
+  outline-offset: -2px;
+}
+button.tro:active {
+  background: var(--held);
+}
+@media (hover: hover) and (pointer: fine) {
+  button.tro:not(:active):hover {
+    background: var(--hover);
+  }
+}
+.tro-art {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r);
+  background: var(--raise2);
+  color: var(--dim);
+  overflow: hidden;
+}
+.tro-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.tro-art svg {
+  width: 24px;
+  height: 24px;
+}
+.tro.not .tro-art img {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.tro-thumb {
+  flex: none;
+  position: relative;
+  width: 100px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-s);
+  overflow: hidden;
+}
+.tro-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+  line-height: 1.4;
+}
+.tro-words b {
+  color: var(--ink);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.tro.not .tro-words b {
+  color: var(--mute);
+}
+.tro-of {
+  color: var(--dim);
+}
+.tro > .tro-grade {
+  width: 82px;
+}
+.tro > .tro-bar {
+  flex: none;
+  width: 20%;
+}
+.tro-when {
+  flex: none;
+  width: 124px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+.tro.not .tro-when {
+  color: var(--dim);
+}
+
+@media (max-width: 1159px) {
+  .tro-cover {
+    width: 176px;
+  }
+  .figs {
+    grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
+  }
+}
+@media (min-width: 1600px) {
+  .figs {
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  }
+}

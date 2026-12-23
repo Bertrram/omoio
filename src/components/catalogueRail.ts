@@ -1,0 +1,104 @@
+import type { Console } from "../api";
+import { NO_FILTER, store, type CatalogueChoice } from "../state";
+import { icon } from "./icons";
+import { select } from "./settingRow";
+
+const REGIONS = [
+  { value: "", label: "Every region" },
+  { value: "EU", label: "Europe" },
+  { value: "US", label: "America" },
+  { value: "JP", label: "Japan" },
+  { value: "Asia", label: "Asia" },
+  { value: "KR", label: "Korea" },
+];
+
+/// By tone rather than by each list's own words, since every emulator rates
+/// games on its own scale.
+const RUNS = [
+  { value: "", label: "Any result" },
+  { value: "go", label: "Plays well" },
+  { value: "warn", label: "With problems" },
+  { value: "bad", label: "Doesn't run" },
+];
+
+const SORTS = [
+  { value: "", label: "A to Z" },
+  { value: "runs", label: "Runs best" },
+];
+
+const everyConsole = { value: "", label: "Every console" };
+const consoles = select([everyConsole], "");
+
+/// The consoles with a list, which only the backend knows.
+export function offerConsoles(known: { console: Console; name: string }[]): void {
+  if (consoles.options.length === known.length + 1) return;
+  const options = [everyConsole, ...known.map(({ console, name }) => ({ value: console, label: name }))];
+  consoles.replaceChildren(...options.map(({ value, label }) => new Option(label, value)));
+  consoles.value = store.get().catalogueFilter.console ?? "";
+}
+
+/// The rail beside the catalogue: its search and what it is narrowed to.
+/// Built once, since rebuilding it would take the focus out of the search
+/// box in the middle of a word.
+export function renderCatalogueRail(): HTMLElement {
+  const rail = document.createElement("nav");
+  rail.className = "rail";
+  rail.setAttribute("aria-label", "Catalogue");
+  rail.innerHTML = `
+    <div class="rail-head">
+      <div class="search">${icon("search")}<input type="text" placeholder="Search every game" aria-label="Search every game" /></div>
+    </div>
+    <div class="rail-fields"></div>
+  `;
+  const search = rail.querySelector<HTMLInputElement>("input")!;
+  const fields = rail.querySelector<HTMLElement>(".rail-fields")!;
+
+  // Asked once you pause, as it holds thousands of games, so the grid does
+  // not rebuild faster than it can be read.
+  let pause: number | undefined;
+  search.oninput = () => {
+    window.clearTimeout(pause);
+    pause = window.setTimeout(() => store.setCatalogueQuery(search.value), 200);
+  };
+
+  const field = (name: string, list: HTMLSelectElement, choice: (value: string) => Partial<CatalogueChoice>) => {
+    const label = document.createElement("label");
+    label.className = "rail-field";
+    label.append(name, list);
+    list.onchange = () => store.setCatalogueFilter(choice(list.value));
+    fields.append(label);
+    return list;
+  };
+  field("Console", consoles, (value) => ({ console: (value || null) as Console | null }));
+  const region = field("Region", select(REGIONS, ""), (value) => ({ region: value }));
+  const runs = field("How it runs", select(RUNS, ""), (value) => ({ runs: value }));
+  const sort = field("Sort", select(SORTS, ""), (value) => ({ sort: value }));
+
+  const demos = document.createElement("button");
+  demos.className = "rail-switch";
+  demos.setAttribute("role", "switch");
+  demos.innerHTML = `Hide demos<span class="switch"><span class="switch-dot"></span></span>`;
+  demos.onclick = () => store.setCatalogueFilter({ hideDemos: !store.get().catalogueFilter.hideDemos });
+
+  const clear = document.createElement("button");
+  clear.className = "link-btn";
+  clear.textContent = "Clear filters";
+  clear.onclick = () => {
+    store.setCatalogueFilter(NO_FILTER);
+    consoles.focus();
+  };
+  fields.append(demos, clear);
+
+  store.subscribe(({ view, playing, catalogueFilter: choice }) => {
+    rail.classList.toggle("gone", playing !== null || view !== "catalogue");
+    consoles.value = choice.console ?? "";
+    region.value = choice.region;
+    runs.value = choice.runs;
+    sort.value = choice.sort;
+    demos.setAttribute("aria-checked", String(choice.hideDemos));
+    demos.querySelector(".switch")!.classList.toggle("on", choice.hideDemos);
+    clear.classList.toggle("gone", !choice.console && !choice.region && !choice.runs && !choice.hideDemos);
+  });
+
+  return rail;
+}

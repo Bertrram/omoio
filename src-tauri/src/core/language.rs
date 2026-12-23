@@ -1,5 +1,6 @@
-//! The language games start in: one choice for every console, and the value
-//! each emulator takes for it.
+//! The language games start in: one choice for every console but the 3DS,
+//! whose games keep the language set in Azahar, and the value each emulator
+//! takes for it.
 //!
 //! Omoio names each language by a short id of its own (`de`, `pt-br`), so
 //! settings.json never holds one emulator's spelling, and each backend asks
@@ -31,7 +32,7 @@
 //! disc in English unless the pick is one of English to Dutch
 //! (`GetLanguageAdjustedForRegion`, Core/ConfigManager.cpp:517 to :549). So
 //! German reaches a European disc and never a US one, which is what the
-//! setting's hint says about every console: a game starts in the language
+//! setting's hint says about each console: a game starts in the language
 //! picked when its release has it.
 
 use super::console::Console;
@@ -165,6 +166,10 @@ pub fn lacks(console: Console, id: &str) -> bool {
         Console::WiiU => values.cemu.is_none(),
         Console::Wii => values.wii.is_none(),
         Console::GameCube => values.gamecube.is_none(),
+        // Azahar keeps the console's language in the 3DS's own settings,
+        // which Omoio leaves alone (`Features::language`). The setting says
+        // so for every language, so no language's note does.
+        Console::N3ds => false,
     }
 }
 

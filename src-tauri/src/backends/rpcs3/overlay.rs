@@ -18,10 +18,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_LMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow,
-    IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_HWNDPARENT, GWL_STYLE,
-    GW_OWNER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNA,
-    WS_CAPTION, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+    EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsHungAppWindow,
+    IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
+    GWLP_HWNDPARENT, GWL_STYLE, GW_OWNER, SHOW_WINDOW_CMD, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNA, WS_CAPTION, WS_POPUP, WS_SYSMENU,
+    WS_THICKFRAME, WS_VISIBLE,
 };
 
 struct Search<'a> {
@@ -150,8 +151,17 @@ pub fn ours_has_focus(game: isize, host: isize) -> bool {
 /// activates another window"). Big Picture gives its own window the front
 /// straight after.
 pub fn hide(game: isize) {
+    set_shown(HWND(game as *mut _), SW_HIDE);
+}
+
+/// ShowWindow waits for the thread the window belongs to, for ever when that
+/// has hung, and would take Omoio down with the emulator. One Windows calls
+/// hung is asked without waiting ("ShowWindowAsync function", Remarks,
+/// Microsoft Learn). Only then, since callers count on the change being made
+/// by the time they go on.
+fn set_shown(game: HWND, how: SHOW_WINDOW_CMD) {
     unsafe {
-        let _ = ShowWindow(HWND(game as *mut _), SW_HIDE);
+        let _ = if IsHungAppWindow(game).as_bool() { ShowWindowAsync(game, how) } else { ShowWindow(game, how) };
     }
 }
 
@@ -159,9 +169,7 @@ pub fn hide(game: isize) {
 /// well, which Omoio may hand over because its own window is the one in
 /// front at that moment.
 pub fn show(game: isize, activate: bool) {
-    unsafe {
-        let _ = ShowWindow(HWND(game as *mut _), if activate { SW_SHOW } else { SW_SHOWNA });
-    }
+    set_shown(HWND(game as *mut _), if activate { SW_SHOW } else { SW_SHOWNA });
     if activate {
         focus(game);
     }
@@ -233,6 +241,12 @@ fn may_press_alt(pressed: &mut Vec<Instant>, now: Instant) -> bool {
     true
 }
 
+/// Whether a button of the mouse is down now, whichever hand it is set for.
+pub fn mouse_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    [VK_LBUTTON, VK_RBUTTON].iter().any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16 & 0x8000 != 0)
+}
+
 /// The window in front, or 0 for none. Windows has none for a moment while
 /// one window loses the front to another ("GetForegroundWindow function",
 /// Return value, Microsoft Learn).
@@ -251,6 +265,12 @@ pub fn process_of(window: isize) -> u32 {
 /// messages.
 pub fn has_owner(window: isize) -> bool {
     unsafe { GetWindow(HWND(window as *mut _), GW_OWNER) }.is_ok()
+}
+
+/// Whether the window can be used, which it can't while a message has to be
+/// answered first.
+pub fn enabled(window: isize) -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(HWND(window as *mut _)) }.as_bool()
 }
 
 /// Whether the window sits where Omoio puts an emulator's windows it works
@@ -292,19 +312,15 @@ pub fn place(game: isize, x: i32, y: i32, width: i32, height: i32) {
     if read && (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top) == (x, y, width, height) {
         return;
     }
-    unsafe {
-        // Not activated and not reordered: moving the picture should never
-        // steal focus from whatever the user is doing.
-        let _ = SetWindowPos(
-            HWND(game as *mut _),
-            None,
-            x,
-            y,
-            width,
-            height,
-            SWP_NOACTIVATE | SWP_NOZORDER,
-        );
+    let window = HWND(game as *mut _);
+    // Not activated and not reordered: moving the picture should never
+    // steal focus from whatever the user is doing.
+    let mut how = SWP_NOACTIVATE | SWP_NOZORDER;
+    // As in `set_shown`: a hung window is never waited for.
+    if unsafe { IsHungAppWindow(window) }.as_bool() {
+        how |= SWP_ASYNCWINDOWPOS;
     }
+    let _ = unsafe { SetWindowPos(window, None, x, y, width, height, how) };
 }
 
 #[cfg(test)]

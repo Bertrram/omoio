@@ -5,8 +5,8 @@ import type { Source } from "./input";
 const KEYBOARD: Record<string, string> = {
   South: "Enter",
   East: "Esc",
-  LB: "PgUp",
-  RB: "PgDn",
+  LB: "Q",
+  RB: "E",
 };
 
 /// A button as printed on the pad in hand, or the key that does the same.

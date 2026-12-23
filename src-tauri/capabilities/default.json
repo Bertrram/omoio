@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window and the portal menu over a game",
-  "windows": ["main", "portal"],
+  "description": "Capability for the main window",
+  "windows": ["main"],
   "permissions": [
+    "main-window",
     "core:default",
     "core:window:allow-close",
     "core:window:allow-minimize",
@@ -11,9 +12,18 @@
     "core:window:allow-start-dragging",
     "updater:default",
     "dialog:allow-open",
+    "dialog:allow-save",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://www.playstation.com/*" }, { "url": "https://rawg.io/*" }]
+      "allow": [
+        { "url": "https://www.playstation.com/*" },
+        { "url": "https://rawg.io/*" },
+        { "url": "https://www.youtube.com/watch*" },
+        { "url": "https://rpcs3.net/*" },
+        { "url": "https://wiki.cemu.info/*" },
+        { "url": "https://wiki.dolphin-emu.org/*" },
+        { "url": "https://github.com/Bertrram/omoio/releases" }
+      ]
     }
   ]
 }

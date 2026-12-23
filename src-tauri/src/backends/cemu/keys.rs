@@ -22,6 +22,12 @@ const HEADER: &str = "# this file contains keys needed for decryption of disc fi
 
 const NOT_TEXT: &str = "That file isn't plain text. Save your keys as a .txt file and add it again.";
 
+/// A key is 16 bytes, written in a keys file as 32 hex characters. A file of
+/// 16 bytes that aren't text is the key itself, which Omoio leaves alone:
+/// it adds what is written in a keys file and turns nothing into a key.
+const RAW_KEY: &str = "That file holds a key as raw bytes, which Omoio doesn't read. \
+A keys file is plain text, with each key written as 32 letters and digits on its own line.";
+
 const CANT_READ_CEMUS: &str = "Couldn't read the keys Omoio's Cemu already has, so nothing was changed. \
 Close any program that has its keys.txt open, then try again.";
 
@@ -56,6 +62,19 @@ pub(super) fn plain_text(bytes: &[u8]) -> Option<String> {
         std::str::from_utf8(bytes).ok()?.to_owned()
     };
     (!text.contains('\0')).then_some(text)
+}
+
+/// The text of a keys file the player adds: `plain_text`, or any other file
+/// with no NUL in it, such as one saved in an old Windows code page with an
+/// accent in a comment. Only ASCII makes a key, and what isn't UTF-8 becomes
+/// U+FFFD here, which is no hex character, so a line with such a byte
+/// outside its comment is refused by `read` and never taken for a key.
+pub(super) fn keys_text(bytes: &[u8]) -> Option<String> {
+    plain_text(bytes).or_else(|| (!bytes.contains(&0)).then(|| String::from_utf8_lossy(bytes).into_owned()))
+}
+
+fn is_raw_key(bytes: &[u8]) -> bool {
+    bytes.len() == 16 && !bytes.iter().all(|b| b.is_ascii_graphic() || b.is_ascii_whitespace())
 }
 
 /// `unit` puts each pair of bytes together in the file's byte order. An odd
@@ -166,7 +185,10 @@ pub fn add(app: &AppHandle, from: &Path) -> Result<usize, String> {
 
 /// `merged`, from the bytes of the user's file.
 fn added(file: &Path, bytes: &[u8]) -> Result<usize, String> {
-    merged(file, &plain_text(bytes).ok_or_else(|| NOT_TEXT.to_string())?)
+    if is_raw_key(bytes) {
+        return Err(RAW_KEY.to_string());
+    }
+    merged(file, &keys_text(bytes).ok_or_else(|| NOT_TEXT.to_string())?)
 }
 
 /// Cemu reads keys.txt a byte at a time, dropping only CR
@@ -217,10 +239,7 @@ pub(super) fn merged(file: &Path, text: &str) -> Result<usize, String> {
         out.extend_from_slice(key.as_bytes());
         out.extend_from_slice(b"\r\n");
     }
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| "Couldn't save the keys.".to_string())?;
-    }
-    std::fs::write(file, out).map_err(|_| "Couldn't save the keys.".to_string())?;
+    crate::core::files::replace(file, out).map_err(|_| "Couldn't save the keys.".to_string())?;
     Ok(fresh.len())
 }
 
@@ -362,6 +381,32 @@ mod tests {
         );
         assert!(!file.exists(), "Cemu's keys.txt untouched");
         assert_eq!(added(&file, &encoded_utf16(&players_file(), UTF16_LE_MARK, u16::to_le_bytes)), Ok(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_in_an_old_code_page_is_read_and_only_its_keys_are_kept() {
+        let (dir, file) = cemus_file("ansi");
+        let ansi = [b"# caf\xE9\r\n".as_slice(), KEY.as_bytes(), b" # \x80\xFF\r\n"].concat();
+        assert_eq!(added(&file, &ansi), Ok(1));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{HEADER}{KEY}\r\n"), "nothing else of it");
+
+        let in_a_key = [KEY.as_bytes(), b"\r\n", &OTHER.as_bytes()[..31], b"\xE9\r\n"].concat();
+        assert!(added(&file, &in_a_key).unwrap_err().starts_with("Line 2 of that file isn't a key"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{HEADER}{KEY}\r\n"), "unchanged");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_as_raw_bytes_is_told_apart_and_never_added() {
+        let (dir, file) = cemus_file("raw");
+        let with_nul: Vec<u8> = (0..16).map(|n| n * 0x11).collect();
+        let without: Vec<u8> = (1..17).map(|n| n * 0x0F).collect();
+        for raw in [with_nul, without] {
+            assert_eq!(added(&file, &raw), Err(RAW_KEY.to_string()));
+        }
+        assert_eq!(added(&file, b"no keys in here\n"), Err("Line 1 of that file isn't a key. A keys file has one key of 32 letters and digits per line.".to_string()));
+        assert!(!file.exists(), "Cemu's keys.txt untouched");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

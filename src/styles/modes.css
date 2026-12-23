@@ -1,0 +1,713 @@
+/* The Skylanders game modes, part of the portal menu (portal.css): the tab
+   they start from, the run that is on, and the pages that take the menu's
+   place, such as the draw. */
+
+.modes-beside {
+  color: var(--mute);
+  font-size: 18px;
+}
+
+.modes-middle {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 28px 22px;
+}
+
+/* A Skylander's picture over its element's colour. */
+.modes-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r);
+  color: var(--tint);
+}
+
+.modes-face > img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  object-fit: contain;
+}
+
+.modes-face > svg,
+.modes-face > .portal-symbol {
+  width: 52%;
+  height: 52%;
+}
+
+.modes-hidden {
+  color: var(--mute);
+  font-size: 40px;
+}
+
+/* ---- the tab without a run ---- */
+
+.modes-start {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 36px;
+}
+
+.modes-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.modes-column-h {
+  color: var(--mute);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.modes-choice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 18px;
+  min-height: 72px;
+  padding: 10px 18px;
+  background: var(--raise);
+  border: 2px solid transparent;
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  scroll-margin: 18px;
+}
+
+.modes-choice.sel {
+  background: var(--raise2);
+  border-color: var(--brand);
+}
+
+.modes-choice-mark {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  color: var(--brand-text);
+}
+
+.modes-choice-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.modes-choice-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.modes-choice-words b {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.modes-choice-words span {
+  color: var(--mute);
+  font-size: 16px;
+}
+
+/* ---- the run ---- */
+
+.modes-run {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modes-count {
+  flex: none;
+  font-size: clamp(38px, 5.6vh, 60px);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.modes-count small {
+  margin-left: 20px;
+  color: var(--mute);
+  font-size: clamp(18px, 2.2vh, 24px);
+  font-weight: 400;
+}
+
+/* Room around the tiles for the ring of the one selected. */
+.modes-team {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 20px 18px;
+  align-content: start;
+  min-height: 0;
+  margin: 8px -10px;
+  padding: 12px 10px;
+  overflow-y: auto;
+}
+
+.modes-player {
+  grid-column: 1 / -1;
+  color: var(--mute);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.modes-member .portal-art {
+  aspect-ratio: 1;
+}
+
+.modes-team.two .portal-art {
+  aspect-ratio: 3 / 2;
+}
+
+.modes-state {
+  min-height: 20px;
+  color: var(--mute);
+  font-size: 16px;
+}
+
+.modes-member.on .modes-state {
+  color: var(--go);
+  font-weight: 600;
+}
+
+.modes-member:is(.out, .rests, .later, .waits, .met) .portal-name {
+  color: var(--mute);
+}
+
+.modes-member.out .portal-art {
+  --tint: var(--dim);
+}
+
+.modes-member.out .portal-art > :is(img, svg, .portal-symbol) {
+  filter: grayscale(1);
+  opacity: 0.38;
+}
+
+.modes-member:is(.rests, .later, .waits) .portal-art > :is(img, svg, .portal-symbol) {
+  opacity: 0.4;
+}
+
+.modes-moon,
+.modes-lock {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--glass);
+  color: var(--ink);
+}
+
+.modes-moon svg,
+.modes-lock svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* A Skylander outside the run, in the other tabs. */
+.locked :is(.portal-art, .portal-car-art, .portal-blank-art) > :is(img, svg, .portal-symbol) {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+
+.locked :is(.portal-car-art, .portal-blank-art) {
+  position: relative;
+}
+
+.locked :is(.portal-car-art, .portal-blank-art) .modes-lock {
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.locked :is(.portal-car-art, .portal-blank-art) .modes-lock svg {
+  width: 13px;
+  height: 13px;
+}
+
+.modes-acts {
+  display: flex;
+  flex: none;
+  gap: 14px;
+}
+
+.modes-acts button,
+.modes-go {
+  flex: 1;
+  padding: clamp(12px, 1.9vh, 20px) 12px;
+  background: var(--raise);
+  border: 2px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modes-acts button.sel {
+  background: var(--raise2);
+  border-color: var(--brand);
+}
+
+.modes-acts button:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+
+.modes-acts button:not(:disabled):active,
+.modes-go:active,
+.modes-choice:active {
+  transform: scale(0.98);
+}
+
+.modes-rule {
+  flex: none;
+  margin: 6px 0 0;
+  font-size: 20px;
+}
+
+/* ---- a fall ---- */
+
+.modes-fall .modes-middle {
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
+.modes-falling {
+  width: min(460px, 50vh);
+  height: min(460px, 50vh);
+}
+
+.modes-falling > * {
+  filter: grayscale(1);
+  opacity: 0.38;
+}
+
+.modes-fall-words {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+}
+
+.modes-fall-words b {
+  color: var(--mute);
+  font-size: clamp(26px, 3.4vh, 36px);
+}
+
+.modes-fall-words span {
+  font-size: clamp(38px, 5.6vh, 60px);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modes-falling > * {
+    animation: modes-fades 600ms 200ms var(--ease-out) backwards;
+  }
+
+  .modes-fall-words span {
+    animation: modes-counts 260ms 600ms var(--ease-out) backwards;
+  }
+}
+
+@keyframes modes-fades {
+  from {
+    filter: none;
+    opacity: 1;
+  }
+}
+
+@keyframes modes-counts {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- setting one up ---- */
+
+.modes-setup .modes-middle {
+  justify-content: center;
+  gap: 40px;
+  padding-inline: clamp(28px, 7vw, 150px);
+}
+
+.modes-sentence {
+  margin: 0;
+  font-size: clamp(26px, 3.2vh, 34px);
+  line-height: 1.75;
+}
+
+.modes-word {
+  padding: 2px 14px 4px;
+  background: var(--raise);
+  border: 2px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.modes-word.sel {
+  background: var(--raise2);
+  border-color: var(--brand);
+}
+
+.modes-go {
+  flex: none;
+  align-self: flex-start;
+  min-width: 240px;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+}
+
+.modes-notes p {
+  margin: 0 0 6px;
+  color: var(--mute);
+  font-size: 18px;
+}
+
+.modes-code .modes-middle {
+  align-items: center;
+  justify-content: center;
+  gap: 30px;
+}
+
+/* A code is machine data, so it is in the mono face. */
+.modes-code-field {
+  width: 460px;
+  padding: 12px 16px;
+  background: var(--raise);
+  border: 2px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 44px;
+  text-align: center;
+}
+
+/* The caret would stand in the middle of the example. */
+.modes-code-field:placeholder-shown {
+  caret-color: transparent;
+}
+
+.modes-code-field::placeholder {
+  color: var(--dim);
+}
+
+.modes-code-field:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.modes-letters {
+  display: grid;
+  grid-template-columns: repeat(8, clamp(52px, 7.4vh, 76px));
+  gap: 10px;
+}
+
+.modes-letter {
+  aspect-ratio: 1;
+  background: var(--raise);
+  border: 2px solid transparent;
+  border-radius: var(--r);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 26px;
+  cursor: pointer;
+}
+
+.modes-letter.sel {
+  background: var(--raise2);
+  border-color: var(--brand);
+}
+
+/* ---- the draw ---- */
+
+.modes-draw .modes-middle {
+  --ring: min(680px, 63vh);
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: center;
+  gap: 40px;
+}
+
+.modes-ring {
+  position: relative;
+  flex: none;
+  width: var(--ring);
+  height: var(--ring);
+  margin: auto;
+}
+
+.modes-ring > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.modes-well {
+  fill: var(--void);
+}
+
+.modes-arc {
+  fill: var(--tint);
+  opacity: 0.2;
+  transition: opacity 150ms var(--ease-out);
+}
+
+.modes-arc.hot {
+  opacity: 1;
+}
+
+/* The light that runs round, seen only while it does. */
+.modes-light {
+  fill: var(--ink);
+  fill-opacity: 0.6;
+  opacity: 0;
+}
+
+.modes-arc-mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 6%;
+  height: 6%;
+  transform: translate(-50%, -50%);
+  color: var(--tint);
+}
+
+.modes-arc-mark > * {
+  width: 100%;
+  height: 100%;
+}
+
+.modes-arc-mark.hot,
+.modes-arc-mark.hot .portal-symbol {
+  --tint: var(--void);
+}
+
+/* The element's colour behind the figure, faded in and never flashed. */
+.modes-glow {
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--tint, transparent), transparent 70%);
+  opacity: 0;
+}
+
+.modes-glow.lit {
+  opacity: 0.55;
+  transition: opacity 280ms var(--ease-out);
+}
+
+.modes-rises {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.modes-rising {
+  position: absolute;
+  top: 17%;
+  left: 21%;
+  width: 58%;
+  height: 58%;
+  overflow: visible;
+}
+
+/* As wide as the ring is open at that height, so a long name takes a second
+   line instead of running over the elements. */
+.modes-drawn-name {
+  position: absolute;
+  right: 23%;
+  bottom: 16.5%;
+  left: 23%;
+  z-index: 1;
+  font-size: clamp(30px, 4.3vh, 46px);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 2px 14px rgb(var(--shadow) / 0.9);
+}
+
+.modes-list {
+  display: grid;
+  flex: none;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 10px;
+  width: min(400px, 30vw);
+}
+
+.modes-list.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  width: min(580px, 42vw);
+}
+
+/* One player's column, with whose it is on top. */
+.modes-list.two > .modes-list {
+  grid-template-rows: auto;
+  width: auto;
+}
+
+.modes-list > b {
+  color: var(--mute);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.modes-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  max-height: 132px;
+  padding: 0 14px;
+  border: 2px dashed var(--line2);
+  border-radius: var(--r);
+  color: var(--mute);
+  font-size: 22px;
+}
+
+.modes-row.filled {
+  background: var(--raise);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.modes-row-face {
+  flex: none;
+  height: 82%;
+  aspect-ratio: 1;
+}
+
+.modes-row-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A long name, such as Super Shot Stealth Elf, takes a second line. */
+.modes-row-words b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 650;
+  line-height: 1.15;
+}
+
+.modes-list.two .modes-row {
+  gap: 10px;
+  padding: 0 8px;
+  font-size: 18px;
+}
+
+/* ---- a pack ---- */
+
+.modes-pack .modes-middle {
+  align-items: center;
+  justify-content: center;
+}
+
+.modes-cards {
+  display: grid;
+  grid-template-columns: repeat(3, min(330px, 38vh));
+  gap: 34px;
+}
+
+.modes-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: min(500px, 58vh);
+  padding: 14px 16px 18px;
+  background: var(--raise);
+  border: 2px solid var(--line2);
+  border-radius: 14px;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.modes-card.sel {
+  background: var(--raise2);
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--ink);
+}
+
+.modes-card.gone {
+  opacity: 0.35;
+}
+
+.modes-card-face {
+  flex: 1;
+  margin-bottom: 8px;
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--tint) 34%, transparent), transparent 70%);
+}
+
+.modes-card .portal-name {
+  font-size: 24px;
+}
+
+.modes-card .portal-kind {
+  font-size: 18px;
+}
+
+/* Large enough to call out from across the room. */
+.modes-card-number {
+  position: absolute;
+  top: 12px;
+  left: 18px;
+  z-index: 1;
+  font-size: 54px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 2px 14px rgb(var(--shadow) / 0.9);
+}
+
+.modes-card.down .modes-card-number {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  font-size: 150px;
+  text-shadow: none;
+}
+
+.modes-choice:focus-visible,
+.modes-word:focus-visible,
+.modes-go:focus-visible,
+.modes-letter:focus-visible,
+.modes-card:focus-visible,
+.modes-acts button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modes-arc,
+  .modes-glow.lit {
+    transition: none;
+  }
+}

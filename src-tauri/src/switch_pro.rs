@@ -18,11 +18,19 @@
 //! and "USB-HID-Notes", read 10 October 2026), which SDL reads too
 //! (`HIDAPI_DriverSwitch_HandleFullControllerState`).
 
+use crate::core::pad_state::Pushed;
+
 /// What is held on the `nth` Pro Controller found, counted from zero, while
 /// it sends full reports. `None` while it sends only simple ones, which
 /// gilrs reads right, or isn't there.
 pub fn held(nth: usize) -> Option<Vec<&'static str>> {
-    imp::held(nth)
+    state(nth).map(|(held, _)| held)
+}
+
+/// `held`, with how far the sticks are pushed. The triggers of a Pro
+/// Controller are buttons, so they are all the way down or not at all.
+pub fn state(nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
+    imp::state(nth)
 }
 
 /// Starts looking for Pro Controllers to read, once.
@@ -39,9 +47,14 @@ const FULL: [u8; 2] = [0x30, 0x21];
 /// as pushed: about half its travel, as for the other pads.
 const CENTRE: i32 = 2048;
 const PUSHED: i32 = 700;
+/// Which puts all the way at twice that. Each pad has its own exact range in
+/// its memory, which only a command to the pad would read, and Omoio sends
+/// it none.
+const FULL_TRAVEL: f32 = 1400.0;
 
-/// What a full report says is held, by place. `None` for any other report.
-fn decode(report: &[u8]) -> Option<Vec<&'static str>> {
+/// What a full report says is held, by place, and how far its sticks are
+/// pushed. `None` for any other report.
+fn decode(report: &[u8]) -> Option<(Vec<&'static str>, Pushed)> {
     if report.len() < 12 || !FULL.contains(&report[0]) {
         return None;
     }
@@ -88,11 +101,17 @@ fn decode(report: &[u8]) -> Option<Vec<&'static str>> {
             held.push(minus);
         }
     }
-    Some(held)
+    let all_the_way = |place: &str| if held.contains(&place) { 1.0 } else { 0.0 };
+    let pushed = Pushed {
+        sticks: [lx, ly, rx, ry].map(|value| (value as f32 / FULL_TRAVEL).clamp(-1.0, 1.0)),
+        triggers: [all_the_way("LT"), all_the_way("RT")],
+    };
+    Some((held, pushed))
 }
 
 #[cfg(windows)]
 mod imp {
+    use super::Pushed;
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
@@ -108,7 +127,7 @@ mod imp {
     /// full report said and when.
     struct Reading {
         path: String,
-        last: Option<(Instant, Vec<&'static str>)>,
+        last: Option<(Instant, (Vec<&'static str>, Pushed))>,
     }
 
     /// In the order found.
@@ -117,11 +136,11 @@ mod imp {
         READINGS.get_or_init(|| Mutex::new(Vec::new()))
     }
 
-    pub fn held(nth: usize) -> Option<Vec<&'static str>> {
+    pub fn state(nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
         watch();
         let readings = readings().lock().unwrap();
-        let (at, held) = readings.get(nth)?.last.as_ref()?;
-        (at.elapsed() < FRESH).then(|| held.clone())
+        let (at, state) = readings.get(nth)?.last.as_ref()?;
+        (at.elapsed() < FRESH).then(|| state.clone())
     }
 
     pub fn watch() {
@@ -159,9 +178,9 @@ mod imp {
             if read == 0 {
                 break;
             }
-            if let Some(held) = super::decode(&report[..read]) {
+            if let Some(state) = super::decode(&report[..read]) {
                 if let Some(reading) = readings().lock().unwrap().iter_mut().find(|r| r.path == path) {
-                    reading.last = Some((Instant::now(), held));
+                    reading.last = Some((Instant::now(), state));
                 }
             }
         }
@@ -282,7 +301,7 @@ pub(crate) use imp::{hid_paths, open_shared};
 
 #[cfg(not(windows))]
 mod imp {
-    pub fn held(_nth: usize) -> Option<Vec<&'static str>> {
+    pub fn state(_nth: usize) -> Option<(Vec<&'static str>, super::Pushed)> {
         None
     }
 
@@ -305,15 +324,25 @@ mod tests {
         report
     }
 
+    fn held_in(report: &[u8]) -> Option<Vec<&'static str>> {
+        decode(report).map(|(held, _)| held)
+    }
+
+    #[test]
+    fn sticks_are_read_all_the_way_and_triggers_are_on_or_off() {
+        let (_, pushed) = decode(&report(0x30, 0x80, 0, 0, [(700, -1400), (1900, 0)])).unwrap();
+        assert_eq!(pushed, Pushed { sticks: [0.5, -1.0, 1.0, 0.0], triggers: [0.0, 1.0] });
+    }
+
     #[test]
     fn a_pad_at_rest_holds_nothing_whatever_its_timer_and_motion_say() {
-        assert_eq!(decode(&report(0x30, 0, 0, 0, [(0, 0), (0, 0)])), Some(vec![]));
-        assert_eq!(decode(&report(0x30, 0, 0, 0, [(150, -200), (-90, 60)])), Some(vec![]));
+        assert_eq!(held_in(&report(0x30, 0, 0, 0, [(0, 0), (0, 0)])), Some(vec![]));
+        assert_eq!(held_in(&report(0x30, 0, 0, 0, [(150, -200), (-90, 60)])), Some(vec![]));
     }
 
     #[test]
     fn face_buttons_go_by_where_they_sit() {
-        let held = |right| decode(&report(0x30, right, 0, 0, [(0, 0), (0, 0)])).unwrap();
+        let held = |right| held_in(&report(0x30, right, 0, 0, [(0, 0), (0, 0)])).unwrap();
         assert_eq!(held(0x04), ["South"]);
         assert_eq!(held(0x08), ["East"]);
         assert_eq!(held(0x01), ["West"]);
@@ -323,33 +352,33 @@ mod tests {
 
     #[test]
     fn the_middle_and_left_buttons_are_read() {
-        let held = decode(&report(0x30, 0, 0x01 | 0x02 | 0x10, 0x02 | 0x40 | 0x80, [(0, 0), (0, 0)])).unwrap();
+        let held = held_in(&report(0x30, 0, 0x01 | 0x02 | 0x10, 0x02 | 0x40 | 0x80, [(0, 0), (0, 0)])).unwrap();
         assert_eq!(held, ["Back", "Start", "Guide", "Up", "LB", "LT"]);
-        let held = decode(&report(0x30, 0, 0x04 | 0x08, 0x01 | 0x04 | 0x08, [(0, 0), (0, 0)])).unwrap();
+        let held = held_in(&report(0x30, 0, 0x04 | 0x08, 0x01 | 0x04 | 0x08, [(0, 0), (0, 0)])).unwrap();
         assert_eq!(held, ["RS", "LS", "Down", "Right", "Left"]);
     }
 
     #[test]
     fn the_capture_button_and_the_rail_buttons_are_left_out() {
-        assert_eq!(decode(&report(0x30, 0x10 | 0x20, 0x20, 0x10 | 0x20, [(0, 0), (0, 0)])), Some(vec![]));
+        assert_eq!(held_in(&report(0x30, 0x10 | 0x20, 0x20, 0x10 | 0x20, [(0, 0), (0, 0)])), Some(vec![]));
     }
 
     #[test]
     fn a_stick_counts_once_pushed_about_half_way() {
-        let held = decode(&report(0x30, 0, 0, 0, [(1200, 900), (-1100, -1300)])).unwrap();
+        let held = held_in(&report(0x30, 0, 0, 0, [(1200, 900), (-1100, -1300)])).unwrap();
         assert_eq!(held, ["LS X+", "LS Y+", "RS X-", "RS Y-"]);
-        let held = decode(&report(0x30, 0, 0, 0, [(-800, -50), (20, 750)])).unwrap();
+        let held = held_in(&report(0x30, 0, 0, 0, [(-800, -50), (20, 750)])).unwrap();
         assert_eq!(held, ["LS X-", "RS Y+"]);
     }
 
     #[test]
     fn a_reply_to_a_command_is_read_like_a_full_report() {
-        assert_eq!(decode(&report(0x21, 0x04, 0, 0, [(0, 0), (0, 0)])), Some(vec!["South"]));
+        assert_eq!(held_in(&report(0x21, 0x04, 0, 0, [(0, 0), (0, 0)])), Some(vec!["South"]));
     }
 
     #[test]
     fn a_simple_report_is_left_to_gilrs() {
-        assert_eq!(decode(&[0x3F, 0x01, 0x00, 0x08, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80]), None);
-        assert_eq!(decode(&[0x30, 0x00, 0x8E]), None);
+        assert_eq!(held_in(&[0x3F, 0x01, 0x00, 0x08, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80]), None);
+        assert_eq!(held_in(&[0x30, 0x00, 0x8E]), None);
     }
 }

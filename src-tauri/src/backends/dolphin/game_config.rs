@@ -1,0 +1,311 @@
+//! Dolphin's settings for one game, for the settings sheet: the ones players
+//! ask for, kept in the game's own file in `User/GameSettings`, which
+//! Community packs edits too (packs.rs).
+//!
+//! That file wins over Dolphin's settings for every game (`SEARCH_ORDER`,
+//! Common/Config/Enums.h). It has GFX.ini's `[Settings]` as
+//! `[Video_Settings]`, its `[Hardware]` as `[Video_Hardware]`, and
+//! Dolphin.ini's `[Core]` under its own name (`GetINIToSectionMap`,
+//! Core/ConfigLoaders/GameConfigLoader.cpp lines 106 to 121). Dolphin's own
+//! window for one game writes these same settings there (DolphinQt/Config/
+//! Graphics/GeneralWidget.cpp and EnhancementsWidget.cpp, `m_game_layer`).
+//! The keys and values are in Core/Config/GraphicsSettings.cpp lines 16, 89
+//! to 91 and 110, and Core/Config/MainSettings.cpp line 250. All in Dolphin
+//! 2609a, read 22 December 2026.
+
+use super::{ini, packs};
+use crate::core::game_settings::{Chosen, Setting};
+use crate::core::picture::{Picture, Screen};
+use tauri::AppHandle;
+
+/// A setting on offer. Each choice is the word the sheet shows and what is
+/// written for it, a value for each of `keys` in order.
+struct Offered {
+    section: &'static str,
+    keys: &'static [&'static str],
+    label: &'static str,
+    hint: &'static str,
+    choices: &'static [&'static str],
+    values: &'static [&'static [&'static str]],
+}
+
+const OFFERED: [Offered; 5] = [
+    Offered {
+        section: "Video_Settings",
+        keys: &["InternalResolution"],
+        label: "Resolution",
+        hint: "How many times the console's own resolution the game is drawn at. Left on default, it is the one \
+               Omoio picked for your screen. If the picture has lines or seams in it, try 1x.",
+        choices: &["1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"],
+        values: &[&["1"], &["2"], &["3"], &["4"], &["5"], &["6"], &["7"], &["8"]],
+    },
+    Offered {
+        section: "Video_Hardware",
+        keys: &["VSync"],
+        label: "VSync",
+        hint: "Waits for the screen before showing each picture, which stops the picture tearing. It can slow a \
+               game that already runs below full speed.",
+        choices: &["Off", "On"],
+        values: &[&["False"], &["True"]],
+    },
+    // As `ShaderCompilationMode` numbers them (VideoCommon/VideoConfig.h
+    // lines 43 to 49), named as Dolphin's window names them.
+    Offered {
+        section: "Video_Settings",
+        keys: &["ShaderCompilationMode"],
+        label: "Shader compilation",
+        hint: "For a game that stutters when something new comes on screen. Hybrid ubershaders is the one to try \
+               first. Exclusive needs a fast graphics card, and Skip drawing leaves things out until they are \
+               ready.",
+        choices: &["Specialized", "Exclusive ubershaders", "Hybrid ubershaders", "Skip drawing"],
+        values: &[&["0"], &["1"], &["2"], &["3"]],
+    },
+    // The samples, and whether they are shaded one by one. A count the
+    // graphics card can't do is played without
+    // (`VideoConfig::VerifyValidity`, VideoCommon/VideoConfig.cpp line 213).
+    Offered {
+        section: "Video_Settings",
+        keys: &["MSAA", "SSAA"],
+        label: "Anti-aliasing",
+        hint: "Smooths jagged edges. SSAA looks better than MSAA and is much heavier on the graphics card.",
+        choices: &["None", "2x MSAA", "4x MSAA", "8x MSAA", "2x SSAA", "4x SSAA", "8x SSAA"],
+        values: &[
+            &["1", "False"],
+            &["2", "False"],
+            &["4", "False"],
+            &["8", "False"],
+            &["2", "True"],
+            &["4", "True"],
+            &["8", "True"],
+        ],
+    },
+    // By each backend's `CONFIG_NAME` (VideoBackends/*/VideoBackend.h).
+    // Direct3D 11 is Dolphin's default on Windows (`GetDefaultVideoBackend`,
+    // VideoCommon/VideoBackendBase.cpp).
+    Offered {
+        section: "Core",
+        keys: &["GFXBackend"],
+        label: "Graphics backend",
+        hint: "What Dolphin draws with. Direct3D 11 is its default. Another is worth trying when a game won't \
+               draw or draws wrong.",
+        choices: &["Direct3D 11", "Direct3D 12", "Vulkan", "OpenGL"],
+        values: &[&["D3D"], &["D3D12"], &["Vulkan"], &["OGL"]],
+    },
+];
+
+/// The sheet's one group for them.
+pub const GROUP: &str = "Graphics";
+
+const NOT_SAVED: &str = "Couldn't save this game's settings.";
+
+impl Offered {
+    fn id(&self) -> String {
+        format!("{}\n{}", self.section, self.keys[0])
+    }
+
+    /// The choice the file holds. `None` when it holds none, or a value that
+    /// isn't on offer, which is the user's own from Dolphin.
+    fn read(&self, text: &str) -> Option<&'static str> {
+        let found: Vec<Option<String>> = self.keys.iter().map(|key| ini::get(text, self.section, key)).collect();
+        found[0].as_ref()?;
+        let at = self.values.iter().position(|values| {
+            values.iter().zip(&found).all(|(value, found)| {
+                // Left out, SSAA is off, as Dolphin ships.
+                same(found.as_deref().unwrap_or("False"), value)
+            })
+        })?;
+        Some(self.choices[at])
+    }
+}
+
+/// Whether the file's value is the one on offer. Dolphin writes some numbers
+/// in hex, such as `MSAA = 0x00000004`, when a setting is changed in its own
+/// window (`ValueToString(u32)`, Common/StringUtil.cpp), and reads both.
+fn same(found: &str, offered: &str) -> bool {
+    match (number(found), number(offered)) {
+        (Some(found), Some(offered)) => found == offered,
+        _ => found.eq_ignore_ascii_case(offered),
+    }
+}
+
+fn number(text: &str) -> Option<u32> {
+    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
+    }
+}
+
+pub fn options() -> Vec<Setting> {
+    OFFERED
+        .iter()
+        .map(|offered| Setting {
+            key: offered.id(),
+            group: GROUP.to_string(),
+            name: offered.keys[0].to_string(),
+            label: offered.label.to_string(),
+            hint: offered.hint.to_string(),
+            kind: "choice".to_string(),
+            choices: offered.choices,
+            default: String::new(),
+            min: 0,
+            max: 0,
+            common: true,
+        })
+        .collect()
+}
+
+fn chosen_in(text: &str) -> Chosen {
+    OFFERED.iter().filter_map(|offered| Some((offered.id(), offered.read(text)?.to_string()))).collect()
+}
+
+/// The game's file with what was chosen in it. A setting left on default is
+/// taken out, unless it holds a value that isn't on offer. Every other line
+/// stays, the game's patches, codes and controllers among them.
+fn with(text: &str, chosen: &Chosen) -> String {
+    let mut text = text.to_string();
+    for offered in &OFFERED {
+        let wanted = chosen.get(&offered.id()).and_then(|wanted| offered.choices.iter().position(|c| c == wanted));
+        match wanted {
+            Some(at) => {
+                for (key, value) in offered.keys.iter().zip(offered.values[at]) {
+                    text = ini::set(&text, offered.section, key, value);
+                }
+            }
+            None if offered.read(&text).is_some() => {
+                for key in offered.keys {
+                    text = ini::remove(&text, offered.section, key);
+                }
+            }
+            None => {}
+        }
+    }
+    text
+}
+
+/// What this game is set to. A game whose id Dolphin has no file for has
+/// nothing chosen.
+pub fn read(app: &AppHandle, title_id: &str) -> Result<Chosen, String> {
+    let Some(id) = super::controllers::game_id(title_id) else {
+        return Ok(Chosen::new());
+    };
+    Ok(chosen_in(&packs::own_file(app, id)?))
+}
+
+/// How large this game is drawn, as one choice over its Resolution. `None`
+/// where the screen and the card leave nothing to choose.
+pub fn picture(app: &AppHandle, title_id: &str, screen: &Screen) -> Option<Picture> {
+    let own = packs::own_file(app, super::controllers::game_id(title_id)?).ok()?;
+    let every = ini::read(&super::install::user_dir(app).ok()?.join("Config").join("GFX.ini")).ok()?;
+    picture_of(&own, &every, screen)
+}
+
+/// From the game's own file and the GFX.ini of every game.
+fn picture_of(own: &str, every: &str, screen: &Screen) -> Option<Picture> {
+    let resolution = &OFFERED[0];
+    let (section, key) = (resolution.section, resolution.keys[0]);
+    // Without either Dolphin draws at the console's own size.
+    let every = ini::get(every, "Settings", key).and_then(|value| number(&value)).unwrap_or(1);
+    let own = ini::get(own, section, key).and_then(|value| number(&value));
+    let size = super::settings::size(own.unwrap_or(every));
+    // One of Dolphin's that isn't on offer stays when the setting is left on
+    // default (`with`), so what is left alone is that.
+    let kept = own.filter(|own| !resolution.choices.contains(&format!("{own}x").as_str()));
+    Some(Picture {
+        key: Some(resolution.id()),
+        standard: super::settings::size(kept.unwrap_or(every)).value,
+        now_size: format!("{} x {}", size.width, size.height),
+        now: size.value,
+        choices: super::settings::sizes(screen).choices()?,
+    })
+}
+
+pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
+    let id = super::controllers::game_id(title_id).ok_or(NOT_SAVED)?;
+    let before = packs::own_file(app, id)?;
+    let after = with(&before, chosen);
+    if after == before {
+        return Ok(());
+    }
+    packs::save_own_file(app, id, &after).map_err(|_| NOT_SAVED.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chosen(pairs: &[(&str, &str)]) -> Chosen {
+        pairs.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect()
+    }
+
+    #[test]
+    fn every_choice_has_its_values() {
+        for offered in &OFFERED {
+            assert_eq!(offered.choices.len(), offered.values.len(), "{}", offered.label);
+            assert!(offered.values.iter().all(|values| values.len() == offered.keys.len()), "{}", offered.label);
+        }
+    }
+
+    #[test]
+    fn every_choice_reads_back_as_itself() {
+        for offered in &OFFERED {
+            for choice in offered.choices {
+                let picked = chosen(&[(&offered.id(), choice)]);
+                assert_eq!(chosen_in(&with("", &picked)), picked);
+            }
+        }
+    }
+
+    #[test]
+    fn the_picture_is_the_games_own_or_the_one_for_every_game() {
+        let screen = Screen { width: 2560, height: 1440, graphics_memory: 20 << 30 };
+        let picture = |own: &str, every: &str| picture_of(own, every, &screen).unwrap();
+        let every = "[Settings]\nInternalResolution = 4\n";
+        let own = |scale: &str| format!("[Video_Settings]\nInternalResolution = {scale}\n");
+        let is = |picture: &Picture| picture.choices.iter().find(|choice| choice.value == picture.now).map(|c| c.id);
+        assert_eq!(is(&picture("", every)), Some("fits"));
+        assert_eq!(is(&picture("", "")), Some("original"));
+        assert_eq!(is(&picture(&own("0x00000006"), every)), Some("best"));
+        assert_eq!(picture(&own("2"), every).now_size, "1280 x 1056");
+        assert_eq!(is(&picture(&own("2"), every)), None);
+        // One set in Dolphin that the setting doesn't offer: picking a
+        // choice has to write it, since default leaves that one alone.
+        let odd = picture(&own("12"), every);
+        assert_eq!((is(&odd), odd.standard.as_str()), (None, "12x"));
+        // Every choice is one the setting has.
+        for choice in &odd.choices {
+            assert!(OFFERED[0].choices.contains(&choice.value.as_str()), "{}", choice.value);
+        }
+    }
+
+    #[test]
+    fn packs_and_controllers_in_the_same_file_stay() {
+        let before = "[Controls]\r\nWiimoteProfile1 = Omoio SSPP52 1\r\n[OnFrame_Enabled]\r\n$Fix startup hang\r\n[Core]\r\nEnableCheats = True\r\n[Video_Settings]\r\nEnableMods = True\r\n";
+        let picked = chosen(&[
+            ("Video_Settings\nInternalResolution", "2x"),
+            ("Video_Settings\nMSAA", "4x SSAA"),
+            ("Core\nGFXBackend", "Vulkan"),
+        ]);
+        let after = with(before, &picked);
+        assert_eq!(ini::get(&after, "Core", "GFXBackend").as_deref(), Some("Vulkan"));
+        assert_eq!(ini::get(&after, "Core", "EnableCheats").as_deref(), Some("True"));
+        assert_eq!(ini::get(&after, "Video_Settings", "SSAA").as_deref(), Some("True"));
+        assert_eq!(chosen_in(&after), picked);
+        assert_eq!(with(&after, &Chosen::new()), before, "back on default, the file is as it was");
+    }
+
+    #[test]
+    fn a_number_dolphin_wrote_in_hex_is_read() {
+        let read = |text: &str| chosen_in(&format!("[Video_Settings]\n{text}\n"));
+        assert_eq!(read("MSAA = 0x00000004"), chosen(&[("Video_Settings\nMSAA", "4x MSAA")]));
+        assert_eq!(read("MSAA = 0x00000002\nSSAA = True"), chosen(&[("Video_Settings\nMSAA", "2x SSAA")]));
+        assert!(read("MSAA = 0x00000010").is_empty(), "16 samples isn't on offer");
+        assert_eq!(with("[Video_Settings]\nMSAA = 0x00000004\n", &Chosen::new()).contains("MSAA"), false);
+    }
+
+    #[test]
+    fn a_value_set_in_dolphin_that_isnt_on_offer_is_kept() {
+        let before = "[Video_Settings]\nInternalResolution = 12\n";
+        assert!(chosen_in(before).is_empty());
+        assert_eq!(with(before, &Chosen::new()), before);
+    }
+}

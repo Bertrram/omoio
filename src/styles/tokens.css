@@ -6,10 +6,14 @@
   --line: #252c3d;
   --line2: #323a4e;
   --ink: #e6eaf2;
-  --mute: #7b8598;
-  --dim: #5a6377;
+  /* Both at 4.5:1 or better on every surface above. */
+  --mute: #a3adc0;
+  --dim: #8791a7;
   --brand: #126bfc;
   --brand-soft: rgba(18, 107, 252, 0.14);
+  /* A filled button under the pointer. White on it is 5.3:1, where on
+     --brand-lit it is 3.9:1, so that one is for edges. */
+  --brand-press: #0f62e8;
   /* The light a highlighted tile throws in Big Picture, seen from a sofa. */
   --brand-glow: rgba(18, 107, 252, 0.5);
   --go: #2ed37e;
@@ -29,10 +33,24 @@
      feel like a window rather than a web page. */
   --close: #c4383a;
 
+  /* The outline of a field or a switch, 3:1 on every surface, and the
+     keyboard's ring, apart from the blue that means selected. */
+  --edge: #667189;
+  --focus: #8fbaff;
+  /* Under the pointer and pressed, over whichever surface is there. */
+  --hover: rgba(230, 234, 242, 0.06);
+  --held: rgba(230, 234, 242, 0.1);
+  /* A select's arrow. A picture can't read a token, so --mute is written
+     out in it. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3adc0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  /* The tick in a ticked box, Lucide's check in --on-brand. */
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+
   /* Surfaces that sit over other content, where the transparency is part of
      the colour: a badge and a scrim are both the background, seen through. */
   --scrim: rgba(5, 7, 11, 0.72);
-  --glass: rgba(6, 9, 14, 0.72);
+  --glass: rgba(6, 9, 14, 0.76);
   --glass-soft: rgba(6, 9, 14, 0.6);
   --panel-fade: rgba(17, 21, 30, 0.9);
   --panel-fade-out: rgba(17, 21, 30, 0.15);
@@ -81,21 +99,64 @@
   --kind-crystal: #ff9ad5;
   --kind-villain-sensei: #ff6b81;
 
+  /* The frame of a Soul Gem's upgrade and a Wow Pow, which stand apart from
+     the ones on the way to a path. 3:1 on the background. */
+  --upgrade-rare: #9a6be0;
+
   /* Each console's tag on a library tile, colours far apart, so the same
      game owned on more than one console tells apart at a glance: silver for
      the PS3, the light blue of the Wii U's boxes, the GameCube's indigo,
-     lightened, and for the Wii a light red, since its white cases would sit
-     beside the PS3's silver. Dark text on all. */
+     lightened, for the Wii a light red, since its white cases would sit
+     beside the PS3's silver, and for the 3DS a yellow none of them is near.
+     Dark text on all. */
   --console-ps3: #d4d9e3;
   --console-wiiu: #35c3f0;
   --console-wii: #f5a3c0;
   --console-gamecube: #a99bf5;
+  --console-n3ds: #f0cf5a;
   --on-console: #0b0e14;
+
+  /* Trophy grades, and nothing else. */
+  --grade-bronze: #d9935f;
+  --grade-silver: #c3cbd8;
+  --grade-gold: #f0c24b;
+  --grade-platinum: #9fd6f5;
 
   --ui: system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
+  /* Uppercase labels, hints and facts, body, card heading, page title, and
+     a game's name over its picture. Control text is 13px. */
+  --fs-label: 11px;
+  --fs-small: 12px;
+  --fs-base: 14px;
+  --fs-head: 16px;
+  --fs-title: 22px;
+  --fs-hero: 30px;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* Keycaps, controls, and cards, art and sheets. */
+  --r-s: 5px;
   --r: 7px;
+  --r-l: 12px;
+
+  /* How much larger everything in Big Picture is, by its Text size. */
+  --bp-text: 1;
+  --bp-text-large: 1.15;
+  --bp-text-larger: 1.3;
+
+  /* The top bar, the list on the left and a detail on the right. A running
+     game's picture starts right under the bar, so CONTENT_TOP in
+     src-tauri/src/session.rs is the same height. */
+  --bar: 52px;
+  --rail: 256px;
+  --drawer: 360px;
 
   /* Motion. Things arriving start fast and settle; things moving on screen
      speed up and slow down; drawers follow the curve iOS uses for sheets.
@@ -103,4 +164,17 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-press: 100ms;
+  --t-fast: 120ms;
+  --t-leave: 160ms;
+  --t-ui: 180ms;
+  --t-enter: 240ms;
+  --t-ambient: 500ms;
+}
+
+@media (max-width: 1159px) {
+  :root {
+    --rail: 224px;
+    --drawer: 320px;
+  }
 }

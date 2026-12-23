@@ -18,16 +18,22 @@ pub mod start_errors;
 pub mod toypad;
 pub mod wua;
 
+use super::Seat;
 use crate::core::console::{Console, Features};
+use crate::core::coop::turns::Way;
+use crate::core::files::{change_list, read_list};
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
+use crate::core::picture::{Picture, Screen};
 use crate::core::settings::Settings;
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::types::Progress;
+use crate::net::or_cancelled;
+use crate::prepared_graphics::Prepared;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
@@ -47,6 +53,15 @@ fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(install_dir(app)?.join("Cemu.exe"))
 }
 
+/// Whether player 1 has to be on a Pro Controller here
+/// (`controllers::PRO_FIRST`). Known by name as well as by id: a disc image's
+/// id is known only once Cemu has run it, and a game's first start is when it
+/// needs this.
+fn needs_pro_first(app: &AppHandle, game: &Game) -> bool {
+    crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
+        || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()))
+}
+
 fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
     let exe = exe_path(app)?;
     if !exe.is_file() {
@@ -55,26 +70,28 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     if !game.path.exists() {
         return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
     }
-    // Known by name as well as by id: a disc image's id is known only once
-    // Cemu has run it, and a game's first start is when it needs this.
-    let pro = crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
-        || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()));
-    let _ = controllers::first_player(app, pro);
+    let pro = needs_pro_first(app, game);
+    let chosen = gamepad_choice(app, game);
+    let gamepad = controllers::gamepad_player(chosen.as_deref(), pro);
+    let _ = controllers::seat(app, gamepad, pro);
     // Cemu gives each Pro Controller the first WPAD channel free, in the
     // order of its files (`InputManager::set_controller`,
     // src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
-    // player 1 is a Pro Controller and on channel 0 otherwise. Trap Team is
-    // the one game where it is 1, and the one where a second player's
-    // buttons were reported dead (Discord, Zero and Spruceee); written down
-    // so a report says which way the game started.
+    // player 1 is a Pro Controller and on channel 0 when they have the
+    // GamePad. Unless told otherwise Trap Team is the one game where it is
+    // 1, and the one where a second player's buttons were reported dead
+    // (Discord, Zero and Spruceee); written down so a report says which way
+    // the game started.
     crate::omoio_log::line(&format!(
-        "Cemu: {} starts with player 1 as {}",
+        "Cemu: {} starts with {}{}",
         game.title,
-        if pro {
-            "a Pro Controller on WPAD channel 0, player 2 on channel 1"
-        } else {
-            "the GamePad, player 2 on WPAD channel 0"
-        }
+        match gamepad {
+            Some(0) => "player 1 on the GamePad, player 2 on WPAD channel 0".to_string(),
+            Some(1) => "player 1 on WPAD channel 0, player 2 on the GamePad".to_string(),
+            Some(other) => format!("players 1 and 2 on WPAD channels 0 and 1, player {} on the GamePad", other + 1),
+            None => "players 1 and 2 on WPAD channels 0 and 1, nobody on the GamePad".to_string(),
+        },
+        if chosen.is_some() { ", as chosen for this game" } else { "" }
     ));
     // The game's own folder or .wua, so Cemu reads its meta and starts it
     // as a proper title rather than in the standalone mode it keeps for
@@ -95,7 +112,7 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     start_errors::watch(child, game.path.to_string_lossy().into_owned());
     // Any toy's figures go through the server, and so does keeping the game
     // deaf behind a menu (portal.rs, `hush`).
-    if toy(game).is_some() {
+    if plugged_in(app, game).is_some() {
         portal::prepare(pid);
     }
     Ok(launched)
@@ -128,11 +145,22 @@ pub async fn newest_version() -> Result<String, String> {
     Ok(release::version().to_string())
 }
 
-/// Downloads the release Omoio was checked against, its own build of Cemu
-/// (release.rs), checks it is the file that was published, and unpacks it
-/// into Omoio's folder. Returns the version installed.
-pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
-    let client = reqwest::Client::new();
+/// Whether the official Cemu is installed, chosen or left by an older Omoio.
+pub fn on_official(app: &AppHandle) -> bool {
+    release::is_official(detect_version(app).as_deref())
+}
+
+/// Downloads a release Omoio was checked against (release.rs), checks it is
+/// the file that was published, and unpacks it into Omoio's folder. Returns
+/// the version installed. `official` switches to the official Cemu or back
+/// to Omoio's build, and `None` keeps to whichever was chosen last. Either
+/// goes over the other: the saves, keys and settings are all in `portable`,
+/// which no release holds, so they stay.
+pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicBool>) -> Result<String, String> {
+    let settings_file = settings_file(&app)?;
+    let official = official.unwrap_or_else(|| Settings::load(&settings_file).official_cemu);
+    let release = if official { release::OFFICIAL } else { release::OMOIO };
+    let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
     if !crate::vc_runtime::present() {
@@ -141,13 +169,11 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     }
     let dir = install_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let zip_path = dir.join(release::FILE);
+    let zip_path = dir.join(release.file);
 
-    let download = client
-        .get(release::DOWNLOAD)
-        .header("User-Agent", USER_AGENT)
-        .send()
+    let download = or_cancelled(&cancel, client.get(release.download).header("User-Agent", USER_AGENT).send())
         .await
+        .ok_or("cancelled")?
         .map_err(|_| "Couldn't download Cemu. Check your internet connection and try again.".to_string())?;
     if !download.status().is_success() {
         return Err("GitHub isn't handing out Cemu right now. Try again in a while.".to_string());
@@ -157,12 +183,15 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     let mut stream = download.bytes_stream();
     let mut done: u64 = 0;
     let mut hasher = Sha256::new();
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
+    loop {
+        let Some(next) = or_cancelled(&cancel, stream.next()).await else {
             drop(file);
             let _ = std::fs::remove_file(&zip_path);
             return Err("cancelled".to_string());
-        }
+        };
+        let Some(chunk) = next else {
+            break;
+        };
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         hasher.update(&chunk);
@@ -172,11 +201,18 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != release::SHA256 {
+    if got != release.sha256 {
         let _ = std::fs::remove_file(&zip_path);
         return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
 
+    // Its files are held open while it runs, one opened on its own or left
+    // making a copy included, and an update that met one part way through
+    // would leave Cemu half old, half new.
+    if super::processes::running(&exe_path(&app)?) {
+        let _ = std::fs::remove_file(&zip_path);
+        return Err("Close Cemu first. It can't be replaced while it runs.".to_string());
+    }
     emit(&app, "extracting", 0, 1);
     let (from, into) = (zip_path.clone(), dir.clone());
     tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
@@ -188,7 +224,12 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     // cache inside Omoio's folder instead of %APPDATA%\Cemu, where the user
     // may already have a Cemu of their own.
     std::fs::create_dir_all(dir.join("portable")).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(VERSION_FILE), release::TAG).map_err(|e| e.to_string())?;
+    // The choice is kept first, so the version written is never one the next
+    // update check would replace.
+    if Settings::load(&settings_file).official_cemu != official {
+        Settings::edit(&settings_file, |settings| settings.official_cemu = official)?;
+    }
+    std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(|e| e.to_string())?;
 
     emit(&app, "done", 1, 1);
     detect_version(&app).ok_or_else(|| "Cemu unpacked, but Cemu.exe isn't where it should be.".to_string())
@@ -196,6 +237,8 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
 
 /// The release zip holds one folder, such as `Cemu_2.6/`, around everything.
 /// It is dropped, so Cemu.exe sits in Omoio's folder whatever the version.
+/// Nothing is ever unpacked into `portable`, where the saves, settings and
+/// keys are, so installing again can't touch them.
 fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|_| "The Cemu download is damaged. Try again.".to_string())?;
@@ -208,6 +251,9 @@ fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
         let Some(inner) = without_top_folder(&name) else {
             continue;
         };
+        if inner.components().next().is_some_and(|first| first.as_os_str().eq_ignore_ascii_case("portable")) {
+            continue;
+        }
         let target = dest.join(inner);
         if entry.is_dir() {
             std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
@@ -261,13 +307,28 @@ fn refusal(names: &[String], have_keys: bool) -> Option<String> {
                 .to_string(),
         );
     }
+    if names.iter().any(|name| is_split_part(name)) {
+        return Some(SPLIT.to_string());
+    }
     if !have_keys && names.iter().any(|name| is_disc_image(name)) {
-        return Some(
-            "This Wii U disc image needs your keys to read. Add them under Emulators, Cemu, then import it again."
-                .to_string(),
-        );
+        return Some(NEEDS_KEYS.to_string());
     }
     None
+}
+
+pub const NEEDS_KEYS: &str =
+    "This Wii U disc image needs your keys to read. Add them under Emulators, Cemu, then import it again.";
+
+const SPLIT: &str = "This Wii U disc image is split into parts, which Cemu can't play. Join the parts into one \
+                     .wud file, then import that.";
+
+/// One part of a disc dumped to a card that holds no file over 4 GB, named
+/// game_part1.wud, game_part2.wud and on. Cemu opens one file and knows no
+/// parts (`wud_open`, src/Cafe/Filesystem/WUD/wud.cpp, v2.6).
+fn is_split_part(name: &str) -> bool {
+    let file = file_name(name);
+    let part = file.strip_suffix(".wud").and_then(|stem| stem.rsplit_once("_part"));
+    part.is_some_and(|(_, number)| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The one disc image picked, or the one inside the folder picked, at the top
@@ -326,14 +387,21 @@ fn title_from_file(stem: &str) -> String {
 }
 
 /// An id for a disc image, which cannot be read for its real one without
-/// decrypting it. Made from the file's name so it is the same every time.
-fn disc_id(file: &str) -> String {
+/// decrypting it. Made from the product code on the disc (`product_code`),
+/// so two games in files of the same name, as disc dumpers call every one
+/// game.wud, are two games. Up to 0.4.0 it was made from the file's name, as
+/// it still is for an image with no code (`older_id`).
+fn disc_id(name: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in file.to_lowercase().bytes() {
+    for byte in name.to_lowercase().bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     format!("WUD{:013X}", hash >> 12)
+}
+
+fn code_id(code: &str) -> String {
+    disc_id(&format!("WUP-P-{code}"))
 }
 
 /// The product code at the start of a Wii U disc, "WUP-P-AS7J-00-...", as
@@ -355,7 +423,7 @@ fn product_code(image: &Path) -> Option<String> {
     let mut header = [0u8; 32];
     file.read_exact(&mut header).ok()?;
     let mut code = [0u8; 10];
-    if header[..8] == [b'W', b'U', b'X', b'0', 0x2E, 0xD0, 0x99, 0x10] {
+    if header[..8] == WUX {
         let sector = u64::from(u32::from_le_bytes(header[8..12].try_into().ok()?));
         let size = u64::from_le_bytes(header[16..24].try_into().ok()?);
         // Cemu's own bounds for a sector (wud.cpp line 33).
@@ -374,6 +442,45 @@ fn product_code(image: &Path) -> Option<String> {
     game.bytes().all(|b| b.is_ascii_alphanumeric()).then(|| game.to_ascii_uppercase())
 }
 
+const NOT_WHOLE: &str = "This isn't a whole Wii U disc image. The file may be damaged or cut short.";
+
+/// Whether a file is a disc image Cemu can play as far as its plain parts
+/// tell: a .wud begins with "WUP-", and a .wux has its header and every
+/// sector its index table names (`product_code` says where both are from).
+/// One cut short would otherwise fail only once it is played.
+fn is_whole(image: &Path) -> bool {
+    use std::io::Read;
+    let read = || -> Option<bool> {
+        let mut file = std::fs::File::open(image).ok()?;
+        let length = file.metadata().ok()?.len();
+        let mut header = [0u8; 32];
+        file.read_exact(&mut header).ok()?;
+        if header[..8] != WUX {
+            return Some(header.starts_with(b"WUP-"));
+        }
+        let sector = u64::from(u32::from_le_bytes(header[8..12].try_into().ok()?));
+        let size = u64::from_le_bytes(header[16..24].try_into().ok()?);
+        if !(0x100..0x1000_0000).contains(&sector) {
+            return Some(false);
+        }
+        let table = size.div_ceil(sector).checked_mul(4)?;
+        if table == 0 || table >= length {
+            return Some(false);
+        }
+        let mut index = Vec::new();
+        file.take(table).read_to_end(&mut index).ok()?;
+        let highest = index.chunks_exact(4).map(|at| u32::from_le_bytes([at[0], at[1], at[2], at[3]])).max()?;
+        let sectors = (32 + table).div_ceil(sector) * sector;
+        // The last sector isn't held to its full length: nothing read says a
+        // .wux always has it.
+        Some(length > sectors + u64::from(highest) * sector)
+    };
+    read().unwrap_or(false)
+}
+
+/// How a .wux begins.
+const WUX: [u8; 8] = [b'W', b'U', b'X', b'0', 0x2E, 0xD0, 0x99, 0x10];
+
 /// The game's English name, where the disc's product code says which
 /// Skylanders, Disney Infinity or LEGO Dimensions game it is and the name
 /// it was given doesn't (`figures::disc_english_name`,
@@ -391,7 +498,7 @@ fn identify_disc(image: &Path) -> Game {
     let title = title_from_file(&stem);
     Game {
         console: Console::WiiU,
-        title_id: disc_id(&file),
+        title_id: product_code(image).map_or_else(|| disc_id(&file), |code| code_id(&code)),
         title: named_by_disc(image, &title).map_or(title, str::to_string),
         version: None,
         update_version: None,
@@ -436,6 +543,35 @@ fn mouse_aim_option() -> crate::core::game_settings::Setting {
     }
 }
 
+/// The game settings sheet's key for who has the GamePad, kept in Omoio's
+/// settings as what the mouse turns is.
+const GAMEPAD: &str = "Controls\nGamePad";
+
+fn gamepad_option() -> crate::core::game_settings::Setting {
+    crate::core::game_settings::Setting {
+        key: GAMEPAD.to_string(),
+        group: "Controls".to_string(),
+        name: "GamePad".to_string(),
+        label: "Who has the GamePad".to_string(),
+        hint: "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, \
+               except in Skylanders Trap Team, where nobody does because its language screen doesn't \
+               answer the GamePad's buttons. If a game doesn't answer a player, try another."
+            .to_string(),
+        kind: "choice".to_string(),
+        choices: &controllers::GAMEPAD_CHOICES,
+        default: String::new(),
+        min: 0,
+        max: 0,
+        common: true,
+    }
+}
+
+/// Who was chosen to have the GamePad in this game, if anyone was.
+fn gamepad_choice(app: &AppHandle, game: &Game) -> Option<String> {
+    let file = settings_file(app).ok()?;
+    Settings::load(&file).gamepads.remove(&game.title_id)
+}
+
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio").join("settings.json"))
 }
@@ -457,10 +593,8 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
     }
     let data = app.path().data_dir().ok()?.join("Omoio");
     let known_file = data.join("cemu-title-ids.json");
-    let mut known: std::collections::BTreeMap<String, String> = std::fs::read_to_string(&known_file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    type Known = std::collections::BTreeMap<String, String>;
+    let known: Known = read_list(&known_file).unwrap_or_default();
     if let Some(id) = known.get(&game.title_id) {
         return Some(id.clone());
     }
@@ -480,11 +614,38 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
         .iter()
         .rev()
         .find_map(|log| std::fs::read_to_string(log).ok().and_then(|text| title_id_in_log(&text)))?;
-    known.insert(game.title_id.clone(), id.clone());
-    if let Ok(text) = serde_json::to_string_pretty(&known) {
-        let _ = std::fs::write(&known_file, text);
-    }
+    let _ = change_list(&known_file, |known: &mut Known| {
+        known.insert(game.title_id.clone(), id.clone());
+        true
+    });
     Some(id)
+}
+
+fn library_game(app: &AppHandle, title_id: &str) -> Option<Game> {
+    let file = app.path().data_dir().ok()?.join("Omoio").join("library.json");
+    let library = crate::core::library::Library::load(&file);
+    let game = library.games().iter().find(|game| game.title_id == title_id).cloned();
+    game
+}
+
+/// Whether `use_opengl` can set this game: Cemu's own id for it has to be
+/// known, which for a disc image it is not before a first run that got as
+/// far as Cemu's log.
+pub fn can_use_opengl(app: &AppHandle, title_id: &str) -> bool {
+    library_game(app, title_id).is_some_and(|game| title_id_for(app, &game).is_some())
+}
+
+/// Puts one game on OpenGL, as its settings sheet does, and leaves what else
+/// was chosen for it.
+pub fn use_opengl(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    let game = library_game(app, title_id).ok_or("That game isn't in your library.")?;
+    let id = title_id_for(app, &game).ok_or(NOT_PLAYED_YET)?;
+    let install = install_dir(app)?;
+    let mut chosen = game_profile::read(&install, &id);
+    chosen.insert(game_profile::GRAPHICS_API.to_string(), "OpenGL".to_string());
+    game_profile::write(&install, &id, &game.title, &chosen)?;
+    crate::omoio_log::line(&format!("Cemu: {} put on OpenGL after Vulkan failed", game.title));
+    Ok(())
 }
 
 /// The title id Cemu knows a game by: the library game's, or a catalogue
@@ -748,7 +909,8 @@ fn identify(picked: &Path) -> Result<Game, String> {
 }
 
 /// Which game an archive holds, before anything is unpacked: from its
-/// meta.xml, or from a disc image's file name. The places `find_root` and
+/// meta.xml, or only by name from a disc image's file name, with no id, since
+/// the product code that makes it is read once the image is out. The places `find_root` and
 /// `disc_image` look, the top or one folder down, and only when there is one.
 /// A .wua in there is told only once it is out: its meta.xml is inside it.
 fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
@@ -769,7 +931,7 @@ fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> 
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
     Some(Imported {
         console: Console::WiiU,
-        title_id: disc_id(file),
+        title_id: String::new(),
         title: title_from_file(stem),
     })
 }
@@ -880,6 +1042,12 @@ const FIRST_SETTINGS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 /// and no portal server (`toys::plugged_in`).
 fn toy(game: &Game) -> Option<Toy> {
     crate::core::toys::plugged_in(Console::WiiU, &game.title_id, &game.title)
+}
+
+/// The toy Cemu emulates as this game starts: none for a game the player
+/// has on their own portal, which Cemu finds by itself (own_portal.rs).
+fn plugged_in(app: &AppHandle, game: &Game) -> Option<Toy> {
+    toy(game).filter(|_| !crate::own_portal::picked(app, &game.title_id))
 }
 
 /// Where the inside of the element nested as `parents` sits in settings.xml,
@@ -1074,7 +1242,7 @@ fn tune_settings(settings: &Path, toy: Option<Toy>, port: u16, omoio: &mut Setti
         text = set_setting(&text, &["Audio"], "TVVolume", "100");
     }
     if text != before {
-        std::fs::write(settings, text)?;
+        crate::core::files::replace(settings, text)?;
     }
     Ok(())
 }
@@ -1116,7 +1284,7 @@ fn tune_vsync(settings: &Path, chosen: Option<&str>, kept: &mut Option<String>) 
     let before = std::fs::read_to_string(settings)?;
     let text = vsync_in(&before, chosen, kept);
     if text != before {
-        std::fs::write(settings, text)?;
+        crate::core::files::replace(settings, text)?;
     }
     Ok(())
 }
@@ -1144,8 +1312,48 @@ fn write_first_settings(portable: &Path) -> std::io::Result<()> {
     if path.exists() {
         return Ok(());
     }
-    std::fs::create_dir_all(portable)?;
-    std::fs::write(path, FIRST_SETTINGS)
+    crate::core::files::replace(&path, FIRST_SETTINGS)
+}
+
+/// Why the game most likely won't start: a folder without a program. Cemu
+/// takes the .rpx its cos.xml names, or else the first one in `code`
+/// (`CafeSystem::LoadMainExecutable`, Cafe/CafeSystem.cpp, Omoio's Cemu v2.6,
+/// read 23 December 2026). Another form is one file.
+fn missing_file(path: &Path) -> Option<String> {
+    if !path.is_dir() {
+        return super::empty_image(path);
+    }
+    let programs = match std::fs::read_dir(path.join("code")) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(super::no_program("program")),
+        Err(_) => return None,
+    };
+    let mut programs = programs
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("rpx")));
+    // One Windows won't tell of may be a whole one.
+    let has_one = programs.any(|file| super::holds_bytes(&file) != Some(false));
+    (!has_one).then(|| super::no_program("program"))
+}
+
+/// The files Cemu's own Remove shader caches removes for a title
+/// (`_getCachesPaths`, gui/wxgui/components/wxGameList.cpp lines 66 to 83,
+/// Omoio's Cemu v2.6), for a title id as `title_id_for` gives it.
+fn prepared_graphics(portable: &Path, title_id: &str) -> Prepared {
+    if !crate::core::library::is_plain_id(title_id) {
+        return Prepared::default();
+    }
+    let folder = portable.join("shaderCache");
+    let parts = [
+        ("driver/vk", ""),
+        ("precompiled", "_spirv"),
+        ("precompiled", "_gl"),
+        ("transferable", "_shaders"),
+        ("transferable", "_vkpipeline"),
+    ];
+    let parts = parts.map(|(kind, what)| folder.join(kind).join(format!("{title_id}{what}.bin")));
+    Prepared { folder, parts: parts.to_vec() }
 }
 
 /// Cemu is a GUI program; without this every start of it from Omoio would
@@ -1161,7 +1369,33 @@ fn command(exe: &Path) -> std::process::Command {
     cmd
 }
 
+/// Cemu's overlay as a counter of frames a second: where on the screen it is,
+/// 0 for nowhere and 1 for the top left, and whether it has the frames in it
+/// (`XMLConfigParser` for `Overlay`, config/CemuConfig.cpp lines 225 to 237
+/// and 488 to 498, Omoio's Cemu v2.6). An overlay that is somewhere is one
+/// the player set up, whatever it shows.
+const COUNTER: crate::fps_counter::Counter = crate::fps_counter::Counter {
+    name: "cemu",
+    is_on: |text| setting(text, &OVERLAY, "Position").is_some_and(|place| place.trim() != "0"),
+    had: |text| setting(text, &OVERLAY, "FPS").unwrap_or_else(|| "true".to_string()),
+    turn_on: |text| set_setting(&set_setting(text, &OVERLAY, "Position", "1"), &OVERLAY, "FPS", "true"),
+    put_back: |text, had| set_setting(&set_setting(text, &OVERLAY, "Position", "0"), &OVERLAY, "FPS", had),
+};
+
+const OVERLAY: [&str; 2] = ["Graphic", "Overlay"];
+
 pub struct Cemu;
+
+/// Whether the Cemu installed checks what a pad server sends it, which one
+/// that plays a friend's pad has to, or what to do about it.
+pub fn checks_pads(installed: Option<&str>) -> Result<(), String> {
+    let installed = installed.ok_or("Install Cemu from the Emulators screen first.")?;
+    match release::omoios_build(installed) {
+        Some(build) if build >= release::CHECKS_PADS => Ok(()),
+        Some(_) => Err("Playing with a friend needs a newer Cemu. Update it on the Emulators screen.".to_string()),
+        None => Err("Playing with a friend needs Omoio's own Cemu. Switch to it on the Emulators screen.".to_string()),
+    }
+}
 
 impl super::EmulatorBackend for Cemu {
     fn console(&self) -> Console {
@@ -1174,6 +1408,19 @@ impl super::EmulatorBackend for Cemu {
 
     fn newest_version(&self) -> futures_util::future::BoxFuture<'static, Result<String, String>> {
         Box::pin(newest_version())
+    }
+
+    fn stays_as_it_is(&self, app: &AppHandle) -> bool {
+        let chosen = settings_file(app).is_ok_and(|file| Settings::load(&file).official_cemu);
+        release::chosen_official(chosen, detect_version(app).as_deref())
+    }
+
+    fn on_official(&self, app: &AppHandle) -> bool {
+        on_official(app)
+    }
+
+    fn is_running(&self, app: &AppHandle) -> bool {
+        exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
     }
 
     fn features(&self) -> Features {
@@ -1190,10 +1437,11 @@ impl super::EmulatorBackend for Cemu {
             settings: true,
             packs: true,
             saves: true,
+            language: true,
             quiet_behind: true,
             // Cemu reads no mouse, but the pad Omoio serves it for a keyboard
             // player turns a stick with the mouse (controllers.rs,
-            // `serve_keyboard`).
+            // `Reader::Dsu`).
             mouse_aims: true,
             // Cemu emulates the Infinity Base and the Toy Pad beside the
             // portal (`tune_settings`), and Omoio fills them through the
@@ -1211,7 +1459,45 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn is_game_file(&self, name: &str) -> bool {
-        is_archive(name)
+        is_archive(name) || is_disc_image(name)
+    }
+
+    fn is_game_folder(&self, folder: &Path) -> bool {
+        is_game_folder(folder)
+    }
+
+    /// A disc image goes by its file's name, which may have been changed as
+    /// it was moved, and which another disc can have too. So the id says
+    /// nothing: another product code is another game, or another of the
+    /// Skylanders games Omoio knows by name. Where the library's name says
+    /// nothing either, a file of the same name is the same game when it is
+    /// the same size too, since an image that moved has the size it had. A
+    /// .wud is as long as any other, and dumpers call each one game.wud, so
+    /// there the folder it is in has to have kept its name as well.
+    fn is_same_game(&self, had: &Game, found: &Game) -> bool {
+        let image = |game: &Game| is_disc_image(&game.path.to_string_lossy());
+        if !image(had) || !image(found) {
+            return had.title_id == found.title_id;
+        }
+        match (product_code(&had.path), product_code(&found.path)) {
+            (Some(had), Some(found)) => had == found,
+            // The old file is gone from where it was. Its id was made from
+            // its code, or, up to 0.4.0, from its name, and then its name is
+            // all that is left.
+            (_, Some(code)) if had.title_id == code_id(&code) => true,
+            _ => {
+                let known = |game: &Game| crate::core::figures::game_from_title(&game.title);
+                match known(had) {
+                    None if had.title_id == found.title_id || self.older_id(found).as_ref() == Some(&had.title_id) => {
+                        let file = found.path.file_name().unwrap_or_default();
+                        let folder = |game: &Game| Some(game.path.parent()?.file_name()?.to_ascii_lowercase());
+                        had.size_bytes == found.size_bytes
+                            && (!file.eq_ignore_ascii_case("game.wud") || folder(had) == folder(found))
+                    }
+                    known_had => known_had == known(found),
+                }
+            }
+        }
     }
 
     /// A readable copy first: an unpacked folder, then a .wua, and a disc
@@ -1224,13 +1510,18 @@ impl super::EmulatorBackend for Cemu {
             return identify_wua(&file);
         }
         match disc_image(path) {
-            Some(image) => Ok(identify_disc(&image)),
+            Some(image) => is_whole(&image).then(|| identify_disc(&image)).ok_or_else(|| NOT_WHOLE.to_string()),
             None => identify(path),
         }
     }
 
     fn identify_packed(&self, names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
         identify_packed(names, read)
+    }
+
+    fn older_id(&self, game: &Game) -> Option<String> {
+        let file = game.path.file_name()?.to_string_lossy();
+        is_disc_image(&file).then(|| disc_id(&file))
     }
 
     fn title_from_image(&self, game: &Game) -> Option<String> {
@@ -1248,6 +1539,17 @@ impl super::EmulatorBackend for Cemu {
         own_picture(&game.path).or_else(|| played_picture(app, game))
     }
 
+    fn missing_file(&self, game: &Game) -> Option<String> {
+        missing_file(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &Game) -> Prepared {
+        match (title_id_for(app, game), install_dir(app)) {
+            (Some(title_id), Ok(dir)) => prepared_graphics(&dir.join("portable"), &title_id),
+            _ => Prepared::default(),
+        }
+    }
+
     fn prepare(&self, app: &AppHandle, game: &Game) -> Result<(), String> {
         let Ok(dir) = install_dir(app) else {
             return Ok(());
@@ -1257,7 +1559,7 @@ impl super::EmulatorBackend for Cemu {
         }
         let portable = dir.join("portable");
         let _ = write_first_settings(&portable);
-        let toy = toy(game);
+        let toy = plugged_in(app, game);
         let omoio_file = settings_file(app);
         let mut omoio = omoio_file.as_deref().map(Settings::load).unwrap_or_default();
         let kept = (omoio.language_kept.clone(), omoio.vsync_kept.clone());
@@ -1270,7 +1572,10 @@ impl super::EmulatorBackend for Cemu {
         // forgotten that wasn't put back.
         if let (Ok(()), Ok(file)) = (tuned, &omoio_file) {
             if (omoio.language_kept.clone(), omoio.vsync_kept.clone()) != kept {
-                let _ = omoio.save(file);
+                let _ = Settings::edit(file, |settings| {
+                    settings.language_kept = omoio.language_kept;
+                    settings.vsync_kept = omoio.vsync_kept;
+                });
             }
         }
         if toy == Some(Toy::Skylanders) {
@@ -1278,10 +1583,11 @@ impl super::EmulatorBackend for Cemu {
                 portal::know_kept_names(&data.join("Omoio").join(crate::core::figures::characters_file(Console::WiiU)));
             }
         }
+        crate::fps_counter::prepare(app, &portable.join("settings.xml"), &COUNTER);
         packs::apply(app);
         // Cemu asks for a served pad only as it starts.
-        controllers::serve_keyboard(app, game);
-        Ok(())
+        let aim = crate::keyboard_pad::Aim::for_game(mouse_aim(app, game).as_deref(), &game.title);
+        super::friend::serve_pads(app, &game.title_id, Some(aim))
     }
 
     /// Cemu's main window, once its title says a game is loading or running.
@@ -1293,9 +1599,15 @@ impl super::EmulatorBackend for Cemu {
     /// was in the middle of that, and changed its style, owner, place and
     /// menu from outside. On one player's PC Cemu then crashed in its window
     /// code two seconds after its renderer started, every game, and never
-    /// on its own (Discord, Koveo, 8 December 2026). That the two are linked
-    /// is not proven: the crash's frames can't be named without Cemu's
-    /// symbols. Waiting for the title is what Cemu's own windows expect.
+    /// on its own (Discord, Koveo, 8 December 2026). Waiting for the title is
+    /// what Cemu's own windows expect, but it didn't end the crash: 0.4.0
+    /// waits, and issue 43 is one with it. The four places in that report are
+    /// all in `MainWindow::RecreateMenu` (MainWindow.cpp line 2054, v2.6-2,
+    /// found by disassembling the release, 22 December 2026), called as the
+    /// game starts and before the title says so. Each uses the menu item
+    /// wxWidgets' `Append` gave back, which was null, as it is when Windows
+    /// won't add the item. Why Windows won't is not known.
+    /// `RecreateMenu` is the same in the official 2.6.
     fn is_game_window(&self, title: &str) -> bool {
         title.contains(" - loading...") || title.contains(" - FPS: ")
     }
@@ -1347,6 +1659,7 @@ impl super::EmulatorBackend for Cemu {
     fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<crate::core::game_settings::GameSettings, String> {
         let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
         let mut options = game_profile::options();
+        options.push(gamepad_option());
         options.push(mouse_aim_option());
         options.push(vsync_option());
         let mut chosen = game_profile::read(&install_dir(app)?, &title_id);
@@ -1357,12 +1670,18 @@ impl super::EmulatorBackend for Cemu {
         if let Some(vsync) = own.vsyncs.get(&game.title_id) {
             chosen.insert(VSYNC.to_string(), vsync.clone());
         }
+        if let Some(player) = own.gamepads.get(&game.title_id) {
+            chosen.insert(GAMEPAD.to_string(), player.clone());
+        }
         Ok(crate::core::game_settings::GameSettings {
             emulator: "Cemu".to_string(),
             options,
             chosen,
             reasons: std::collections::BTreeMap::new(),
             common_groups: ["Graphics", "CPU", "General", "Controls"].map(String::from).to_vec(),
+            // Cemu draws at the Wii U's own size unless a pack is switched on.
+            picture: None,
+            smooth: packs::smooth(app, &title_id),
         })
     }
 
@@ -1378,9 +1697,11 @@ impl super::EmulatorBackend for Cemu {
             .remove(MOUSE_AIM)
             .filter(|aim| crate::keyboard_pad::AIM_CHOICES.contains(&aim.as_str()));
         let vsync = chosen.remove(VSYNC).filter(|vsync| VSYNC_CHOICES.contains(&vsync.as_str()));
+        let gamepad = chosen
+            .remove(GAMEPAD)
+            .filter(|player| controllers::GAMEPAD_CHOICES.contains(&player.as_str()));
         let file = settings_file(app)?;
-        let mut settings = Settings::load(&file);
-        if settings.mouse_aims.get(&game.title_id) != aim.as_ref() || settings.vsyncs.get(&game.title_id) != vsync.as_ref() {
+        Settings::edit(&file, |settings| {
             match aim {
                 Some(aim) => settings.mouse_aims.insert(game.title_id.clone(), aim),
                 None => settings.mouse_aims.remove(&game.title_id),
@@ -1389,8 +1710,12 @@ impl super::EmulatorBackend for Cemu {
                 Some(vsync) => settings.vsyncs.insert(game.title_id.clone(), vsync),
                 None => settings.vsyncs.remove(&game.title_id),
             };
-            settings.save(&file).map_err(|_| "Couldn't save this game's settings.".to_string())?;
-        }
+            match gamepad {
+                Some(player) => settings.gamepads.insert(game.title_id.clone(), player),
+                None => settings.gamepads.remove(&game.title_id),
+            };
+        })
+        .map_err(|_| "Couldn't save this game's settings.".to_string())?;
         game_profile::write(&install_dir(app)?, &title_id, &game.title, &chosen)
     }
 
@@ -1406,6 +1731,10 @@ impl super::EmulatorBackend for Cemu {
     fn save_folder(&self, app: &AppHandle, game: &Game, kept_as: &str) -> Option<PathBuf> {
         let title_id = title_id_for(app, game)?;
         save_folder_in(&mlc_folder(&install_dir(app).ok()?.join("portable")), &title_id, kept_as)
+    }
+
+    fn save_id(&self, app: &AppHandle, game: &Game) -> Option<String> {
+        title_id_for(app, game)
     }
 
     fn portal_figures(&self, pid: u32) -> Result<Vec<String>, String> {
@@ -1432,6 +1761,14 @@ impl super::EmulatorBackend for Cemu {
         file: &Path,
     ) -> Result<Vec<String>, String> {
         portal::create(pid, slot, character, file)
+    }
+
+    fn portal_is_quiet(&self, pid: u32) -> bool {
+        portal::is_quiet(pid)
+    }
+
+    fn portal_make(&self, pid: u32, character: &crate::core::figures::Character, file: &Path) -> Result<bool, String> {
+        portal::make(pid, character, file)
     }
 
     fn ready_portal(&self, pid: u32) {
@@ -1562,6 +1899,18 @@ impl super::EmulatorBackend for Cemu {
         detect_version(app)
     }
 
+    fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
+        checks_pads(detect_version(app).as_deref())?;
+        // A disc image Cemu has never run has no id Omoio knows yet, and so
+        // nothing to look for in Cemu.
+        if let Some(id) = title_id_for(app, game) {
+            controllers::taken_in_cemu(app, &id, way)?;
+        }
+        super::friend::can_pass(app, &game.title_id, way)?;
+        let gamepad = controllers::gamepad_player(gamepad_choice(app, game).as_deref(), needs_pro_first(app, game));
+        Ok(Seat { plays_with: controllers::friend_plays_with(way, gamepad) })
+    }
+
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {
         install_dir(app).ok().map(|dir| dir.join("portable").join("log.txt"))
     }
@@ -1595,6 +1944,19 @@ impl super::EmulatorBackend for Cemu {
         packs::set(app, title_id_for(app, game).as_deref(), change)
     }
 
+    fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
+        packs::picture(app, &title_id_for(app, game)?, screen)
+    }
+
+    fn set_picture(&self, app: &AppHandle, game: &Game, value: &str) -> Result<(), String> {
+        let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
+        packs::set_picture(app, &title_id, value)
+    }
+
+    fn set_smooth(&self, app: &AppHandle, game: &Game, on: bool) -> Result<(), String> {
+        packs::set_smooth(app, &title_id_for(app, game).ok_or(NOT_PLAYED_YET)?, on)
+    }
+
     fn refresh_community<'a>(
         &'a self,
         app: &'a AppHandle,
@@ -1611,6 +1973,41 @@ impl super::EmulatorBackend for Cemu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_frame_counter_leaves_the_rest_of_cemus_settings() {
+        let file = |place: &str, fps: &str| {
+            format!(
+                "<content>\n<Graphic>\n<VSync>0</VSync>\n<Overlay>\n<Position>{place}</Position>\n<TextColor>4294967295</TextColor>\n\
+                 <FPS>{fps}</FPS>\n<DrawCalls>false</DrawCalls>\n</Overlay>\n<Notification>\n<Position>1</Position>\n</Notification>\n</Graphic>\n</content>\n"
+            )
+        };
+        crate::fps_counter::check(&COUNTER, &file("0", "true"), &file("3", "true"));
+        crate::fps_counter::check(&COUNTER, &file("0", "false"), &file("6", "false"));
+    }
+
+    #[test]
+    fn only_this_titles_prepared_graphics_go() {
+        let tree = crate::prepared_graphics::testing::Tree::new("cemu", &[
+            "shaderCache/driver/vk/0005000010140400.bin",
+            "shaderCache/precompiled/0005000010140400_spirv.bin",
+            "shaderCache/precompiled/0005000010140400_gl.bin",
+            "shaderCache/transferable/0005000010140400_shaders.bin",
+            "shaderCache/transferable/0005000010140400_vkpipeline.bin",
+            "shaderCache/transferable/0005000010181f00_shaders.bin",
+            "shaderCache/driver/nvidia/GLCache/a/b/c.bin",
+            "mlc01/usr/save/00050000/10140400/user/80000001/a.dat",
+        ]);
+        for no_id in ["", "..", "../../mlc01"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(prepared_graphics(&tree.0, "0005000010140400").clear(), Ok(20));
+        assert_eq!(tree.left(), [
+            "mlc01/usr/save/00050000/10140400/user/80000001/a.dat",
+            "shaderCache/driver/nvidia/GLCache/a/b/c.bin",
+            "shaderCache/transferable/0005000010181f00_shaders.bin",
+        ]);
+    }
 
     #[test]
     fn a_games_vsync_is_written_and_cemus_own_put_back_after() {
@@ -1903,6 +2300,9 @@ Deluxe");
         assert!(refusal(&disc, true).is_none(), "with keys, Cemu reads it");
         let download = names(&["Game/title.tmd", "Game/00000000.app"]);
         assert!(refusal(&download, true).is_some(), "a download needs its ticket too");
+        let split = names(&["Game/game_part1.wud", "Game/game_part2.wud"]);
+        assert_eq!(refusal(&split, true).as_deref(), Some(SPLIT));
+        assert!(refusal(&names(&["Game/apart2.wud"]), true).is_none());
     }
 
     #[test]
@@ -1919,6 +2319,7 @@ Deluxe");
     /// first one it keeps.
     #[test]
     fn a_disc_image_says_which_skylanders_game_it_is_by_its_product_code() {
+        use crate::backends::EmulatorBackend;
         let dir = scratch("product-code");
         let japanese = dir.join("スカイランダーズ　スパイロの大冒険.wud");
         std::fs::write(&japanese, b"WUP-P-AS7J-00-000JPN-0\0\0\0\0\0\0\0\0\0\0").unwrap();
@@ -1940,11 +2341,12 @@ Deluxe");
         wux.extend_from_slice(b"WUP-P-ZZZZ");
         wux.resize(0x200, 0);
         wux.extend_from_slice(b"WUP-P-BK7P-00-410EUR-0");
-        wux.resize(0x300, 0);
+        wux.resize(0x500, 0);
         let unnamed = dir.join("Skylanders_Trap_Team.wux");
         std::fs::write(&unnamed, &wux).unwrap();
         assert_eq!(product_code(&unnamed).as_deref(), Some("BK7P"));
         assert_eq!(identify_disc(&unnamed).title, "Skylanders Trap Team");
+        assert!(is_whole(&unnamed) && is_whole(&japanese));
 
         // A name that says the game is kept, and a file that isn't a disc
         // keeps its file's name.
@@ -1954,16 +2356,77 @@ Deluxe");
         let other = dir.join("Other Game.wud");
         std::fs::write(&other, b"x").unwrap();
         assert_eq!(product_code(&other), None);
+        assert_eq!(Cemu.identify(&other), Err(NOT_WHOLE.to_string()));
+        // The table names a fourth sector, which a cut-off download lacks.
+        let cut = dir.join("Cut.wux");
+        std::fs::write(&cut, &wux[..0x300]).unwrap();
+        assert_eq!(Cemu.identify(&cut), Err(NOT_WHOLE.to_string()));
         assert_eq!(identify_disc(&other).title, "Other Game");
 
+        // Moved and renamed, it is the same game. Another disc isn't.
+        let had = identify_disc(&dir.join("Skylanders Trap Team (Europe).wux"));
+        assert!(Cemu.is_same_game(&had, &identify_disc(&unnamed)), "the old file is gone");
+        assert!(!Cemu.is_same_game(&had, &identify_disc(&japanese)));
+        assert!(Cemu.is_same_game(&identify_disc(&named), &identify_disc(&unnamed)));
+        assert!(!Cemu.is_same_game(&had, &Game { path: dir.clone(), ..identify_disc(&unnamed) }), "a folder");
+
+        // Imported before Omoio read product codes, it goes by its file's
+        // name, and a scan or Find game reads its real one off the disc.
+        let short = dir.join("TT.wux");
+        std::fs::write(&short, &wux).unwrap();
+        let found = identify_disc(&short);
+        let gone = dir.join("gone").join("TT.wux");
+        let had = Game { title: "TT".into(), title_id: disc_id("TT.wux"), path: gone, ..found.clone() };
+        assert_eq!(found.title, "Skylanders Trap Team");
+        assert!(Cemu.is_same_game(&had, &found));
+        assert!(!Cemu.is_same_game(&Game { size_bytes: 1, ..had }, &found), "another file of that name");
+
         // One imported before keeps its id and takes the name as it starts.
-        use crate::backends::EmulatorBackend;
         let before = Game { title: "Skylanders_Trap_Team".into(), ..identify_disc(&dir.join("missing.wux")) };
         let renamed = Cemu.title_from_image(&Game { path: unnamed.clone(), ..before.clone() });
         assert_eq!(renamed.as_deref(), Some("Skylanders Trap Team"));
         let named = Game { path: named.clone(), title: "Skylanders - Trap Team".into(), ..before.clone() };
         assert_eq!(Cemu.title_from_image(&named), None);
         assert_eq!(Cemu.title_from_image(&Game { path: dir.clone(), ..before }), None, "a folder");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_disc_images_of_the_same_name_are_two_games() {
+        use crate::backends::{keep_known_id, older_id};
+        let dir = scratch("same-name");
+        let image = |folder: &str, code: &str| {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            let image = dir.join(folder).join("game.wud");
+            std::fs::write(&image, format!("WUP-P-{code}-00-000EUR-0{}", "\0".repeat(16))).unwrap();
+            identify_disc(&image)
+        };
+        let trap_team = image("Trap Team", "BK7P");
+        let swap_force = image("SWAP Force", "ASFP");
+        assert_ne!(trap_team.title_id, swap_force.title_id);
+        assert!(crate::core::library::is_plain_id(&trap_team.title_id));
+        assert_eq!(image("Moved", "BK7P").title_id, trap_team.title_id, "the same disc, wherever it is");
+
+        // Trap Team as an Omoio up to 0.4.0 imported it.
+        let kept = Game { title_id: older_id(&trap_team).unwrap(), ..trap_team.clone() };
+        let library = [kept.clone()];
+        let mut again = trap_team.clone();
+        keep_known_id(&mut again, &library);
+        assert_eq!(again.title_id, kept.title_id, "imported again, it stays the same game");
+        let mut other = swap_force.clone();
+        keep_known_id(&mut other, &library);
+        assert_eq!(other.title_id, swap_force.title_id, "another game never takes its place");
+        // Its drive has another letter now, and the file was given a name of
+        // its own: still the game it was, known by its title.
+        std::fs::remove_file(&trap_team.path).unwrap();
+        let moved = image("Moved", "BK7P");
+        let mut found = moved.clone();
+        keep_known_id(&mut found, &library);
+        assert_eq!(found.title_id, kept.title_id, "a moved image isn't added a second time");
+        // Another game in a file of that name isn't it.
+        let mut unsure = swap_force.clone();
+        keep_known_id(&mut unsure, &library);
+        assert_eq!(unsure.title_id, swap_force.title_id);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2491,6 +2954,37 @@ Deluxe");
         write_first_settings(&dir).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("settings.xml")).unwrap(), "mine");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unpacking_again_replaces_the_program_and_leaves_portable() {
+        use std::io::Write;
+        let root = std::env::temp_dir().join(format!("omoio-cemu-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let cemu = root.join("cemu");
+        let save = cemu.join("portable/mlc01/usr/save/00050000/10181f00/user/80000001");
+        std::fs::create_dir_all(&save).unwrap();
+        std::fs::write(save.join("save.dat"), "level 20").unwrap();
+        std::fs::write(cemu.join("portable/keys.txt"), "mine").unwrap();
+        std::fs::write(cemu.join("Cemu.exe"), "broken").unwrap();
+        let zip_path = root.join("new.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        for (name, text) in [
+            ("Cemu_2.6/Cemu.exe", "new"),
+            ("Cemu_2.6/portable/keys.txt", "theirs"),
+            ("Cemu_2.6/Portable/mlc01/usr/save/00050000/10181f00/user/80000001/save.dat", "empty"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+
+        unpack(&zip_path, &cemu).unwrap();
+
+        assert_eq!(std::fs::read_to_string(cemu.join("Cemu.exe")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(cemu.join("portable/keys.txt")).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(save.join("save.dat")).unwrap(), "level 20");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

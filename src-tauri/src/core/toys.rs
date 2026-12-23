@@ -7,6 +7,8 @@ use crate::core::console::{Console, Features};
 use crate::core::dimensions;
 use crate::core::figures;
 use crate::core::infinity::{self, InfinityGame};
+use crate::core::playlog::{Ending, Session};
+use crate::core::playtime::Totals;
 use serde::{Deserialize, Serialize};
 
 /// The toy a game is played with.
@@ -109,6 +111,16 @@ pub fn toy_of(console: Console, title_id: &str, title: &str) -> Option<Toy> {
         return Some(Toy::Infinity);
     }
     dimensions::is_dimensions(console, title_id, title).then_some(Toy::ToyPad)
+}
+
+/// Whether Skylanders is among the places at the top: once a Skylanders game
+/// has been played, on any console, unless the user has switched it off.
+/// Having one isn't enough (Bertram, 22 December 2026). `library` is each
+/// game's id and title. A total holds no title, so a game that has left the
+/// library is known by its kept sessions.
+pub fn shows_skylanders(on: bool, library: &[(&str, &str)], played: &Totals, sessions: &[Session]) -> bool {
+    on && (library.iter().any(|(id, title)| figures::is_skylanders(title) && played.contains_key(*id))
+        || sessions.iter().any(|session| session.ending != Ending::Refused && figures::is_skylanders(&session.title)))
 }
 
 /// The toy plugged in for a game as it starts, which its emulator is readied
@@ -628,6 +640,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn skylanders_is_shown_once_one_has_been_played() {
+        let library = [("BLES01689", "Skylanders Giants"), ("BLES01784", "Batman: Arkham Origins")];
+        let played = |id: &str| Totals::from([(id.to_string(), Default::default())]);
+        let session = |title: &str, ending: &str| -> Vec<Session> {
+            serde_json::from_value(serde_json::json!([{
+                "title_id": "0005000010139200", "title": title, "started": "1", "seconds": 5, "ending": ending,
+                "machine": {}, "problems": [], "log_file": "a.log"
+            }]))
+            .unwrap()
+        };
+
+        assert!(!shows_skylanders(true, &library, &Totals::new(), &[]), "never played");
+        assert!(!shows_skylanders(true, &library, &played("BLES01784"), &[]), "another game was");
+        assert!(!shows_skylanders(true, &library, &Totals::new(), &session("Skylanders Giants", "refused")));
+        assert!(shows_skylanders(true, &library, &played("BLES01689"), &[]), "played");
+        assert!(shows_skylanders(true, &[], &Totals::new(), &session("Skylanders SWAP Force", "closed")));
+        assert!(!shows_skylanders(false, &library, &played("BLES01689"), &[]), "switched off");
     }
 
     #[test]

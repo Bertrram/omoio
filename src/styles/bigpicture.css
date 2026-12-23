@@ -18,12 +18,18 @@ body.bp-on .shell {
   overflow: hidden;
   background: var(--void);
   color: var(--ink);
-  font-size: clamp(14px, 1.05vw, 30px);
+  font-size: calc(clamp(14px, 1.05vw, 30px) * var(--bp-text));
   line-height: 1.35;
   user-select: none;
 }
 body.bp-on .bp {
   display: flex;
+}
+.bp[data-text="large"] {
+  --bp-text: var(--bp-text-large);
+}
+.bp[data-text="larger"] {
+  --bp-text: var(--bp-text-larger);
 }
 /* The highlight is drawn by Big Picture itself, for pad, keyboard and mouse
    alike, so the browser's own ring would only double it. */
@@ -54,7 +60,7 @@ body.bp-on .bp {
   object-fit: cover;
   filter: blur(28px) saturate(1.3);
   transform: scale(1.12);
-  opacity: 0.6;
+  opacity: 0.45;
   transition:
     filter 400ms ease,
     transform 400ms var(--ease-out),
@@ -67,8 +73,8 @@ body.bp-on .bp {
   background:
     linear-gradient(
       to bottom,
-      color-mix(in srgb, var(--void) 45%, transparent),
-      color-mix(in srgb, var(--void) 78%, transparent) 55%,
+      color-mix(in srgb, var(--void) 55%, transparent),
+      color-mix(in srgb, var(--void) 82%, transparent) 40%,
       var(--void)
     );
   transition: opacity 400ms ease;
@@ -282,9 +288,8 @@ body.bp-on .bp {
   color: var(--ink);
 }
 .bp-tile-meta {
-  font-size: 0.8em;
-  color: var(--dim);
-  font-family: var(--mono);
+  font-size: max(14px * var(--bp-text), 0.8em);
+  color: var(--mute);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -302,7 +307,7 @@ body.bp-on .bp {
   border-radius: calc(var(--bp-r) * 0.6);
   background: var(--glass);
   backdrop-filter: blur(8px);
-  font-size: 0.7em;
+  font-size: max(14px * var(--bp-text), 0.7em);
   font-weight: 750;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -320,7 +325,7 @@ body.bp-on .bp {
   right: 0.6em;
   padding: 0.25em 0.6em;
   border-radius: calc(var(--bp-r) * 0.6);
-  font-size: 0.7em;
+  font-size: max(14px * var(--bp-text), 0.7em);
   font-weight: 750;
   letter-spacing: 0.08em;
 }
@@ -355,11 +360,14 @@ body.bp-on .bp {
 }
 .bp-track .bp-tile {
   flex: none;
-  width: 19em;
+  width: clamp(17em, 60vh, 36em);
+}
+.bp-home .bp-tile.told .bp-tile-name {
+  visibility: hidden;
 }
 .bp-spot {
-  padding: 1.8em var(--gutter) 0;
-  min-height: 7em;
+  padding: 0.4em var(--gutter) 0;
+  min-height: 6em;
 }
 /* Words over a picture keep a soft shadow, so they read on a bright one. */
 .bp-home .bp-tile-name,
@@ -415,7 +423,7 @@ body.bp-on .bp {
   min-width: 0;
 }
 .bp-now-label {
-  font-size: 0.75em;
+  font-size: max(14px * var(--bp-text), 0.75em);
   font-weight: 750;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -460,6 +468,11 @@ body.bp-on .bp {
   width: 0.85em;
   height: 0.85em;
 }
+.bp-btn-count {
+  font-family: var(--mono);
+  font-size: max(14px * var(--bp-text), 0.82em);
+  opacity: 0.72;
+}
 .bp-btn.big {
   height: 3.2em;
   padding: 0 2em;
@@ -475,7 +488,7 @@ body.bp-on .bp {
   transform: scale(1.04);
 }
 .bp-btn.primary.focused {
-  background: var(--brand-lit);
+  background: var(--brand-press);
   color: var(--on-brand);
   box-shadow:
     0 0 0 0.16em var(--void),
@@ -538,7 +551,8 @@ body.bp-on .bp {
 .bp-page {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  align-content: center;
+  /* From the top once it is taller than the screen, which would cut it. */
+  align-content: safe center;
   align-items: center;
   gap: 3.2em;
   padding: 0.5em var(--gutter) 2em;
@@ -573,7 +587,7 @@ body.bp-on .bp {
 }
 .bp-mono {
   font-family: var(--mono);
-  font-size: 0.88em;
+  font-size: max(14px * var(--bp-text), 0.88em);
   font-weight: 500;
 }
 .bp-page-info .bp-page-title {
@@ -613,7 +627,7 @@ body.bp-on .bp {
   padding: 0.2em 0.75em;
   border: 1px solid var(--line2);
   border-radius: 999px;
-  font-size: 0.85em;
+  font-size: max(14px * var(--bp-text), 0.85em);
   font-weight: 700;
   color: var(--mute);
 }
@@ -628,7 +642,7 @@ body.bp-on .bp {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 .bp-status.bad {
-  color: var(--bad);
+  color: var(--bad-text);
   border-color: color-mix(in srgb, var(--bad) 45%, transparent);
   background: color-mix(in srgb, var(--bad) 12%, transparent);
 }
@@ -688,7 +702,7 @@ body.bp-on .bp {
   background: color-mix(in srgb, var(--ink) 14%, transparent);
   color: var(--ink);
   font: inherit;
-  font-size: 0.82em;
+  font-size: max(14px * var(--bp-text), 0.82em);
   font-weight: 750;
 }
 .bp-key svg {
@@ -831,6 +845,7 @@ body.bp-on .bp {
 }
 .bp-dialog-text {
   margin-top: 0.6em;
+  white-space: pre-line;
   color: var(--mute);
   line-height: 1.5;
 }
@@ -954,7 +969,7 @@ body.bp-on .bp {
     color: var(--ink);
   }
   .bp-btn.primary:hover:not(.focused) {
-    background: var(--brand-lit);
+    background: var(--brand-press);
   }
 }
 
@@ -992,6 +1007,9 @@ body.bp-on .bp {
   width: 1.45em;
   height: 1.45em;
   color: var(--go);
+}
+.bp-pad.low svg {
+  color: var(--warn);
 }
 .bp-pad.none svg {
   color: var(--dim);
@@ -1047,7 +1065,7 @@ body.bp-on .bp {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.82em;
+  font-size: max(14px * var(--bp-text), 0.82em);
   color: var(--mute);
 }
 .bp-card.focused {
@@ -1077,7 +1095,7 @@ body.bp-on .bp {
 }
 .bp-list-h {
   margin: 1.5em 0 0.45em;
-  font-size: 0.78em;
+  font-size: max(14px * var(--bp-text), 0.78em);
   font-weight: 750;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1121,7 +1139,7 @@ body.bp-on .bp {
   font-weight: 650;
 }
 .bp-row-hint {
-  font-size: 0.82em;
+  font-size: max(14px * var(--bp-text), 0.82em);
   line-height: 1.4;
   color: var(--mute);
 }
@@ -1143,6 +1161,45 @@ body.bp-on .bp {
 }
 .bp-row.spare .bp-row-label {
   color: var(--mute);
+}
+/* A trophy's picture, before its words. */
+.bp-row-art {
+  flex: none;
+  width: 3.2em;
+  height: 3.2em;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.bp-row-art img,
+.bp-row-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bp-row-art svg {
+  padding: 28%;
+}
+.bp-row-art + .bp-row-words {
+  flex: 1;
+}
+.bp-row .tro-grade {
+  width: 7.2em;
+  gap: 0.5em;
+  font-size: 1em;
+}
+.bp-row .tro-grade svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+.bp-row .tro-grade + .bp-row-value {
+  width: 7.6em;
+}
+.bp-row.focused:not(.info) .tro-grade {
+  color: inherit;
+}
+.bp-row.locked .bp-row-art {
+  filter: grayscale(1);
+  opacity: 0.5;
 }
 /* A choice within the row above, such as a pack's frame rate. */
 .bp-row.sub {
@@ -1277,6 +1334,170 @@ body.bp-on .bp {
   color: var(--mute);
 }
 
+.bp-listpage .bp-library-head {
+  padding: 0;
+}
+/* The Skylanders: the one played most, then a tile each on its element's
+   light, as on the desktop. */
+.bp-listpage-head > .bp-tabs {
+  margin: 1em 0 0;
+}
+.bp .sky-art {
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--tint) 46%, var(--panel)), var(--panel) 78%);
+  border-radius: var(--bp-r);
+}
+.bp .sky-element {
+  font-size: max(14px * var(--bp-text), 0.9em);
+  font-weight: 600;
+}
+.bp-figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10em, 1fr));
+  gap: 1.5em 1.2em;
+}
+.bp-fig {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+.bp-fig .sky-art {
+  margin-bottom: 0.6em;
+  transition:
+    transform 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+.bp-fig.focused .sky-art {
+  transform: scale(1.05);
+}
+.bp-fig.focused .sky-art,
+.bp-fig-hero.focused {
+  box-shadow:
+    0 0 0 0.16em var(--void),
+    0 0 0 0.32em var(--ink);
+}
+.bp-fig.focused .bp-tile-name {
+  color: var(--ink);
+}
+/* A Skylander's tile is narrow and its full name tells two of them apart,
+   so a long one takes a second line. */
+.bp-fig .bp-tile-name {
+  white-space: normal;
+  text-wrap: balance;
+}
+.bp-fig-hero {
+  position: relative;
+  width: 100%;
+  height: 13em;
+  display: flex;
+  align-items: center;
+  margin-bottom: 2em;
+  padding: 0 2.4em;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--bp-r) * 1.4);
+  background: radial-gradient(60% 150% at 74% 55%, color-mix(in srgb, var(--tint) 46%, var(--panel)), var(--panel));
+  overflow: hidden;
+  text-align: left;
+}
+.bp-fig-hero-words {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+}
+.bp-fig-hero .sky-art {
+  position: absolute;
+  top: 50%;
+  left: 74%;
+  width: 12.4em;
+  background: none;
+  transform: translate(-50%, -50%);
+}
+.bp-fig-label {
+  font-size: max(14px * var(--bp-text), 0.75em);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.bp-fig-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1.8em;
+  margin-top: 0.4em;
+  color: var(--mute);
+}
+.bp-fig-stats span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+.bp-fig-stats b {
+  font-size: 1.5em;
+  font-weight: 700;
+  color: var(--ink);
+}
+.bp-figure {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 3em;
+  padding: 0.6em var(--gutter) 2em;
+}
+.bp-figure > .sky-art {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  width: 100%;
+  max-width: calc(100vh - 11em);
+  justify-self: center;
+  border-radius: calc(var(--bp-r) * 1.4);
+}
+.bp-figure-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6em;
+}
+.bp-figure-side > .path {
+  width: 100%;
+  max-width: 30em;
+  margin: 1em 0 0.4em;
+}
+.bp-figure-side > .bp-list {
+  width: 100%;
+  margin-top: 1em;
+}
+.bp-figure .path-names,
+.bp-figure .path-said {
+  font-size: max(14px * var(--bp-text), 0.85em);
+}
+
+/* How far a game's trophies are, under the page's title. */
+.bp-list > .tro-bar {
+  height: 0.5em;
+  border-radius: 1em;
+}
+.bp-list > .tro-grades {
+  gap: 0.4em 1.8em;
+  padding: 0.6em 0 0.2em;
+}
+.bp-list .tro-grades .tro-grade {
+  gap: 0.5em;
+  font-size: 1em;
+}
+.bp-list .tro-grades svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+
+/* Lists run out under the hints rather than ending at a line. */
+.bp-screen.bp-scroll:not(.bp-home, :has(.up)),
+.bp-cat-pane {
+  padding-bottom: 4.5em;
+  mask: linear-gradient(to top, transparent, var(--void) 3.5em);
+}
+
 /* ---------- a list to choose from ---------- */
 
 .bp-picker {
@@ -1285,6 +1506,10 @@ body.bp-on .bp {
 }
 .bp-picker .bp-dialog-title {
   padding: 0 0.7em 0.7em;
+}
+.bp-picker .bp-dialog-text {
+  margin: -0.4em 0 0;
+  padding: 0 0.95em 0.9em;
 }
 .bp-pick-list {
   display: grid;
@@ -1312,6 +1537,12 @@ body.bp-on .bp {
   width: 1.15em;
   height: 1.15em;
   color: var(--brand-text);
+}
+.bp-pick-about {
+  display: block;
+  font-size: 0.8em;
+  font-weight: 400;
+  opacity: 0.8;
 }
 .bp-pick.on {
   color: var(--ink);
@@ -1395,13 +1626,14 @@ body.bp-on .bp {
   margin-right: 0;
 }
 .bp-padpage .pad-stage {
-  grid-template-columns: minmax(11em, 1fr) minmax(16em, 1.5fr) minmax(11em, 1fr);
+  grid-template-columns: minmax(11em, 1fr) minmax(16em, 2fr) minmax(11em, 1fr);
   gap: 1.4em 3em;
   max-width: 92em;
   margin: 1.2em 0 0;
 }
+/* No wider, so that every label still fits on a screen. */
 .bp-padpage .pad-art-holder {
-  max-width: 30em;
+  max-width: 31em;
 }
 .bp-padpage .pad-col {
   gap: 0.5em;
@@ -1442,7 +1674,7 @@ body.bp-on .bp {
   transform: scale(0.97);
 }
 .bp-padpage .pad-console {
-  font-size: 0.78em;
+  font-size: max(14px * var(--bp-text), 0.78em);
   font-weight: 500;
   color: var(--mute);
 }
@@ -1454,7 +1686,7 @@ body.bp-on .bp {
   height: 1.75em;
   padding: 0 0.5em;
   border-radius: 0.45em;
-  font-size: 0.85em;
+  font-size: max(14px * var(--bp-text), 0.85em);
 }
 .bp .cap svg {
   width: 1em;
@@ -1469,10 +1701,10 @@ body.bp-on .bp {
 /* The highlight in Big Picture is light rather than blue, and the line to
    what it points at goes light with it. */
 .bp-padpage .pad-lead {
-  stroke: color-mix(in srgb, var(--ink) 22%, transparent);
+  stroke: color-mix(in srgb, var(--ink) 38%, var(--void));
 }
 .bp-padpage .pad-lead-dot {
-  fill: color-mix(in srgb, var(--ink) 35%, transparent);
+  fill: color-mix(in srgb, var(--ink) 60%, transparent);
 }
 .bp-padpage .pad-lead.lit {
   stroke: var(--ink);
@@ -1480,12 +1712,25 @@ body.bp-on .bp {
 .bp-padpage .pad-lead-dot.lit {
   fill: var(--ink);
 }
-.bp-padpage .pad-art [data-part].hot {
-  fill: color-mix(in srgb, var(--ink) 18%, transparent);
+.bp-padpage .pad-lead.down {
+  stroke: var(--brand-text);
+}
+.bp-padpage .pad-lead-dot.down {
+  fill: var(--on-brand);
+}
+.bp-padpage .pad-art .hot:not(.down) {
+  fill: color-mix(in srgb, var(--ink) 24%, var(--raise2));
   stroke: var(--ink);
 }
 .bp-padpage-note {
   margin: 1.2em 0 0;
+}
+.bp-padpage-bar .bp-padpage-note {
+  flex: 1;
+  margin: 0;
+}
+.bp-padpage-bar .bp-btn {
+  flex: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .bp-padpage .pad-place.focused.pressed,
