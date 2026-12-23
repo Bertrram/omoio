@@ -695,8 +695,11 @@ impl Shared {
                 }
             };
             // Numbered as it leaves, not as it is handed in, so sound sent
-            // meanwhile doesn't make a waiting frame's groups look late.
-            for packet in hold(&self.guard).frame(packets, k) {
+            // meanwhile doesn't make a waiting frame's groups look late. In a
+            // line of its own, which lets go of the guard: within the `for` it
+            // would be held to the end, and the sound would wait for it.
+            let ready = hold(&self.guard).frame(packets, k);
+            for packet in ready {
                 let now = Instant::now();
                 // Windows wakes a sleeper up to a millisecond late, which the
                 // packets after it make up for.
@@ -1319,6 +1322,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(Duration::from_millis(20));
+    }
+
+    /// Sound and pads don't wait for a whole picture to be out.
+    #[test]
+    fn a_packet_alone_goes_out_between_those_of_a_large_picture() {
+        let two = two(port_only(false), port_only(false));
+        two.join();
+        two.host.0.pace(2_000);
+        two.world.left();
+        // 200 ms of it, at four times the rate.
+        two.host.0.send_frame((0..200u8).map(|at| [vec![0x80, at], vec![0; 1_000]].concat()).collect(), 10);
+        std::thread::sleep(Duration::from_millis(30));
+        let began = Instant::now();
+        two.host.0.send(b"\x80sound");
+        let took = began.elapsed();
+        std::thread::sleep(Duration::from_millis(500));
+        let left: Vec<_> = two.world.left().into_iter().filter(|one| one.pc == 0 && one.packet[0] < packet::PROBE).collect();
+        let at = left.iter().position(|one| one.packet.ends_with(b"sound")).unwrap();
+        assert!(left.len() == 221 && at < 200, "number {at} of {}, after {took:?}", left.len());
     }
 
     #[test]
