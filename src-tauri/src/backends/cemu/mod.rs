@@ -53,6 +53,15 @@ fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(install_dir(app)?.join("Cemu.exe"))
 }
 
+/// Whether player 1 has to be on a Pro Controller here
+/// (`controllers::PRO_FIRST`). Known by name as well as by id: a disc image's
+/// id is known only once Cemu has run it, and a game's first start is when it
+/// needs this.
+fn needs_pro_first(app: &AppHandle, game: &Game) -> bool {
+    crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
+        || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()))
+}
+
 fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
     let exe = exe_path(app)?;
     if !exe.is_file() {
@@ -61,10 +70,7 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     if !game.path.exists() {
         return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
     }
-    // Known by name as well as by id: a disc image's id is known only once
-    // Cemu has run it, and a game's first start is when it needs this.
-    let pro = crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
-        || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()));
+    let pro = needs_pro_first(app, game);
     let chosen = gamepad_choice(app, game);
     let gamepad = controllers::gamepad_player(chosen.as_deref(), pro);
     let _ = controllers::seat(app, gamepad, pro);
@@ -1435,7 +1441,7 @@ impl super::EmulatorBackend for Cemu {
             quiet_behind: true,
             // Cemu reads no mouse, but the pad Omoio serves it for a keyboard
             // player turns a stick with the mouse (controllers.rs,
-            // `serve_keyboard`).
+            // `Reader::Dsu`).
             mouse_aims: true,
             // Cemu emulates the Infinity Base and the Toy Pad beside the
             // portal (`tune_settings`), and Omoio fills them through the
@@ -1580,8 +1586,8 @@ impl super::EmulatorBackend for Cemu {
         crate::fps_counter::prepare(app, &portable.join("settings.xml"), &COUNTER);
         packs::apply(app);
         // Cemu asks for a served pad only as it starts.
-        controllers::serve_keyboard(app, game);
-        Ok(())
+        let aim = crate::keyboard_pad::Aim::for_game(mouse_aim(app, game).as_deref(), &game.title);
+        super::friend::serve_pads(app, &game.title_id, Some(aim))
     }
 
     /// Cemu's main window, once its title says a game is loading or running.
@@ -1893,9 +1899,16 @@ impl super::EmulatorBackend for Cemu {
         detect_version(app)
     }
 
-    fn takes_a_friend(&self, app: &AppHandle, _game: &Game, _way: Way) -> Result<Seat, String> {
+    fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
         checks_pads(detect_version(app).as_deref())?;
-        Err(super::NO_FRIENDS_YET.to_string())
+        // A disc image Cemu has never run has no id Omoio knows yet, and so
+        // nothing to look for in Cemu.
+        if let Some(id) = title_id_for(app, game) {
+            controllers::taken_in_cemu(app, &id, way)?;
+        }
+        super::friend::can_pass(app, &game.title_id, way)?;
+        let gamepad = controllers::gamepad_player(gamepad_choice(app, game).as_deref(), needs_pro_first(app, game));
+        Ok(Seat { plays_with: controllers::friend_plays_with(way, gamepad) })
     }
 
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {

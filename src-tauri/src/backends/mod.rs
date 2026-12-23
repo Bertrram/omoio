@@ -7,6 +7,7 @@
 pub mod azahar;
 pub mod cemu;
 pub mod dolphin;
+pub mod friend;
 pub mod portal_ipc;
 pub mod processes;
 pub mod qt;

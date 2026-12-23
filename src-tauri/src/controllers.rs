@@ -197,7 +197,6 @@ fn types(players: &[Player], way: Option<Way>) -> bool {
 /// The host's own players as `before_launch` is about to seat them, for an
 /// emulator that has to know who plays before that, to serve their pads
 /// (`dsu::seats`). Nothing is kept.
-#[allow(dead_code, reason = "no emulator asks yet")]
 pub fn about_to_play(app: &AppHandle, title_id: &str) -> Vec<Player> {
     let connected = crate::pads::connected();
     let mut players = current(app, title_id, &connected).players;

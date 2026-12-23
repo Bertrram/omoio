@@ -303,7 +303,6 @@ pub fn slot_for(way: Way) -> u8 {
 /// `aim` is what the mouse turns, for an emulator Omoio plays the keyboard
 /// and mouse to, and `None` for one that reads them itself. The keyboard is
 /// then served only where it is passed to a friend.
-#[allow(dead_code, reason = "no emulator asks yet")]
 pub fn seats(players: &[Player], seating: Option<&Seating>, aim: Option<Aim>) -> Vec<(u8, Source)> {
     let keys = |player: &Player| keyboard_pad::Pad::new(player, aim.unwrap_or(Aim::Layout));
     if let Some(Seating { way: Way::Turns, friend, turns }) = seating {

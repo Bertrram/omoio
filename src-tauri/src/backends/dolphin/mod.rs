@@ -29,8 +29,10 @@ pub mod settings;
 
 pub use install::install;
 
+use super::Seat;
 use crate::core::community::{PackChange, Packs};
 use crate::core::console::{Console, Features};
+use crate::core::coop::turns::Way;
 use crate::core::figures::{self, Character};
 use crate::core::game_settings::{Chosen, GameSettings, Setting};
 use crate::core::library::{Game, Library};
@@ -474,7 +476,8 @@ impl super::EmulatorBackend for Dolphin {
         let _ = settings::quiet_hotkeys(&config);
         crate::fps_counter::prepare(app, &config.join("GFX.ini"), &settings::COUNTER);
         let _ = log::prepare(&user);
-        Ok(())
+        // Dolphin reads the keyboard and mouse itself.
+        super::friend::serve_pads(app, &game.title_id, None)
     }
 
     fn portal_figures(&self, pid: u32) -> Result<Vec<String>, String> {
@@ -718,7 +721,9 @@ impl super::EmulatorBackend for Dolphin {
     /// (`UICommon::SetUserDirectory`). A Wii game starts with the GameCube
     /// ports Omoio drives empty (controllers.rs, `gamecube_ports_off`), and
     /// any game in the Game language picked in Omoio, if one is
-    /// (`language_args`).
+    /// (`language_args`). With a friend it is told of Omoio's pad server
+    /// (`friends_server`), which `controllers::put_back` stops when the start
+    /// fails.
     fn launch(&self, app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
         let exe = install::exe_path(app)?;
         if !exe.is_file() {
@@ -739,6 +744,12 @@ impl super::EmulatorBackend for Dolphin {
             if crate::own_portal::picked(app, &game.title_id) {
                 command.args(own_portal_args(&dolphin_ini));
             }
+        }
+        // Served only with a friend in the game (`prepare`).
+        if let Some(port) = [crate::dsu::SLOT, crate::dsu::FRIEND_SLOT].into_iter().find_map(crate::dsu::port) {
+            // A file that can't be read is taken as no servers of the player's.
+            let own = ini::read(&user.join("Config").join("DSUClient.ini")).unwrap_or_default();
+            command.args(controllers::friends_server(&own, port));
         }
         if toy.is_some() {
             command.env("QT_QPA_PLATFORM", portal::QT_PLATFORM);
@@ -768,6 +779,7 @@ impl super::EmulatorBackend for Dolphin {
         // Before `child` is dropped as this returns, which closes the
         // handle the spawn gave it.
         let launched = crate::process_watch::Launched::from_child(&child);
+        crate::dsu::follow(launched.pid);
         match toy {
             Some(Toy::Skylanders) => portal::prepare(launched.pid),
             Some(Toy::Infinity) => infinity::prepare(launched.pid),
@@ -800,6 +812,14 @@ impl super::EmulatorBackend for Dolphin {
 
     fn detect_version(&self, app: &AppHandle) -> Option<String> {
         install::detect_version(app)
+    }
+
+    fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
+        install::detect_version(app).ok_or("Install Dolphin from the Emulators screen first.")?;
+        let own = crate::controllers::current(app, &game.title_id, &crate::pads::connected()).own;
+        controllers::taken_in_dolphin(app, self.console, &game.title_id, way, own)?;
+        super::friend::can_pass(app, &game.title_id, way)?;
+        Ok(Seat { plays_with: controllers::friend_plays_with(self.console, way, remote(app, &game.title_id)) })
     }
 
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {

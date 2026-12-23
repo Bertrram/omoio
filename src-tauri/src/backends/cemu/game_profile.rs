@@ -203,6 +203,14 @@ fn value_of(lines: &[String], section: &str, key: &str) -> Option<String> {
     find(lines, section, key).and_then(|at| lines[at].split_once('=').map(|(_, value)| value.trim().to_string()))
 }
 
+/// The controller profile this game's profile names for a player, counted
+/// from 0: the game's own when there is one, else the one Cemu ships, as Cemu
+/// picks it (`GameProfile::Load`, GameProfile.cpp, v2.6).
+pub fn controller(install: &Path, title_id: &str, player: usize) -> Option<String> {
+    let lines = read_lines(&own_path(install, title_id)).or_else(|| read_lines(&shipped_path(install, title_id)))?;
+    value_of(&lines, "Controller", &format!("controller{}", player + 1)).filter(|name| !name.is_empty())
+}
+
 /// Sets `key` in `section`, adding the line at the end of the section, and
 /// the section at the end of the file, where they are missing.
 fn set(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
