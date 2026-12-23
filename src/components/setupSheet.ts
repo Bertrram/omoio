@@ -15,7 +15,7 @@ import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstall
 import { chooseFirmware, FIRMWARE_BAR, firmwareFailed, openSonyPage } from "./firmware";
 import { icon } from "./icons";
 import { openImportSheet } from "./importSheet";
-import { row, select, value } from "./settingRow";
+import { row, select } from "./settingRow";
 
 /// What a step came to. One that is skipped turns up again in the library, in
 /// the card for what is left to set up.
@@ -159,7 +159,9 @@ function emulators(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
   return new Promise((done) => {
     const rows = wanted.map(({ console: kind, games }) => {
       const line = row(EMULATOR_OF[kind], `For ${games}`);
-      const ready = value("Installed");
+      const ready = document.createElement("span");
+      ready.className = "install-said";
+      ready.textContent = "Installed";
       const get = installer(kind, "Install");
       line.right.append(ready, get);
       return { kind, row: line.row, ready, get };
@@ -183,7 +185,7 @@ function emulators(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
     missing.forEach((kind) => void installEmulator(kind));
     show(
       body,
-      missing.length === 1 ? "Getting the emulator" : "Getting the emulators",
+      wanted.length === 1 ? "Getting the emulator" : "Getting the emulators",
       "Omoio downloads what is needed and keeps it up to date.",
       rows.map((line) => line.row),
       [next]
