@@ -37,6 +37,7 @@ use super::encode::Encoded;
 use super::path::{Path, DTLS};
 use crate::core::coop::code::Fingerprint;
 use crate::core::coop::packet::{PASS, UFRAG};
+use crate::core::coop::pad::SILENCE;
 use base64::prelude::{Engine, BASE64_STANDARD_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -80,10 +81,14 @@ pub enum Said {
     Ctl(String),
     /// How the picture is doing on this PC.
     View(View),
-    /// The connection has ended, and why, for the log. A new one may be made.
+    /// The connection has ended, and why, for the log. A new one may be made,
+    /// as often as `Tries` says. A page that closes a channel or says too long
+    /// a text ends up here too. One that does so after more than ten seconds
+    /// each time is connected again each time, which costs a handshake.
     Closed(&'static str),
-    /// It was ended because the friend's side sent what no page of Omoio's
-    /// does. The session ends with it: a new one would only go the same way.
+    /// It was ended because the friend's side sent far too much or opened a
+    /// channel of its own. The session ends with it: a new one would only go
+    /// the same way.
     CutOff(&'static str),
 }
 
@@ -158,11 +163,6 @@ const FRIEND: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 0
 const PICTURE: u8 = 114;
 const PICTURE_AGAIN: u8 = 115;
 const SOUND: u8 = 111;
-
-/// The most WebRTC puts in one packet. With the path's envelope and IPv6 it
-/// comes to 1,254 bytes, which every home connection carries whole.
-#[cfg(test)]
-const PACKET: usize = 1_200;
 
 /// A piece of a picture that was lost and is sent again goes twice, this far
 /// apart so that no short run of losses takes both. Asking once more takes the
@@ -351,6 +351,8 @@ struct Link {
     pad: ChannelId,
     ctl: ChannelId,
     met: bool,
+    /// When the friend's last packet came.
+    heard: Instant,
     saying: VecDeque<String>,
     /// What is sent a second time, and when.
     again: VecDeque<(Instant, Vec<u8>)>,
@@ -393,7 +395,7 @@ impl Link {
         let (pad, ctl) = describe(&mut rtc.direct_api());
         let second = Second { began: now, packets: 0, bytes: 0, pads: 0, words: 0, before: 0 };
         let takes = (PADS_AT_ONCE, now);
-        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), again: VecDeque::new(), second, takes }
+        Link { rtc, way, friend, said, shared, pad, ctl, met: false, heard: now, saying: VecDeque::new(), again: VecDeque::new(), second, takes }
     }
 
     fn go_on(mut self, to_do: Receiver<Task>) {
@@ -432,6 +434,11 @@ impl Link {
                 self.shared.packets.fetch_sub(1, Ordering::Relaxed);
                 self.second.packets += 1;
                 self.second.bytes += packet.len();
+                // The line was gone. Left to ask for a whole picture itself, the
+                // page stood still for 1.2 s after a cut of one second.
+                if now.duration_since(std::mem::replace(&mut self.heard, now)) >= SILENCE {
+                    self.shared.wants_whole.store(true, Ordering::Relaxed);
+                }
                 self.count()?;
                 if !self.met || self.second.packets > OPENED || self.second.bytes > OPENED_BYTES {
                     return Ok(());
@@ -639,6 +646,10 @@ mod tests {
     use std::collections::HashSet;
     use std::sync::mpsc::{channel, Sender};
 
+    /// The most WebRTC puts in one packet. With the path's envelope and IPv6 it
+    /// comes to 1,254 bytes, which every home connection carries whole.
+    const PACKET: usize = 1_200;
+
     #[test]
     fn each_session_has_a_certificate_of_its_own_that_webrtc_names_the_same_way() {
         let (one, other) = (Keys::new().unwrap(), Keys::new().unwrap());
@@ -845,6 +856,26 @@ mod tests {
         assert_eq!(heard, (1, 1));
     }
 
+    /// The page asks for one itself, but up to a second later.
+    #[test]
+    fn a_friend_who_was_silent_gets_a_whole_picture_unasked() {
+        let (peer, _said, mut page) = joined();
+        let pad = page.pad;
+        let mut plays = |long| {
+            page.run(&peer, long, |page| {
+                page.write(pad, true, &[7; 16]);
+                false
+            });
+            peer.wants_whole()
+        };
+        plays(Duration::from_millis(100));
+        // A busy PC may hold the pads up once, but not each time.
+        assert!((0..5).any(|_| !plays(Duration::from_millis(500))), "not while the pads come");
+        std::thread::sleep(SILENCE + Duration::from_millis(30));
+        assert!(plays(Duration::from_millis(100)));
+        assert!((0..5).any(|_| !plays(Duration::from_millis(500))), "once");
+    }
+
     /// The page asks for a lost piece again, and gets it twice.
     #[test]
     fn a_piece_that_was_lost_is_sent_again_twice() {
@@ -920,6 +951,36 @@ mod tests {
         assert!(seconds <= 8, "{seconds}");
         // The second it began in and the one it ended in may not be whole.
         assert!(heard <= PADS * (seconds + 1), "{heard} in {seconds} s");
+    }
+
+    /// Each round is a flood that no one has to look at, then one pad. What is
+    /// over the limit of a second is let go unopened, or a flood would keep
+    /// this PC busy for the five seconds until it ends the connection.
+    #[test]
+    fn packets_over_the_limit_of_a_second_are_never_opened() {
+        // The first goes over the number of packets and far from the bytes, the
+        // second the other way round.
+        for (many, long) in [(400, 1), (30, PACKET)] {
+            let (peer, said, mut page) = joined();
+            let pad = page.pad;
+            let began = Instant::now();
+            let (mut written, mut heard) = (0u8, 0);
+            while began.elapsed() < Duration::from_secs(3) {
+                for _ in 0..many {
+                    peer.take(&vec![0; long]);
+                }
+                // The pad must not be one there was no room for.
+                while peer.shared.packets.load(Ordering::Relaxed) > 0 {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                written += 1;
+                assert!(page.write(pad, true, &[written; 16]));
+                page.run(&peer, Duration::from_millis(50), |_| false);
+                // One that was let go is sent again, and may be heard later.
+                heard += u8::from(said.try_iter().any(|what| matches!(what, Said::Pad(pad) if pad == [written; 16])));
+            }
+            assert!(heard > 0 && heard < written / 2, "{many} packets of {long}: {heard} of {written} pads heard");
+        }
     }
 
     /// How the connection ended, if it has.
@@ -1265,9 +1326,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         println!("{sent} broken packets");
-        assert!(page.run(&peer, LONG, |_| said.try_iter().count() == 0 && peer.shared.packets.load(Ordering::Relaxed) == 0));
         // Whether the connection still stands or was ended, the thread that
-        // holds it hasn't panicked: it still takes what it is given.
-        assert!(peer.tasks.try_send(Task::Packet(Vec::new())).is_ok() || said.try_iter().any(|what| matches!(what, Said::Closed(_) | Said::CutOff(_))));
+        // holds it hasn't panicked: it takes all it was given, or said why not.
+        let mut ended = None;
+        let calm = page.run(&peer, LONG, |_| {
+            ended = ended.take().or(said.try_iter().find(|what| matches!(what, Said::Closed(_) | Said::CutOff(_))));
+            ended.is_some() || peer.shared.packets.load(Ordering::Relaxed) == 0
+        });
+        if let Some(Said::Closed(why) | Said::CutOff(why)) = &ended {
+            println!("ended: {why}");
+        }
+        assert!(calm && (ended.is_some() || peer.tasks.try_send(Task::Packet(Vec::new())).is_ok()));
     }
 }

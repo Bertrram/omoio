@@ -1380,12 +1380,23 @@ mod tests {
         let report = |kbps| Body::Report { received: 1, mended: 0, lost: 0, delay_us: 0, kbps };
         say(other, setup(9));
         say(other, report(99));
-        for epoch in 1..=5 {
+        say(friend, setup(1));
+        // Looked at before the next report, which would take the place of this
+        // one.
+        let (mut epochs, mut rates) = (Vec::new(), Vec::new());
+        while epochs.is_empty() {
+            match two.host.2.recv_timeout(TWO_SECONDS).unwrap() {
+                Heard::Setup { epoch, .. } => epochs.push(epoch),
+                Heard::Line(line) => rates.push(line.kbps),
+                _ => {}
+            }
+        }
+        assert!(!rates.contains(&99), "a report from another address was taken");
+        for epoch in 2..=5 {
             say(friend, setup(epoch));
         }
         say(friend, report(11));
         std::thread::sleep(Duration::from_millis(100));
-        let (mut epochs, mut rates) = (Vec::new(), Vec::new());
         while let Ok(heard) = two.host.2.try_recv() {
             match heard {
                 Heard::Setup { epoch, .. } => epochs.push(epoch),
@@ -1394,7 +1405,6 @@ mod tests {
             }
         }
         assert_eq!((epochs, rates.last()), (vec![1], Some(&11)));
-        assert!(!rates.contains(&99));
         std::thread::sleep(SETUP_AT_MOST);
         say(friend, setup(6));
         let later = next(&two.host.2, TWO_SECONDS, |heard| if let Heard::Setup { epoch, .. } = heard { Some(epoch) } else { None });

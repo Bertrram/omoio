@@ -731,6 +731,16 @@ mod tests {
     /// A panic in these would close Omoio with the game.
     #[test]
     fn nothing_that_reads_another_pcs_words_unwraps_or_indexes() {
+        let panics = |text: &str| {
+            // To the tests, not to the first thing that is only for them: most
+            // of a file may come after that.
+            let shipped = text.split("\nmod tests {").next().unwrap();
+            shipped.lines().map(|line| line.split("//").next().unwrap()).position(|line| {
+                let words = [".unwrap()", ".expect(", "panic!(", "unreachable!("].iter().any(|word| line.contains(word));
+                let indexes = line.as_bytes().windows(2).any(|two| two[1] == b'[' && (two[0].is_ascii_alphanumeric() || b"_)]".contains(&two[0])));
+                words || indexes
+            })
+        };
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = 0;
         for folder in ["coop", "core/coop"] {
@@ -741,13 +751,14 @@ mod tests {
                     continue;
                 }
                 files += 1;
-                let text = std::fs::read_to_string(&path).unwrap();
-                let shipped = text.split("\n#[cfg(test)]").next().unwrap();
-                for (at, line) in shipped.lines().enumerate() {
-                    let line = line.split("//").next().unwrap();
-                    let panics = [".unwrap()", ".expect(", "panic!(", "unreachable!("].iter().any(|word| line.contains(word));
-                    let indexes = line.as_bytes().windows(2).any(|two| two[1] == b'[' && (two[0].is_ascii_alphanumeric() || b"_)]".contains(&two[0])));
-                    assert!(!panics && !indexes, "{} line {}: {}", path.display(), at + 1, line.trim());
+                let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+                if let Some(at) = panics(&text) {
+                    panic!("{} line {}: {}", path.display(), at + 1, text.lines().nth(at).unwrap().trim());
+                }
+                // One in the last line before the tests is seen too.
+                let shipped = text.split("\nmod tests {").next().unwrap().trim_end();
+                for bad in ["packet[4]", "packet.first().unwrap()"] {
+                    assert_eq!(panics(&text.replacen(shipped, &format!("{shipped}\n{bad}"), 1)), Some(shipped.lines().count()), "{}", path.display());
                 }
             }
         }

@@ -80,7 +80,7 @@ fn main() {
     match args.as_slice() {
         [] => window(Options::default()),
         ["driven", options] => window(Options::read(options)),
-        ["scene", volume] => game(volume.parse().unwrap()),
+        ["scene", volume, every_us] => game(volume.parse().unwrap(), every_us.parse().unwrap()),
         _ => pair::run(&args),
     }
 }
@@ -119,6 +119,8 @@ struct Options {
     wrong: bool,
     /// The invite lasts this many seconds.
     lasts: Option<u64>,
+    /// It beeps ten times a second and not once, to tell when the sound is back.
+    beeps_often: bool,
 }
 
 impl Options {
@@ -163,7 +165,7 @@ fn line_named(name: &str) -> Way {
 /// The test picture and its sound, in a process of their own as a game is.
 /// The friend's pad comes in on the standard input, 16 bytes at a time, and
 /// this ends with it or when the window is closed.
-fn game(volume: f32) {
+fn game(volume: f32, every_us: u64) {
     let pad = Arc::new(Mutex::new((0u16, [128u8; 2])));
     let shown = pad.clone();
     let friend = move || {
@@ -171,7 +173,7 @@ fn game(volume: f32) {
         Some(Player { buttons, stick, beeps: now_us() % 1_000_000 < 100_000 })
     };
     let scene = Scene::open_with(LOOK, || (now_us() / 100) as u32, friend);
-    beep::start(volume, now_us);
+    beep::start(volume, every_us, now_us);
     println!("{}", scene.window);
     std::thread::spawn(move || {
         let mut packet = [0; 16];
@@ -192,9 +194,9 @@ struct Game {
 }
 
 impl Game {
-    fn start(volume: f32) -> Game {
+    fn start(volume: f32, every_us: u64) -> Game {
         let this = std::env::current_exe().unwrap();
-        let mut child = Command::new(this).args(["scene", &volume.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(this).args(["scene", &volume.to_string(), &every_us.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         Game { pad: child.stdin.take().unwrap(), window: line.trim().parse().unwrap(), child }
@@ -697,7 +699,7 @@ impl Play {
         let let_in = now_ms();
         way.path.reach(packet::key(&invite.secret, &invite.key, &reply.key), Side::Host, &reply.at);
         // A quiet beep while no one is there to hear it.
-        let game = Game::start(if self.options.driven { 0.01 } else { 0.1 });
+        let game = Game::start(if self.options.driven { 0.01 } else { 0.1 }, if self.options.beeps_often { 100_000 } else { 1_000_000 });
         // Any line but this home's own is one between two homes.
         let place = if self.options.driven { Place::Elsewhere } else { invite.place };
         let rate = Rate::new(place);
