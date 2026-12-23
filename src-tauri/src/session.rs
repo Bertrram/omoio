@@ -382,6 +382,9 @@ const GONE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 /// session, or Omoio closing, would come before it and lose the play time
 /// and the log. Never on the window's thread, as `stop` can wait.
 pub fn end_game(app: &AppHandle) {
+    // One that ended by itself may still be being closed off, which stops the
+    // pads and puts the players back: done now, that would be the next game's.
+    drop(CLOSING_OFF.lock().unwrap_or_else(PoisonError::into_inner));
     let session = app.state::<Session>();
     if let Some(pid) = session.pid() {
         // While the game still runs, so a friend in it is told and gone first.
