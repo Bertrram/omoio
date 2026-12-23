@@ -29,10 +29,6 @@ pub struct Settings {
     /// (fps_counter.rs).
     #[serde(default)]
     pub show_fps: bool,
-    /// What each emulator's counter was set to before Omoio turned it on, by
-    /// emulator, put back once it is off again and then forgotten.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub fps_kept: std::collections::BTreeMap<String, String>,
     /// Look for and download new versions of Omoio without being asked.
     #[serde(default = "on")]
     pub auto_update: bool,
@@ -215,7 +211,6 @@ impl Default for Settings {
             copy_saves_after_play: true,
             big_picture_text: default_big_picture_text(),
             show_fps: false,
-            fps_kept: Default::default(),
             auto_update: true,
             auto_update_emulators: true,
             official_cemu: false,
@@ -363,7 +358,6 @@ mod tests {
             copy_saves_after_play: false,
             big_picture_text: "larger".to_string(),
             show_fps: true,
-            fps_kept: [("rpcs3".to_string(), "Medium".to_string())].into(),
             auto_update: false,
             auto_update_emulators: false,
             official_cemu: true,
@@ -409,7 +403,6 @@ mod tests {
         assert_eq!(loaded.big_picture_text, "larger");
         assert_eq!(loaded.seen_version.as_deref(), Some("0.5.0"));
         assert!(loaded.show_fps);
-        assert_eq!(loaded.fps_kept["rpcs3"], "Medium");
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
         assert!(loaded.hide_menu_from_capture);
         assert_eq!(loaded.friends_see.as_deref(), Some("Mia"));
