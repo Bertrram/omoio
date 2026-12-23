@@ -1,6 +1,7 @@
 import type { Mode, Run } from "../api";
 import { MODES } from "../modes/names";
 import { icon, type IconName } from "./icons";
+import { openSheet } from "./sheet";
 
 /// The game modes of a Skylanders game, from its page: the run that is on,
 /// and the modes to start one with.
@@ -11,24 +12,10 @@ export const PAUSES_THE_RUN = "Starting another one pauses the run you have on. 
 /// `undefined` when the sheet is closed.
 export function pickMode(on: Run | null): Promise<Mode | null | undefined> {
   return new Promise((resolve) => {
-    const scrim = document.createElement("div");
-    scrim.className = "scrim";
-    const sheet = document.createElement("div");
-    sheet.className = "sheet";
-    sheet.setAttribute("role", "dialog");
-    sheet.setAttribute("aria-label", "Game modes");
+    const { sheet, close: takeAway } = openSheet("Game modes", () => close());
     const close = (picked?: Mode | null) => {
-      document.removeEventListener("keydown", leave);
-      scrim.classList.remove("on");
-      setTimeout(() => scrim.remove(), 200);
+      takeAway();
       resolve(picked);
-    };
-    const leave = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("keydown", leave);
-    scrim.onclick = (event) => {
-      if (event.target === scrim) close();
     };
 
     sheet.innerHTML = `<div class="sheet-h">Game modes</div><div class="sheet-p"></div><div class="d-list"></div>
@@ -49,10 +36,6 @@ export function pickMode(on: Run | null): Promise<Mode | null | undefined> {
     if (on) row(`Continue ${on.title}`, on.count, "play", null);
     for (const { mode, name, line, icon: drawn } of MODES) row(name, line, drawn, mode);
     sheet.querySelector<HTMLButtonElement>(".btn")!.onclick = () => close();
-
-    scrim.appendChild(sheet);
-    document.body.appendChild(scrim);
-    requestAnimationFrame(() => scrim.classList.add("on"));
     list.querySelector("button")!.focus();
   });
 }

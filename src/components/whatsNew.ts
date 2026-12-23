@@ -2,6 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { playingGame, whatsNewDue, whatsNewSeen } from "../api";
 import { startWaits } from "../starts";
 import { store } from "../state";
+import { openSheet } from "./sheet";
 import news from "../whats-new.json";
 
 /// What the running version of Omoio brought. The words ship with it, so
@@ -15,20 +16,17 @@ export function openReleases(): void {
 }
 
 export function openWhatsNew(): void {
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  scrim.innerHTML = `
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="whats-new-h">
-      <div class="sheet-h" id="whats-new-h"></div>
-      <ul class="news"></ul>
-      <div class="sheet-actions">
-        <button class="btn ghost" id="whats-new-all">All releases</button>
-        <button class="btn solid" id="whats-new-done">Done</button>
-      </div>
+  const { sheet, close: takeAway } = openSheet(WHATS_NEW.title, () => close());
+  sheet.innerHTML = `
+    <div class="sheet-h"></div>
+    <ul class="news"></ul>
+    <div class="sheet-actions">
+      <button class="btn ghost" id="whats-new-all">All releases</button>
+      <button class="btn solid" id="whats-new-done">Done</button>
     </div>
   `;
-  scrim.querySelector("#whats-new-h")!.textContent = WHATS_NEW.title;
-  scrim.querySelector(".news")!.append(
+  sheet.querySelector(".sheet-h")!.textContent = WHATS_NEW.title;
+  sheet.querySelector(".news")!.append(
     ...WHATS_NEW.lines.map((words) => {
       const line = document.createElement("li");
       line.textContent = words;
@@ -37,26 +35,13 @@ export function openWhatsNew(): void {
   );
 
   const close = () => {
-    document.removeEventListener("keydown", onKey);
     void whatsNewSeen().catch((err) => console.warn("Couldn't keep that the news was read:", err));
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
+    takeAway();
   };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape") close();
-  };
-  document.addEventListener("keydown", onKey);
-  scrim.onclick = (event) => {
-    if (event.target === scrim) close();
-  };
-  scrim.querySelector<HTMLButtonElement>("#whats-new-all")!.onclick = openReleases;
-  const done = scrim.querySelector<HTMLButtonElement>("#whats-new-done")!;
+  sheet.querySelector<HTMLButtonElement>("#whats-new-all")!.onclick = openReleases;
+  const done = sheet.querySelector<HTMLButtonElement>("#whats-new-done")!;
   done.onclick = close;
-  document.body.append(scrim);
-  requestAnimationFrame(() => {
-    scrim.classList.add("on");
-    done.focus();
-  });
+  done.focus();
 }
 
 /// Shown once after an update. With a game running or starting, or another

@@ -1,5 +1,6 @@
 import { bringOwnCemu, lookAtOwnCemu, replaceWithOwnSave, type OwnCemu, type OwnCemuSave } from "../api";
 import { asksFirst } from "./settingRow";
+import { openSheet } from "./sheet";
 
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -27,23 +28,13 @@ export async function openOwnCemu(folder: string, onChanged: () => void): Promis
     throw typeof err === "string" ? err : "Couldn't read that folder.";
   }
 
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet wide";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
+  const { sheet, close: takeAway } = openSheet("Bring over your Cemu", close, "wide");
 
   let busy = false;
   function close() {
     if (busy) return;
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
+    takeAway();
   }
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
 
   const head = document.createElement("div");
   head.innerHTML = `

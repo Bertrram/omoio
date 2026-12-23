@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { segmented } from "./place";
 import { row, toggle, value } from "./settingRow";
+import { openSheet } from "./sheet";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: "Picture",
@@ -206,21 +207,7 @@ export async function openGameSettings(
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
 
-  const scrim = document.createElement("div");
-  scrim.className = "scrim";
-  const sheet = document.createElement("div");
-  sheet.className = "sheet wide";
-  scrim.appendChild(sheet);
-  document.body.appendChild(scrim);
-  requestAnimationFrame(() => scrim.classList.add("on"));
-
-  function close() {
-    scrim.classList.remove("on");
-    setTimeout(() => scrim.remove(), 200);
-  }
-  scrim.onclick = (e) => {
-    if (e.target === scrim) close();
-  };
+  const { sheet, close } = openSheet("Game settings", () => close(), "wide");
 
   const head = document.createElement("div");
   head.innerHTML = `
