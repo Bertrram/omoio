@@ -166,7 +166,7 @@ pub fn run() {
             commands::finish_moving_saves(app.handle());
             duel_loans::tidy_left(app.handle());
             own_folders::mark(app.handle());
-            coop::visitors::tidy(app.handle());
+            coop::visitors::tidy_left(app.handle());
             coop::away::take_in(app.handle());
             controllers::put_back_left_behind(app.handle());
             Ok(())
@@ -195,6 +195,7 @@ pub fn run() {
             commands::set_picture,
             commands::set_smooth,
             coop::commands::coop_state,
+            coop::commands::coop_waits,
             coop::commands::coop_check,
             coop::commands::coop_seated,
             coop::commands::coop_hands,

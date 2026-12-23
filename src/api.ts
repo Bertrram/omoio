@@ -2206,6 +2206,17 @@ export function onCoop(handler: (state: CoopState) => void): Promise<UnlistenFn>
   return listen<CoopState>("coop", (event) => handler(event.payload));
 }
 
+/// What of a friend's figures, or of this player's own, hasn't come home from
+/// an earlier session, in words. Null while a session is on.
+export function coopWaits(): Promise<string | null> {
+  return invoke("coop_waits");
+}
+
+/// `coopWaits` may say something else now.
+export function onCoopWaits(handler: () => void): Promise<UnlistenFn> {
+  return listen("coop-waits", () => handler());
+}
+
 /// What a friend would play this game with. Rejects with why they can't.
 export function coopCheck(titleId: string, way: Way): Promise<Seat> {
   return invoke("coop_check", { titleId, way });

@@ -26,7 +26,7 @@ use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, DuelShown, Line, Problem, Step, Who};
 use crate::core::coop::turns::{Turn, Turns, Way, TAKEN_BACK_AFTER};
-use crate::core::coop::words::{self, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::coop::words::{self, Bytes16, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
 use crate::core::duel::Move;
 use crate::core::duel_draw::Side;
 use crate::core::duel_table::{Press as DuelPress, Table};
@@ -47,8 +47,9 @@ const SILENT: Duration = Duration::from_secs(3);
 const ASKS_AGAIN: Duration = Duration::from_secs(30);
 
 /// How long the session waits for what the friend has in the game to get
-/// home, before it ends. All of an end fits in `ENDS_IN`, and before a game
-/// is closed there is less to wait for (visitors.rs).
+/// home, before it ends. What takes longer stays on this PC for the next time.
+/// All of an end fits in `ENDS_IN`, and before a game is closed there is less
+/// to wait for (visitors.rs).
 const HOME_IN: Duration = Duration::from_millis(2_200);
 const HOME_IN_STOPPING: Duration = Duration::from_millis(1_500);
 
@@ -84,7 +85,8 @@ pub(super) enum Told {
     /// Why the pad plugged in for the friend isn't in the game, or that it is
     /// back.
     PadOut(Option<Out>),
-    /// Nothing the friend brought is in the game or on this PC any more.
+    /// Nothing the friend brought is in the game any more, and they have it as
+    /// it was last there.
     FiguresHome,
     /// What the host pressed in the duel, and where to say why it can't be.
     Duel(DuelPress, Sender<Result<(), String>>),
@@ -109,6 +111,8 @@ pub(super) enum Game {
 /// What the session is about, which never changes.
 #[derive(Clone)]
 pub(super) struct About {
+    /// What this PC goes by for its friends (`pc` in mod.rs).
+    pub pc: Bytes16,
     pub me: Name,
     pub console: Console,
     pub title_id: String,
@@ -196,7 +200,8 @@ pub(super) struct Host<P> {
     /// When `state.seconds_left` runs out, for a code.
     until: Option<Instant>,
     shown: Option<CoopState>,
-    /// The friend has brought something into the game.
+    /// The friend has brought something into the game, or is owed something
+    /// from an earlier one.
     brought: bool,
     duel: Table,
     /// The move that is made once the figures lent for it are on.
@@ -412,9 +417,9 @@ impl<P: Parts> Host<P> {
         match told {
             Told::FiguresHome => self.finish(),
             Told::Said(epoch, Said::Ctl(text)) if epoch == linked.epoch => match words::from_friend(&text) {
-                Some(FromFriend::Have { slot, version }) => {
+                Some(FromFriend::Have { trip, version }) => {
                     let name = linked.name.clone();
-                    self.parts.figures(&name, Job::Have { slot, version });
+                    self.parts.figures(&name, Job::Have { trip, version });
                 }
                 Some(FromFriend::Ping { n, at }) => {
                     let host_at = self.parts.clock_us();
@@ -602,13 +607,14 @@ impl<P: Parts> Host<P> {
                 let about = &self.about;
                 self.parts.say(&FromHost::Welcome {
                     v: VERSION,
+                    pc: about.pc.clone(),
                     name: about.me.as_str().into(),
                     console: about.console,
                     title_id: about.title_id.clone(),
                     title: about.title.clone(),
                 });
                 self.parts.say(&FromHost::Plays { way: about.way, figures: about.figures });
-                if about.figures {
+                if self.brought {
                     let name = linked.name.clone();
                     self.parts.figures(&name, Job::Again);
                 }
@@ -636,21 +642,27 @@ impl<P: Parts> Host<P> {
                 linked.slow = ms > SLOW_MS || (linked.slow && ms > SLOW_MS * 4 / 5);
                 self.state.delay_ms = Some(ms);
             }
-            FromFriend::Put { ask, figure } if self.about.figures => {
+            FromFriend::Put { ask, trip, figure } if self.about.figures => {
                 if !matches!(self.game, Game::On { .. }) {
                     return self.parts.say(&FromHost::No { ask, why: Why::GameEnded });
                 }
                 self.brought = true;
                 let name = linked.name.clone();
-                self.parts.figures(&name, Job::Put { ask, figure });
+                self.parts.figures(&name, Job::Put { ask, trip, figure });
             }
-            FromFriend::Off { slot } if self.brought => {
+            FromFriend::Off { trip } if self.brought => {
                 let name = linked.name.clone();
-                self.parts.figures(&name, Job::Off { slot });
+                self.parts.figures(&name, Job::Off { trip });
             }
-            FromFriend::Have { slot, version } if self.brought => {
+            FromFriend::Have { trip, version } if self.brought => {
                 let name = linked.name.clone();
-                self.parts.figures(&name, Job::Have { slot, version });
+                self.parts.figures(&name, Job::Have { trip, version });
+            }
+            // From an earlier session, so it is theirs whatever is played now.
+            FromFriend::Owed { trip } => {
+                self.brought = true;
+                let name = linked.name.clone();
+                self.parts.figures(&name, Job::Owed { trip });
             }
             FromFriend::Duel { b } if self.about.duels.is_some() => {
                 let words = self.duel.hear(&b.0);

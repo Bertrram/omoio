@@ -200,6 +200,7 @@ commands.allow = [
     "shows_skylanders",
     "pad_batteries",
     "coop_state",
+    "coop_waits",
     "coop_seated",
     "coop_hands",
     "coop_name",

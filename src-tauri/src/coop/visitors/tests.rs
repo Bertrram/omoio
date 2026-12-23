@@ -19,6 +19,15 @@ pub(crate) fn bytes(figure: [u8; SIZE]) -> Bytes1024 {
     Bytes(Box::new(figure))
 }
 
+/// The trip of the figure that is put on with `ask`.
+pub(crate) fn trip(ask: u32) -> Bytes16 {
+    Bytes(Box::new([ask as u8; 16]))
+}
+
+pub(crate) fn version(ask: u32, version: u32, last: bool, figure: &Bytes1024) -> FromHost {
+    FromHost::Version { trip: trip(ask), version, last, figure: figure.clone() }
+}
+
 /// `figure` after a game wrote `mark` to it.
 pub(crate) fn played(figure: &Bytes1024, mark: u8) -> Bytes1024 {
     let mut figure = figure.clone();
@@ -28,13 +37,25 @@ pub(crate) fn played(figure: &Bytes1024, mark: u8) -> Bytes1024 {
 
 /// Four slots, the host's Spyro in the first.
 #[derive(Clone)]
-pub(crate) struct Fake(Arc<Mutex<(Slots, Vec<String>)>>);
+pub(crate) struct Fake(Arc<Mutex<(Slots, Vec<String>)>>, Arc<Mutex<Trouble>>);
+
+#[derive(Default)]
+pub(crate) struct Trouble {
+    /// A figure goes on, and nothing says that it did.
+    pub silent: bool,
+    /// How many times more a figure isn't let go of.
+    pub holds_on: usize,
+}
 
 impl Fake {
     pub fn new() -> Fake {
         let mut slots = Slots::default();
         slots.put(0, Placed { owner: Owner::Host, file: "own".into(), id: 16, variant: 0, kind: Kind::Character });
-        Fake(Arc::new(Mutex::new((slots, vec!["Spyro".into(), String::new(), String::new(), String::new()]))))
+        Fake(Arc::new(Mutex::new((slots, vec!["Spyro".into(), String::new(), String::new(), String::new()]))), Arc::default())
+    }
+
+    pub fn trouble(&self) -> std::sync::MutexGuard<'_, Trouble> {
+        self.1.lock().unwrap()
     }
 
     /// The host takes it off in the menu, or the emulator does.
@@ -49,7 +70,7 @@ impl Portal for Fake {
     fn reads(&self, id: u16, _: u16) -> bool {
         id != 999
     }
-    fn put(&mut self, file: &Path, id: u16, variant: u16) -> Result<usize, Why> {
+    fn put(&mut self, file: &Path, id: u16, variant: u16) -> Result<On, Why> {
         let mut all = self.0.lock().unwrap();
         let kind = figures::kind(id);
         let choice = all.0.choose(Owner::Friend, kind, &all.1)?;
@@ -58,12 +79,16 @@ impl Portal for Fake {
         }
         all.0.put(choice.slot, Placed { owner: Owner::Friend, file: file.into(), id, variant, kind });
         all.1[choice.slot] = format!("Figure {id}");
-        Ok(choice.slot)
+        Ok(On { slot: choice.slot, sure: !self.trouble().silent })
     }
     fn holds(&self, slot: usize, file: &Path) -> bool {
         self.0.lock().unwrap().0.at(slot).is_some_and(|placed| placed.file == file)
     }
     fn off(&mut self, slot: usize, file: &Path) -> Result<(), String> {
+        if self.trouble().holds_on > 0 {
+            self.trouble().holds_on -= 1;
+            return Err("busy".into());
+        }
         if self.holds(slot, file) {
             self.take(slot);
         }
@@ -86,10 +111,21 @@ pub(crate) struct Try {
 
 impl Try {
     pub fn new(name: &str) -> Try {
-        let (folder, portal, said) = (scratch(name), Fake::new(), Arc::new(Mutex::new(Vec::new())));
+        Try::over(scratch(name), Fake::new())
+    }
+
+    fn over(folder: PathBuf, portal: Fake) -> Try {
+        let said = Arc::new(Mutex::new(Vec::new()));
         let heard = said.clone();
         let say = Box::new(move |word: &FromHost| heard.lock().unwrap().push(word.clone()));
-        Try { visitors: Visitors::new(portal.clone(), folder.clone(), say), portal, folder, said, now: Instant::now() }
+        Try { visitors: Visitors::new(portal.clone(), folder.clone(), "Mia".into(), say), portal, folder, said, now: Instant::now() }
+    }
+
+    /// Omoio is gone here and now, the game too, and Omoio starts again.
+    pub fn crash(&mut self) {
+        kept::tidy(&self.folder).unwrap();
+        let folder = std::mem::take(&mut self.folder);
+        *self = Try::over(folder, Fake::new());
     }
 
     pub fn wait(&mut self, ms: u64) {
@@ -99,7 +135,7 @@ impl Try {
 
     pub fn put(&mut self, ask: u32, figure: &Bytes1024) {
         self.wait(1_000);
-        self.visitors.put(ask, figure.clone(), self.now);
+        self.visitors.put(ask, trip(ask), figure.clone(), self.now);
     }
 
     /// What was said since the last look, but for what is on the portal.
@@ -115,8 +151,19 @@ impl Try {
         }
     }
 
-    pub fn files(&self) -> Vec<PathBuf> {
+    pub fn have(&mut self, ask: u32, version: u32) {
+        self.visitors.have(&trip(ask), version, self.now);
+    }
+
+    fn all_files(&self) -> Vec<PathBuf> {
         std::fs::read_dir(&self.folder).unwrap().map(|entry| entry.unwrap().path()).collect()
+    }
+
+    /// The figures, once each has its note and no note is alone.
+    pub fn files(&self) -> Vec<PathBuf> {
+        let (figures, notes): (Vec<_>, Vec<_>) = self.all_files().into_iter().partition(|file| file.extension().unwrap() == "sky");
+        assert_eq!(figures.iter().map(|file| file.with_extension("json")).collect::<Vec<_>>(), notes);
+        figures
     }
 
     /// The game writes to the only figure there is.
@@ -137,7 +184,7 @@ impl Drop for Try {
 fn only_a_whole_figure_that_is_nobodys_loan_is_let_in() {
     let put = |length: usize| {
         let figure = base64::engine::general_purpose::STANDARD.encode(vec![0; length]);
-        from_friend(&format!(r#"{{"t":"put","ask":1,"figure":"{figure}"}}"#))
+        from_friend(&format!(r#"{{"t":"put","ask":1,"trip":"BQUFBQUFBQUFBQUFBQUFBQ==","figure":"{figure}"}}"#))
     };
     for length in [0, 1023, 1025, 1024 * 1024] {
         assert!(put(length).is_none(), "{length}");
@@ -161,7 +208,7 @@ fn only_a_whole_figure_that_is_nobodys_loan_is_let_in() {
 
     one.put(5, &good);
     assert_eq!(one.answer(), Ok(1));
-    one.visitors.put(6, good.clone(), one.now + Duration::from_millis(900));
+    one.visitors.put(6, trip(6), good.clone(), one.now + Duration::from_millis(900));
     assert_eq!(one.answer(), Err(Why::TooFast));
     for (ask, slot) in [(7, 2), (8, 3)] {
         one.put(ask, &good);
@@ -179,7 +226,7 @@ fn no_name_from_a_friend_becomes_a_file() {
     let figure = base64::engine::general_purpose::STANDARD.encode(made(4, 0));
     for name in [r"..\\x", "CON", r"C:\\x.sky", "a.sky:b"] {
         for field in ["name", "file", "path"] {
-            let text = format!(r#"{{"t":"put","ask":1,"figure":"{figure}","{field}":"{name}"}}"#);
+            let text = format!(r#"{{"t":"put","ask":1,"trip":"BQUFBQUFBQUFBQUFBQUFBQ==","figure":"{figure}","{field}":"{name}"}}"#);
             assert!(from_friend(&text).is_none(), "{field} {name}");
         }
     }
@@ -201,7 +248,8 @@ fn what_is_left_behind_goes_and_a_link_is_not_followed() {
     std::fs::create_dir_all(folder.join("deep")).unwrap();
     std::fs::create_dir_all(&mine).unwrap();
     std::fs::write(mine.join("Spyro.sky"), "mine").unwrap();
-    std::fs::write(folder.join("0a.sky"), "theirs").unwrap();
+    std::fs::write(folder.join("0a.sky"), "nobody says whose").unwrap();
+    std::fs::write(folder.join("0b.json"), "a note alone").unwrap();
     std::fs::write(folder.join("deep").join("b"), "theirs").unwrap();
     // A junction, which needs no rights to make.
     let link = |at: &Path| {
@@ -210,14 +258,14 @@ fn what_is_left_behind_goes_and_a_link_is_not_followed() {
     };
     link(&folder.join("link"));
     link(&folder.join("deep").join("link"));
-    empty(&folder).unwrap();
+    kept::tidy(&folder).unwrap();
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     assert_eq!(std::fs::read_to_string(mine.join("Spyro.sky")).unwrap(), "mine");
 
     // The folder itself is one.
     std::fs::remove_dir(&folder).unwrap();
     link(&folder);
-    empty(&folder).unwrap();
+    kept::tidy(&folder).unwrap();
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     assert_eq!(std::fs::read_to_string(mine.join("Spyro.sky")).unwrap(), "mine");
     let _ = std::fs::remove_dir_all(data);
@@ -244,7 +292,7 @@ fn what_the_game_writes_goes_home_once_it_is_still() {
     one.game_writes(&played(&figure, 2));
     one.wait(200);
     one.wait(1_000);
-    assert!(one.said() == [FromHost::Version { slot: 1, version: 1, last: false, figure: played(&figure, 2) }]);
+    assert!(one.said() == [version(1, 1, false, &played(&figure, 2))]);
     one.wait(5_000);
     assert!(one.said().is_empty(), "once");
 
@@ -252,15 +300,18 @@ fn what_the_game_writes_goes_home_once_it_is_still() {
     one.game_writes(&played(&figure, 3));
     one.portal.take(1);
     one.wait(200);
-    let last = FromHost::Version { slot: 1, version: 2, last: true, figure: played(&figure, 3) };
+    let last = version(1, 2, true, &played(&figure, 3));
     assert!(one.said() == [last.clone()]);
     assert_eq!(one.files().len(), 1, "kept until the friend has it");
     one.visitors.again();
     assert!(one.said() == [FromHost::Done { ask: 1, slot: 1 }, last]);
-    one.visitors.have(1, 1);
-    assert!(!one.visitors.is_home(true));
-    one.visitors.have(1, 2);
+    one.have(1, 1);
+    assert!(!one.visitors.is_home(true) && one.said().is_empty());
+    one.wait(5_000);
+    assert!(one.said() == [version(1, 2, true, &played(&figure, 3))], "until the friend has it");
+    one.have(1, 2);
     assert!(one.visitors.is_home(true) && one.files().is_empty(), "nothing of it stays here");
+    assert!(one.said() == [FromHost::Gone { trip: trip(1) }]);
 }
 
 /// The answer was lost with the connection, and the friend asks once more.
@@ -283,7 +334,7 @@ fn one_that_makes_way_goes_home_first() {
     one.put(1, &first);
     one.said();
     one.put(2, &second);
-    assert!(one.said() == [FromHost::Version { slot: 1, version: 1, last: true, figure: first }, FromHost::Done { ask: 2, slot: 1 }]);
+    assert!(one.said() == [version(1, 1, true, &first), FromHost::Done { ask: 2, slot: 1 }]);
 }
 
 #[test]
@@ -294,29 +345,140 @@ fn everything_goes_home_at_the_end() {
         one.put(1, &figure);
         one.game_writes(&played(&figure, 7));
         one.said();
-        one.visitors.end(stopping);
-        assert!(one.said() == [FromHost::Version { slot: 1, version: 1, last: true, figure: played(&figure, 7) }]);
+        one.visitors.end(stopping, one.now);
+        assert!(one.said() == [version(1, 1, true, &played(&figure, 7))]);
         // Before a game is closed there is no time to take anything off.
         assert_eq!(one.portal.all().len(), if stopping { 2 } else { 1 });
         assert!(one.visitors.is_home(false) && !one.visitors.is_home(true));
-        one.visitors.have(1, 1);
+        one.have(1, 1);
         assert!(one.visitors.is_home(true));
     }
 }
 
-/// Dolphin lets nobody read a figure it has on, so it comes off first.
+fn hold(file: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).share_mode(0).open(file).unwrap()
+}
+
+/// Dolphin lets nobody read a figure it has on, so it comes off first. What
+/// can't be read even then is never said to be the last.
 #[test]
 fn one_that_cannot_be_read_in_the_game_is_taken_off_first() {
-    use std::os::windows::fs::OpenOptionsExt;
     let mut one = Try::new("locked");
     let figure = bytes(made(4, 0));
     one.put(1, &figure);
     one.said();
-    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&one.files()[0]).unwrap();
+    one.game_writes(&played(&figure, 5));
+    let held = hold(&one.files()[0]);
     one.wait(1_500);
     assert!(one.said().is_empty());
-    one.visitors.end(true);
+    one.visitors.end(true, one.now);
     assert_eq!(one.portal.all().len(), 1, "off");
-    assert!(one.said() == [FromHost::Version { slot: 1, version: 1, last: true, figure }], "as it was last read");
+    assert!(one.said().is_empty() && !one.visitors.is_home(true), "nobody knows what is in it");
     drop(held);
+    one.wait(200);
+    assert!(one.said() == [version(1, 1, true, &played(&figure, 5))]);
+}
+
+/// The session ends without the friend, in every way it can. What they
+/// haven't said they keep stays, for them alone, until they have.
+#[test]
+fn what_the_friend_never_got_waits_through_the_end_and_a_crash() {
+    for crashes in [false, true] {
+        let mut one = Try::new(&format!("waits-{crashes}"));
+        let figure = bytes(made(16, 0));
+        let best = played(&figure, 9);
+        one.put(1, &figure);
+        one.put(2, &bytes(made(4, 0)));
+        std::fs::write(kept::find(&one.folder, &trip(1)).unwrap().unwrap(), best.0.as_slice()).unwrap();
+        if !crashes {
+            one.visitors.end(false, one.now);
+            assert!(one.visitors.is_home(false), "off the portal");
+        }
+        one.crash();
+        one.crash();
+        assert_eq!(one.files().len(), 1, "the one that is as its owner has it is gone");
+        assert_eq!(kept::waits(&one.folder).unwrap(), "Mia's Spyro still has something to take home. It goes the next time you two play.");
+
+        // Somebody else asks, and then for one there is nothing of.
+        one.visitors.owed(trip(7), one.now);
+        one.visitors.owed(trip(2), one.now);
+        assert!(one.said() == [FromHost::Gone { trip: trip(7) }, FromHost::Gone { trip: trip(2) }]);
+
+        // An emulator has it open still.
+        let held = hold(&one.files()[0]);
+        one.visitors.owed(trip(1), one.now);
+        one.wait(200);
+        assert!(one.said().is_empty() && one.visitors.is_home(true), "it holds nobody up");
+        drop(held);
+        one.wait(200);
+        assert!(one.said() == [version(1, 1, true, &best)]);
+        one.wait(5_000);
+        assert!(one.said() == [version(1, 1, true, &best)], "again, until it is kept");
+        one.crash();
+        assert_eq!(one.files().len(), 1);
+        one.visitors.owed(trip(1), one.now);
+        one.have(1, 1);
+        assert!(one.said().last() == Some(&FromHost::Gone { trip: trip(1) }));
+        assert!(one.all_files().is_empty() && kept::waits(&one.folder).is_none());
+    }
+}
+
+/// The host's disk writes nothing more: a figure doesn't come in, and one
+/// that is in isn't let go of on a word that couldn't be noted.
+#[test]
+fn a_disk_that_refuses_to_write_loses_nothing_here() {
+    let mut one = Try::new("full");
+    let figure = bytes(made(4, 0));
+    let (folder, aside) = (one.folder.clone(), one.folder.with_extension("aside"));
+    std::fs::rename(&folder, &aside).unwrap();
+    std::fs::write(&folder, "in the way").unwrap();
+    one.put(1, &figure);
+    assert_eq!(one.answer(), Err(Why::Failed));
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&aside, &folder).unwrap();
+
+    one.put(2, &figure);
+    let better = played(&figure, 1);
+    one.game_writes(&better);
+    one.said();
+    one.visitors.off(&trip(2), one.now);
+    let note = one.files()[0].with_extension("json");
+    let mut rights = std::fs::metadata(&note).unwrap().permissions();
+    rights.set_readonly(true);
+    std::fs::set_permissions(&note, rights.clone()).unwrap();
+    one.said();
+    one.have(2, 1);
+    assert!(one.files().len() == 1 && one.said().is_empty());
+    #[allow(clippy::permissions_set_readonly_false)]
+    rights.set_readonly(false);
+    std::fs::set_permissions(&note, rights).unwrap();
+    one.wait(5_000);
+    assert!(one.said() == [version(2, 1, true, &better)], "so it is said again");
+    one.have(2, 1);
+    assert!(one.files().is_empty());
+}
+
+/// The emulator never says that it took the figure. It counts as the
+/// friend's, what it earns goes home, and it is asked for until it is off.
+#[test]
+fn one_that_may_be_on_comes_off_again_with_what_it_earned() {
+    let mut one = Try::new("maybe");
+    let figure = bytes(made(4, 0));
+    *one.portal.trouble() = Trouble { silent: true, holds_on: 45 };
+    one.put(1, &figure);
+    assert_eq!(one.answer(), Ok(1));
+    one.game_writes(&played(&figure, 3));
+    for _ in 0..40 {
+        one.wait(500);
+    }
+    assert!(one.said() == [version(1, 1, false, &played(&figure, 3))]);
+    assert_eq!(one.portal.all().len(), 2);
+    one.visitors.end(false, one.now);
+    assert!(!one.visitors.is_home(false), "not over while it is on");
+    for _ in 0..20 {
+        one.wait(2_500);
+    }
+    assert_eq!(one.portal.all().len(), 1);
+    assert!(one.said().first() == Some(&version(1, 2, true, &played(&figure, 3))));
 }

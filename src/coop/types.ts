@@ -98,10 +98,11 @@ export interface Slot {
 export type FromFriend =
   | { t: "hello"; v: number; name: string }
   | { t: "ping"; n: number; at: number }
-  | { t: "put"; ask: number; figure: string }
+  | { t: "put"; ask: number; trip: string; figure: string }
   | { t: "make"; ask: number; id: number; variant: number }
-  | { t: "off"; slot: number }
-  | { t: "have"; slot: number; version: number }
+  | { t: "off"; trip: string }
+  | { t: "have"; trip: string; version: number }
+  | { t: "owed"; trip: string }
   | { t: "ask-turn" }
   | { t: "give-back" }
   | { t: "delay"; ms: number }
@@ -110,7 +111,7 @@ export type FromFriend =
   | { t: "bye" };
 
 export type FromHost =
-  | { t: "welcome"; v: number; name: string; console: Console; title_id: string; title: string }
+  | { t: "welcome"; v: number; pc: string; name: string; console: Console; title_id: string; title: string }
   | { t: "plays"; way: Way; figures: boolean }
   | { t: "pong"; n: number; at: number; host_at: number }
   | { t: "phase"; now: Phase }
@@ -119,7 +120,8 @@ export type FromHost =
   | { t: "characters"; part: number; of: number; list: { name: string; id: number; variant: number }[] }
   | { t: "done"; ask: number; slot: number }
   | { t: "no"; ask: number; why: Why }
-  | { t: "version"; slot: number; version: number; last: boolean; figure: string }
+  | { t: "version"; trip: string; version: number; last: boolean; figure: string }
+  | { t: "gone"; trip: string }
   | { t: "made"; ask: number; figure: string }
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }

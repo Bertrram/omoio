@@ -2,6 +2,7 @@
 //! host's.
 
 use super::*;
+use crate::coop::visitors::tests::trip;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 
@@ -73,7 +74,7 @@ impl Try {
     fn ready() -> Try {
         let mut one = Try::linked(None);
         one.setup(1);
-        one.hears(FromHost::Welcome { v: VERSION, name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() });
+        one.hears(welcome());
         one.hears(FromHost::Plays { way: Way::Turns, figures: false });
         one
     }
@@ -265,6 +266,10 @@ fn the_page_can_pass_on_nothing_but_the_hosts_words() {
     assert!(one.state() == before);
 }
 
+fn welcome() -> FromHost {
+    FromHost::Welcome { v: VERSION, pc: trip(9), name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() }
+}
+
 /// One figure is with the host, in slot 1.
 fn brought(name: &str) -> (Try, std::path::PathBuf) {
     use crate::core::figure_data::tests::made;
@@ -274,6 +279,8 @@ fn brought(name: &str) -> (Try, std::path::PathBuf) {
     std::fs::write(&path, made(4, 0)).unwrap();
     let mut one = Try::ready();
     one.friend.trip = Some(Trip::new(data.clone()));
+    one.hears(welcome());
+    one.said();
     one.tell(Told::Put(path.clone()));
     assert!(one.friend.trip.as_ref().unwrap().is_home(), "not offered in this game");
     one.hears(FromHost::Plays { way: Way::Two, figures: true });
@@ -295,11 +302,13 @@ fn leaving_waits_until_everything_is_home() {
     let (mut one, data) = brought("leaves");
     let (done, ended) = channel();
     one.tell(Told::End(done));
-    assert!(one.said() == [FromFriend::Off { slot: 1 }] && ended.try_recv().is_err());
+    let [FromFriend::Off { trip }] = &one.said()[..] else { panic!("not asked back") };
+    let trip = trip.clone();
+    assert!(ended.try_recv().is_err());
     let mut better = made(4, 0);
     better[0x80] = 5;
-    one.hears(FromHost::Version { slot: 1, version: 1, last: true, figure: Bytes(Box::new(better)) });
-    assert!(one.said() == [FromFriend::Have { slot: 1, version: 1 }, FromFriend::Bye {}]);
+    one.hears(FromHost::Version { trip: trip.clone(), version: 1, last: true, figure: Bytes(Box::new(better)) });
+    assert!(one.said() == [FromFriend::Have { trip, version: 1 }, FromFriend::Bye {}]);
     assert!(one.friend.over && ended.try_recv().is_ok());
     assert_eq!(std::fs::read(data.join("figures").join("Bash.sky")).unwrap(), better);
 
@@ -331,7 +340,7 @@ fn what_was_not_answered_is_said_again_on_a_new_connection() {
     one.tell(Told::Put(other));
     one.said();
     one.setup(2);
-    one.hears(FromHost::Welcome { v: VERSION, name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() });
+    one.hears(welcome());
     assert!(matches!(one.said()[..], [FromFriend::Hello { .. }, FromFriend::Put { ask: 2, .. }]));
     let _ = std::fs::remove_dir_all(data);
 }

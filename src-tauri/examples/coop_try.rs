@@ -904,17 +904,17 @@ impl Play {
         };
         match words::from_friend(text) {
             Some(FromFriend::Hello { .. }) => {
-                say(FromHost::Welcome { v: words::VERSION, name: self.name.as_str().into(), console: Console::WiiU, title_id: String::new(), title: "Test picture".into() });
+                say(FromHost::Welcome { v: words::VERSION, pc: words::Bytes(Box::new([0; 16])), name: self.name.as_str().into(), console: Console::WiiU, title_id: String::new(), title: "Test picture".into() });
                 say(FromHost::Plays { way: turns::Way::Two, figures: false });
                 say(FromHost::Phase { now: Phase::Playing });
             }
             Some(FromFriend::Ping { n, at }) => say(FromHost::Pong { n, at, host_at: now_us() }),
-            Some(FromFriend::Put { ask, figure }) => {
+            Some(FromFriend::Put { ask, trip, figure }) => {
                 host.figures += 1;
                 let version = host.figures;
                 say(FromHost::Done { ask, slot: 1 });
                 say(FromHost::Portal { slots: vec![Slot { slot: 1, owner: Owner::Friend, id: 0, variant: 0, name: "Test figure".into() }] });
-                say(FromHost::Version { slot: 1, version, last: false, figure });
+                say(FromHost::Version { trip, version, last: false, figure });
             }
             Some(FromFriend::Off { .. }) => say(FromHost::Portal { slots: Vec::new() }),
             Some(FromFriend::Make { ask, .. }) => say(FromHost::No { ask, why: Why::Failed }),

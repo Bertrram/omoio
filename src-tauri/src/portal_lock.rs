@@ -21,8 +21,9 @@ pub struct Portal {
     /// What the friend is called whose figures are among them.
     pub friend: String,
     /// The portal is a duel's, for the figures Omoio lends for it (coop/lender.rs),
-    /// and nobody else puts any on or takes any off.
-    pub lent: bool,
+    /// and nobody else puts any on or takes any off. The lender's number, since
+    /// only the one it was given to gives it back.
+    pub lent: Option<u64>,
 }
 
 static PORTAL: Mutex<Option<Portal>> = Mutex::new(None);
@@ -42,6 +43,8 @@ pub fn with<T>(pid: u32, what: impl FnOnce(&mut Portal) -> T) -> T {
     what(portal)
 }
 
+const STILL_ON: &str = "That figure is still on the portal. Try again.";
+
 const LENT: &str = "A duel is on. End it to use your own Skylanders.";
 
 impl Portal {
@@ -58,26 +61,34 @@ impl Portal {
         names
     }
 
-    /// Puts a figure in `slot` with `put`, which has the emulator do it.
+    /// Puts a figure in `slot` with `put`, which has the emulator do it. After
+    /// an error it is still noted: the emulator may have taken it and only its
+    /// answer be missing, so it has to be taken off like any other.
     pub fn put(&mut self, slot: usize, placed: Placed, put: impl FnOnce() -> Result<Vec<String>, String>) -> Result<Vec<String>, String> {
         let_the_portal_settle();
+        self.slots.put(slot, placed);
         let names = put();
         self.keep(&names);
-        if names.is_ok() {
-            self.slots.put(slot, placed);
-        }
         names
     }
 
-    /// Empties `slot` with `clear`.
+    /// Empties `slot` with `clear`. It is empty only when the emulator says so.
     pub fn clear(&mut self, slot: usize, clear: impl FnOnce() -> Result<Vec<String>, String>) -> Result<Vec<String>, String> {
         let names = clear();
         came_off();
         self.keep(&names);
+        if names.as_ref().is_ok_and(|names| names.get(slot).is_some_and(|name| !name.is_empty())) {
+            return Err(STILL_ON.to_string());
+        }
         if names.is_ok() {
             self.slots.off(slot);
         }
         names
+    }
+
+    /// Whether anything is in `slot`, or may be.
+    pub fn may_hold(&self, slot: usize) -> bool {
+        self.slots.at(slot).is_some() || self.on.get(slot).is_some_and(|name| !name.is_empty())
     }
 
     fn is_friends(&self, slot: usize) -> bool {
@@ -86,7 +97,7 @@ impl Portal {
 
     /// Why the host can't put a figure of `kind` in `slot`, if they can't.
     fn turns_away(&self, slot: usize, kind: Kind) -> Option<String> {
-        if self.lent {
+        if self.lent.is_some() {
             return Some(LENT.to_string());
         }
         let friend = &self.friend;
@@ -120,8 +131,18 @@ pub fn host_puts(
     })
 }
 
+/// Where a figure of the friend's is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct On {
+    pub slot: usize,
+    /// `false` when the emulator didn't say, and didn't empty the slot either.
+    /// It counts as on, for the friend, until it has.
+    pub sure: bool,
+}
+
 /// Puts a friend's figure on wherever there is room, and says where. The
-/// three have the emulator read its portal, empty a slot and fill one.
+/// three have the emulator read its portal, empty a slot and fill one. With
+/// an error the figure isn't on.
 pub fn friend_puts(
     pid: u32,
     friend: &str,
@@ -129,9 +150,9 @@ pub fn friend_puts(
     read: impl FnOnce() -> Result<Vec<String>, String>,
     clear: impl Fn(usize) -> Result<Vec<String>, String>,
     load: impl FnOnce(usize) -> Result<Vec<String>, String>,
-) -> Result<usize, Why> {
+) -> Result<On, Why> {
     with(pid, |portal| {
-        if portal.lent {
+        if portal.lent.is_some() {
             return Err(Why::DuelOn);
         }
         portal.friend = friend.to_string();
@@ -140,17 +161,22 @@ pub fn friend_puts(
         for slot in choice.off_first {
             portal.clear(slot, || clear(slot)).map_err(|_| Why::Failed)?;
         }
-        let names = portal.put(choice.slot, placed, || load(choice.slot)).map_err(|_| Why::Failed)?;
-        if names.get(choice.slot).is_none_or(|name| name.is_empty()) {
-            portal.slots.off(choice.slot);
-            return Err(Why::Failed);
+        let slot = choice.slot;
+        let names = portal.put(slot, placed, || load(slot));
+        if names.is_ok_and(|names| names.get(slot).is_some_and(|name| !name.is_empty())) {
+            return Ok(On { slot, sure: true });
         }
-        Ok(choice.slot)
+        // An emulator does what it is asked in order, so one that says the
+        // slot is empty now has nothing left to put there.
+        match portal.clear(slot, || clear(slot)) {
+            Ok(_) => Err(Why::Failed),
+            Err(_) => Ok(On { slot, sure: false }),
+        }
     })
 }
 
 pub fn clears(pid: u32, slot: usize, clear: impl FnOnce() -> Result<Vec<String>, String>) -> Result<Vec<String>, String> {
-    with(pid, |portal| if portal.lent { Err(LENT.to_string()) } else { portal.clear(slot, clear) })
+    with(pid, |portal| if portal.lent.is_some() { Err(LENT.to_string()) } else { portal.clear(slot, clear) })
 }
 
 /// What is on the portal as the host's menu says it: a friend's figure under
@@ -186,7 +212,8 @@ pub struct Guest {
 /// other commands give too, under the friend's name.
 #[tauri::command]
 pub async fn portal_guests() -> Vec<Guest> {
-    let guests = |portal: &Portal| portal.slots.of(Owner::Friend).into_iter().map(|(slot, placed)| Guest { slot, id: placed.id, variant: placed.variant }).collect();
+    let on = |portal: &Portal, slot: usize| portal.on.get(slot).is_some_and(|name| !name.is_empty());
+    let guests = move |portal: &Portal| portal.slots.of(Owner::Friend).into_iter().filter(|(slot, _)| on(portal, *slot)).map(|(slot, placed)| Guest { slot, id: placed.id, variant: placed.variant }).collect();
     tauri::async_runtime::spawn_blocking(move || lock().as_ref().map(guests).unwrap_or_default()).await.unwrap_or_default()
 }
 
@@ -195,10 +222,13 @@ pub(crate) mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
 
-    /// There is one portal in a process, so its tests take turns.
+    /// There is one portal in a process, so its tests take turns, each with a
+    /// new one.
     pub fn alone() -> MutexGuard<'static, ()> {
         static ONE: Mutex<()> = Mutex::new(());
-        ONE.lock().unwrap_or_else(PoisonError::into_inner)
+        let turn = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        *lock() = None;
+        turn
     }
 
     /// The host's menu picks a slot it believes is free while a friend's
@@ -240,7 +270,7 @@ pub(crate) mod tests {
             });
             start.wait();
             let mine = host_puts(pid, 1, Path::new("mine"), Some([5, 0]), || fill(&emulator, 1, "Terrafin"));
-            let slot = friend.join().unwrap().unwrap();
+            let slot = friend.join().unwrap().unwrap().slot;
             match mine {
                 Ok(_) => {
                     assert_ne!(slot, 1);
@@ -258,7 +288,7 @@ pub(crate) mod tests {
 
         // What each of them is told of it.
         let placed = Placed { owner: Owner::Friend, file: "theirs".into(), id: 210, variant: 0, kind: Kind::Trap };
-        let slot = friend_puts(pid, "Mia", placed, || Ok(emulator.lock().unwrap().clone()), |slot| empty(&emulator, slot), |slot| fill(&emulator, slot, "Trap")).unwrap();
+        let slot = friend_puts(pid, "Mia", placed, || Ok(emulator.lock().unwrap().clone()), |slot| empty(&emulator, slot), |slot| fill(&emulator, slot, "Trap")).unwrap().slot;
         let names = emulator.lock().unwrap().clone();
         assert_eq!(as_shown(names.clone())[..=slot], ["Spyro", "Mia's Trap"]);
         assert_eq!(as_logged(&names)[slot], "a friend's figure");
@@ -269,12 +299,44 @@ pub(crate) mod tests {
         assert!(host_puts(pid, 5, Path::new("mine"), Some([211, 0]), || fill(&emulator, 5, "Other trap")).is_ok());
 
         // Nobody touches the portal while a duel has it.
-        with(pid, |portal| portal.lent = true);
+        with(pid, |portal| portal.lent = Some(1));
         let placed = Placed { owner: Owner::Friend, file: "theirs".into(), id: 4, variant: 0, kind: Kind::Character };
         let theirs = friend_puts(pid, "Mia", placed, || panic!("read"), |_| panic!("cleared"), |_| panic!("filled"));
         assert_eq!(theirs, Err(Why::DuelOn));
         assert_eq!(host_puts(pid, 6, Path::new("mine"), Some([5, 0]), || panic!("filled")).unwrap_err(), LENT);
         assert_eq!(clears(pid, 0, || panic!("cleared")).unwrap_err(), LENT);
-        with(pid, |portal| portal.lent = false);
+        with(pid, |portal| portal.lent = None);
+    }
+
+    /// The emulator takes the figure and its answer doesn't come, or the read
+    /// after it fails (`NoAnswer`, backends/portal_ipc.rs).
+    #[test]
+    fn a_figure_that_went_on_without_a_word_is_taken_off_or_still_counts_as_the_friends() {
+        let _alone = alone();
+        let pid = std::process::id() ^ 1;
+        let placed = || Placed { owner: Owner::Friend, file: "theirs".into(), id: 4, variant: 0, kind: Kind::Character };
+        let emulator = Mutex::new(vec!["Spyro".to_string(), String::new(), String::new()]);
+        let on = || emulator.lock().unwrap().clone();
+        let takes = |slot: usize| {
+            emulator.lock().unwrap()[slot] = "Bash".into();
+            Err("no answer".to_string())
+        };
+        let clears = |slot: usize| {
+            emulator.lock().unwrap()[slot].clear();
+            Ok(on())
+        };
+        assert_eq!(friend_puts(pid, "Mia", placed(), || Ok(on()), clears, takes), Err(Why::Failed));
+        assert_eq!(on(), ["Spyro", "", ""], "not on, as the friend is told");
+
+        // It doesn't answer that either.
+        let put = friend_puts(pid, "Mia", placed(), || Ok(on()), |_| Err("no answer".into()), takes);
+        assert_eq!(put, Ok(On { slot: 1, sure: false }));
+        let names = with(pid, |portal| portal.read(|| Ok(on()))).unwrap();
+        assert_eq!(as_shown(names)[1], "Mia's Bash", "never the host's own");
+        // An emulator that says it did, and didn't.
+        assert!(with(pid, |portal| portal.clear(1, || Ok(on()))).is_err());
+        assert!(with(pid, |portal| portal.slots.at(1).is_some()));
+        assert!(with(pid, |portal| portal.clear(1, || clears(1))).is_ok());
+        assert!(with(pid, |portal| portal.slots.at(1).is_none()));
     }
 }

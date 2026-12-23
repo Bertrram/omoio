@@ -21,6 +21,8 @@ pub const FROM_HOST: usize = 16 * 1024;
 #[derive(Clone, PartialEq, Eq)]
 pub struct Bytes<const N: usize>(pub Box<[u8; N]>);
 
+/// The name one trip of a figure to the host goes by, and a PC's own.
+pub type Bytes16 = Bytes<16>;
 /// A figure.
 pub type Bytes1024 = Bytes<1024>;
 /// A step of a duel (duel_link.rs).
@@ -63,14 +65,19 @@ pub enum FromFriend {
     Hello { v: u16, name: String },
     /// `at` is the friend's clock in microseconds, given back in the `Pong`.
     Ping { n: u32, at: u64 },
-    /// Puts a figure of the friend's own on the portal.
-    Put { ask: u32, figure: Bytes1024 },
+    /// Puts a figure of the friend's own on the portal. `trip` is what it goes
+    /// by from here until the host has nothing of it any more, in this session
+    /// or a later one. Nobody else knows it, so nobody else can ask for it.
+    Put { ask: u32, trip: Bytes16, figure: Bytes1024 },
     /// Asks for a new figure of a character, for the friend to keep.
     Make { ask: u32, id: u16, variant: u16 },
-    /// Takes the friend's figure off a slot.
-    Off { slot: u8 },
-    /// The version of the figure in a slot that the friend has kept.
-    Have { slot: u8, version: u32 },
+    /// Takes the friend's figure off.
+    Off { trip: Bytes16 },
+    /// The version of a figure that the friend has kept.
+    Have { trip: Bytes16, version: u32 },
+    /// Asks for what is left of a trip in an earlier session. The answer is
+    /// its last `Version`, or `Gone`.
+    Owed { trip: Bytes16 },
     /// Asks the host for the controller, in `Way::Turns`.
     AskTurn {},
     /// Gives it back.
@@ -90,7 +97,9 @@ pub enum FromFriend {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum FromHost {
-    Welcome { v: u16, name: String, console: Console, title_id: String, title: String },
+    /// `pc` is the same each time the friend meets this host, so they know
+    /// where to ask for what they are owed.
+    Welcome { v: u16, pc: Bytes16, name: String, console: Console, title_id: String, title: String },
     /// How the two play, said right after `Welcome`. `figures` is whether the
     /// friend can put figures of their own on, which is never in `Way::Turns`.
     Plays { way: Way, figures: bool },
@@ -109,7 +118,9 @@ pub enum FromHost {
     No { ask: u32, why: Why },
     /// The friend's figure as the game has just written it. `last` once it is
     /// off the portal.
-    Version { slot: u8, version: u32, last: bool, figure: Bytes1024 },
+    Version { trip: Bytes16, version: u32, last: bool, figure: Bytes1024 },
+    /// Nothing of this trip is on the host's PC any more.
+    Gone { trip: Bytes16 },
     Made { ask: u32, figure: Bytes1024 },
     Duel { b: Bytes256 },
     Swap { code: String },
@@ -190,13 +201,16 @@ mod tests {
         let b64 = STANDARD.encode(figure().0.as_slice());
         let step = STANDARD.encode([7; 256]);
         let duel = || Bytes(Box::new([7; 256]));
+        let trip = || Bytes(Box::new([5; 16]));
+        let t64 = STANDARD.encode([5; 16]);
         for (word, json) in [
             (FromFriend::Hello { v: 1, name: "Mia".into() }, r#"{"t":"hello","v":1,"name":"Mia"}"#.to_string()),
             (FromFriend::Ping { n: 3, at: 9 }, r#"{"t":"ping","n":3,"at":9}"#.to_string()),
-            (FromFriend::Put { ask: 4, figure: figure() }, format!(r#"{{"t":"put","ask":4,"figure":"{b64}"}}"#)),
+            (FromFriend::Put { ask: 4, trip: trip(), figure: figure() }, format!(r#"{{"t":"put","ask":4,"trip":"{t64}","figure":"{b64}"}}"#)),
             (FromFriend::Make { ask: 5, id: 16, variant: 0x1801 }, r#"{"t":"make","ask":5,"id":16,"variant":6145}"#.to_string()),
-            (FromFriend::Off { slot: 2 }, r#"{"t":"off","slot":2}"#.to_string()),
-            (FromFriend::Have { slot: 2, version: 8 }, r#"{"t":"have","slot":2,"version":8}"#.to_string()),
+            (FromFriend::Off { trip: trip() }, format!(r#"{{"t":"off","trip":"{t64}"}}"#)),
+            (FromFriend::Have { trip: trip(), version: 8 }, format!(r#"{{"t":"have","trip":"{t64}","version":8}}"#)),
+            (FromFriend::Owed { trip: trip() }, format!(r#"{{"t":"owed","trip":"{t64}"}}"#)),
             (FromFriend::AskTurn {}, r#"{"t":"ask-turn"}"#.to_string()),
             (FromFriend::GiveBack {}, r#"{"t":"give-back"}"#.to_string()),
             (FromFriend::Delay { ms: 62 }, r#"{"t":"delay","ms":62}"#.to_string()),
@@ -211,8 +225,8 @@ mod tests {
         let spyro = Character { name: "Spyro".into(), id: 16, variant: 0 };
         for (word, json) in [
             (
-                FromHost::Welcome { v: 1, name: "Bertram".into(), console: Console::WiiU, title_id: "10139200".into(), title: "SWAP Force".into() },
-                r#"{"t":"welcome","v":1,"name":"Bertram","console":"wiiu","title_id":"10139200","title":"SWAP Force"}"#.to_string(),
+                FromHost::Welcome { v: 1, pc: trip(), name: "Bertram".into(), console: Console::WiiU, title_id: "10139200".into(), title: "SWAP Force".into() },
+                format!(r#"{{"t":"welcome","v":1,"pc":"{t64}","name":"Bertram","console":"wiiu","title_id":"10139200","title":"SWAP Force"}}"#),
             ),
             (FromHost::Pong { n: 3, at: 9, host_at: 11 }, r#"{"t":"pong","n":3,"at":9,"host_at":11}"#.to_string()),
             (FromHost::Phase { now: Phase::Menu }, r#"{"t":"phase","now":"menu"}"#.to_string()),
@@ -224,9 +238,10 @@ mod tests {
             (FromHost::Done { ask: 4, slot: 1 }, r#"{"t":"done","ask":4,"slot":1}"#.to_string()),
             (FromHost::No { ask: 4, why: Why::HostsTrap }, r#"{"t":"no","ask":4,"why":"hosts-trap"}"#.to_string()),
             (
-                FromHost::Version { slot: 1, version: 8, last: true, figure: figure() },
-                format!(r#"{{"t":"version","slot":1,"version":8,"last":true,"figure":"{b64}"}}"#),
+                FromHost::Version { trip: trip(), version: 8, last: true, figure: figure() },
+                format!(r#"{{"t":"version","trip":"{t64}","version":8,"last":true,"figure":"{b64}"}}"#),
             ),
+            (FromHost::Gone { trip: trip() }, format!(r#"{{"t":"gone","trip":"{t64}"}}"#)),
             (FromHost::Made { ask: 5, figure: figure() }, format!(r#"{{"t":"made","ask":5,"figure":"{b64}"}}"#)),
             (FromHost::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromHost::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
@@ -239,7 +254,7 @@ mod tests {
 
     #[test]
     fn anything_else_is_nothing() {
-        let sized = |length: usize| format!(r#"{{"t":"put","ask":1,"figure":"{}"}}"#, STANDARD.encode(vec![0; length]));
+        let sized = |length: usize| format!(r#"{{"t":"put","ask":1,"trip":"{}","figure":"{}"}}"#, STANDARD.encode([5; 16]), STANDARD.encode(vec![0; length]));
         assert!(from_friend(&sized(1024)).is_some());
         for json in [
             String::new(),
@@ -247,11 +262,12 @@ mod tests {
             "[]".into(),
             r#"{"t":"shell","run":"cmd"}"#.into(),
             r#"{"t":"bye","x":1}"#.into(),
-            r#"{"t":"off","slot":1,"file":"..\x"}"#.into(),
-            r#"{"t":"off","slot":256}"#.into(),
-            r#"{"t":"off","slot":-1}"#.into(),
+            r#"{"t":"off","trip":"BQUFBQUFBQUFBQUFBQUFBQ==","file":"..\x"}"#.into(),
+            r#"{"t":"off","trip":"..\x"}"#.into(),
+            r#"{"t":"off","trip":"BQU="}"#.into(),
+            r#"{"t":"have","trip":"BQUFBQUFBQUFBQUFBQUFBQ==","version":-1}"#.into(),
             r#"{"t":"off"}"#.into(),
-            r#"{"t":"put","ask":1,"figure":"not base64"}"#.into(),
+            r#"{"t":"put","ask":1,"trip":"BQUFBQUFBQUFBQUFBQUFBQ==","figure":"not base64"}"#.into(),
             sized(0),
             sized(1023),
             sized(1025),
@@ -269,7 +285,7 @@ mod tests {
     /// The largest thing a friend says has to fit in what the host reads.
     #[test]
     fn a_figure_and_the_longest_code_fit() {
-        let put = FromFriend::Put { ask: u32::MAX, figure: figure() };
+        let put = FromFriend::Put { ask: u32::MAX, trip: Bytes(Box::new([255; 16])), figure: figure() };
         let swap = FromFriend::Swap { code: "x".repeat(407) };
         for word in [put, swap] {
             let json = serde_json::to_string(&word).unwrap();

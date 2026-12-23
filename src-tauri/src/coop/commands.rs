@@ -42,6 +42,13 @@ pub fn coop_state(app: AppHandle) -> CoopState {
     state(&app)
 }
 
+/// What is still on its way home from an earlier session, in words. It may
+/// have changed with each `coop` and each `coop-waits` event.
+#[tauri::command]
+pub async fn coop_waits(app: AppHandle) -> Result<Option<String>, String> {
+    aside(move || Ok(super::waits(&app))).await
+}
+
 /// What the friend would play this game with, or why they can't.
 #[tauri::command]
 pub async fn coop_check(app: AppHandle, title_id: String, way: Way) -> Result<Seat, String> {

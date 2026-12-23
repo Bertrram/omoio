@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::coop::meeting::HostSays;
+use crate::coop::visitors::tests::trip;
 use crate::core::coop::code::Router;
 use crate::core::coop::pad;
 use crate::core::pad_state::PadState;
@@ -51,8 +52,9 @@ impl Parts for Fake {
     fn figures(&mut self, friend: &str, job: Job) {
         self.did(match job {
             Job::Put { ask, .. } => format!("put {ask} of {friend}"),
-            Job::Off { slot } => format!("off {slot}"),
-            Job::Have { slot, version } => format!("have {slot} {version}"),
+            Job::Off { trip } => format!("off {}", trip.0[0]),
+            Job::Have { trip, version } => format!("have {} {version}", trip.0[0]),
+            Job::Owed { trip } => format!("owed {}", trip.0[0]),
             Job::Again => "again".into(),
             Job::End { stopping, hears } => format!("home, stopping {stopping}, hears {hears}"),
         });
@@ -99,6 +101,7 @@ impl Try {
 
     fn into(way: Way, game: Game) -> Try {
         let about = About {
+            pc: trip(9),
             me: Name::clean("Bertram"),
             console: Console::Wii,
             title_id: "ABCD01".into(),
@@ -710,10 +713,10 @@ fn brought() -> Try {
     one.arrives();
     one.did();
     one.said();
-    one.says(FromFriend::Put { ask: 1, figure: figure() });
+    one.says(FromFriend::Put { ask: 1, trip: trip(1), figure: figure() });
     assert!(one.said() == [FromHost::No { ask: 1, why: Why::GameEnded }] && one.did().is_empty(), "no game to put it in yet");
     one.tell(Told::Game(ON));
-    one.says(FromFriend::Put { ask: 2, figure: figure() });
+    one.says(FromFriend::Put { ask: 2, trip: trip(2), figure: figure() });
     assert!(one.did().contains(&"put 2 of Mia".to_string()), "by the name in the code");
     one
 }
@@ -724,12 +727,16 @@ fn what_a_friend_brings_is_turned_away_where_it_is_not_offered() {
         let mut one = Try::playing(way);
         one.did();
         one.said();
-        one.says(FromFriend::Put { ask: 1, figure: figure() });
+        one.says(FromFriend::Put { ask: 1, trip: trip(1), figure: figure() });
         one.says(FromFriend::Make { ask: 2, id: 16, variant: 0 });
-        one.says(FromFriend::Off { slot: 0 });
-        one.says(FromFriend::Have { slot: 0, version: 1 });
+        one.says(FromFriend::Off { trip: trip(0) });
+        one.says(FromFriend::Have { trip: trip(0), version: 1 });
         assert!(one.said() == [FromHost::No { ask: 1, why: Why::Failed }, FromHost::No { ask: 2, why: Why::Failed }]);
         assert!(one.did().is_empty());
+        // What is theirs from an earlier session is, whatever is played now.
+        one.says(FromFriend::Owed { trip: trip(5) });
+        one.says(FromFriend::Have { trip: trip(5), version: 1 });
+        assert_eq!(one.did(), ["owed 5", "have 5 1"]);
     }
 }
 
@@ -747,8 +754,8 @@ fn it_ends_once_what_the_friend_brought_is_home() {
         assert_eq!(one.did(), [format!("home, stopping {stopping}, hears true")]);
         assert!(one.state().step == Step::Ending && one.said().is_empty() && ended.try_recv().is_err());
         assert!(!one.presses(1), "the pad is at rest");
-        one.says(FromFriend::Put { ask: 3, figure: figure() });
-        one.says(FromFriend::Have { slot: 1, version: 4 });
+        one.says(FromFriend::Put { ask: 3, trip: trip(3), figure: figure() });
+        one.says(FromFriend::Have { trip: trip(1), version: 4 });
         assert_eq!(one.did(), ["have 1 4"], "nothing more comes in");
         one.tell(Told::FiguresHome);
         assert!(one.is_over() && one.said() == [FromHost::Bye { why }] && ended.try_recv().is_ok());

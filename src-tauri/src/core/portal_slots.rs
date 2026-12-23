@@ -31,7 +31,7 @@ pub struct Choice {
     pub off_first: Vec<usize>,
 }
 
-/// What Omoio put on, by slot. A figure it didn't put on isn't in here and
+/// What Omoio put on, or tried to, by slot. A figure it didn't put on isn't in here and
 /// counts as the host's.
 #[derive(Default)]
 pub struct Slots(BTreeMap<usize, Placed>);

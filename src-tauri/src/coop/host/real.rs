@@ -266,7 +266,7 @@ impl Parts for Real {
     }
 
     fn figures(&mut self, friend: &str, job: Job) {
-        if self.figures.is_none() && matches!(job, Job::Put { .. }) {
+        if self.figures.is_none() && matches!(job, Job::Put { .. } | Job::Owed { .. }) {
             let sent = self.sent.clone();
             let say = move |word: &FromHost| {
                 if let (Some(peer), Ok(text)) = (sent.peer(), serde_json::to_string(word)) {

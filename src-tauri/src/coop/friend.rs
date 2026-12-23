@@ -284,7 +284,7 @@ impl<P: Parts> Friend<P> {
                 let text = "You and your friend have different versions of Omoio. Update both, then try again.".into();
                 self.over(true, Some(Problem { text, can: Vec::new() }));
             }
-            FromHost::Welcome { console, title_id, title, .. } => {
+            FromHost::Welcome { pc, console, title_id, title, .. } => {
                 self.state.console = Some(console);
                 self.state.title = Some(title);
                 self.title_id = title_id;
@@ -293,7 +293,7 @@ impl<P: Parts> Friend<P> {
                     self.state.step = Step::Ready;
                     self.state.line = Some(Line::Good);
                 }
-                for word in self.trip.as_mut().map(Trip::again).unwrap_or_default() {
+                for word in self.trip.as_mut().map(|trip| trip.meet(&pc, &name)).unwrap_or_default() {
                     self.say(&word);
                 }
             }
