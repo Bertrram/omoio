@@ -3,6 +3,7 @@ import { setBigPicture, type Game } from "../api";
 import { letterBoard } from "../components/codeBoard";
 import { icon } from "../components/icons";
 import * as s from "../coop/session";
+import { BRING, brings } from "../coop/toyFigures";
 import { toyLine } from "../coop/toy";
 import { withButton } from "../coop/button";
 import * as w from "../coop/words";
@@ -45,6 +46,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     return made;
   };
   const said = () => (s.problemSaid() ? [line(s.problemSaid(), "bp-fr-said")] : []);
+  const waits = () => (s.waitsSaid() ? [line(s.waitsSaid(), "bp-fr-said")] : []);
   const cancel = () => button("cancel", "Cancel", s.cancel);
   const copy = (code: string) => {
     const made = button(
@@ -347,6 +349,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     return [
       line(s.holding() === "keys" ? w.TRY_KEYS : s.holding() === "none" && !pressed ? w.PLUG_IN : w.TRY_PAD),
       both,
+      ...(brings(now) ? [line(BRING)] : []),
       working(`Waiting for ${w.hostName(now)} to start the game`),
       actions(button("leave", "Leave", s.leave)),
     ];
@@ -408,9 +411,10 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
         page.append(
           line(s.visitSaid(), "bp-fr-lead"),
           ...(s.problem() ? [line(s.problem()!.text)] : []),
+          ...waits(),
           actions(button("close", w.JOIN, s.closeVisit, "primary")),
         );
-      } else if (step === "code") page.append(...code());
+      } else if (step === "code") page.append(...waits(), ...code());
       else if (step === "joining") page.append(working("Joining"), actions(cancel()));
       else if (step === "ready") page.append(...ownPad());
       else if (step === "playing") {
@@ -430,7 +434,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
       page.append(chips(STEPS, HOST_AT[step]), h("h2", "bp-fr-h", step === "seat" ? w.STEP.seat(chosen) : step === "let-in" ? w.STEP.letIn(now) : w.STEP[step]));
     }
     const body = { way, seat, invite, "let-in": letIn, pads, playing }[step];
-    page.append(...body(game));
+    page.append(...waits(), ...body(game));
     return page;
   }
   return screen;

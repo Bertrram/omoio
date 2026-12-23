@@ -15,11 +15,13 @@ import {
   coopSeated,
   coopSetName,
   coopState,
+  coopWaits,
   coopTurn,
   driverCancel,
   driverInstall,
   driverState,
   onCoop,
+  onCoopWaits,
   onDriver,
   padsConnected,
   type Game,
@@ -32,7 +34,7 @@ import { goneLine, visitedLine } from "./words";
 /// Rust says of the session, and what the player has chosen on the way there.
 /// Both draw from here, so a step begun in one goes on in the other.
 
-const NONE: CoopState = { side: null, step: "idle", asked: false, figures: false, friendPad: false, hostPad: false };
+const NONE: CoopState = { side: null, step: "idle", asked: false, figures: false, duels: false, friendPad: false, hostPad: false };
 
 let now: CoopState = NONE;
 /// When the time in `now.secondsLeft` is up, by this PC's clock.
@@ -72,6 +74,7 @@ let morePads = false;
 let visitedSince: number | undefined;
 let visited = "";
 let gone = "";
+let waits = "";
 /// The running game that keeps a place for a friend, by its id.
 let seated: string | null = null;
 /// A code is being asked for, which ends the one before it.
@@ -95,8 +98,10 @@ export const holding = () => holds;
 export const hasSecondPad = (): boolean => morePads;
 /// "You played … with …", after a visit.
 export const visitSaid = (): string => visited;
+/// What hasn't come home from an earlier session.
+export const waitsSaid = (): string => waits;
 /// The friend has gone while the host's game goes on.
-export const goneSaid = (): string => gone;
+export const goneSaid = (): string => (gone && waits ? `${gone} ${waits}` : gone);
 
 /// Whether a friend can be invited into the game that runs: it has a place
 /// for one, and nobody is in it or on the way.
@@ -182,12 +187,25 @@ function take(next: CoopState): void {
   if (next.step === "inviting" || inGame(next)) gone = "";
   // However it ended, no code is on its way any more.
   if (next.step === "idle" && was.step !== "idle" && hosting && !making) hosting.inviting = false;
-  if (next.step !== was.step) void lookAtSeat();
+  if (next.step !== was.step) {
+    void lookAtSeat();
+    void lookAtWaits();
+  }
   tell();
 }
 
 void onCoop(take);
 void coopState().then(take).catch(() => {});
+
+void onCoopWaits(() => void lookAtWaits());
+void lookAtWaits();
+
+async function lookAtWaits(): Promise<void> {
+  const found = (await coopWaits().catch(() => null)) ?? "";
+  if (found === waits) return;
+  waits = found;
+  tell();
+}
 
 async function lookAtSeat(): Promise<void> {
   const found = await coopSeated().catch(() => null);

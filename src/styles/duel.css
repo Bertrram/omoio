@@ -1,0 +1,183 @@
+/* A duel between two friends, in the portal menu on the host's PC and in the
+   friend's window. Both are read from a sofa. */
+
+.duel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  width: 100%;
+  min-height: 0;
+  padding: 2px;
+  overflow-y: auto;
+  scrollbar-color: var(--line2) transparent;
+  scrollbar-width: thin;
+}
+
+.duel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.duel-line {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.duel-more {
+  max-width: 76ch;
+  color: var(--mute);
+  font-size: 17px;
+}
+
+.duel-said {
+  color: var(--bad-text);
+  font-size: 17px;
+}
+
+/* ---- who has whom ---- */
+
+.duel-hands {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+}
+
+.duel-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2);
+  align-content: start;
+  align-items: baseline;
+  padding: var(--s4);
+  background: var(--raise);
+  border-radius: var(--r-l);
+}
+
+.duel-name {
+  overflow: hidden;
+  font-size: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duel-wins {
+  color: var(--mute);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.duel-row {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--s3);
+}
+
+.duel-card {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  max-width: 180px;
+  padding: var(--s2);
+  border: 2px solid transparent;
+  border-radius: var(--r);
+  text-align: center;
+}
+
+.duel-card.fights {
+  border-color: var(--brand-lit);
+}
+
+.duel-card-name {
+  max-width: 100%;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.duel-face {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: clamp(56px, 11vh, 104px);
+  aspect-ratio: 1;
+  color: var(--tint);
+}
+
+.duel-face > * {
+  grid-area: 1 / 1;
+}
+
+.duel-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.duel-face svg {
+  width: 56%;
+  height: 56%;
+}
+
+/* ---- what can be pressed ---- */
+
+.duel-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+
+.duel-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 48px;
+  padding: var(--s2) var(--s4);
+  background: var(--raise);
+  border: 2px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The highlight is where the focus is, so it is the focus ring too. */
+.duel-choice.sel,
+.duel-choice:focus-visible {
+  outline: none;
+  background: var(--raise2);
+  border-color: var(--focus);
+}
+
+.duel-choice:active {
+  background: var(--raise);
+}
+
+.duel-choice .duel-face {
+  width: 56px;
+}
+
+.duel-mark {
+  display: block;
+  width: 24px;
+  height: 24px;
+  color: var(--tint);
+}
+
+.duel-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Keeps its line, so the rest doesn't move as the time begins to run. */
+.duel-time {
+  min-height: 1.5em;
+  color: var(--warn);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}

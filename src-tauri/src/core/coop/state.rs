@@ -7,7 +7,9 @@
 
 use super::stopped;
 use super::turns::{Turn, Way};
+use super::words::Slot;
 use crate::core::console::Console;
+use crate::core::duel_table;
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -103,6 +105,12 @@ pub struct CoopState {
     pub asked: bool,
     /// The friend can bring figures of their own.
     pub figures: bool,
+    /// The host can offer a duel in the running game.
+    pub duels: bool,
+    /// The duel on the host's PC. The friend's page has its own over its
+    /// channel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duel: Option<DuelShown>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<Line>,
     /// From a press on the friend's pad to the picture that shows it.
@@ -116,6 +124,17 @@ pub struct CoopState {
     pub seconds_left: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<Problem>,
+}
+
+/// A duel, and what the host's portal is doing about it.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct DuelShown {
+    #[serde(flatten)]
+    pub table: duel_table::Shown,
+    /// The figures are on their way on. Always `false` on the friend's PC.
+    pub placing: bool,
+    /// What went wrong with that, in words.
+    pub said: Option<String>,
 }
 
 /// What Omoio tells the page with the host's picture in it.
@@ -133,6 +152,22 @@ pub enum ToPage {
     /// none once the controller is out. `opener` is the menu button's place
     /// on it, such as "Guide".
     Hands { family: Option<String>, opener: String },
+    /// The figures in the game, and which of them are this player's own: said
+    /// at each change. `said` is what came of the last thing asked.
+    Figures { on: Vec<Slot>, mine: Vec<Mine>, said: Option<String> },
+    /// The duel this player is in, said at each change, or none.
+    Duel { now: Option<Box<DuelShown>> },
+}
+
+/// One of this player's own figures while it is with the host.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Mine {
+    /// Its file here.
+    pub path: String,
+    /// Not there until the host has put it on.
+    pub slot: Option<u8>,
+    /// Asked back.
+    pub leaving: bool,
 }
 
 #[cfg(test)]
@@ -144,7 +179,7 @@ mod tests {
     fn the_pages_read_it_as_it_is_written() {
         assert_eq!(
             serde_json::to_string(&CoopState::default()).unwrap(),
-            r#"{"side":null,"step":"idle","asked":false,"figures":false,"friendPad":false,"hostPad":false}"#
+            r#"{"side":null,"step":"idle","asked":false,"figures":false,"duels":false,"friendPad":false,"hostPad":false}"#
         );
         let full = CoopState {
             side: Some(Who::Host),
@@ -160,12 +195,17 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&full).unwrap(),
-            r#"{"side":"host","step":"waiting","way":"turns","codeNote":"A","turn":"friend","asked":false,"figures":false,"line":"lost","delayMs":42,"friendPad":false,"hostPad":false,"secondsLeft":57,"problem":{"text":"B","can":["swap","long"]}}"#
+            r#"{"side":"host","step":"waiting","way":"turns","codeNote":"A","turn":"friend","asked":false,"figures":false,"duels":false,"line":"lost","delayMs":42,"friendPad":false,"hostPad":false,"secondsLeft":57,"problem":{"text":"B","can":["swap","long"]}}"#
         );
         let pad = ToPage::Pad { bytes: [0; 16] };
         assert_eq!(serde_json::to_string(&pad).unwrap(), r#"{"t":"pad","bytes":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"#);
         assert_eq!(serde_json::to_string(&ToPage::Menu {}).unwrap(), r#"{"t":"menu"}"#);
         let hands = ToPage::Hands { family: None, opener: "Guide".into() };
+        let mine = Mine { path: "a".into(), slot: None, leaving: false };
+        assert_eq!(
+            serde_json::to_string(&ToPage::Figures { on: Vec::new(), mine: vec![mine], said: None }).unwrap(),
+            r#"{"t":"figures","on":[],"mine":[{"path":"a","slot":null,"leaving":false}],"said":null}"#
+        );
         assert_eq!(serde_json::to_string(&hands).unwrap(), r#"{"t":"hands","family":null,"opener":"Guide"}"#);
     }
 }

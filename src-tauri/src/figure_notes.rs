@@ -4,7 +4,8 @@
 //! which game, whether it is a favourite, and its earlier copies. Omoio only
 //! moves, renames and copies the files. The emulator makes every figure.
 
-use crate::commands::{let_the_portal_settle, note_portal, running_emulator};
+use crate::commands::{note_portal, running_emulator};
+use crate::coop::away;
 use crate::core::figure_data;
 use crate::core::figure_notes::{Notes, Pair, Portal};
 use crate::core::figures::{self, Character, Kind};
@@ -179,6 +180,7 @@ fn is_free(figure: &Path) -> io::Result<bool> {
 #[tauri::command]
 pub fn rename_figure(app: AppHandle, path: String, name: String) -> Result<String, String> {
     let figure = saved(&app, &path)?;
+    away::is_here(&app, figure)?;
     let to = rename_in(&data_dir(&app)?, figure, &name)?;
     portal().renamed(&file_name(figure), &file_name(&to));
     Ok(to.to_string_lossy().into_owned())
@@ -243,6 +245,7 @@ pub struct Old {
 pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, character: Character) -> Result<StartedOver, String> {
     let (backend, pid) = running_emulator(&app)?;
     let figure = saved(&app, &path)?.to_path_buf();
+    away::is_here(&app, &figure)?;
     let name = stem(&figure);
     let made = portal_menu::made_list(&app).get(&file_name(&figure)).copied();
     let is_crystal = figures::kind(character.id) == Kind::Crystal;
@@ -261,9 +264,8 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
     let at = figure.clone();
     let done = tauri::async_runtime::spawn_blocking(move || {
         let make = |file: &Path| {
-            let_the_portal_settle();
             putting_on(pid, file);
-            backend.portal_create(pid, slot, &new, file)
+            crate::portal_lock::host_puts(pid, slot, file, Some([new.id, new.variant]), || backend.portal_create(pid, slot, &new, file))
         };
         start_over_in(&data, &at, &new, make, portal_menu::to_recycle_bin)
     })
@@ -279,6 +281,7 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
         portal_menu::used(&app, &path);
         put_on(&app, pid, slot, &figure, names);
     }
+    let names = names.map(crate::portal_lock::as_shown);
     Ok(StartedOver { path, names, old })
 }
 

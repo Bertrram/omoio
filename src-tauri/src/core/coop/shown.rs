@@ -5,6 +5,8 @@
 use super::turns::Way;
 use crate::core::catalogue::same_game;
 use crate::core::console::Console;
+use crate::core::duel_draw::{Format, Terms};
+use crate::core::figures;
 use serde::Serialize;
 
 /// What is offered: one line here switches it on in the game's page and in
@@ -15,8 +17,15 @@ pub const SHOWN: &[(Console, Way)] = &[];
 /// played, and the date as the interface shows it, "23 December 2026".
 pub const TRIED: &[(Console, &str, Way, &str)] = &[];
 
-/// Whether a friend can bring their own figures, in `Way::Two`.
-const OWN_FIGURES: bool = false;
+/// The consoles whose games a friend can bring their own figures to, in
+/// `Way::Two`. Each once a figure has gone to the host and come home with
+/// what it earned in a real game there.
+const OWN_FIGURES: &[Console] = &[];
+
+/// The games two friends can duel in, by console, in `Way::Two`. Each once a
+/// duel has been fought in it: the game took the figures Omoio lends, gave
+/// each player their own, and they were off and gone after it.
+const DUELS: &[(Console, figures::Game)] = &[];
 
 /// Shows every console and both ways in a debug build, to try one that isn't
 /// in `SHOWN` yet.
@@ -37,7 +46,15 @@ pub fn with_friend(console: Console, title: &str, portal: bool) -> Option<WithFr
     let all = cfg!(debug_assertions) && std::env::var_os(SHOW_ALL).is_some();
     let ways: Vec<Way> =
         [Way::Two, Way::Turns].into_iter().filter(|&way| all || SHOWN.contains(&(console, way))).collect();
-    offered(ways, TRIED, console, title, OWN_FIGURES && portal)
+    offered(ways, TRIED, console, title, (all || OWN_FIGURES.contains(&console)) && portal)
+}
+
+/// The game a duel is played in here, or `None` where there is no duel.
+/// `portal` as in `with_friend`.
+pub fn duels(console: Console, title: &str, way: Way, portal: bool) -> Option<figures::Game> {
+    let all = cfg!(debug_assertions) && std::env::var_os(SHOW_ALL).is_some();
+    let game = figures::game_from_title(title).filter(|&game| portal && way == Way::Two && Terms::new(game, Format::TwoRandom).is_some())?;
+    (all || DUELS.contains(&(console, game))).then_some(game)
 }
 
 fn offered(

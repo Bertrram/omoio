@@ -2,10 +2,10 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 // The window with a friend's game in it may load only what is Omoio's own and
-// talk only to Omoio. The dev server puts styles in the page itself, so there
+// talk only to Omoio. Its pictures are the ones Omoio keeps on this PC. The dev server puts styles in the page itself, so there
 // it goes without.
 const VISIT_POLICY =
-  "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src asset: http://asset.localhost; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'";
 
 const page = (name: string) => fileURLToPath(new URL(`./src/${name}`, import.meta.url));
 

@@ -10,6 +10,7 @@ import { node } from "../menu/dom";
 import { store } from "../state";
 import { withButton } from "./button";
 import * as s from "./session";
+import { BRING, brings } from "./toyFigures";
 import { toyLine } from "./toy";
 import type { Way } from "./types";
 import * as w from "./words";
@@ -80,6 +81,11 @@ function saidLine(): HTMLElement[] {
   const made = line(s.problemSaid(), "fr-said");
   made.setAttribute("role", "alert");
   return [made];
+}
+
+/// What hasn't come home from the last time.
+function waitsLine(): HTMLElement[] {
+  return s.waitsSaid() ? [line(s.waitsSaid(), "fr-said")] : [];
 }
 
 interface Step {
@@ -398,7 +404,7 @@ function hostSteps(game: Game): HTMLElement[] {
     { title: w.STEP.letIn(now), body: step === "let-in" ? letInBody() : [] },
     { title: w.STEP.pads, body: step === "pads" ? padsBody(game) : [] },
   ];
-  const made = [steps(list, HOST_AT[step])];
+  const made = [...waitsLine(), steps(list, HOST_AT[step])];
   if (step === "playing") made.push(line(w.sessionLine(now, s.secondsLeft()), "fr-lead"));
   return made;
 }
@@ -423,6 +429,7 @@ function codeBody(): HTMLElement[] {
     code,
     ...(s.ownName() === null ? [field(w.NAME_ASK, s.typed.name, 24, (text) => (s.typed.name = text), go)] : []),
     ...(s.problemSaid() ? saidLine() : problem ? [line(problem.text, "fr-said")] : []),
+    ...waitsLine(),
     line(w.JOIN_NOTE),
     actions(button("Join", go, "solid")),
     line(`${w.SERVER_NOTE} ${w.BETA_NOTE}`, "fr-line quiet"),
@@ -439,6 +446,7 @@ function friendSteps(): HTMLElement[] {
     const problem = s.problem();
     done.append(node("h2", "", s.visitSaid()));
     if (problem) done.append(line(problem.text));
+    done.append(...waitsLine());
     done.append(actions(button(w.JOIN, s.closeVisit, "solid"), button("Close", () => (s.closeVisit(), store.setView("library")))));
     return [done];
   }
@@ -474,6 +482,7 @@ function friendSteps(): HTMLElement[] {
       body: [
         line(none && !pressed ? w.PLUG_IN : keys ? w.TRY_KEYS : w.TRY_PAD),
         pads,
+        ...(brings(now) ? [line(BRING, "fr-line quiet")] : []),
         working(`Waiting for ${w.hostName(now)} to start the game`),
         ...saidLine(),
         actions(button("Leave", s.leave)),

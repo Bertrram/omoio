@@ -1250,6 +1250,8 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
         let _moving = Marked::begin(&state.moving_saves);
         crate::auto_saves::take_owed(&app, false);
     }
+    // Any the game before still held open as it ended.
+    crate::duel_loans::tidy(&app);
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;
@@ -2800,8 +2802,8 @@ pub(crate) fn running_emulator(app: &AppHandle) -> Result<(&'static dyn crate::b
 pub async fn portal_figures(app: AppHandle) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
     let asked = std::time::Instant::now();
-    let names = tauri::async_runtime::spawn_blocking(move || backend.portal_figures(pid))
-        .await;
+    let read = move || crate::portal_lock::with(pid, |portal| portal.read(|| backend.portal_figures(pid)));
+    let names = tauri::async_runtime::spawn_blocking(read).await;
     // A slow read is a menu that lags as it opens, so the log a player sends
     // says how long it took (players saw the menu lag on Dolphin, October
     // 2026).
@@ -2817,7 +2819,7 @@ pub async fn portal_figures(app: AppHandle) -> Result<Vec<String>, String> {
     if let Ok(names) = &names {
         crate::figure_notes::read(pid, names);
     }
-    names
+    names.map(crate::portal_lock::as_shown)
 }
 
 /// When a figure last came off the portal.
@@ -2852,25 +2854,28 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 #[tauri::command]
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
+    crate::coop::away::is_here(&app, Path::new(&figure))?;
+    crate::duel_loans::turn_away(Path::new(&figure))?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
     crate::portal_menu::correct(&app, Path::new(&figure));
     crate::figure_notes::putting_on(pid, Path::new(&figure));
     let path = figure.clone();
+    let character = crate::portal_menu::character_of(&app, Path::new(&figure));
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || {
-        let_the_portal_settle();
-        backend.portal_load(pid, slot, Path::new(&path))
+        let file = Path::new(&path);
+        crate::portal_lock::host_puts(pid, slot, file, character, || backend.portal_load(pid, slot, file))
     })
     .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
-    let which = crate::portal_menu::in_log(crate::portal_menu::character_of(&app, Path::new(&figure)));
+    let which = crate::portal_menu::in_log(character);
     note_portal(&app, &format!("put {which} on slot {slot}"), asked, &names);
     let names = names?;
     crate::figure_notes::put_on(&app, pid, slot, Path::new(&figure), &names);
     crate::portal_menu::used(&app, &figure);
-    Ok(names)
+    Ok(crate::portal_lock::as_shown(names))
 }
 
 /// The user's figure files, the ones used lately first. With `playable`, only
@@ -3089,8 +3094,8 @@ pub async fn portal_create(
     let made = character.clone();
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || {
-        let_the_portal_settle();
-        backend.portal_create(pid, slot, &character, &path)
+        let numbers = Some([character.id, character.variant]);
+        crate::portal_lock::host_puts(pid, slot, &path, numbers, || backend.portal_create(pid, slot, &character, &path))
     })
     .await;
     // Even when the errand panicked, so the game is let hear again.
@@ -3108,7 +3113,7 @@ pub async fn portal_create(
     crate::figure_notes::put_on(&app, pid, slot, &file, &names);
     let path = file.to_string_lossy().into_owned();
     crate::portal_menu::used(&app, &path);
-    Ok(Made { names, path })
+    Ok(Made { names: crate::portal_lock::as_shown(names), path })
 }
 
 /// The pad button that opens the portal menu, as a place on the pad.
@@ -3126,9 +3131,8 @@ pub fn set_portal_button(app: AppHandle, button: String) -> Result<(), String> {
 pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
     let asked = std::time::Instant::now();
-    let names = tauri::async_runtime::spawn_blocking(move || backend.portal_clear(pid, slot))
-        .await;
-    came_off();
+    let clear = move || crate::portal_lock::clears(pid, slot, || backend.portal_clear(pid, slot));
+    let names = tauri::async_runtime::spawn_blocking(clear).await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
@@ -3136,7 +3140,7 @@ pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, St
     if names.is_ok() {
         crate::figure_notes::took_off(pid, slot);
     }
-    names
+    names.map(crate::portal_lock::as_shown)
 }
 
 /// Writes down a change on the portal, with how long it took and what the
@@ -3147,7 +3151,7 @@ pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, St
 pub(crate) fn note_portal(app: &AppHandle, what: &str, asked: std::time::Instant, names: &Result<Vec<String>, String>) {
     let answer = match names {
         Ok(names) => {
-            let held: Vec<String> = names
+            let held: Vec<String> = crate::portal_lock::as_logged(names)
                 .iter()
                 .enumerate()
                 .filter(|(_, name)| !name.is_empty())

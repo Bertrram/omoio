@@ -7,10 +7,15 @@ description = "What the window with a friend's game in it can ask for"
 commands.allow = [
     "visit_answer",
     "visit_ask_turn",
+    "visit_duel",
+    "visit_figures",
     "visit_give_back",
     "visit_heard",
     "visit_key",
     "visit_leave",
     "visit_line",
+    "visit_off",
     "visit_open",
+    "visit_pictures",
+    "visit_put",
 ]

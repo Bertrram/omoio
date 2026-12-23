@@ -9,6 +9,7 @@ mod controllers;
 pub mod coop;
 mod cursor;
 mod dsu;
+mod duel_loans;
 pub mod core;
 mod event_log;
 mod figure_notes;
@@ -27,6 +28,7 @@ mod pad_driver;
 mod pads;
 mod figure_pictures;
 mod fps_counter;
+mod portal_lock;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
@@ -38,6 +40,7 @@ mod signed;
 mod sony_pad;
 mod start_game;
 mod switch_pro;
+mod tied;
 mod toy_menu;
 mod upgrades;
 mod vc_runtime;
@@ -163,7 +166,10 @@ pub fn run() {
             figure_pictures::tidy(app.handle());
             commands::tidy_unpacking(app.handle());
             commands::finish_moving_saves(app.handle());
+            duel_loans::tidy_left(app.handle());
             own_folders::mark(app.handle());
+            coop::visitors::tidy_left(app.handle());
+            coop::away::take_in(app.handle());
             controllers::put_back_left_behind(app.handle());
             Ok(())
         })
@@ -191,6 +197,7 @@ pub fn run() {
             commands::set_picture,
             commands::set_smooth,
             coop::commands::coop_state,
+            coop::commands::coop_waits,
             coop::commands::coop_check,
             coop::commands::coop_seated,
             coop::commands::coop_hands,
@@ -201,6 +208,8 @@ pub fn run() {
             coop::commands::coop_paste_reply,
             coop::commands::coop_let_in,
             coop::commands::coop_dont,
+            coop::commands::coop_duel,
+            coop::commands::coop_duel_put_on,
             coop::commands::coop_cancel,
             coop::commands::coop_start_game,
             coop::commands::coop_join,
@@ -209,6 +218,8 @@ pub fn run() {
             coop::commands::coop_card,
             coop::commands::coop_remove,
             coop::commands::visit_open,
+            coop::commands::visit_duel,
+            coop::commands::visit_pictures,
             coop::commands::visit_key,
             coop::commands::visit_answer,
             coop::commands::visit_heard,
@@ -216,6 +227,9 @@ pub fn run() {
             coop::commands::visit_ask_turn,
             coop::commands::visit_give_back,
             coop::commands::visit_leave,
+            coop::commands::visit_figures,
+            coop::commands::visit_put,
+            coop::commands::visit_off,
             pad_driver::driver_state,
             pad_driver::driver_install,
             pad_driver::driver_cancel,
@@ -296,6 +310,7 @@ pub fn run() {
             commands::portal_figures,
             commands::portal_load,
             commands::portal_clear,
+            portal_lock::portal_guests,
             commands::skylanders_collection,
             commands::skylander_upgrades,
             runs::game_modes,

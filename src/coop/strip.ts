@@ -4,7 +4,8 @@ import { coopState, onCoop, onPadNotFound, portalButton, portalMenuFamily, type 
 import { capFace } from "../components/padArt";
 import { withButton } from "./button";
 import type { CoopState } from "./types";
-import { stripSays, type Strip } from "./words";
+import { duelSays } from "./toyDuel";
+import { BUTTON, friendName, stripSays, type Strip } from "./words";
 
 /// The line over the host's game: whose turn it is after a change, a friend
 /// who is lost or back, a slow line. It goes again after a moment, or once
@@ -23,6 +24,11 @@ let shows: Strip | null = null;
 
 const left = () => (until === undefined ? undefined : Math.max(0, Math.round((until - Date.now()) / 1000)));
 
+function says(was: CoopState, state: CoopState): Strip | null {
+  const duel = state.step === "playing" ? duelSays(was.duel ?? null, state.duel ?? null, friendName(state), `Press ${BUTTON}.`) : null;
+  return stripSays(was, state, left()) ?? duel;
+}
+
 function show(strip: Strip | null, ms = SHOWN_MS): void {
   shows = strip;
   window.clearTimeout(hide);
@@ -30,7 +36,7 @@ function show(strip: Strip | null, ms = SHOWN_MS): void {
   if (!strip) return;
   withButton(box, strip.text, face);
   // Something still waiting comes back once what just happened was said.
-  if (!strip.stays) hide = window.setTimeout(() => show(now && stripSays(now, now, left())), ms);
+  if (!strip.stays) hide = window.setTimeout(() => show(now && says(now, now)), ms);
 }
 
 /// What opened the menu last is what the player holds. Before anything has,
@@ -44,11 +50,11 @@ async function take(next: CoopState): Promise<void> {
   const was = now ?? next;
   now = next;
   until = next.secondsLeft === undefined ? undefined : Date.now() + next.secondsLeft * 1000;
-  const says = stripSays(was, next, left());
-  if (says) {
+  const words = says(was, next);
+  if (words) {
     await readFace();
     // Something newer came meanwhile.
-    if (now === next) show(says);
+    if (now === next) show(words);
   } else if (shows?.stays) show(null);
 }
 
@@ -58,5 +64,5 @@ void onCoop((next) => void take(next));
 void onPadNotFound((text) => show(text ? { text, stays: false } : null, READ_MS));
 
 window.setInterval(() => {
-  if (shows?.stays && now) show(stripSays(now, now, left()));
+  if (shows?.stays && now) show(says(now, now));
 }, 1000);

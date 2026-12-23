@@ -1,4 +1,4 @@
-import type { Console, PadFamily } from "../api";
+import type { Console, FigureElement, PadFamily } from "../api";
 
 /// The friend is player 2, or the two pass player 1's controller between
 /// them. `Way` in src-tauri/src/core/coop/turns.rs.
@@ -53,6 +53,10 @@ export interface CoopState {
   asked: boolean;
   /// The friend can bring figures of their own.
   figures: boolean;
+  /// The host can offer a duel in the running game.
+  duels: boolean;
+  /// The duel on the host's PC. The friend's comes to its page (`ToPage`).
+  duel?: Duel;
   line?: "good" | "slow" | "lost";
   /// From a press on the friend's pad to the picture that shows it.
   delayMs?: number;
@@ -94,10 +98,11 @@ export interface Slot {
 export type FromFriend =
   | { t: "hello"; v: number; name: string }
   | { t: "ping"; n: number; at: number }
-  | { t: "put"; ask: number; figure: string }
+  | { t: "put"; ask: number; trip: string; figure: string }
   | { t: "make"; ask: number; id: number; variant: number }
-  | { t: "off"; slot: number }
-  | { t: "have"; slot: number; version: number }
+  | { t: "off"; trip: string }
+  | { t: "have"; trip: string; version: number }
+  | { t: "owed"; mark: string }
   | { t: "ask-turn" }
   | { t: "give-back" }
   | { t: "delay"; ms: number }
@@ -106,7 +111,7 @@ export type FromFriend =
   | { t: "bye" };
 
 export type FromHost =
-  | { t: "welcome"; v: number; name: string; console: Console; title_id: string; title: string }
+  | { t: "welcome"; v: number; pc: string; name: string; console: Console; title_id: string; title: string }
   | { t: "plays"; way: Way; figures: boolean }
   | { t: "pong"; n: number; at: number; host_at: number }
   | { t: "phase"; now: Phase }
@@ -115,7 +120,9 @@ export type FromHost =
   | { t: "characters"; part: number; of: number; list: { name: string; id: number; variant: number }[] }
   | { t: "done"; ask: number; slot: number }
   | { t: "no"; ask: number; why: Why }
-  | { t: "version"; slot: number; version: number; last: boolean; figure: string }
+  | { t: "version"; trip: string; version: number; last: boolean; figure: string }
+  | { t: "gone"; trip: string }
+  | { t: "unknown"; mark: string }
   | { t: "made"; ask: number; figure: string }
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }
@@ -130,4 +137,62 @@ export type ToPage =
   | { t: "menu" }
   /// What is in the player's hands, null once the controller is out, and the
   /// place of the menu button on it.
-  | { t: "hands"; family: PadFamily | null; opener: string };
+  | { t: "hands"; family: PadFamily | null; opener: string }
+  /// The figures in the game, and this player's own among them by their files
+  /// here: without a slot while on the way in, `leaving` on the way home.
+  /// `said` is what came of the last thing asked.
+  | { t: "figures"; on: Slot[]; mine: { path: string; slot: number | null; leaving: boolean }[]; said: string | null }
+  /// The duel this player is in, at each change, or none.
+  | { t: "duel"; now: Duel | null };
+
+// ---- a duel ----
+
+export interface DuelCard {
+  id: number;
+  /// A swapper's other half, for its picture.
+  bottom: number | null;
+  name: string;
+  element: FigureElement | null;
+}
+
+export type DuelAnswer = "won" | "lost" | "draw";
+
+/// A duel as one player may see it, `DuelShown` in
+/// src-tauri/src/core/coop/state.rs with `Shown` in duel_table.rs. Every pair
+/// is the host's, then the friend's.
+export interface Duel {
+  game: "spyro" | "giants" | "swapforce";
+  format: "two-random" | "one-of-three";
+  /// This player's place in the pairs.
+  me: number;
+  stage: "banning" | "picking" | "placing" | "fighting" | "over";
+  end: "won" | "no-winner" | "left" | "broken" | "lost" | null;
+  /// Who won, or who left or whose roll was wrong.
+  who: number | null;
+  round: number;
+  /// How often the two didn't agree on this match.
+  asked: number;
+  startedOver: boolean;
+  banned: boolean[];
+  bans: (FigureElement | null)[] | null;
+  hands: DuelCard[][] | null;
+  picked: boolean[];
+  fighters: (DuelCard | null)[];
+  answers: (DuelAnswer | null)[];
+  played: { cards: DuelCard[]; winner: number }[];
+  rematch: boolean[];
+  left: boolean[];
+  secondsLeft: number | null;
+  /// The Skylanders are on their way on, and what went wrong with that.
+  placing: boolean;
+  said: string | null;
+}
+
+/// What a player presses, `Press` in duel_table.rs.
+export type DuelPress =
+  | { start: Duel["format"] }
+  | { ban: number }
+  | { pick: { card: number; path: "left" | "right" } }
+  | { answer: DuelAnswer }
+  | "rematch"
+  | "leave";

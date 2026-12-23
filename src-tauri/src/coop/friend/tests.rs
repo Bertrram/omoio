@@ -2,6 +2,7 @@
 //! host's.
 
 use super::*;
+use crate::coop::visitors::tests::trip;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 
@@ -22,6 +23,8 @@ impl Parts for Fake {
         match message {
             ToPage::Open { port, epoch, fingerprint, .. } => world.did.push(format!("open {epoch} on {port} for {}", &fingerprint[..5])),
             ToPage::Say { text } => world.said.push(words::from_friend(&text).unwrap()),
+            ToPage::Figures { mine, .. } => world.did.push(format!("{} with the host", mine.len())),
+            ToPage::Duel { now } => world.did.push(now.map_or("no duel".into(), |now| format!("duel, {:?}", now.table.stage))),
             _ => panic!("the pad and the button don't come this way"),
         }
     }
@@ -51,7 +54,7 @@ struct Try {
 impl Try {
     fn new() -> Try {
         let (fake, now) = (Fake::default(), Instant::now());
-        Try { friend: Friend::new(fake.clone(), Name::clean("Mia"), now), fake, now }
+        Try { friend: Friend::new(fake.clone(), Name::clean("Mia"), None, now), fake, now }
     }
 
     fn linked(code: Option<&str>) -> Try {
@@ -71,7 +74,7 @@ impl Try {
     fn ready() -> Try {
         let mut one = Try::linked(None);
         one.setup(1);
-        one.hears(FromHost::Welcome { v: VERSION, name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() });
+        one.hears(welcome());
         one.hears(FromHost::Plays { way: Way::Turns, figures: false });
         one
     }
@@ -261,4 +264,108 @@ fn the_page_can_pass_on_nothing_but_the_hosts_words() {
         one.tell(Told::Word(text.into()));
     }
     assert!(one.state() == before);
+}
+
+fn welcome() -> FromHost {
+    FromHost::Welcome { v: VERSION, pc: trip(9), name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() }
+}
+
+/// One figure is with the host, in slot 1.
+fn brought(name: &str) -> (Try, std::path::PathBuf) {
+    use crate::core::figure_data::tests::made;
+    let data = super::super::visitors::tests::scratch(&format!("friend-{name}"));
+    let path = data.join("figures").join("Bash.sky");
+    std::fs::create_dir_all(data.join("figures")).unwrap();
+    std::fs::write(&path, made(4, 0)).unwrap();
+    let mut one = Try::ready();
+    one.friend.trip = Some(Trip::new(data.clone()));
+    one.hears(welcome());
+    one.said();
+    one.tell(Told::Put(path.clone()));
+    assert!(one.friend.trip.as_ref().unwrap().is_home(), "not offered in this game");
+    one.hears(FromHost::Plays { way: Way::Two, figures: true });
+    one.tell(Told::Put(path.clone()));
+    assert!(one.friend.trip.as_ref().unwrap().is_home(), "no game yet");
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    one.said();
+    one.tell(Told::Put(path.clone()));
+    assert!(matches!(one.said()[..], [FromFriend::Put { ask: 1, .. }]));
+    one.hears(FromHost::Done { ask: 1, slot: 1 });
+    one.did();
+    (one, data)
+}
+
+#[test]
+fn leaving_waits_until_everything_is_home() {
+    use crate::core::coop::words::Bytes;
+    use crate::core::figure_data::tests::made;
+    let (mut one, data) = brought("leaves");
+    let (done, ended) = channel();
+    one.tell(Told::End(done));
+    let [FromFriend::Off { trip }] = &one.said()[..] else { panic!("not asked back") };
+    let trip = trip.clone();
+    assert!(ended.try_recv().is_err());
+    let mut better = made(4, 0);
+    better[0x80] = 5;
+    one.hears(FromHost::Version { trip: trip.clone(), version: 1, last: true, figure: Bytes(Box::new(better)) });
+    assert!(one.said() == [FromFriend::Have { trip, version: 1 }, FromFriend::Bye {}]);
+    assert!(one.friend.over && ended.try_recv().is_ok());
+    assert_eq!(std::fs::read(data.join("figures").join("Bash.sky")).unwrap(), better);
+
+    // A host who doesn't answer is waited for only so long.
+    let (mut one, silent) = brought("silent");
+    let (done, ended) = channel();
+    one.tell(Told::End(done));
+    one.wait(2_199);
+    assert!(!one.friend.over);
+    one.wait(1);
+    assert!(one.friend.over && ended.try_recv().is_ok());
+    assert_eq!(std::fs::read(silent.join("figures").join("Bash.sky")).unwrap(), made(4, 0));
+
+    // And one who ends it isn't.
+    let (mut one, ends) = brought("ends");
+    one.hears(FromHost::Bye { why: Why::GameEnded });
+    assert!(one.friend.over && one.did() == ["0 with the host", "end"]);
+    for data in [data, silent, ends] {
+        let _ = std::fs::remove_dir_all(data);
+    }
+}
+
+/// The answer to a figure was lost with the line, so it is sent again.
+#[test]
+fn what_was_not_answered_is_said_again_on_a_new_connection() {
+    let (mut one, data) = brought("again");
+    let other = data.join("figures").join("Other.sky");
+    std::fs::write(&other, crate::core::figure_data::tests::made(5, 0)).unwrap();
+    one.tell(Told::Put(other));
+    one.said();
+    one.setup(2);
+    one.hears(welcome());
+    assert!(matches!(one.said()[..], [FromFriend::Hello { .. }, FromFriend::Put { ask: 2, .. }]));
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn a_duel_the_host_offers_shows_and_can_be_answered() {
+    use crate::core::duel_draw::Format;
+    let mut one = Try::ready();
+    let press = |one: &mut Try, press| {
+        let (answer, answered) = channel();
+        one.tell(Told::Duel(press, answer));
+        answered.recv().unwrap()
+    };
+    assert!(press(&mut one, DuelPress::Ban(0)).is_err(), "before the game");
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    one.did();
+    one.said();
+    let mut host = Table::new(Side::Host);
+    for b in host.press(Game::Giants, DuelPress::Start(Format::TwoRandom)).unwrap() {
+        one.hears(FromHost::Duel { b });
+    }
+    assert_eq!(one.did(), ["duel, Banning"]);
+    assert!(press(&mut one, DuelPress::Start(Format::TwoRandom)).is_err());
+    press(&mut one, DuelPress::Ban(2)).unwrap();
+    one.hears(FromHost::Bye { why: Why::GameEnded });
+    let said = one.said();
+    assert!(said.iter().any(|word| matches!(word, FromFriend::Duel { .. })));
 }

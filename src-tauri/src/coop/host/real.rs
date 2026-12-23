@@ -8,13 +8,15 @@ use crate::coop::meeting::{self, Press};
 use crate::coop::path::{Heard, Path};
 use crate::coop::peer::{Keys, Out, Peer, Said};
 use crate::coop::sound::sound;
+use crate::coop::lender::{self, Lend};
+use crate::coop::visitors::{self, Job};
 use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, NO_ADDRESS};
 use crate::core::coop::code::{self, Fingerprint, Invite, Place, Reply};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, Problem};
 use crate::core::coop::stopped::HostStopped;
-use crate::core::coop::words::FromHost;
+use crate::core::coop::words::{FromHost, Why};
 use crate::core::coop::Side;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -61,6 +63,9 @@ pub(in crate::coop) fn start(
         capture: Arc::default(),
         pad: sitting.pad.clone(),
         short: kind == Kind::Short,
+        about: about.clone(),
+        figures: None,
+        lender: None,
     };
     let way = parts.way.clone();
     let (telling, whose) = (tell.clone(), about.clone());
@@ -195,6 +200,12 @@ struct Real {
     capture: Arc<Mutex<Capture>>,
     pad: Arc<FriendPad>,
     short: bool,
+    about: About,
+    /// What looks after what the friend brought, from the first of it on.
+    figures: Option<Sender<Job>>,
+    /// Puts a duel's figures on, from the first of them on. Once this is
+    /// dropped it takes them off and ends.
+    lender: Option<Sender<Lend>>,
 }
 
 impl Parts for Real {
@@ -252,6 +263,31 @@ impl Parts for Real {
         if let (Some(peer), Ok(text)) = (self.sent.peer(), serde_json::to_string(word)) {
             let _ = peer.say(&text);
         }
+    }
+
+    fn figures(&mut self, friend: &str, job: Job) {
+        if self.figures.is_none() && matches!(job, Job::Put { .. } | Job::Owed { .. }) {
+            let sent = self.sent.clone();
+            let say = move |word: &FromHost| {
+                if let (Some(peer), Ok(text)) = (sent.peer(), serde_json::to_string(word)) {
+                    let _ = peer.say(&text);
+                }
+            };
+            self.figures = visitors::start(&self.app, &self.about, friend.to_string(), Box::new(say), self.tell.clone());
+        }
+        let asked = if let Job::Put { ask, trip, .. } | Job::Refuse { ask, trip, .. } = &job { Some((*ask, trip.clone())) } else { None };
+        let taken = self.figures.as_ref().is_some_and(|figures| figures.send(job).is_ok());
+        if let (false, Some((ask, trip))) = (taken, asked) {
+            self.say(&FromHost::No { ask, why: Why::Failed });
+            if self.figures.is_none() {
+                self.say(&FromHost::Gone { trip });
+            }
+        }
+    }
+
+    fn lend(&mut self, friend: &str, lend: Lend) {
+        let lender = self.lender.get_or_insert_with(|| lender::start(&self.app, friend.to_string(), self.tell.clone()));
+        let _ = lender.send(lend);
     }
 
     fn send(&mut self, setting: Setting, kbps: u32) {

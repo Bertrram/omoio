@@ -10,6 +10,7 @@ use crate::core::coop::code::{Fingerprint, Name, Place};
 use crate::core::coop::state::{CoopState, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
 use crate::core::coop::words::Why;
+use crate::core::duel_table::Press as DuelPress;
 use crate::core::settings::Settings;
 use std::sync::mpsc::channel;
 use std::time::Duration;
@@ -39,6 +40,13 @@ fn to_friend(app: &AppHandle, told: ToFriend) -> Result<(), String> {
 #[tauri::command]
 pub fn coop_state(app: AppHandle) -> CoopState {
     state(&app)
+}
+
+/// What is still on its way home from an earlier session, in words. It may
+/// have changed with each `coop` and each `coop-waits` event.
+#[tauri::command]
+pub async fn coop_waits(app: AppHandle) -> Result<Option<String>, String> {
+    aside(move || Ok(super::waits(&app))).await
 }
 
 /// What the friend would play this game with, or why they can't.
@@ -191,6 +199,30 @@ pub async fn coop_card(app: AppHandle, open: bool) -> Result<(), String> {
     .await
 }
 
+/// What the host pressed in a duel, or the offer of one. Every change of the
+/// duel comes in `CoopState::duel`.
+#[tauri::command]
+pub async fn coop_duel(app: AppHandle, press: DuelPress) -> Result<(), String> {
+    aside(move || {
+        let (answer, answered) = channel();
+        to_host(&app, ToHost::Duel(press, answer))?;
+        answered.recv_timeout(ANSWERS_IN).map_err(|_| NONE_ON)?
+    })
+    .await
+}
+
+/// Puts the figures Omoio lends for the next match on the portal. Whether
+/// that went well comes in `CoopState::duel` too, since it takes seconds.
+#[tauri::command]
+pub async fn coop_duel_put_on(app: AppHandle) -> Result<(), String> {
+    aside(move || {
+        let (answer, answered) = channel();
+        to_host(&app, ToHost::Lend(answer))?;
+        answered.recv_timeout(ANSWERS_IN).map_err(|_| NONE_ON)?
+    })
+    .await
+}
+
 /// The host sends the friend away.
 #[tauri::command]
 pub async fn coop_remove(app: AppHandle) -> Result<(), String> {
@@ -257,6 +289,43 @@ pub async fn visit_ask_turn(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn visit_give_back(app: AppHandle) -> Result<(), String> {
     to_friend(&app, ToFriend::GiveBack)
+}
+
+/// What this player has saved that the host's game takes.
+#[tauri::command]
+pub async fn visit_figures(app: AppHandle) -> Result<Vec<super::away::Own>, String> {
+    aside(move || Ok(super::away::own(&app))).await
+}
+
+/// Puts one of those in the game, and takes one back. What came of it is said
+/// over the page's channel (`ToPage::Figures`).
+#[tauri::command]
+pub async fn visit_put(app: AppHandle, path: String) -> Result<(), String> {
+    to_friend(&app, ToFriend::Put(path.into()))
+}
+
+#[tauri::command]
+pub async fn visit_off(app: AppHandle, path: String) -> Result<(), String> {
+    to_friend(&app, ToFriend::Off(path.into()))
+}
+
+/// What the friend pressed in a duel. Every change of it is said over the
+/// page's channel (`ToPage::Duel`).
+#[tauri::command]
+pub async fn visit_duel(app: AppHandle, press: DuelPress) -> Result<(), String> {
+    aside(move || {
+        let (answer, answered) = channel();
+        to_friend(&app, ToFriend::Duel(press, answer))?;
+        answered.recv_timeout(ANSWERS_IN).map_err(|_| NONE_ON)?
+    })
+    .await
+}
+
+/// This player's own pictures of these Skylanders, by id, where there are
+/// any.
+#[tauri::command]
+pub async fn visit_pictures(app: AppHandle, ids: Vec<u16>) -> Result<Vec<Option<std::path::PathBuf>>, String> {
+    aside(move || super::away::pictures(&app, &ids)).await
 }
 
 /// The friend leaves, or closes the window once it is over.

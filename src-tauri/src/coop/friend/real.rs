@@ -89,7 +89,8 @@ pub(in crate::coop) fn start(
         let done = join(&telling, pressed, &way, code, name, mine).await;
         let _ = telling.send(done.map_or_else(Told::Stopped, |linked| Told::Linked(Box::new(linked))));
     });
-    std::thread::spawn(move || Friend::new(parts, me, Instant::now()).go_on(&told));
+    let trip = crate::portal_menu::data_dir(app).ok().map(crate::coop::away::Trip::new);
+    std::thread::spawn(move || Friend::new(parts, me, trip, Instant::now()).go_on(&told));
     Ok(tell)
 }
 

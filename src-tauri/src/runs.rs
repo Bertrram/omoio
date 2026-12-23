@@ -10,13 +10,14 @@
 //! stays as the game left it.
 
 use crate::backends::EmulatorBackend;
-use crate::commands::{came_off, game_and_emulator, let_the_portal_settle, note_portal, running_emulator};
+use crate::commands::{game_and_emulator, note_portal, running_emulator};
 use crate::core::community::Check;
 use crate::core::draws::{self, DailyRule};
 use crate::core::figure_data;
 use crate::core::figures::{self, half, Character, Element, Game, Half};
 use crate::core::roster;
 use crate::core::runs::{self, Action, Member, Mode, Picks, PlayedIn, Run, RunView, Setup, State};
+use crate::portal_lock;
 use crate::portal_menu;
 use crate::session::Session;
 use serde::Serialize;
@@ -565,15 +566,14 @@ fn put_file(
     let asked = Instant::now();
     if let Some(file) = kept_file(folder, file.clone(), id) {
         let _ = portal_menu::back_up_into(&file, &folder.join("Backups"), now() / 1000);
-        let_the_portal_settle();
-        let names = backend.portal_load(pid, slot, &file);
+        let names = portal_lock::host_puts(pid, slot, &file, Some([id, 0]), || backend.portal_load(pid, slot, &file));
         note_portal(app, &format!("put a run's {} on slot {slot}", figure_name(id)), asked, &names);
         return Ok((names?, false));
     }
     let character = character(backend, pid)?;
     make_room(folder, &file)?;
-    let_the_portal_settle();
-    let names = backend.portal_create(pid, slot, &character, &file);
+    let numbers = Some([character.id, character.variant]);
+    let names = portal_lock::host_puts(pid, slot, &file, numbers, || backend.portal_create(pid, slot, &character, &file));
     note_portal(app, &format!("made a run's {} on slot {slot}", character.name), asked, &names);
     Ok((names?, true))
 }
@@ -637,8 +637,7 @@ pub async fn run_put_on(app: AppHandle, run: String, id: u16, seat: u8, slots: V
                     // Half a swapper is nobody.
                     let (backend, pid) = running_emulator(&app)?;
                     for &slot in &slots[..at] {
-                        let _ = backend.portal_clear(pid, slot);
-                        came_off();
+                        let _ = portal_lock::clears(pid, slot, || backend.portal_clear(pid, slot));
                     }
                     return Err(why);
                 }
@@ -647,7 +646,7 @@ pub async fn run_put_on(app: AppHandle, run: String, id: u16, seat: u8, slots: V
         change(&runs, &run, |run| Ok(runs::act(run, Action::On { id, seat }, now())?))?;
         remember(id, &slots, &names);
         let note = (made && played).then(|| format!("{} starts again at level 1. Its figure's file was gone.", member.name()));
-        Ok(PutOn { names, here: here(&app)?, note })
+        Ok(PutOn { names: portal_lock::as_shown(names), here: here(&app)?, note })
     })
     .await;
     // The emulator's own windows may have taken the front.
@@ -669,7 +668,7 @@ pub async fn run_put_other(app: AppHandle, run: String, character: Character, sl
         let file = folder.join("figures").join(format!("{id} {variant:04x} {}.sky", figures::file_safe(&character.name)));
         let (names, _) = put_file(&app, &folder, file, id, slot, |_, _| Ok(character))?;
         remember(id, &[slot], &names);
-        Ok(PutOn { names, here: here(&app)?, note: None })
+        Ok(PutOn { names: portal_lock::as_shown(names), here: here(&app)?, note: None })
     })
     .await;
     portal_menu::take_front(&handle);
@@ -707,13 +706,12 @@ pub async fn run_make_ahead(app: AppHandle, run: String, slot: usize) -> Result<
             if backend.portal_make(pid, &character, &file)? {
                 continue;
             }
-            let_the_portal_settle();
-            backend.portal_create(pid, slot, &character, &file)?;
+            let numbers = Some([character.id, character.variant]);
+            portal_lock::host_puts(pid, slot, &file, numbers, || backend.portal_create(pid, slot, &character, &file))?;
             // Long enough for the game to have seen it, so it is told of
             // the figure leaving too (commands.rs, `SETTLE`).
             std::thread::sleep(Duration::from_millis(300));
-            backend.portal_clear(pid, slot)?;
-            came_off();
+            portal_lock::clears(pid, slot, || backend.portal_clear(pid, slot))?;
         }
         Ok(())
     })
@@ -736,6 +734,7 @@ pub async fn run_keep(app: AppHandle, run: String) -> Result<usize, String> {
             }
             for id in played_with(run) {
                 let Some(file) = kept_figure(&folder, id) else { continue };
+                crate::duel_loans::turn_away(&file)?;
                 let name = figure_name(id);
                 let copy = portal_menu::new_figure(&app, &name)?;
                 copies.push(copy.clone());
@@ -983,7 +982,7 @@ fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> 
         return Ok(());
     }
     let folder = run_dir(runs, &run.id)?;
-    let names = backend.portal_figures(pid)?;
+    let names = portal_lock::with(pid, |portal| portal.read(|| backend.portal_figures(pid)))?;
     for old in view.members.iter().filter(|one| one.state == State::Ready && one.on) {
         let placed: Vec<Placed> = hold(&PLACED).iter().filter(|one| one.id == old.member.id).cloned().collect();
         let Some(slot) = placed.first().map(|one| one.slot) else { continue };
@@ -1005,8 +1004,7 @@ fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> 
         let Some(next) = next else { continue };
         for one in &placed {
             let asked = Instant::now();
-            let names = backend.portal_clear(pid, one.slot);
-            came_off();
+            let names = portal_lock::clears(pid, one.slot, || backend.portal_clear(pid, one.slot));
             note_portal(app, &format!("took slot {} off for a run", one.slot), asked, &names);
             names?;
         }

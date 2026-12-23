@@ -23,6 +23,7 @@ pub mod encode;
 mod friend;
 pub mod heard;
 mod host;
+mod lender;
 pub mod meeting;
 pub mod path;
 pub mod peer;
@@ -40,7 +41,7 @@ use crate::core::coop::code::{Fingerprint, Name, Place, Unreadable};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::state::{CoopState, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Turns, Way};
-use crate::core::coop::words::{Phase, Why};
+use crate::core::coop::words::{Bytes, Bytes16, Phase, Why};
 use crate::core::coop::{code, short, shown};
 use crate::core::library::Game;
 use crate::core::settings::Settings;
@@ -405,6 +406,35 @@ fn my_name(app: &AppHandle) -> Name {
     Name::clean(&kept.unwrap_or_default())
 }
 
+/// What this PC goes by for its friends, the same from one session to the
+/// next, so a friend who is owed something asks for it where it is. Drawn the
+/// first time, and said to nobody who isn't let in.
+fn pc(app: &AppHandle) -> Option<Bytes16> {
+    pc_in(&crate::portal_menu::data_dir(app).ok()?.join("friends-know.json"))
+}
+
+fn pc_in(file: &std::path::Path) -> Option<Bytes16> {
+    let kept = || crate::core::files::read_list::<Option<Bytes16>>(file).ok().flatten();
+    let new = Bytes(Box::new(code::secret().ok()?));
+    let change = |known: &mut Option<Bytes16>| {
+        let first = known.is_none();
+        known.get_or_insert(new);
+        first
+    };
+    crate::core::files::change_list(file, change).ok()?;
+    kept()
+}
+
+/// What to tell the player, on either side of a session, of what hasn't got
+/// all the way home. Nothing while one is on, since it may be on its way.
+fn waits(app: &AppHandle) -> Option<String> {
+    if matches!(state(app).step, Step::Ready | Step::Playing | Step::Waiting | Step::Ending) {
+        return None;
+    }
+    let lines: Vec<String> = [visitors::waits(app), away::waits(app)].into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join(" "))
+}
+
 /// Ends the session on either side and waits for it, three seconds at most.
 /// A game that runs goes on, and so does the friend's place in it.
 fn end(app: &AppHandle, why: Why) {
@@ -445,13 +475,18 @@ fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::Abou
     if encode::makers().is_empty() {
         return Err(Trouble::NoEncoder.says().into());
     }
+    let duels = shown::duels(game.console, &game.title, way, crate::commands::has_portal_menu(app, backend, &game));
+    let pc = pc(app);
     let about = host::About {
+        // Without a name to be found by, nothing could get home later.
+        figures: offered.figures && way == Way::Two && pc.is_some(),
+        pc: pc.unwrap_or_else(|| Bytes(Box::new([0; 16]))),
         me: my_name(app),
         console: game.console,
         title_id: game.title_id,
         title: game.title,
         way,
-        figures: offered.figures && way == Way::Two,
+        duels,
         seat: seat.plays_with,
     };
     Ok((about, kept))
@@ -559,6 +594,7 @@ pub fn put_away(app: &AppHandle) {
             crate::omoio_log::line(&format!("The players from before a friend joined aren't back: {err}"));
         }
         strip::close(app);
+        visitors::tidy(app);
     }
 }
 
@@ -852,7 +888,7 @@ mod tests {
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
                 if path.is_dir() {
                     folders.push(path);
-                } else if !["away.rs", "visitors.rs", "tests.rs", "standin.rs", "real.rs"].contains(&name.as_str())
+                } else if !["away.rs", "lender.rs", "visitors.rs", "kept.rs", "tests.rs", "standin.rs", "real.rs"].contains(&name.as_str())
                     || (name == "real.rs" && !path.to_string_lossy().contains("meeting"))
                 {
                     let text = std::fs::read_to_string(&path).unwrap();

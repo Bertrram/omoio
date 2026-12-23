@@ -10,14 +10,19 @@ mod real;
 
 pub(super) use real::{close_window, left_by_window, player, start, Code, Page};
 
+use super::away::Trip;
 use super::path::Heard;
 use super::{INVITE_LASTS, SLOW_MS, WAITS};
 use crate::core::console::Console;
 use crate::core::coop::address::GIVE_UP;
 use crate::core::coop::code::{Fingerprint, Name};
-use crate::core::coop::state::{CoopState, Line, Problem, Step, ToPage, Who};
+use crate::core::coop::state::{CoopState, DuelShown, Line, Problem, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
-use crate::core::coop::words::{self, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::coop::words::{self, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
+use crate::core::duel_draw::Side;
+use crate::core::duel_table::{Press as DuelPress, Table};
+use crate::core::figures::Game;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -27,6 +32,10 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// The host is told how long a press takes to show no more often than this.
 /// The page says it every second.
 const DELAY_EVERY: Duration = Duration::from_millis(900);
+
+/// How long the session waits for what this player has in the game to come
+/// back, before it leaves. Within `ENDS_IN`, which whoever asked waits.
+const HOME_IN: Duration = Duration::from_millis(2_200);
 
 /// What reaches the thread.
 pub(super) enum Told {
@@ -45,6 +54,13 @@ pub(super) enum Told {
     Delay(u32),
     AskTurn,
     GiveBack,
+    /// Puts something of this player's own in the game, by its file here, or
+    /// takes it back.
+    Put(PathBuf),
+    Off(PathBuf),
+    /// What this player pressed in the duel, and where to say why it can't
+    /// be.
+    Duel(DuelPress, Sender<Result<(), String>>),
     /// Ends the session, and says when that is done.
     End(Sender<()>),
 }
@@ -92,11 +108,22 @@ pub(super) struct Friend<P> {
     told_delay: Option<Instant>,
     state: CoopState,
     shown: Option<CoopState>,
+    trip: Option<Trip>,
+    duel: Table,
+    told_duel: Option<DuelShown>,
+    leaving: Option<Leaving>,
     over: bool,
 }
 
+/// This side ends the session once everything of this player's is home.
+struct Leaving {
+    problem: Option<Problem>,
+    done: Vec<Sender<()>>,
+    until: Option<Instant>,
+}
+
 impl<P: Parts> Friend<P> {
-    pub fn new(parts: P, me: Name, now: Instant) -> Friend<P> {
+    pub fn new(parts: P, me: Name, trip: Option<Trip>, now: Instant) -> Friend<P> {
         let state = CoopState { side: Some(Who::Friend), step: Step::Connecting, ..CoopState::default() };
         let mut friend = Friend {
             parts,
@@ -111,6 +138,10 @@ impl<P: Parts> Friend<P> {
             told_delay: None,
             state,
             shown: None,
+            trip,
+            duel: Table::new(Side::Guest),
+            told_duel: None,
+            leaving: None,
             over: false,
         };
         friend.look(now);
@@ -162,9 +193,35 @@ impl<P: Parts> Friend<P> {
             }
             Told::AskTurn => self.say(&FromFriend::AskTurn {}),
             Told::GiveBack => self.say(&FromFriend::GiveBack {}),
+            Told::Put(path) => {
+                // Only what the host said can be there, and only in a game
+                // that is on.
+                if self.state.figures && self.state.step == Step::Playing && self.leaving.is_none() {
+                    let word = self.trip.as_mut().and_then(|trip| trip.put(&path));
+                    self.answer(word);
+                }
+            }
+            Told::Off(path) => {
+                let word = self.trip.as_mut().and_then(|trip| trip.off(&path));
+                self.answer(word);
+            }
+            Told::Duel(press, answer) => {
+                // The host's offer named the game.
+                let done = if self.state.step == Step::Playing {
+                    self.duel.press(Game::Spyro, press).map(|words| self.say_duel(words))
+                } else {
+                    Err("The game has to be on for a duel.".to_string())
+                };
+                let _ = answer.send(done);
+            }
             Told::End(done) => {
                 self.over(true, None);
-                let _ = done.send(());
+                match self.leaving.as_mut() {
+                    Some(leaving) => leaving.done.push(done),
+                    None => {
+                        let _ = done.send(());
+                    }
+                }
             }
         }
     }
@@ -172,6 +229,22 @@ impl<P: Parts> Friend<P> {
     fn say(&mut self, word: &FromFriend) {
         if let Ok(text) = serde_json::to_string(word) {
             self.parts.page(ToPage::Say { text });
+        }
+    }
+
+    fn say_duel(&mut self, words: Vec<Bytes256>) {
+        for b in words {
+            self.say(&FromFriend::Duel { b });
+        }
+    }
+
+    /// Says `word`, when there is one, and shows how things are now.
+    fn answer(&mut self, word: Option<FromFriend>) {
+        if let Some(word) = word {
+            self.say(&word);
+        }
+        if let Some(trip) = &self.trip {
+            self.parts.page(trip.shown());
         }
     }
 
@@ -205,13 +278,13 @@ impl<P: Parts> Friend<P> {
 
     fn word(&mut self, word: FromHost) {
         let Some(linked) = &self.linked else { return };
-        let name = linked.name.as_str().to_string();
+        let (name, key) = (linked.name.as_str().to_string(), linked.host);
         match word {
             FromHost::Welcome { v, .. } if v != VERSION => {
                 let text = "You and your friend have different versions of Omoio. Update both, then try again.".into();
                 self.over(true, Some(Problem { text, can: Vec::new() }));
             }
-            FromHost::Welcome { console, title_id, title, .. } => {
+            FromHost::Welcome { pc, console, title_id, title, .. } => {
                 self.state.console = Some(console);
                 self.state.title = Some(title);
                 self.title_id = title_id;
@@ -219,6 +292,9 @@ impl<P: Parts> Friend<P> {
                     self.welcome = true;
                     self.state.step = Step::Ready;
                     self.state.line = Some(Line::Good);
+                }
+                for word in self.trip.as_mut().map(|trip| trip.meet(&pc, &name, key)).unwrap_or_default() {
+                    self.say(&word);
                 }
             }
             FromHost::Plays { way, figures } => {
@@ -235,6 +311,10 @@ impl<P: Parts> Friend<P> {
                     self.parts.show_window(console, &self.title_id, &title);
                 }
             }
+            FromHost::Duel { b } => {
+                let words = self.duel.hear(&b.0);
+                self.say_duel(words);
+            }
             FromHost::Turn { now } => self.state.turn = Some(now),
             FromHost::Bye { why } => {
                 let text = match why {
@@ -244,13 +324,22 @@ impl<P: Parts> Friend<P> {
                 };
                 self.over(false, Some(Problem { text, can: Vec::new() }));
             }
-            // The rest is about what is in the game, which the page shows.
-            _ => {}
+            word => {
+                let answer = self.trip.as_mut().and_then(|trip| trip.hear(&word, &name));
+                self.answer(answer);
+            }
         }
     }
 
     fn look(&mut self, now: Instant) {
         if self.over {
+            return;
+        }
+        if let Some(leaving) = &mut self.leaving {
+            let late = now >= *leaving.until.get_or_insert(now + HOME_IN);
+            if late || self.down.is_some() || self.trip.as_ref().is_none_or(Trip::is_home) {
+                self.leave(true);
+            }
             return;
         }
         if let Some(linked) = &self.linked {
@@ -289,6 +378,13 @@ impl<P: Parts> Friend<P> {
                 self.state.line = Some(Line::Good);
             }
         }
+        let words = self.duel.look(now, self.state.step == Step::Playing);
+        self.say_duel(words);
+        let duel = self.duel.shown(now).map(|table| DuelShown { table, placing: false, said: None });
+        if duel != self.told_duel {
+            self.parts.page(ToPage::Duel { now: duel.clone().map(Box::new) });
+            self.told_duel = duel;
+        }
         self.state.friend_pad = self.state.step == Step::Ready && self.parts.pad_held();
         self.show();
     }
@@ -300,10 +396,31 @@ impl<P: Parts> Friend<P> {
         }
     }
 
-    /// Ends the session. `mine` when this side ends it, and says so.
+    /// Ends the session. `mine` when this side ends it, and says so once what
+    /// this player has in the game is back.
     fn over(&mut self, mine: bool, problem: Option<Problem>) {
-        if std::mem::replace(&mut self.over, true) {
+        if self.over || (self.leaving.is_some() && mine) {
             return;
+        }
+        let reached = mine && self.welcome && self.down.is_none();
+        let away = self.trip.as_ref().is_some_and(|trip| !trip.is_home());
+        let done = self.leaving.take().map(|leaving| leaving.done).unwrap_or_default();
+        self.leaving = Some(Leaving { problem, done, until: None });
+        if reached && away {
+            for word in self.trip.as_mut().map(Trip::leave).unwrap_or_default() {
+                self.say(&word);
+            }
+            return;
+        }
+        self.leave(mine);
+    }
+
+    fn leave(&mut self, mine: bool) {
+        let Some(Leaving { problem, done, .. }) = self.leaving.take() else { return };
+        self.over = true;
+        if let Some(trip) = &mut self.trip {
+            trip.end();
+            self.parts.page(trip.shown());
         }
         let say = mine && self.welcome;
         if say {
@@ -312,6 +429,9 @@ impl<P: Parts> Friend<P> {
         self.parts.end(say);
         self.state = CoopState { side: problem.is_some().then_some(Who::Friend), problem, ..CoopState::default() };
         self.show();
+        for done in done {
+            let _ = done.send(());
+        }
     }
 }
 
