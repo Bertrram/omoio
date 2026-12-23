@@ -1120,6 +1120,50 @@ mod tests {
         drop(running);
     }
 
+    /// The window of the test below, in a process of its own.
+    #[test]
+    #[ignore = "opens a window until it is ended"]
+    fn a_window_to_be_ended() {
+        let scene = Scene::open(LOOK, || 0);
+        println!("\nwindow {}", scene.window);
+        sleep(60_000);
+    }
+
+    /// The game crashes after its picture changed size, which is when Windows
+    /// now and then never comes back from closing the capture.
+    #[test]
+    #[ignore = "opens windows for some minutes"]
+    fn a_game_that_ends_is_let_go_in_time_every_time() {
+        let (mut hung, mut longest) = (0, Duration::ZERO);
+        for _ in 0..60 {
+            let mut game = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["coop::capture::tests::a_window_to_be_ended", "--exact", "--ignored", "--nocapture"])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let said = std::io::BufRead::lines(std::io::BufReader::new(game.stdout.take().unwrap()));
+            let window = said.map_while(Result::ok).find_map(|line| line.strip_prefix("window ")?.parse().ok()).unwrap();
+            let (setting, kept) = (setting(720), Arc::new(Kept::default()));
+            let running = picture(window, game.id(), setting.clone(), kept.clone()).unwrap();
+            for height in [540, 720, 540, 720] {
+                let count = kept.count();
+                until("pictures", || kept.count() > count + 15);
+                setting.lock().unwrap().height = height;
+            }
+            game.kill().unwrap();
+            game.wait().unwrap();
+            until("the end", || matches!(kept.views().last(), Some(View::Ended(_))));
+            let began = Instant::now();
+            drop(running);
+            let took = began.elapsed();
+            hung += usize::from(took > CLOSES * 9 / 10);
+            longest = longest.max(took);
+        }
+        println!("Windows didn't come back {hung} times of 60, {longest:?} at most");
+        // Not what `Running` waits at most: the capture's own thread has to end.
+        assert!(longest < Duration::from_secs(1), "{longest:?}");
+    }
+
     /// The encoder is shut down under it, as a driver that crashes does.
     #[test]
     #[ignore = "opens windows"]
