@@ -394,7 +394,10 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     // Spawned rather than waited on, so Omoio stays usable while the game runs.
     let toy = toys::plugged_in(Console::Ps3, &game.title_id, &game.title);
     // On the player's own portal too, where the button opens Omoio's note.
-    if toy.is_some() && crate::portal_menu::button(app) == "Guide" {
+    // With a friend in the game it is Omoio's in every game, for the card
+    // about the session, and a press of theirs may never stop the host's
+    // game under RPCS3's own menu.
+    if crate::coop::seating(app).is_some() || toy.is_some() && crate::portal_menu::button(app) == "Guide" {
         super::controllers::leave_ps_button_to_omoio(app, &game.title_id);
     }
     // On the player's own portal RPCS3 has no window or server of its own to
@@ -407,6 +410,10 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
         command.arg("--no-gui");
     }
     let child = command.arg(&boot).spawn().map_err(|e| e.to_string())?;
+    // The friend's pad plays only while this process has the front.
+    if crate::pads::apart().is_some() {
+        crate::dsu::follow(child.id());
+    }
     match toy {
         Some(Toy::Skylanders) => super::portal::prepare(child.id()),
         Some(Toy::Infinity) => super::infinity::prepare(child.id()),

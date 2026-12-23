@@ -27,6 +27,7 @@ pub mod peer;
 pub mod relay;
 pub mod sound;
 pub mod visitors;
+pub mod xbox_pad;
 
 use crate::core::console::Console;
 use crate::core::coop::pad::FriendPad;

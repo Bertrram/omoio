@@ -333,32 +333,64 @@ fn interfaces() -> Vec<String> {
 
 /// Asks the driver whether it speaks version 1, the only one there has been.
 fn speaks_our_version(bus: &std::fs::File) -> bool {
+    // `VIGEM_CHECK_VERSION`: its own size, then the version.
+    let question = [8, 0, 0, 0, 1, 0, 0, 0];
+    ask(bus, CHECK_VERSION, &question, &mut [], Duration::from_secs(2)).is_ok()
+}
+
+/// The number of one of the driver's calls: device type 0x2A, data passed by
+/// copy, and the access it needs, 2 to write and 3 to read as well
+/// (`BUSENUM_W_IOCTL` and `BUSENUM_RW_IOCTL` in BusShared.h).
+pub const fn call(function: u32, access: u32) -> u32 {
+    0x2A << 16 | access << 14 | function << 2
+}
+
+/// `IOCTL_VIGEM_CHECK_VERSION`.
+const CHECK_VERSION: u32 = call(0x803, 2);
+
+/// Makes one call to the driver and waits for its answer, which goes in
+/// `answer`. One it hasn't answered `within` that time is called off, and is
+/// an error like any other.
+pub fn ask(
+    bus: &std::fs::File,
+    what: u32,
+    question: &[u8],
+    answer: &mut [u8],
+    within: Duration,
+) -> windows::core::Result<()> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows::core::{HRESULT, PCWSTR};
-    use windows::Win32::Foundation::{ERROR_IO_PENDING, HANDLE};
-    use windows::Win32::System::Threading::CreateEventW;
-    use windows::Win32::System::IO::{DeviceIoControl, GetOverlappedResult, OVERLAPPED};
-    /// `IOCTL_VIGEM_CHECK_VERSION`: device type 0x2A, write access, function
-    /// 0x803.
-    const CHECK_VERSION: u32 = 0x2A << 16 | 2 << 14 | 0x803 << 2;
-    // `VIGEM_CHECK_VERSION`: its own size, then the version.
-    let question: [u32; 2] = [8, 1];
+    use windows::Win32::Foundation::{ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+    use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED};
 
     let handle = HANDLE(bus.as_raw_handle());
-    // The question and the call's own record outlive the call: it is waited
-    // for before either goes.
+    // Windows writes to `answer` and `call` until the call is over, so this
+    // waits for that before it returns, also after calling it off.
     unsafe {
-        let Ok(done) = CreateEventW(None, true, false, PCWSTR::null()) else {
-            return false;
-        };
+        let done = CreateEventW(None, true, false, PCWSTR::null())?;
         let _closed_at_the_end = OwnedHandle::from_raw_handle(done.0);
         let mut call = OVERLAPPED { hEvent: done, ..Default::default() };
-        let asked = DeviceIoControl(handle, CHECK_VERSION, Some(question.as_ptr().cast()), 8, None, 0, None, Some(&mut call));
-        if asked.is_err_and(|error| error.code() != HRESULT::from_win32(ERROR_IO_PENDING.0)) {
-            return false;
+        let asked = DeviceIoControl(
+            handle,
+            what,
+            Some(question.as_ptr().cast()),
+            question.len() as u32,
+            (!answer.is_empty()).then_some(answer.as_mut_ptr().cast()),
+            answer.len() as u32,
+            None,
+            Some(&mut call),
+        );
+        if let Err(error) = asked {
+            if error.code() != HRESULT::from_win32(ERROR_IO_PENDING.0) {
+                return Err(error);
+            }
+            if WaitForSingleObject(done, within.as_millis() as u32) != WAIT_OBJECT_0 {
+                let _ = CancelIoEx(handle, Some(&call));
+            }
         }
         let mut sent = 0;
-        GetOverlappedResult(handle, &call, &mut sent, true).is_ok()
+        GetOverlappedResult(handle, &call, &mut sent, true)
     }
 }
 

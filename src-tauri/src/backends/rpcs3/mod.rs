@@ -757,6 +757,30 @@ impl super::EmulatorBackend for Rpcs3 {
         controllers::write(app, title_id, players)
     }
 
+    /// The driver a friend's pad needs isn't asked about here: the host is
+    /// offered it on the way in (pad_driver.rs).
+    fn takes_a_friend(
+        &self,
+        app: &AppHandle,
+        game: &crate::core::library::Game,
+        way: crate::core::coop::turns::Way,
+    ) -> Result<super::Seat, String> {
+        use crate::core::coop::turns::Way;
+        if self.detect_version(app).is_none() {
+            return Err("Install RPCS3 from the Emulators screen first.".to_string());
+        }
+        if controllers::plays_on_another_setup(app, &game.title_id) {
+            return Err("This game uses a controller setup made in RPCS3, so Omoio can't add your friend to it. \
+                        In RPCS3, open Pads and choose the setup called Default, then try again."
+                .to_string());
+        }
+        let plays_with = match way {
+            Way::Two => "Player 2 has a PS3 controller.",
+            Way::Turns => "You pass one PS3 controller between you.",
+        };
+        Ok(super::Seat { plays_with: plays_with.to_string() })
+    }
+
     fn unfound_pad(&self, app: &AppHandle, title_id: &str) -> Option<String> {
         controllers::unfound(app, title_id)
     }

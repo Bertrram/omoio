@@ -208,12 +208,20 @@ pub fn about_to_play(app: &AppHandle, title_id: &str) -> Vec<Player> {
 /// they are kept, with a friend on `pad` when there is one. `apart` is the
 /// XInput slot of the pad Omoio plugged in for the friend: a player waiting
 /// on that slot has no pad here now, and would otherwise hear the friend's.
+/// When that is player 1, they get the pad of the player who sits out, which
+/// may be the only one the host has in.
 fn for_this_start(players: &[Player], friend: Option<(Way, Pad)>, apart: Option<usize>) -> Vec<Player> {
     let Some((way, pad)) = friend else {
         return players.to_vec();
     };
     let taken = apart.map(|slot| crate::pads::xinput_slot(slot).device);
     let mut players = players.to_vec();
+    let sits_out = players.get(pad_layout::friends_place(Way::Two)).map(|player| player.pad.clone());
+    if let (Way::Two, Some(first), Some(spare)) = (way, players.first().cloned(), sits_out) {
+        if Some(&first.pad.device) == taken.as_ref() {
+            pad_layout::give(&mut players, 0, Player { pad: spare, ..first });
+        }
+    }
     for player in players.iter_mut().filter(|player| Some(&player.pad.device) == taken.as_ref()) {
         player.pad = Pad::none();
     }
@@ -432,8 +440,10 @@ mod tests {
             let given = for_this_start(&slots(), Some((Way::Two, friend.clone())), Some(slot));
             assert_eq!(given.iter().filter(|player| player.pad == friend).count(), 1, "slot {slot}");
             assert_eq!(given[1].pad, friend);
-            if slot != 1 {
-                assert!(given[slot].pad.is_none());
+            match slot {
+                0 => assert_eq!(given[0].pad, crate::pads::xinput_slot(1), "the pad nobody plays on now"),
+                1 => assert_eq!(given[0].pad, crate::pads::xinput_slot(0)),
+                _ => assert!(given[slot].pad.is_none()),
             }
             let turns = for_this_start(&slots(), Some((Way::Turns, friend.clone())), Some(slot));
             assert_eq!(turns.iter().filter(|player| player.pad == friend).count(), 1, "slot {slot}");
