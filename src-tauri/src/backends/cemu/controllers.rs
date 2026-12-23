@@ -40,6 +40,11 @@
 //! mouse for a controller, so then the mouse's buttons are left out and the
 //! mouse moving is the arrow keys (`arrow_for`).
 //!
+//! A friend on another PC, and two players passing one controller, play on a
+//! pad Omoio serves the same way (backends/friend.rs). Both kinds of
+//! controller are written with it, so the friend is whichever one the game
+//! gives that player (`seat`).
+//!
 //! Player 1 is the one every game answers, so they are never left without a
 //! pad while an XInput one is plugged in (`stand_in`), and Play says so before
 //! a game starts with nobody to answer it (`missing_first_player`).
@@ -53,6 +58,8 @@
 //! for one game changed nothing in it).
 
 use super::{release, sdl};
+use crate::backends::friend;
+use crate::core::coop::turns::Way;
 use crate::core::keys;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use crate::keyboard_pad;
@@ -355,18 +362,24 @@ const KEYBOARD_SETTINGS: &str = "\t\t<axis>\n\t\t\t<deadzone>0.25</deadzone>\n\t
 /// (`DSUController::save`, input/api/DSU/DSUController.cpp lines 21 to 29,
 /// v2.6, read 20 October 2026), `{port}` for the port:
 ///
-/// - Motion on. Cemu then reads the GamePad's tilt from the pad
-///   (`EmulatedController::has_motion`), which stays still unless the mouse
-///   tilts it, and no longer turns it while the right mouse button drags in
+/// - `{motion}` on for the keyboard. Cemu then reads the GamePad's tilt from
+///   the pad (`EmulatedController::has_motion`), which stays still unless the
+///   mouse tilts it, and no longer turns it while the right mouse button drags in
 ///   its window (`VPADController::update_motion`, VPADController.cpp lines
 ///   237 to 310), which by default is a face button here.
-/// - No dead zone for either stick. Keys push a stick all the way, and the
-///   mouse is given its own least push (`keyboard_pad::LEAST`), which a dead
-///   zone would only take away from (`apply_axis_setting`, Controller.cpp
-///   lines 74 to 120). The triggers travel as buttons and keep the default.
-const DSU_SETTINGS: &str = "\t\t<motion>true</motion>\n\
-     \t\t<axis>\n\t\t\t<deadzone>0</deadzone>\n\t\t\t<range>1</range>\n\t\t</axis>\n\
-     \t\t<rotation>\n\t\t\t<deadzone>0</deadzone>\n\t\t\t<range>1</range>\n\t\t</rotation>\n\
+///   A pad two players pass has it too, for the host may be the one on the
+///   mouse. A friend's own sends no turning, so theirs is off and the drag
+///   still works.
+/// - No `{deadzone}` for either stick on the keyboard. Keys push a stick all
+///   the way, and the mouse is given its own least push
+///   (`keyboard_pad::LEAST`), which a dead zone would only take away from
+///   (`apply_axis_setting`, Controller.cpp lines 74 to 120). A friend's pad
+///   has real sticks, which don't rest quite in the middle, so theirs is
+///   Cemu's own default, which an XInput player has as well. The triggers
+///   travel as buttons and keep the default.
+const DSU_SETTINGS: &str = "\t\t<motion>{motion}</motion>\n\
+     \t\t<axis>\n\t\t\t<deadzone>{deadzone}</deadzone>\n\t\t\t<range>1</range>\n\t\t</axis>\n\
+     \t\t<rotation>\n\t\t\t<deadzone>{deadzone}</deadzone>\n\t\t\t<range>1</range>\n\t\t</rotation>\n\
      \t\t<trigger>\n\t\t\t<deadzone>0.25</deadzone>\n\t\t\t<range>1</range>\n\t\t</trigger>\n\
      \t\t<ip>127.0.0.1</ip>\n\t\t<port>{port}</port>\n";
 
@@ -379,8 +392,9 @@ enum Reader {
     Sdl(sdl::Found),
     /// Cemu's keyboard controller (`KeyboardController`, v2.6).
     Keyboard(Keymap),
-    /// The keyboard and mouse as the pad Omoio serves on this port.
-    Dsu(u16),
+    /// A pad Omoio serves, in this slot on this port: the keyboard and
+    /// mouse, or `friends`, one a friend plays.
+    Dsu { slot: u8, port: u16, friends: bool },
 }
 
 impl Reader {
@@ -396,7 +410,7 @@ impl Reader {
             Reader::Keyboard(keymap) => player.keys(place).find_map(|input| keymap.number(input)),
             // Each place is one button or stick direction of the pad, and
             // the pad presses it for every input the player has there.
-            Reader::Dsu(_) => player
+            Reader::Dsu { .. } => player
                 .keys(place)
                 .next()
                 .and_then(|_| keyboard_pad::output(place))
@@ -415,11 +429,7 @@ impl Reader {
             // The uuid is the pad's slot, and the name Cemu gives a DSU pad
             // (`ControllerFactory::CreateController`, input/ControllerFactory.cpp
             // lines 79 to 84, and DSUController.cpp lines 5 to 6, v2.6).
-            Reader::Dsu(_) => (
-                "DSUController",
-                crate::dsu::SLOT.to_string(),
-                format!("Controller {}", crate::dsu::SLOT + 1),
-            ),
+            Reader::Dsu { slot, .. } => ("DSUController", slot.to_string(), format!("Controller {}", slot + 1)),
         }
     }
 
@@ -427,7 +437,10 @@ impl Reader {
     fn settings(&self) -> String {
         match self {
             Reader::Keyboard(_) => KEYBOARD_SETTINGS.to_string(),
-            Reader::Dsu(port) => DSU_SETTINGS.replace("{port}", &port.to_string()),
+            Reader::Dsu { slot, port, friends } => DSU_SETTINGS
+                .replace("{motion}", if *friends && *slot != crate::dsu::SLOT { "false" } else { "true" })
+                .replace("{deadzone}", if *friends { "0.25" } else { "0" })
+                .replace("{port}", &port.to_string()),
             Reader::XInput(_) | Reader::Sdl(_) => String::new(),
         }
     }
@@ -436,6 +449,9 @@ impl Reader {
 /// A pad's USB vendor and product ids, with how many of that model come
 /// before it, by its device name, as `pads::usb_ids` gives them.
 type UsbIds<'a> = &'a dyn Fn(&str) -> Option<(u16, u16, usize)>;
+
+/// The slot and port a player's pad is served on by Omoio, if it is.
+type Served<'a> = &'a dyn Fn(&Pad) -> Option<(u8, u16)>;
 
 /// How Cemu reads this player's pad, with `hid` the HID devices plugged in
 /// and `ids` what gilrs knows of the pads it reads. `None` for a pad Cemu
@@ -451,13 +467,14 @@ type UsbIds<'a> = &'a dyn Fn(&str) -> Option<(u16, u16, usize)>;
 /// number it has in the layout.
 ///
 /// The keyboard is the pad Omoio serves while it serves one, and Cemu's own
-/// keyboard controller otherwise.
-fn reader_for(player: &Player, hid: &[sdl::HidPad], ids: UsbIds) -> Option<Reader> {
+/// keyboard controller otherwise. `served` says where (`friend::served`).
+fn reader_for(player: &Player, hid: &[sdl::HidPad], ids: UsbIds, served: Served) -> Option<Reader> {
+    let friends = player.pad.omoio_slot().is_some();
+    if let Some((slot, port)) = served(&player.pad) {
+        return Some(Reader::Dsu { slot, port, friends });
+    }
     if player.pad.is_keyboard() {
-        return Some(match crate::dsu::port(crate::dsu::SLOT) {
-            Some(port) => Reader::Dsu(port),
-            None => Reader::Keyboard(Keymap::new(&layout_vk)),
-        });
+        return Some(Reader::Keyboard(Keymap::new(&layout_vk)));
     }
     if let Some(slot) = xinput_slot(&player.pad) {
         return Some(Reader::XInput(slot));
@@ -606,7 +623,8 @@ fn stand_in(players: &[Player], plugged: &[Pad], usable: &dyn Fn(&Player) -> boo
 pub fn missing_first_player(app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
     let hid = hid_for(players, super::detect_version(app).as_deref(), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
-    missing(players, connected, &|player: &Player| reader_for(player, &hid, &ids).is_some())
+    let served = friend::served(players);
+    missing(players, connected, &|player: &Player| reader_for(player, &hid, &ids, &served).is_some())
 }
 
 fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bool) -> Option<String> {
@@ -691,11 +709,13 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
     if !super::install_dir(app)?.join("Cemu.exe").is_file() {
         return Ok(());
     }
+    friend::is_served(players)?;
     let hid = hid_for(players, super::detect_version(app).as_deref(), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
-    let usable = |player: &Player| reader_for(player, &hid, &ids).is_some();
+    let served = friend::served(players);
+    let usable = |player: &Player| reader_for(player, &hid, &ids, &served).is_some();
     let players = stand_in(players, &crate::pads::connected(), &usable);
-    let readers: Vec<Option<Reader>> = players.iter().map(|player| reader_for(player, &hid, &ids)).collect();
+    let readers: Vec<Option<Reader>> = players.iter().map(|player| reader_for(player, &hid, &ids, &served)).collect();
     let told: Vec<String> = players
         .iter()
         .zip(&readers)
@@ -711,23 +731,38 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
         .map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())
 }
 
-/// Serves the keyboard and mouse as a pad for `game`, which is about to
-/// start, when a player has them in the layout it plays with, its own or
-/// the one for every game, as `controllers::before_launch` picks it. That
-/// runs after this (commands.rs, `launch_game`) and writes the player's file,
-/// which names the pad while it is served (`reader_for`). Any pad served
-/// for the game before stops. When this one can't be served, the player
-/// plays on Cemu's keyboard controller.
-pub fn serve_keyboard(app: &AppHandle, game: &crate::core::library::Game) {
-    crate::dsu::stop();
-    let connected = crate::pads::connected();
-    let mut players = crate::controllers::current(app, &game.title_id, &connected).players;
-    pad_layout::seat_from(&mut players, &connected, &crate::pads::seatable(&connected));
-    let Some(player) = players.iter().find(|player| player.pad.is_keyboard()) else {
-        return;
-    };
-    let aim = keyboard_pad::Aim::for_game(super::mouse_aim(app, game).as_deref(), &game.title);
-    let _ = crate::dsu::start(vec![(crate::dsu::SLOT, crate::dsu::Source::Keyboard(keyboard_pad::Pad::new(player, aim)))]);
+/// What the friend's place in a game plays with, in words for the host, with
+/// `gamepad` the player who has the GamePad there (`gamepad_player`).
+pub fn friend_plays_with(way: Way, gamepad: Option<usize>) -> String {
+    let place = pad_layout::friends_place(way);
+    if gamepad == Some(place) {
+        format!("Player {} has the Wii U GamePad, without its touch screen.", place + 1)
+    } else {
+        format!("Player {} has a Wii U Pro Controller.", place + 1)
+    }
+}
+
+/// Why the friend can't have their place in the game Cemu keeps settings for
+/// under `title_id`: Cemu's own profile for the game names a controller for
+/// that player, which wins over the file Omoio writes as long as it is there
+/// (`InputManager::apply_game_profile` and `load`, input/InputManager.cpp,
+/// v2.6). The other players' choices leave the friend alone.
+pub fn taken_in_cemu(app: &AppHandle, title_id: &str, way: Way) -> Result<(), String> {
+    let place = pad_layout::friends_place(way);
+    if names_a_controller(&super::install_dir(app)?, title_id, place) {
+        return Err(format!(
+            "Player {} has a controller profile of their own in Cemu for this game, so your friend can't have that place. \
+             Take it away in Cemu's game profile, then try again.",
+            place + 1
+        ));
+    }
+    Ok(())
+}
+
+fn names_a_controller(install: &Path, title_id: &str, player: usize) -> bool {
+    let profiles = install.join("portable").join("controllerProfiles");
+    super::game_profile::controller(install, title_id, player)
+        .is_some_and(|name| ["xml", "txt"].iter().any(|kind| profiles.join(format!("{name}.{kind}")).is_file()))
 }
 
 #[cfg(test)]
@@ -735,6 +770,13 @@ mod tests {
     use super::*;
     use crate::core::pad_layout::Pad;
     use std::collections::BTreeMap;
+
+    /// The keyboard as the pad Omoio serves.
+    const KEYS_SERVED: Reader = Reader::Dsu { slot: 0, port: 26762, friends: false };
+
+    fn unserved(_: &Pad) -> Option<(u8, u16)> {
+        None
+    }
 
     fn xinput(slot: u32) -> Pad {
         Pad {
@@ -1019,7 +1061,7 @@ mod tests {
     /// Whether Cemu can use a player's pad, with `hid` the HID devices
     /// plugged in, as `write` asks it.
     fn usable_with(hid: &[sdl::HidPad]) -> impl Fn(&Player) -> bool + '_ {
-        move |player| reader_for(player, hid, &dualsense_ids).is_some()
+        move |player| reader_for(player, hid, &dualsense_ids, &unserved).is_some()
     }
 
     #[test]
@@ -1042,7 +1084,7 @@ mod tests {
         assert_eq!(devices(&players)[0], "PS5 Controller 0", "the layout Omoio keeps is untouched");
 
         let dir = scratch("ds4windows");
-        let readers: Vec<Option<Reader>> = cemu.iter().map(|p| reader_for(p, &[], &dualsense_ids)).collect();
+        let readers: Vec<Option<Reader>> = cemu.iter().map(|p| reader_for(p, &[], &dualsense_ids, &unserved)).collect();
         write_all(&dir, &cemu, &readers).unwrap();
         let one = std::fs::read_to_string(dir.join("controller0.xml")).unwrap();
         assert!(one.contains("<api>XInput</api>") && one.contains("<uuid>0</uuid>"), "{one}");
@@ -1067,7 +1109,7 @@ mod tests {
         let usable = usable_with(&hid);
         assert_eq!(stand_in(&players, &plugged, &usable), players);
         assert_eq!(missing(&players, &plugged, &usable), None, "so Play says nothing");
-        let reader = reader_for(&players[0], &hid, &dualsense_ids);
+        let reader = reader_for(&players[0], &hid, &dualsense_ids, &unserved);
         assert_eq!(reader, Some(sdl_dualsense()), "and its file names it as an SDL pad");
     }
 
@@ -1145,15 +1187,15 @@ mod tests {
     fn a_pad_gilrs_has_no_ids_for_is_found_among_the_hid_devices() {
         let hid = [dualsense_hid()];
         let player = Player::on(dualsense());
-        assert_eq!(reader_for(&player, &hid, &no_ids), Some(sdl_dualsense()), "the same name as through gilrs");
+        assert_eq!(reader_for(&player, &hid, &no_ids, &unserved), Some(sdl_dualsense()), "the same name as through gilrs");
         let mut second = dualsense();
         second.device = "PS5 Controller 1".to_string();
-        assert_eq!(reader_for(&Player::on(second), &hid, &no_ids), None, "only one is plugged in");
-        assert_eq!(reader_for(&player, &[], &no_ids), None, "nor when Windows has none either");
+        assert_eq!(reader_for(&Player::on(second), &hid, &no_ids, &unserved), None, "only one is plugged in");
+        assert_eq!(reader_for(&player, &[], &no_ids, &unserved), None, "nor when Windows has none either");
 
         let mut players = vec![Player::on(dualsense())];
         players.extend((1..=3).map(|slot| Player::on(xinput(slot))));
-        let usable = |player: &Player| reader_for(player, &hid, &no_ids).is_some();
+        let usable = |player: &Player| reader_for(player, &hid, &no_ids, &unserved).is_some();
         assert_eq!(stand_in(&players, &[xinput(1)], &usable), players, "player 1 keeps the pad");
         assert_eq!(missing(&players, &[], &usable), None, "and Play says nothing");
     }
@@ -1176,7 +1218,7 @@ mod tests {
             product_name: Some("Pro Controller".to_string()),
             bluetooth: true,
         };
-        assert_eq!(reader_for(&Player::on(switch_pro()), &[pro], &no_ids), Some(sdl_switch_pro()));
+        assert_eq!(reader_for(&Player::on(switch_pro()), &[pro], &no_ids, &unserved), Some(sdl_switch_pro()));
     }
 
     #[test]
@@ -1184,7 +1226,7 @@ mod tests {
         let mut pad = dualsense();
         pad.name = "Wireless Controller".to_string();
         pad.device = "Wireless Controller 0".to_string();
-        assert_eq!(reader_for(&Player::on(pad), &[dualsense_hid()], &no_ids), None);
+        assert_eq!(reader_for(&Player::on(pad), &[dualsense_hid()], &no_ids, &unserved), None);
     }
 
     #[test]
@@ -1224,7 +1266,7 @@ mod tests {
         );
         let dir = scratch("xinput-bytes");
         let players: Vec<Player> = (1..=4).map(|slot| Player::on(xinput(slot))).collect();
-        let readers: Vec<Option<Reader>> = players.iter().map(|p| reader_for(p, &[dualsense_hid()], &no_ids)).collect();
+        let readers: Vec<Option<Reader>> = players.iter().map(|p| reader_for(p, &[dualsense_hid()], &no_ids, &unserved)).collect();
         write_all(&dir, &players, &readers).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("controller0.xml")).unwrap(), gamepad);
         assert_eq!(std::fs::read_to_string(dir.join(kept_as(0, Kind::GamePad))).unwrap(), gamepad);
@@ -1379,14 +1421,14 @@ mod tests {
         let usable = usable_with(&[]);
         assert_eq!(stand_in(&players, &[xinput(1), xinput(2)], &usable), players);
         assert_eq!(missing(&players, &[], &usable), None, "with no pad plugged in at all");
-        let reader = reader_for(&players[0], &[], &no_ids);
+        let reader = reader_for(&players[0], &[], &no_ids, &unserved);
         assert!(matches!(reader, Some(Reader::Keyboard(_))), "{reader:?}");
     }
 
     #[test]
     fn a_keyboard_player_is_cemus_keyboard_while_omoio_serves_no_pad() {
         assert_eq!(crate::dsu::port(crate::dsu::SLOT), None);
-        let reader = reader_for(&Player::on(Pad::keyboard()), &[], &no_ids);
+        let reader = reader_for(&Player::on(Pad::keyboard()), &[], &no_ids, &unserved);
         assert!(matches!(reader, Some(Reader::Keyboard(_))), "{reader:?}");
     }
 
@@ -1416,7 +1458,7 @@ mod tests {
              \t\t<ip>127.0.0.1</ip>\n\t\t<port>26762</port>\n\
              \t\t<mappings>\n{entries}\t\t</mappings>\n\t</controller>\n</emulated_controller>\n"
         );
-        let text = profile(Kind::for_player(0), &Player::on(Pad::keyboard()), Some(&Reader::Dsu(26762)), false);
+        let text = profile(Kind::for_player(0), &Player::on(Pad::keyboard()), Some(&KEYS_SERVED), false);
         assert_eq!(text, expected);
     }
 
@@ -1425,7 +1467,7 @@ mod tests {
         let dir = scratch("dsu");
         let buttons = BTreeMap::from([("Guide".to_string(), "KeyG".to_string()), ("LB".to_string(), String::new())]);
         let players = vec![Player::with_buttons(Pad::keyboard(), buttons), Player::on(xinput(1))];
-        let readers = vec![Some(Reader::Dsu(26762)), Some(Reader::XInput(0))];
+        let readers = vec![Some(KEYS_SERVED), Some(Reader::XInput(0))];
         write_all(&dir, &players, &readers).unwrap();
         let pro = std::fs::read_to_string(dir.join(FIRST_AS_PRO)).unwrap();
         assert!(pro.contains("<type>Wii U Pro Controller</type>") && pro.contains("<api>DSUController</api>"), "{pro}");
@@ -1436,6 +1478,131 @@ mod tests {
         let two = std::fs::read_to_string(dir.join("controller1.xml")).unwrap();
         assert_eq!(two, profile(Kind::Pro, &Player::on(xinput(1)), Some(&Reader::XInput(0)), false));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const HERS: Reader = Reader::Dsu { slot: 1, port: 26762, friends: true };
+
+    /// A friend's file as Cemu gets it, with the `kind` of controller and
+    /// each of its buttons with the pad's.
+    fn friends_file(kind: &str, motion: bool, slot: u8, entries: &[(u64, u64)]) -> String {
+        let entries: String = entries
+            .iter()
+            .map(|(mapping, button)| {
+                format!("\t\t\t<entry>\n\t\t\t\t<mapping>{mapping}</mapping>\n\t\t\t\t<button>{button}</button>\n\t\t\t</entry>\n")
+            })
+            .collect();
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<emulated_controller>\n\t<type>{kind}</type>\n\t<controller>\n\
+             \t\t<api>DSUController</api>\n\t\t<uuid>{slot}</uuid>\n\t\t<display_name>Controller {}</display_name>\n\
+             \t\t<motion>{motion}</motion>\n\
+             \t\t<axis>\n\t\t\t<deadzone>0.25</deadzone>\n\t\t\t<range>1</range>\n\t\t</axis>\n\
+             \t\t<rotation>\n\t\t\t<deadzone>0.25</deadzone>\n\t\t\t<range>1</range>\n\t\t</rotation>\n\
+             \t\t<trigger>\n\t\t\t<deadzone>0.25</deadzone>\n\t\t\t<range>1</range>\n\t\t</trigger>\n\
+             \t\t<ip>127.0.0.1</ip>\n\t\t<port>26762</port>\n\
+             \t\t<mappings>\n{entries}\t\t</mappings>\n\t</controller>\n</emulated_controller>\n",
+            slot + 1
+        )
+    }
+
+    const AS_GAMEPAD: [(u64, u64); 24] = [
+        (1, 13), (2, 14), (3, 12), (4, 15), (5, 10), (6, 11), (7, 8), (8, 9), (9, 3), (10, 0), (11, 4), (12, 6), (13, 7),
+        (14, 5), (15, 1), (16, 2), (17, 39), (18, 45), (19, 44), (20, 38), (21, 41), (22, 47), (23, 46), (24, 40),
+    ];
+
+    /// Every file in `dir`, by its name.
+    fn files_in(dir: &Path) -> BTreeMap<String, String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|file| (file.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(file.path()).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn a_friend_is_player_two_as_either_controller_and_everything_is_put_back() {
+        use crate::core::pad_layout::with_friend;
+        let dir = scratch("friend");
+        let host: Vec<Player> = (1..=4).map(|slot| Player::on(xinput(slot))).collect();
+        let served = |pad: &Pad| pad.omoio_slot().map(|slot| (slot, 26762));
+        let write = |players: &[Player]| {
+            let readers: Vec<Option<Reader>> = players.iter().map(|p| reader_for(p, &[], &no_ids, &served)).collect();
+            write_all(&dir, players, &readers).unwrap();
+        };
+        write(&host);
+        let before = files_in(&dir);
+
+        write(&with_friend(&host, Way::Two, Pad::omoio(1)));
+        let with_her = files_in(&dir);
+        let pro: Vec<(u64, u64)> =
+            AS_GAMEPAD.iter().map(|&(mapping, button)| (if mapping > 10 { mapping + 1 } else { mapping }, button)).collect();
+        assert_eq!(with_her["controller1.xml"], friends_file("Wii U Pro Controller", false, 1, &pro));
+        assert_eq!(with_her[&kept_as(1, Kind::Pro)], with_her["controller1.xml"]);
+        assert_eq!(with_her[&kept_as(1, Kind::GamePad)], friends_file("Wii U GamePad", false, 1, &AS_GAMEPAD));
+        let hers = ["controller1.xml".to_string(), kept_as(1, Kind::Pro), kept_as(1, Kind::GamePad)];
+        for (name, text) in &before {
+            assert_eq!(with_her[name] == *text, !hers.contains(name), "{name}");
+        }
+        // The game gives player 2 the GamePad, and she has it.
+        seat_in(&dir, Some(1), false).unwrap();
+        assert_eq!(files_in(&dir)["controller1.xml"], with_her[&kept_as(1, Kind::GamePad)]);
+
+        write(&host);
+        assert_eq!(files_in(&dir), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_who_take_turns_are_player_one_in_every_file_of_theirs() {
+        let dir = scratch("turns");
+        let served = |pad: &Pad| pad.omoio_slot().map(|slot| (slot, 26762));
+        let players = [Player::on(Pad::omoio(0)), Player::on(xinput(2))];
+        let readers: Vec<Option<Reader>> = players.iter().map(|p| reader_for(p, &[], &no_ids, &served)).collect();
+        write_all(&dir, &players, &readers).unwrap();
+        let files = files_in(&dir);
+        assert_eq!(files["controller0.xml"], friends_file("Wii U GamePad", true, 0, &AS_GAMEPAD));
+        // Trap Team's player 1 as well, with the d-pad from the stick.
+        let pro = &files[FIRST_AS_PRO];
+        assert!(pro.contains("<uuid>0</uuid>") && pro.contains(&entry(12, 39)), "{pro}");
+        let two = &files["controller1.xml"];
+        assert_eq!(*two, profile(Kind::Pro, &players[1], Some(&Reader::XInput(1)), false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_friend_nobody_serves_has_no_pad_in_cemu() {
+        assert_eq!(reader_for(&Player::on(Pad::omoio(1)), &[dualsense_hid()], &no_ids, &unserved), None);
+        assert_eq!(HERS.number(&Player::on(Pad::omoio(1)), "South"), Some(14));
+        assert_eq!(HERS.number(&Player::on(Pad::omoio(1)), "Guide"), None);
+    }
+
+    #[test]
+    fn the_host_is_told_what_the_friend_plays_with() {
+        assert_eq!(friend_plays_with(Way::Two, Some(0)), "Player 2 has a Wii U Pro Controller.");
+        assert_eq!(friend_plays_with(Way::Two, Some(1)), "Player 2 has the Wii U GamePad, without its touch screen.");
+        assert_eq!(friend_plays_with(Way::Turns, Some(0)), "Player 1 has the Wii U GamePad, without its touch screen.");
+        assert_eq!(friend_plays_with(Way::Turns, None), "Player 1 has a Wii U Pro Controller.");
+    }
+
+    #[test]
+    fn only_a_profile_cemu_would_load_for_that_player_keeps_the_friend_out() {
+        let install = scratch("taken");
+        let (own, shipped) = (install.join("portable").join("gameProfiles"), install.join("gameProfiles").join("default"));
+        let pads = install.join("portable").join("controllerProfiles");
+        for dir in [&own, &shipped, &pads] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let id = "0005000010181f00";
+        let taken = |player| names_a_controller(&install, id, player);
+        assert!(!taken(1), "no profile at all");
+        std::fs::write(shipped.join(format!("{id}.ini")), "[Controller]\ncontroller2 = mine\n").unwrap();
+        assert!(!taken(1), "it isn't there, so Cemu keeps Omoio's");
+        std::fs::write(pads.join("mine.xml"), "").unwrap();
+        assert!(taken(1));
+        assert!(!taken(0), "another player's");
+        // The game's own takes the shipped one's place whole.
+        std::fs::write(own.join(format!("{id}.ini")), "[Controller]\ncontroller1 = mine\ncontroller2 =\n").unwrap();
+        assert!(taken(0) && !taken(1));
+        let _ = std::fs::remove_dir_all(&install);
     }
 
     #[test]
