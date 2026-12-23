@@ -1,5 +1,5 @@
-import { figurePictures, getFirmwareVersion, launchGame, launchWarning, type Game } from "../api";
-import { figureRead, readFigures } from "./figureRead";
+import { getFirmwareVersion, launchGame, launchWarning, type Game } from "../api";
+import { picturesAnswered, picturesToOffer, readOnPage } from "./figureRead";
 import { firmwareActions } from "./firmware";
 import { icon } from "./icons";
 import { noticeStarting } from "./playingBar";
@@ -104,24 +104,17 @@ export function startsWith(play: HTMLButtonElement, note: HTMLElement, game: Gam
   };
 
   // Players missed the row on the game's page, so a game whose menu would
-  // open without the pictures says so at its first Play, once. A game on the
-  // player's own portal has no menu.
+  // open without the pictures says so at its first Play, once.
   const offerPictures = async (): Promise<boolean> => {
-    const offered = `pictures-offered-${game.title_id}`;
-    if (!game.toy_menu || !game.figure_pictures || localStorage.getItem(offered) || figureRead(game.title_id).running) return false;
-    const found = await figurePictures(game.title_id).catch(() => null);
-    if (!found?.to_get) return false;
+    if (!(await picturesToOffer(game))) return false;
     // Only once answered: a second press on Play asks again.
-    const answered = () => localStorage.setItem(offered, "yes");
+    const answered = () => picturesAnswered(game.title_id);
     note.replaceChildren(
       "Get the figures' pictures first? Omoio reads them from your copy of the game. Without them the menu shows Omoio's own drawings. ",
       choice("Get pictures", () => {
         answered();
         note.textContent = "";
-        // How far it has come is said on the game's page.
-        store.setSelected(game.title_id);
-        document.querySelector("#detail-pictures")?.scrollIntoView({ block: "center" });
-        void readFigures(game.title_id);
+        readOnPage(game.title_id);
       }),
       " ",
       choice("Start without them", () => {

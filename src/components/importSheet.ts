@@ -20,6 +20,7 @@ import {
   type ScanResult,
 } from "../api";
 import { store } from "../state";
+import { answeredAtImport, firstToOffer, readOnPage } from "./figureRead";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
@@ -71,6 +72,9 @@ function sheet(dropped?: string[]): void {
   document.body.appendChild(scrim);
   requestAnimationFrame(() => scrim.classList.add("on"));
 
+  /// What was in the library before, which tells what came in.
+  const before = new Set((store.get().games ?? []).map((game) => game.title_id));
+
   /// Set while the warning waits for an answer, so closing the sheet any
   /// way, Escape or a click outside, answers it as Cancel.
   let answer: ((importIt: boolean) => void) | null = null;
@@ -95,6 +99,35 @@ function sheet(dropped?: string[]): void {
       close();
     }
   });
+
+  /// The last step: the figures' own pictures for a game that came in with a
+  /// menu for its toys, asked once and for one game, since they are read one
+  /// game at a time. Closing the sheet another way isn't an answer.
+  async function offerPictures() {
+    const came = (store.get().games ?? []).filter((game) => !before.has(game.title_id));
+    const game = await firstToOffer(came);
+    if (!game) return close();
+    sheet.innerHTML = `
+      <div class="sheet-h">Get the figures' own pictures?</div>
+      <div class="sheet-p">Omoio reads them from your copy of <span class="offered-game"></span>. It downloads a small reader first. Without them the menu shows Omoio's own drawings.</div>
+      <div class="sheet-actions">
+        <button class="btn ghost" id="pictures-no">Not now</button>
+        <button class="btn solid" id="pictures-yes">Get pictures</button>
+      </div>
+    `;
+    sheet.querySelector<HTMLElement>(".offered-game")!.textContent = game.title;
+    const get = sheet.querySelector<HTMLButtonElement>("#pictures-yes")!;
+    sheet.querySelector<HTMLButtonElement>("#pictures-no")!.onclick = () => {
+      answeredAtImport(game.title_id);
+      close();
+    };
+    get.onclick = () => {
+      answeredAtImport(game.title_id);
+      close();
+      readOnPage(game.title_id);
+    };
+    get.focus();
+  }
 
   function showChoices(note?: string) {
     busy = false;
@@ -261,7 +294,7 @@ function sheet(dropped?: string[]): void {
     const list = sheet.querySelector<HTMLElement>(".warn-list")!;
     for (const warning of warnings) list.appendChild(warningItem(warning));
     const done = sheet.querySelector<HTMLButtonElement>("#warn-done")!;
-    done.onclick = close;
+    done.onclick = () => void offerPictures();
     done.focus();
   }
 
@@ -420,7 +453,7 @@ function sheet(dropped?: string[]): void {
         <button class="btn solid" id="scan-done">Done</button>
       </div>
     `;
-    sheet.querySelector<HTMLButtonElement>("#scan-done")!.onclick = close;
+    sheet.querySelector<HTMLButtonElement>("#scan-done")!.onclick = () => void offerPictures();
   }
 
   async function pickScan() {
@@ -459,7 +492,7 @@ function sheet(dropped?: string[]): void {
       if (warnings.length > 0) {
         showWarnings("Game added", [], warnings);
       } else {
-        close();
+        await offerPictures();
       }
     } catch (err) {
       busy = false;
@@ -539,10 +572,7 @@ function sheet(dropped?: string[]): void {
       showWarnings(added === 1 ? "Game added" : "Games added", [count, problem].filter(Boolean), warnings);
       return;
     }
-    if (added > 0 && !problem) {
-      close();
-      return;
-    }
+    if (added > 0 && !problem) return offerPictures();
     showChoices(problem || "Nothing was imported.");
   }
 

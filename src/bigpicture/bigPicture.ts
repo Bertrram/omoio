@@ -21,6 +21,7 @@ import {
   setBigPicture,
   setStartInBigPicture,
   startModes,
+  stopFigurePictures,
   stopGame,
   useOpenGl,
   CONSOLE_SHORT,
@@ -35,6 +36,7 @@ import {
 } from "../api";
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
+import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures } from "../components/figureRead";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
@@ -411,6 +413,25 @@ async function askThenBegin(game: Game): Promise<void> {
   if (game.toy_menu && (await toyGuideDue(game.toy ?? "skylanders"))) {
     return showToyGuide(game, () => void start(game));
   }
+  if (await picturesToOffer(game)) {
+    return ask({
+      title: "Get the figures' pictures first?",
+      text: "Omoio reads them from your copy of the game. Without them the menu shows Omoio's own drawings.",
+      confirm: "Get pictures",
+      other: {
+        label: "Start without them",
+        run: () => {
+          picturesAnswered(game.title_id);
+          void start(game);
+        },
+      },
+      starts: true,
+      run: () => {
+        picturesAnswered(game.title_id);
+        void readPictures(game);
+      },
+    });
+  }
   const warning = await launchWarning(game.title_id).catch(() => null);
   if (!warning) return begin(game);
   ask({
@@ -419,6 +440,25 @@ async function askThenBegin(game: Game): Promise<void> {
     confirm: "Start anyway",
     starts: true,
     run: () => void begin(game),
+  });
+}
+
+/// Reads the figures' pictures, asking first when that takes a temporary
+/// copy of the game. The game's page says how far it has come.
+async function readPictures(game: Game): Promise<void> {
+  await readFigures(game.title_id);
+  const read = figureRead(game.title_id);
+  if (!read.copy) return say(read.said || (read.got === 1 ? "1 picture" : `${read.got} pictures`));
+  const [need, free] = [gigabytes(read.copy.need), gigabytes(read.copy.free)];
+  if (!copyOffered(read)) return say(`Reading the pictures needs ${need} free for a few minutes, and ${free} is free. Free some room first.`);
+  // Another question or the game may have come up during the wait. The next
+  // press on Get pictures asks this again.
+  if (modal || starting || !showing) return;
+  ask({
+    title: "Make a temporary copy?",
+    text: `The pictures are packed inside the disc image, so what holds them is copied out first. The copy needs ${need} for a few minutes, and ${free} is free. Omoio deletes it afterwards, and your game stays as it is.`,
+    confirm: "Make a copy",
+    run: () => void readPictures(game),
   });
 }
 
@@ -656,8 +696,12 @@ function ask(next: Question): void {
   onePressAtATime(yes);
   let no: HTMLButtonElement | undefined;
   if (next.run) {
-    no = navButton("bp-btn", "question:no", closeModal);
-    no.textContent = "Cancel";
+    no = navButton("bp-btn", "question:no", () => {
+      closeModal();
+      next.other?.run();
+    });
+    no.textContent = next.other?.label ?? "Cancel";
+    onePressAtATime(no);
     actions.append(no);
   }
   actions.append(yes);
@@ -1263,13 +1307,33 @@ function gamePage(titleId: string, section: Section): Screen {
       const menuNote = game.portal_note ?? game.toy_note;
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
       if (game.figures_note) notes.append(h("p", "bp-page-note", game.figures_note));
-      // Reading them asks questions Big Picture has no place for, so it is
-      // only said here, for a player who never sees the desktop's page.
-      if (game.toy_menu && game.figure_pictures && game.set_up) {
-        const pictures = h("p", "bp-page-note gone", "The menu shows Omoio's own drawings of the figures. To see the game's pictures, press Get pictures on this game's page on the desktop.");
+      if (game.toy_menu && game.figure_pictures && playable(game)) {
+        const button = navButton("bp-btn gone", "game:pictures", () =>
+          void (figureRead(titleId).running ? stopFigurePictures() : readPictures(game))
+        );
+        button.dataset.game = titleId;
+        extras.append(button);
+        const pictures = h("p", "bp-page-note");
         notes.append(pictures);
+        let toGet = false;
+        const draw = () => {
+          const read = figureRead(titleId);
+          button.classList.toggle("gone", !read.running && (!toGet || read.got !== null));
+          button.textContent = read.running ? "Stop reading pictures" : "Get pictures";
+          pictures.textContent = read.running
+            ? `${read.step === "copy" ? "Making a temporary copy of the game" : "Reading the pictures from your game"}, ${read.percent}%`
+            : toGet && read.got === null
+              ? "The menu shows Omoio's own drawings of the figures. Get pictures reads the game's own."
+              : "";
+          pictures.classList.toggle("gone", !pictures.textContent);
+          if (current === button && button.classList.contains("gone")) focus(primary);
+        };
+        followRead(button, draw);
         void figurePictures(titleId)
-          .then((found) => pictures.classList.toggle("gone", !found.to_get))
+          .then((found) => {
+            toGet = found.to_get;
+            draw();
+          })
           .catch(() => {});
       }
       const when = playedText(game);

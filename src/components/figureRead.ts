@@ -1,4 +1,5 @@
-import { getFigurePictures, onFigurePictures } from "../api";
+import { figurePictures, getFigurePictures, onFigurePictures, type Game } from "../api";
+import { store } from "../state";
 
 /// How far reading a game's figure pictures has come, or how the last read
 /// ended. Kept here rather than with a button, since a read goes on while
@@ -43,6 +44,46 @@ export function followRead(el: HTMLElement, draw: () => void): void {
   };
   listeners.add(refresh);
   refresh();
+}
+
+/// The pictures are offered before a game's first start, or as the first
+/// such game comes in, and not again once answered.
+const offered = (titleId: string) => `pictures-offered-${titleId}`;
+const OFFERED_AT_IMPORT = offered("first");
+
+/// Whether a game's menu would open without the pictures it could have. A
+/// game on the player's own portal has no menu.
+export async function picturesToOffer(game: Game): Promise<boolean> {
+  if (!game.toy_menu || !game.figure_pictures || figureRead(game.title_id).running) return false;
+  if (localStorage.getItem(offered(game.title_id))) return false;
+  const found = await figurePictures(game.title_id).catch(() => null);
+  return found?.to_get ?? false;
+}
+
+export function picturesAnswered(titleId: string): void {
+  localStorage.setItem(offered(titleId), "yes");
+}
+
+/// The first of the games that just came in to offer them for.
+export async function firstToOffer(games: Game[]): Promise<Game | null> {
+  if (localStorage.getItem(OFFERED_AT_IMPORT)) return null;
+  for (const game of games) {
+    if (game.available && (await picturesToOffer(game))) return game;
+  }
+  return null;
+}
+
+export function answeredAtImport(titleId: string): void {
+  localStorage.setItem(OFFERED_AT_IMPORT, "yes");
+  picturesAnswered(titleId);
+}
+
+/// Reads them with the game's page open, which says how far it has come.
+export function readOnPage(titleId: string): void {
+  store.setView("library");
+  store.setSelected(titleId);
+  document.querySelector("#detail-pictures")?.scrollIntoView({ block: "center" });
+  void readFigures(titleId);
 }
 
 export async function readFigures(titleId: string): Promise<void> {

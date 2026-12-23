@@ -27,6 +27,9 @@ export interface Question {
   confirm: string;
   /// Left out when there is only something to read, which has no Cancel.
   run?: () => void;
+  /// What the other button says and does, in place of Cancel. Going back
+  /// still only closes the question.
+  other?: { label: string; run: () => void };
   /// Whether a game starts from it, so the emulators aren't updated meanwhile.
   starts?: boolean;
   /// The running game it is about. The question goes when that game stops.
