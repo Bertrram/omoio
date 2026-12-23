@@ -1214,8 +1214,6 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
         let _moving = Marked::begin(&state.moving_saves);
         crate::auto_saves::take_owed(&app, false);
     }
-    // Any the game before still held open as it ended.
-    crate::duel_loans::tidy(&app);
     // The known fixes for this game go in before it starts, each only once,
     // so one the user switched off afterwards stays off.
     let settings_file = settings_path(&app)?;
@@ -2761,7 +2759,6 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 #[tauri::command]
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
-    crate::duel_loans::turn_away(Path::new(&figure))?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
     crate::portal_menu::correct(&app, Path::new(&figure));
     crate::figure_notes::putting_on(pid, Path::new(&figure));

@@ -8,7 +8,6 @@ mod commands;
 mod controllers;
 mod cursor;
 mod dsu;
-mod duel_loans;
 pub mod core;
 mod event_log;
 mod figure_notes;
@@ -151,7 +150,6 @@ pub fn run() {
             figure_pictures::tidy(app.handle());
             commands::tidy_unpacking(app.handle());
             commands::finish_moving_saves(app.handle());
-            duel_loans::tidy_left(app.handle());
             own_folders::mark(app.handle());
             Ok(())
         })
