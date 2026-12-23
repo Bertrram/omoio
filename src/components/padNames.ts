@@ -106,6 +106,15 @@ export function nameOf(family: PadFamily, input: string): string {
   return FAMILY_NAMES[shownFamily(family)][input] ?? COMMON[input] ?? input;
 }
 
+/// A pad's button as a sentence says to press it: "the home button", "the
+/// left stick". The menus' button is any pad's, so it has no kind of its own.
+export function pressName(input: string): string {
+  if (input === "Guide") return "the home button";
+  if (input === "LS") return "the left stick";
+  if (input === "RS") return "the right stick";
+  return nameOf("generic", input);
+}
+
 /// What the keyboard's named keys and the mouse are called for people. The
 /// keys that print a character are named by it instead (`keyName`).
 const KEY_WORDS: Record<string, string> = {

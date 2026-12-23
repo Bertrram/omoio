@@ -4,6 +4,7 @@ import {
   CONSOLE_SHORT,
   getSettings,
   padInput,
+  padsConnected,
   padsHeld,
   portalButton,
   saveController,
@@ -22,6 +23,7 @@ import {
   keyNames,
   keyboardLayout,
   nameOf,
+  pressName,
   showButtonsAs,
   type KeyLayout,
 } from "../components/padNames";
@@ -245,6 +247,27 @@ function playerTab(view: ControllerView, index: number): HTMLButtonElement {
     store.redraw();
   };
   return tab;
+}
+
+const PADS_EVERY_MS = 1000;
+/// What a new drawing of the page would cut short. An older WebView2 can't
+/// say that a list is open, only that it has the keyboard.
+const IN_USE = `.listening, [data-waits], .pad-choose, ${CSS.supports("selector(select:open)") ? "select:open" : "select:focus"}`;
+
+/// Draws the page again when a pad is plugged in or pulled out while it is
+/// up, whoever has it. Not while it waits for a press or a list is open,
+/// which would go with it.
+function followPads(content: HTMLElement, view: ControllerView): void {
+  const names = (pads: Pad[]) => pads.map((pad) => pad.device).sort().join("\n");
+  const drawn = names(view.connected);
+  const timer = window.setInterval(async () => {
+    if (!content.isConnected) return window.clearInterval(timer);
+    if (content.querySelector(IN_USE)) return;
+    const now = await padsConnected().catch(() => null);
+    if (now === null || names(now) === drawn || !content.isConnected) return;
+    window.clearInterval(timer);
+    store.redraw();
+  }, PADS_EVERY_MS);
 }
 
 /// Puts the keyboard's focus back where it was before a change drew the
@@ -532,10 +555,10 @@ function menuButtonCheck(said: HTMLElement): HTMLButtonElement {
   check.textContent = "Check the menu button";
   check.onclick = async () => {
     check.disabled = true;
+    check.dataset.waits = "";
     try {
       const wanted = await portalButton();
-      const name = (place: string) => (place === "Guide" ? "the home button" : nameOf("generic", place));
-      said.textContent = `Press ${name(wanted)} on the controller now.`;
+      said.textContent = `Press ${pressName(wanted)} on the controller now.`;
       const down = new Set(await padsHeld());
       const until = Date.now() + LISTEN_MS;
       let pressed: string | undefined;
@@ -548,7 +571,7 @@ function menuButtonCheck(said: HTMLElement): HTMLButtonElement {
       if (pressed === wanted) {
         said.textContent = "Omoio sees it. It opens the menu while you play.";
       } else if (pressed) {
-        said.textContent = `Omoio saw ${name(pressed)}, but the menu opens with ${name(wanted)}. Change that on the game's page.`;
+        said.textContent = `Omoio saw ${pressName(pressed)}, but the menu opens with ${pressName(wanted)}. Change that on the game's page.`;
       } else {
         const steam = await steamRunning().catch(() => false);
         said.textContent = `Omoio saw nothing. ${
@@ -559,6 +582,7 @@ function menuButtonCheck(said: HTMLElement): HTMLButtonElement {
       said.textContent = "Couldn't check the button. Try again.";
     } finally {
       check.disabled = false;
+      delete check.dataset.waits;
     }
   };
   return check;
@@ -571,11 +595,10 @@ export async function renderController(): Promise<View> {
   // With one game chosen, a button says only what it does there.
   const game = (store.get().games ?? []).find((each) => each.title_id === scope);
   if (game) view.consoles = view.consoles.filter((each) => each.console === game.console);
-  const shown = (content: HTMLElement): View => ({
-    title: game ? `Controls for ${game.title}` : "Controllers",
-    subtitle: subtitleOf(view),
-    content,
-  });
+  const shown = (content: HTMLElement): View => {
+    followPads(content, view);
+    return { title: game ? `Controls for ${game.title}` : "Controllers", subtitle: subtitleOf(view), content };
+  };
   if (shownPlayer >= view.players.length) shownPlayer = 0;
   const content = document.createElement("div");
   content.className = "controller";
