@@ -55,15 +55,16 @@ struct Lender {
 
 impl Lender {
     fn go_on(&mut self, asked: &Receiver<Lend>, tell: &Sender<Told>) {
-        let mut tried_until: Option<Instant> = None;
+        // Until when what didn't come off is tried again, and what for.
+        let mut again: Option<(Instant, bool)> = None;
         loop {
-            let ask = match tried_until {
+            let ask = match again {
                 Some(_) => asked.recv_timeout(AGAIN),
                 None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match ask {
                 Ok(Lend::On(files)) => {
-                    tried_until = None;
+                    again = None;
                     let put = self.put_on(&files);
                     if put.is_err() {
                         self.off(false);
@@ -73,12 +74,10 @@ impl Lender {
                     let _ = tell.send(Told::Lent(put));
                 }
                 Ok(Lend::Off { over }) => {
-                    tried_until = (!self.off(over)).then(|| Instant::now() + GIVES_UP);
+                    again = (!self.off(over)).then(|| (Instant::now() + GIVES_UP, over));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    if self.off(true) || tried_until.is_some_and(|until| Instant::now() >= until) {
-                        tried_until = None;
-                    }
+                    again = again.filter(|&(until, over)| !self.off(over) && Instant::now() < until);
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     let until = Instant::now() + GIVES_UP;

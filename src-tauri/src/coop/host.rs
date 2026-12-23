@@ -399,8 +399,8 @@ impl<P: Parts> Host<P> {
         if (self.lent && !wanted) || (self.kept && !fought) {
             if let Stage::Linked(linked) = &self.stage {
                 self.parts.lend(&linked.name, Lend::Off { over: !fought });
+                (self.lent, self.kept) = (false, fought && self.kept);
             }
-            (self.lent, self.kept) = (false, fought && self.kept);
         }
         let placing = self.placing.is_some();
         self.state.duel = self.duel.shown(now).map(|table| DuelShown { table, placing, said: self.lend_said.clone() });
