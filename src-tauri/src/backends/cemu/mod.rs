@@ -27,7 +27,7 @@ use crate::core::settings::Settings;
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
-use crate::prepared_graphics::{Prepared};
+use crate::prepared_graphics::Prepared;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
