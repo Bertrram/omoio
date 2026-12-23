@@ -363,16 +363,22 @@ pub fn give(players: &mut [Player], at: usize, player: Player) {
     players[at] = player;
 }
 
+/// The place the friend has, counted from 0: player 2 for two players, and
+/// player 1, passed between the two, for taking turns.
+pub fn friends_place(way: Way) -> usize {
+    match way {
+        Way::Two => 1,
+        Way::Turns => 0,
+    }
+}
+
 /// The players for one game with a friend in it, on `pad`: player 2's place
 /// for two players, player 1's for taking turns. Whoever had the place sits
 /// out, and the rest stay where they are. `players` is the layout as it is
 /// kept, which this leaves alone.
 pub fn with_friend(players: &[Player], way: Way, pad: Pad) -> Vec<Player> {
     let mut players = players.to_vec();
-    let at = match way {
-        Way::Two => 1,
-        Way::Turns => 0,
-    };
+    let at = friends_place(way);
     while players.len() <= at {
         players.push(Player::on(Pad::none()));
     }

@@ -1,5 +1,6 @@
-//! A pad Cemu reads over the network, played by Omoio from the keyboard and
-//! mouse (keyboard_pad.rs).
+//! Pads an emulator reads over the network, played by Omoio: the keyboard and
+//! mouse (keyboard_pad.rs), a friend's pad on another PC, or one the host and
+//! a friend pass between them. Each is in a slot of its own (`start`).
 //!
 //! Cemu reads pads from servers that speak the "cemuhook" protocol, the
 //! one DS4Windows and BetterJoy serve: UDP on this machine, Cemu asking and
@@ -31,17 +32,36 @@
 //!   at rest, sticks centred (`ControllerBase::calibrate`, Controller.cpp
 //!   lines 162 to 167). A port answer carries no stick, and one taken first
 //!   would leave Cemu thinking the sticks rest at their far corner, so a
-//!   data packet at rest goes before every port answer.
+//!   data packet at rest goes before the first port answer. For the same
+//!   reason, a button held as a pad comes in would be dead for that whole
+//!   game (`update_state`, the same file), so each slot is at rest for the
+//!   first second after a program first asks for it (`FIRST_AT_REST`).
+//!
+//! Omoio's own build of Cemu, from v2.6-3, takes a pad on this port that has
+//! said nothing for a second as gone, and asks for it again every half second
+//! (`renew_silent_requests`). It asks so for every slot it was told about,
+//! empty ones as well, so a request never says that a pad is being used.
+//!
+//! Dolphin asks the same way (`InputCommon/ControllerInterface/
+//! DualShockUDPClient/`, tag 2609a, read 23 December 2026), with one socket
+//! that asks about the ports each second and one more for each pad, made anew
+//! whenever anything is plugged in. So a slot keeps every program that asks
+//! for it apart by where it asks from.
 
 pub use crate::core::pad_state::PadState;
+use crate::backends::rpcs3::overlay;
+use crate::coop::Seating;
 use crate::core::coop::pad::FriendPad;
-use crate::core::coop::turns::Turns;
+use crate::core::coop::turns::{Turns, Way};
 use crate::core::pad_layout::Player;
-use crate::keyboard_pad;
+use crate::core::pad_state::LetGo;
+use crate::keyboard_pad::{self, Aim, Snapshot};
 use crate::raw_input;
+use std::collections::VecDeque;
+use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, POINT, RECT, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
@@ -60,8 +80,15 @@ const DATA_MESSAGE: u32 = 0x10_0002;
 /// profile names the port (`<port>`, DSUController.cpp lines 25 to 39).
 pub const PORT: u16 = 26762;
 
-/// The one slot Omoio's pad is in.
+/// The slot of a keyboard player's pad, and of the one two players pass
+/// between them.
 pub const SLOT: u8 = 0;
+
+/// The slot of a friend who is a player of their own.
+pub const FRIEND_SLOT: u8 = 1;
+
+/// The slots there are: Cemu and Dolphin ask about four.
+const SLOTS: u8 = 4;
 
 /// How often the pad's state goes to Cemu. Cemu looks at its pads every
 /// millisecond (`InputManager::update_thread`, InputManager.cpp lines 932 to
@@ -73,6 +100,16 @@ const EVERY: Duration = Duration::from_millis(4);
 /// Cemu asks again after each packet. When it hasn't for this long it has
 /// gone, and nothing more is sent to it, as the protocol asks of servers.
 const FORGET_AFTER: Duration = Duration::from_secs(5);
+
+/// How long a slot is at rest for a program that has begun to ask for it, so
+/// its first look is at a pad with nothing held. Cemu looks a thousand times
+/// a second, so this is ample. The length is Omoio's own guess.
+const FIRST_AT_REST: Duration = Duration::from_secs(1);
+
+/// How many programs are kept for each slot, and how many are remembered as
+/// having asked about the ports. An emulator needs one or two.
+const CLIENTS: usize = 4;
+const GREETED: usize = 8;
 
 /// The pad at rest, gravity as Cemu's motion reader takes a pad held still
 /// in its starting pose, (0, -1, 0) in g (`MahonySensorFusion`'s starting
@@ -128,9 +165,9 @@ fn port_info(packet: &mut [u8], slot: u8, connected: bool) {
     }
 }
 
-pub fn port_answer(id: u32, slot: u8) -> [u8; 32] {
+pub fn port_answer(id: u32, slot: u8, connected: bool) -> [u8; 32] {
     let mut packet = [0u8; 32];
-    port_info(&mut packet, slot, slot == SLOT);
+    port_info(&mut packet, slot, connected);
     seal(&mut packet, id, PORTS_MESSAGE);
     packet
 }
@@ -139,10 +176,11 @@ pub fn port_answer(id: u32, slot: u8) -> [u8; 32] {
 /// port, the packet's number, the buttons, sticks, each button again from 0
 /// to 255, two touches left untouched, then the motion with its time in
 /// microseconds, which Cemu reads only when it moves on
-/// (`integrate_motion`, DSUControllerProvider.cpp lines 418 to 444).
-pub fn data_answer(id: u32, number: u32, state: &PadState, micros: u64) -> [u8; 100] {
+/// (`integrate_motion`, DSUControllerProvider.cpp lines 418 to 444). The two
+/// triggers go as far as they are pulled, which Dolphin gives a GameCube game.
+pub fn data_answer(id: u32, slot: u8, number: u32, state: &PadState, micros: u64) -> [u8; 100] {
     let mut packet = [0u8; 100];
-    port_info(&mut packet, SLOT, true);
+    port_info(&mut packet, slot, true);
     packet[32..36].copy_from_slice(&number.to_le_bytes());
     let [first, second] = state.buttons.to_le_bytes();
     packet[36] = first;
@@ -154,6 +192,9 @@ pub fn data_answer(id: u32, number: u32, state: &PadState, micros: u64) -> [u8; 
     // R2, L2.
     let analog = [7, 6, 5, 4, 15, 14, 13, 12, 11, 10, 9, 8].map(|n| full(bit(n)));
     packet[44..56].copy_from_slice(&analog);
+    let [left, right] = state.triggers;
+    packet[54] = packet[54].max(right);
+    packet[55] = packet[55].max(left);
     packet[68..76].copy_from_slice(&micros.to_le_bytes());
     for (at, value) in REST_ACCEL.iter().chain(&state.gyro).enumerate() {
         packet[76 + at * 4..80 + at * 4].copy_from_slice(&value.to_le_bytes());
@@ -168,12 +209,21 @@ pub enum Request {
     Version,
     /// The slots it wants to know about.
     Ports(Vec<u8>),
-    Data,
+    /// The slot whose pad it wants, `None` for every one there is.
+    Data(Option<u8>),
 }
+
+/// The bits of a data request's first byte: a pad asked for by its slot, and
+/// by its address, which Omoio's pads have none of. Neither is every pad
+/// (`RegisterFlag`, DSUMessages.h lines 45 to 50, and Dolphin's
+/// `RegisterFlags`, DualShockUDPProto.h).
+const BY_SLOT: u8 = 1;
+const BY_ADDRESS: u8 = 2;
 
 /// A request from Cemu, `None` for anything that isn't one, as Cemu writes
 /// them (DSUMessages.cpp lines 41 to 75): the header, the type, and for
-/// ports a count and four slots.
+/// ports a count and four slots, and for data the way it asks, a slot and an
+/// address.
 pub fn read_request(packet: &[u8]) -> Option<Request> {
     if packet.len() < 20 || &packet[0..4] != CLIENT {
         return None;
@@ -191,12 +241,17 @@ pub fn read_request(packet: &[u8]) -> Option<Request> {
             let count = i32::from_le_bytes(packet.get(20..24)?.try_into().ok()?).clamp(0, 4) as usize;
             Some(Request::Ports(packet.get(24..24 + count)?.to_vec()))
         }
-        DATA_MESSAGE => Some(Request::Data),
+        DATA_MESSAGE => match *packet.get(20..28)? {
+            [asks, slot, ..] if asks & BY_SLOT != 0 => Some(Request::Data(Some(slot))),
+            [asks, ..] if asks & BY_ADDRESS != 0 => None,
+            _ => Some(Request::Data(None)),
+        },
         _ => None,
     }
 }
 
 struct Running {
+    slots: Vec<u8>,
     stop: Arc<AtomicBool>,
     thread: std::thread::JoinHandle<()>,
 }
@@ -216,7 +271,7 @@ static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::n
 /// in front: whatever watches the front has stopped.
 const HEARD_WITHIN: Duration = Duration::from_millis(250);
 
-/// Who plays the pad in a slot.
+/// Who plays a pad.
 #[allow(dead_code, reason = "only the keyboard is played yet")]
 pub enum Source {
     Keyboard(keyboard_pad::Pad),
@@ -233,50 +288,214 @@ pub enum HostPad {
     Local(Player),
 }
 
+/// The slot the friend's pad is in, or the one passed to them.
+#[allow(dead_code, reason = "no session asks yet")]
+pub fn slot_for(way: Way) -> u8 {
+    match way {
+        Way::Two => FRIEND_SLOT,
+        Way::Turns => SLOT,
+    }
+}
+
+/// The pads to serve for a game about to start with `players`, the host's own
+/// as `controllers::before_launch` seats them, and a friend in `seating`.
+///
+/// `aim` is what the mouse turns, for an emulator Omoio plays the keyboard
+/// and mouse to, and `None` for one that reads them itself. The keyboard is
+/// then served only where it is passed to a friend.
+#[allow(dead_code, reason = "no emulator asks yet")]
+pub fn seats(players: &[Player], seating: Option<&Seating>, aim: Option<Aim>) -> Vec<(u8, Source)> {
+    let keys = |player: &Player| keyboard_pad::Pad::new(player, aim.unwrap_or(Aim::Layout));
+    if let Some(Seating { way: Way::Turns, friend, turns }) = seating {
+        let host = match players.first() {
+            Some(first) if first.pad.is_keyboard() => HostPad::Keyboard(keys(first)),
+            Some(first) => HostPad::Local(first.clone()),
+            None => HostPad::Local(Player::on(crate::core::pad_layout::Pad::none())),
+        };
+        return vec![(SLOT, Source::Turns(turns.clone(), host, friend.clone()))];
+    }
+    // A player whose place the friend has sits out, on the keyboard too.
+    let sits_out = seating.map(|_| crate::core::pad_layout::friends_place(Way::Two));
+    let typing = players.iter().enumerate().find(|(at, player)| player.pad.is_keyboard() && Some(*at) != sits_out);
+    let mut seats: Vec<(u8, Source)> = Vec::new();
+    if let (Some((_, player)), Some(_)) = (typing, aim) {
+        seats.push((SLOT, Source::Keyboard(keys(player))));
+    }
+    if let Some(seating) = seating {
+        seats.push((FRIEND_SLOT, Source::Friend(seating.friend.clone())));
+    }
+    seats
+}
+
+/// What a `Feed` asks of this PC, so that a test can answer instead.
+struct Senses {
+    keys: fn() -> Snapshot,
+    /// Whether the keyboard is the game's now (`heard`).
+    typing: fn() -> bool,
+    /// Whether the game has the front, for the host's own pad (`in_game`).
+    in_game: fn() -> bool,
+    hushed: fn() -> bool,
+    local: fn(&Player) -> Option<PadState>,
+}
+
+const THIS_PC: Senses = Senses {
+    keys: raw_input::take,
+    typing: heard,
+    in_game,
+    hushed: || HUSHED.load(Ordering::Relaxed),
+    local: crate::pads::state,
+};
+
+/// How long a pad that isn't there is left before it is looked for again:
+/// asking Windows after an empty slot takes long enough to hold up the
+/// friend's pad (`pads::state`).
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
+
+/// One pad played from its source, a state at a time. The server plays each
+/// of its seats through one, and so can anything else that gives a game a
+/// pad, such as the virtual controller for PS3 games. `follow` and `hush`
+/// hold for every one of them.
+pub struct Feed {
+    source: Source,
+    /// Shut by a hush.
+    gate: LetGo,
+    /// Shut while the host's own pad isn't the game's.
+    host_gate: LetGo,
+    look_again: Option<Instant>,
+    senses: Senses,
+    /// While the source has the keyboard in it.
+    reader: Option<raw_input::Reader>,
+}
+
+impl Feed {
+    /// A feed of `source`, with the keyboard and mouse read from now on when
+    /// it needs them. Only one feed at a time may have the keyboard. Said to
+    /// play to no game until `follow`.
+    pub fn start(source: Source) -> Result<Feed, String> {
+        GAME.store(0, Ordering::Relaxed);
+        IN_FRONT.store(false, Ordering::Relaxed);
+        RESTING.store(false, Ordering::Relaxed);
+        HUSHED.store(false, Ordering::Relaxed);
+        let mut feed = Feed::new(source, THIS_PC);
+        if let Source::Keyboard(pad) | Source::Turns(_, HostPad::Keyboard(pad), _) = &feed.source {
+            let clicks = pad.clicks();
+            feed.reader = Some(raw_input::start()?);
+            CLICKS.store(clicks, Ordering::Relaxed);
+        }
+        Ok(feed)
+    }
+
+    fn new(source: Source, senses: Senses) -> Feed {
+        Feed { source, gate: LetGo::default(), host_gate: LetGo::default(), look_again: None, senses, reader: None }
+    }
+
+    fn has_keyboard(source: &Source) -> bool {
+        matches!(source, Source::Keyboard(_) | Source::Turns(_, HostPad::Keyboard(_), _))
+    }
+
+    /// The pad as the game should see it at `now`, `dt` seconds after the
+    /// last time.
+    pub fn step(&mut self, now: Instant, dt: f32) -> PadState {
+        let hushed = (self.senses.hushed)();
+        if hushed {
+            self.gate.shut();
+            self.host_gate.shut();
+        }
+        let state = match &mut self.source {
+            // It has a let-go rule of its own, key by key.
+            Source::Keyboard(pad) => return pad.step(&(self.senses.keys)(), dt, (self.senses.typing)() && !hushed),
+            Source::Friend(_) if hushed => return PadState::rest(),
+            Source::Turns(_, host, _) if hushed => {
+                // The keys are still read, so what moved behind the menu
+                // doesn't come out after it.
+                if let HostPad::Keyboard(pad) = host {
+                    pad.step(&(self.senses.keys)(), dt, false);
+                }
+                return PadState::rest();
+            }
+            Source::Friend(friend) => friend.state(now),
+            Source::Turns(turns, host, friend) => {
+                let host = match host {
+                    HostPad::Keyboard(pad) => pad.step(&(self.senses.keys)(), dt, (self.senses.typing)()),
+                    HostPad::Local(player) => {
+                        let looks = self.look_again.is_none_or(|at| now >= at);
+                        let found = (looks && (self.senses.in_game)()).then(|| (self.senses.local)(player));
+                        self.look_again = match found {
+                            Some(None) => Some(now + LOOK_AGAIN),
+                            _ => self.look_again.filter(|_| !looks),
+                        };
+                        match found.flatten() {
+                            Some(state) => self.host_gate.play(&state),
+                            None => {
+                                self.host_gate.shut();
+                                PadState::rest()
+                            }
+                        }
+                    }
+                };
+                let mut turns = turns.lock().unwrap_or_else(PoisonError::into_inner);
+                turns.play(&host, &friend.state(now))
+            }
+        };
+        self.gate.play(&state)
+    }
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        if let Some(reader) = self.reader.take() {
+            reader.stop();
+            CLICKS.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Whether the window in front is the game's (`follow`), so the host's own
+/// pad is meant for it.
+pub fn in_game() -> bool {
+    let pid = GAME.load(Ordering::Relaxed);
+    pid != 0 && overlay::front_belongs_to(&[pid])
+}
+
 /// The port an emulator's profile should name for the pad in `slot` while it
 /// is being served, `None` when it isn't. A keyboard player then plays on
 /// Cemu's own keyboard controller instead.
 pub fn port(slot: u8) -> Option<u16> {
-    if slot != SLOT {
-        return None;
-    }
     // The thread ends by itself when the game it played to does (`follow`).
     let running = RUNNING.lock().unwrap();
-    running.as_ref().is_some_and(|running| !running.thread.is_finished()).then_some(PORT)
+    let served = |running: &Running| running.slots.contains(&slot) && !running.thread.is_finished();
+    running.as_ref().is_some_and(served).then_some(PORT)
 }
 
-/// Starts serving `seats`, each a slot and who plays it, for the game about
-/// to start. Before Cemu does, since it asks only as it starts. Any pads
-/// served before stop first. Says why when it can't: a keyboard player then
-/// plays on Cemu's keyboard controller, as before there was this. Only the
-/// keyboard in `SLOT`, alone, can be served yet.
+/// Starts serving `seats`, each a slot and who plays it (`seats`), for the
+/// game about to start. Before the emulator does, since Cemu asks only as it
+/// starts. Any pads served before stop first, and none are served when it
+/// can't be done, which it says why: a keyboard player then plays on Cemu's
+/// keyboard controller, as before there was this, and a friend can't play.
 pub fn start(seats: Vec<(u8, Source)>) -> Result<(), String> {
     stop();
-    let mut seats = seats.into_iter();
-    let (Some((SLOT, Source::Keyboard(pad))), None) = (seats.next(), seats.next()) else {
-        return Err("Omoio can't play a friend's controller to a game yet.".to_string());
-    };
+    let slots: Vec<u8> = seats.iter().map(|&(slot, _)| slot).collect();
+    let twice = slots.iter().enumerate().any(|(at, slot)| slots[..at].contains(slot));
+    let keyboards = seats.iter().filter(|(_, source)| Feed::has_keyboard(source)).count();
+    if slots.is_empty() || twice || keyboards > 1 || slots.iter().any(|&slot| slot >= SLOTS) {
+        return Err(format!("Omoio can't serve pads in slots {slots:?} with {keyboards} of them on the keyboard."));
+    }
     let socket = UdpSocket::bind(("127.0.0.1", PORT))
-        .map_err(|err| format!("Couldn't listen on port {PORT} for Cemu's pad: {err}"))?;
+        .map_err(|err| format!("Couldn't listen on port {PORT} for the emulator's pads: {err}"))?;
     // Read between sends, never waited on: the loop keeps time with sleep.
     socket.set_nonblocking(true).map_err(|err| err.to_string())?;
-    let reader = crate::raw_input::start()?;
-    GAME.store(0, Ordering::Relaxed);
-    IN_FRONT.store(false, Ordering::Relaxed);
-    RESTING.store(false, Ordering::Relaxed);
-    HUSHED.store(false, Ordering::Relaxed);
+    let mut seated = Vec::new();
+    for (slot, source) in seats {
+        seated.push(Seat::new(slot, Feed::start(source)?));
+    }
     let stop = Arc::new(AtomicBool::new(false));
-    CLICKS.store(pad.clicks(), Ordering::Relaxed);
     let stopping = stop.clone();
-    let thread = std::thread::spawn(move || {
-        serve(&socket, pad, &stopping);
-        reader.stop();
-    });
-    *RUNNING.lock().unwrap() = Some(Running { stop, thread });
+    let thread = std::thread::spawn(move || serve(&socket, seated, &stopping));
+    *RUNNING.lock().unwrap() = Some(Running { slots, stop, thread });
     Ok(())
 }
 
-/// The game the pad plays to has started as `pid`. The pad stops when that
+/// The game the pads play to has started as `pid`. The server stops when that
 /// process ends.
 pub fn follow(pid: u32) {
     GAME.store(pid, Ordering::Relaxed);
@@ -288,7 +507,9 @@ pub fn follow(pid: u32) {
 /// pad and the cursor always agree. Otherwise the pad is at rest, which
 /// keeps the game as deaf as the portal menu and Big Picture need
 /// (`Features::quiet_behind`) and leaves another program the player went
-/// to with every key their own.
+/// to with every key their own. It holds for the keyboard alone: a friend
+/// plays on whatever window the host has in front, and the host's own pad
+/// goes by `in_game`.
 pub fn hear(in_front: bool) {
     IN_FRONT.store(in_front, Ordering::Relaxed);
     HEARD_AT.store(EPOCH.elapsed().as_millis() as u64, Ordering::Relaxed);
@@ -297,8 +518,10 @@ pub fn hear(in_front: bool) {
 /// Set by `hush`.
 static HUSHED: AtomicBool = AtomicBool::new(false);
 
-/// Keeps every pad served at rest while `on`, for a menu of Omoio's over the
-/// game. It works at once and needs no answer from the emulator.
+/// Keeps every pad Omoio plays at rest while `on`, for a menu of Omoio's over
+/// the game, and what is held as it ends out of the game until it is let go.
+/// It works within `EVERY` and needs no answer from the emulator. Each start
+/// begins without it.
 #[allow(dead_code, reason = "no session calls it yet")]
 pub fn hush(on: bool) {
     HUSHED.store(on, Ordering::Relaxed);
@@ -384,10 +607,10 @@ fn middle(rect: &RECT) -> POINT {
 
 fn heard() -> bool {
     let since = EPOCH.elapsed().saturating_sub(Duration::from_millis(HEARD_AT.load(Ordering::Relaxed)));
-    IN_FRONT.load(Ordering::Relaxed) && !HUSHED.load(Ordering::Relaxed) && since < HEARD_WITHIN
+    IN_FRONT.load(Ordering::Relaxed) && since < HEARD_WITHIN
 }
 
-/// Stops serving, with the pad left at rest, if it is being served.
+/// Stops serving, with every pad left at rest.
 pub fn stop() {
     let running = RUNNING.lock().unwrap().take();
     if let Some(running) = running {
@@ -423,39 +646,149 @@ impl Drop for Game {
     }
 }
 
-fn serve(socket: &UdpSocket, mut pad: keyboard_pad::Pad, stopping: &AtomicBool) {
+/// A program that asks for a slot.
+struct Client {
+    at: SocketAddr,
+    since: Instant,
+    asked: Instant,
+    gate: LetGo,
+}
+
+impl Client {
+    /// `state` as this program should see it: at rest at first, and what is
+    /// held as that ends let go once.
+    fn sees(&mut self, state: &PadState, now: Instant) -> PadState {
+        if now.saturating_duration_since(self.since) < FIRST_AT_REST {
+            self.gate.shut();
+            return PadState::rest();
+        }
+        self.gate.play(state)
+    }
+}
+
+/// One pad being served.
+struct Seat {
+    slot: u8,
+    feed: Feed,
+    number: u32,
+    clients: Vec<Client>,
+}
+
+impl Seat {
+    fn new(slot: u8, feed: Feed) -> Seat {
+        Seat { slot, feed, number: 0, clients: Vec::new() }
+    }
+
+    fn asked(&mut self, from: SocketAddr, now: Instant) {
+        self.clients.retain(|client| now.saturating_duration_since(client.asked) < FORGET_AFTER);
+        if let Some(client) = self.clients.iter_mut().find(|client| client.at == from) {
+            client.asked = now;
+            return;
+        }
+        if self.clients.len() == CLIENTS {
+            // The one that has been silent longest is the likeliest to have
+            // gone.
+            self.clients.sort_by_key(|client| client.asked);
+            self.clients.remove(0);
+        }
+        self.clients.push(Client { at: from, since: now, asked: now, gate: LetGo::default() });
+    }
+
+    fn packet(&mut self, id: u32, state: &PadState, micros: u64) -> [u8; 100] {
+        self.number = self.number.wrapping_add(1);
+        data_answer(id, self.slot, self.number, state, micros)
+    }
+}
+
+/// The server's side of the talk, with no socket of its own.
+struct Server {
+    id: u32,
+    started: Instant,
+    seats: Vec<Seat>,
+    /// Who has asked about the ports, latest first.
+    greeted: VecDeque<SocketAddr>,
+}
+
+impl Server {
+    fn new(id: u32, seats: Vec<Seat>) -> Server {
+        Server { id, started: Instant::now(), seats, greeted: VecDeque::new() }
+    }
+
+    /// Takes a packet from `from`, and gives `answer` what goes back at once.
+    /// A data request is answered by the next packet, not here: Cemu asks
+    /// again after each one it gets, and answering each would send as fast as
+    /// the two could go.
+    fn take(&mut self, packet: &[u8], from: SocketAddr, now: Instant, mut answer: impl FnMut(&[u8])) {
+        match read_request(packet) {
+            Some(Request::Version) => answer(&version_answer(self.id)),
+            Some(Request::Ports(slots)) => {
+                // Dolphin asks each second on a socket for this alone, and
+                // notes every other packet that comes there in its log.
+                let known = self.greeted.contains(&from);
+                if !known {
+                    self.greeted.truncate(GREETED - 1);
+                    self.greeted.push_front(from);
+                }
+                let micros = self.started.elapsed().as_micros() as u64;
+                for slot in slots.into_iter().filter(|&slot| slot < 8) {
+                    let seat = self.seats.iter_mut().find(|seat| seat.slot == slot);
+                    let connected = seat.is_some();
+                    if let Some(seat) = seat.filter(|_| !known) {
+                        answer(&seat.packet(self.id, &PadState::rest(), micros));
+                    }
+                    answer(&port_answer(self.id, slot, connected));
+                }
+            }
+            Some(Request::Data(wanted)) => {
+                for seat in self.seats.iter_mut().filter(|seat| wanted.is_none_or(|slot| slot == seat.slot)) {
+                    seat.asked(from, now);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Every pad's next state, `dt` seconds after the last, given to `send`
+    /// for each program that asked for it, or every pad at rest when `over`.
+    fn play(&mut self, now: Instant, dt: f32, over: bool, mut send: impl FnMut(&[u8], SocketAddr)) {
+        let micros = self.started.elapsed().as_micros() as u64;
+        for seat in &mut self.seats {
+            let state = if over { PadState::rest() } else { seat.feed.step(now, dt) };
+            let mut clients = std::mem::take(&mut seat.clients);
+            clients.retain(|client| now.saturating_duration_since(client.asked) < FORGET_AFTER);
+            for client in &mut clients {
+                let seen = client.sees(&state, now);
+                send(&seat.packet(self.id, &seen, micros), client.at);
+            }
+            seat.clients = clients;
+        }
+    }
+}
+
+/// How many packets are read between two sends. More than any emulator asks
+/// with, and few enough that a program sending without end can't hold the
+/// pads up.
+const READ_AT_ONCE: usize = 256;
+
+fn serve(socket: &UdpSocket, seats: Vec<Seat>, stopping: &AtomicBool) {
     let id = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.subsec_nanos() ^ since.as_secs() as u32);
+    let mut server = Server::new(id, seats);
     let started = Instant::now();
     let mut game: Option<Game> = None;
-    let mut client: Option<(SocketAddr, Instant)> = None;
-    let mut number = 0u32;
-    let mut send = |socket: &UdpSocket, to: SocketAddr, state: &PadState| {
-        number = number.wrapping_add(1);
-        let micros = started.elapsed().as_micros() as u64;
-        let _ = socket.send_to(&data_answer(id, number, state, micros), to);
-    };
     let mut last = Instant::now();
     let mut buffer = [0u8; 100];
     loop {
-        // Everything Cemu sent since the last packet went out. A data
-        // request is answered by the next packet, not at once: Cemu asks
-        // again after each one it gets, and answering each would send as
-        // fast as the two could go.
-        while let Ok((length, from)) = socket.recv_from(&mut buffer) {
-            match read_request(&buffer[..length]) {
-                Some(Request::Version) => {
-                    let _ = socket.send_to(&version_answer(id), from);
-                }
-                Some(Request::Ports(slots)) => {
-                    send(socket, from, &PadState::rest());
-                    for slot in slots.into_iter().filter(|&slot| slot < 8) {
-                        let _ = socket.send_to(&port_answer(id, slot), from);
-                    }
-                }
-                Some(Request::Data) => client = Some((from, Instant::now())),
-                None => {}
+        for _ in 0..READ_AT_ONCE {
+            match socket.recv_from(&mut buffer) {
+                Ok((length, from)) => server.take(&buffer[..length], from, Instant::now(), |answer| {
+                    let _ = socket.send_to(answer, from);
+                }),
+                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                // A packet too long to be a request, or word that a program
+                // sent to has gone. The next may be a good one.
+                Err(_) => {}
             }
         }
         std::thread::sleep(EVERY.saturating_sub(last.elapsed()));
@@ -466,11 +799,9 @@ fn serve(socket: &UdpSocket, mut pad: keyboard_pad::Pad, stopping: &AtomicBool) 
         }
         let over = stopping.load(Ordering::Relaxed)
             || game.as_ref().map_or(started.elapsed() > START_WITHIN, Game::ended);
-        let state = pad.step(&crate::raw_input::take(), dt, !over && heard());
-        client = client.filter(|(_, asked)| asked.elapsed() < FORGET_AFTER);
-        if let Some((to, _)) = client {
-            send(socket, to, &state);
-        }
+        server.play(last, dt, over, |packet, to| {
+            let _ = socket.send_to(packet, to);
+        });
         if over {
             return;
         }
@@ -506,11 +837,11 @@ mod tests {
     #[test]
     fn answers_are_the_sizes_cemu_checks() {
         cemu_takes(&version_answer(7), 24, 0x100000);
-        let port = port_answer(7, 0);
+        let port = port_answer(7, 0, true);
         cemu_takes(&port, 32, 0x100001);
         assert_eq!(port[20..24], [0, 2, 2, 1], "slot 0, connected");
-        assert_eq!(port_answer(7, 3)[20..22], [3, 0], "another slot is not connected");
-        cemu_takes(&data_answer(7, 1, &PadState::rest(), 0), 100, 0x100002);
+        assert_eq!(port_answer(7, 3, false)[20..22], [3, 0], "another slot is not connected");
+        cemu_takes(&data_answer(7, 0, 1, &PadState::rest(), 0), 100, 0x100002);
     }
 
     #[test]
@@ -521,7 +852,7 @@ mod tests {
             triggers: [0; 2],
             gyro: [1.5, -2.0, 0.0],
         };
-        let packet = data_answer(9, 42, &state, 123_456);
+        let packet = data_answer(9, 0, 42, &state, 123_456);
         assert_eq!(packet[20..22], [0, 2], "slot 0, connected");
         assert_eq!(u32::from_le_bytes(packet[32..36].try_into().unwrap()), 42);
         assert_eq!(packet[36], 1 << 4, "d-pad up in the first byte");
@@ -589,10 +920,486 @@ mod tests {
         assert_eq!(port(SLOT), None);
     }
 
+    use crate::core::coop::pad as wire;
+    use crate::core::coop::turns::Turn;
+    use crate::core::pad_layout::Pad;
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+
+    // What this PC says, for feeds stepped on the test's own thread.
+    thread_local! {
+        static KEYS: RefCell<Snapshot> = RefCell::default();
+        static TYPING: Cell<bool> = const { Cell::new(true) };
+        static IN_GAME: Cell<bool> = const { Cell::new(true) };
+        static MENU: Cell<bool> = const { Cell::new(false) };
+        static LOCAL: Cell<Option<PadState>> = const { Cell::new(None) };
+        static LOOKS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    const PRETEND: Senses = Senses {
+        keys: || KEYS.with_borrow(Clone::clone),
+        typing: || TYPING.get(),
+        in_game: || IN_GAME.get(),
+        hushed: || MENU.get(),
+        local: |_| {
+            LOOKS.set(LOOKS.get() + 1);
+            LOCAL.get()
+        },
+    };
+
+    fn holding(buttons: u16) -> PadState {
+        PadState { buttons, ..PadState::rest() }
+    }
+
+    fn keyboard() -> keyboard_pad::Pad {
+        keyboard_pad::Pad::new(&Player::on(Pad::keyboard()), Aim::Layout)
+    }
+
+    fn hold_keys(keys: &[&str]) {
+        KEYS.set(Snapshot {
+            keys: keys.iter().map(|key| crate::core::keys::scan_code(key).unwrap()).collect(),
+            ..Snapshot::default()
+        });
+    }
+
+    fn seat(slot: u8, source: Source) -> Seat {
+        Seat::new(slot, Feed::new(source, PRETEND))
+    }
+
+    fn says(friend: &FriendPad, state: &PadState, number: u32, now: Instant) {
+        assert!(friend.hear(&wire::write(state, false, number), now));
+    }
+
+    fn at(port: u16) -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+
+    fn ask(slot: u8) -> Vec<u8> {
+        cemu_asks(DATA_MESSAGE, &[1, slot, 0, 0, 0, 0, 0, 0])
+    }
+
+    fn slot_of(packet: &[u8]) -> u8 {
+        packet[20]
+    }
+
+    fn buttons_of(packet: &[u8]) -> u16 {
+        u16::from_le_bytes([packet[36], packet[37]])
+    }
+
+    /// The next state of every pad: who it went to, its slot and buttons.
+    fn sent(server: &mut Server, now: Instant) -> Vec<(u16, u8, u16)> {
+        let mut out = Vec::new();
+        server.play(now, 0.004, false, |packet, to| {
+            cemu_takes(packet, 100, DATA_MESSAGE);
+            out.push((to.port(), slot_of(packet), buttons_of(packet)));
+        });
+        out
+    }
+
     #[test]
-    fn a_friends_seat_is_refused_until_it_can_be_played() {
-        assert!(start(vec![(1, Source::Friend(Arc::default()))]).is_err());
-        assert_eq!(port(1), None);
+    fn a_fake_cemu_on_one_socket_gets_each_slot_its_own_pad() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let server = socket.local_addr().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let friends = [Arc::new(FriendPad::default()), Arc::new(FriendPad::default())];
+        // Another thread serves, which the pretended PC above doesn't reach.
+        let quiet = Senses { hushed: || false, ..PRETEND };
+        let seats: Vec<Seat> = (0u8..2)
+            .zip(&friends)
+            .map(|(slot, friend)| {
+                let senses = Senses { ..quiet };
+                Seat::new(slot, Feed::new(Source::Friend(friend.clone()), senses))
+            })
+            .collect();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let serving = std::thread::spawn(move || serve(&socket, seats, &stopping));
+
+        let cemu = UdpSocket::bind("127.0.0.1:0").unwrap();
+        cemu.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        cemu.send_to(&[0; 300], server).unwrap(); // too long to be read whole
+        cemu.send_to(&ask(0), server).unwrap();
+        cemu.send_to(&ask(1), server).unwrap();
+        let mut buffer = [0u8; 200];
+        let begun = Instant::now();
+        let mut last: HashMap<u8, (u32, u16)> = HashMap::new();
+        let mut number = 0;
+        while begun.elapsed() < Duration::from_millis(1_400) {
+            number += 1;
+            says(&friends[0], &holding(if number / 10 % 2 == 0 { 1 } else { 0 }), number, Instant::now());
+            says(&friends[1], &holding(if number / 10 % 2 == 0 { 2 } else { 0 }), number, Instant::now());
+            assert_eq!(cemu.recv(&mut buffer).unwrap(), 100);
+            let count = u32::from_le_bytes(buffer[32..36].try_into().unwrap());
+            let slot = slot_of(&buffer);
+            let held = buttons_of(&buffer);
+            assert!(held == 0 || held == u16::from(slot) + 1, "slot {slot} held {held}");
+            if begun.elapsed() < Duration::from_millis(900) {
+                assert_eq!(held, 0, "at rest first");
+            }
+            let (before, ever) = last.insert(slot, (count, held)).unwrap_or((0, 0));
+            assert_eq!(count, before + 1, "each slot counts by itself");
+            last.insert(slot, (count, held | ever));
+            cemu.send_to(&ask(slot), server).unwrap();
+        }
+        assert_eq!(last.get(&0).map(|&(_, held)| held), Some(1));
+        assert_eq!(last.get(&1).map(|&(_, held)| held), Some(2));
+        stop.store(true, Ordering::Relaxed);
+        serving.join().unwrap();
+        // The last thing each slot said is a pad at rest.
+        let mut ends = HashMap::new();
+        cemu.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        while cemu.recv(&mut buffer).is_ok() {
+            ends.insert(slot_of(&buffer), buttons_of(&buffer));
+        }
+        assert!(ends.values().all(|&held| held == 0), "{ends:?}");
+    }
+
+    #[test]
+    fn a_fake_dolphin_keeps_its_pad_when_it_makes_it_anew() {
+        let friend = Arc::new(FriendPad::default());
+        let mut server = Server::new(1, vec![seat(1, Source::Friend(friend.clone()))]);
+        let start = Instant::now();
+        // One socket for the ports, each second.
+        let ports = cemu_asks(PORTS_MESSAGE, &[4, 0, 0, 0, 0, 1, 2, 3]);
+        let mut first = Vec::new();
+        server.take(&ports, at(100), start, |answer| first.push(answer.to_vec()));
+        assert_eq!(first.iter().map(Vec::len).collect::<Vec<_>>(), [32, 100, 32, 32, 32]);
+        assert_eq!(first.iter().filter(|a| a.len() == 32).map(|a| a[21]).collect::<Vec<_>>(), [0, 2, 0, 0]);
+        let mut again = Vec::new();
+        server.take(&ports, at(100), start + Duration::from_secs(1), |answer| again.push(answer.to_vec()));
+        first.remove(1);
+        assert_eq!(first, again, "the same each time, or Dolphin makes every pad anew");
+        assert!(sent(&mut server, start).is_empty(), "asking about the ports asks for no pad");
+
+        // And one for the pad.
+        server.take(&ask(1), at(101), start, |_| panic!("answered by the next state"));
+        says(&friend, &holding(4), 1, start);
+        assert_eq!(sent(&mut server, start), [(101, 1, 0)]);
+        // Made anew on another socket: the new one is played to as well, and
+        // the old one is forgotten.
+        let later = start + Duration::from_secs(2);
+        server.take(&ask(1), at(102), later, |_| {});
+        says(&friend, &PadState::rest(), 2, later);
+        sent(&mut server, later);
+        says(&friend, &holding(4), 3, later);
+        assert_eq!(sent(&mut server, later), [(101, 1, 4), (102, 1, 0)]);
+        let much = start + FORGET_AFTER;
+        server.take(&ask(1), at(102), much, |_| {});
+        assert_eq!(sent(&mut server, much).iter().map(|sent| sent.0).collect::<Vec<_>>(), [102]);
+    }
+
+    #[test]
+    fn a_slot_is_at_rest_first_and_a_held_button_waits() {
+        let friend = Arc::new(FriendPad::default());
+        let mut server = Server::new(1, vec![seat(1, Source::Friend(friend.clone()))]);
+        let start = Instant::now();
+        server.take(&ask(1), at(1), start, |_| {});
+        let mut number = 0;
+        let mut next = |server: &mut Server, buttons: u16, ms: u64| {
+            number += 1;
+            let now = start + Duration::from_millis(ms);
+            says(&friend, &holding(buttons), number, now);
+            sent(server, now)[0].2
+        };
+        for ms in [0, 500, 999] {
+            assert_eq!(next(&mut server, 1 << 14, ms), 0);
+        }
+        assert_eq!(next(&mut server, 1 << 14, 1_000), 0, "Cross has been held all along");
+        assert_eq!(next(&mut server, 1 << 14 | 1 << 13, 1_004), 1 << 13, "Circle hasn't");
+        assert_eq!(next(&mut server, 0, 1_008), 0);
+        assert_eq!(next(&mut server, 1 << 14, 1_012), 1 << 14);
+    }
+
+    #[test]
+    fn a_trigger_goes_as_far_as_it_is_pulled() {
+        let state = PadState { triggers: [100, 7], ..PadState::rest() };
+        let packet = data_answer(1, 1, 1, &state, 0);
+        assert_eq!((packet[54], packet[55]), (7, 100), "right at 54, left at 55");
+        // The keyboard's are buttons, and as they were before triggers went.
+        let packet = data_answer(1, 0, 1, &holding(1 << 8), 0);
+        assert_eq!((packet[54], packet[55]), (0, 255));
+    }
+
+    #[test]
+    fn a_keyboard_players_packet_is_what_it_has_always_been() {
+        // Made by the version before there were seats, for these arguments.
+        let state = PadState { gyro: [1.5, -2.0, 0.0], ..holding(1 << 14 | 1 << 9 | 1) };
+        let mut plain = [0u8; 100];
+        plain[..8].copy_from_slice(&[b'D', b'S', b'U', b'S', 0xE9, 3, 84, 0]);
+        plain[12] = 9;
+        plain[16..20].copy_from_slice(&[2, 0, 0x10, 0]);
+        plain[20..24].copy_from_slice(&[0, 2, 2, 1]);
+        plain[30..33].copy_from_slice(&[5, 1, 42]);
+        plain[36..44].copy_from_slice(&[1, 0b0100_0010, 0, 0, 128, 128, 128, 128]);
+        plain[49] = 255;
+        plain[54] = 255;
+        plain[68] = 77;
+        plain[80..84].copy_from_slice(&(-1.0f32).to_le_bytes());
+        plain[88..92].copy_from_slice(&1.5f32.to_le_bytes());
+        plain[92..96].copy_from_slice(&(-2.0f32).to_le_bytes());
+        let crc = crc32(&plain);
+        plain[8..12].copy_from_slice(&crc.to_le_bytes());
+        assert_eq!(data_answer(9, SLOT, 42, &state, 77), plain);
+    }
+
+    #[test]
+    fn a_keyboard_player_plays_as_before() {
+        hold_keys(&[]);
+        let mut feed = Feed::new(Source::Keyboard(keyboard()), PRETEND);
+        let mut alone = keyboard();
+        let now = Instant::now();
+        for (keys, typing) in [(&[][..], true), (&["Space"], true), (&["Space", "KeyW"], true), (&["KeyW"], false), (&["KeyW"], true), (&[], true)] {
+            hold_keys(keys);
+            TYPING.set(typing);
+            let expected = alone.step(&KEYS.with_borrow(Clone::clone), 0.004, typing);
+            assert_eq!(feed.step(now, 0.004), expected, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_slot_that_isnt_there_and_a_wrong_checksum_are_not_kept() {
+        let mut server = Server::new(1, vec![seat(1, Source::Friend(Arc::default()))]);
+        let now = Instant::now();
+        let mut answered = 0;
+        for slot in [0, 2, 3, 200] {
+            server.take(&ask(slot), at(1), now, |_| answered += 1);
+        }
+        let mut wrong = ask(1);
+        wrong[8] ^= 1;
+        server.take(&wrong, at(1), now, |_| answered += 1);
+        assert_eq!((answered, sent(&mut server, now).len()), (0, 0));
+        // A new Cemu asks again every half second for each slot it was told
+        // of. That seats nobody.
+        for ms in (0..3_000).step_by(500) {
+            server.take(&ask(3), at(1), now + Duration::from_millis(ms), |_| answered += 1);
+        }
+        assert_eq!((answered, server.seats[0].clients.len()), (0, 0));
+        // Every slot there is, for one that names none.
+        server.take(&cemu_asks(DATA_MESSAGE, &[0; 8]), at(2), now, |_| {});
+        assert_eq!(sent(&mut server, now), [(2, 1, 0)]);
+    }
+
+    #[test]
+    fn programs_that_come_and_go_are_not_kept_without_end() {
+        let mut server = Server::new(1, vec![seat(1, Source::Friend(Arc::default()))]);
+        let now = Instant::now();
+        let ports = cemu_asks(PORTS_MESSAGE, &[1, 0, 0, 0, 1, 0, 0, 0]);
+        for port in 1..100u16 {
+            let now = now + Duration::from_millis(port.into());
+            server.take(&ask(1), at(port), now, |_| {});
+            server.take(&ports, at(port), now, |_| {});
+        }
+        assert_eq!((server.seats[0].clients.len(), server.greeted.len()), (CLIENTS, GREETED));
+        assert_eq!(server.seats[0].clients.last().unwrap().at, at(99), "the newest is kept");
+    }
+
+    /// Numbers with no pattern to speak of, the same each run (xorshift64).
+    fn random(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    #[test]
+    fn a_million_random_packets_never_move_another_slot() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15;
+        let [host, friend] = [(); 2].map(|()| Arc::new(FriendPad::default()));
+        let mut server =
+            Server::new(1, vec![seat(0, Source::Friend(host.clone())), seat(1, Source::Friend(friend.clone()))]);
+        let start = Instant::now();
+        server.take(&ask(0), at(1), start, |_| {});
+        server.take(&ask(1), at(1), start, |_| {});
+        says(&host, &PadState::rest(), 1, start);
+        sent(&mut server, start);
+        let now = start + Duration::from_millis(1_500);
+        says(&host, &PadState::rest(), 2, now);
+        sent(&mut server, now);
+        says(&host, &holding(1 << 5), 3, now);
+        let mut heard = 0;
+        for round in 0..1_000_000u32 {
+            let bytes = u128::from(random(&mut seed)) << 64 | u128::from(random(&mut seed));
+            let mut packet = bytes.to_le_bytes();
+            // Most are near enough to right to be read.
+            if round % 4 != 0 {
+                packet[0] = 1;
+                packet[1] &= 1;
+                packet[14..].fill(0);
+            }
+            let length = if round % 8 == 1 { round as usize / 8 % 17 } else { 16 };
+            heard += u32::from(friend.hear(&packet[..length], now));
+            if round % 50 == 0 {
+                // To the server as well, sealed as a program would.
+                let kind = [VERSION_MESSAGE, PORTS_MESSAGE, DATA_MESSAGE][round as usize / 50 % 3];
+                server.take(&cemu_asks(kind, &packet[..length]), at(7), now, |_| {});
+                server.take(&packet, at(8), now, |_| {});
+                let moved: Vec<_> = sent(&mut server, now).into_iter().filter(|&(to, slot, _)| (to, slot) == (1, 0)).collect();
+                assert_eq!(moved, [(1, 0, 1 << 5)]);
+            }
+        }
+        assert!(heard > 0);
+    }
+
+    #[test]
+    fn a_menu_rests_every_pad_and_what_closes_it_stays_out_of_the_game() {
+        let friend = Arc::new(FriendPad::default());
+        let turns = Arc::new(Mutex::new(Turns::default()));
+        let now = Instant::now();
+        hold_keys(&[]);
+        let mut feeds = [
+            Feed::new(Source::Keyboard(keyboard()), PRETEND),
+            Feed::new(Source::Friend(friend.clone()), PRETEND),
+            Feed::new(Source::Turns(turns, HostPad::Local(Player::on(Pad::none())), friend.clone()), PRETEND),
+        ];
+        let mut number = 0;
+        let mut all = |keys: &[&str], state: PadState| {
+            number += 1;
+            hold_keys(keys);
+            LOCAL.set(Some(state));
+            says(&friend, &state, number, now);
+            feeds.each_mut().map(|feed| feed.step(now, 0.004).buttons)
+        };
+        let cross = 1 << 14;
+        all(&[], PadState::rest());
+        assert_eq!(all(&["Space"], holding(cross)), [cross; 3]);
+        MENU.set(true);
+        assert_eq!(all(&["Space"], holding(cross)), [0; 3]);
+        MENU.set(false);
+        assert_eq!(all(&["Space"], holding(cross)), [0; 3], "held since the menu");
+        assert_eq!(all(&[], PadState::rest()), [0; 3]);
+        assert_eq!(all(&["Space"], holding(cross)), [cross; 3]);
+    }
+
+    #[test]
+    fn the_host_in_another_window_rests_their_own_pad_and_not_the_friends() {
+        let friend = Arc::new(FriendPad::default());
+        let turns = Arc::new(Mutex::new(Turns::default()));
+        let now = Instant::now();
+        hold_keys(&[]);
+        let mut passed =
+            Feed::new(Source::Turns(turns.clone(), HostPad::Local(Player::on(Pad::none())), friend.clone()), PRETEND);
+        let mut own = Feed::new(Source::Friend(friend.clone()), PRETEND);
+        says(&friend, &holding(2), 1, now);
+        LOCAL.set(Some(holding(1)));
+        assert_eq!(passed.step(now, 0.004), holding(1));
+        IN_GAME.set(false);
+        TYPING.set(false);
+        assert_eq!(passed.step(now, 0.004), PadState::rest());
+        assert_eq!(own.step(now, 0.004), holding(2));
+        turns.lock().unwrap().pass(Turn::Friend);
+        assert_eq!(passed.step(now, 0.004), PadState::rest(), "one between the two");
+        assert_eq!(passed.step(now, 0.004), PadState::rest(), "held since before it was hers");
+        says(&friend, &PadState::rest(), 2, now);
+        passed.step(now, 0.004);
+        says(&friend, &holding(2), 3, now);
+        assert_eq!(passed.step(now, 0.004), holding(2), "and she plays on");
+        // Back in the game on the host's turn, what is held waits.
+        turns.lock().unwrap().pass(Turn::Host);
+        IN_GAME.set(true);
+        for _ in 0..3 {
+            assert_eq!(passed.step(now, 0.004), PadState::rest());
+        }
+        LOCAL.set(Some(PadState::rest()));
+        passed.step(now, 0.004);
+        LOCAL.set(Some(holding(1)));
+        assert_eq!(passed.step(now, 0.004), holding(1));
+    }
+
+    #[test]
+    fn a_host_pad_that_is_out_is_looked_for_twice_a_second() {
+        let turns = Arc::new(Mutex::new(Turns::default()));
+        let host = HostPad::Local(Player::on(Pad::none()));
+        let mut feed = Feed::new(Source::Turns(turns, host, Arc::default()), PRETEND);
+        let start = Instant::now();
+        let mut step = |ms: u64| feed.step(start + Duration::from_millis(ms), 0.004);
+        for ms in 0..1_000 {
+            assert_eq!(step(ms), PadState::rest());
+        }
+        assert_eq!(LOOKS.get(), 2);
+        // Back, and what is held as it comes in waits.
+        LOCAL.set(Some(holding(1)));
+        assert_eq!(step(1_001), PadState::rest());
+        LOCAL.set(Some(PadState::rest()));
+        step(1_002);
+        LOCAL.set(Some(holding(1)));
+        assert_eq!(step(1_003), holding(1));
+        assert_eq!(LOOKS.get(), 5, "and then at every step");
+    }
+
+    #[test]
+    fn a_hundred_changes_of_turn_and_no_press_crosses_to_the_game() {
+        let friend = Arc::new(FriendPad::default());
+        let turns = Arc::new(Mutex::new(Turns::default()));
+        hold_keys(&[]);
+        let mut feed = Feed::new(Source::Turns(turns.clone(), HostPad::Keyboard(keyboard()), friend.clone()), PRETEND);
+        let now = Instant::now();
+        let (cross, circle) = (1 << 14, 1 << 13);
+        feed.step(now, 0.004);
+        let mut number = 0;
+        for change in 0..100 {
+            let hers = change % 2 == 0;
+            hold_keys(&["Space"]);
+            number += 1;
+            says(&friend, &holding(circle), number, now);
+            feed.step(now, 0.004);
+            turns.lock().unwrap().pass(if hers { Turn::Friend } else { Turn::Host });
+            for _ in 0..3 {
+                assert_eq!(feed.step(now, 0.004), PadState::rest(), "change {change}");
+            }
+            hold_keys(&[]);
+            number += 1;
+            says(&friend, &PadState::rest(), number, now);
+            assert_eq!(feed.step(now, 0.004), PadState::rest());
+            hold_keys(&["Space"]);
+            number += 1;
+            says(&friend, &holding(circle), number, now);
+            assert_eq!(feed.step(now, 0.004).buttons, if hers { circle } else { cross }, "change {change}");
+        }
+    }
+
+    #[test]
+    fn who_is_served_goes_by_the_way_they_play() {
+        let named = |seats: Vec<(u8, Source)>| -> Vec<(u8, &'static str)> {
+            seats
+                .iter()
+                .map(|(slot, source)| {
+                    let what = match source {
+                        Source::Keyboard(_) => "keyboard",
+                        Source::Friend(_) => "friend",
+                        Source::Turns(_, HostPad::Keyboard(_), _) => "turns on the keyboard",
+                        Source::Turns(_, HostPad::Local(_), _) => "turns on a pad",
+                    };
+                    (*slot, what)
+                })
+                .collect()
+        };
+        let seating = |way| Seating { way, friend: Arc::default(), turns: Arc::default() };
+        let pad = || Player::on(crate::pads::xinput_slot(0));
+        let keys = || Player::on(Pad::keyboard());
+        let aim = Some(Aim::Layout);
+        let (two, turns) = (seating(Way::Two), seating(Way::Turns));
+        assert_eq!(named(seats(&[pad(), pad()], None, aim)), []);
+        assert_eq!(named(seats(&[pad(), keys()], None, aim)), [(0, "keyboard")]);
+        assert_eq!(named(seats(&[pad(), pad()], Some(&two), aim)), [(1, "friend")]);
+        assert_eq!(named(seats(&[keys(), pad()], Some(&two), aim)), [(0, "keyboard"), (1, "friend")]);
+        assert_eq!(named(seats(&[pad(), keys()], Some(&two), aim)), [(1, "friend")], "the friend has that place");
+        assert_eq!(named(seats(&[keys(), pad()], Some(&two), None)), [(1, "friend")], "Dolphin reads keys itself");
+        assert_eq!(named(seats(&[pad(), keys()], Some(&turns), aim)), [(0, "turns on a pad")]);
+        assert_eq!(named(seats(&[keys(), pad()], Some(&turns), None)), [(0, "turns on the keyboard")]);
+        assert_eq!(named(seats(&[], Some(&turns), aim)), [(0, "turns on a pad")]);
+        for (seating, slot) in [(&two, FRIEND_SLOT), (&turns, SLOT)] {
+            assert_eq!(slot_for(seating.way), slot);
+        }
+    }
+
+    #[test]
+    fn seats_that_cant_be_served_are_refused() {
+        let friend = || Source::Friend(Arc::default());
+        assert!(start(Vec::new()).is_err());
+        assert!(start(vec![(1, friend()), (1, friend())]).is_err());
+        assert!(start(vec![(4, friend())]).is_err());
+        assert!(start(vec![(0, Source::Keyboard(keyboard())), (1, Source::Keyboard(keyboard()))]).is_err());
+        assert_eq!((port(0), port(1)), (None, None));
     }
 
     #[test]
@@ -620,11 +1427,18 @@ mod tests {
         let ports = cemu_asks(0x100001, &[4, 0, 0, 0, 0, 1, 2, 3]);
         assert_eq!(read_request(&ports), Some(Request::Ports(vec![0, 1, 2, 3])));
         let data = cemu_asks(0x100002, &[1, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(read_request(&data), Some(Request::Data));
+        assert_eq!(read_request(&data), Some(Request::Data(Some(0))));
+        let one = cemu_asks(0x100002, &[1, 3, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(read_request(&one), Some(Request::Data(Some(3))));
+        let every = cemu_asks(0x100002, &[0, 3, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(read_request(&every), Some(Request::Data(None)));
+        let by_address = cemu_asks(0x100002, &[2, 0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(read_request(&by_address), None, "Omoio's pads have no address");
+        assert_eq!(read_request(&cemu_asks(0x100002, &[1, 0])), None, "cut short");
         let mut broken = data.clone();
         broken[22] ^= 1;
         assert_eq!(read_request(&broken), None, "a wrong CRC");
-        assert_eq!(read_request(&data_answer(1, 1, &PadState::rest(), 0)), None, "a server's packet");
+        assert_eq!(read_request(&data_answer(1, 0, 1, &PadState::rest(), 0)), None, "a server's packet");
         assert_eq!(read_request(&data[..10]), None);
     }
 }
