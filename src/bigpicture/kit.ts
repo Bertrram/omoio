@@ -29,6 +29,8 @@ export interface Question {
   run?: () => void;
   /// Whether a game starts from it, so the emulators aren't updated meanwhile.
   starts?: boolean;
+  /// The running game it is about. The question goes when that game stops.
+  about?: string;
 }
 
 export interface Choice {

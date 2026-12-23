@@ -68,6 +68,8 @@ interface Modal {
   returnTo?: string;
   /// Recording a button: every press belongs to it.
   capture?: boolean;
+  /// The running game it is about.
+  about?: string;
 }
 
 /// The narrowest picture shown sharp behind a game, in its own pixels.
@@ -505,6 +507,7 @@ function quitGame(): void {
   if (!playing) return;
   ask({
     title: `Quit ${playing.title}?`,
+    about: playing.title_id,
     text: "Anything not saved in the game is lost.",
     confirm: "Quit game",
     run: () => {
@@ -533,6 +536,7 @@ function quitOmoio(): void {
   if (!playing) return close();
   ask({
     title: "Quit Omoio?",
+    about: playing.title_id,
     text: `${playing.title} is closed too. Anything not saved in it is lost.`,
     confirm: "Quit Omoio",
     run: close,
@@ -651,7 +655,7 @@ function ask(next: Question): void {
   actions.append(yes);
   card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
   // On Cancel, so a press meant for the screen before answers nothing.
-  openModal(card, { cancel: closeModal }, no ?? yes);
+  openModal(card, { cancel: closeModal, about: next.about }, no ?? yes);
 }
 
 function pick(title: string, choices: Choice[], chosen: string): Promise<string | null> {
@@ -1454,6 +1458,7 @@ export function renderBigPicture(): HTMLElement {
   });
 
   void onGameStopped((stopped) => {
+    if (modal?.about === stopped.title_id) modal.cancel();
     // Quit and play ends the game before once the new one is asked for,
     // which says nothing about the new one.
     if (starting && starting.title_id !== stopped.title_id) {
