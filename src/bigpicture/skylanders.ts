@@ -1,8 +1,9 @@
-import { usedSkylanders, type UsedSkylander } from "../api";
+import { skylandersCollection, usedSkylanders, type SkylandersCollection, type UsedSkylander } from "../api";
 import { upgradePath } from "../components/upgradePath";
 import { playTimeText } from "../playTime";
 import {
   NO_SKYLANDERS,
+  SKYLANDER_GAMES,
   SKYLANDER_SORTS,
   SKYLANDERS_UNREAD,
   skylanderElement,
@@ -19,6 +20,9 @@ import { h, listPage, navButton, row, type Kit, type Screen } from "./kit";
 
 export function skylandersScreen(kit: Kit, cap: (input: string) => string): Screen {
   let all: UsedSkylander[] | null = null;
+  /// How many of the Skylanders in the newest of the player's games, which
+  /// takes those of the older ones too, have been used.
+  let count: SkylandersCollection["used"][number] | undefined;
   let state: "" | "reading" | "failed" = "";
   let sort: SkylanderSort = "time";
 
@@ -31,7 +35,7 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
   const find = async () => {
     state = "reading";
     try {
-      all = await usedSkylanders();
+      [all, count] = await Promise.all([usedSkylanders(), skylandersCollection().then(({ used }) => used.slice(-1)[0]).catch(() => undefined)]);
       state = "";
     } catch {
       state = "failed";
@@ -73,7 +77,7 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
       tabs.insertAdjacentHTML("beforeend", cap("RB"));
       const head = page.querySelector(".bp-listpage-head")!;
       head.classList.add("bp-library-head");
-      head.append(h("span", "bp-count", `${all.length} used`), tabs);
+      head.append(h("span", "bp-count", count ? `${count.used} of the ${count.of} in ${SKYLANDER_GAMES[count.game]} used` : `${all.length} used`), tabs);
 
       const grid = h("div", "bp-figs");
       grid.append(...sortSkylanders(all, sort).map((figure) => tile(kit, figure)));

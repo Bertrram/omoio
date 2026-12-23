@@ -53,7 +53,7 @@ import { centreHalf, image, node, svg } from "./menu/dom";
 import { icon, lines } from "./components/icons";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { chooseCopy } from "./menu/earlier";
-import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
+import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
 import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtonsAs, skipHeld, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
@@ -1272,10 +1272,13 @@ function renderHead(): HTMLElement {
   let frame: HTMLElement | null = null;
   on.forEach((figure, index) => {
     const known = offers.find((offer) => offer.name === figure.name);
+    // Two of one Skylander go by their files' names.
+    const twins = on.filter((other) => other.name === figure.name).length > 1;
+    const file = slotFiles[figure.slot];
     const button = node("button", zone === "portal" && index === chip ? "portal-chip sel" : "portal-chip");
     button.append(
       mark(known?.element ?? null, known?.kind ?? null, pictureOf(known?.id, known?.variant)),
-      node("span", "", figure.name)
+      node("span", "", twins && file ? fileName(file.path) : figure.name)
     );
     if (unmanned && holds(figure.slot, "vehicle")) {
       const alone = node("span", "portal-chip-alone");
@@ -3000,7 +3003,7 @@ async function loadOffers() {
   if (ready) notify(getting);
   render();
   try {
-    offers = await inTurn(figureCharacters);
+    offers = (await inTurn(figureCharacters)).map(withKaos);
     if (notice === getting) notify(null);
   } catch (err) {
     notify(problem(err, "Couldn't get the characters."));
@@ -3052,7 +3055,7 @@ async function refresh() {
 /// `before`.
 async function takeLists(before: Set<number> | null) {
   const [files, found, mixed, last] = await Promise.all([
-    listFigures(true),
+    ownFigures(),
     listVillains().catch(() => [] as Villain[]),
     swapperPairs().catch(() => pairs),
     lastFigure().catch(() => lately),
@@ -3304,9 +3307,13 @@ async function more() {
   if (picked !== null) await things[picked][1]();
 }
 
+async function ownFigures(): Promise<Figure[]> {
+  return (await listFigures(true)).map(withKaos);
+}
+
 /// Lists the saved figures again after one of them changed.
 async function readSaved() {
-  [mine, lately] = await Promise.all([listFigures(true).catch(() => mine), lastFigure().catch(() => lately)]);
+  [mine, lately] = await Promise.all([ownFigures().catch(() => mine), lastFigure().catch(() => lately)]);
   buildTabs();
   render();
 }
@@ -3395,7 +3402,7 @@ async function putBack(name: string, path: string, copy: string) {
     await restoreFigure(path, copy);
     notify({ kind: "done", title: `The earlier copy of ${name} is back`, detail: "Put it on the portal to use it." });
     // A trap's earlier copy can hold another villain.
-    [mine, villainList] = await Promise.all([listFigures(true), listVillains()]);
+    [mine, villainList] = await Promise.all([ownFigures(), listVillains()]);
     buildTabs();
     render();
   } catch (err) {

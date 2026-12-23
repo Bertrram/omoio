@@ -1,11 +1,20 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import type { UsedSkylander } from "./api";
+import type { SkylandersGame, UsedSkylander } from "./api";
 import { centreHalf, image, node, svg } from "./menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { playTimeText, whenText } from "./playTime";
 
 /// What the desktop's Skylanders page and Big Picture's both show of the
 /// Skylanders the player has used.
+
+export const SKYLANDER_GAMES: Record<SkylandersGame, string> = {
+  spyro: "Spyro's Adventure",
+  giants: "Giants",
+  swapforce: "SWAP Force",
+  trapteam: "Trap Team",
+  superchargers: "SuperChargers",
+  imaginators: "Imaginators",
+};
 
 export type SkylanderSort = "time" | "level" | "used" | "name" | "element";
 

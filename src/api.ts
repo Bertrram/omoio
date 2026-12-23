@@ -1674,6 +1674,9 @@ export interface CollectedFigure extends Offer {
 export interface SkylandersCollection {
   /// The Skylanders games in the library, the oldest first.
   games: SkylandersGame[];
+  /// How many different Skylanders each of those takes, and how many of
+  /// them the player has used, in whichever game and version.
+  used: { game: SkylandersGame; used: number; of: number }[];
   figures: CollectedFigure[];
   /// The pictures that are of no figure, by name: "element-air",
   /// "class-giant", "villain-1001".

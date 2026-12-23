@@ -22,6 +22,15 @@ export const ELEMENTS: [FigureElement, string][] = [
 /// alone, so he has no tab of it: he is under Senseis.
 export const ELEMENT_NAMES = new Map<FigureElement, string>([...ELEMENTS, ["kaos", "Kaos"]]);
 
+/// Kaos's own two traps, which no other villain fits in.
+const KAOS_TRAP = 220;
+
+/// The games give the Kaos traps no element. Every screen shows them as
+/// Kaos's, as it does the Kaos Sensei.
+export function withKaos<T extends { id: number | null; element: FigureElement | null }>(figure: T): T {
+  return figure.id === KAOS_TRAP ? { ...figure, element: "kaos" } : figure;
+}
+
 /// The icon for each element, and for a figure without one and a
 /// Creation Crystal. Used until Omoio has read the game's own symbols out of
 /// the game, and for an element that game doesn't have. A child who can't

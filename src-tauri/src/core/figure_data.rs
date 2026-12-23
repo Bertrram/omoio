@@ -608,6 +608,14 @@ pub(crate) mod tests {
         (area, more)
     }
 
+    /// A figure of `id` that a game has written that to.
+    pub(crate) fn one_played(id: u16) -> [u8; SIZE] {
+        let (area, more) = played();
+        let mut plain = made(id, 0);
+        write_skylander(&mut plain, 8, 3, area, Some(more));
+        encrypted(&plain)
+    }
+
     #[test]
     fn a_skylander_tells_how_far_it_has_come() {
         let (area, more) = played();
