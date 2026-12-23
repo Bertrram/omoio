@@ -3466,16 +3466,34 @@ mod tests {
         assert!(!archive::is_partial(Path::new("D:\\")));
     }
 
-    /// The interface opens these in the browser, and Tauri opens only what
-    /// the capability lists.
-    #[test]
-    fn every_catalogue_credit_is_a_link_that_opens() {
-        let allowed = include_str!("../capabilities/default.json");
-        for backend in crate::backends::all() {
-            if let Some((_, url)) = backend.catalogue_source() {
-                let host = url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
-                assert!(allowed.contains(&format!("\"{host}/*\"")), "{url}");
+    /// Every address in the pages that open one in the browser.
+    fn links_in(folder: &Path, found: &mut Vec<String>) {
+        for path in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+            if path.is_dir() {
+                links_in(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "ts") {
+                let page = std::fs::read_to_string(&path).unwrap();
+                if page.contains("openUrl(") {
+                    found.extend(page.split('"').filter(|text| text.starts_with("https://")).map(str::to_string));
+                }
             }
+        }
+    }
+
+    /// Tauri opens only what the capability lists, and says nothing to the
+    /// player of one it doesn't.
+    #[test]
+    fn every_link_in_the_interface_opens() {
+        let capability: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let opener = capability["permissions"].as_array().unwrap().iter().find(|one| one["identifier"] == "opener:allow-open-url").unwrap();
+        let allowed: Vec<&str> = opener["allow"].as_array().unwrap().iter().map(|one| one["url"].as_str().unwrap()).collect();
+        let opens = |url: &str| allowed.iter().any(|one| one.strip_suffix('*').map_or(url == *one, |start| url.starts_with(start)));
+
+        let mut links: Vec<String> = crate::backends::all().iter().filter_map(|backend| backend.catalogue_source()).map(|(_, url)| url.to_string()).collect();
+        links_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../src"), &mut links);
+        assert!(links.iter().any(|link| link.ends_with("/omoio/releases")), "the pages were read: {links:?}");
+        for link in links {
+            assert!(opens(&link), "{link}");
         }
     }
 }
