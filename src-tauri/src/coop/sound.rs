@@ -201,7 +201,7 @@ impl Others {
                 .values()
                 .map(|one| {
                     let parent = one.parent().map_or(0, |parent| parent.as_u32());
-                    (one.pid().as_u32(), parent, one.name().to_string_lossy())
+                    (one.pid().as_u32(), parent, one.start_time(), one.name().to_string_lossy())
                 })
                 .collect();
             // Not knowing means silence too.
@@ -220,12 +220,21 @@ fn processes() -> Vec<u32> {
     all
 }
 
-/// Whether `emulator` started a process of `running` (number, parent, name).
+/// Whether `emulator` started a process of `running` (number, parent, second
+/// it began, name).
 /// What that one started needs no look of its own: once their link to the
 /// emulator has ended, Windows leaves them out. A console window is Windows'
 /// own and makes no sound.
-fn started_by(emulator: u32, running: &[(u32, u32, impl AsRef<str>)]) -> bool {
-    running.iter().any(|(_, parent, name)| *parent == emulator && !name.as_ref().eq_ignore_ascii_case("conhost.exe"))
+///
+/// Windows gives a number again once its process has ended, and says who
+/// started a program by the number alone. So one older than the emulator was
+/// started by another that had its number before. Where the time isn't known,
+/// which is 0, it counts.
+fn started_by(emulator: u32, running: &[(u32, u32, u64, impl AsRef<str>)]) -> bool {
+    let began = running.iter().find(|(number, ..)| *number == emulator).map_or(0, |(_, _, began, _)| *began);
+    running.iter().any(|(_, parent, at, name)| {
+        *parent == emulator && (*at == 0 || *at >= began) && !name.as_ref().eq_ignore_ascii_case("conhost.exe")
+    })
 }
 
 /// A recording of one process. It belongs to no sound device, so it goes on
@@ -560,12 +569,24 @@ mod tests {
 
     #[test]
     fn a_program_the_emulator_started_counts_and_its_console_does_not() {
-        let usual = [(4, 0, "System"), (20, 4, "omoio.exe"), (24, 20, "Cemu.exe"), (28, 20, "msedgewebview2.exe")];
-        let others = |rest: &[(u32, u32, &'static str)]| started_by(24, &[&usual, rest].concat());
+        let usual = [(4, 0, 0, "System"), (20, 4, 90, "omoio.exe"), (24, 20, 100, "Cemu.exe"), (28, 20, 91, "msedgewebview2.exe")];
+        let others = |rest: &[(u32, u32, u64, &'static str)]| started_by(24, &[&usual, rest].concat());
         assert!(!others(&[]));
-        assert!(!others(&[(32, 24, "conhost.exe")]));
-        assert!(!others(&[(44, 28, "chrome.exe")]));
-        assert!(others(&[(36, 24, "cmd.exe"), (40, 36, "chrome.exe")]));
+        assert!(!others(&[(32, 24, 101, "conhost.exe")]));
+        assert!(!others(&[(44, 28, 102, "chrome.exe")]));
+        assert!(others(&[(36, 24, 101, "cmd.exe"), (40, 36, 101, "chrome.exe")]));
+        assert!(others(&[(36, 24, 100, "cmd.exe")]), "in the same second");
+        assert!(others(&[(36, 24, 0, "cmd.exe")]), "no one knows when");
+        assert!(!others(&[(36, 24, 99, "explorer.exe")]), "an older one, started by another 24");
+    }
+
+    #[test]
+    fn windows_says_when_each_process_began() {
+        let mut system = System::new();
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let this = system.process(sysinfo::Pid::from_u32(std::process::id())).unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!((now - 86_400..=now).contains(&this.start_time()), "{} of {now}", this.start_time());
     }
 
     #[test]
