@@ -17,10 +17,10 @@ import { keepFocus, place, railItem, roving, searchField, segmented, select, sta
 import { upgradePath } from "../components/upgradePath";
 import { openUpgrades } from "../components/upgrades";
 import { image, node, svg } from "../menu/dom";
-import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "../menu/elements";
+import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
 import { playTimeText, whenText } from "../playTime";
-import { dayOf, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderSort } from "../skylanders";
+import { dayOf, SKYLANDER_GAMES as GAMES, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderSort } from "../skylanders";
 import { emptyState } from "./view";
 
 /// Every Skylander there is, the ones the player has saved lit and with how
@@ -45,15 +45,6 @@ interface Entry {
   figure?: CollectedFigure;
   villain?: Villain;
 }
-
-const GAMES: Record<SkylandersGame, string> = {
-  spyro: "Spyro's Adventure",
-  giants: "Giants",
-  swapforce: "SWAP Force",
-  trapteam: "Trap Team",
-  superchargers: "SuperChargers",
-  imaginators: "Imaginators",
-};
 
 const CLASSES: Record<FigureClass, string> = {
   giant: "Giant",
@@ -107,11 +98,11 @@ function kindMark(kind: (typeof ALSO)[number][0]): HTMLElement {
 
 function readEntries(found: SkylandersCollection, used: UsedSkylander[], villains: Villain[]): Entry[] {
   const progress = new Map(used.map((each) => [each.name, each]));
-  const figures = found.figures.map((figure): Entry => {
+  const figures = found.figures.map(withKaos).map((figure): Entry => {
     const files = figure.saved.flatMap(({ name }) => progress.get(name) ?? []);
     files.sort((a, b) => (b.seconds ?? 0) - (a.seconds ?? 0));
     const { kind, element } = figure;
-    const mark = kind === "crystal" ? ELEMENT_MARKS.crystal : (KIND_MARKS as Record<string, string>)[kind];
+    const mark = kind === "crystal" ? ELEMENT_MARKS.crystal : (KIND_MARKS as Record<string, string>)[element === "kaos" ? "" : kind];
     return {
       key: `${figure.id}-${figure.variant}`,
       name: figure.name,
@@ -451,9 +442,11 @@ function drawStage(top: boolean): void {
   const saved = here.filter((entry) => entry.saved).length;
   const seconds = here.flatMap((entry) => entry.used).reduce((sum, each) => sum + (each.seconds ?? 0), 0);
   const title = section === "every" ? "Skylanders" : (ELEMENT_NAMES.get(section as FigureElement) ?? ALSO.find(([kind]) => kind === section)![1]);
+  // The Skylanders of the chosen game, whatever version of each was used.
+  const count = section === "every" ? collection?.used.find((each) => each.game === game) : undefined;
   const said = words
     ? `${shown.length} found`
-    : [here.length > 0 && `${saved} of ${here.length} ${section === "villain" ? "caught" : "saved"}`, seconds >= 60 && `${playTimeText(seconds)} played`].filter(Boolean).join(" · ");
+    : [here.length > 0 && `${saved} of ${here.length} ${section === "villain" ? "caught" : "saved"}`, count && `${count.used} of ${count.of} Skylanders used`, seconds >= 60 && `${playTimeText(seconds)} played`].filter(Boolean).join(" · ");
   const head = stageHead(title, said);
   // A villain and a piece keep no level or time to sort by.
   if (here.length > 0 && (section === "every" || ELEMENT_NAMES.has(section as FigureElement))) {
@@ -533,7 +526,7 @@ async function arrived(): Promise<void> {
   ]);
   if (ask !== asked) return;
   unread = found === null;
-  collection = found ?? { games: [], figures: [], pictures: {} };
+  collection = found ?? { games: [], used: [], figures: [], pictures: {} };
   entries = readEntries(collection, used, villains);
   drawGames();
   drawRail();

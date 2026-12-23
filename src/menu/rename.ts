@@ -1,10 +1,10 @@
-import { renameToyFigure, type ToyFile } from "../api";
+import { renameToyFigure } from "../api";
 import { node } from "./dom";
 import { hintRow } from "./input";
 import { notify, problem } from "./notices";
 
-/// The box a player names one of their own figure files in, over the Infinity
-/// Base and Toy Pad menus. The name is typed on the keyboard. A pad can't
+/// The box a player names one of their own figure files in, over every toy's
+/// menu. The name is typed on the keyboard. A pad can't
 /// type, but its bottom face button saves what is there and its right one
 /// leaves, so a pad player is never stuck in it.
 
@@ -12,13 +12,19 @@ import { notify, problem } from "./notices";
 /// about this much.
 const LONGEST = 60;
 
+interface Named {
+  name: string;
+  path: string;
+}
+
 let open: {
-  file: ToyFile;
+  file: Named;
   noun: string;
   box: HTMLElement;
   field: HTMLInputElement;
   saving: boolean;
   saved: (path: string) => Promise<void>;
+  save: (path: string, name: string) => Promise<string>;
 } | null = null;
 
 export function renaming(): boolean {
@@ -26,8 +32,8 @@ export function renaming(): boolean {
 }
 
 /// Opens the box on `file`, its name typed in it and selected, so typing
-/// replaces it. `saved` is given the file's new path once it has one.
-export function startRename(file: ToyFile, noun: string, saved: (path: string) => Promise<void>) {
+/// replaces it. `save` renames the file, and `saved` is given its new path.
+export function startRename(file: Named, noun: string, saved: (path: string) => Promise<void>, save = renameToyFigure) {
   // The box covers the menu, so a click can't change the menu beneath it
   // while a name is typed, nor take the keyboard out of the box.
   const box = node("div", "portal-rename");
@@ -57,6 +63,7 @@ export function startRename(file: ToyFile, noun: string, saved: (path: string) =
   box.appendChild(card);
   card.append(
     node("div", "portal-rename-title", `Rename ${file.name}`),
+    node("p", "portal-copies-note", "Type a name on the keyboard."),
     field,
     hintRow(
       [
@@ -66,7 +73,7 @@ export function startRename(file: ToyFile, noun: string, saved: (path: string) =
       false,
     ),
   );
-  open = { file, noun, box, field, saving: false, saved };
+  open = { file, noun, box, field, saving: false, saved, save };
   attachRename(document.getElementById("portal")!);
   field.select();
 }
@@ -98,7 +105,7 @@ async function saveRename() {
   const now = open;
   now.saving = true;
   try {
-    const path = await renameToyFigure(now.file.path, now.field.value);
+    const path = await now.save(now.file.path, now.field.value);
     if (open === now) stopRename();
     await now.saved(path);
   } catch (err) {

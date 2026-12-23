@@ -105,6 +105,31 @@ body {
   border-color: var(--brand);
 }
 
+/* The Skylander that was on last. It isn't on the portal, so its frame is
+   only drawn in. */
+.portal-back {
+  padding-right: 10px;
+  background: none;
+  border-style: dashed;
+  border-color: var(--line2);
+  color: var(--mute);
+}
+
+.portal-back:hover,
+.portal-back.sel {
+  color: var(--ink);
+}
+
+.portal-back kbd {
+  padding: 1px 7px;
+  border: 1px solid var(--line2);
+  border-radius: 5px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 /* ---- tabs ---- */
 
 .portal-nav {
@@ -335,6 +360,42 @@ body {
 
 .portal-badge.on {
   color: var(--go);
+}
+
+/* The star of a favourite, in the one corner nothing else is in. */
+.portal-star {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--glass);
+  color: var(--warn);
+}
+
+.portal-star svg {
+  width: 19px;
+  height: 19px;
+}
+
+.portal-star g {
+  fill: currentColor;
+}
+
+.portal-car-art .portal-star {
+  bottom: -5px;
+  left: -6px;
+  width: 20px;
+  height: 20px;
+  background: var(--panel);
+}
+
+.portal-car-art .portal-star svg {
+  width: 13px;
+  height: 13px;
 }
 
 .portal-badge.picked {
@@ -2143,6 +2204,19 @@ body {
    Close" when the menu names the keys. */
 .portal-or {
   margin-right: 7px;
+}
+
+button.portal-hint {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.portal-hint:hover {
+  color: var(--ink);
 }
 
 .portal-hint kbd {

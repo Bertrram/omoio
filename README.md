@@ -125,7 +125,12 @@ RPCS3's server, in RPCS3 builds from 10 October 2026 on. On Wii U it's the
 server in Omoio's build of Cemu. Before a figure goes on, Omoio keeps a copy of
 its file in a Backups folder inside your figures folder. If a figure loses its
 level or a game calls it broken, pick it under Saved, press F2, or Menu on the
-pad, and choose an earlier copy to put back.
+pad, and choose Earlier copies to put one back.
+
+The same list makes a figure a favourite, which puts it first in Saved, renames
+it, makes another of the same Skylander, or starts it over as a new one. The old
+figure then goes to the Recycle Bin. L, or the left trigger on the pad, brings
+back the Skylander that was on the portal before this one.
 
 In Spyro's Adventure on Wii, the menu works Dolphin's own Skylanders Manager out
 of sight: it puts figures on, takes them off and makes new ones. A figure made

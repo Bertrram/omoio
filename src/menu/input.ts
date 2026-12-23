@@ -33,7 +33,10 @@ const KEYS: Record<string, string> = {
   LB: "Q",
   RB: "E",
   Start: "F2",
+  // Stands in for Start on a pad whose Start opens the menu.
+  LS: "F2",
   RT: "F3",
+  LT: "L",
   Dpad: "Arrows",
 };
 
@@ -121,11 +124,19 @@ async function pressedPad() {
   page.render();
 }
 
+/// A button and what it does, and for one a mouse has no other way to do,
+/// what a click on it does.
+export type Hint = [place: string, words: string, press?: () => void];
+
 /// The buttons and what each does. With `closing`, East closes the menu.
-export function hintRow(hints: [string, string][], closing: boolean): HTMLElement {
+export function hintRow(hints: Hint[], closing: boolean): HTMLElement {
   const row = node("div", "portal-hints");
-  for (const [input, words] of hints) {
-    const hint = node("span", "portal-hint");
+  for (const [input, words, press] of hints) {
+    const hint = node(press ? "button" : "span", "portal-hint");
+    if (press) {
+      hint.tabIndex = -1;
+      hint.onclick = press;
+    }
     hint.append(node("kbd", "", named(input)));
     // The keyboard's Tab, on every keyboard, opens and closes the menu as
     // the pad's button does, and so does Insert (MENU_KEY and
@@ -240,13 +251,18 @@ export function drive(menu: Page) {
       Delete: () => page.press("West"),
       Backspace: () => page.press("West"),
       Escape: () => page.press("East"),
-      // F2 renames, as it does a file in Windows.
+      // F2 renames, as it does a file in Windows, or lists that and the rest.
       F2: () => page.press("Start"),
       // F3 searches, as it does there too.
       F3: () => page.press("RT"),
       // P for pair: a SuperCharger and its vehicle together.
       p: () => page.press("North"),
       P: () => page.press("North"),
+      // L for last, and F for favourite, which no button on a pad does.
+      l: () => page.press("LT"),
+      L: () => page.press("LT"),
+      f: () => page.press("Favourite"),
+      F: () => page.press("Favourite"),
     };
     const act = keys[event.key];
     if (act) {

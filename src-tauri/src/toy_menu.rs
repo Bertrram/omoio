@@ -19,10 +19,11 @@ use crate::backends::{self, EmulatorBackend, Listed};
 use crate::core::console::Console;
 use crate::core::dimensions;
 use crate::core::figures;
-use crate::core::files::{change_list, read_list, replace};
+use crate::core::files::{change_list, move_without_replacing, read_list, replace};
 use crate::core::infinity::{self, InfinityGame, Piece};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy, ToyFigure};
+use crate::portal_menu::move_backups;
 use crate::session::{Playing, Session};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -883,50 +884,6 @@ pub fn rename(app: &AppHandle, figure: &str, name: &str) -> Result<String, Strin
     }
     move_backups(&dir.join("Backups"), &old, &new, same_file);
     Ok(target.to_string_lossy().into_owned())
-}
-
-/// Renames a file, failing rather than replacing one already there:
-/// MoveFileExW without MOVEFILE_REPLACE_EXISTING (Microsoft Learn), where
-/// `std::fs::rename` replaces.
-fn move_without_replacing(from: &Path, to: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
-    let wide = |path: &Path| path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    let (from, to) = (wide(from), wide(to));
-    unsafe { MoveFileExW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), MOVE_FILE_FLAGS(0)) }.map_err(|err| err.to_string())
-}
-
-/// A renamed figure's backups (`back_up`) go with it, so putting it back as
-/// it was still finds them. Where copies are kept under the new name
-/// already, from a figure of that name deleted before, they stay, and these
-/// join them under names of their own. Where only the case changes, Windows
-/// sees one folder, which is renamed.
-fn move_backups(backups: &Path, old: &str, new: &str, same_file: bool) {
-    let (from, to) = (backups.join(old), backups.join(new));
-    if !from.is_dir() {
-        return;
-    }
-    if same_file || !to.exists() {
-        let _ = move_without_replacing(&from, &to);
-        return;
-    }
-    for copy in std::fs::read_dir(&from).into_iter().flatten().flatten() {
-        let copy = copy.path();
-        let (Some(second), Some(extension)) =
-            (copy.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok()), copy.extension())
-        else {
-            continue;
-        };
-        let mut second = second;
-        let mut into = to.join(second.to_string()).with_extension(extension);
-        while into.exists() {
-            second += 1;
-            into = to.join(second.to_string()).with_extension(extension);
-        }
-        let _ = move_without_replacing(&copy, &into);
-    }
-    let _ = std::fs::remove_dir(&from);
 }
 
 /// Moves one of the player's toy figures to the Recycle Bin, as the

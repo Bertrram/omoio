@@ -6,21 +6,30 @@
 use crate::core::figure_data;
 use crate::core::figures::{self, Character, Game, Offer};
 use crate::core::library::{self, Library};
-use crate::core::{console::Console, editions, imaginators, vehicles};
+use crate::core::{console::Console, editions, imaginators, roster, vehicles};
 use crate::figure_pictures::png_names;
 use crate::portal_menu;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize)]
 pub struct Collection {
     /// The Skylanders games in the library, the oldest first.
     games: Vec<Game>,
+    /// How far the user is through the Skylanders of each of those.
+    used: Vec<UsedOf>,
     figures: Vec<Collected>,
     /// The pictures that are of no figure, by name: elements, classes and
     /// villains.
     pictures: BTreeMap<String, PathBuf>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct UsedOf {
+    game: Game,
+    used: usize,
+    of: usize,
 }
 
 #[derive(Serialize)]
@@ -41,6 +50,10 @@ struct Saved {
     name: String,
     /// When it was last written, in seconds since the epoch.
     at: u64,
+    /// A game has saved time, experience or gold to it. Kept in a swapper's
+    /// top half, and not read from a Creation Crystal.
+    #[serde(skip)]
+    used: bool,
 }
 
 const GAMES: [Game; 6] =
@@ -145,12 +158,23 @@ fn saved(folder: &Path) -> Vec<((u16, u16), Saved)> {
         let at = about.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
         let name = path.file_stem()?.to_string_lossy().into_owned();
         figure_data::number_ok(&figure)
-            .then(|| ((figure_data::id(&figure), figure_data::variant(&figure)), Saved { name, at }))
+            .then(|| ((figure_data::id(&figure), figure_data::variant(&figure)), Saved { name, at, used: is_used(&figure) }))
     };
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut found: Vec<_> = files.filter_map(|entry| read(entry.path())).collect();
     found.sort_by(|(_, a), (_, b)| b.at.cmp(&a.at).then_with(|| a.name.cmp(&b.name)));
     found
+}
+
+fn is_used(figure: &[u8; figure_data::SIZE]) -> bool {
+    figure_data::progress(figure).is_some_and(|far| far.seconds > Some(0) || far.experience > Some(0) || far.gold > Some(0))
+}
+
+/// How many of the Skylanders in `game` are among `used`, which goes by each
+/// one's first number: a variant or a rerelease is the same Skylander.
+fn used_of(game: Game, used: &BTreeSet<u16>) -> UsedOf {
+    let all: BTreeSet<u16> = roster::pool(game).iter().map(|one| roster::family(one.id)).collect();
+    UsedOf { game, used: all.intersection(used).count(), of: all.len() }
 }
 
 pub fn collect(data: &Path) -> Collection {
@@ -165,6 +189,7 @@ pub fn collect(data: &Path) -> Collection {
     let completed = |listed| editions::completed(listed, Some(Game::Giants));
     let mut offers = portal_menu::from_the_others(data, "").map(completed).map(every).unwrap_or_default();
 
+    let mut used = BTreeSet::new();
     let mut files: BTreeMap<(u16, u16), Vec<Saved>> = BTreeMap::new();
     for ((id, variant), file) in saved(&data.join("figures")) {
         let number = listed_as(&offers, id, variant).unwrap_or_else(|| {
@@ -172,6 +197,9 @@ pub fn collect(data: &Path) -> Collection {
             offers.extend(every(vec![Character { name: file.name.clone(), id, variant }]).into_iter().take(1));
             (id, variant)
         });
+        if file.used {
+            used.insert(roster::family(id));
+        }
         files.entry(number).or_default().push(file);
     }
 
@@ -192,7 +220,8 @@ pub fn collect(data: &Path) -> Collection {
     let mut games: Vec<Game> = skylanders.filter_map(|game| figures::game_from_title(&game.title)).collect();
     games.sort();
     games.dedup();
-    Collection { games, figures, pictures: others }
+    let used = games.iter().map(|&game| used_of(game, &used)).collect();
+    Collection { games, used, figures, pictures: others }
 }
 
 #[cfg(test)]
@@ -206,6 +235,29 @@ mod tests {
         let crc = figure_data::crc16(&figure[..0x1E]);
         figure[0x1E..0x20].copy_from_slice(&crc.to_le_bytes());
         figure
+    }
+
+    #[test]
+    fn a_skylander_used_in_two_versions_is_one_of_its_game() {
+        let used = |ids: &[u16], game| used_of(game, &ids.iter().map(|&id| roster::family(id)).collect());
+        // Spyro, Dark Spyro and Legendary Spyro.
+        let spyros = [16, 28, 416];
+        assert_eq!(used(&spyros, Game::Spyro).used, 1);
+        assert_eq!(used(&spyros, Game::Imaginators).used, 1);
+        // A bottom half, a Creation Crystal and a trap are none.
+        assert_eq!(used(&[1015, 680, 211], Game::Imaginators).used, 0);
+        assert_eq!(used(&[2015], Game::Giants).used, 0, "a later game's");
+        assert_eq!(used(&[2015], Game::SwapForce).used, 1);
+        assert_eq!(used_of(Game::Spyro, &BTreeSet::new()), UsedOf { game: Game::Spyro, used: 0, of: 32 });
+    }
+
+    #[test]
+    fn a_figure_is_used_once_a_game_has_saved_to_it() {
+        use figure_data::tests::one_played;
+        assert!(is_used(&one_played(16)) && is_used(&one_played(2015)));
+        assert!(!is_used(&figure(16, 0)), "a new one");
+        assert!(!is_used(&one_played(1015)), "a bottom half, whose top has it all");
+        assert!(!is_used(&one_played(211)), "a trap");
     }
 
     #[test]

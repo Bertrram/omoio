@@ -10,6 +10,7 @@ mod dsu;
 mod duel_loans;
 pub mod core;
 mod event_log;
+mod figure_notes;
 mod hardware;
 mod keyboard_pad;
 mod leftovers;
@@ -264,6 +265,13 @@ pub fn run() {
             commands::delete_figure,
             commands::figure_copies,
             commands::restore_figure,
+            figure_notes::favourite_figure,
+            figure_notes::rename_figure,
+            figure_notes::start_figure_over,
+            figure_notes::swapper_pairs,
+            figure_notes::note_pair,
+            figure_notes::forget_pair,
+            figure_notes::last_figure,
             commands::close_portal_menu,
             commands::open_portal_menu,
             commands::portal_menu_family,
