@@ -116,7 +116,7 @@ export async function openUpdates(
     });
     const unlistenCopy = await onSavesBackupFailed(() => {
       notCopied =
-        " Omoio couldn't copy your saved games first. Check that the drive has room, then press Back up now under Saved games before you play.";
+        " Omoio couldn't copy your saved games first. Close the game, check that the drive has room, then press Back up now under Saved games before you play.";
     });
     try {
       await installUpdate(titleId, update);

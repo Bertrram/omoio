@@ -777,6 +777,10 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       );
       const now = row("save:now", "Back up now", working ? "Copying…" : "", async () => {
         if (working) return;
+        if (store.get().playing?.title_id === game.title_id) {
+          kit.say("Quit the game first, then back up.");
+          return;
+        }
         working = true;
         kit.redraw(screen);
         try {

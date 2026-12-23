@@ -123,16 +123,16 @@ fn refuse_while_playing(app: &AppHandle, emulator: &dyn crate::backends::Emulato
     Ok(())
 }
 
-/// Saves aren't replaced while the emulator is open, whoever opened it: a
-/// game may be writing the very ones being put back, or hold them in memory
-/// and write them over the backup when it next saves.
+/// Saves aren't copied or replaced while the emulator is open, whoever
+/// opened it: a game may be in the middle of writing them, or hold them in
+/// memory and write them over the backup when it next saves.
 fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
     let name = emulator.name();
     if is_playing_on(app, emulator) {
-        return Err(format!("Close the game first. Saves can't be put back while {name} runs one."));
+        return Err(format!("Close the game first. Saves can't be copied or put back while {name} runs one."));
     }
     if emulator.is_running(app) {
-        return Err(format!("Close {name} first. A game in it could save over the saves you put back."));
+        return Err(format!("Close {name} first. A game in it could save in the middle of this."));
     }
     Ok(())
 }
@@ -1878,7 +1878,10 @@ pub async fn install_update(
     // A failure here is not a reason to refuse the update; the updates sheet
     // says so and the update goes ahead.
     let backed_up =
-        game_and_emulator(&app, &title_id).and_then(|(backend, game)| crate::saves::back_up(&app, backend, &game));
+        game_and_emulator(&app, &title_id).and_then(|(backend, game)| {
+            refuse_while_open(&app, backend)?;
+            crate::saves::back_up(&app, backend, &game)
+        });
     if let Err(e) = backed_up {
         crate::omoio_log::line(&format!("couldn't back up the saves of {title_id} before its update: {e}"));
         let _ = app.emit("saves-backup-failed", ());
@@ -1955,6 +1958,7 @@ pub fn trophy_picture(app: &AppHandle, address: &str) -> Option<Vec<u8>> {
 pub async fn back_up_saves(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
     move_saves(app.clone(), move || {
         let (backend, game) = game_and_emulator(&app, &title_id)?;
+        refuse_while_open(&app, backend)?;
         crate::saves::back_up(&app, backend, &game)
     })
     .await
