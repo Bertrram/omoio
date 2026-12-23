@@ -272,7 +272,6 @@ static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::n
 const HEARD_WITHIN: Duration = Duration::from_millis(250);
 
 /// Who plays a pad.
-#[allow(dead_code, reason = "only the keyboard is played yet")]
 pub enum Source {
     Keyboard(keyboard_pad::Pad),
     Friend(Arc<FriendPad>),
@@ -281,7 +280,6 @@ pub enum Source {
 }
 
 /// What the host plays on when their pad goes through Omoio.
-#[allow(dead_code, reason = "only the keyboard is played yet")]
 pub enum HostPad {
     Keyboard(keyboard_pad::Pad),
     /// A pad on this PC, through the player's own layout (`pads::state`).
@@ -289,7 +287,6 @@ pub enum HostPad {
 }
 
 /// The slot the friend's pad is in, or the one passed to them.
-#[allow(dead_code, reason = "no session asks yet")]
 pub fn slot_for(way: Way) -> u8 {
     match way {
         Way::Two => FRIEND_SLOT,

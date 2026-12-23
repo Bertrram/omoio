@@ -867,7 +867,6 @@ fn through(player: &Player, held: &[&'static str], pushed: &Pushed) -> PadState 
 /// something has switched it to its full reports, as Steam and the emulators
 /// do (switch_pro.rs). A player with no controller, or on an Xbox pad that
 /// isn't plugged in yet, has nothing that stands in the way.
-#[allow(dead_code, reason = "no session asks yet")]
 pub fn can_pass(player: &Player) -> bool {
     match player.pad.handler.as_str() {
         "SDL" => usb_ids(&player.pad.device).is_some_and(|(vendor, product, nth)| {

@@ -34,7 +34,7 @@ use omoio_lib::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply,
 use omoio_lib::core::coop::pad::SILENCE;
 use omoio_lib::core::coop::rate::{Rate, Setting};
 use omoio_lib::core::coop::words::{self, FromFriend, FromHost, Phase, Slot, Why};
-use omoio_lib::core::coop::{packet, Side};
+use omoio_lib::core::coop::{packet, turns, Side};
 use omoio_lib::core::portal_slots::Owner;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -905,6 +905,7 @@ impl Play {
         match words::from_friend(text) {
             Some(FromFriend::Hello { .. }) => {
                 say(FromHost::Welcome { v: words::VERSION, name: self.name.as_str().into(), console: Console::WiiU, title_id: String::new(), title: "Test picture".into() });
+                say(FromHost::Plays { way: turns::Way::Two, figures: false });
                 say(FromHost::Phase { now: Phase::Playing });
             }
             Some(FromFriend::Ping { n, at }) => say(FromHost::Pong { n, at, host_at: now_us() }),
