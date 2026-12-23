@@ -635,7 +635,6 @@ export function importArchive(path: string): Promise<Game> {
   return invoke("import_archive", { path });
 }
 
-/// Before the first of a new import's calls: a Cancel from then on counts.
 /// What the archives among several files need unpacked, in bytes. Null with
 /// no archive among them. `free` is null when Windows doesn't say.
 export interface ImportRoom {
@@ -648,6 +647,7 @@ export function importRoom(paths: string[]): Promise<ImportRoom | null> {
   return invoke("import_room", { paths });
 }
 
+/// Before the first of a new import's calls: a Cancel from then on counts.
 export function beginImport(): Promise<void> {
   return invoke("begin_import");
 }
@@ -1212,13 +1212,13 @@ export function padsHeld(): Promise<string[]> {
   return invoke("pads_held");
 }
 
-/// The pads plugged in right now.
 /// The pads low on battery by name, and those of them not told of before.
 /// Only Xbox-style ones say.
 export function padBatteries(): Promise<{ low: string[]; news: string[] }> {
   return invoke("pad_batteries");
 }
 
+/// The pads plugged in right now.
 export function padsConnected(): Promise<Pad[]> {
   return invoke("pads_connected");
 }
