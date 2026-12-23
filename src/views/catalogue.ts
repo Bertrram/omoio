@@ -1,16 +1,15 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  addToLibrary,
   cancelCompatibility,
   catalogue,
   getSettings,
-  listGames,
   onCompatProgress,
   refreshCompatibility,
   type Console,
   type Listing,
 } from "../api";
+import { addListing } from "../components/addListing";
 import { placeholderArt } from "../components/art";
 import { coverFor, knownCover } from "../components/catalogueCovers";
 import { offerConsoles } from "../components/catalogueRail";
@@ -113,21 +112,25 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
 
   const action = document.createElement("button");
   action.className = "small-btn wide";
-  const release = listing.releases[0];
   if (listing.owned) {
     action.textContent = "In your library";
     action.disabled = true;
-  } else if (release) {
+  } else if (listing.releases.length > 0) {
     action.textContent = "Add to library";
+    const note = document.createElement("div");
+    note.className = "note";
+    note.setAttribute("role", "status");
+    card.appendChild(note);
     action.onclick = async (event) => {
       event.stopPropagation();
       action.disabled = true;
+      note.textContent = "";
       try {
-        await addToLibrary(listing.console, release.title_id, listing.name);
+        await addListing(listing);
         action.textContent = "In your library";
-        store.setGames(await listGames());
-      } catch {
-        action.textContent = "Already there";
+      } catch (err) {
+        note.textContent = typeof err === "string" ? err : "Couldn't add that game.";
+        action.disabled = false;
       }
     };
   } else {

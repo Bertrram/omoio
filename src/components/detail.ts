@@ -1,7 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  addToLibrary,
   findGame,
   figurePictures,
   gameCompatibility,
@@ -26,6 +25,7 @@ import {
   type Played,
   type Toy,
 } from "../api";
+import { addListing } from "./addListing";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
 import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
 import { icon, type IconName } from "./icons";
@@ -779,10 +779,9 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
     add.onclick = async () => {
       add.disabled = true;
       try {
-        await addToLibrary(listing.console, release.title_id, listing.name);
+        await addListing(listing);
         add.textContent = "In your library";
         note.textContent = "Import its files from the library to play it.";
-        store.setGames(await listGames());
       } catch (err) {
         note.textContent = typeof err === "string" ? err : "Couldn't add that game.";
         add.disabled = false;
