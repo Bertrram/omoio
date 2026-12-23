@@ -283,13 +283,24 @@ fn keep_pad_to_the_game(app: &AppHandle) {
 /// Omoio sizes and places the game window itself. Started in RPCS3's own
 /// fullscreen, the window left it at a press of Esc in the game and came back
 /// with its frame, out of Omoio's window.
+///
+/// Left on Automatic, the graphics driver takes the screen for itself once
+/// the game covers it, and Windows then has no new picture of the window: a
+/// friend's picture stood still from the moment the host went full screen
+/// (seen with Giants, RPCS3 0.0.44-20783, 23 December 2026). "Disable" is
+/// RPCS3's word for never (`vk_exclusive_fs_mode`, Emu/system_config_types.cpp;
+/// used in Emu/RSX/VK/vkutils/swapchain.cpp).
 fn leave_fullscreen_to_omoio(app: &AppHandle) {
     switch_off(app, "Start games in fullscreen mode");
+    set(app, "Exclusive Fullscreen Mode", "Disable");
 }
 
-/// One of RPCS3's settings in its config.yml, switched off before a game
-/// starts.
 fn switch_off(app: &AppHandle, key: &str) {
+    set(app, key, "false");
+}
+
+/// One of RPCS3's settings in its config.yml, set before a game starts.
+fn set(app: &AppHandle, key: &str, value: &str) {
     let Ok(dir) = super::install_dir(app) else {
         return;
     };
@@ -297,7 +308,7 @@ fn switch_off(app: &AppHandle, key: &str) {
     let Ok(config) = std::fs::read_to_string(&path) else {
         return;
     };
-    let updated = super::account::replace_setting(&config, key, "false");
+    let updated = super::account::replace_setting(&config, key, value);
     if updated != config {
         let _ = crate::core::files::replace(&path, updated);
     }
