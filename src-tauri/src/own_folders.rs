@@ -24,6 +24,7 @@ const ROAMING: [&str; 6] = ["covers", "figure-pictures", "figures", "logs", "run
 /// uninstaller never empties the other.
 const RPCS3S_OWN: [&str; 2] = ["rpcs3/dev_hdd0", "rpcs3/games"];
 
+/// When Omoio starts, and when a game comes into the library where it lies.
 /// On a thread of its own, as a game may be on a slow drive. A mark is never
 /// taken away again: a game taken out of the library keeps its files.
 pub fn mark(app: &AppHandle) {

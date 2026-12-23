@@ -1008,6 +1008,7 @@ pub async fn import_game(app: AppHandle, path: String, state: State<'_, InstallS
             library.upsert(game.clone());
             Ok(())
         })?;
+        crate::own_folders::mark(&app);
         Ok(entry(&app, game))
     })
     .await
@@ -1027,6 +1028,7 @@ pub async fn find_game(app: AppHandle, title_id: String, path: String) -> Result
             library.upsert(game.clone());
             Ok(game)
         })?;
+        crate::own_folders::mark(&app);
         Ok(entry(&app, game))
     })
     .await
@@ -1799,6 +1801,7 @@ pub async fn scan_folder(
                 }
                 Ok(())
             })?;
+            crate::own_folders::mark(&app);
             let lists = compat_lists(&app);
             result.warnings = added.iter().filter_map(|game| import_warning::warning(game, &lists)).collect();
         }
