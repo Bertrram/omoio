@@ -701,10 +701,10 @@ function renderToyPad(): HTMLElement {
   return toyPad;
 }
 
-/// What the place picked takes, or while a tag is held, what putting it
-/// down there does.
+/// What the place picked takes, while it is empty, or while a tag is held,
+/// what putting it down there does.
 function placeLine(): string {
-  if (!lifted) return "A minifigure, a vehicle or a gadget.";
+  if (!lifted) return places[place] ? "" : "A minifigure, a vehicle or a gadget.";
   const held = the(lifted.name);
   if (place === lifted.from) return `${capital(held)} goes back here, lifted and put down again.`;
   if (!places[place]) return `Put ${held} down here.`;
@@ -717,7 +717,9 @@ function placeLine(): string {
 function renderPlaceHead(): HTMLElement {
   const nav = node("div", "toy-place-head");
   const words = node("div", "toy-place-words");
-  words.append(node("div", "toy-place-name", SPOTS[place].name), node("div", "toy-place-takes", placeLine()));
+  words.appendChild(node("div", "toy-place-name", SPOTS[place].name));
+  const line = placeLine();
+  if (line) words.appendChild(node("div", "toy-place-takes", line));
   nav.append(bumper("LB", "Previous place"), words);
   const name = places[place];
   if (lifted) {
