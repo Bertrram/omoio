@@ -585,10 +585,45 @@ body {
   .portal-body.portal-tray {
     zoom: 0.8;
   }
+  /* The names are drawn larger again to stay readable, and a column is never
+     narrower than the longest word in it. */
+  .portal-tray .portal-tray-columns {
+    grid-template-columns: repeat(11, minmax(min-content, 1fr));
+  }
+  .portal-tray-columns .portal-villain-name {
+    display: block;
+    min-height: 2.3em;
+    overflow: visible;
+    font-size: 14px;
+  }
 }
 @media (max-width: 1200px) {
   .portal-body.portal-tray {
     zoom: 0.62;
+  }
+  .portal-tray .portal-tray-columns {
+    gap: 4px;
+  }
+  .portal-tray-columns .portal-villain-name {
+    font-size: 17px;
+  }
+  .portal-tray-columns .portal-tray-column-name {
+    font-size: 18px;
+  }
+  .portal-tray-columns .portal-tray-column-n {
+    margin: 0 0 2px;
+    font-size: 16px;
+  }
+  .portal-garage .portal-car-name,
+  .portal-dojo .portal-sensei .portal-car-name {
+    font-size: 18px;
+  }
+  .portal-dojo .portal-sensei {
+    grid-template-columns: 46px minmax(0, 1fr);
+  }
+  .portal-garage .portal-car-state,
+  .portal-dojo .portal-sensei-element {
+    font-size: 16px;
   }
 }
 
@@ -599,10 +634,22 @@ body {
     height: 56px;
   }
 }
+@media (max-height: 760px) {
+  .portal-tray .portal-villain-art {
+    width: 40px;
+    height: 40px;
+  }
+}
 @media (max-height: 640px) {
   .portal-tray .portal-villain-art {
-    width: 46px;
-    height: 46px;
+    width: 38px;
+    height: 38px;
+  }
+  .portal-tray .portal-tally {
+    padding-bottom: 6px;
+  }
+  .portal-tray .portal-tray-column {
+    padding-top: 4px;
   }
   .portal-tray .portal-villain {
     padding-block: 1px;
