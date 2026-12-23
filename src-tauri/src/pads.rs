@@ -15,10 +15,11 @@
 //! it for as long as Omoio runs and publishes what it sees, starting it again
 //! whenever a pad leaves and before a game starts (`watch`, `rescan`).
 
-use crate::core::pad_layout::{Pad, Player};
-use crate::core::pad_state::PadState;
+use crate::core::pad_layout::{Pad, Player, INPUTS};
+use crate::core::pad_state::{PadState, Pushed};
+use crate::keyboard_pad::{self, Output};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -131,10 +132,11 @@ fn get_state_ex() -> Option<GetStateEx> {
     })
 }
 
-/// What is held on the pad in XInput slot `slot`, counted from zero. `None`
-/// when no pad answers there.
+/// What is held on the pad in XInput slot `slot`, counted from zero, and how
+/// far its sticks and triggers are pushed. `None` when no pad answers there.
+/// It reads the pad Omoio plugged in for a friend too (`keep_apart`).
 #[cfg(windows)]
-fn xinput_held(slot: u32) -> Option<Vec<&'static str>> {
+fn xinput_state(slot: u32) -> Option<(Vec<&'static str>, Pushed)> {
     use windows::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
 
     let mut state = XINPUT_STATE::default();
@@ -147,17 +149,43 @@ fn xinput_held(slot: u32) -> Option<Vec<&'static str>> {
         return None;
     }
     let pad = state.Gamepad;
-    Some(decode(
-        pad.wButtons.0,
-        pad.bLeftTrigger,
-        pad.bRightTrigger,
-        [pad.sThumbLX, pad.sThumbLY, pad.sThumbRX, pad.sThumbRY],
-    ))
+    let sticks = [pad.sThumbLX, pad.sThumbLY, pad.sThumbRX, pad.sThumbRY];
+    let triggers = [pad.bLeftTrigger, pad.bRightTrigger];
+    let pushed = Pushed {
+        sticks: sticks.map(|value| (f32::from(value) / f32::from(i16::MAX)).max(-1.0)),
+        triggers: triggers.map(|value| f32::from(value) / 255.0),
+    };
+    Some((decode(pad.wButtons.0, triggers[0], triggers[1], sticks), pushed))
 }
 
 #[cfg(not(windows))]
-fn xinput_held(_slot: u32) -> Option<Vec<&'static str>> {
+fn xinput_state(_slot: u32) -> Option<(Vec<&'static str>, Pushed)> {
     None
+}
+
+/// `xinput_state` for one of this PC's own pads, so `None` for the slot the
+/// friend's is in.
+fn own_xinput_state(slot: u32) -> Option<(Vec<&'static str>, Pushed)> {
+    (apart() != Some(slot as usize)).then(|| xinput_state(slot)).flatten()
+}
+
+/// The slot `keep_apart` was given, or `NO_SLOT`.
+static APART: AtomicUsize = AtomicUsize::new(NO_SLOT);
+const NO_SLOT: usize = usize::MAX;
+
+/// The XInput slot, counted from zero, that holds the pad Omoio plugged in
+/// for a friend, or `None` when there is none. That pad is never listed,
+/// given to a player or heard as this PC's own. Said before Omoio next looks
+/// at the pads, so before `controllers::before_launch`, and taken back once
+/// the pad is out.
+#[allow(dead_code, reason = "no such pad is plugged in yet")]
+pub fn keep_apart(slot: Option<usize>) {
+    APART.store(slot.unwrap_or(NO_SLOT), Ordering::SeqCst);
+}
+
+/// The slot `keep_apart` was last given.
+pub fn apart() -> Option<usize> {
+    Some(APART.load(Ordering::SeqCst)).filter(|&slot| slot != NO_SLOT)
 }
 
 /// What a pad gilrs reads has held, by place. Triggers are buttons on some
@@ -451,7 +479,13 @@ static LOOK_AGAIN: AtomicBool = AtomicBool::new(false);
 /// What the pads look like to Omoio, for its log (omoio_log.rs): whether
 /// gilrs started, what it lists, which Sony pads HID shows, and what Omoio
 /// shows, which together say why a pad someone has isn't there.
-fn describe(gilrs: &Result<(), String>, seen: &[Seen], found: &[crate::sony_pad::Found], shown: &[Pad]) -> String {
+fn describe(
+    gilrs: &Result<(), String>,
+    seen: &[Seen],
+    found: &[crate::sony_pad::Found],
+    shown: &[Pad],
+    apart: Option<usize>,
+) -> String {
     let ids = |vendor: Option<u16>, product: Option<u16>| match (vendor, product) {
         (Some(vendor), Some(product)) => format!("{vendor:04x}:{product:04x}"),
         _ => "no ids".to_string(),
@@ -472,8 +506,9 @@ fn describe(gilrs: &Result<(), String>, seen: &[Seen], found: &[crate::sony_pad:
         .map(|pad| format!("054c:{:04x} {}", pad.product, if pad.bluetooth { "Bluetooth" } else { "cable" }))
         .collect();
     let shown: Vec<&str> = shown.iter().map(|pad| pad.device.as_str()).collect();
+    let apart = apart.map(|slot| format!("; the friend's is in slot {}", slot + 1)).unwrap_or_default();
     format!(
-        "Pads: {gilrs}; Sony pads over HID [{}]; Omoio shows [{}]",
+        "Pads: {gilrs}; Sony pads over HID [{}]; Omoio shows [{}]{apart}",
         found.join(", "),
         shown.join(", ")
     )
@@ -591,7 +626,7 @@ fn watch() {
                 }
                 looks = looks.wrapping_add(1);
                 let status = gilrs.as_ref().map(|_| ()).map_err(Clone::clone);
-                let described = describe(&status, &now, &found, &shown(&slots, &now));
+                let described = describe(&status, &now, &found, &shown(&slots, &now, apart()), apart());
                 if described != logged {
                     crate::omoio_log::line(&described);
                     logged = described;
@@ -648,9 +683,10 @@ pub fn plugged_since_start() -> bool {
     connected().iter().any(|pad| !at_start.contains(&pad.device))
 }
 
-/// Which XInput slots have a pad in them.
-fn xinput_in_use() -> Vec<usize> {
-    (0..4).filter(|&slot| xinput_held(slot as u32).is_some()).collect()
+/// Which XInput slots have a pad in them, the friend's as well
+/// (`keep_apart`): `shown` leaves it out.
+pub fn xinput_in_use() -> Vec<usize> {
+    (0..4).filter(|&slot| xinput_state(slot as u32).is_some()).collect()
 }
 
 /// The pads plugged in right now, XInput ones first since that is what most
@@ -659,7 +695,7 @@ pub fn connected() -> Vec<Pad> {
     let slots = xinput_in_use();
     watch();
     let seen = seen().lock().unwrap();
-    shown(&slots, seen.as_deref().unwrap_or_default())
+    shown(&slots, seen.as_deref().unwrap_or_default(), apart())
 }
 
 /// Waits until no pad holds any of `buttons`, for up to a second. A game
@@ -672,9 +708,12 @@ pub fn until_let_go(buttons: &[&str]) {
 }
 
 /// The pads in XInput slots `slots`, then those in `seen`, but for the ones
-/// XInput answers for, which were listed through it already.
-fn shown(slots: &[usize], seen: &[Seen]) -> Vec<Pad> {
-    let mut found: Vec<Pad> = slots.iter().map(|&slot| xinput_slot(slot)).collect();
+/// XInput answers for, which were listed through it already. The pad in slot
+/// `apart` is left out, but its slot still counts as one in use: gilrs sees
+/// that pad too, and would otherwise bring it back for a host with only a
+/// DualSense.
+fn shown(slots: &[usize], seen: &[Seen], apart: Option<usize>) -> Vec<Pad> {
+    let mut found: Vec<Pad> = slots.iter().filter(|&&slot| Some(slot) != apart).map(|&slot| xinput_slot(slot)).collect();
     found.extend(
         seen.iter()
             .filter(|s| slots.is_empty() || !answers_through_xinput(s.vendor, s.xbox_like))
@@ -688,8 +727,25 @@ fn shown(slots: &[usize], seen: &[Seen]) -> Vec<Pad> {
 /// USB vendor and product id, the ones joy.cpl's older list shows. Asked
 /// only when Omoio has no pad to show, to tell "nothing is plugged in"
 /// from "something is, and Omoio can't read it".
-#[cfg(windows)]
 pub fn windows_lists() -> Vec<(u16, u16)> {
+    let mut listed = joysticks();
+    if apart().is_some() {
+        // The friend's pad is an Xbox 360 one. Any other of those here is
+        // the same to this count.
+        if let Some(at) = listed.iter().position(|&ids| ids == (MICROSOFT, XBOX_360)) {
+            listed.remove(at);
+        }
+    }
+    listed
+}
+
+/// Microsoft's Xbox 360 controller, which the pad plugged in for a friend
+/// says it is (`EmulationTargetXUSB`, ViGEmBus v1.22.0,
+/// `sys/XusbPdo.hpp`).
+const XBOX_360: u16 = 0x028E;
+
+#[cfg(windows)]
+fn joysticks() -> Vec<(u16, u16)> {
     use windows::Win32::Media::Multimedia::{
         joyGetDevCapsW, joyGetNumDevs, joyGetPosEx, JOYCAPSW, JOYINFOEX,
     };
@@ -718,7 +774,7 @@ pub fn windows_lists() -> Vec<(u16, u16)> {
 }
 
 #[cfg(not(windows))]
-pub fn windows_lists() -> Vec<(u16, u16)> {
+fn joysticks() -> Vec<(u16, u16)> {
     Vec::new()
 }
 
@@ -730,42 +786,102 @@ pub fn held(device: &str) -> Option<Vec<&'static str>> {
         .and_then(|number| number.parse::<u32>().ok())
         .filter(|number| (1..=4).contains(number))
     {
-        return xinput_held(slot - 1);
+        return own_xinput_state(slot - 1).map(|(held, _)| held);
     }
     watch();
-    seen()
-        .lock()
-        .unwrap()
-        .as_ref()?
+    let seen = seen().lock().unwrap();
+    seen.as_ref()?
         .iter()
-        .find(|s| s.pad.device == device)
+        .find(|s| s.pad.device == device && !maybe_the_friends(s, apart()))
         .map(|s| s.held.clone())
+}
+
+/// Whether a pad gilrs sees may be the one plugged in for a friend, which
+/// can't be told from the host's own there. Those are read through XInput,
+/// so nothing is lost by passing over them.
+fn maybe_the_friends(pad: &Seen, apart: Option<usize>) -> bool {
+    apart.is_some() && answers_through_xinput(pad.vendor, pad.xbox_like)
 }
 
 /// `player`'s pad as a game should see it, through their own layout and with
 /// its sticks and triggers all the way, for a pad Omoio plays into the game
-/// itself. `None` for a pad that isn't there or can't be read so, which is
-/// every pad until this is built.
-#[allow(dead_code, reason = "no session asks yet")]
-pub fn state(_player: &Player) -> Option<PadState> {
-    None
+/// itself. `None` for a pad that isn't there or can't be read so
+/// (`can_pass`), and for the keyboard, which keyboard_pad.rs plays. Asking
+/// after an empty XInput slot takes Windows a while, so not many times a
+/// second once this has said `None`.
+pub fn state(player: &Player) -> Option<PadState> {
+    let device = &player.pad.device;
+    let (held, pushed) = match player.pad.handler.as_str() {
+        "XInput" => {
+            let slot = (0..4).find(|&slot| xinput_slot(slot).device == *device)?;
+            own_xinput_state(slot as u32)?
+        }
+        "SDL" => match usb_ids(device)? {
+            (NINTENDO, PRO_CONTROLLER, nth) => crate::switch_pro::state(nth)?,
+            (vendor, product, nth) => {
+                let product = crate::sony_pad::reads(Some(vendor), Some(product))?;
+                let heard = crate::sony_pad::heard(product, nth).filter(|heard| heard.at.elapsed() < FRESH)?;
+                (heard.held, heard.pushed)
+            }
+        },
+        _ => return None,
+    };
+    Some(through(player, &held, &pushed))
 }
 
-/// Whether `state` can read this player's pad while a game is in front, so
-/// they can pass it to a friend and back. Not one only gilrs reads, which
-/// needs a window of Omoio's in front (`rescan`). No pad can until `state` is
-/// built.
-#[allow(dead_code, reason = "no session asks yet")]
-pub fn can_pass(_player: &Player) -> bool {
-    false
+/// What `held` and `pushed` on `player`'s pad are in a game, by the layout.
+fn through(player: &Player, held: &[&'static str], pushed: &Pushed) -> PadState {
+    let [lx, ly, rx, ry] = pushed.sticks;
+    let [left, right] = pushed.triggers;
+    let amount = |input: &str| match input {
+        "LT" => left,
+        "RT" => right,
+        "LS X+" => lx.max(0.0),
+        "LS X-" => (-lx).max(0.0),
+        "LS Y+" => ly.max(0.0),
+        "LS Y-" => (-ly).max(0.0),
+        "RS X+" => rx.max(0.0),
+        "RS X-" => (-rx).max(0.0),
+        "RS Y+" => ry.max(0.0),
+        "RS Y-" => (-ry).max(0.0),
+        button if held.contains(&button) => 1.0,
+        _ => 0.0,
+    };
+    let mut state = PadState::rest();
+    let mut sticks = [0.0; 4];
+    for place in INPUTS {
+        let input = player.input(place);
+        match keyboard_pad::output(place) {
+            Some(Output::Button(bit)) if held.contains(&input) => state.buttons |= 1 << bit,
+            Some(Output::Stick { axis, up }) => sticks[axis] += if up { amount(input) } else { -amount(input) },
+            _ => {}
+        }
+    }
+    state.sticks = sticks.map(keyboard_pad::stick_byte);
+    state.triggers = ["LT", "RT"].map(|place| (amount(player.input(place)) * 255.0).round() as u8);
+    state
 }
 
-/// The XInput slot, counted from zero, that holds the pad Omoio plugged in
-/// for a friend, or `None` when there is none. That pad is never listed,
-/// given to a player or heard as this PC's own. Nothing keeps it apart yet, so
-/// no such pad may be plugged in before this does.
-#[allow(dead_code, reason = "no such pad is plugged in yet")]
-pub fn keep_apart(_slot: Option<usize>) {}
+/// Whether this player can pass their pad to a friend and back: Omoio hears
+/// it while a game is in front. Not one only gilrs reads, which needs a
+/// window of Omoio's in front (`rescan`). A Pro Controller is heard once
+/// something has switched it to its full reports, as Steam and the emulators
+/// do (switch_pro.rs). A player with no controller, or on an Xbox pad that
+/// isn't plugged in yet, has nothing that stands in the way.
+#[allow(dead_code, reason = "no session asks yet")]
+pub fn can_pass(player: &Player) -> bool {
+    match player.pad.handler.as_str() {
+        "SDL" => usb_ids(&player.pad.device).is_some_and(|(vendor, product, nth)| {
+            if (vendor, product) == (NINTENDO, PRO_CONTROLLER) {
+                crate::switch_pro::state(nth).is_some()
+            } else {
+                crate::sony_pad::reads(Some(vendor), Some(product))
+                    .is_some_and(|product| crate::sony_pad::heard(product, nth).is_some())
+            }
+        }),
+        _ => true,
+    }
+}
 
 /// A pad's USB vendor and product ids, with how many pads of that same model
 /// gilrs lists before it, which Cemu needs to find it among the HID devices.
@@ -800,12 +916,13 @@ fn ids_before(
     Some((ids.0, ids.1, before))
 }
 
-/// Everything held on any pad plugged in, for a menu any player may use.
+/// Everything held on any pad plugged in here, for a menu any player may
+/// use. Never what a friend holds.
 pub fn held_anywhere() -> Vec<&'static str> {
-    let mut all: Vec<&'static str> = (0..4).filter_map(xinput_held).flatten().collect();
+    let mut all: Vec<&'static str> = (0..4).filter_map(own_xinput_state).flat_map(|(held, _)| held).collect();
     watch();
     if let Some(seen) = seen().lock().unwrap().as_ref() {
-        for pad in seen {
+        for pad in seen.iter().filter(|pad| !maybe_the_friends(pad, apart())) {
             all.extend(pad.held.iter().copied());
         }
     }
@@ -887,6 +1004,7 @@ mod tests {
     fn heard(held: Vec<&'static str>, full: bool, changes: u64, now: Instant, ago: u64, changed_ago: u64) -> Heard {
         Heard {
             held,
+            pushed: Pushed::default(),
             full,
             at: now - Duration::from_millis(ago),
             changes,
@@ -991,7 +1109,7 @@ mod tests {
         assert_eq!(seen[0].pad.family, "playstation");
         assert_eq!((seen[0].vendor, seen[0].product), (Some(SONY), Some(0x0CE6)));
         assert!(seen[0].hid_only);
-        let shown = shown(&[], &seen);
+        let shown = shown(&[], &seen, None);
         assert_eq!(shown.len(), 1, "shown on the Controller page");
     }
 
@@ -1041,10 +1159,15 @@ mod tests {
     fn the_log_says_what_gilrs_and_hid_found() {
         let mut seen = Vec::new();
         with_unlisted_sonys(&mut seen, &[Found { product: 0x0CE6, bluetooth: true }], |_, _| Vec::new());
-        let line = describe(&Err("no WGI".to_string()), &seen, &[Found { product: 0x0CE6, bluetooth: true }], &shown(&[0], &seen));
+        let found = [Found { product: 0x0CE6, bluetooth: true }];
+        let line = |apart| describe(&Err("no WGI".to_string()), &seen, &found, &shown(&[0], &seen, apart), apart);
         assert_eq!(
-            line,
+            line(None),
             "Pads: gilrs didn't start (no WGI); Sony pads over HID [054c:0ce6 Bluetooth]; Omoio shows [XInput Pad #1, PS5 Controller 0]"
+        );
+        assert_eq!(
+            line(Some(0)),
+            "Pads: gilrs didn't start (no WGI); Sony pads over HID [054c:0ce6 Bluetooth]; Omoio shows [PS5 Controller 0]; the friend's is in slot 1"
         );
     }
 
@@ -1054,5 +1177,67 @@ mod tests {
         assert_eq!(slot.device, "XInput Pad #3");
         assert_eq!(slot.name, "Controller 3");
         assert_eq!(slot.family, "xbox");
+    }
+
+    fn devices(pads: &[Pad]) -> Vec<&str> {
+        pads.iter().map(|pad| pad.device.as_str()).collect()
+    }
+
+    /// A pad gilrs lists that XInput answers for too.
+    fn xbox_seen(held: Vec<&'static str>) -> Seen {
+        Seen { xbox_like: true, held, ..gilrs_listed("Xbox 360 Controller", 0, MICROSOFT, XBOX_360) }
+    }
+
+    #[test]
+    fn the_friends_pad_is_never_shown_whichever_slot_it_is_in() {
+        let seen = [xbox_seen(vec!["Guide"]), gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6)];
+        for apart in 0..4 {
+            // Alone with a DualSense, it doesn't come back through gilrs.
+            assert_eq!(devices(&shown(&[apart], &seen, Some(apart))), ["PS5 Controller 0"]);
+            // The host's own pads keep their slots.
+            let host: Vec<String> = (0..4).filter(|&slot| slot != apart).map(|slot| xinput_slot(slot).device).collect();
+            let listed = shown(&[0, 1, 2, 3], &seen, Some(apart));
+            assert_eq!(devices(&listed)[..3], host.iter().map(String::as_str).collect::<Vec<_>>());
+            assert_eq!(listed.len(), 4);
+        }
+        assert!(maybe_the_friends(&seen[0], Some(2)), "gilrs can't say whose it is");
+        assert!(!maybe_the_friends(&seen[1], Some(2)));
+        assert!(!maybe_the_friends(&seen[0], None), "with no friend everything is heard as before");
+    }
+
+    #[test]
+    fn a_pad_untouched_by_its_layout_plays_as_it_is() {
+        let player = Player::on(xinput_slot(0));
+        assert_eq!(through(&player, &[], &Pushed::default()), PadState::rest());
+        let pushed = Pushed { sticks: [1.0, -1.0, 0.5, 0.0], triggers: [0.2, 1.0] };
+        let state = through(&player, &["South", "Up", "RT", "LS X+", "LS Y-", "Guide"], &pushed);
+        assert_eq!(state.buttons, 1 << 14 | 1 << 4 | 1 << 9, "Guide is left to Omoio");
+        assert_eq!(state.sticks, [255, 0, 192, 128]);
+        assert_eq!(state.triggers, [51, 255]);
+    }
+
+    #[test]
+    fn the_layout_moves_sticks_triggers_and_buttons_into_each_other() {
+        let buttons = [("South", "East"), ("LT", "South"), ("RB", "RT"), ("LS Y+", "RS Y-"), ("RS X-", "LB")]
+            .map(|(place, input)| (place.to_string(), input.to_string()));
+        let player = Player::with_buttons(xinput_slot(0), buttons.into());
+        let pushed = Pushed { sticks: [0.0, 0.0, 0.0, -1.0], triggers: [0.0, 0.6] };
+        let state = through(&player, &["South", "LB", "RT", "RS Y-"], &pushed);
+        assert_eq!(state.triggers, [255, 153], "South pulls the left one all the way, the right one is still its own");
+        // South is on LT now, RT presses RB and RT, and LB presses LB and
+        // pushes the right stick left.
+        assert_eq!(state.buttons, 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11);
+        assert_eq!(state.sticks, [128, 255, 0, 0]);
+    }
+
+    #[test]
+    fn a_pad_only_gilrs_reads_cant_be_passed() {
+        let pad = |handler: &str| Pad { handler: handler.to_string(), ..gilrs_listed("8BitDo", 0, 0x2DC8, 1).pad };
+        assert!(!can_pass(&Player::on(pad("SDL"))));
+        assert_eq!(state(&Player::on(pad("SDL"))), None);
+        assert!(can_pass(&Player::on(xinput_slot(1))));
+        assert!(can_pass(&Player::on(Pad::keyboard())));
+        assert!(can_pass(&Player::on(Pad::none())));
+        assert_eq!(state(&Player::on(Pad::none())), None);
     }
 }

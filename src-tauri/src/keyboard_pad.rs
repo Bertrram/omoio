@@ -414,7 +414,7 @@ fn deflection(velocity: [f32; 2], speed: f32) -> [f32; 2] {
 /// A stick position from -1 to 1 as the protocol sends it: 128 at rest, 255
 /// all the way right or up, 0 all the way left or down (cemuhook-protocol,
 /// "Controller data", read 20 October 2026).
-fn stick_byte(at: f32) -> u8 {
+pub fn stick_byte(at: f32) -> u8 {
     let at = at.clamp(-1.0, 1.0);
     if at >= 0.0 {
         (128.0 + at * 127.0).round() as u8

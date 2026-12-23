@@ -32,8 +32,10 @@ sysinfo = "0.39"
 # The HID and device-setup pieces read pads the way Cemu's SDL does, to name
 # them in its profiles. See backends/cemu/sdl.rs. The registry and
 # ShellExecuteEx find and install the Visual C++ runtime the emulators need,
-# and WinTrust checks Microsoft signed it.
-# See vc_runtime.rs. Raw Input reads the keyboard and mouse while Cemu is in
+# and WinTrust checks Microsoft signed it. See vc_runtime.rs. The same two,
+# with the device functions and DeviceIoControl, find, ask and install the
+# driver a friend's controller needs in a PS3 game. See pad_driver.rs. Raw
+# Input reads the keyboard and mouse while Cemu is in
 # front, for the pad Omoio plays it through. See raw_input.rs. The event log
 # says what Windows wrote down about an emulator that ended on its own. See
 # event_log.rs. Windows' own joystick functions say whether a controller is
@@ -72,6 +74,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",
     "Win32_System_EventLog",
+    "Win32_System_IO",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",

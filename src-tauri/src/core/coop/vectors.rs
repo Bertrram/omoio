@@ -250,7 +250,6 @@ fn frames_are_guarded_as_the_examples_are_and_any_one_packet_is_mended() {
 }
 
 #[test]
-#[ignore = "pad.rs has no body yet"]
 fn the_pad_is_written_and_heard_as_the_examples_are() {
     let all = all();
     let now = Instant::now();
