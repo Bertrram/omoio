@@ -2005,6 +2005,28 @@ pub async fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Resul
     .await
 }
 
+/// How much of the graphics a game's emulator prepared for it can be
+/// cleared, 0 for none.
+#[tauri::command(async)]
+pub fn prepared_graphics(app: AppHandle, title_id: String) -> u64 {
+    game_and_emulator(&app, &title_id).map(|(backend, game)| backend.prepared_graphics(&app, &game).size()).unwrap_or(0)
+}
+
+/// Clears them, and says how much that was. No game starts meanwhile.
+#[tauri::command(async)]
+pub fn clear_prepared_graphics(app: AppHandle, title_id: String) -> Result<u64, String> {
+    let _turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    let name = backend.name();
+    if is_playing_on(&app, backend) || backend.is_running(&app) {
+        return Err(format!("Close {name} first. It is using these files."));
+    }
+    backend.prepared_graphics(&app, &game).clear().map_err(|in_use| match in_use {
+        true => format!("Some files are in use. Close {name} and try again."),
+        false => "Couldn't clear all of them. Restart the PC, then try again.".to_string(),
+    })
+}
+
 /// Makes a copy Omoio took after playing the player's own. In the same turn
 /// as the copies are taken, since that is when Omoio removes its oldest.
 #[tauri::command]

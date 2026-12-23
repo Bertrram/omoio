@@ -22,6 +22,7 @@ use crate::core::figures::Character;
 use crate::core::pad_layout::{Pad, Player};
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::trophies::Trophies;
+use crate::prepared_graphics::Prepared;
 use crate::process_watch::Launched;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -138,6 +139,13 @@ pub trait EmulatorBackend: Sync {
     /// known to be missing, and for a file that can't be read just now.
     fn missing_file(&self, _game: &Game) -> Option<String> {
         None
+    }
+
+    /// The graphics it prepared for `game`, which it makes again when they
+    /// are gone. Never what it takes minutes to make again, what every game
+    /// shares, or a save.
+    fn prepared_graphics(&self, _app: &AppHandle, _game: &Game) -> Prepared {
+        Prepared::default()
     }
 
     /// Gets anything the emulator needs ready before `game` starts, apart

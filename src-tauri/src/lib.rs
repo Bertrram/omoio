@@ -17,6 +17,7 @@ mod leftovers;
 mod omoio_log;
 mod own_folders;
 mod own_portal;
+mod prepared_graphics;
 pub mod import;
 mod net;
 mod pads;
@@ -190,6 +191,8 @@ pub fn run() {
             commands::restore_saves,
             commands::forget_backup,
             commands::keep_backup,
+            commands::prepared_graphics,
+            commands::clear_prepared_graphics,
             commands::take_out_backup,
             commands::bring_in_backup,
             commands::get_account,

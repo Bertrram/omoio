@@ -26,6 +26,7 @@ use crate::core::settings::Settings;
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
+use crate::prepared_graphics::{Prepared};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -1327,6 +1328,25 @@ fn missing_file(path: &Path) -> Option<String> {
     (!has_one).then(|| super::no_program("program"))
 }
 
+/// The files Cemu's own Remove shader caches removes for a title
+/// (`_getCachesPaths`, gui/wxgui/components/wxGameList.cpp lines 66 to 83,
+/// Omoio's Cemu v2.6), for a title id as `title_id_for` gives it.
+fn prepared_graphics(portable: &Path, title_id: &str) -> Prepared {
+    if !crate::core::library::is_plain_id(title_id) {
+        return Prepared::default();
+    }
+    let folder = portable.join("shaderCache");
+    let parts = [
+        ("driver/vk", ""),
+        ("precompiled", "_spirv"),
+        ("precompiled", "_gl"),
+        ("transferable", "_shaders"),
+        ("transferable", "_vkpipeline"),
+    ];
+    let parts = parts.map(|(kind, what)| folder.join(kind).join(format!("{title_id}{what}.bin")));
+    Prepared { folder, parts: parts.to_vec() }
+}
+
 /// Cemu is a GUI program; without this every start of it from Omoio would
 /// flash a console window over whatever the user is looking at.
 fn command(exe: &Path) -> std::process::Command {
@@ -1486,6 +1506,13 @@ impl super::EmulatorBackend for Cemu {
 
     fn missing_file(&self, game: &Game) -> Option<String> {
         missing_file(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &Game) -> Prepared {
+        match (title_id_for(app, game), install_dir(app)) {
+            (Some(title_id), Ok(dir)) => prepared_graphics(&dir.join("portable"), &title_id),
+            _ => Prepared::default(),
+        }
     }
 
     fn prepare(&self, app: &AppHandle, game: &Game) -> Result<(), String> {
@@ -1884,6 +1911,29 @@ impl super::EmulatorBackend for Cemu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_this_titles_prepared_graphics_go() {
+        let tree = crate::prepared_graphics::testing::Tree::new("cemu", &[
+            "shaderCache/driver/vk/0005000010140400.bin",
+            "shaderCache/precompiled/0005000010140400_spirv.bin",
+            "shaderCache/precompiled/0005000010140400_gl.bin",
+            "shaderCache/transferable/0005000010140400_shaders.bin",
+            "shaderCache/transferable/0005000010140400_vkpipeline.bin",
+            "shaderCache/transferable/0005000010181f00_shaders.bin",
+            "shaderCache/driver/nvidia/GLCache/a/b/c.bin",
+            "mlc01/usr/save/00050000/10140400/user/80000001/a.dat",
+        ]);
+        for no_id in ["", "..", "../../mlc01"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(prepared_graphics(&tree.0, "0005000010140400").clear(), Ok(20));
+        assert_eq!(tree.left(), [
+            "mlc01/usr/save/00050000/10140400/user/80000001/a.dat",
+            "shaderCache/driver/nvidia/GLCache/a/b/c.bin",
+            "shaderCache/transferable/0005000010181f00_shaders.bin",
+        ]);
+    }
 
     #[test]
     fn a_games_vsync_is_written_and_cemus_own_put_back_after() {

@@ -429,6 +429,16 @@ export function gameSettings(titleId: string): Promise<GameSettings> {
   return invoke("game_settings", { titleId });
 }
 
+/// How many bytes of the graphics made ready for a game can be cleared.
+export function preparedGraphics(titleId: string): Promise<number> {
+  return invoke("prepared_graphics", { titleId });
+}
+
+/// Clears them, and says how much that was.
+export function clearPreparedGraphics(titleId: string): Promise<number> {
+  return invoke("clear_prepared_graphics", { titleId });
+}
+
 export function setGameSettings(titleId: string, chosen: ChosenSettings): Promise<void> {
   return invoke("set_game_settings", { titleId, chosen });
 }

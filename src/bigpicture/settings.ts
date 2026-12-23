@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import {
   backUpSaves,
+  clearPreparedGraphics,
   controllerView,
   emulatorVersions,
   fetchCovers,
@@ -15,6 +16,7 @@ import {
   listLanguages,
   listRegions,
   portalButton,
+  preparedGraphics,
   cancelCommunity,
   onCommunityProgress,
   onSavesCopied,
@@ -48,8 +50,9 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
+import { GRAPHICS_COME_BACK, GROUP_TITLES, pictureSize } from "../components/gameSettingsSheet";
 import { aboutCopies } from "../components/savesSheet";
+import { fileSize } from "../sizeText";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
 import {
   HIDDEN_TROPHY,
@@ -465,6 +468,8 @@ function shown(option: GameOption, value: string | undefined, fallback: string):
 
 export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Screen {
   let data: GameSettings | null = null;
+  /// How many bytes of prepared graphics can be cleared.
+  let graphics = 0;
   let language: { settings: Settings; languages: LanguageChoice[] } | null = null;
   let failed = "";
   let asked = false;
@@ -484,9 +489,11 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       if (!data) {
         if (!asked) {
           asked = true;
-          Promise.all([gameSettings(game.title_id), getSettings(), listLanguages()])
-            .then(([found, settings, languages]) => {
+          const made = preparedGraphics(game.title_id).catch(() => 0);
+          Promise.all([gameSettings(game.title_id), getSettings(), listLanguages(), made])
+            .then(([found, settings, languages, bytes]) => {
               data = found;
+              graphics = bytes;
               language = { settings, languages };
             })
             .catch((err) => (failed = problem(err, "Couldn't read this game's settings.")))
@@ -571,9 +578,37 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
           )
         );
       }
+      if (graphics > 0) {
+        list.append(
+          row(
+            "opt:graphics",
+            "Prepared graphics",
+            fileSize(graphics),
+            clearGraphics,
+            "Clear them if the picture is wrong or the game crashes while loading."
+          )
+        );
+      }
       return page;
     },
   };
+
+  function clearGraphics(): void {
+    kit.ask({
+      title: "Clear prepared graphics?",
+      text: GRAPHICS_COME_BACK,
+      confirm: "Clear",
+      run: async () => {
+        try {
+          kit.say(`Cleared ${fileSize(await clearPreparedGraphics(game.title_id))}.`);
+          graphics = 0;
+        } catch (err) {
+          kit.say(problem(err, "Couldn't clear the prepared graphics."));
+        }
+        kit.redraw(screen);
+      },
+    });
+  }
 
   /// The settings the desktop shows under Common, in the emulator's order of
   /// groups, less those that need a keyboard.

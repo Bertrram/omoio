@@ -2468,6 +2468,10 @@ body:has(.emu-updating) .omoio-update {
 .d-row:focus-visible {
   outline-offset: -2px;
 }
+/* One with a button of its own, which is what is pressed. */
+.d-row.still {
+  background: var(--panel);
+}
 .d-row[disabled] {
   color: var(--dim);
   pointer-events: none;

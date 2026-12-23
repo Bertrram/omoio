@@ -37,6 +37,7 @@ use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy, ToyFigure};
+use crate::prepared_graphics::{files_where, Prepared};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use tauri::{AppHandle, Manager};
@@ -139,6 +140,22 @@ fn library_id(found: &disc::Disc) -> String {
     } else {
         format!("{}D{}", found.game_id, found.disc_number + 1)
     }
+}
+
+/// The files with this game's id in their name, which every disc of a game
+/// shares: `<api>-<kind>-<game id>-<settings>.cache` in Shaders
+/// (`GetDiskShaderCacheFileName`, VideoCommon/ShaderGenCommon.cpp lines 51
+/// to 96) and `<game id>.uidcache` beside it (VideoCommon/ShaderCache.cpp
+/// line 800, Dolphin 2609a). Those without an id are every game's, and stay.
+fn prepared_graphics(user: &Path, title_id: &str) -> Prepared {
+    let Some((id, _)) = disc_of(title_id).filter(|(id, _)| crate::core::library::is_plain_id(id)) else {
+        return Prepared::default();
+    };
+    let folder = user.join("Cache");
+    let named = format!("-{id}-");
+    let mut parts = files_where(&folder.join("Shaders"), |name| name.contains(&named) && name.ends_with(".cache"));
+    parts.push(folder.join(format!("{id}.uidcache")));
+    Prepared { folder, parts }
 }
 
 /// The six characters a disc shares with the game's other discs, and its
@@ -425,6 +442,10 @@ impl super::EmulatorBackend for Dolphin {
 
     fn missing_file(&self, game: &Game) -> Option<String> {
         disc::missing_file(&game.path)
+    }
+
+    fn prepared_graphics(&self, app: &AppHandle, game: &Game) -> Prepared {
+        install::user_dir(app).map(|user| prepared_graphics(&user, &game.title_id)).unwrap_or_default()
     }
 
     /// A Dolphin still running is ended first (`install::end_running`): on
@@ -836,6 +857,28 @@ impl super::EmulatorBackend for Dolphin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepared_graphics_every_game_shares_stay() {
+        let files = [
+            "Cache/SSPP52.uidcache",
+            "Cache/SXAP52.uidcache",
+            "Cache/Shaders/D3D-gs-2461FF40.cache",
+            "Cache/Shaders/D3D-specialized-ps-SSPP52-2461FF40.cache",
+            "Cache/Shaders/D3D-specialized-vs-SSPP52-2461FF40.cache",
+            "Cache/Shaders/D3D-specialized-vs-SXAP52-2461FF40.cache",
+            "Wii/title/00010000/53535050/data/save.bin",
+        ];
+        let tree = crate::prepared_graphics::testing::Tree::new("dolphin", &files);
+        for no_id in ["", "SSPP5", "......", "../../D2"] {
+            assert_eq!(prepared_graphics(&tree.0, no_id).clear(), Ok(0), "{no_id:?}");
+        }
+        assert_eq!(tree.left(), files);
+        assert_eq!(prepared_graphics(&tree.0, "SSPP52").clear(), Ok(12));
+        assert_eq!(tree.left(), [files[1], files[2], files[5], files[6]]);
+        // A second disc's are the first's.
+        assert_eq!(prepared_graphics(&tree.0, "SXAP52D2").clear(), Ok(8));
+    }
 
     #[test]
     fn the_real_portal_joins_the_devices_dolphin_passes_through() {

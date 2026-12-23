@@ -22,6 +22,9 @@ const DEFAULT = "";
 /// "RPCS3 default", "Cemu default": named for the emulator of the open sheet.
 let defaultLabel = "Default";
 
+/// Said where a game's prepared graphics are cleared.
+export const GRAPHICS_COME_BACK = "The game makes them again. It may stutter the first time you play each part.";
+
 /// What the choice above the settings stands on. A size picked further down
 /// is neither of its two.
 export function pictureSize(lighter: string, chosen: string | undefined): string {
