@@ -6,7 +6,7 @@
 use crate::core::figure_data;
 use crate::core::figures::{self, Character, Game, Offer};
 use crate::core::library::{self, Library};
-use crate::core::{console::Console, imaginators, vehicles};
+use crate::core::{console::Console, editions, imaginators, vehicles};
 use crate::figure_pictures::png_names;
 use crate::portal_menu;
 use serde::Serialize;
@@ -158,7 +158,10 @@ pub fn collect(data: &Path) -> Collection {
     // takes them all. Before any list is read there would be only the ones
     // no list has, so there are none.
     let every = |listed| figures::offers(listed, Some(Game::Imaginators), Console::WiiU);
-    let mut offers = portal_menu::from_the_others(data, "").map(every).unwrap_or_default();
+    // With what the menu adds to those lists. Giants gets all of it: the
+    // later games leave its sidekicks out.
+    let completed = |listed| editions::completed(listed, Some(Game::Giants));
+    let mut offers = portal_menu::from_the_others(data, "").map(completed).map(every).unwrap_or_default();
 
     let mut files: BTreeMap<(u16, u16), Vec<Saved>> = BTreeMap::new();
     for ((id, variant), file) in saved(&data.join("figures")) {
@@ -298,6 +301,24 @@ mod tests {
         save("Swarm 2.sky", 101, 0x1206);
         assert_eq!(of(101).iter().map(|(_, files)| files).sum::<usize>(), 2);
         assert_eq!(of(101).iter().filter(|(_, files)| *files == 2).count(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn what_the_menu_adds_to_a_list_is_on_the_page_too() {
+        let data = std::env::temp_dir().join(format!("omoio-collection-editions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let listed = Character { name: "Whirlwind".into(), id: 0, variant: 0 };
+        std::fs::write(data.join("characters-wiiu.json"), r#"{"version":"1","characters":[{"name":"Whirlwind","id":0,"variant":0}]}"#).unwrap();
+        let shown: Vec<(u16, u16)> =
+            collect(&data).figures.iter().map(|each| (each.figure.character.id, each.figure.character.variant)).collect();
+        for game in GAMES {
+            for offer in figures::offers(editions::completed(vec![listed.clone()], Some(game)), Some(game), Console::WiiU) {
+                let number = (offer.character.id, offer.character.variant);
+                assert_eq!(shown.iter().filter(|each| **each == number).count(), 1, "{} in {game:?}", offer.character.name);
+            }
+        }
         let _ = std::fs::remove_dir_all(&data);
     }
 
