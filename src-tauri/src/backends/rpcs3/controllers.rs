@@ -591,11 +591,10 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
 ///
 /// Every game, because View and Menu held together, which take any game to
 /// Big Picture, opened RPCS3's Home menu too, and the game came back under it
-/// (Giants with the portal menu on another button, RPCS3 0.0.44-20783, 23
-/// December 2026). Why they count as the PS button there isn't known: the
-/// profile had it on Guide alone, which is all RPCS3's source reads then. The
-/// two together are RPCS3's own other way to press it (`init_config`,
-/// xinput_pad_handler.cpp line 104), for a profile that leaves the button out.
+/// (Giants and Trap Team with Omoio's menu on another button, RPCS3
+/// 0.0.44-20783, 23 and 24 December 2026). Why isn't known: RPCS3's log had
+/// the button on Guide alone, and Windows reported no Guide. With nothing on
+/// it, Trap Team came back clear each time.
 ///
 /// RPCS3 has no setting to keep its Home menu shut (`cfg_root`,
 /// Emu/system_config.h, has only "Pause Emulation During Home Menu"), so the
