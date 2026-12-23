@@ -15,6 +15,7 @@ import {
   listRegions,
   revealFolder,
   setAutoUpdate,
+  setCopySavesAfterPlay,
   setCovers,
   setGameLanguage,
   setGamesFolder,
@@ -57,6 +58,9 @@ async function generalPage(): Promise<HTMLElement[]> {
 
   const bigPicture = row("Open Omoio in Big Picture", "For a PC under a TV. It fills the screen and works with a controller.");
   bigPicture.right.append(toggle(settings.start_in_big_picture, setStartInBigPicture));
+
+  const copies = row("Copy saves after playing", "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed.");
+  copies.right.append(toggle(settings.copy_saves_after_play, setCopySavesAfterPlay));
 
   const games = row("Games folder", "Where archives are unpacked. Other games stay where they are.");
   const folder = value(places.games_folder ?? "Not chosen yet");
@@ -130,7 +134,7 @@ async function generalPage(): Promise<HTMLElement[]> {
   }
 
   return [
-    section("Playing", fullscreen.row, bigPicture.row, games.row),
+    section("Playing", fullscreen.row, bigPicture.row, copies.row, games.row),
     section("Name, region and language", name.row, region.row, language.row),
   ];
 }

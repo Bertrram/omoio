@@ -62,6 +62,16 @@ pub fn move_folder_while(from: &Path, to: &Path, keep_trying: impl Fn() -> bool)
     }
 }
 
+/// The room free on the drive `path` is on, whether or not `path` is there
+/// yet. `None` when Windows won't say, as for some network drives.
+pub fn free_space(path: &Path) -> Option<u64> {
+    let there = path.ancestors().find(|dir| dir.is_dir())?;
+    let there = windows::core::HSTRING::from(there);
+    let mut free = 0u64;
+    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&there, Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
 /// A text file's text, to change and write back. One that isn't there is
 /// empty. Any other failure is an error, so a file Omoio couldn't read is
 /// never written over as if it held nothing.

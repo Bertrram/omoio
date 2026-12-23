@@ -11,14 +11,17 @@ import {
   getHardwareInfo,
   getSettings,
   listGames,
+  keepBackup,
   listLanguages,
   listRegions,
   portalButton,
   cancelCommunity,
   onCommunityProgress,
+  onSavesCopied,
   refreshCommunity,
   restoreSaves,
   setButtonsShownAs,
+  setCopySavesAfterPlay,
   setCovers,
   setGameLanguage,
   setGameSettings,
@@ -230,7 +233,19 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       )
     );
 
-    rows.push(heading("Games"));
+    rows.push(
+      heading("Games"),
+      switchRow(
+        "gen:copies",
+        "Copy saves after playing",
+        settings.copy_saves_after_play,
+        async (next) => {
+          await setCopySavesAfterPlay(next);
+          settings.copy_saves_after_play = next;
+        },
+        "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed."
+      )
+    );
     if (settings.rawg_key) {
       rows.push(
         switchRow(
@@ -752,8 +767,15 @@ function formatBytes(bytes: number): string {
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
 
+/// Reads the copies again on the screen that shows a game's.
+let copiesShown: { titleId: string; read: () => Promise<void> } | null = null;
+void onSavesCopied((titleId) => {
+  if (copiesShown?.titleId === titleId) void copiesShown.read();
+});
+
 export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
-  let saves: [boolean, SaveBackup[]] | null = null;
+  let saves: [boolean, SaveBackup[], string | null] | null = null;
+  let afterPlay = false;
   let asked = false;
   let working = false;
   let restoring: number | null = null;
@@ -771,10 +793,11 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
         list.append(h("div", "bp-quiet", "Reading…"));
         return page;
       }
-      const [hasSaves, backups] = saves;
+      const [hasSaves, backups, notTaken] = saves;
       list.append(
-        h("p", "bp-list-note", aboutCopies(EMULATOR_OF[game.console], game.features.updates))
+        h("p", "bp-list-note", aboutCopies(EMULATOR_OF[game.console], game.features.updates, afterPlay))
       );
+      if (notTaken) list.append(h("p", "bp-list-note", notTaken));
       const now = row("save:now", "Back up now", working ? "Copying…" : "", async () => {
         if (working) return;
         if (store.get().playing?.title_id === game.title_id) {
@@ -800,8 +823,25 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       list.append(heading(backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`));
       for (const backup of backups) {
         list.append(
-          row(`save:${backup.made}`, momentText(backup.made), restoring === backup.made ? "Putting it back…" : `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, () => {
+          row(`save:${backup.made}`, momentText(backup.made), restoring === backup.made ? "Putting it back…" : `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, async () => {
             if (restoring !== null) return;
+            // One Omoio took can also be made the player's.
+            if (backup.automatic) {
+              const choices: Choice[] = [
+                { value: "back", label: "Put it back" },
+                { value: "keep", label: "Keep", about: "Omoio never removes it then." },
+              ];
+              const picked = await kit.pick(momentText(backup.made), choices, "");
+              if (picked === null) return;
+              if (picked === "keep") {
+                try {
+                  await keepBackup(game.title_id, backup.made);
+                } catch (err) {
+                  kit.say(problem(err, "Couldn't keep that copy."));
+                }
+                return read();
+              }
+            }
             if (store.get().playing?.title_id === game.title_id) {
               kit.say("Quit the game first, then put the copy back.");
               return;
@@ -824,19 +864,22 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
                 await read();
               },
             });
-          })
+          }, backup.automatic ? "After playing" : undefined)
         );
       }
       return page;
     },
   };
 
+  copiesShown = { titleId: game.title_id, read };
   async function read(): Promise<void> {
     try {
-      saves = await gameSaves(game.title_id);
+      const [found, settings] = await Promise.all([gameSaves(game.title_id), getSettings()]);
+      saves = found;
+      afterPlay = settings.copy_saves_after_play;
     } catch (err) {
       kit.say(problem(err, "Couldn't read the saved games."));
-      saves = [false, []];
+      saves = [false, [], null];
     }
     kit.redraw(screen);
   }

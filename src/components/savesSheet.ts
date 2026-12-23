@@ -5,6 +5,9 @@ import {
   EMULATOR_OF,
   forgetBackup,
   gameSaves,
+  getSettings,
+  keepBackup,
+  onSavesCopied,
   restoreSaves,
   takeOutBackup,
   type Game,
@@ -20,13 +23,18 @@ function formatSize(bytes: number): string {
 }
 
 /// What to know about the copies, on the desktop and in Big Picture.
-export function aboutCopies(emulator: string, beforeUpdates: boolean): string {
+/// `afterPlay` is whether Omoio takes them by itself.
+export function aboutCopies(emulator: string, beforeUpdates: boolean, afterPlay: boolean): string {
+  if (afterPlay) {
+    return "Omoio copies them after you play, and keeps the newest 10. Copies you make yourself stay until you delete them.";
+  }
   const stay = `Reinstalling ${emulator} doesn't touch the copies.`;
   return beforeUpdates ? `Omoio takes a copy before every update. ${stay}` : stay;
 }
 
 export async function openSaves(game: Game, onChanged: () => void): Promise<void> {
   const titleId = game.title_id;
+  const afterPlay = await getSettings().then((settings) => settings.copy_saves_after_play).catch(() => false);
   // A copy is taken before an update only where Omoio installs updates.
   const beforeUpdates = game.features.updates;
   const scrim = document.createElement("div");
@@ -37,11 +45,17 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
   document.body.appendChild(scrim);
   requestAnimationFrame(() => scrim.classList.add("on"));
 
+  // One taken for the last time it was played can still be on its way.
+  const copied = onSavesCopied((id) => {
+    if (id === titleId && !busy && !list.querySelector(".armed, :disabled")) void show();
+  });
+
   let busy = false;
   function close() {
     if (busy) return;
     scrim.classList.remove("on");
     setTimeout(() => scrim.remove(), 200);
+    void copied.then((stop) => stop());
   }
   scrim.onclick = (e) => {
     if (e.target === scrim) close();
@@ -53,7 +67,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     <div class="sheet-p"></div>
   `;
   const emulator = EMULATOR_OF[game.console];
-  head.querySelector<HTMLElement>(".sheet-p")!.textContent = `${game.title}. ${aboutCopies(emulator, beforeUpdates)}`;
+  head.querySelector<HTMLElement>(".sheet-p")!.textContent = `${game.title}. ${aboutCopies(emulator, beforeUpdates, afterPlay)}`;
   sheet.appendChild(head);
 
   const list = document.createElement("div");
@@ -97,15 +111,18 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       list.appendChild(said);
     }
 
-    const [hasSaves, backups] = await gameSaves(titleId);
+    const [hasSaves, backups, notTaken] = await gameSaves(titleId);
     backUp.disabled = !hasSaves;
+    if (notTaken) list.append(message(notTaken));
 
     if (backups.length === 0) {
       list.appendChild(
         message(
           !hasSaves
             ? "This game hasn't saved anything yet, so there is nothing to copy."
-            : beforeUpdates
+            : afterPlay
+              ? "No copies kept yet. Omoio makes one the next time you play, or back up now."
+              : beforeUpdates
               ? "No copies kept yet. Back up now, or let the next update do it."
               : "No copies kept yet. Back up now to keep one."
         )
@@ -132,7 +149,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     detail.className = "setting-path";
     detail.textContent = `${formatSize(backup.bytes)} · ${
       backup.saves === 1 ? "1 save" : `${backup.saves} saves`
-    }`;
+    }${backup.automatic ? " · After playing" : ""}`;
     left.append(when, detail);
 
     const right = document.createElement("div");
@@ -188,6 +205,23 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       }
     });
 
+    if (backup.automatic) {
+      const keep = document.createElement("button");
+      keep.className = "small-btn";
+      keep.textContent = "Keep";
+      keep.title = "Omoio never removes it then";
+      keep.onclick = async () => {
+        if (busy) return;
+        keep.disabled = true;
+        try {
+          await keepBackup(titleId, backup.made);
+          await show();
+        } catch (err) {
+          await show(typeof err === "string" ? err : "Couldn't keep that copy.");
+        }
+      };
+      right.append(keep);
+    }
     right.append(restore, takeOut, forget);
     row.append(left, right);
     return row;

@@ -17,6 +17,9 @@ pub struct Settings {
     /// Open Omoio in Big Picture, for a machine that lives under a TV.
     #[serde(default)]
     pub start_in_big_picture: bool,
+    /// Copy a game's saves each time it was played (auto_saves.rs).
+    #[serde(default = "on")]
+    pub copy_saves_after_play: bool,
     /// Look for and download new versions of Omoio without being asked.
     #[serde(default = "on")]
     pub auto_update: bool,
@@ -171,6 +174,7 @@ impl Default for Settings {
             games_folder: None,
             start_fullscreen: false,
             start_in_big_picture: false,
+            copy_saves_after_play: true,
             auto_update: true,
             auto_update_emulators: true,
             official_cemu: false,
@@ -272,6 +276,7 @@ mod tests {
             games_folder: Some(PathBuf::from("D:\\PS3")),
             start_fullscreen: true,
             start_in_big_picture: true,
+            copy_saves_after_play: false,
             auto_update: false,
             auto_update_emulators: false,
             official_cemu: true,
@@ -309,6 +314,7 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(loaded.start_fullscreen);
         assert!(loaded.start_in_big_picture);
+        assert!(!loaded.copy_saves_after_play);
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
         assert!(loaded.hide_menu_from_capture);
         assert_eq!(loaded.toy_guides_seen, ["skylanders"]);
@@ -356,6 +362,7 @@ mod tests {
         assert_eq!(loaded.games_folder, Some(PathBuf::from("D:\\PS3")));
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
+        assert!(loaded.copy_saves_after_play, "on until switched off");
         assert!(!loaded.hide_menu_from_capture);
         assert!(loaded.toy_guides_seen.is_empty());
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");

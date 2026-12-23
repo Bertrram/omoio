@@ -14,6 +14,7 @@ import {
   listGames,
   listLanguages,
   makeShortcut,
+  onSavesCopied,
   refreshCompatibility,
   removeGame,
   revealFolder,
@@ -133,6 +134,12 @@ let pressPlay: () => Promise<void> = async () => {};
 export function playSelected(): Promise<void> {
   return pressPlay();
 }
+
+/// Counts the copies again on the page that is open.
+let copiesChanged: { titleId: string; show: () => void } | null = null;
+void onSavesCopied((titleId) => {
+  if (copiesChanged?.titleId === titleId) copiesChanged.show();
+});
 
 let slidesIn = false;
 
@@ -583,6 +590,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           : `${backups.length} copies`;
   };
   if (offers.saves && game.set_up) void showSaves();
+  copiesChanged = { titleId: game.title_id, show: () => void showSaves() };
   body.querySelector<HTMLButtonElement>("#detail-saves")!.onclick = () =>
     openSaves(game, showSaves);
 

@@ -437,6 +437,8 @@ export interface Settings {
   start_fullscreen: boolean;
   /// Open Omoio in Big Picture, for a PC under a TV.
   start_in_big_picture: boolean;
+  /// Copy a game's saves each time it was played.
+  copy_saves_after_play: boolean;
   /// Look for and download new versions of Omoio without being asked.
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
@@ -474,6 +476,10 @@ export function setStartFullscreen(on: boolean): Promise<void> {
 
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
+}
+
+export function setCopySavesAfterPlay(on: boolean): Promise<void> {
+  return invoke("set_copy_saves_after_play", { on });
 }
 
 export function setToyGuideSeen(toy: Toy): Promise<void> {
@@ -789,10 +795,25 @@ export interface SaveBackup {
   /// Not always one: a game can keep several save folders, or several
   /// files on a GameCube memory card.
   saves: number;
+  /// Omoio took it after the game was played, and removes it once there are
+  /// enough newer ones.
+  automatic: boolean;
 }
 
-export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[]]> {
+/// Whether the game has saved anything, the copies kept, and why Omoio took
+/// none after it was last played, if it couldn't.
+export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
   return invoke("game_saves", { titleId });
+}
+
+/// Omoio copied a game's saves after it was played.
+export function onSavesCopied(handler: (titleId: string) => void): Promise<UnlistenFn> {
+  return listen<string>("saves-copied", (event) => handler(event.payload));
+}
+
+/// Makes a copy Omoio took the player's own, so Omoio never removes it.
+export function keepBackup(titleId: string, made: number): Promise<void> {
+  return invoke("keep_backup", { titleId, made });
 }
 
 export interface Trophy {

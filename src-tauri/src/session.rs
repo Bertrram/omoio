@@ -387,8 +387,10 @@ pub fn end_game(app: &AppHandle) {
     }
 }
 
-/// Waits until the last session's play time and log are kept.
+/// Waits until the last session's play time and log are kept, and the copy
+/// of its saves is taken.
 pub fn finish_keeping() {
+    crate::auto_saves::finish();
     let keeping = KEEPING.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(keeping) = keeping {
         let _ = keeping.join();
@@ -419,6 +421,11 @@ fn close_off(app: &AppHandle, pid: u32) {
         say_refused(app, &ended.playing, &refused.shown, refused.is_vulkan());
     }
     let _ = app.emit("game-stopped", ended.playing.clone());
+    // After a crash or a stop too: what the game had saved by then is worth
+    // keeping, and an older copy is there should the newest be half written.
+    if ended.opened && refused.is_none() && ended.refused.is_none() {
+        crate::auto_saves::owe(app, &ended.playing.title_id);
+    }
     // Windows' report of a crash can take a few seconds to be written, so it
     // is waited for on a thread of its own, and the window and the next game
     // never wait on it.

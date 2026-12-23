@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod covers;
+mod auto_saves;
 mod backends;
 mod big_picture;
 mod collection;
@@ -188,6 +189,7 @@ pub fn run() {
             commands::back_up_saves,
             commands::restore_saves,
             commands::forget_backup,
+            commands::keep_backup,
             commands::take_out_backup,
             commands::bring_in_backup,
             commands::get_account,
@@ -289,6 +291,7 @@ pub fn run() {
             commands::toypad_lights,
             commands::get_settings,
             commands::set_start_fullscreen,
+            commands::set_copy_saves_after_play,
             commands::set_keep_sessions,
             commands::get_places,
             commands::reveal_folder,
