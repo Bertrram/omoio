@@ -8,8 +8,12 @@ import type { FromFriend, FromHost } from "./types";
 /// between the two is the way both PCs' Omoio keeps open.
 
 /// How often the pad goes out while nothing on it changes, so a lost packet
-/// is made good at once.
+/// is made good at once, and the least time between two when it does: the host
+/// takes 250 a second. A timer comes up to 2 ms early at times, and one left
+/// out for that is a pad 16 ms after the last.
 const PAD_EVERY = 8;
+const PADS_APART = 5;
+const TIMER_EARLY = 2;
 /// The page sends no pad while more than two wait. They pile up while the line
 /// is gone, and the host would get every old press at once when it is back.
 const PADS_WAITING = 32;
@@ -61,11 +65,20 @@ export function link(video: HTMLVideoElement, last: HTMLCanvasElement, audio: HT
   let heardAt: number | null = null;
   let ever = false;
   let number = 0;
+  let padAt = -Infinity;
+  let padWaits = 0;
   let pings = 0;
 
   function sendPad() {
+    window.clearTimeout(padWaits);
+    const early = padAt + PADS_APART - performance.now();
+    if (early > 0) {
+      padWaits = window.setTimeout(sendPad, early);
+      return;
+    }
     if (pads?.readyState !== "open" || pads.bufferedAmount > PADS_WAITING) return;
-    const bytes = hand.out(performance.now());
+    padAt = performance.now();
+    const bytes = hand.out(padAt);
     // Counts up across connections, since the host takes no older pad than
     // the last it had.
     new DataView(bytes.buffer).setUint32(2, ++number, true);
@@ -118,7 +131,9 @@ export function link(video: HTMLVideoElement, last: HTMLCanvasElement, audio: HT
     old?.close();
   }
 
-  window.setInterval(sendPad, PAD_EVERY);
+  window.setInterval(() => {
+    if (performance.now() - padAt > PAD_EVERY - TIMER_EARLY) sendPad();
+  }, PAD_EVERY);
   window.setInterval(ping, PING_EVERY);
 
   return {

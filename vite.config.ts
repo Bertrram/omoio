@@ -28,7 +28,8 @@ export default defineConfig({
     emptyOutDir: true,
     // The app, and the menus that sit over a running game, one page to each
     // toy: the Skylanders portal, the Disney Infinity base and the LEGO
-    // Dimensions Toy Pad. And the window with the game on a friend's PC.
+    // Dimensions Toy Pad. And the window with the game on a friend's PC, and
+    // on the host's the card about that friend and the strip over the game.
     rollupOptions: {
       input: {
         main: page("index.html"),
@@ -36,6 +37,8 @@ export default defineConfig({
         infinity: page("infinity.html"),
         toypad: page("toypad.html"),
         visit: page("visit.html"),
+        friend: page("friend.html"),
+        strip: page("strip.html"),
       },
     },
   },
