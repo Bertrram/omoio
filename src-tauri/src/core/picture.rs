@@ -42,6 +42,26 @@ pub struct PictureChoice {
     pub what: String,
 }
 
+/// A community pack that runs a game at 60 frames a second where the game
+/// itself runs slower.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Smooth {
+    /// `own` is on with choices of the player's, which only Community packs
+    /// changes.
+    pub now: SmoothNow,
+    /// The makers' own words about the pack, whole: they say what in the
+    /// game goes wrong with it.
+    pub about: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmoothNow {
+    Off,
+    On,
+    Own,
+}
+
 /// One size an emulator can draw at: the value it is set by, and the picture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Size {

@@ -1309,6 +1309,13 @@ pub fn set_picture(app: AppHandle, title_id: String, value: String) -> Result<()
     backend.set_picture(&app, &game, &value)
 }
 
+/// Switches a game's pack for 60 frames a second on or off.
+#[tauri::command]
+pub fn set_smooth(app: AppHandle, title_id: String, on: bool) -> Result<(), String> {
+    let (backend, game) = game_and_emulator(&app, &title_id)?;
+    backend.set_smooth(&app, &game, on)
+}
+
 /// A game in the library and the emulator that runs it.
 pub(crate) fn game_and_emulator(
     app: &AppHandle,

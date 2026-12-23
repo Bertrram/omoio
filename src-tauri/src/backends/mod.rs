@@ -478,6 +478,12 @@ pub trait EmulatorBackend: Sync {
         Err("This emulator's picture is one of the game's settings.".to_string())
     }
 
+    /// Switches the pack for 60 frames a second on or off, where
+    /// `game_settings` offers one.
+    fn set_smooth(&self, _app: &AppHandle, _game: &Game, _on: bool) -> Result<(), String> {
+        Err("This game has no pack for 60 frames a second.".to_string())
+    }
+
     /// The emulator's own settings for one game, for the settings sheet.
     fn game_settings(&self, _app: &AppHandle, _game: &Game) -> Result<GameSettings, String> {
         Err("This emulator has no settings of its own for a game.".to_string())

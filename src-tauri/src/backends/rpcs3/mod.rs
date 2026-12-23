@@ -683,6 +683,7 @@ impl super::EmulatorBackend for Rpcs3 {
                 .collect(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
             picture: None,
+            smooth: None,
         })
     }
 

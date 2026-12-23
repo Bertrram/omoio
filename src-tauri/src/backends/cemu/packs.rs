@@ -24,7 +24,7 @@
 //! switches off in Omoio stays off.
 
 use crate::core::community::{Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
-use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes};
+use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes, Smooth, SmoothNow};
 use crate::core::types::Progress;
 use crate::net::or_cancelled;
 use futures_util::StreamExt;
@@ -1118,7 +1118,10 @@ fn resized(rules: &Rules, on: bool, asked: &BTreeMap<String, String>, height: u3
 /// The pack that sets how large this title is drawn, whether it is on and
 /// what was chosen in it.
 fn size_pack_now(app: &AppHandle, title: &str) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
-    let (key, rules) = size_pack(packs_for(app, title))?;
+    as_it_is(app, size_pack(packs_for(app, title))?)
+}
+
+fn as_it_is(app: &AppHandle, (key, rules): (String, Rules)) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
     let text = data_dir(app).ok().and_then(|data| std::fs::read_to_string(data.join("settings.xml")).ok());
     let in_settings = text.map(|text| entries(&text)).unwrap_or_default();
     let entry = in_settings.iter().find(|entry| same_file(&entry.filename, &key));
@@ -1143,6 +1146,61 @@ pub fn set_picture(app: &AppHandle, title: &str, value: &str) -> Result<(), Stri
         Some(choices) => set(app, Some(title), &PackChange { id, on: true, choices }),
         None => Ok(()),
     }
+}
+
+// ---- 60 frames a second ----
+
+const FRAMES: &str = "$targetFPS";
+
+/// The choice that has a game run at 60 frames a second, for a pack that
+/// without it leaves the game slower. A pack that is at 60 by its own
+/// default is for a game that runs at 60 anyway, and offers nothing here.
+fn sixty(rules: &Rules) -> Option<BTreeMap<String, String>> {
+    let own = |preset: &Preset| preset.vars.iter().find(|(var, _)| var == FRAMES).map(|(_, value)| *value);
+    let preset = rules.presets.iter().find(|preset| own(preset) == Some(60.0))?;
+    let made = settle(rules, &BTreeMap::new()).0;
+    let default = rules.presets.iter().find(|p| p.category == preset.category && made.get(&p.category) == Some(&p.name))?;
+    let by_default = own(default).or_else(|| rules.defaults.iter().find(|(var, _)| var == FRAMES).map(|(_, value)| *value));
+    if by_default == Some(60.0) {
+        return None;
+    }
+    let chosen = settle(rules, &[(preset.category.clone(), preset.name.clone())].into()).0;
+    // A preset hidden behind another choice isn't one switch's to make.
+    (chosen.get(&preset.category) == Some(&preset.name)).then_some(chosen)
+}
+
+fn smooth_of(rules: &Rules, on: bool, asked: &BTreeMap<String, String>) -> Option<Smooth> {
+    let sixty = sixty(rules)?;
+    let now = match on {
+        false => SmoothNow::Off,
+        true if settle(rules, asked).0 == sixty => SmoothNow::On,
+        true => SmoothNow::Own,
+    };
+    let (what, who) = about(&rules.description);
+    Some(Smooth { now, about: format!("{what} {who}").trim().to_string() })
+}
+
+/// The one pack with such a choice, as it is now. `None` with several.
+fn smooth_pack_now(app: &AppHandle, title: &str) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
+    let mut packs = packs_for(app, title).into_iter().filter(|(_, rules)| sixty(rules).is_some());
+    let pack = packs.next().filter(|_| packs.next().is_none())?;
+    as_it_is(app, pack)
+}
+
+pub fn smooth(app: &AppHandle, title: &str) -> Option<Smooth> {
+    let (_, rules, on, asked) = smooth_pack_now(app, title)?;
+    smooth_of(&rules, on, &asked)
+}
+
+/// Switches that pack on at 60, or off. One the player set up differently is
+/// left to Community packs.
+pub fn set_smooth(app: &AppHandle, title: &str, on: bool) -> Result<(), String> {
+    let (id, rules, was, asked) =
+        smooth_pack_now(app, title).ok_or("That pack isn't in the download any more. Download the packs again.")?;
+    if smooth_of(&rules, was, &asked).is_some_and(|smooth| smooth.now == SmoothNow::Own) {
+        return Err("This pack has choices of your own. Change it under Community packs.".to_string());
+    }
+    set(app, Some(title), &PackChange { id, on, choices: sixty(&rules).unwrap_or_default() })
 }
 
 /// Switches a pack on or off with the choices made in it, keeps that, and
@@ -1345,6 +1403,32 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
             ("$height:int".to_string(), "$width * 9 / 16".to_string()),
         ]);
         assert_eq!(found, [("$width".to_string(), 1280.0), ("$height".to_string(), 720.0)]);
+    }
+
+    #[test]
+    fn sixty_frames_is_one_switch_only_where_the_pack_leaves_the_game_slower() {
+        let rules = parse_rules(FPS).unwrap();
+        let sixty = picks(&[("FPS Limit", "60 FPS")]);
+        assert_eq!(super::sixty(&rules), Some(sixty.clone()));
+        let now = |on, asked: &BTreeMap<String, String>| smooth_of(&rules, on, asked).unwrap().now;
+        assert_eq!(now(false, &BTreeMap::new()), SmoothNow::Off);
+        assert_eq!(now(true, &sixty), SmoothNow::On);
+        assert_eq!(now(true, &BTreeMap::new()), SmoothNow::Own, "on at 30, the pack's own default");
+        assert_eq!(
+            smooth_of(&rules, false, &sixty).unwrap().about,
+            "Changes the game's FPS limit. Might have bugs. Made by Mew00",
+            "the makers' words, up to the pack's own comment"
+        );
+
+        // At 60 by default: a game that runs at it by itself.
+        let fast = FPS.replace("$targetFPS:int = 30", "$targetFPS:int = 60");
+        assert_eq!(super::sixty(&parse_rules(&fast).unwrap()), None);
+        // A rate of the player's own is theirs.
+        let more = format!("{FPS}\n[Preset]\nname = 120 FPS\ncategory = FPS Limit\n$targetFPS:int = 120\n");
+        let rules = parse_rules(&more).unwrap();
+        let picked = picks(&[("FPS Limit", "120 FPS")]);
+        assert_eq!(smooth_of(&rules, true, &picked).unwrap().now, SmoothNow::Own);
+        assert_eq!(super::sixty(&parse_rules(SIZES).unwrap()), None, "a pack without a frame rate");
     }
 
     /// A resolution pack as the community writes them for the Wii U.

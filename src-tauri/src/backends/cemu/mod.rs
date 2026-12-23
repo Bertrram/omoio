@@ -1662,6 +1662,7 @@ impl super::EmulatorBackend for Cemu {
             common_groups: ["Graphics", "CPU", "General", "Controls"].map(String::from).to_vec(),
             // Cemu draws at the Wii U's own size unless a pack is switched on.
             picture: None,
+            smooth: packs::smooth(app, &title_id),
         })
     }
 
@@ -1919,6 +1920,10 @@ impl super::EmulatorBackend for Cemu {
     fn set_picture(&self, app: &AppHandle, game: &Game, value: &str) -> Result<(), String> {
         let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
         packs::set_picture(app, &title_id, value)
+    }
+
+    fn set_smooth(&self, app: &AppHandle, game: &Game, on: bool) -> Result<(), String> {
+        packs::set_smooth(app, &title_id_for(app, game).ok_or(NOT_PLAYED_YET)?, on)
     }
 
     fn refresh_community<'a>(

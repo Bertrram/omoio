@@ -414,6 +414,10 @@ export interface GameSettings {
   common_groups: string[];
   /// How large the game is drawn, as one choice above the settings.
   picture: Picture | null;
+  /// The switch for 60 frames a second, where a community pack offers it.
+  /// "own" is on with choices only Community packs changes. `about` is its
+  /// makers' own words, which say what goes wrong with it.
+  smooth: { now: "off" | "on" | "own"; about: string } | null;
 }
 
 export interface Picture {
@@ -445,6 +449,10 @@ export function gameSettings(titleId: string): Promise<GameSettings> {
 /// For a `Picture` that isn't one of the game's settings.
 export function setPicture(titleId: string, value: string): Promise<void> {
   return invoke("set_picture", { titleId, value });
+}
+
+export function setSmooth(titleId: string, on: boolean): Promise<void> {
+  return invoke("set_smooth", { titleId, on });
 }
 
 /// How many bytes of the graphics made ready for a game can be cleared.

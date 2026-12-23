@@ -2,12 +2,14 @@ import {
   gameSettings,
   setGameSettings,
   setPicture,
+  setSmooth,
   settingsToCome,
   type ChosenSettings,
   type GameOption,
   type Picture,
 } from "../api";
 import { segmented } from "./place";
+import { row, toggle, value } from "./settingRow";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: "Picture",
@@ -27,6 +29,8 @@ let defaultLabel = "Default";
 
 /// Said where a game's prepared graphics are cleared.
 export const GRAPHICS_COME_BACK = "The game makes them again. It may stutter the first time you play each part.";
+
+export const SIXTY = "60 frames a second";
 
 export const PICTURE_NAMES = { original: "Original", fits: "Fits your screen", best: "Best" };
 
@@ -197,7 +201,7 @@ export async function openGameSettings(
   onSaved: () => void
 ): Promise<void> {
   const settings = await gameSettings(titleId);
-  const { emulator, options, chosen: saved, reasons, common_groups, picture } = settings;
+  const { emulator, options, chosen: saved, reasons, common_groups, picture, smooth } = settings;
   defaultLabel = `${emulator} default`;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
@@ -230,7 +234,8 @@ export async function openGameSettings(
   const changedCount = document.createElement("span");
   changedCount.className = "cfg-v";
   function refreshCount() {
-    const n = Object.keys(chosen).length;
+    const picked = [sizePicked !== null && sizePicked !== picture?.now, smoothPicked !== null && smoothPicked !== (smooth?.now === "on")];
+    const n = Object.keys(chosen).length + picked.filter(Boolean).length;
     changedCount.textContent = n === 0 ? "Nothing changed" : `${n} changed`;
     showSize();
   }
@@ -270,6 +275,21 @@ export async function openGameSettings(
     refreshCount();
   }
   if (picture) sheet.appendChild(sizeRow);
+
+  let smoothPicked: boolean | null = null;
+  if (smooth) {
+    const frames = row(SIXTY, smooth.about);
+    frames.right.append(
+      smooth.now === "own"
+        ? value("Set in Community packs")
+        : toggle(smooth.now === "on", async (on) => {
+            smoothPicked = on;
+            refreshCount();
+          })
+    );
+    frames.right.querySelector(".switch")?.setAttribute("aria-label", SIXTY);
+    sheet.appendChild(frames.row);
+  }
 
   const tabs = document.createElement("div");
   tabs.className = "tabs";
@@ -375,7 +395,11 @@ export async function openGameSettings(
     failed.classList.add("gone");
     try {
       await setGameSettings(titleId, settings);
-      if (sizePicked !== null && settings === chosen) await setPicture(titleId, sizePicked);
+      // Neither is one of the settings, so putting those back leaves them.
+      if (settings === chosen) {
+        if (sizePicked !== null) await setPicture(titleId, sizePicked);
+        if (smoothPicked !== null) await setSmooth(titleId, smoothPicked);
+      }
     } catch (err) {
       failed.textContent = typeof err === "string" ? err : otherwise;
       failed.classList.remove("gone");

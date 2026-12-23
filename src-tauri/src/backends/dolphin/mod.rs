@@ -606,6 +606,7 @@ impl super::EmulatorBackend for Dolphin {
             reasons: Default::default(),
             common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
             picture: None,
+            smooth: None,
         })
     }
 

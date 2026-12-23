@@ -2,7 +2,7 @@
 //! emulator. Which settings there are, and where they live, is each
 //! emulator's own business; this is only the shape they are shown in.
 
-use super::picture::Picture;
+use super::picture::{Picture, Smooth};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -42,4 +42,6 @@ pub struct GameSettings {
     /// The one choice above the settings, where the emulator has it. Added
     /// by the command, which knows the screen.
     pub picture: Option<Picture>,
+    /// The switch for 60 frames a second, where a pack offers it.
+    pub smooth: Option<Smooth>,
 }

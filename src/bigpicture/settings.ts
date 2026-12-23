@@ -33,6 +33,7 @@ import {
   setPortalButton,
   setRegion,
   setShowFps,
+  setSmooth,
   setStartInBigPicture,
   settingsToCome,
   EMULATOR_OF,
@@ -53,7 +54,7 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { GRAPHICS_COME_BACK, GROUP_TITLES, PICTURE_NAMES, pictureNow, pictureWords } from "../components/gameSettingsSheet";
+import { GRAPHICS_COME_BACK, GROUP_TITLES, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
 import { aboutCopies } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
@@ -455,6 +456,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
 
 // ---- a game's own settings ----
 
+type Smooth = NonNullable<GameSettings["smooth"]>;
+
 /// The values a number can be set to from a list. The step is the smallest
 /// of a few round ones that keeps the list short enough to scroll.
 function numberChoices(option: GameOption): string[] {
@@ -490,6 +493,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
   const screen: Screen = {
     section,
     first: () => {
+      if (data?.picture) return "opt:picture";
       const option = data && common(data)[0];
       return option ? `opt:${option.key}` : "opt:none";
     },
@@ -548,6 +552,13 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
             hint
           )
         );
+      }
+      const smooth = known.smooth;
+      if (smooth?.now === "own") {
+        list.append(row("opt:smooth", SIXTY, "Set in Community packs", () => kit.open(packsScreen(kit, game, section))));
+      } else if (smooth) {
+        const on = smooth.now === "on";
+        list.append(row("opt:smooth", SIXTY, on ? "On" : "Off", () => (on ? runAt(smooth, false) : askSixty(smooth))));
       }
       let group = "";
       for (const option of options) {
@@ -641,6 +652,21 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
     const picked = await kit.pick(option.label, choices, current);
     if (picked === null || picked === current) return;
     await save(settings, option.key, picked);
+  }
+
+  /// What its makers say goes wrong with it comes first.
+  function askSixty(smooth: Smooth): void {
+    kit.ask({ title: `Run it at ${SIXTY}?`, text: smooth.about, confirm: "Switch on", run: () => runAt(smooth, true) });
+  }
+
+  async function runAt(smooth: Smooth, on: boolean): Promise<void> {
+    try {
+      await setSmooth(game.title_id, on);
+      smooth.now = on ? "on" : "off";
+    } catch (err) {
+      kit.say(problem(err, "Couldn't switch that pack."));
+    }
+    kit.redraw(screen);
   }
 
   /// For a picture that isn't one of the settings.
