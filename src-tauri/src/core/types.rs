@@ -108,9 +108,9 @@ pub struct Progress {
 
 /// Where a game was, for a player whose game isn't there: the drive, and
 /// the name of its folder or file, such as `drive E:, "Skylanders Giants"`.
-/// Never the whole path, which names a player's own folders (CLAUDE.md,
-/// section 7). Players were told to reconnect a drive with nothing unplugged
-/// that they knew of (Discord, tyler_durden100, December 2026).
+/// Never the whole path, which names a player's own folders. Players were
+/// told to reconnect a drive with nothing unplugged that they knew of
+/// (Discord, tyler_durden100, December 2026).
 pub fn where_it_was(path: &std::path::Path) -> String {
     let drive = match path.components().next() {
         Some(std::path::Component::Prefix(prefix)) => Some(prefix.as_os_str().to_string_lossy().into_owned()),

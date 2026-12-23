@@ -4,8 +4,7 @@
 //! image yet" (Discord, Devdragonx12, December 2026).
 //!
 //! Only an image whose files are plain is copied from: in an encrypted one
-//! the game's files need the disc's key, which Omoio never uses
-//! (CLAUDE.md, rule 3).
+//! the game's files need the disc's key, which Omoio never uses.
 
 use crate::core::figures::Game;
 use crate::core::{iso9660, ps3_image};
