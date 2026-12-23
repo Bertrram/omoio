@@ -1,4 +1,6 @@
 import {
+  coopCard,
+  coopTurn,
   firstStart,
   listGames,
   openPortalMenu,
@@ -11,8 +13,11 @@ import {
   type Playing,
   type Toy,
 } from "../api";
+import { friendAsked } from "../bigpicture/bigPicture";
 import { icon, MARK } from "./icons";
 import { capFace } from "./padArt";
+import * as friend from "../coop/session";
+import { friendName, lineWords, sessionLine, turnWords } from "../coop/words";
 import { store } from "../state";
 
 /// The button over a game whose toy's menu works, by the toy, and what it
@@ -37,6 +42,8 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
     <span class="playing-time" data-tauri-drag-region></span>
     <span class="playing-note" role="status"></span>
     <div class="playing-actions">
+      <button class="btn playing-turn gone" id="friend-turn"><span class="long"></span><span class="short" aria-hidden="true"></span></button>
+      <button class="btn playing-friend gone" id="friend-card"><span class="friend-dot"></span><span></span></button>
       <button class="btn gone" id="open-portal" title="Insert or Tab on the keyboard opens and closes it too.">
         ${icon("toy-brick")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">Insert</span>
       </button>
@@ -102,6 +109,8 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
     fullscreenLabel.textContent = gameFullscreen ? "Leave fullscreen" : "Fullscreen";
   });
 
+  followFriend(bar, playing);
+
   const stopButton = bar.querySelector<HTMLButtonElement>("#stop-game")!;
   stopButton.onclick = async () => {
     // Dolphin takes a moment to close, as it writes out the figures first,
@@ -115,6 +124,59 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
 
   void sayFirstStart(bar.querySelector<HTMLElement>(".playing-note")!);
   return bar;
+}
+
+/// The friend in the running game: whose turn it is, how the line is, and
+/// when they have gone, the way to invite them again.
+function followFriend(bar: HTMLElement, playing: Playing): void {
+  const turn = bar.querySelector<HTMLButtonElement>("#friend-turn")!;
+  const card = bar.querySelector<HTMLButtonElement>("#friend-card")!;
+  const dot = card.querySelector<HTMLElement>(".friend-dot")!;
+  const name = card.querySelector<HTMLElement>("span:last-child")!;
+  const failed = (err: unknown, words: string) => showPlayingNote(typeof err === "string" ? err : words);
+  let said = "";
+
+  const draw = () => {
+    const now = friend.session();
+    const on = friend.inGame(now);
+    const pass = on ? turnWords(now) : null;
+    turn.classList.toggle("gone", !pass);
+    if (pass) {
+      turn.querySelector(".long")!.textContent = pass.label;
+      turn.querySelector(".short")!.textContent = pass.short;
+      turn.setAttribute("aria-label", pass.label);
+      turn.classList.toggle("solid", now.asked);
+      turn.onclick = () => void coopTurn(pass.to).catch((err) => failed(err, "Couldn't pass the controller."));
+    }
+
+    const gone = on ? "" : friend.goneSaid();
+    card.classList.toggle("gone", !on && !gone);
+    dot.classList.toggle("gone", !on);
+    dot.className = `friend-dot ${now.step === "waiting" ? "lost" : (now.line ?? "good")}${on ? "" : " gone"}`;
+    name.textContent = on ? friendName(now) : "Invite again";
+    const words = on ? `${sessionLine(now, friend.secondsLeft())}. ${lineWords(now)}.` : gone;
+    card.title = words;
+    card.setAttribute("aria-label", on ? `${friendName(now)}. ${words}` : `${gone} Invite again`);
+    // The desktop's screen for it is behind the game, so Big Picture's is
+    // where another code is made.
+    card.onclick = () => {
+      if (on) return void coopCard(true).catch((err) => failed(err, "Couldn't open this."));
+      const game = store.get().games?.find((each) => each.title_id === playing.title_id);
+      if (game) void friendAsked(game);
+    };
+
+    // Said once, and not over a problem with the game itself.
+    const problem = gone || (on ? (friend.problem()?.text ?? "") : "");
+    if (problem === said) return;
+    const note = bar.querySelector<HTMLElement>(".playing-note")!;
+    if (!note.textContent || note.textContent === said) note.textContent = note.title = problem;
+    said = problem;
+  };
+  draw();
+  const stop = friend.follow(() => {
+    if (store.get().playing?.title_id === playing.title_id) draw();
+    else stop();
+  });
 }
 
 /// Says that the game is being prepared, until it has been. Anything said

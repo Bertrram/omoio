@@ -34,7 +34,8 @@ export type ViewId =
   | "updates"
   | "system"
   | "logs"
-  | "settings";
+  | "settings"
+  | "friend";
 
 /// The pages under Settings that views/settings.ts draws. The others there,
 /// such as Controllers, are views of their own.

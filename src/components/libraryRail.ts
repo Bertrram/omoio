@@ -4,6 +4,8 @@ import { icon } from "./icons";
 import { keepFocus } from "./place";
 import { rawgCredit } from "./rawgCredit";
 import { moveWithArrows } from "./sidebar";
+import { openJoin } from "../coop/screen";
+import { JOIN } from "../coop/words";
 import { byPlay, LIBRARY_SORTS, type LibrarySort } from "../playTime";
 import { store } from "../state";
 
@@ -79,18 +81,23 @@ export function renderLibraryRail(): HTMLElement {
       count.className = "rail-n";
       count.textContent = String(games.length);
       every.append(count);
+      const join = document.createElement("button");
+      join.className = "rail-item";
+      join.dataset.key = "join";
+      join.innerHTML = `${icon("user-round")}<span class="rail-name">${JOIN}</span>`;
+      join.onclick = openJoin;
       const heading = document.createElement("div");
       heading.className = "rail-h";
       heading.textContent = games.length > 0 && shown.length === 0 ? "No match" : "Your games";
       if (games.length === 0) heading.classList.add("gone");
       const twice = ownedTwice(games);
       keepFocus(list, () =>
-        list.replaceChildren(every, heading, ...shown.map((game) => gameItem(game, twice.has(plain(game)))))
+        list.replaceChildren(every, join, heading, ...shown.map((game) => gameItem(game, twice.has(plain(game)))))
       );
     }
 
     const items = [...list.querySelectorAll<HTMLButtonElement>(".rail-item")];
-    const current = items.find((button) => (button.dataset.game ?? null) === state.selected);
+    const current = items.find((button) => !button.dataset.key && (button.dataset.game ?? null) === state.selected);
     for (const button of items) {
       // A search can leave the open game out of the list, which still needs
       // a way in for Tab.
