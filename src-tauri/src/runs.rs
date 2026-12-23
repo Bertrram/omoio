@@ -247,15 +247,16 @@ pub async fn start_modes(app: AppHandle, title_id: String, mode: Option<Mode>) -
     .await
 }
 
-/// Whether a mode picked on the page of `title_id` waits for the menu, which
-/// is to open now.
+/// Whether a mode picked on the page of `title_id` waits for the menu.
 pub fn asked_for(title_id: &str) -> bool {
-    let mut asked = hold(&ASKED);
-    let Some(waiting) = asked.as_mut().filter(|asked| asked.title_id == title_id && !asked.opened) else {
-        return false;
-    };
-    waiting.opened = true;
-    waiting.at.elapsed() < ASKED_FOR
+    hold(&ASKED).as_ref().is_some_and(|asked| asked.title_id == title_id && !asked.opened && asked.at.elapsed() < ASKED_FOR)
+}
+
+/// The menu is opening for the mode that waited, and doesn't again.
+pub fn opened_for() {
+    if let Some(asked) = hold(&ASKED).as_mut() {
+        asked.opened = true;
+    }
 }
 
 /// What the menu was opened for. Told once.
@@ -1039,6 +1040,17 @@ fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mode_picked_on_a_page_waits_until_the_menu_opens_for_it() {
+        *hold(&ASKED) = Some(Asked { title_id: "BLES01689".into(), mode: None, at: Instant::now(), opened: false });
+        assert!(!asked_for("BLES01272"), "another game");
+        assert!(asked_for("BLES01689"));
+        assert!(asked_for("BLES01689"), "still waiting, as the player may be in another program");
+        opened_for();
+        assert!(!asked_for("BLES01689"), "once");
+        *hold(&ASKED) = None;
+    }
     use crate::core::runs::{Falls, Players};
 
     /// A folder of its own for one test, gone when the test is.

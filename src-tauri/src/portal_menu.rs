@@ -1240,10 +1240,18 @@ pub fn watch(app: AppHandle, pid: u32) {
             if toys::toy_of(playing.console, &playing.title_id, &playing.title).is_none() {
                 return;
             }
-            // Asked for from the game's page before the game was up. A look
-            // after its window comes, so the window has the front first.
-            if session.window().is_some() && !showing(&app) && crate::runs::asked_for(&playing.title_id) {
+            // Asked for from the game's page before the game was up. It opens
+            // where the button would open it, so a player who went to another
+            // program or to Big Picture meanwhile meets it once they are back
+            // in the game.
+            let may_open = || answers(false, session.is_hidden(), crate::session::front_is_ours(pid));
+            if session.window().is_some() && !showing(&app) && crate::runs::asked_for(&playing.title_id) && may_open() {
+                // A look after the window comes, so it has the front first.
                 std::thread::sleep(Duration::from_secs(1));
+                if !may_open() {
+                    continue;
+                }
+                crate::runs::opened_for();
                 *FAMILY.lock().unwrap() =
                     crate::pads::connected().into_iter().next().map_or_else(|| BY_KEYBOARD.to_string(), |pad| pad.family);
                 let handle = app.clone();
