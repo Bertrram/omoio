@@ -477,6 +477,15 @@ function baseName(name: string): string {
   return name.replace(/\s*\((Top|Bottom)\)\s*$/i, "").trim();
 }
 
+/// The halves a kept pair is made of here, by the same rule as `offerOf`.
+function halvesOf(pair: SwapperPair): { top?: Offer; bottom?: Offer } {
+  const half = ([id, variant]: [number, number]) => {
+    const same = offers.filter((offer) => offer.id === id);
+    return same.find((offer) => offer.variant === variant) ?? same.find((offer) => offer.plain);
+  };
+  return { top: half(pair.top), bottom: half(pair.bottom) };
+}
+
 /// A swapper made of two Skylanders goes by the first word of its top and the
 /// last of its bottom, "Blast Buckler", whatever edition each is
 /// (`mixed_name` in src-tauri/src/core/roster.rs).
@@ -675,12 +684,14 @@ function buildTabs() {
   const usualLook = offers.filter((offer) => !offer.same_look);
   const characters = usualLook.filter((offer) => offer.kind === "character" && !offer.half);
   const own = (figures: Figure[]): Entry[] => figures.map((figure) => ({ name: figure.name, element: figure.element, kind: figure.kind, figure }));
-  // One is there where this game offers both halves.
-  const half = ([id, variant]: [number, number]) => offers.find((offer) => offer.id === id && offer.variant === variant);
-  const mixed = pairs.flatMap((pair): Entry[] => {
-    const [top, bottom] = [half(pair.top), half(pair.bottom)];
-    return top && bottom ? [{ name: mixedName(top, bottom), element: top.element, kind: top.kind, swap: { top, bottom }, pair: true }] : [];
-  });
+  // One is there where this game offers both halves, and once, though two
+  // emulators number its plain halves each their own way.
+  const mixed = pairs
+    .flatMap((pair): Entry[] => {
+      const { top, bottom } = halvesOf(pair);
+      return top && bottom ? [{ name: mixedName(top, bottom), element: top.element, kind: top.kind, swap: { top, bottom }, pair: true }] : [];
+    })
+    .filter((each, index, all) => all.findIndex((other) => keyOf(other) === keyOf(each)) === index);
   // The favourites first, and only here: the first of a character in `mine`
   // is the one its tile puts on, the one used last.
   const saved: Tab = {
@@ -2585,8 +2596,13 @@ async function takeOff() {
   settle();
   if (zone === "portal") {
     const figure = placed()[chip];
-    if (figure) await takeOffSlot(figure.slot, figure.name);
-    return;
+    if (!figure) return;
+    await takeOffSlot(figure.slot, figure.name);
+    // On to the next figure, not to the one to bring back: pressed again and
+    // again, the button empties the portal.
+    chip = Math.min(chip, placed().length - 1);
+    if (chip < 0) zone = "grid";
+    return render();
   }
   if (tabs[tab]?.tray) {
     const villain = trayOrder()[at];
@@ -2841,12 +2857,13 @@ async function bringBack() {
   const figures = toBringBack();
   if (!figures) return;
   const name = nameOf(figures);
+  const picked = zone === "portal";
   const on = playing();
   let leaving = on[0];
   if (on.length > 1) {
-    const picked = await ask(`Which one makes way for ${name}?`, null, on.map((each) => each.name), "Choose");
-    if (picked === null) return;
-    leaving = on[picked];
+    const answer = await ask(`Which one makes way for ${name}?`, null, on.map((each) => each.name), "Choose");
+    if (answer === null) return;
+    leaving = on[answer];
   }
   const free = onPortal.filter((held) => !held).length + (leaving?.slots.length ?? 0);
   if (onPortal.length > 0 && free < figures.length) {
@@ -2857,6 +2874,12 @@ async function bringBack() {
   }
   for (const figure of figures) {
     if (!(await putOn(figure.name, figure, offerOf(figure)))) return;
+  }
+  if (picked) {
+    // Still on the place it was asked from, which has the other one now.
+    zone = "portal";
+    chip = placed().length;
+    render();
   }
   const [one] = figures;
   if (figures.length > 1) {
@@ -3368,9 +3391,11 @@ function rename(figure: Figure) {
 }
 
 async function forget({ swap }: Entry) {
-  const { top, bottom } = swap!;
   try {
-    await forgetPair({ top: [top.id, top.variant], bottom: [bottom.id, bottom.variant] });
+    for (const pair of pairs) {
+      const { top, bottom } = halvesOf(pair);
+      if (top === swap!.top && bottom === swap!.bottom) await forgetPair(pair);
+    }
     pairs = await swapperPairs();
     buildTabs();
     render();
