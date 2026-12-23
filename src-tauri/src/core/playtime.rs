@@ -37,6 +37,25 @@ pub fn read(data: &Path) -> Result<Totals, String> {
     open(data)
 }
 
+/// Adds the sessions of an Omoio from before the totals, played after going
+/// back to it: that one keeps only its sessions. What the totals started from
+/// is older than the last moment in them, so nothing is added twice.
+pub fn catch_up(data: &Path) -> Result<(), String> {
+    let _writer = WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut totals = open(data)?;
+    let last = totals.values().map(|game| game.last).max().unwrap_or(0);
+    let mut missed = kept_sessions(data)?;
+    missed.retain(|session| !session.counted && session.started.parse().is_ok_and(|at: u64| at > last));
+    let missed = seed(&missed);
+    if missed.is_empty() {
+        return Ok(());
+    }
+    for (title_id, played) in missed {
+        count(&mut totals, &title_id, played.seconds, played.last);
+    }
+    save(data, &totals)
+}
+
 /// Adds time to a game's total and moves its last played time on.
 pub fn add(data: &Path, title_id: &str, seconds: u64, at: u64) -> Result<(), String> {
     let _writer = WRITER.lock().unwrap_or_else(PoisonError::into_inner);
@@ -137,6 +156,31 @@ mod tests {
 
         std::fs::remove_dir_all(dir.join("logs")).unwrap();
         assert_eq!(read(&dir).unwrap()["BLES01689"], Played { seconds: 105, last: 400 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_from_an_earlier_omoio_is_added_once() {
+        let dir = data("catch-up");
+        sessions(&dir, &[("BLES01689", "100", 40, "closed")]);
+        read(&dir).unwrap();
+        add(&dir, "BLES01689", 5, 200).unwrap();
+        // The second was played in 0.4.0. The third is ours, and its window
+        // never came.
+        let list = dir.join("logs").join("sessions.json");
+        sessions(
+            &dir,
+            &[("BLES01689", "100", 40, "closed"), ("SSPP52", "300", 60, "closed"), ("BLES01689", "400", 7, "crashed")],
+        );
+        let mut kept: Vec<Session> = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+        kept[2].counted = true;
+        std::fs::write(&list, serde_json::to_vec(&kept).unwrap()).unwrap();
+        for _ in 0..2 {
+            catch_up(&dir).unwrap();
+            let totals = read(&dir).unwrap();
+            assert_eq!(totals["SSPP52"], Played { seconds: 60, last: 300 });
+            assert_eq!(totals["BLES01689"], Played { seconds: 45, last: 200 });
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

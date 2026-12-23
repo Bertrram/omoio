@@ -2,17 +2,21 @@
 //! runs it. One switch for every emulator that has a counter, written into
 //! its own settings as a game starts, which is when it reads them.
 //!
-//! What the emulator had before is kept in Omoio's settings, and put back
-//! once the switch is off again. A counter the player had already turned on
+//! What the emulator had before is kept in a file of its own, and put back
+//! once the switch is off again. Omoio's settings aren't the place for it: an
+//! earlier Omoio drops what it doesn't know from them, and then nothing
+//! would turn the counter off. A counter the player had already turned on
 //! in the emulator is theirs: it is neither changed nor switched off.
 
+use crate::core::files::{change_list, read_list};
 use crate::core::settings::Settings;
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 /// An emulator's counter, in the text of its settings file.
 pub struct Counter {
-    /// The emulator, as Omoio's settings know it.
+    /// The emulator, as `kept_file` knows it.
     pub name: &'static str,
     pub is_on: fn(&str) -> bool,
     /// What turning it on replaces, in words `put_back` understands.
@@ -62,6 +66,14 @@ pub fn prepare(app: &AppHandle, file: &Path, counter: &Counter) {
     }
 }
 
+/// What each emulator's counter was set to before Omoio turned it on, by
+/// emulator, beside Omoio's settings.
+fn kept_file(omoio: &Path) -> PathBuf {
+    omoio.with_file_name("fps-kept.json")
+}
+
+type Kept = BTreeMap<String, String>;
+
 fn prepare_in(omoio: &Path, file: &Path, counter: &Counter) -> Result<(), String> {
     let settings = Settings::load(omoio);
     if settings.unopened {
@@ -72,24 +84,28 @@ fn prepare_in(omoio: &Path, file: &Path, counter: &Counter) -> Result<(), String
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.to_string()),
     };
+    let kept_file = kept_file(omoio);
+    let all: Kept = read_list(&kept_file).map_err(|error| error.to_string())?;
     let write = |text: String| crate::core::files::replace(file, text).map_err(|error| error.to_string());
     let name = counter.name.to_string();
-    let kept = settings.fps_kept.get(counter.name).map(String::as_str);
+    let kept = all.get(counter.name).map(String::as_str);
     // Kept before it is replaced and forgotten after it is put back, so
     // stopping in between never loses what the emulator had.
     match change(counter, &text, settings.show_fps, kept) {
         Change::Nothing => Ok(()),
         Change::TurnOn(on, had) => {
-            Settings::edit(omoio, |settings| {
-                settings.fps_kept.entry(name).or_insert(had);
-            })?;
+            change_list(&kept_file, |kept: &mut Kept| {
+                kept.entry(name).or_insert(had);
+                true
+            })
+            .map_err(|error| error.to_string())?;
             write(on)
         }
         Change::PutBack(back) => {
             if let Some(back) = back {
                 write(back)?;
             }
-            Settings::edit(omoio, |settings| settings.fps_kept.remove(&name))
+            change_list(&kept_file, |kept: &mut Kept| kept.remove(&name).is_some()).map_err(|error| error.to_string())
         }
     }
 }
@@ -107,7 +123,7 @@ pub fn check(counter: &Counter, off: &str, own: &str) {
         prepare_in(&omoio, &file, counter).unwrap();
         std::fs::read_to_string(&file).unwrap()
     };
-    let kept = || Settings::load(&omoio).fps_kept.get(counter.name).cloned();
+    let kept = || read_list::<Kept>(&kept_file(&omoio)).unwrap().get(counter.name).cloned();
 
     // No file yet: left for the next start.
     set(true);
@@ -127,6 +143,13 @@ pub fn check(counter: &Counter, off: &str, own: &str) {
     assert_eq!(start(), off);
     assert_eq!(kept(), None);
     assert_eq!(start(), off, "and stays off");
+
+    // An earlier Omoio saved the settings, without the switch it doesn't know.
+    set(true);
+    start();
+    std::fs::write(&omoio, "{}").unwrap();
+    assert_eq!(start(), off);
+    assert_eq!(kept(), None);
 
     // The player's own.
     assert!((counter.is_on)(own));

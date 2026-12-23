@@ -201,7 +201,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     if (s.isLong(now.code)) {
       return [
         ...note,
-        line(w.LONG_NOTE),
+        line(home ? w.LONG_NOTE_HOME : w.LONG_NOTE),
         line(w.LONG_BACK),
         line(w.DRIVER.hands),
         ...said(),

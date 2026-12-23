@@ -257,7 +257,7 @@ function keyList(known: ControllerView, index: number, layout: KeyLayout): HTMLE
     h(
       "p",
       "bp-list-note bp-padpage-note",
-      `Player ${index + 1} plays on the keyboard and mouse. Their keys are changed on the Controller screen outside Big Picture.`
+      `Player ${index + 1} plays on the keyboard and mouse. Their keys are changed outside Big Picture, in Settings, under Controllers.`
     )
   );
   for (const group of KEY_GROUPS) {

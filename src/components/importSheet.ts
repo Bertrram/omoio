@@ -414,7 +414,7 @@ function sheet(dropped?: string[]): void {
         : `${result.encrypted === 1 ? "1 disc image was" : `${result.encrypted} disc images were`} left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.`,
       result.without_keys === 0
         ? ""
-        : `${result.without_keys === 1 ? "1 Wii U disc image was" : `${result.without_keys} Wii U disc images were`} left out: Cemu needs your keys file for them, which you choose on the Emulators screen.`,
+        : `${result.without_keys === 1 ? "1 Wii U disc image was" : `${result.without_keys} Wii U disc images were`} left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators.`,
       result.same_name === 0
         ? ""
         : result.same_name === 1

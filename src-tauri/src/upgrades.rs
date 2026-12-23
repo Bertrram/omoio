@@ -247,7 +247,7 @@ pub fn of(data: &Path, name: &str, can_read: bool) -> Option<SkylanderUpgrades> 
         .flatten()
         .map(|entry| entry.path())
         .find(|path| portal_menu::is_figure(path) && path.file_stem().is_some_and(|stem| *stem == *name))?;
-    let bytes = <[u8; figure_data::SIZE]>::try_from(std::fs::read(&figure).ok()?.as_slice()).ok()?;
+    let bytes = portal_menu::as_it_was(&figure)?;
     let progress = figure_data::progress(&bytes).filter(|progress| progress.upgrades.is_some())?;
     let (id, variant) = (figure_data::id(&bytes), figure_data::variant(&bytes));
 

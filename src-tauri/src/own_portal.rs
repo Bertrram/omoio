@@ -36,7 +36,7 @@ const CHOICES: [&str; 2] = ["Omoio's portal", OWN];
 
 /// What the game's page and the menu's key say while a game is on it.
 pub const NOTE: &str =
-    "This game uses your own portal, so the portal menu is off. Put your figures on the portal, or change Portal under Settings.";
+    "This game uses your own portal, so the portal menu is off. Put your figures on the portal, or change Portal in this game's settings.";
 
 /// Whether the running game was started on the player's own portal. The
 /// choice can change while a game runs, and the emulator read it as it

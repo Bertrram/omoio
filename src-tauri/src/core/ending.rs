@@ -639,7 +639,7 @@ pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -
     match console {
         Console::WiiU if vulkan_failed(log) => Some(VULKAN_FAILED),
         Console::WiiU if crashed && other_cemu => Some(
-            "Cemu crashed as the game started. If it happens every time, switch to the official Cemu on the Emulators screen. Your saves stay. The Logs page has the details.",
+            "Cemu crashed as the game started. If it happens every time, switch to the official Cemu in Settings, under Emulators. Your saves stay. The Logs page has the details.",
         ),
         Console::WiiU if crashed => Some("Cemu crashed as the game started. The Logs page has the details."),
         Console::Ps3 => RPCS3_BOOT_ERRORS

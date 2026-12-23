@@ -1321,6 +1321,7 @@ fn write_record(data_dir: &std::path::Path, logs: &std::path::Path, record: &Rec
             .map(|note| note.strip_prefix("Omoio's note: ").unwrap_or(note).to_string())
             .collect(),
         summary: Some(summary),
+        counted: true,
     };
 
     let index = logs.join("sessions.json");

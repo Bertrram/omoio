@@ -28,10 +28,33 @@ pub enum NotStarted {
     Failed(String),
 }
 
+/// Older than any installer the other user of this file is still running.
+const AN_HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// Deletes the folders left where Omoio was closed, or gave up waiting, with
+/// an installer still open. One that is open even now stays.
+fn remove_left(temp: &Path, older: Duration) {
+    for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let ours = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("omoio-"))
+            .is_some_and(|rest| rest.len() == 16 && rest.bytes().all(|b| b.is_ascii_hexdigit()));
+        let old = || {
+            let made = entry.metadata().ok().filter(|about| about.is_dir())?.modified().ok()?;
+            Some(made.elapsed().ok()? >= older)
+        };
+        if ours && old() == Some(true) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// A folder of its own in the temporary folder, under a name no other
 /// program can have made ready.
 pub fn new_folder() -> std::io::Result<PathBuf> {
     use std::hash::{BuildHasher, RandomState};
+    remove_left(&std::env::temp_dir(), AN_HOUR);
     let folder = std::env::temp_dir().join(format!("omoio-{:016x}", RandomState::new().hash_one(std::process::id())));
     std::fs::create_dir(&folder)?;
     Ok(folder)
@@ -174,6 +197,21 @@ pub fn run_elevated(installer: &Path, parameters: &str, over: Option<isize>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_left_from_before_is_deleted_and_nothing_else() {
+        let temp = std::env::temp_dir().join(format!("omoio-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        let (left, other) = (temp.join("omoio-00ff00ff00ff00ff"), temp.join("omoio-left-by-a-test"));
+        std::fs::create_dir_all(&left).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(left.join("setup.exe"), "x").unwrap();
+        remove_left(&temp, AN_HOUR);
+        assert!(left.is_dir(), "it may be in use");
+        remove_left(&temp, Duration::ZERO);
+        assert!(!left.exists() && other.is_dir());
+        let _ = std::fs::remove_dir_all(&temp);
+    }
 
     #[test]
     fn only_a_file_as_its_maker_signed_it_is_kept() {

@@ -153,18 +153,18 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
 
     const restore = document.createElement("button");
     restore.className = "small-btn";
-    restore.textContent = "Restore";
-    asksFirst(restore, "Replace saves?", "Restoring…", async () => {
+    restore.textContent = "Put it back";
+    asksFirst(restore, "Replace saves?", "Putting it back…", async () => {
       if (busy) return;
       busy = true;
       try {
         await restoreSaves(titleId, backup.made);
         busy = false;
         onChanged();
-        await show("Saves restored. What was there was copied aside first.");
+        await show("Saves put back. What was there was copied aside first.");
       } catch (err) {
         busy = false;
-        await show(typeof err === "string" ? err : "Couldn't restore that copy.");
+        await show(typeof err === "string" ? err : "Couldn't put that copy back.");
       }
     });
 
@@ -230,7 +230,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     try {
       await bringInBackup(titleId, folder);
       onChanged();
-      await show("The copy is in the list. Restore puts it in the game.");
+      await show("The copy is in the list. Put it back to have it in the game.");
     } catch (err) {
       await show(typeof err === "string" ? err : "Couldn't bring that copy in.");
     } finally {

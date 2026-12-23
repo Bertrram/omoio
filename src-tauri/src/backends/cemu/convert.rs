@@ -69,7 +69,7 @@ const LIST_WAIT: Duration = Duration::from_secs(60);
 const QUIT_WAIT: Duration = Duration::from_secs(20);
 
 const STOPPED: &str = "Stopped. Nothing was kept.";
-const NOT_LISTED: &str = "Cemu didn't list this game's disc. Its key may be missing from the keys file you chose on the Emulators screen.";
+const NOT_LISTED: &str = "Cemu didn't list this game's disc. Its key may be missing from the keys file you chose in Settings, under Emulators.";
 const LOOKS_DIFFERENT: &str = "Cemu's Title Manager looks different from what Omoio knows.";
 
 /// Has the Cemu at `exe`, whose settings are in `settings`, make a .wua of the

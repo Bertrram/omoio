@@ -117,7 +117,7 @@ struct Files {
 }
 
 const SOURCE: &str = "the Dolphin community";
-const NOT_INSTALLED: &str = "Install Dolphin from the Emulators screen. Its patches and codes come with it.";
+const NOT_INSTALLED: &str = "Install Dolphin in Settings, under Emulators. Its patches and codes come with it.";
 const ON_BY_DOLPHIN: &str = "On unless you turn it off, as Dolphin has it for this game.";
 const GONE: &str = "That patch isn't in Dolphin's list for this game any more.";
 const UNREADABLE: &str = "Couldn't read Dolphin's settings for this game, so Omoio left them as they are. Try again in a moment.";

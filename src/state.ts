@@ -49,6 +49,8 @@ export interface AppState {
   settingsSearch: string;
   /// Whether Skylanders is among the places, asked of the backend.
   showsSkylanders: boolean;
+  /// Joining a friend is offered.
+  joining: boolean;
   /// Which emulators are installed. `undefined` until they have been looked
   /// for.
   emulators: EmulatorVersion[] | undefined;
@@ -99,6 +101,7 @@ class Store {
     settingsPage: "general",
     settingsSearch: "",
     showsSkylanders: false,
+    joining: false,
     emulators: undefined,
     rpcs3Version: undefined,
     firmwareVersion: undefined,
@@ -149,6 +152,11 @@ class Store {
   setShowsSkylanders(showsSkylanders: boolean): void {
     const view = !showsSkylanders && this.state.view === "skylanders" ? "library" : this.state.view;
     this.state = { ...this.state, showsSkylanders, view };
+    this.notify();
+  }
+
+  setJoining(joining: boolean): void {
+    this.state = { ...this.state, joining };
     this.notify();
   }
 

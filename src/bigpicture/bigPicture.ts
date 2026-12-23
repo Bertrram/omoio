@@ -44,6 +44,7 @@ import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
 import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import * as friend from "../coop/session";
+import { rawgCredit } from "../components/rawgCredit";
 import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
 import { friendScreen, type FriendAround } from "./friend";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
@@ -988,6 +989,7 @@ function drawHints(): void {
   }
   const left = h("div", "bp-hints-left");
   if (store.get().suspended && source === "pad" && family && !starting) left.append(chordNote("Back to game"));
+  if (store.get().games?.some((game) => game.cover_source === "rawg")) left.append(rawgCredit());
   hintsBar.replaceChildren(left, ...shown.filter((el): el is HTMLElement => el !== null));
 }
 
@@ -1126,7 +1128,7 @@ function moreRow(): HTMLElement {
     ],
     ["system", "System", "Computer and emulators", "cpu", () => openSettings("system")],
   ];
-  if (friend.side() !== "host" || !friend.isOn()) {
+  if (store.get().joining && (friend.side() !== "host" || !friend.isOn())) {
     cards.unshift(["join", JOIN, friend.isOn() ? "Joining a friend" : "Type their code", "user-round", () => openFriend(null)]);
   }
   if (store.get().showsSkylanders) {
@@ -1384,7 +1386,7 @@ function gamePage(titleId: string, section: Section): Screen {
             ? "Connect the drive this game is on to play it."
             : "This game's files aren't where they were. Show Omoio where they are now with Find game on the desktop."
           : needsFirmware(game)
-            ? "Add PS3 firmware from the desktop to play it. It goes in under Settings, Emulators."
+            ? "Add PS3 firmware from the desktop to play it. It goes in Settings, under Emulators."
             : running && !game.features.quiet_behind
             ? "The game still hears the controller while Big Picture is open."
             : "";
@@ -1479,12 +1481,13 @@ function render(entering: boolean): void {
 /// What the screens are drawn from, so a change elsewhere in the app that
 /// doesn't touch them never redraws them.
 function drawnFrom(): string {
-  const { games: all, playing, suspended, showsSkylanders, rpcs3Version, firmwareVersion } = store.get();
+  const { games: all, playing, suspended, showsSkylanders, joining, rpcs3Version, firmwareVersion } = store.get();
   return JSON.stringify([
     all?.map((game) => [game.title_id, game.title, game.cover, game.available, game.set_up, game.played_seconds]),
     playing?.title_id,
     suspended,
     showsSkylanders,
+    joining,
     quitting,
     rpcs3Version,
     firmwareVersion,

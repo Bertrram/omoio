@@ -510,6 +510,12 @@ fn is_whole(file: &Path, id: u16) -> bool {
         .is_some_and(|figure| figure_data::number_ok(&figure) && figure_data::id(&figure) == id)
 }
 
+/// Whether a figure's file is there but can't be read, as while Dolphin has it
+/// on the portal.
+fn is_held(file: &Path) -> bool {
+    std::fs::read(file).is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound)
+}
+
 /// A run's Skylander ready to go on (`kept_file`).
 fn kept_figure(folder: &Path, id: u16) -> Option<PathBuf> {
     kept_file(folder, figure_file(folder, id), id)
@@ -733,7 +739,12 @@ pub async fn run_keep(app: AppHandle, run: String) -> Result<usize, String> {
                 return Err("These Skylanders are among your saved ones already.".to_string());
             }
             for id in played_with(run) {
-                let Some(file) = kept_figure(&folder, id) else { continue };
+                let Some(file) = kept_figure(&folder, id) else {
+                    if is_held(&figure_file(&folder, id)) {
+                        return Err("Take the Skylanders off the portal first, then keep them.".to_string());
+                    }
+                    continue;
+                };
                 crate::duel_loans::turn_away(&file)?;
                 let name = figure_name(id);
                 let copy = portal_menu::new_figure(&app, &name)?;
@@ -1180,6 +1191,23 @@ mod tests {
         pause_others(&folder.0, "BLES01689", "2000").unwrap();
         let on: Vec<Option<String>> = all(&folder.0).into_iter().map(|run| run.on_in).collect();
         assert_eq!(on, [Some("BLES01689".to_string()), None]);
+    }
+
+    /// As Dolphin has it on the portal, which must not read as a figure nobody
+    /// played with.
+    #[test]
+    fn a_figure_on_the_portal_is_told_from_one_that_is_gone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = Folder::new("held");
+        let file = figure_file(&folder.0, 2004);
+        assert!(!is_held(&file));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, figure(2004)).unwrap();
+        portal_menu::back_up_into(&file, &folder.0.join("Backups"), 1).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        assert!(kept_figure(&folder.0, 2004).is_none() && is_held(&file));
+        drop(held);
+        assert!(kept_figure(&folder.0, 2004).is_some() && !is_held(&file));
     }
 
     #[test]

@@ -106,7 +106,7 @@ const UNLISTED: [(&str, u16, u16); 55] = [
 
 /// Giants' sidekicks, which RPCS3's list has only as the Minis Trap Team made
 /// of them, a variant no older game reads, so a player of Giants on the PS3
-/// missed them (Discord, DANY10015, 28 November 2026). Cemu's has them with
+/// missed them (a player on Discord, 28 November 2026). Cemu's has them with
 /// 0x0000. Named as in Dolphin's list.
 const SIDEKICKS: [(&str, u16, u16); 4] = [
     ("Whisper Elf (Sidekick)", 526, 0x0000),

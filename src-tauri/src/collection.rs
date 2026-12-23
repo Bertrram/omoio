@@ -154,7 +154,7 @@ fn saved(folder: &Path) -> Vec<((u16, u16), Saved)> {
         if !portal_menu::is_figure(&path) || !about.is_file() || about.len() != figure_data::SIZE as u64 {
             return None;
         }
-        let figure = <[u8; figure_data::SIZE]>::try_from(std::fs::read(&path).ok()?.as_slice()).ok()?;
+        let figure = portal_menu::as_it_was(&path)?;
         let at = about.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
         let name = path.file_stem()?.to_string_lossy().into_owned();
         figure_data::number_ok(&figure)

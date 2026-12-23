@@ -16,10 +16,16 @@
 //!
 //! The installer needs administrator rights, so Windows asks the user first.
 
+use std::future::Future;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::StreamExt;
+use tokio::sync::Mutex;
+
+use crate::net::or_cancelled;
 use crate::signed::{self, Refused};
 
 /// Microsoft's own link to the newest x64 runtime for Visual Studio 2015 to
@@ -48,18 +54,66 @@ fn new_enough((major, minor): (u32, u32)) -> bool {
 }
 
 /// Installs the runtime when it is missing or too old, asking Windows for
-/// administrator rights, and waits for it. Blocks, so it is called off the
-/// window's thread.
-pub fn ensure() -> Result<(), String> {
-    // Two emulators being installed at once ask once.
-    static TURN: Mutex<()> = Mutex::new(());
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    if present() {
-        return Ok(());
+/// administrator rights, and waits for it. `say` hears how much of it is
+/// downloaded and of how much. Stop is heard until Microsoft's installer
+/// starts, which is the player's to close from then on.
+pub async fn ensure(cancel: &Arc<AtomicBool>, say: impl Fn(u64, u64)) -> Result<(), String> {
+    static TURNS: Turns = Turns::new();
+    TURNS
+        .take(cancel, present, async {
+            let bytes = download(cancel, &say).await?;
+            // How long installing takes nobody knows.
+            say(0, 0);
+            let cancel = cancel.clone();
+            tauri::async_runtime::spawn_blocking(move || install(&bytes, &cancel)).await.map_err(|e| e.to_string())?
+        })
+        .await
+}
+
+/// Emulators being installed at once take turns at the runtime, so Windows
+/// asks once.
+struct Turns {
+    /// How many turns failed, and what the last of them said.
+    failed: AtomicU64,
+    said: Mutex<String>,
+}
+
+impl Turns {
+    const fn new() -> Self {
+        Self { failed: AtomicU64::new(0), said: Mutex::const_new(String::new()) }
     }
-    let bytes = tauri::async_runtime::block_on(download())?;
+
+    /// Runs `install` unless the runtime is there once the turn comes. A turn
+    /// that failed while this one waited answers for it too, or a No to
+    /// Windows would be followed by the same question for the next emulator.
+    async fn take(
+        &self,
+        cancel: &AtomicBool,
+        present: impl Fn() -> bool,
+        install: impl Future<Output = Result<(), String>>,
+    ) -> Result<(), String> {
+        let before = self.failed.load(Ordering::Relaxed);
+        let mut said = or_cancelled(cancel, self.said.lock()).await.ok_or("cancelled")?;
+        if present() {
+            return Ok(());
+        }
+        if self.failed.load(Ordering::Relaxed) != before {
+            return Err(said.clone());
+        }
+        let ended = install.await;
+        // One that was stopped says nothing of the others.
+        if let Some(why) = ended.as_ref().err().filter(|why| *why != "cancelled") {
+            *said = why.clone();
+            self.failed.fetch_add(1, Ordering::Relaxed);
+        }
+        ended
+    }
+}
+
+/// Runs the installer that was downloaded and waits for it.
+fn install(bytes: &[u8], cancel: &AtomicBool) -> Result<(), String> {
     let folder = signed::new_folder().map_err(|_| COULDNT_KEEP.to_string())?;
-    let ran = run_checked(&folder.join("vc_redist.x64.exe"), &bytes);
+    let ran = run_checked(&folder.join("vc_redist.x64.exe"), bytes, cancel);
     let _ = std::fs::remove_dir_all(&folder);
     ran?;
     if present() {
@@ -69,34 +123,38 @@ pub fn ensure() -> Result<(), String> {
     }
 }
 
-/// `ensure` from an async command, on a thread of its own.
-pub async fn ensure_async() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(ensure).await.map_err(|e| e.to_string())?
-}
-
 /// Runs the installer only as Microsoft signed it.
-fn run_checked(installer: &Path, bytes: &[u8]) -> Result<(), String> {
+fn run_checked(installer: &Path, bytes: &[u8], cancel: &AtomicBool) -> Result<(), String> {
     let _held = signed::write_held(installer, bytes, "Microsoft Corporation").map_err(|refused| match refused {
         Refused::CouldntKeep => COULDNT_KEEP.to_string(),
         Refused::NotTheirs => NOT_MICROSOFTS.to_string(),
     })?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err("cancelled".to_string());
+    }
     run_elevated(installer)
 }
 
 /// Downloads Microsoft's installer. Microsoft's link goes on to its download
 /// servers, and the file is kept only when it came from one of them.
-async fn download() -> Result<Vec<u8>, String> {
-    let response = crate::net::client()
-        .get(INSTALLER_URL)
-        .header("User-Agent", "Omoio")
-        .send()
+async fn download(cancel: &AtomicBool, say: impl Fn(u64, u64)) -> Result<Vec<u8>, String> {
+    let request = crate::net::client().get(INSTALLER_URL).header("User-Agent", "Omoio").send();
+    let response = or_cancelled(cancel, request)
         .await
+        .ok_or("cancelled")?
         .and_then(reqwest::Response::error_for_status)
         .map_err(|_| OFFLINE.to_string())?;
     if !from_microsoft(response.url()) {
         return Err(OFFLINE.to_string());
     }
-    Ok(response.bytes().await.map_err(|_| OFFLINE.to_string())?.to_vec())
+    let total = response.content_length().unwrap_or(0);
+    let mut stream = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = or_cancelled(cancel, stream.next()).await.ok_or("cancelled")? {
+        bytes.extend_from_slice(&chunk.map_err(|_| OFFLINE.to_string())?);
+        say(bytes.len() as u64, total);
+    }
+    Ok(bytes)
 }
 
 fn from_microsoft(url: &reqwest::Url) -> bool {
@@ -173,7 +231,7 @@ fn run_elevated(installer: &Path) -> Result<(), String> {
     match running.ended(TEN_MINUTES) {
         Some(code) if DONE.contains(&code) => Ok(()),
         Some(code) => {
-            Err(format!("Microsoft's Visual C++ runtime didn't install (code {code}). Try again, or install it from {INSTALLER_URL}"))
+            Err(format!("Microsoft's Visual C++ runtime didn't install (code {code}). Install it from {INSTALLER_URL} or try again."))
         }
         None => {
             Err("Microsoft's Visual C++ runtime is taking too long to install. Try again once it has finished.".to_string())
@@ -184,6 +242,43 @@ fn run_elevated(installer: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_no_answers_for_every_emulator_that_waited() {
+        tauri::async_runtime::block_on(async {
+            let turns = Turns::new();
+            let go = AtomicBool::new(false);
+            let asked = AtomicU64::new(0);
+            let says = |answer: &'static str| {
+                let asked = &asked;
+                async move {
+                    asked.fetch_add(1, Ordering::Relaxed);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    Err(answer.to_string())
+                }
+            };
+            let missing = || false;
+
+            let (first, second) = futures_util::join!(turns.take(&go, missing, says("no")), turns.take(&go, missing, says("no")));
+            assert_eq!((first, second), (Err("no".to_string()), Err("no".to_string())));
+            assert_eq!(asked.load(Ordering::Relaxed), 1);
+
+            // Try again asks again.
+            let _ = turns.take(&go, missing, says("no")).await;
+            assert_eq!(asked.load(Ordering::Relaxed), 2);
+
+            // Stopping one is no answer for the next.
+            let (stopped, next) =
+                futures_util::join!(turns.take(&go, missing, says("cancelled")), turns.take(&go, missing, says("no")));
+            assert_eq!((stopped, next), (Err("cancelled".to_string()), Err("no".to_string())));
+            assert_eq!(asked.load(Ordering::Relaxed), 4);
+
+            // One stopped while it waits doesn't wait for its turn.
+            let stop = AtomicBool::new(true);
+            let _held = turns.said.lock().await;
+            assert_eq!(turns.take(&stop, missing, says("no")).await, Err("cancelled".to_string()));
+        });
+    }
 
     #[test]
     fn a_runtime_from_before_visual_studio_17_10_is_too_old() {

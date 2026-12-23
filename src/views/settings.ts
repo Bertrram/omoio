@@ -90,7 +90,7 @@ async function generalPage(): Promise<HTMLElement[]> {
     })
   );
 
-  const name = row("Username", "The name PS3 games show for you.");
+  const name = row("Username", "The name PS3 games show for you. Use A to Z, numbers, spaces, - and _.");
   const nameField = document.createElement("input");
   nameField.className = "text-in";
   nameField.maxLength = 16;
@@ -146,7 +146,7 @@ async function generalPage(): Promise<HTMLElement[]> {
 
 async function coversPage(): Promise<HTMLElement[]> {
   const settings = await getSettings();
-  const covers = row("Real covers from RAWG", "Box art in place of the game's own picture. Needs a free RAWG key.");
+  const covers = row("Real covers from RAWG", "A picture from RAWG in place of the game's own. Needs a free RAWG key.");
   const key = row("RAWG key", "Stays on this computer.");
   const field = document.createElement("input");
   field.className = "text-in";

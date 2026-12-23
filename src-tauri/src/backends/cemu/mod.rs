@@ -18,7 +18,7 @@ pub mod start_errors;
 pub mod toypad;
 pub mod wua;
 
-use super::Seat;
+use super::{not_unpacked, not_written, Seat, Temporary};
 use crate::core::console::{Console, Features};
 use crate::core::coop::turns::Way;
 use crate::core::files::{change_list, read_list};
@@ -65,7 +65,7 @@ fn needs_pro_first(app: &AppHandle, game: &Game) -> bool {
 fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
     let exe = exe_path(app)?;
     if !exe.is_file() {
-        return Err("Install Cemu from the Emulators screen first, then you can play.".to_string());
+        return Err("Install Cemu first, in Settings, under Emulators. Then you can play.".to_string());
     }
     if !game.path.exists() {
         return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
@@ -165,11 +165,15 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     emit(&app, "checking", 0, 0);
     if !crate::vc_runtime::present() {
         emit(&app, "runtime", 0, 0);
-        crate::vc_runtime::ensure_async().await?;
+        crate::vc_runtime::ensure(&cancel, |done, total| emit(&app, "runtime", done, total)).await?;
+        // What goes wrong from here on isn't the runtime's.
+        emit(&app, "downloading", 0, 0);
     }
     let dir = install_dir(&app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let not_written = |why: std::io::Error| not_written("Cemu", &why);
+    std::fs::create_dir_all(&dir).map_err(not_written)?;
     let zip_path = dir.join(release.file);
+    let _zip_path = Temporary(zip_path.clone());
 
     let download = or_cancelled(&cancel, client.get(release.download).header("User-Agent", USER_AGENT).send())
         .await
@@ -179,30 +183,27 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
         return Err("GitHub isn't handing out Cemu right now. Try again in a while.".to_string());
     }
     let total = download.content_length().unwrap_or(0);
-    let mut file = tokio::fs::File::create(&zip_path).await.map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::create(&zip_path).await.map_err(not_written)?;
     let mut stream = download.bytes_stream();
     let mut done: u64 = 0;
     let mut hasher = Sha256::new();
     loop {
         let Some(next) = or_cancelled(&cancel, stream.next()).await else {
-            drop(file);
-            let _ = std::fs::remove_file(&zip_path);
             return Err("cancelled".to_string());
         };
         let Some(chunk) = next else {
             break;
         };
         let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).await.map_err(not_written)?;
         hasher.update(&chunk);
         done += chunk.len() as u64;
         emit(&app, "downloading", done, total);
     }
-    file.flush().await.map_err(|e| e.to_string())?;
+    file.flush().await.map_err(not_written)?;
     drop(file);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if got != release.sha256 {
-        let _ = std::fs::remove_file(&zip_path);
         return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
     }
 
@@ -210,7 +211,6 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     // making a copy included, and an update that met one part way through
     // would leave Cemu half old, half new.
     if super::processes::running(&exe_path(&app)?) {
-        let _ = std::fs::remove_file(&zip_path);
         return Err("Close Cemu first. It can't be replaced while it runs.".to_string());
     }
     emit(&app, "extracting", 0, 1);
@@ -218,18 +218,17 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
         .await
         .map_err(|e| e.to_string())??;
-    let _ = std::fs::remove_file(&zip_path);
 
     // A folder named portable beside Cemu.exe keeps its settings, saves and
     // cache inside Omoio's folder instead of %APPDATA%\Cemu, where the user
     // may already have a Cemu of their own.
-    std::fs::create_dir_all(dir.join("portable")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir.join("portable")).map_err(not_written)?;
     // The choice is kept first, so the version written is never one the next
     // update check would replace.
     if Settings::load(&settings_file).official_cemu != official {
         Settings::edit(&settings_file, |settings| settings.official_cemu = official)?;
     }
-    std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
     detect_version(&app).ok_or_else(|| "Cemu unpacked, but Cemu.exe isn't where it should be.".to_string())
@@ -240,10 +239,11 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
 /// Nothing is ever unpacked into `portable`, where the saves, settings and
 /// keys are, so installing again can't touch them.
 fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
-    let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| "The Cemu download is damaged. Try again.".to_string())?;
+    let failed = |why: std::io::Error| not_unpacked("Cemu", &why);
+    let file = std::fs::File::open(zip_path).map_err(failed)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|why| failed(why.into()))?;
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let mut entry = archive.by_index(i).map_err(|why| failed(why.into()))?;
         // enclosed_name already refuses anything that climbs out of the folder.
         let Some(name) = entry.enclosed_name() else {
             continue;
@@ -256,14 +256,14 @@ fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
         }
         let target = dest.join(inner);
         if entry.is_dir() {
-            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&target).map_err(failed)?;
             continue;
         }
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(failed)?;
         }
-        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        let mut out = std::fs::File::create(&target).map_err(failed)?;
+        std::io::copy(&mut entry, &mut out).map_err(failed)?;
     }
     Ok(())
 }
@@ -317,7 +317,7 @@ fn refusal(names: &[String], have_keys: bool) -> Option<String> {
 }
 
 pub const NEEDS_KEYS: &str =
-    "This Wii U disc image needs your keys to read. Add them under Emulators, Cemu, then import it again.";
+    "This Wii U disc image needs your keys to read. Add them in Settings, under Emulators, then import it again.";
 
 const SPLIT: &str = "This Wii U disc image is split into parts, which Cemu can't play. Join the parts into one \
                      .wud file, then import that.";
@@ -1389,11 +1389,11 @@ pub struct Cemu;
 /// Whether the Cemu installed checks what a pad server sends it, which one
 /// that plays a friend's pad has to, or what to do about it.
 pub fn checks_pads(installed: Option<&str>) -> Result<(), String> {
-    let installed = installed.ok_or("Install Cemu from the Emulators screen first.")?;
+    let installed = installed.ok_or("Install Cemu first, in Settings, under Emulators.")?;
     match release::omoios_build(installed) {
         Some(build) if build >= release::CHECKS_PADS => Ok(()),
-        Some(_) => Err("Playing with a friend needs a newer Cemu. Update it on the Emulators screen.".to_string()),
-        None => Err("Playing with a friend needs Omoio's own Cemu. Switch to it on the Emulators screen.".to_string()),
+        Some(_) => Err("Playing with a friend needs a newer Cemu. Update it in Settings, under Emulators.".to_string()),
+        None => Err("Playing with a friend needs Omoio's own Cemu. Switch to it in Settings, under Emulators.".to_string()),
     }
 }
 
@@ -1647,7 +1647,7 @@ impl super::EmulatorBackend for Cemu {
     ) -> Result<PathBuf, String> {
         let exe = exe_path(app)?;
         if !exe.is_file() {
-            return Err("Install Cemu from the Emulators screen first.".to_string());
+            return Err("Install Cemu first, in Settings, under Emulators.".to_string());
         }
         let portable = install_dir(app)?.join("portable");
         let _ = write_first_settings(&portable);
@@ -2296,7 +2296,7 @@ Deluxe");
         let unpacked = names(&["Game/code/app.xml", "Game\\meta\\meta.xml", "Game/title.tmd"]);
         assert!(refusal(&unpacked, false).is_none(), "a readable copy always gets through");
         let disc = names(&["Game/game.wux"]);
-        assert!(refusal(&disc, false).unwrap().contains("Add them under Emulators"));
+        assert!(refusal(&disc, false).unwrap().contains("Add them in Settings, under Emulators"));
         assert!(refusal(&disc, true).is_none(), "with keys, Cemu reads it");
         let download = names(&["Game/title.tmd", "Game/00000000.app"]);
         assert!(refusal(&download, true).is_some(), "a download needs its ticket too");

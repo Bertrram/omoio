@@ -6,6 +6,7 @@ import "./styles/collection.css";
 import {
   askedGame,
   bigPicture,
+  coopJoining,
   emulatorVersions,
   fetchCovers,
   getFirmwareVersion,
@@ -235,6 +236,7 @@ const versionsRead = Promise.allSettled([
 ]);
 const askSkylanders = () => void showsSkylanders().then((shown) => store.setShowsSkylanders(shown));
 askSkylanders();
+void coopJoining().then((joining) => store.setJoining(joining));
 // Omoio's own updates wait for the library, so the first moments after the
 // window opens go to showing it.
 const gamesRead = listGames()

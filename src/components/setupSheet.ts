@@ -229,7 +229,7 @@ async function nameAndRegion(body: HTMLElement): Promise<Ended> {
     name.spellcheck = false;
     name.value = account.username || "User";
     name.setAttribute("aria-label", "Username");
-    const nameRow = row("Username", "The name PS3 games show for you.");
+    const nameRow = row("Username", "The name PS3 games show for you. Use A to Z, numbers, spaces, - and _.");
     nameRow.right.append(name);
 
     const region = select(
@@ -244,7 +244,15 @@ async function nameAndRegion(body: HTMLElement): Promise<Ended> {
     const next = action("Continue", "solid", async () => {
       next.disabled = true;
       try {
-        await setUsername(name.value);
+        const kept = await setUsername(name.value);
+        if (kept !== name.value.trim()) {
+          // Shown before going on, so nobody finds another name in a game.
+          name.value = kept;
+          nameRow.say("Some characters can't be used. This is the name PS3 games will show.");
+          next.disabled = false;
+          next.focus();
+          return;
+        }
         nameRow.say("");
       } catch (err) {
         nameRow.say(typeof err === "string" ? err : "Couldn't save that name.", name);

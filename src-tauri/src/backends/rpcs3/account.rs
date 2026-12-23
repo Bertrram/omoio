@@ -162,7 +162,7 @@ pub fn language_of_region(region_id: &str) -> Option<&'static str> {
 pub fn set_username(app: &AppHandle, name: &str) -> Result<String, String> {
     let tidied = tidy(name);
     if tidied.is_empty() {
-        return Err("Pick a name with at least one letter or number in it.".into());
+        return Err("Use at least one letter from A to Z or a number in the name.".into());
     }
     let path = username_path(app)?;
     if let Some(parent) = path.parent() {

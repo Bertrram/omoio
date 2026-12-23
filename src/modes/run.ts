@@ -404,7 +404,7 @@ async function more() {
   if (run.can_redraw && one && slotsOf(one.id).length === 0) all.push([`Draw another for ${one.name}, once`, () => again(one)]);
   if (run.code) {
     const code = run.code;
-    all.push(["Show the code", async () => void (await ask(code, "Anyone with Omoio 0.5.0 or later can play the same draw with it.", ["Close"], "Close"))]);
+    all.push(["Show the code", async () => void (await ask(code, "Anyone with Omoio 0.5.0 or later can play the same draw with it, in this game or a later one.", ["Close"], "Close"))]);
   }
   all.push(["Pause, and play as usual", pause], ["End this run", stop]);
   const picked = await ask(run.title, null, all.map(([words]) => words), "Choose");
@@ -423,7 +423,7 @@ async function pause() {
 }
 
 async function stop() {
-  const sure = await ask("End this run?", "It stays under Your runs, but can't be played on.", ["No", "End it"], "Choose");
+  const sure = await ask("End this run?", "It stays under Your runs. You can undo this until you press Done.", ["No", "End it"], "Choose");
   if (sure === 1) await end("stopped");
 }
 

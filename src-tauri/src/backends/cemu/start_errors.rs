@@ -52,7 +52,7 @@ const KEYS_FILE: &str = "keys.txt";
 /// Worded as the Emulators screen and the import sheet put it
 /// (`refusal` in mod.rs). Never where a key comes from.
 const NO_KEY: &str = "Cemu couldn't read this disc image because its key isn't among the keys you added. \
-                      Add this disc's key under Emulators, Cemu, then start the game again.";
+                      Add this disc's key in Settings, under Emulators, then start the game again.";
 const UNREAD: &str = "Cemu couldn't start the game.";
 
 /// Vulkan wouldn't start on this PC, and Cemu ends once it has said so
