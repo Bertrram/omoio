@@ -63,6 +63,7 @@
 //! until it has had three right ones (`HIDAPI_DriverPS4_IsPacketValid`,
 //! `SDL_hidapi_ps4.c` lines 1224 to 1236), and so does this.
 
+use crate::core::pad_state::Pushed;
 use std::time::Instant;
 
 pub const SONY: u16 = 0x054C;
@@ -98,6 +99,7 @@ pub fn reads(vendor: Option<u16>, product: Option<u16>) -> Option<u16> {
 #[derive(Debug, Clone, PartialEq)]
 struct Report {
     held: Vec<&'static str>,
+    pushed: Pushed,
     full: bool,
 }
 
@@ -164,6 +166,19 @@ fn held_in(sticks: [u8; 4], buttons: [u8; 3], triggers: [u8; 2]) -> Vec<&'static
     held
 }
 
+/// How far the same sticks and triggers are pushed, up counted upwards. A
+/// trigger that only says it is pulled counts as all the way, as in
+/// `held_in`.
+fn pushed_in(sticks: [u8; 4], buttons: [u8; 3], triggers: [u8; 2]) -> Pushed {
+    // 128 is the middle, with one step more below it than above.
+    let across = |value: u8| (f32::from(value) - 128.0) / if value >= 128 { 127.0 } else { 128.0 };
+    let pulled = |value: u8, bit: u8| if value == 0 && buttons[1] & bit != 0 { 1.0 } else { f32::from(value) / 255.0 };
+    Pushed {
+        sticks: [across(sticks[0]), -across(sticks[1]), across(sticks[2]), -across(sticks[3])],
+        triggers: [pulled(triggers[0], 0x04), pulled(triggers[1], 0x08)],
+    }
+}
+
 /// The CRC-32 SDL and RPCS3 check a Bluetooth report with, the one zlib
 /// computes, carried on from `crc` (`SDL_crc32`, `src/stdlib/SDL_crc32.c`,
 /// release-3.4.0).
@@ -225,6 +240,7 @@ impl Decoder {
             };
             Some(Report {
                 held: held_in(sticks, buttons, triggers),
+                pushed: pushed_in(sticks, buttons, triggers),
                 full: false,
             })
         };
@@ -293,6 +309,8 @@ pub fn buttons(held: &[&'static str]) -> Vec<&'static str> {
 pub struct Heard {
     /// What is held, by place.
     pub held: Vec<&'static str>,
+    /// How far its sticks and triggers are pushed.
+    pub pushed: Pushed,
     /// Whether it came in a full report over Bluetooth, which gilrs can't
     /// read.
     pub full: bool,
@@ -314,6 +332,7 @@ impl Heard {
         };
         Heard {
             held: report.held,
+            pushed: report.pushed,
             full: report.full,
             at: now,
             changes,
@@ -653,6 +672,18 @@ mod tests {
     }
 
     #[test]
+    fn sticks_and_triggers_are_read_all_the_way() {
+        let pushed = |sticks, bits, triggers| {
+            read(Model::DualSense, &dualsense_full(sticks, [0x08, bits, 0], triggers)).unwrap().pushed
+        };
+        assert_eq!(pushed(REST_STICKS, 0, [0, 0]), Pushed::default());
+        assert_eq!(pushed([0xFF, 0x00, 0x00, 0xFF], 0, [255, 51]).sticks, [1.0, 1.0, -1.0, -1.0]);
+        assert_eq!(pushed([0xC0, 0x80, 0x80, 0x40], 0, [255, 51]).triggers, [1.0, 0.2]);
+        assert_eq!(pushed([0x80, 0x80, 0x40, 0x40], 0, [0, 0]).sticks, [0.0, 0.0, -0.5, 0.5]);
+        assert_eq!(pushed(REST_STICKS, 0x0C, [0, 0]).triggers, [1.0, 1.0], "triggers that only say they are pulled");
+    }
+
+    #[test]
     fn the_simple_and_full_dualsense_layouts_are_told_apart() {
         // The same bytes after the id: a simple report reads byte 5 as
         // buttons, a full one as the left trigger.
@@ -732,7 +763,7 @@ mod tests {
     fn changes_are_counted_by_the_buttons_alone() {
         let start = Instant::now();
         let later = start + std::time::Duration::from_millis(30);
-        let report = |held: Vec<&'static str>| Report { held, full: true };
+        let report = |held: Vec<&'static str>| Report { held, pushed: Pushed::default(), full: true };
         let first = Heard::after(None, report(vec![]), start);
         assert_eq!((first.changes, first.changed), (0, start));
         let stick = Heard::after(Some(&first), report(vec!["LS X+"]), later);
