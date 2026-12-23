@@ -117,6 +117,8 @@ struct Group {
     /// The repair packet's count and XOR.
     repair: Option<Repair>,
     mended: bool,
+    /// Something of it came since the last asking.
+    arriving: bool,
 }
 
 impl Mender {
@@ -134,6 +136,7 @@ impl Mender {
             return if repair { Vec::new() } else { vec![inside.to_vec()] };
         };
         let group = self.groups.entry(at).or_default();
+        group.arriving = true;
         let mut out = Vec::new();
         if repair {
             if group.repair.is_none() {
@@ -157,18 +160,22 @@ impl Mender {
 
     /// What came and what didn't since this was last asked. A packet counts
     /// as lost when its group still misses it at the second asking after the
-    /// group's turn, so one that is late isn't taken for lost.
+    /// group's turn and nothing of the group came in between, so one that is
+    /// late isn't taken for lost. A group's repair packet goes out after the
+    /// whole picture, which on a narrow line may take longer than that.
     pub fn count(&mut self) -> Count {
         if let Some(newest) = self.newest {
-            for at in self.counted..self.before {
-                match self.groups.get(&at) {
+            while self.counted < self.before {
+                match self.groups.get(&self.counted) {
+                    Some(group) if group.arriving => break,
                     Some(group) => group.count(&mut self.tally),
                     // Nothing says how many it had, so it is one.
                     None => self.tally.lost = self.tally.lost.saturating_add(1),
                 }
+                self.counted += 1;
             }
-            self.counted = self.counted.max(self.before);
             self.before = newest;
+            self.groups.values_mut().for_each(|group| group.arriving = false);
         }
         std::mem::take(&mut self.tally)
     }
@@ -329,6 +336,31 @@ mod tests {
         // The lost ones are repair packets, packets alone and two of a group.
         assert!(total.mended > total.lost, "{total:?}");
         assert_eq!(mender.count(), Count::default());
+    }
+
+    /// A whole picture on a line of 4 Mbit/s, which it takes 160 ms to cross.
+    /// Nothing is lost.
+    #[test]
+    fn a_picture_that_takes_long_to_come_isnt_taken_for_lost() {
+        let mut random = Chance(3);
+        let (mut guard, mut mender) = (Guard::default(), Mender::default());
+        let (mut total, mut sent) = (Count::default(), 0);
+        let mut add = |count: Count| total = Count { received: total.received + count.received, mended: total.mended + count.mended, lost: total.lost + count.lost };
+        for turn in 0..200 {
+            let packets = frame(&mut random, if turn % 5 == 0 { 70 } else { 5 });
+            for packet in &guard.frame(packets, 10) {
+                sent += 1;
+                mender.take(packet);
+                // A report each 100 ms, which is 40 of these, wherever in a
+                // picture that falls.
+                if sent % 40 == 0 {
+                    add(mender.count());
+                }
+            }
+        }
+        (0..4).for_each(|_| add(mender.count()));
+        // The newest group waits for the one after it.
+        assert_eq!(total, Count { received: sent - 6, mended: 0, lost: 0 });
     }
 
     #[test]
