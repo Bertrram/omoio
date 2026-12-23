@@ -39,7 +39,7 @@ use crate::core::picture::{Picture, Screen};
 /// A comment, which RPCS3's reader (yaml-cpp) passes over.
 const FROM_DATABASE: &str = "# From RPCS3's settings database: ";
 
-const RESOLUTION: &str = "Video\nResolution Scale";
+pub const RESOLUTION: &str = "Video\nResolution Scale";
 
 struct Curated {
     section: &'static str,
@@ -219,8 +219,11 @@ pub fn read(app: &AppHandle, title_id: &str) -> Chosen {
 /// second is `None` for a file without the note, one RPCS3 or an Omoio before
 /// 0.5.0 wrote, where everything counts as chosen.
 fn split(text: &str) -> (Chosen, Option<Chosen>) {
-    let copied: Option<Chosen> =
-        text.lines().find_map(|line| line.strip_prefix(FROM_DATABASE)).and_then(|note| serde_json::from_str(note).ok());
+    // 0.4.0 took the note for a setting and quoted it.
+    let copied: Option<Chosen> = text
+        .lines()
+        .find_map(|line| line.strip_prefix(FROM_DATABASE))
+        .and_then(|note| serde_json::from_str(note).or_else(|_| serde_json::from_str(&unquote(note))).ok());
     let mut chosen: Chosen = entries(text).into_iter().chain(lists(text)).collect();
     if let Some(copied) = &copied {
         chosen.retain(|key, value| copied.get(key) != Some(value));
@@ -411,6 +414,29 @@ mod tests {
 
     fn chosen(pairs: &[(&str, &str)]) -> Chosen {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    /// What 0.4.0 makes of a file of ours when a setting is saved there: the
+    /// note quoted, as any value was, and the lists gone.
+    #[test]
+    fn a_note_that_0_4_0_quoted_is_still_read() {
+        let database = chosen(&[
+            ("Core\nPPU Threads", "2"),
+            ("Core\nLibraries Control", "\n    - libvdec.sprx:lle"),
+            ("Video\nRenderer", "Vulkan"),
+        ]);
+        let own = chosen(&[("Video\nResolution Scale", "150")]);
+        let ours = joined(database.clone(), &own).unwrap();
+        let theirs: String = ours
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("- "))
+            .map(|line| match line.strip_prefix(FROM_DATABASE) {
+                Some(note) => format!("{FROM_DATABASE}{}\n", quote_if_needed(note)),
+                None => format!("{line}\n"),
+            })
+            .collect();
+        assert_ne!(ours, theirs);
+        assert_eq!(split(&theirs), (own, Some(database)));
     }
 
     #[test]
