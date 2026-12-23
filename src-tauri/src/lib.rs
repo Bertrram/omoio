@@ -21,6 +21,7 @@ mod prepared_graphics;
 pub mod import;
 mod import_room;
 mod net;
+mod pad_battery;
 mod pads;
 mod figure_pictures;
 mod fps_counter;
@@ -335,6 +336,7 @@ pub fn run() {
             commands::set_show_skylanders,
             commands::shows_skylanders,
             commands::pads_connected,
+            pad_battery::pad_batteries,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {

@@ -27,6 +27,7 @@ import {
   showsSkylanders,
 } from "./api";
 import { playAsked, renderBigPicture, sayOverBigPicture } from "./bigpicture/bigPicture";
+import { watchPadBatteries } from "./components/padBattery";
 import { showButtonsAs } from "./components/padNames";
 import { dropFirstStart, noticeStarting, showPlayingNote } from "./components/playingBar";
 import { openSetupIfNeeded } from "./components/setupSheet";
@@ -324,6 +325,8 @@ void openSetupIfNeeded()
   .then(() => showWhatsNewOnce(sayOverBigPicture))
   .catch((err) => console.warn("Couldn't show what's new:", err))
   .then(() => updateEmulatorsInBackground());
+
+watchPadBatteries();
 
 // Dragging a game onto the window imports it, the same as the Import button.
 void watchForDroppedGames();

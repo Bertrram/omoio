@@ -142,6 +142,8 @@ let quitting = false;
 let source: Source = "pad";
 let family: PadFamily | null = null;
 let pads: Pad[] = [];
+/// The names of the pads low on battery.
+let lowPads: string[] = [];
 let startInBigPicture = false;
 /// The console the library is narrowed to. Read it with `onlyConsole`.
 let libraryConsole: Console | "" = "";
@@ -363,6 +365,14 @@ function say(text: string): void {
   toast.classList.add("on");
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => toast.classList.remove("on"), 5000);
+}
+
+/// Marks the pads low on battery at the top, and says what is new of them.
+export function batteriesInBigPicture(low: string[], words: string): void {
+  lowPads = low;
+  if (!showing) return;
+  drawPadBadge();
+  if (words) say(words);
 }
 
 /// Said over whatever Big Picture shows, once it is up.
@@ -859,7 +869,11 @@ function tick(): void {
 /// Which pads are plugged in, in the corner, as a console shows it.
 function drawPadBadge(): void {
   padBadge.classList.toggle("none", pads.length === 0);
-  padBadge.innerHTML = icon("gamepad-2");
+  // Which one it is was said as it came up.
+  const low = lowPads.length > 0;
+  padBadge.classList.toggle("low", low);
+  padBadge.innerHTML = icon(low ? "battery-low" : "gamepad-2");
+  if (low) return padBadge.append(h("span", "", "Low battery"));
   padBadge.append(
     h("span", "", pads.length === 0 ? "No controller" : pads.length === 1 ? pads[0].name : `${pads.length} controllers`)
   );

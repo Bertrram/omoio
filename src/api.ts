@@ -1213,6 +1213,12 @@ export function padsHeld(): Promise<string[]> {
 }
 
 /// The pads plugged in right now.
+/// The pads low on battery by name, and those of them not told of before.
+/// Only Xbox-style ones say.
+export function padBatteries(): Promise<{ low: string[]; news: string[] }> {
+  return invoke("pad_batteries");
+}
+
 export function padsConnected(): Promise<Pad[]> {
   return invoke("pads_connected");
 }

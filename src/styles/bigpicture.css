@@ -1008,6 +1008,9 @@ body.bp-on .bp {
   height: 1.45em;
   color: var(--go);
 }
+.bp-pad.low svg {
+  color: var(--warn);
+}
 .bp-pad.none svg {
   color: var(--dim);
 }
