@@ -477,6 +477,7 @@ export interface Settings {
   /// Copy a game's saves each time it was played.
   copy_saves_after_play: boolean;
   show_fps: boolean;
+  big_picture_text: BigPictureText;
   /// Look for and download new versions of Omoio without being asked.
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
@@ -519,6 +520,13 @@ export function whatsNewSeen(): Promise<void> {
 
 export function setStartFullscreen(on: boolean): Promise<void> {
   return invoke("set_start_fullscreen", { on });
+}
+
+/// How large Big Picture is drawn. Anything else is "standard".
+export type BigPictureText = "standard" | "large" | "larger";
+
+export function setBigPictureText(size: BigPictureText): Promise<void> {
+  return invoke("set_big_picture_text", { size });
 }
 
 export function setStartInBigPicture(on: boolean): Promise<void> {

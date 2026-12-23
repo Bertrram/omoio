@@ -20,6 +20,10 @@ pub struct Settings {
     /// Copy a game's saves each time it was played (auto_saves.rs).
     #[serde(default = "on")]
     pub copy_saves_after_play: bool,
+    /// How large Big Picture is drawn: "standard", "large" or "larger".
+    /// Anything else is shown as standard.
+    #[serde(default = "default_big_picture_text")]
+    pub big_picture_text: String,
     /// The emulators' own counter of frames a second over every game
     /// (fps_counter.rs).
     #[serde(default)]
@@ -189,6 +193,10 @@ fn default_keep_sessions() -> usize {
     20
 }
 
+fn default_big_picture_text() -> String {
+    "standard".to_string()
+}
+
 fn default_portal_button() -> String {
     "Guide".to_string()
 }
@@ -200,6 +208,7 @@ impl Default for Settings {
             start_fullscreen: false,
             start_in_big_picture: false,
             copy_saves_after_play: true,
+            big_picture_text: default_big_picture_text(),
             show_fps: false,
             fps_kept: Default::default(),
             auto_update: true,
@@ -306,6 +315,7 @@ mod tests {
             start_fullscreen: true,
             start_in_big_picture: true,
             copy_saves_after_play: false,
+            big_picture_text: "larger".to_string(),
             show_fps: true,
             fps_kept: [("rpcs3".to_string(), "Medium".to_string())].into(),
             auto_update: false,
@@ -349,6 +359,7 @@ mod tests {
         assert!(loaded.start_in_big_picture);
         assert!(!loaded.copy_saves_after_play);
         assert_eq!(loaded.window, settings.window);
+        assert_eq!(loaded.big_picture_text, "larger");
         assert_eq!(loaded.seen_version.as_deref(), Some("0.5.0"));
         assert!(loaded.show_fps);
         assert_eq!(loaded.fps_kept["rpcs3"], "Medium");

@@ -1,6 +1,8 @@
 /// What every Big Picture screen is built from, and what a screen may ask of
 /// Big Picture around it.
 
+import type { BigPictureText } from "../api";
+
 export type Section = "home" | "library" | "settings";
 
 export interface Screen {
@@ -56,6 +58,8 @@ export interface Kit {
   /// pad. Null if none came.
   record(title: string, text: string, device?: string): Promise<string | null>;
   say(text: string): void;
+  /// Draws all of Big Picture at another text size.
+  resize(size: BigPictureText): void;
 }
 
 export function h<K extends keyof HTMLElementTagNameMap>(

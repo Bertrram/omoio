@@ -796,6 +796,9 @@ const kit: Kit = {
   pick,
   record,
   say,
+  resize: (size) => {
+    root.dataset.text = size;
+  },
 };
 
 // ---- starting a game ----
@@ -1452,6 +1455,7 @@ async function arrive(): Promise<void> {
   const { bigPicture: on, playing, suspended } = store.get();
   if (!on) return;
   startInBigPicture = settings?.start_in_big_picture ?? false;
+  root.dataset.text = settings?.big_picture_text;
   showButtonsAs(settings?.buttons_shown_as);
   stack.length = 0;
   stack.push(home());

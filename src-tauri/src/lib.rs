@@ -326,6 +326,7 @@ pub fn run() {
             commands::set_big_picture,
             commands::resume_game,
             commands::set_start_in_big_picture,
+            commands::set_big_picture_text,
             commands::set_hide_menu_from_capture,
             commands::set_toy_guide_seen,
             commands::set_auto_update,

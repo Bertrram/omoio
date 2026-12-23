@@ -275,6 +275,11 @@ pub fn set_show_fps(app: AppHandle, on: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn set_big_picture_text(app: AppHandle, size: String) -> Result<(), String> {
+    Settings::edit(&settings_path(&app)?, |settings| settings.big_picture_text = size)
+}
+
+#[tauri::command]
 pub fn set_start_in_big_picture(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
     Settings::edit(&file, |settings| settings.start_in_big_picture = on)

@@ -18,12 +18,18 @@ body.bp-on .shell {
   overflow: hidden;
   background: var(--void);
   color: var(--ink);
-  font-size: clamp(14px, 1.05vw, 30px);
+  font-size: calc(clamp(14px, 1.05vw, 30px) * var(--bp-text));
   line-height: 1.35;
   user-select: none;
 }
 body.bp-on .bp {
   display: flex;
+}
+.bp[data-text="large"] {
+  --bp-text: var(--bp-text-large);
+}
+.bp[data-text="larger"] {
+  --bp-text: var(--bp-text-larger);
 }
 /* The highlight is drawn by Big Picture itself, for pad, keyboard and mouse
    alike, so the browser's own ring would only double it. */
@@ -282,7 +288,7 @@ body.bp-on .bp {
   color: var(--ink);
 }
 .bp-tile-meta {
-  font-size: max(14px, 0.8em);
+  font-size: max(14px * var(--bp-text), 0.8em);
   color: var(--mute);
   white-space: nowrap;
   overflow: hidden;
@@ -301,7 +307,7 @@ body.bp-on .bp {
   border-radius: calc(var(--bp-r) * 0.6);
   background: var(--glass);
   backdrop-filter: blur(8px);
-  font-size: max(14px, 0.7em);
+  font-size: max(14px * var(--bp-text), 0.7em);
   font-weight: 750;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -319,7 +325,7 @@ body.bp-on .bp {
   right: 0.6em;
   padding: 0.25em 0.6em;
   border-radius: calc(var(--bp-r) * 0.6);
-  font-size: max(14px, 0.7em);
+  font-size: max(14px * var(--bp-text), 0.7em);
   font-weight: 750;
   letter-spacing: 0.08em;
 }
@@ -417,7 +423,7 @@ body.bp-on .bp {
   min-width: 0;
 }
 .bp-now-label {
-  font-size: max(14px, 0.75em);
+  font-size: max(14px * var(--bp-text), 0.75em);
   font-weight: 750;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -464,7 +470,7 @@ body.bp-on .bp {
 }
 .bp-btn-count {
   font-family: var(--mono);
-  font-size: max(14px, 0.82em);
+  font-size: max(14px * var(--bp-text), 0.82em);
   opacity: 0.72;
 }
 .bp-btn.big {
@@ -545,7 +551,8 @@ body.bp-on .bp {
 .bp-page {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  align-content: center;
+  /* From the top once it is taller than the screen, which would cut it. */
+  align-content: safe center;
   align-items: center;
   gap: 3.2em;
   padding: 0.5em var(--gutter) 2em;
@@ -580,7 +587,7 @@ body.bp-on .bp {
 }
 .bp-mono {
   font-family: var(--mono);
-  font-size: max(14px, 0.88em);
+  font-size: max(14px * var(--bp-text), 0.88em);
   font-weight: 500;
 }
 .bp-page-info .bp-page-title {
@@ -620,7 +627,7 @@ body.bp-on .bp {
   padding: 0.2em 0.75em;
   border: 1px solid var(--line2);
   border-radius: 999px;
-  font-size: max(14px, 0.85em);
+  font-size: max(14px * var(--bp-text), 0.85em);
   font-weight: 700;
   color: var(--mute);
 }
@@ -695,7 +702,7 @@ body.bp-on .bp {
   background: color-mix(in srgb, var(--ink) 14%, transparent);
   color: var(--ink);
   font: inherit;
-  font-size: max(14px, 0.82em);
+  font-size: max(14px * var(--bp-text), 0.82em);
   font-weight: 750;
 }
 .bp-key svg {
@@ -1055,7 +1062,7 @@ body.bp-on .bp {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: max(14px, 0.82em);
+  font-size: max(14px * var(--bp-text), 0.82em);
   color: var(--mute);
 }
 .bp-card.focused {
@@ -1085,7 +1092,7 @@ body.bp-on .bp {
 }
 .bp-list-h {
   margin: 1.5em 0 0.45em;
-  font-size: max(14px, 0.78em);
+  font-size: max(14px * var(--bp-text), 0.78em);
   font-weight: 750;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1129,7 +1136,7 @@ body.bp-on .bp {
   font-weight: 650;
 }
 .bp-row-hint {
-  font-size: max(14px, 0.82em);
+  font-size: max(14px * var(--bp-text), 0.82em);
   line-height: 1.4;
   color: var(--mute);
 }
@@ -1337,7 +1344,7 @@ body.bp-on .bp {
   border-radius: var(--bp-r);
 }
 .bp .sky-element {
-  font-size: max(14px, 0.9em);
+  font-size: max(14px * var(--bp-text), 0.9em);
   font-weight: 600;
 }
 .bp-figs {
@@ -1405,7 +1412,7 @@ body.bp-on .bp {
   transform: translate(-50%, -50%);
 }
 .bp-fig-label {
-  font-size: max(14px, 0.75em);
+  font-size: max(14px * var(--bp-text), 0.75em);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1460,7 +1467,7 @@ body.bp-on .bp {
 }
 .bp-figure .path-names,
 .bp-figure .path-said {
-  font-size: max(14px, 0.85em);
+  font-size: max(14px * var(--bp-text), 0.85em);
 }
 
 /* How far a game's trophies are, under the page's title. */
@@ -1664,7 +1671,7 @@ body.bp-on .bp {
   transform: scale(0.97);
 }
 .bp-padpage .pad-console {
-  font-size: max(14px, 0.78em);
+  font-size: max(14px * var(--bp-text), 0.78em);
   font-weight: 500;
   color: var(--mute);
 }
@@ -1676,7 +1683,7 @@ body.bp-on .bp {
   height: 1.75em;
   padding: 0 0.5em;
   border-radius: 0.45em;
-  font-size: max(14px, 0.85em);
+  font-size: max(14px * var(--bp-text), 0.85em);
 }
 .bp .cap svg {
   width: 1em;

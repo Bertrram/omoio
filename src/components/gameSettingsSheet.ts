@@ -288,6 +288,7 @@ export async function openGameSettings(
           })
     );
     frames.right.querySelector(".switch")?.setAttribute("aria-label", SIXTY);
+    frames.row.classList.add("frames");
     sheet.appendChild(frames.row);
   }
 

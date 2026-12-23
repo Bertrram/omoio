@@ -22,6 +22,7 @@ import {
   onSavesCopied,
   refreshCommunity,
   restoreSaves,
+  setBigPictureText,
   setButtonsShownAs,
   setCopySavesAfterPlay,
   setCovers,
@@ -38,6 +39,7 @@ import {
   settingsToCome,
   EMULATOR_OF,
   type Account,
+  type BigPictureText,
   type ControllerView,
   type EmulatorVersion,
   type Game,
@@ -85,6 +87,12 @@ const TOY_MENUS: { toy: Toy; label: string; short: string; opens: string }[] = [
   { toy: "skylanders", label: "Skylanders portal menu", short: "portal", opens: "the portal menu during a Skylanders game" },
   { toy: "infinity", label: "Disney Infinity base menu", short: "base", opens: "the base menu during a Disney Infinity game" },
   { toy: "toypad", label: "LEGO Dimensions Toy Pad menu", short: "Toy Pad", opens: "the Toy Pad menu during a LEGO Dimensions game" },
+];
+
+const TEXT_SIZES: Choice[] = [
+  { value: "standard", label: "Standard" },
+  { value: "large", label: "Large" },
+  { value: "larger", label: "Larger" },
 ];
 
 /// "a", "a and b", "a, b and c".
@@ -238,6 +246,24 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           settings.start_in_big_picture = next;
         },
         "Starts on this screen, for a PC under a TV."
+      ),
+      row(
+        "gen:text",
+        "Text size",
+        (TEXT_SIZES.find((size) => size.value === settings.big_picture_text) ?? TEXT_SIZES[0]).label,
+        async () => {
+          const picked = await kit.pick("Text size", TEXT_SIZES, settings.big_picture_text);
+          if (picked === null || picked === settings.big_picture_text) return;
+          try {
+            await setBigPictureText(picked as BigPictureText);
+            settings.big_picture_text = picked as BigPictureText;
+            kit.resize(settings.big_picture_text);
+          } catch (err) {
+            kit.say(problem(err, "Couldn't save that setting."));
+          }
+          kit.redraw(screen);
+        },
+        "For a small screen, or a TV far away."
       )
     );
 

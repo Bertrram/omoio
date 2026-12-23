@@ -3509,6 +3509,12 @@ body:has(.emu-updating) .omoio-update {
   mask: center / contain no-repeat;
 }
 
+/* ---------- a game's settings ---------- */
+
+.setting.frames .cfg-v {
+  white-space: nowrap;
+}
+
 /* ---------- the import sheet ---------- */
 
 .sheet-p .short {
