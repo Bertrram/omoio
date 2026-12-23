@@ -97,7 +97,7 @@ impl Request<'_> {
             Request::Reply(locked) => (REPLY, &[*locked]),
             Request::End(why) => (8, &[&[*why as u8]]),
         };
-        [&MARK[..], &[VERSION, kind], ticket].into_iter().chain(fields.iter().copied()).flatten().copied().collect()
+        [MARK.as_slice(), &[VERSION, kind], ticket].into_iter().chain(fields.iter().copied()).flatten().copied().collect()
     }
 }
 

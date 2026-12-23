@@ -169,7 +169,7 @@ mod tests {
         let pad = FriendPad::default();
         let now = Instant::now();
         pad.hear(&write(&holding(1), false, 1), now);
-        assert_eq!(pad.state(now + Duration::from_millis(249)), holding(1));
+        assert_eq!(pad.state(now + SILENCE - Duration::from_millis(1)), holding(1));
         assert_eq!(pad.state(now + SILENCE), PadState::rest());
         let back = now + Duration::from_millis(400);
         pad.hear(&write(&holding(1), false, 2), back);
