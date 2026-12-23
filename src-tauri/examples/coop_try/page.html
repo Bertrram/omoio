@@ -170,6 +170,8 @@ certificate.then((made) => say('fingerprint', { hex: made.getFingerprints()[0].v
 // The words, as in src/core/coop/words.rs.
 const said = (word) => { if (ctl?.readyState === 'open') ctl.send(JSON.stringify(word)); };
 const pings = [], pongs = [];
+// Whether the host is another PC, whose clock is known by its pongs alone.
+let far = false;
 let asks = 0;
 const ping = () => said({ t: 'ping', n: asks++, at: Math.round(performance.now() * 1000) });
 setInterval(ping, 1000);
@@ -180,6 +182,7 @@ function hear(word) {
     pongs.push(trip);
     pings.push([trip, word.host_at / 1000 - (now - trip / 2)]);
     if (pings.length > 10) pings.shift();
+    if (far) offset = hostClock();
   } else if (word.t === 'version') figureCame(word);
 }
 const hostClock = () => pings.length ? pings.reduce((best, one) => (one[0] < best[0] ? one : best))[1] : null;
@@ -306,6 +309,46 @@ function seen(now, { height, expectedDisplayTime }) {
   }
 }
 video.requestVideoFrameCallback(seen);
+
+const stats = async (type, kind) => [...((await pc?.getStats())?.values() ?? [])].find((one) => one.type === type && one.kind === kind) ?? {};
+
+// The same as `measure` with the host on another PC, told every ten seconds
+// for as long as it lasts, over every new connection.
+async function watch() {
+  while (hostClock() === null) await sleep(100);
+  [far, offset] = [true, hostClock()];
+  const lists = { pictures, presses, beeps, pads: sentPads, pongs, backs };
+  const take = () => Object.fromEntries(Object.entries(lists).map(([name, list]) => [name, list.splice(0)]));
+  take();
+  [measuring, spoiled] = [true, 0];
+  (async () => {
+    for (;;) {
+      await sleep(400 + Math.random() * 300);
+      if (holds) continue;
+      pressedAt = performance.now();
+      hold(true);
+      await sleep(200);
+      hold(false);
+      pressedAt = null;
+    }
+  })();
+  let [last, before, beforeSound] = [pc, await stats('inbound-rtp', 'video'), await stats('inbound-rtp', 'audio')], from = performance.now(), figuresSent = 0;
+  for (;;) {
+    for (let second = 0; second < 10; second++) {
+      await sleep(1000);
+      if (ctl?.readyState === 'open') { sendFigure(); figuresSent++; }
+    }
+    const now = await stats('inbound-rtp', 'video'), sound = await stats('inbound-rtp', 'audio');
+    if (pc !== last) [last, before, beforeSound] = [pc, {}, {}];
+    const change = (name) => (now[name] ?? 0) - (before[name] ?? 0), heard = (name) => (sound[name] ?? 0) - (beforeSound[name] ?? 0);
+    say('measured', { ...take(), from: from + offset, to: performance.now() + offset, height: now.frameHeight, decoder: now.decoderImplementation, colours, spoiled, figuresSent,
+      bytes: change('bytesReceived'), received: change('framesReceived'), decoded: change('framesDecoded'), dropped: change('framesDropped'), freezes: change('freezeCount'),
+      asked: change('pliCount'), nacks: change('nackCount'), keys: change('keyFramesDecoded'), packets: change('packetsReceived'), packetsLost: change('packetsLost'),
+      decodeMs: change('totalDecodeTime') * 1000, held: change('jitterBufferDelay') * 1000, emitted: change('jitterBufferEmittedCount'),
+      soundHeld: heard('jitterBufferDelay') * 1000, soundEmitted: heard('jitterBufferEmittedCount'), soundMadeUp: heard('concealedSamples'), soundSamples: heard('totalSamplesReceived') });
+    [before, beforeSound, from, figuresSent, spoiled] = [now, sound, performance.now(), 0, 0];
+  }
+}
 
 async function measure(seconds) {
   const trips = [];
