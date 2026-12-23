@@ -97,16 +97,22 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
   if (mode === "unboxing") draft.falls = "rests";
   if (mode === "one_element") draft.falls = "nothing";
   if (code) Object.assign(draft, { team: code.team, falls: code.falls, minutes: code.minutes, players: code.players, element: code.element });
-  let at = 0;
+  /// The word picked, by what it settles: changing one can take another out
+  /// of the sentence, which would move the rest along.
+  let picked: Choice["key"] | null = null;
 
   /// A friend's code settles everything but who picks, whose figures, where
   /// that changes nobody drawn, and guests.
   const settled = ({ key }: Choice) =>
     Boolean(code) && key !== "picks" && key !== "guests" && !(key === "own" && needsSaved(mode, draft) === null);
   const choices = () => sentence(mode, draft, facts).filter((each): each is Choice => typeof each !== "string" && !settled(each));
+  /// The first word, while none is picked or the picked one has left.
+  const at = (words = choices()) => Math.max(0, words.findIndex((each) => each.key === picked));
   const step = (by: number) => {
-    const each = choices()[at];
+    const words = choices();
+    const each = words[at(words)];
     if (!each) return;
+    picked = each.key;
     const now = each.options.findIndex((option) => option.words === each.now);
     each.options[(now + by + each.options.length) % each.options.length].pick(draft);
     // A larger team can need more saved ones than there are.
@@ -155,7 +161,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     element: parts.element,
     refresh() {
       const text = node("p", "modes-sentence");
-      let index = 0;
+      const selected = choices()[at()]?.key;
       for (const each of sentence(mode, draft, facts)) {
         if (typeof each === "string") {
           // A full stop sits against the word before it.
@@ -168,12 +174,11 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
           text.append(node("b", "", each.now));
           continue;
         }
-        const own = index++;
-        const word = node("button", own === at ? "modes-word sel" : "modes-word", each.now);
+        const word = node("button", each.key === selected ? "modes-word sel" : "modes-word", each.now);
         word.onpointerdown = (event) => {
           if (event.button !== 0) return;
           event.preventDefault();
-          at = own;
+          picked = each.key;
           step(1);
         };
         text.appendChild(word);
@@ -203,9 +208,9 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     },
     press(input) {
       const move = MOVES[input];
-      const last = choices().length - 1;
-      if (move === "left") at = Math.max(0, at - 1);
-      else if (move === "right") at = Math.min(last, at + 1);
+      const words = choices();
+      if (move === "left") picked = words[Math.max(0, at(words) - 1)]?.key ?? null;
+      else if (move === "right") picked = words[Math.min(words.length - 1, at(words) + 1)]?.key ?? null;
       else if (move === "up") return step(1);
       else if (move === "down") return step(-1);
       else if (input === "South") return void act(begin);
