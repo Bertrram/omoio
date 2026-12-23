@@ -30,7 +30,7 @@ export const RAIL: [string, Entry[]][] = [
         label: "Controllers",
         icon: "gamepad-2",
         hint: "Who plays with what, and what each button does",
-        words: "pad gamepad joystick buttons vibration layout mapping keyboard mouse player xbox playstation nintendo shown as home menu steam",
+        words: "pad gamepad joystick buttons vibration layout mapping keyboard mouse speed sensitivity aim player xbox playstation nintendo shown as home menu steam",
       },
       {
         view: "emulators",

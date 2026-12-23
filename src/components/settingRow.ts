@@ -15,9 +15,11 @@ export function factRow(label: string, facts: string): SettingRow {
   return made;
 }
 
-export function row(label: string, hint = ""): SettingRow {
+/// `words` are others people search Settings for it by.
+export function row(label: string, hint = "", words = ""): SettingRow {
   const row = document.createElement("div");
   row.className = "setting";
+  if (words) row.dataset.words = words;
   row.innerHTML = `
     <div>
       <div class="setting-k"></div>
