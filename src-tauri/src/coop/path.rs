@@ -96,6 +96,14 @@ const FASTER: u64 = 4;
 /// other at sixteen addresses each send 700 at first, and 200 in play.
 const SIGNED: u32 = 1_000;
 
+/// How many of WebRTC's encrypted packets are kept to be sent again after a
+/// cut, and the longest cut after which they are of use: a new connection is
+/// made after a longer one.
+const KEPT: usize = 16;
+const KEPT_FOR: Duration = Duration::from_secs(5);
+/// What such a packet begins with (RFC 7983).
+pub(super) const DTLS: std::ops::RangeInclusive<u8> = 20..=63;
+
 /// The most frames that wait to be sent.
 const WAITING: usize = 32;
 
@@ -137,6 +145,7 @@ struct Shared {
     waiting: Condvar,
     kbps: AtomicU32,
     take: Mutex<Option<Take>>,
+    kept: Mutex<VecDeque<(Instant, Vec<u8>)>>,
     says: Says,
     stop: AtomicBool,
 }
@@ -268,6 +277,7 @@ impl Path {
             waiting: Condvar::new(),
             kbps: AtomicU32::new(Rate::new(place).total_kbps()),
             take: Mutex::new(None),
+            kept: Mutex::default(),
             says,
             stop: AtomicBool::new(false),
         });
@@ -345,6 +355,13 @@ impl Path {
 
     /// Sends one packet alone: sound, the pad, or one of WebRTC's own.
     pub fn send(&self, packet: &[u8]) {
+        if packet.first().is_some_and(|first| DTLS.contains(first)) {
+            let mut kept = hold(&self.shared.kept);
+            if kept.len() >= KEPT {
+                kept.pop_front();
+            }
+            kept.push_back((Instant::now(), packet.to_vec()));
+        }
         let way = self.shared.now().way();
         if let Some(way) = way {
             self.shared.send_alone(packet, way);
@@ -559,13 +576,29 @@ impl Shared {
     }
 
     fn see(&self, now: &mut Now) {
-        if now.seen_at.elapsed() >= QUIET {
+        let before = std::mem::replace(&mut now.seen_at, Instant::now());
+        let away = before.elapsed();
+        if away >= QUIET {
             now.counts_from = Instant::now() + CUT_COUNTS;
+            if let Some(route) = now.route.filter(|_| away < KEPT_FOR) {
+                self.send_again(route, before);
+            }
         }
-        now.seen_at = Instant::now();
         if !now.up {
             now.up = true;
             self.say(Heard::Up { rtt_us: now.rtt_us });
+        }
+    }
+
+    /// Sends what went out last while the way was gone. WebRTC says it again
+    /// too, but waits longer each time, and until it is through the pads and
+    /// words after it wait as well.
+    fn send_again(&self, to: SocketAddr, seen: Instant) {
+        for (at, packet) in hold(&self.kept).drain(..) {
+            // The last ones before the cut was noticed may be lost too.
+            if at + QUIET >= seen {
+                self.send_alone(&packet, to);
+            }
         }
     }
 
@@ -1327,6 +1360,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(Duration::from_millis(20));
+    }
+
+    /// WebRTC says a lost word again only after waiting, longer each time.
+    #[test]
+    fn what_was_said_while_the_way_was_gone_goes_again_as_soon_as_it_is_back() {
+        let two = two(port_only(false), port_only(false));
+        two.join();
+        two.friend.0.send(b"\x17long ago");
+        assert!(packet(&two.host.2).is_some());
+        std::thread::sleep(Duration::from_millis(400));
+        two.world.change(|way| way.cut = true);
+        std::thread::sleep(Duration::from_millis(500));
+        two.friend.0.send(b"\x80picture");
+        two.friend.0.send(b"\x17pad");
+        two.world.change(|way| way.cut = false);
+        let back = Instant::now();
+        assert_eq!(packet(&two.host.2), Some(b"\x17pad".to_vec()));
+        assert!(back.elapsed() < Duration::from_millis(400), "{:?}", back.elapsed());
+        assert_eq!(packet(&two.host.2), None, "once, and nothing from before the cut");
     }
 
     /// Sound and pads don't wait for a whole picture to be out.

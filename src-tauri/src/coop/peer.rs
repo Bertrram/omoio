@@ -34,7 +34,7 @@
 
 use super::capture::{go_first, View};
 use super::encode::Encoded;
-use super::path::Path;
+use super::path::{Path, DTLS};
 use crate::core::coop::code::Fingerprint;
 use crate::core::coop::packet::{PASS, UFRAG};
 use base64::prelude::{Engine, BASE64_STANDARD_NO_PAD};
@@ -163,9 +163,6 @@ const SOUND: u8 = 111;
 /// comes to 1,254 bytes, which every home connection carries whole.
 #[cfg(test)]
 const PACKET: usize = 1_200;
-
-/// What a packet of the encrypted channels begins with (RFC 7983).
-const DTLS: std::ops::RangeInclusive<u8> = 20..=63;
 
 /// A piece of a picture that was lost and is sent again goes twice, this far
 /// apart so that no short run of losses takes both. Asking once more takes the
