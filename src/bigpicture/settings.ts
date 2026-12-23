@@ -541,9 +541,13 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
               text: `${game.title} goes back to ${known.emulator}'s own settings.`,
               confirm: "Put back",
               run: async () => {
-                await setGameSettings(game.title_id, {});
-                known.chosen = {};
-                store.setGames(await listGames());
+                try {
+                  await setGameSettings(game.title_id, {});
+                  known.chosen = {};
+                  store.setGames(await listGames());
+                } catch (err) {
+                  kit.say(problem(err, "Couldn't put the settings back."));
+                }
                 kit.redraw(screen);
               },
             })

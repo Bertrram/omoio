@@ -331,11 +331,7 @@ export async function openGameSettings(
   const reset = document.createElement("button");
   reset.className = "btn ghost";
   reset.textContent = "Reset all";
-  reset.onclick = async () => {
-    await setGameSettings(titleId, {});
-    onSaved();
-    close();
-  };
+  reset.onclick = () => keep({}, "Couldn't reset these settings.");
   const cancel = document.createElement("button");
   cancel.className = "btn ghost";
   cancel.textContent = "Cancel";
@@ -343,18 +339,33 @@ export async function openGameSettings(
   const save = document.createElement("button");
   save.className = "btn solid";
   save.textContent = "Save";
-  save.onclick = async () => {
-    save.disabled = true;
-    await setGameSettings(titleId, chosen);
+  save.onclick = () => keep(chosen, "Couldn't save these settings.");
+
+  const failed = document.createElement("div");
+  failed.className = "note gone";
+  failed.setAttribute("role", "alert");
+
+  /// The sheet stays open with what was picked in it when it can't be saved.
+  async function keep(settings: Record<string, string>, otherwise: string) {
+    save.disabled = reset.disabled = true;
+    failed.classList.add("gone");
+    try {
+      await setGameSettings(titleId, settings);
+    } catch (err) {
+      failed.textContent = typeof err === "string" ? err : otherwise;
+      failed.classList.remove("gone");
+      save.disabled = reset.disabled = false;
+      return;
+    }
     onSaved();
     close();
-  };
+  }
 
   const foot = document.createElement("div");
   foot.className = "sheet-foot";
   foot.append(changedCount, actions);
   actions.append(reset, cancel, save);
-  sheet.appendChild(foot);
+  sheet.append(failed, foot);
 
   refreshCount();
 }
