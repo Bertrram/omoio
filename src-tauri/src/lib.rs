@@ -23,6 +23,7 @@ pub mod import;
 mod import_room;
 mod net;
 mod pad_battery;
+mod pad_driver;
 mod pads;
 mod figure_pictures;
 mod fps_counter;
@@ -179,7 +180,33 @@ pub fn run() {
             commands::set_game_settings,
             commands::set_picture,
             commands::set_smooth,
-            commands::coop_check,
+            coop::commands::coop_state,
+            coop::commands::coop_check,
+            coop::commands::coop_name,
+            coop::commands::coop_set_name,
+            coop::commands::coop_code,
+            coop::commands::coop_invite,
+            coop::commands::coop_paste_reply,
+            coop::commands::coop_let_in,
+            coop::commands::coop_dont,
+            coop::commands::coop_cancel,
+            coop::commands::coop_start_game,
+            coop::commands::coop_join,
+            coop::commands::coop_leave,
+            coop::commands::coop_turn,
+            coop::commands::coop_card,
+            coop::commands::coop_remove,
+            coop::commands::visit_open,
+            coop::commands::visit_key,
+            coop::commands::visit_answer,
+            coop::commands::visit_heard,
+            coop::commands::visit_line,
+            coop::commands::visit_ask_turn,
+            coop::commands::visit_give_back,
+            coop::commands::visit_leave,
+            pad_driver::driver_state,
+            pad_driver::driver_install,
+            pad_driver::driver_cancel,
             commands::stop_game,
             commands::playing_game,
             commands::first_start,

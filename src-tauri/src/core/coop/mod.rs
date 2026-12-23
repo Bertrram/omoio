@@ -21,7 +21,10 @@ pub mod pad;
 pub mod rate;
 pub mod repair;
 pub mod short;
+pub mod shown;
+pub mod state;
 pub mod stopped;
+pub mod turns;
 pub mod words;
 
 use hmac::{Hmac, KeyInit, Mac};

@@ -7,6 +7,7 @@
 //! emulator turns the places into its own console's buttons. A pad set up
 //! once then feels the same in every game.
 
+use crate::core::coop::turns::Way;
 use crate::core::keys;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -47,6 +48,9 @@ pub const NO_PAD: &str = "None";
 /// The handler of the keyboard and mouse, when someone chose them for a
 /// player.
 pub const KEYBOARD: &str = "Keyboard";
+
+/// The handler of the pad Omoio plays into a game itself (`Pad::omoio`).
+pub const OMOIO: &str = "Omoio";
 
 impl Pad {
     /// No controller at all, chosen for a player so no pad is ever given to
@@ -89,10 +93,28 @@ impl Pad {
         self.handler == KEYBOARD
     }
 
+    /// The pad Omoio plays into a game from `slot` of its pad server
+    /// (dsu.rs), for a friend or for two who take turns. Only ever in the
+    /// players one start is given (`with_friend`): it is never listed among
+    /// the pads plugged in, never given to a player by itself and never kept.
+    pub fn omoio(slot: u8) -> Self {
+        Pad {
+            device: format!("Omoio {slot}"),
+            name: "Omoio".to_string(),
+            handler: OMOIO.to_string(),
+            family: generic(),
+        }
+    }
+
+    /// The slot this pad is in when it is `Pad::omoio`.
+    pub fn omoio_slot(&self) -> Option<u8> {
+        self.device.strip_prefix("Omoio ").filter(|_| self.handler == OMOIO)?.parse().ok()
+    }
+
     /// Whether a player on this is waiting for a pad to be plugged in. No
     /// controller and the keyboard were chosen, and are there already.
     fn waits_to_be_plugged_in(&self) -> bool {
-        !self.is_none() && !self.is_keyboard()
+        !self.is_none() && !self.is_keyboard() && self.handler != OMOIO
     }
 }
 
@@ -341,6 +363,23 @@ pub fn give(players: &mut [Player], at: usize, player: Player) {
     players[at] = player;
 }
 
+/// The players for one game with a friend in it, on `pad`: player 2's place
+/// for two players, player 1's for taking turns. Whoever had the place sits
+/// out, and the rest stay where they are. `players` is the layout as it is
+/// kept, which this leaves alone.
+pub fn with_friend(players: &[Player], way: Way, pad: Pad) -> Vec<Player> {
+    let mut players = players.to_vec();
+    let at = match way {
+        Way::Two => 1,
+        Way::Turns => 0,
+    };
+    while players.len() <= at {
+        players.push(Player::on(Pad::none()));
+    }
+    players[at] = Player::on(pad);
+    players
+}
+
 /// A pad plugged in tells us more than a file does: its name as it reports
 /// it, and so which kind it is. Players on it take those.
 pub fn refresh(players: &mut [Player], connected: &[Pad]) {
@@ -370,6 +409,27 @@ mod tests {
 
     fn devices(players: &[Player]) -> Vec<&str> {
         players.iter().map(|p| p.pad.device.as_str()).collect()
+    }
+
+    #[test]
+    fn a_friend_takes_one_place_and_the_kept_layout_stays() {
+        let kept = default_players(&[], &slots());
+        let two = with_friend(&kept, Way::Two, Pad::omoio(1));
+        assert_eq!(devices(&two), ["XInput Pad #1", "Omoio 1", "XInput Pad #3", "XInput Pad #4"]);
+        assert_eq!(two[1].pad.omoio_slot(), Some(1));
+        let turns = with_friend(&kept, Way::Turns, Pad::omoio(0));
+        assert_eq!(devices(&turns), ["Omoio 0", "XInput Pad #2", "XInput Pad #3", "XInput Pad #4"]);
+        assert_eq!(kept, default_players(&[], &slots()));
+        assert!(with_friend(&[], Way::Two, Pad::omoio(1))[0].pad.is_none());
+        assert_eq!(slots()[0].omoio_slot(), None);
+    }
+
+    #[test]
+    fn omoios_own_pad_never_makes_way_for_one_plugged_in() {
+        let mut players = with_friend(&default_players(&[], &slots()), Way::Turns, Pad::omoio(0));
+        assert!(!give_lone_pad(&mut players, &[pad("DualSense Wireless Controller 0")]));
+        seat(&mut players, &[pad("DualSense Wireless Controller 0")]);
+        assert_eq!(devices(&players)[..2], ["Omoio 0", "DualSense Wireless Controller 0"]);
     }
 
     #[test]

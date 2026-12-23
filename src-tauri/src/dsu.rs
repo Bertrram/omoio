@@ -34,7 +34,10 @@
 //!   data packet at rest goes before every port answer.
 
 pub use crate::core::pad_state::PadState;
-use crate::keyboard_pad::{self, Aim};
+use crate::core::coop::pad::FriendPad;
+use crate::core::coop::turns::Turns;
+use crate::core::pad_layout::Player;
+use crate::keyboard_pad;
 use crate::raw_input;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -213,22 +216,46 @@ static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::n
 /// in front: whatever watches the front has stopped.
 const HEARD_WITHIN: Duration = Duration::from_millis(250);
 
-/// The port Cemu's profile should name while the pad is being served,
-/// `None` when it isn't, and the player plays on Cemu's own keyboard
-/// controller instead.
-pub fn port() -> Option<u16> {
+/// Who plays the pad in a slot.
+#[allow(dead_code, reason = "only the keyboard is played yet")]
+pub enum Source {
+    Keyboard(keyboard_pad::Pad),
+    Friend(Arc<FriendPad>),
+    /// The host and a friend, passing one pad between them.
+    Turns(Arc<Mutex<Turns>>, HostPad, Arc<FriendPad>),
+}
+
+/// What the host plays on when their pad goes through Omoio.
+#[allow(dead_code, reason = "only the keyboard is played yet")]
+pub enum HostPad {
+    Keyboard(keyboard_pad::Pad),
+    /// A pad on this PC, through the player's own layout (`pads::state`).
+    Local(Player),
+}
+
+/// The port an emulator's profile should name for the pad in `slot` while it
+/// is being served, `None` when it isn't. A keyboard player then plays on
+/// Cemu's own keyboard controller instead.
+pub fn port(slot: u8) -> Option<u16> {
+    if slot != SLOT {
+        return None;
+    }
     // The thread ends by itself when the game it played to does (`follow`).
     let running = RUNNING.lock().unwrap();
     running.as_ref().is_some_and(|running| !running.thread.is_finished()).then_some(PORT)
 }
 
-/// Starts serving `player`'s pad with the mouse turning what `aim` says,
-/// for the game about to start. Before Cemu does, since it asks only as it
-/// starts. Any pad served before stops first. Says why when it can't: the
-/// player then plays on Cemu's keyboard controller, as before there was
-/// this.
-pub fn start(player: &crate::core::pad_layout::Player, aim: Aim) -> Result<(), String> {
+/// Starts serving `seats`, each a slot and who plays it, for the game about
+/// to start. Before Cemu does, since it asks only as it starts. Any pads
+/// served before stop first. Says why when it can't: a keyboard player then
+/// plays on Cemu's keyboard controller, as before there was this. Only the
+/// keyboard in `SLOT`, alone, can be served yet.
+pub fn start(seats: Vec<(u8, Source)>) -> Result<(), String> {
     stop();
+    let mut seats = seats.into_iter();
+    let (Some((SLOT, Source::Keyboard(pad))), None) = (seats.next(), seats.next()) else {
+        return Err("Omoio can't play a friend's controller to a game yet.".to_string());
+    };
     let socket = UdpSocket::bind(("127.0.0.1", PORT))
         .map_err(|err| format!("Couldn't listen on port {PORT} for Cemu's pad: {err}"))?;
     // Read between sends, never waited on: the loop keeps time with sleep.
@@ -237,8 +264,8 @@ pub fn start(player: &crate::core::pad_layout::Player, aim: Aim) -> Result<(), S
     GAME.store(0, Ordering::Relaxed);
     IN_FRONT.store(false, Ordering::Relaxed);
     RESTING.store(false, Ordering::Relaxed);
+    HUSHED.store(false, Ordering::Relaxed);
     let stop = Arc::new(AtomicBool::new(false));
-    let pad = keyboard_pad::Pad::new(player, aim);
     CLICKS.store(pad.clicks(), Ordering::Relaxed);
     let stopping = stop.clone();
     let thread = std::thread::spawn(move || {
@@ -265,6 +292,16 @@ pub fn follow(pid: u32) {
 pub fn hear(in_front: bool) {
     IN_FRONT.store(in_front, Ordering::Relaxed);
     HEARD_AT.store(EPOCH.elapsed().as_millis() as u64, Ordering::Relaxed);
+}
+
+/// Set by `hush`.
+static HUSHED: AtomicBool = AtomicBool::new(false);
+
+/// Keeps every pad served at rest while `on`, for a menu of Omoio's over the
+/// game. It works at once and needs no answer from the emulator.
+#[allow(dead_code, reason = "no session calls it yet")]
+pub fn hush(on: bool) {
+    HUSHED.store(on, Ordering::Relaxed);
 }
 
 /// Whether the cursor rests on Omoio's resting window (`rest`).
@@ -347,7 +384,7 @@ fn middle(rect: &RECT) -> POINT {
 
 fn heard() -> bool {
     let since = EPOCH.elapsed().saturating_sub(Duration::from_millis(HEARD_AT.load(Ordering::Relaxed)));
-    IN_FRONT.load(Ordering::Relaxed) && since < HEARD_WITHIN
+    IN_FRONT.load(Ordering::Relaxed) && !HUSHED.load(Ordering::Relaxed) && since < HEARD_WITHIN
 }
 
 /// Stops serving, with the pad left at rest, if it is being served.
@@ -518,8 +555,9 @@ mod tests {
     #[ignore]
     fn a_client_asking_as_cemu_does_gets_the_pad_at_its_pace() {
         let player = crate::core::pad_layout::Player::on(crate::core::pad_layout::Pad::keyboard());
-        start(&player, Aim::Layout).unwrap();
-        assert_eq!(port(), Some(PORT));
+        let pad = keyboard_pad::Pad::new(&player, keyboard_pad::Aim::Layout);
+        start(vec![(SLOT, Source::Keyboard(pad))]).unwrap();
+        assert_eq!((port(SLOT), port(1)), (Some(PORT), None));
         let cemu = UdpSocket::bind("127.0.0.1:0").unwrap();
         cemu.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
         let server = ("127.0.0.1", PORT);
@@ -548,7 +586,13 @@ mod tests {
         assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1), "{numbers:?}");
         assert!(took > Duration::from_millis(150) && took < Duration::from_millis(400), "50 packets in {took:?}");
         stop();
-        assert_eq!(port(), None);
+        assert_eq!(port(SLOT), None);
+    }
+
+    #[test]
+    fn a_friends_seat_is_refused_until_it_can_be_played() {
+        assert!(start(vec![(1, Source::Friend(Arc::default()))]).is_err());
+        assert_eq!(port(1), None);
     }
 
     #[test]

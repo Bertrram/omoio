@@ -14,6 +14,7 @@ pub mod rpcs3;
 
 use crate::core::community::{MadeFigures, PackChange, Packs};
 use crate::core::console::{Console, Features};
+use crate::core::coop::turns::Way;
 use crate::core::dimensions::PadLight;
 use crate::core::game_settings::{Chosen, GameSettings};
 use crate::core::import_warning::Imported;
@@ -31,6 +32,17 @@ use std::time::Duration;
 use tauri::AppHandle;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+
+/// What a console says that a friend can't play along on.
+pub const NO_FRIENDS_YET: &str = "Playing with a friend doesn't work on this console yet.";
+
+/// The place in a game a friend plays in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Seat {
+    /// The controller it has, as the host has it set up, in words for the
+    /// host: "Player 2 has a Wii U Pro Controller."
+    pub plays_with: String,
+}
 
 pub trait EmulatorBackend: Sync {
     fn console(&self) -> Console;
@@ -393,11 +405,11 @@ pub trait EmulatorBackend: Sync {
     /// The installed version, or `None` when it is not installed.
     fn detect_version(&self, app: &AppHandle) -> Option<String>;
 
-    /// Whether a friend may play along over the internet with the version
-    /// installed, as `detect_version` reports it, or why not. Refused unless
-    /// an emulator says it is ready for what comes from another PC.
-    fn takes_a_friend(&self, _installed: Option<&str>) -> Result<(), String> {
-        Err("Playing with a friend over the internet doesn't work on this console yet.".to_string())
+    /// What a friend's place in this game plays with, as the host has it set
+    /// up, or why no friend can play along in it. Refused unless an emulator
+    /// says it is ready for what comes from another PC.
+    fn takes_a_friend(&self, _app: &AppHandle, _game: &Game, _way: Way) -> Result<Seat, String> {
+        Err(NO_FRIENDS_YET.to_string())
     }
 
     /// Where the emulator writes the log of the session that just ran.
@@ -1125,17 +1137,13 @@ mod tests {
 
     #[test]
     fn a_friend_plays_only_on_a_cemu_that_checks_what_a_pad_sends() {
-        for backend in all().iter().filter(|backend| backend.console() != Console::WiiU) {
-            assert!(backend.takes_a_friend(Some("2.6-3")).is_err(), "{}", backend.name());
-        }
-        let cemu = for_console(Console::WiiU).unwrap();
         for refused in [None, Some("2.6"), Some("2.6-1"), Some("2.6-2"), Some("2.7"), Some("nightly")] {
-            assert!(cemu.takes_a_friend(refused).is_err(), "{refused:?}");
+            assert!(cemu::checks_pads(refused).is_err(), "{refused:?}");
         }
-        assert_eq!(cemu.takes_a_friend(Some("2.6-3")), Ok(()));
+        assert_eq!(cemu::checks_pads(Some("2.6-3")), Ok(()));
         // The way out differs: another Cemu, or a newer one.
-        assert!(cemu.takes_a_friend(Some("2.6")).unwrap_err().contains("Omoio's own Cemu"));
-        assert!(cemu.takes_a_friend(Some("2.6-2")).unwrap_err().contains("Update"));
+        assert!(cemu::checks_pads(Some("2.6")).unwrap_err().contains("Omoio's own Cemu"));
+        assert!(cemu::checks_pads(Some("2.6-2")).unwrap_err().contains("Update"));
     }
 
     #[test]

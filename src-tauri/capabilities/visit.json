@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "visit",
+  "description": "Capability for the window with a friend's game in it, which shows what comes from another PC and so gets nothing else",
+  "windows": ["visit"],
+  "permissions": ["visit-window"]
+}

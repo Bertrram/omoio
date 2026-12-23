@@ -68,7 +68,8 @@ pub const ADDRESSES: usize = 8;
 pub const TITLE: usize = 40;
 
 /// Where the two play.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum Place {
     /// Both on this home's own network.
@@ -189,6 +190,7 @@ pub fn read_invite(pasted: &str) -> Result<Invite, Unreadable> {
             2 => Console::WiiU,
             3 => Console::Wii,
             4 => Console::GameCube,
+            5 => Console::N3ds,
             _ => return Err(Unreadable::NewerOmoio),
         };
         let title = shown(rest.text(TITLE)?, TITLE, TITLE);
@@ -242,6 +244,7 @@ fn console_number(console: Console) -> u8 {
         Console::WiiU => 2,
         Console::Wii => 3,
         Console::GameCube => 4,
+        Console::N3ds => 5,
     }
 }
 

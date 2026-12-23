@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { CoopState, Driver, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
 
 export interface CpuInfo {
   brand: string;
@@ -88,6 +89,8 @@ export interface Game {
   cover_source: "dump" | "rawg" | null;
   /// Which console the game is for, and so which emulator runs it.
   console: Console;
+  /// How it can be played with a friend, null while its console can't.
+  friend: WithFriend | null;
   /// What its emulator can do beyond starting it.
   features: {
     updates: boolean;
@@ -2168,4 +2171,146 @@ export function runPictures(members: Member[]): Promise<{ file: string; width: n
 /// Someone new came in by the timer while the menu was away.
 export function onRunChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("run-changed", () => handler());
+}
+
+// ---- playing with a friend ----
+
+/// The session now, or none. Every change after it comes to `onCoop`.
+export function coopState(): Promise<CoopState> {
+  return invoke("coop_state");
+}
+
+export function onCoop(handler: (state: CoopState) => void): Promise<UnlistenFn> {
+  return listen<CoopState>("coop", (event) => handler(event.payload));
+}
+
+/// What a friend would play this game with. Rejects with why they can't.
+export function coopCheck(titleId: string, way: Way): Promise<Seat> {
+  return invoke("coop_check", { titleId, way });
+}
+
+/// What friends see this player called, null before they have said.
+export function coopName(): Promise<string | null> {
+  return invoke("coop_name");
+}
+
+/// Keeps the name, and resolves to it as it was kept.
+export function coopSetName(name: string): Promise<string> {
+  return invoke("coop_set_name", { name });
+}
+
+/// Invites a friend with a short code, which comes in the state.
+export function coopCode(titleId: string, way: Way, place: Place): Promise<void> {
+  return invoke("coop_code", { titleId, way, place });
+}
+
+/// Invites a friend with a long code, which comes the same way.
+export function coopInvite(titleId: string, way: Way, place: Place): Promise<void> {
+  return invoke("coop_invite", { titleId, way, place });
+}
+
+/// Takes the friend's long code from the clipboard.
+export function coopPasteReply(): Promise<void> {
+  return invoke("coop_paste_reply");
+}
+
+export function coopLetIn(): Promise<void> {
+  return invoke("coop_let_in");
+}
+
+/// Doesn't let the one who asks in.
+export function coopDont(): Promise<void> {
+  return invoke("coop_dont");
+}
+
+/// Gives up an invite or a code being joined.
+export function coopCancel(): Promise<void> {
+  return invoke("coop_cancel");
+}
+
+/// Starts the game with the friend in it.
+export function coopStartGame(): Promise<void> {
+  return invoke("coop_start_game");
+}
+
+/// Joins a friend with either kind of code. After a long one, the code to
+/// send back comes in the state.
+export function coopJoin(code: string): Promise<void> {
+  return invoke("coop_join", { code });
+}
+
+export function coopLeave(): Promise<void> {
+  return invoke("coop_leave");
+}
+
+/// Gives the controller to the host or the friend. For the host only.
+export function coopTurn(to: Turn): Promise<void> {
+  return invoke("coop_turn", { to });
+}
+
+/// Opens or closes the host's card over the game.
+export function coopCard(open: boolean): Promise<void> {
+  return invoke("coop_card", { open });
+}
+
+/// Sends the friend away.
+export function coopRemove(): Promise<void> {
+  return invoke("coop_remove");
+}
+
+export function driverState(): Promise<Driver> {
+  return invoke("driver_state");
+}
+
+/// Downloads the driver's installer and starts it. Resolves once that has
+/// begun, and the rest comes to `onDriver`.
+export function driverInstall(): Promise<void> {
+  return invoke("driver_install");
+}
+
+export function driverCancel(): Promise<void> {
+  return invoke("driver_cancel");
+}
+
+export function onDriver(handler: (driver: Driver) => void): Promise<UnlistenFn> {
+  return listen<Driver>("driver", (event) => handler(event.payload));
+}
+
+// The window with the host's picture in it calls these, and nothing else.
+
+/// Hears from Omoio through `handler` from now on.
+export function visitOpen(handler: (message: ToPage) => void): Promise<void> {
+  return invoke("visit_open", { toPage: new Channel<ToPage>(handler) });
+}
+
+/// The fingerprint of the page's own certificate.
+export function visitKey(fingerprint: string): Promise<void> {
+  return invoke("visit_key", { fingerprint });
+}
+
+/// The page's answer to `open`.
+export function visitAnswer(epoch: number, ufrag: string, pass: string): Promise<void> {
+  return invoke("visit_answer", { epoch, ufrag, pass });
+}
+
+/// Something the host said on the ordered channel.
+export function visitHeard(text: string): Promise<void> {
+  return invoke("visit_heard", { text });
+}
+
+/// How long a press takes to show in the picture, in whole milliseconds.
+export function visitLine(delayMs: number): Promise<void> {
+  return invoke("visit_line", { delayMs });
+}
+
+export function visitAskTurn(): Promise<void> {
+  return invoke("visit_ask_turn");
+}
+
+export function visitGiveBack(): Promise<void> {
+  return invoke("visit_give_back");
+}
+
+export function visitLeave(): Promise<void> {
+  return invoke("visit_leave");
 }

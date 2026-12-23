@@ -1,12 +1,59 @@
 import type { Console } from "../api";
 
-/// The session as Rust says it with each `coop` event and `coop_state`.
+/// The friend is player 2, or the two pass player 1's controller between
+/// them. `Way` in src-tauri/src/core/coop/turns.rs.
+export type Way = "two" | "turns";
+export type Turn = "host" | "friend";
+
+/// Where the two play: in one home, on its own network, or not.
+export type Place = "home" | "elsewhere";
+
+/// What a game's page says about playing it with a friend. Null on a game
+/// that can't be (src-tauri/src/core/coop/shown.rs).
+export interface WithFriend {
+  ways: Way[];
+  /// The ways it was really played, each with its date, "23 December 2026".
+  tried: [Way, string][];
+  /// The friend can bring figures of their own, with two players.
+  figures: boolean;
+}
+
+/// What a friend's place in a game plays with, in words for the host.
+export interface Seat {
+  plays_with: string;
+}
+
+/// The driver a PS3 game needs for a friend (src-tauri/src/pad_driver.rs), as
+/// `driver_state` gives it and with each `driver` event.
+export type Driver =
+  | { state: "fetching"; done: number; total: number }
+  | { state: "ready" | "missing" | "checking" | "installing" | "declined" | "wrong-file" | "no-connection" | "restart" | "silent" };
+
+/// The session as Rust says it with each `coop` event and `coop_state`. The
+/// same as in src-tauri/src/core/coop/state.rs.
 export interface CoopState {
   side: "host" | "friend" | null;
   step: "idle" | "inviting" | "asked" | "connecting" | "ready" | "playing" | "waiting" | "ending";
+  /// Set on the host from the start, on the friend once the host has said.
+  way?: Way;
   /// The other player's name.
   name?: string;
+  console?: Console;
   title?: string;
+  /// The code to give the other player, short or long. While inviting
+  /// without one, it is still being made.
+  code?: string;
+  /// Why the code before this one went, in words.
+  codeNote?: string;
+  /// What the friend's place in the game plays with, in words.
+  seat?: string;
+  /// Who has the controller, when taking turns and once the game runs.
+  turn?: Turn;
+  /// The friend asks for the controller.
+  asked: boolean;
+  /// The friend can bring figures of their own.
+  figures: boolean;
+  line?: "good" | "slow" | "lost";
   /// From a press on the friend's pad to the picture that shows it.
   delayMs?: number;
   /// Whether a pad is held on each side right now, for its light.
@@ -14,7 +61,7 @@ export interface CoopState {
   hostPad: boolean;
   /// How long an invite still works, or how long a lost line is waited for.
   secondsLeft?: number;
-  problem?: { text: string; can: ("swap" | "home" | "again")[] };
+  problem?: { text: string; can: ("swap" | "home" | "again" | "code" | "long")[] };
 }
 
 // What the two sides say on the ordered channel. The same as FromFriend and
@@ -34,7 +81,7 @@ export type Why =
   | "game-ended"
   | "failed";
 
-export type Phase = "waiting" | "playing" | "menu" | "hidden" | "ending";
+export type Phase = "waiting" | "playing" | "menu" | "hidden" | "away" | "ending";
 
 export interface Slot {
   slot: number;
@@ -51,14 +98,18 @@ export type FromFriend =
   | { t: "make"; ask: number; id: number; variant: number }
   | { t: "off"; slot: number }
   | { t: "have"; slot: number; version: number }
+  | { t: "ask-turn" }
+  | { t: "give-back" }
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }
   | { t: "bye" };
 
 export type FromHost =
   | { t: "welcome"; v: number; name: string; console: Console; title_id: string; title: string }
+  | { t: "plays"; way: Way; figures: boolean }
   | { t: "pong"; n: number; at: number; host_at: number }
   | { t: "phase"; now: Phase }
+  | { t: "turn"; now: Turn }
   | { t: "portal"; slots: Slot[] }
   | { t: "characters"; part: number; of: number; list: { name: string; id: number; variant: number }[] }
   | { t: "done"; ask: number; slot: number }

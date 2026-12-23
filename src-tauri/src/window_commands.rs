@@ -82,6 +82,11 @@ fn a_window_with_a_friends_game_in_it_reaches_none_of_omoios_commands() {
     for command in every_command().into_iter().filter(|name| !name.starts_with("visit_")) {
         assert!(!omoio.reaches("visit", command), "{command}");
     }
+    // Its own, and only it: Omoio's window has no use for them.
+    for command in every_command().into_iter().filter(|name| name.starts_with("visit_")) {
+        assert!(omoio.reaches("visit", command), "{command} isn't in permissions/visit.toml");
+        assert!(!omoio.reaches("main", command) && !omoio.reaches("portal", command), "{command}");
+    }
     assert!(!omoio.reaches("visit", "plugin:updater|check") && !omoio.reaches("visit", "plugin:dialog|open"));
 }
 

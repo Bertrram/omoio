@@ -4,6 +4,7 @@
 //! None of these is `Debug`: they hold names, codes and figures, which must
 //! never reach a log.
 
+use super::turns::{Turn, Way};
 use crate::core::console::Console;
 use crate::core::figures::Character;
 use crate::core::portal_slots::Owner;
@@ -70,6 +71,10 @@ pub enum FromFriend {
     Off { slot: u8 },
     /// The version of the figure in a slot that the friend has kept.
     Have { slot: u8, version: u32 },
+    /// Asks the host for the controller, in `Way::Turns`.
+    AskTurn {},
+    /// Gives it back.
+    GiveBack {},
     Duel { b: Bytes256 },
     /// A new invite over the open line, for the friend to host from now on.
     Swap { code: String },
@@ -83,9 +88,14 @@ pub enum FromFriend {
 #[serde(tag = "t", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum FromHost {
     Welcome { v: u16, name: String, console: Console, title_id: String, title: String },
+    /// How the two play, said right after `Welcome`. `figures` is whether the
+    /// friend can put figures of their own on, which is never in `Way::Turns`.
+    Plays { way: Way, figures: bool },
     /// `host_at` is the host's clock in microseconds.
     Pong { n: u32, at: u64, host_at: u64 },
     Phase { now: Phase },
+    /// Who has the controller now, in `Way::Turns`. The host alone decides.
+    Turn { now: Turn },
     /// All that is on the portal.
     Portal { slots: Vec<Slot> },
     /// The characters the emulator makes figures of, in `of` parts.
@@ -129,6 +139,8 @@ pub enum Phase {
     Menu,
     /// Big Picture is over it.
     Hidden,
+    /// The host is in another program, and the game hears no pad meanwhile.
+    Away,
     Ending,
 }
 
@@ -182,6 +194,8 @@ mod tests {
             (FromFriend::Make { ask: 5, id: 16, variant: 0x1801 }, r#"{"t":"make","ask":5,"id":16,"variant":6145}"#.to_string()),
             (FromFriend::Off { slot: 2 }, r#"{"t":"off","slot":2}"#.to_string()),
             (FromFriend::Have { slot: 2, version: 8 }, r#"{"t":"have","slot":2,"version":8}"#.to_string()),
+            (FromFriend::AskTurn {}, r#"{"t":"ask-turn"}"#.to_string()),
+            (FromFriend::GiveBack {}, r#"{"t":"give-back"}"#.to_string()),
             (FromFriend::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromFriend::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
             (FromFriend::Bye {}, r#"{"t":"bye"}"#.to_string()),
@@ -198,6 +212,9 @@ mod tests {
             ),
             (FromHost::Pong { n: 3, at: 9, host_at: 11 }, r#"{"t":"pong","n":3,"at":9,"host_at":11}"#.to_string()),
             (FromHost::Phase { now: Phase::Menu }, r#"{"t":"phase","now":"menu"}"#.to_string()),
+            (FromHost::Plays { way: Way::Two, figures: true }, r#"{"t":"plays","way":"two","figures":true}"#.to_string()),
+            (FromHost::Phase { now: Phase::Away }, r#"{"t":"phase","now":"away"}"#.to_string()),
+            (FromHost::Turn { now: Turn::Friend }, r#"{"t":"turn","now":"friend"}"#.to_string()),
             (FromHost::Portal { slots: vec![slot] }, r#"{"t":"portal","slots":[{"slot":1,"owner":"friend","id":16,"variant":0,"name":"Spyro"}]}"#.to_string()),
             (FromHost::Characters { part: 1, of: 2, list: vec![spyro] }, r#"{"t":"characters","part":1,"of":2,"list":[{"name":"Spyro","id":16,"variant":0}]}"#.to_string()),
             (FromHost::Done { ask: 4, slot: 1 }, r#"{"t":"done","ask":4,"slot":1}"#.to_string()),

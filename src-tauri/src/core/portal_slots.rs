@@ -1,7 +1,7 @@
 //! Which figure is in which slot of the portal, and whose it is, so a second
 //! player can never push off a figure that isn't theirs.
 
-#![expect(unused_variables, reason = "the bodies marked todo")]
+#![allow(unused_variables, reason = "none of these has a body yet")]
 
 use crate::core::coop::words::Why;
 use crate::core::figures::Kind;
@@ -31,6 +31,7 @@ pub struct Choice {
     pub off_first: Vec<usize>,
 }
 
+/// Knows of nothing and has room for nothing until this is built.
 #[derive(Default)]
 pub struct Slots {}
 
@@ -38,18 +39,16 @@ impl Slots {
     /// Where a figure of `kind` that `owner` puts on goes, with `on` what the
     /// emulator says is on its portal.
     pub fn choose(&self, owner: Owner, kind: Kind, on: &[String]) -> Result<Choice, Why> {
-        todo!()
+        Err(Why::Failed)
     }
 
-    pub fn put(&mut self, slot: usize, placed: Placed) {
-        todo!()
-    }
+    pub fn put(&mut self, slot: usize, placed: Placed) {}
 
     pub fn off(&mut self, slot: usize) -> Option<Placed> {
-        todo!()
+        None
     }
 
     pub fn of(&self, owner: Owner) -> Vec<(usize, Placed)> {
-        todo!()
+        Vec::new()
     }
 }

@@ -18,7 +18,9 @@ pub mod start_errors;
 pub mod toypad;
 pub mod wua;
 
+use super::Seat;
 use crate::core::console::{Console, Features};
+use crate::core::coop::turns::Way;
 use crate::core::files::{change_list, read_list};
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
@@ -1378,6 +1380,17 @@ const OVERLAY: [&str; 2] = ["Graphic", "Overlay"];
 
 pub struct Cemu;
 
+/// Whether the Cemu installed checks what a pad server sends it, which one
+/// that plays a friend's pad has to, or what to do about it.
+pub fn checks_pads(installed: Option<&str>) -> Result<(), String> {
+    let installed = installed.ok_or("Install Cemu from the Emulators screen first.")?;
+    match release::omoios_build(installed) {
+        Some(build) if build >= release::CHECKS_PADS => Ok(()),
+        Some(_) => Err("Playing with a friend needs a newer Cemu. Update it on the Emulators screen.".to_string()),
+        None => Err("Playing with a friend needs Omoio's own Cemu. Switch to it on the Emulators screen.".to_string()),
+    }
+}
+
 impl super::EmulatorBackend for Cemu {
     fn console(&self) -> Console {
         Console::WiiU
@@ -1880,13 +1893,9 @@ impl super::EmulatorBackend for Cemu {
         detect_version(app)
     }
 
-    fn takes_a_friend(&self, installed: Option<&str>) -> Result<(), String> {
-        let installed = installed.ok_or("Install Cemu from the Emulators screen first.")?;
-        match release::omoios_build(installed) {
-            Some(build) if build >= release::CHECKS_PADS => Ok(()),
-            Some(_) => Err("Playing with a friend needs a newer Cemu. Update it on the Emulators screen.".to_string()),
-            None => Err("Playing with a friend needs Omoio's own Cemu. Switch to it on the Emulators screen.".to_string()),
-        }
+    fn takes_a_friend(&self, app: &AppHandle, _game: &Game, _way: Way) -> Result<Seat, String> {
+        checks_pads(detect_version(app).as_deref())?;
+        Err(super::NO_FRIENDS_YET.to_string())
     }
 
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {

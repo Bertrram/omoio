@@ -13,7 +13,7 @@
 //! Numbers are little-endian. It names no player: the host alone says whose
 //! pad this is. Turning isn't sent.
 
-#![expect(unused_variables, reason = "the bodies marked todo")]
+#![allow(unused_variables, reason = "none of these has a body yet")]
 
 use crate::core::pad_state::PadState;
 use std::time::{Duration, Instant};
@@ -21,11 +21,13 @@ use std::time::{Duration, Instant};
 /// How long without a packet before the friend's pad is at rest.
 pub const SILENCE: Duration = Duration::from_millis(250);
 
+/// All zeros until this is built, which is no version of a pad packet.
 pub fn write(state: &PadState, rest: bool, number: u32) -> [u8; 16] {
-    todo!()
+    [0; 16]
 }
 
-/// The friend's pad on the host's side, at rest until it is heard.
+/// The friend's pad on the host's side, at rest until it is heard. It hears
+/// nothing until this is built.
 #[derive(Default)]
 pub struct FriendPad {}
 
@@ -33,17 +35,15 @@ impl FriendPad {
     /// Takes a packet that came at `now`. False when it is refused: not a pad
     /// packet, or older than one already heard.
     pub fn hear(&self, packet: &[u8], now: Instant) -> bool {
-        todo!()
+        false
     }
 
     /// Keeps the pad at rest whatever is heard, while the host is in a menu,
     /// the game is hidden or the friend was removed.
-    pub fn hush(&self, on: bool) {
-        todo!()
-    }
+    pub fn hush(&self, on: bool) {}
 
     /// The pad as the game should see it at `now`, at rest after `SILENCE`.
     pub fn state(&self, now: Instant) -> PadState {
-        todo!()
+        PadState::rest()
     }
 }

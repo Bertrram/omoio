@@ -1,0 +1,99 @@
+//! Which games offer playing with a friend. A console gets it one way at a
+//! time, each once a real game has been played that way with the friend's
+//! controller, so nothing is offered that nobody has seen work.
+
+use super::turns::Way;
+use crate::core::catalogue::same_game;
+use crate::core::console::Console;
+use serde::Serialize;
+
+/// What is offered: one line here switches it on in the game's page and in
+/// Big Picture.
+pub const SHOWN: &[(Console, Way)] = &[];
+
+/// Every game really played with a friend that worked, the way it was
+/// played, and the date as the interface shows it, "23 December 2026".
+pub const TRIED: &[(Console, &str, Way, &str)] = &[];
+
+/// Whether a friend can bring their own figures, in `Way::Two`.
+const OWN_FIGURES: bool = false;
+
+/// Shows every console and both ways in a debug build, to try one that isn't
+/// in `SHOWN` yet.
+const SHOW_ALL: &str = "OMOIO_FRIEND_EVERYWHERE";
+
+/// What a game's page says about playing it with a friend.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct WithFriend {
+    pub ways: Vec<Way>,
+    pub tried: Vec<(Way, String)>,
+    /// The friend can bring figures of their own, in `Way::Two`.
+    pub figures: bool,
+}
+
+/// `None` while the game's console offers no way. `portal` is whether the
+/// game has Omoio's menu for a Skylanders portal.
+pub fn with_friend(console: Console, title: &str, portal: bool) -> Option<WithFriend> {
+    let all = cfg!(debug_assertions) && std::env::var_os(SHOW_ALL).is_some();
+    let ways: Vec<Way> =
+        [Way::Two, Way::Turns].into_iter().filter(|&way| all || SHOWN.contains(&(console, way))).collect();
+    offered(ways, TRIED, console, title, OWN_FIGURES && portal)
+}
+
+fn offered(
+    ways: Vec<Way>,
+    tried: &[(Console, &str, Way, &str)],
+    console: Console,
+    title: &str,
+    figures: bool,
+) -> Option<WithFriend> {
+    if ways.is_empty() {
+        return None;
+    }
+    let tried = tried
+        .iter()
+        .filter(|(on, name, way, _)| *on == console && ways.contains(way) && same_game(name) == same_game(title))
+        .map(|&(_, _, way, date)| (way, date.to_string()))
+        .collect();
+    Some(WithFriend { figures: figures && ways.contains(&Way::Two), ways, tried })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_console_nobody_has_proven_offers_nothing() {
+        assert_eq!(offered(Vec::new(), TRIED, Console::WiiU, "Any game", true), None);
+    }
+
+    #[test]
+    fn a_game_says_only_what_was_tried_in_it() {
+        let tried = [
+            (Console::WiiU, "One game", Way::Two, "23 December 2026"),
+            (Console::WiiU, "One game", Way::Turns, "24 December 2026"),
+            (Console::Wii, "Other game", Way::Two, "24 December 2026"),
+        ];
+        let of = |console, title| offered(vec![Way::Two], &tried, console, title, false).unwrap().tried;
+        assert_eq!(of(Console::WiiU, "One game"), [(Way::Two, "23 December 2026".to_string())]);
+        assert!(of(Console::WiiU, "Other game").is_empty());
+        assert!(of(Console::Wii, "One game").is_empty());
+    }
+
+    #[test]
+    fn figures_are_for_two_players_only() {
+        let figures = |ways| offered(ways, &[], Console::WiiU, "One game", true).unwrap().figures;
+        assert!(figures(vec![Way::Two, Way::Turns]));
+        assert!(!figures(vec![Way::Turns]));
+    }
+
+    /// The interface reads these names (`WithFriend` in src/coop/types.ts).
+    #[test]
+    fn the_page_reads_it_as_it_is_written() {
+        let one = WithFriend { ways: vec![Way::Two, Way::Turns], tried: vec![(Way::Two, "23 December 2026".into())], figures: false };
+        assert_eq!(
+            serde_json::to_string(&one).unwrap(),
+            r#"{"ways":["two","turns"],"tried":[["two","23 December 2026"]],"figures":false}"#
+        );
+    }
+}

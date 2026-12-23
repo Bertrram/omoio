@@ -755,6 +755,8 @@ fn entry(app: &AppHandle, game: Game) -> GameEntry {
         .unwrap_or_default();
     let own_portal =
         crate::core::figures::is_skylanders(&game.title) && crate::own_portal::picked(app, &game.title_id);
+    let portal_menu =
+        !own_portal && crate::core::figures::offers_portal_menu(features, game.console, &game.title);
     GameEntry {
         running_version,
         played_seconds: played.seconds,
@@ -766,7 +768,7 @@ fn entry(app: &AppHandle, game: Game) -> GameEntry {
         cover,
         cover_source,
         features,
-        portal_menu: !own_portal && crate::core::figures::offers_portal_menu(features, game.console, &game.title),
+        portal_menu,
         portal_note: if own_portal {
             Some(crate::own_portal::NOTE.to_string())
         } else {
@@ -778,6 +780,7 @@ fn entry(app: &AppHandle, game: Game) -> GameEntry {
         toy_note: crate::core::toys::page_note(game.console, &game.title_id, &game.title),
         figure_pictures: crate::figure_pictures::offered(features, game.console, &game.title_id, &game.title),
         tested: crate::core::tested::played(game.console, &game.title),
+        friend: crate::core::coop::shown::with_friend(game.console, &game.title, portal_menu),
         game,
     }
 }
@@ -1338,14 +1341,6 @@ pub(crate) fn game_and_emulator(
         .ok_or("That game isn't in the library any more.")?;
     let backend = crate::backends::for_console(game.console).ok_or("No emulator runs this game.")?;
     Ok((backend, game))
-}
-
-/// Whether this game can be played with a friend over the internet with the
-/// emulator installed now, or why not.
-#[tauri::command]
-pub fn coop_check(app: AppHandle, title_id: String) -> Result<(), String> {
-    let (backend, _) = game_and_emulator(&app, &title_id)?;
-    backend.takes_a_friend(backend.detect_version(&app).as_deref())
 }
 
 /// Off the window's thread, for the same reason as `launch_game`.

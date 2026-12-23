@@ -454,7 +454,7 @@ type UsbIds<'a> = &'a dyn Fn(&str) -> Option<(u16, u16, usize)>;
 /// keyboard controller otherwise.
 fn reader_for(player: &Player, hid: &[sdl::HidPad], ids: UsbIds) -> Option<Reader> {
     if player.pad.is_keyboard() {
-        return Some(match crate::dsu::port() {
+        return Some(match crate::dsu::port(crate::dsu::SLOT) {
             Some(port) => Reader::Dsu(port),
             None => Reader::Keyboard(Keymap::new(&layout_vk)),
         });
@@ -727,7 +727,7 @@ pub fn serve_keyboard(app: &AppHandle, game: &crate::core::library::Game) {
         return;
     };
     let aim = keyboard_pad::Aim::for_game(super::mouse_aim(app, game).as_deref(), &game.title);
-    let _ = crate::dsu::start(player, aim);
+    let _ = crate::dsu::start(vec![(crate::dsu::SLOT, crate::dsu::Source::Keyboard(keyboard_pad::Pad::new(player, aim)))]);
 }
 
 #[cfg(test)]
@@ -1385,7 +1385,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_player_is_cemus_keyboard_while_omoio_serves_no_pad() {
-        assert_eq!(crate::dsu::port(), None);
+        assert_eq!(crate::dsu::port(crate::dsu::SLOT), None);
         let reader = reader_for(&Player::on(Pad::keyboard()), &[], &no_ids);
         assert!(matches!(reader, Some(Reader::Keyboard(_))), "{reader:?}");
     }

@@ -18,6 +18,7 @@
 
 pub mod away;
 pub mod capture;
+pub mod commands;
 pub mod encode;
 pub mod meeting;
 pub mod path;
@@ -28,9 +29,10 @@ pub mod visitors;
 
 use crate::core::console::Console;
 use crate::core::coop::pad::FriendPad;
+use crate::core::coop::turns::{Turns, Way};
 use crate::core::coop::words::{Phase, Why};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::AppHandle;
 
 /// Why the picture or sound can't be sent.
@@ -101,11 +103,37 @@ pub struct Visiting {
     pub window: isize,
 }
 
+/// The friend's place in the game about to start.
+pub struct Seating {
+    pub way: Way,
+    pub friend: Arc<FriendPad>,
+    pub turns: Arc<Mutex<Turns>>,
+}
+
+/// What a press on the menu button does, or did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressed {
+    /// Opens the game's own menu, as with no session, if it has one.
+    OwnMenu,
+    /// Opens the card about the session.
+    Card,
+    /// The host has taken the controller back with it, so nothing opens.
+    Taken,
+}
+
+/// What is said for anything a session would do, while none can be made.
+pub const NOT_YET: &str = "Playing with a friend isn't ready yet.";
+
 // Until a session can be made, these say there is none, which is so.
 
-/// The friend's pad when a friend plays in the game about to start.
-pub fn seat(_app: &AppHandle) -> Option<Arc<FriendPad>> {
+/// Set while a session is on, for the game about to start.
+pub fn seating(_app: &AppHandle) -> Option<Seating> {
     None
+}
+
+/// The host pressed the menu button in the game.
+pub fn button(_app: &AppHandle) -> Pressed {
+    Pressed::OwnMenu
 }
 
 /// The game's window is there, so its picture can be sent.

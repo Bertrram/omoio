@@ -15,7 +15,8 @@
 //! it for as long as Omoio runs and publishes what it sees, starting it again
 //! whenever a pad leaves and before a game starts (`watch`, `rescan`).
 
-use crate::core::pad_layout::Pad;
+use crate::core::pad_layout::{Pad, Player};
+use crate::core::pad_state::PadState;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -740,6 +741,31 @@ pub fn held(device: &str) -> Option<Vec<&'static str>> {
         .find(|s| s.pad.device == device)
         .map(|s| s.held.clone())
 }
+
+/// `player`'s pad as a game should see it, through their own layout and with
+/// its sticks and triggers all the way, for a pad Omoio plays into the game
+/// itself. `None` for a pad that isn't there or can't be read so, which is
+/// every pad until this is built.
+#[allow(dead_code, reason = "no session asks yet")]
+pub fn state(_player: &Player) -> Option<PadState> {
+    None
+}
+
+/// Whether `state` can read this player's pad while a game is in front, so
+/// they can pass it to a friend and back. Not one only gilrs reads, which
+/// needs a window of Omoio's in front (`rescan`). No pad can until `state` is
+/// built.
+#[allow(dead_code, reason = "no session asks yet")]
+pub fn can_pass(_player: &Player) -> bool {
+    false
+}
+
+/// The XInput slot, counted from zero, that holds the pad Omoio plugged in
+/// for a friend, or `None` when there is none. That pad is never listed,
+/// given to a player or heard as this PC's own. Nothing keeps it apart yet, so
+/// no such pad may be plugged in before this does.
+#[allow(dead_code, reason = "no such pad is plugged in yet")]
+pub fn keep_apart(_slot: Option<usize>) {}
 
 /// A pad's USB vendor and product ids, with how many pads of that same model
 /// gilrs lists before it, which Cemu needs to find it among the HID devices.
