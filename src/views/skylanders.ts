@@ -283,7 +283,7 @@ function details(entry: Entry): HTMLElement[] {
   const { figure, villain } = entry;
   const top = art(entry, "fig-big");
   const other = otherHalf(entry);
-  const close = node("button", "fig-close");
+  const close = node("button", "d-close");
   close.innerHTML = icon("x");
   close.setAttribute("aria-label", "Close");
   close.onclick = () => show(null);
@@ -399,7 +399,7 @@ function show(entry: Entry | null): void {
   // picked, or the one just closed, off the screen.
   const tile = stage.querySelector<HTMLElement>(`.fig[data-key="${CSS.escape(entry?.key ?? was ?? "")}"]`);
   tile?.scrollIntoView({ block: "nearest" });
-  if (had) (entry ? drawer.querySelector<HTMLElement>(".fig-close") : (tile ?? stage.querySelector<HTMLElement>('.fig[tabindex="0"]')))?.focus();
+  if (had) (entry ? drawer.querySelector<HTMLElement>(".d-close") : (tile ?? stage.querySelector<HTMLElement>('.fig[tabindex="0"]')))?.focus();
 }
 
 function drawRail(): void {

@@ -2281,28 +2281,32 @@ body:has(.emu-updating) .omoio-update {
   height: 100%;
   display: block;
 }
+/* Closes a drawer, over whatever picture is at its top. */
 .d-close {
   position: absolute;
-  top: 9px;
-  right: 9px;
+  top: 10px;
+  right: 10px;
   z-index: 2;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--r-s);
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r);
   display: grid;
   place-items: center;
   background: var(--glass-soft);
   backdrop-filter: blur(6px);
-  color: var(--mute);
+  color: var(--ink);
+}
+.d-close:active {
+  background: var(--glass);
 }
 @media (hover: hover) and (pointer: fine) {
   .d-close:hover {
-    color: var(--ink);
+    background: var(--glass);
   }
 }
 .d-close svg {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
 }
 .d-body {
   flex: 1;

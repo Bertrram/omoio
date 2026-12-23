@@ -374,25 +374,6 @@
   filter: grayscale(0.7);
   opacity: 0.6;
 }
-.fig-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r);
-  background: var(--glass-soft);
-  color: var(--ink);
-}
-.fig-close:active {
-  background: var(--glass);
-}
-.fig-close svg {
-  width: 14px;
-  height: 14px;
-}
 .fig-body {
   padding: var(--s2) var(--s5) var(--s5);
 }
