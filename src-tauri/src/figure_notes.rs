@@ -221,9 +221,16 @@ pub struct StartedOver {
     /// What the portal holds now, or `None` when the new figure was made
     /// but the emulator couldn't put it on.
     names: Option<Vec<String>>,
-    /// What the old figure is called among the saved ones, when it couldn't
-    /// go to the Recycle Bin.
-    kept: Option<String>,
+    old: Old,
+}
+
+/// Where the figure started over went.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Old {
+    /// What it is called now, by which its copies are found.
+    name: String,
+    /// Whether the Recycle Bin took it. If not, it is among the saved ones.
+    binned: bool,
 }
 
 /// Has the emulator make a new figure of the character one of the player's
@@ -263,7 +270,7 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
     .await;
     // Even when the errand panicked, so the game is let hear again.
     portal_menu::take_front(&app);
-    let (names, kept) = done.map_err(|e| e.to_string())??;
+    let (names, old) = done.map_err(|e| e.to_string())??;
     let what = format!("started {} ({} {:#06x}) over on slot {slot}", character.name, character.id, character.variant);
     note_portal(&app, &what, asked, &names);
     portal_menu::made(&app, &figure, &character);
@@ -272,7 +279,7 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
         portal_menu::used(&app, &path);
         put_on(&app, pid, slot, &figure, names);
     }
-    Ok(StartedOver { path, names, kept })
+    Ok(StartedOver { path, names, old })
 }
 
 /// The old figure is renamed out of the way first and only thrown out at the
@@ -284,14 +291,14 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
 /// A copy of it is kept as well, since a drive can have its Recycle Bin
 /// switched off, where Windows deletes for good.
 ///
-/// Gives what `make` said, and what the old one is called when `bin` failed.
+/// Gives what `make` said, and where the old one is.
 fn start_over_in<T>(
     data: &Path,
     figure: &Path,
     character: &Character,
     make: impl FnOnce(&Path) -> Result<T, String>,
     bin: impl FnOnce(&Path) -> Result<(), String>,
-) -> Result<(Result<T, String>, Option<String>), String> {
+) -> Result<(Result<T, String>, Old), String> {
     let name = stem(figure);
     let backups = data.join("figures").join("Backups");
     let as_it_was = format!("Couldn't start {name} over. It is as it was.");
@@ -326,7 +333,7 @@ fn start_over_in<T>(
             |()| format!("Couldn't make a new {new}. {name} is as it was."),
         ));
     }
-    Ok((made, bin(&old).is_err().then(|| stem(&old))))
+    Ok((made, Old { name: stem(&old), binned: bin(&old).is_ok() }))
 }
 
 /// Whether a whole figure of `id` is at `figure`. An emulator that has it on
@@ -482,8 +489,8 @@ mod tests {
     #[test]
     fn a_figure_started_over_is_new_and_the_old_one_can_be_put_back() {
         let data = Data::new("over");
-        let (made, kept) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), makes, throws_out).unwrap();
-        assert_eq!((made, kept), (Ok(()), None));
+        let (made, old) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), makes, throws_out).unwrap();
+        assert_eq!((made, old), (Ok(()), Old { name: "Spyro (old)".into(), binned: true }));
         assert_eq!(data.files(), ["Spyro.sky"]);
         assert_eq!(std::fs::read(data.figure("Spyro.sky")).unwrap(), figure(16, 0));
         assert_eq!(data.copies("Spyro (old).sky"), [5, 9], "as it was, in case the Recycle Bin is off");
@@ -519,8 +526,8 @@ mod tests {
     fn a_new_figure_the_emulator_didnt_put_on_is_still_the_new_one() {
         let data = Data::new("made-not-on");
         let make = |file: &Path| makes(file).and(Err::<(), _>("The portal is gone.".into()));
-        let (made, kept) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), make, throws_out).unwrap();
-        assert!(made.is_err() && kept.is_none());
+        let (made, old) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), make, throws_out).unwrap();
+        assert!(made.is_err() && old.binned);
         assert_eq!(std::fs::read(data.figure("Spyro.sky")).unwrap(), figure(16, 0));
     }
 
@@ -531,16 +538,16 @@ mod tests {
             makes(file)?;
             std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(file).map_err(|e| e.to_string())
         };
-        let (made, kept) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), make, throws_out).unwrap();
-        assert!(made.is_ok() && kept.is_none());
+        let (made, old) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), make, throws_out).unwrap();
+        assert!(made.is_ok() && old.binned);
     }
 
     #[test]
     fn an_old_figure_the_recycle_bin_wont_take_stays_beside_the_new_one() {
         let data = Data::new("no-bin");
         let bin = |_: &Path| Err("No Recycle Bin.".to_string());
-        let (_, kept) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), makes, bin).unwrap();
-        assert_eq!(kept.as_deref(), Some("Spyro (old)"));
+        let (_, old) = start_over_in(&data.0, &data.figure("Spyro.sky"), &spyro(), makes, bin).unwrap();
+        assert_eq!(old, Old { name: "Spyro (old)".into(), binned: false });
         assert_eq!(data.files(), ["Spyro (old).sky", "Spyro.sky"]);
         assert_eq!(std::fs::read(data.figure("Spyro (old).sky")).unwrap(), figure(16, 9));
     }

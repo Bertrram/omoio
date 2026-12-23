@@ -3299,18 +3299,20 @@ async function startOver(figure: Figure) {
   const slot = await makeRoom(offer.kind);
   if (slot < 0) return;
   const picture = [pictureOf(offer.id, offer.variant)];
-  let kept: string | null = null;
+  let old = { name: "", binned: true };
   await change(
     { kind: "working", title: `Starting ${name} over…`, picture },
     async () => {
       const over = await startFigureOver(figure.path, slot, offer);
-      kept = over.kept;
+      old = over.old;
       return { names: over.names ?? (await portalFigures()), slot, path: over.path };
     },
     (names) => {
-      if (kept) return { kind: "hint", title: `The new ${name} is ready`, detail: `The old one couldn't go to the Recycle Bin, so it is still in Saved as ${kept}.`, picture };
-      if (!names[slot]) return { kind: "hint", title: `${name} starts over, but isn't on the portal`, detail: "Put it on from Saved. The old one is in the Recycle Bin.", picture };
-      return { kind: "done", title: `${name} starts over`, detail: "The old one is in the Recycle Bin.", picture };
+      if (!old.binned) return { kind: "hint", title: `The new ${name} is ready`, detail: `The old one couldn't go to the Recycle Bin, so it is still in Saved as ${old.name}.`, picture };
+      // Windows deletes for good where the Recycle Bin is off, and doesn't say so.
+      const where = `The old one is in the Recycle Bin. If yours is off, there is a copy in your figures folder, under Backups, called ${old.name}.`;
+      if (!names[slot]) return { kind: "hint", title: `${name} starts over, but isn't on the portal`, detail: `Put it on from Saved. ${where}`, picture };
+      return { kind: "hint", title: `${name} starts over`, detail: where, picture };
     }
   );
 }

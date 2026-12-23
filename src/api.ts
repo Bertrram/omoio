@@ -1362,9 +1362,14 @@ export function renameFigure(path: string, name: string): Promise<string> {
 
 /// Has a new figure of `character` made in the place of a saved one, which
 /// goes to the Recycle Bin, and puts it on the portal in `slot`. `names` is
-/// null when it was made but isn't on, and `kept` what the old one is called
-/// when the Recycle Bin didn't take it.
-export function startFigureOver(path: string, slot: number, character: Character): Promise<{ path: string; names: string[] | null; kept: string | null }> {
+/// null when it was made but isn't on. `old` is what the old one is called
+/// now, among its copies in the figures folder's Backups too, and whether the
+/// Recycle Bin took it. If not, it is still among the saved figures.
+export function startFigureOver(
+  path: string,
+  slot: number,
+  character: Character
+): Promise<{ path: string; names: string[] | null; old: { name: string; binned: boolean } }> {
   return invoke("start_figure_over", { path, slot, character });
 }
 
