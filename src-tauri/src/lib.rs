@@ -34,6 +34,7 @@ mod report;
 mod runs;
 mod saves;
 pub mod session;
+mod signed;
 mod sony_pad;
 mod start_game;
 mod switch_pro;
