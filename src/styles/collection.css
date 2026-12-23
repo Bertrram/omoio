@@ -172,8 +172,8 @@
     background: radial-gradient(48% 150% at 66% 60%, var(--glow), var(--panel));
   }
   .fig-hero-art {
-    width: 340px;
-    height: 340px;
+    width: 244px;
+    height: 244px;
     margin-right: 22%;
   }
 }

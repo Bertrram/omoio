@@ -1400,9 +1400,9 @@ body.bp-on .bp {
   position: absolute;
   top: 50%;
   left: 74%;
-  width: 19em;
+  width: 12.4em;
   background: none;
-  transform: translate(-50%, -47%);
+  transform: translate(-50%, -50%);
 }
 .bp-fig-label {
   font-size: max(14px, 0.75em);
