@@ -31,7 +31,7 @@ mod standin;
 mod tests;
 
 /// Where the server is. With none, Omoio offers long codes only.
-const SERVER: Option<&str> = None;
+const SERVER: Option<&str> = Some("https://omoio-meet.omoio.workers.dev/meet");
 
 const CONTENT_TYPE: &str = "application/x-omoio-meet";
 

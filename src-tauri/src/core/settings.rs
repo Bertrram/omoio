@@ -108,6 +108,10 @@ pub struct Settings {
     /// Leave the toy menus out of streams, recordings and screenshots.
     #[serde(default)]
     pub hide_menu_from_capture: bool,
+    /// What this player's friends see them called, once they have said
+    /// (coop/).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friends_see: Option<String>,
     /// The toys whose first-time guide has been shown, by `Toy`'s name in
     /// JSON. Text rather than `Toy`, since a name this version doesn't know
     /// would make the whole file unreadable, and with it every setting.
@@ -231,6 +235,7 @@ impl Default for Settings {
             recent_toypad: Vec::new(),
             portal_button: default_portal_button(),
             hide_menu_from_capture: false,
+            friends_see: None,
             toy_guides_seen: Vec::new(),
             mouse_aims: Default::default(),
             vsyncs: Default::default(),
@@ -338,6 +343,7 @@ mod tests {
             recent_toypad: Vec::new(),
             portal_button: "Back".to_string(),
             hide_menu_from_capture: true,
+            friends_see: Some("Mia".to_string()),
             toy_guides_seen: vec!["skylanders".to_string()],
             mouse_aims: [("0005000010181f00".to_string(), "Right stick".to_string())].into(),
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
@@ -365,6 +371,7 @@ mod tests {
         assert_eq!(loaded.fps_kept["rpcs3"], "Medium");
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
         assert!(loaded.hide_menu_from_capture);
+        assert_eq!(loaded.friends_see.as_deref(), Some("Mia"));
         assert_eq!(loaded.toy_guides_seen, ["skylanders"]);
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
@@ -412,6 +419,7 @@ mod tests {
         assert!(!loaded.start_in_big_picture);
         assert!(loaded.copy_saves_after_play, "on until switched off");
         assert!(!loaded.hide_menu_from_capture);
+        assert_eq!(loaded.friends_see, None);
         assert!(loaded.toy_guides_seen.is_empty());
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
         assert!(!loaded.official_cemu, "Omoio's own build unless chosen otherwise");

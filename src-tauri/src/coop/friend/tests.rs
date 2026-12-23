@@ -1,0 +1,244 @@
+//! The friend's side with every part made up, as host/tests.rs has the
+//! host's.
+
+use super::*;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct World {
+    did: Vec<String>,
+    said: Vec<FromFriend>,
+    state: CoopState,
+}
+
+#[derive(Clone, Default)]
+struct Fake(Arc<Mutex<World>>);
+
+impl Parts for Fake {
+    fn page(&mut self, message: ToPage) {
+        let mut world = self.0.lock().unwrap();
+        match message {
+            ToPage::Open { port, epoch, fingerprint, .. } => world.did.push(format!("open {epoch} on {port} for {}", &fingerprint[..5])),
+            ToPage::Say { text } => world.said.push(words::from_friend(&text).unwrap()),
+            _ => panic!("the pad and the button don't come this way"),
+        }
+    }
+    fn answer(&mut self, epoch: u16, _: &str, _: &str) {
+        self.0.lock().unwrap().did.push(format!("answer {epoch}"));
+    }
+    fn show_window(&mut self, _: Console, title_id: &str, title: &str) {
+        self.0.lock().unwrap().did.push(format!("show {title} {title_id}"));
+    }
+    fn show(&mut self, state: &CoopState) {
+        self.0.lock().unwrap().state = state.clone();
+    }
+    fn end(&mut self, said: bool) {
+        self.0.lock().unwrap().did.push(if said { "end after a word" } else { "end" }.into());
+    }
+}
+
+struct Try {
+    friend: Friend<Fake>,
+    fake: Fake,
+    now: Instant,
+}
+
+impl Try {
+    fn new() -> Try {
+        let (fake, now) = (Fake::default(), Instant::now());
+        Try { friend: Friend::new(fake.clone(), Name::clean("Mia"), now), fake, now }
+    }
+
+    fn linked(code: Option<&str>) -> Try {
+        let mut one = Try::new();
+        one.tell(Told::Linked(Box::new(Linked {
+            host: Fingerprint([0xAB; 32]),
+            name: Name::clean("Bertram"),
+            console: Console::Wii,
+            title: "One game".into(),
+            port: 77,
+            code: code.map(str::to_string),
+            no_way: Problem { text: "No way.".into(), can: Vec::new() },
+        })));
+        one
+    }
+
+    fn ready() -> Try {
+        let mut one = Try::linked(None);
+        one.setup(1);
+        one.hears(FromHost::Welcome { v: VERSION, name: "B".into(), console: Console::Wii, title_id: "ABCD01".into(), title: "One game".into() });
+        one.hears(FromHost::Plays { way: Way::Turns, figures: false });
+        one
+    }
+
+    fn setup(&mut self, epoch: u16) {
+        self.tell(Told::Heard(Heard::Setup { epoch, ufrag: "u".into(), pass: "p".into() }));
+    }
+
+    fn tell(&mut self, told: Told) {
+        self.friend.hear(told, self.now);
+        self.friend.look(self.now);
+    }
+
+    fn hears(&mut self, word: FromHost) {
+        self.tell(Told::Word(serde_json::to_string(&word).unwrap()));
+    }
+
+    fn wait(&mut self, ms: u64) {
+        self.now += Duration::from_millis(ms);
+        self.friend.look(self.now);
+    }
+
+    fn state(&self) -> CoopState {
+        self.fake.0.lock().unwrap().state.clone()
+    }
+
+    fn did(&self) -> Vec<String> {
+        std::mem::take(&mut self.fake.0.lock().unwrap().did)
+    }
+
+    fn said(&self) -> Vec<FromFriend> {
+        std::mem::take(&mut self.fake.0.lock().unwrap().said)
+    }
+
+    fn problem(&self) -> String {
+        self.state().problem.unwrap().text
+    }
+}
+
+#[test]
+fn a_friend_goes_from_the_code_to_the_picture() {
+    let mut one = Try::new();
+    assert!(one.state().step == Step::Connecting && one.state().side == Some(Who::Friend));
+    one.tell(Told::Waiting);
+    assert!(one.state().step == Step::Asked);
+
+    let mut one = Try::linked(None);
+    assert!(one.state().step == Step::Connecting && one.state().name.as_deref() == Some("Bertram"));
+    one.setup(1);
+    one.setup(1);
+    one.tell(Told::Answer { epoch: 1, ufrag: "u".into(), pass: "p".into() });
+    one.tell(Told::Answer { epoch: 9, ufrag: "u".into(), pass: "p".into() });
+    assert_eq!(one.did(), ["open 1 on 77 for AB:AB", "answer 1"]);
+    assert!(one.said() == [FromFriend::Hello { v: VERSION, name: "Mia".into() }]);
+
+    let mut one = Try::ready();
+    assert!(one.state().step == Step::Ready && one.state().way == Some(Way::Turns));
+    one.did();
+    one.hears(FromHost::Phase { now: Phase::Waiting });
+    assert!(one.did().is_empty(), "no window before there is a game");
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    one.hears(FromHost::Phase { now: Phase::Menu });
+    assert_eq!(one.did(), ["show One game ABCD01"], "once, whatever the host does then");
+    assert!(one.state().step == Step::Playing);
+}
+
+#[test]
+fn the_code_to_send_back_is_shown_until_the_host_has_it() {
+    let mut one = Try::linked(Some("omoio1-B"));
+    assert!(one.state().step == Step::Asked && one.state().code.as_deref() == Some("omoio1-B"));
+    one.wait(600_000);
+    assert!(!one.friend.over, "the host may have used it at the last moment");
+    one.setup(1);
+    assert!(one.state().code.is_none() && one.state().step == Step::Connecting);
+
+    let mut late = Try::linked(Some("omoio1-B"));
+    late.wait(630_000);
+    assert!(late.friend.over && late.problem().contains("didn't connect in time"));
+}
+
+#[test]
+fn a_host_who_is_never_reached_is_given_up() {
+    let mut one = Try::linked(None);
+    one.wait(34_900);
+    assert!(!one.friend.over);
+    one.wait(100);
+    assert_eq!(one.problem(), "No way.");
+
+    let mut half = Try::linked(None);
+    half.setup(1);
+    half.wait(30_000);
+    assert!(half.problem().contains("finish connecting"));
+}
+
+#[test]
+fn a_line_that_is_gone_is_waited_for_a_minute() {
+    let mut one = Try::ready();
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    one.tell(Told::Heard(Heard::Down));
+    assert!(one.state().step == Step::Waiting && one.state().seconds_left == Some(60));
+    one.wait(10_000);
+    one.tell(Told::Heard(Heard::Up { rtt_us: 1 }));
+    assert!(one.state().step == Step::Playing && one.state().seconds_left.is_none());
+    // The host makes a new connection, and the page says hello on it.
+    one.did();
+    one.said();
+    one.setup(2);
+    assert_eq!(one.did(), ["open 2 on 77 for AB:AB"]);
+    assert!(matches!(one.said()[..], [FromFriend::Hello { .. }]));
+    one.tell(Told::Heard(Heard::Down));
+    one.wait(60_000);
+    assert!(one.friend.over && one.problem().contains("Lost the connection"));
+}
+
+#[test]
+fn why_it_ended_is_said_in_words() {
+    for (why, words) in [
+        (Why::GameEnded, "Bertram stopped the game."),
+        (Why::Removed, "Bertram ended it for you."),
+        (Why::Failed, "Bertram ended it."),
+    ] {
+        let mut one = Try::ready();
+        one.did();
+        one.said();
+        one.hears(FromHost::Bye { why });
+        assert_eq!(one.problem(), words);
+        assert_eq!(one.did(), ["end"]);
+        assert!(one.said().is_empty(), "no answer to a goodbye");
+    }
+}
+
+#[test]
+fn leaving_says_so_and_ends_once() {
+    let mut one = Try::ready();
+    one.did();
+    one.said();
+    let (done, ended) = channel();
+    one.tell(Told::End(done));
+    assert!(ended.try_recv().is_ok());
+    assert!(one.said() == [FromFriend::Bye {}] && one.did() == ["end after a word"]);
+    assert!(one.state() == CoopState::default());
+    one.tell(Told::End(channel().0));
+    assert!(one.did().is_empty());
+
+    let mut early = Try::linked(None);
+    early.tell(Told::End(channel().0));
+    assert!(early.said().is_empty() && early.did() == ["end"]);
+}
+
+#[test]
+fn the_host_hears_how_slow_it_is_once_a_second() {
+    let mut one = Try::ready();
+    one.said();
+    one.tell(Told::Delay(60));
+    one.tell(Told::Delay(61));
+    one.wait(1_000);
+    one.tell(Told::Delay(120));
+    assert!(one.said() == [FromFriend::Delay { ms: 60 }, FromFriend::Delay { ms: 120 }]);
+    assert!(one.state().line == Some(Line::Slow));
+    one.tell(Told::Delay(90));
+    assert!(one.state().line == Some(Line::Slow), "not yet well under");
+    one.tell(Told::Delay(70));
+    assert!(one.state().line == Some(Line::Good));
+}
+
+#[test]
+fn the_page_can_pass_on_nothing_but_the_hosts_words() {
+    let mut one = Try::ready();
+    let before = one.state();
+    for text in ["", "{}", r#"{"t":"hello","v":1,"name":"x"}"#, r#"{"t":"bye"}"#] {
+        one.tell(Told::Word(text.into()));
+    }
+    assert!(one.state() == before);
+}

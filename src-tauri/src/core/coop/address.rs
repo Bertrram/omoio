@@ -203,7 +203,7 @@ impl NoWay {
             NoWay::BothChange => "Your two networks can't reach each other directly.".to_string(),
             NoWay::OneChanges => "Couldn't connect. One of your networks often blocks direct play. Try another network.".to_string(),
             NoWay::NoServer => "This network blocks direct play. Try another network.".to_string(),
-            NoWay::SameNetwork => "You are on the same network. Choose In this home.".to_string(),
+            NoWay::SameNetwork => "You are on the same network. Choose Play over your own network.".to_string(),
             NoWay::Unknown => format!("Couldn't connect. Try with {friend} as the host."),
         }
     }

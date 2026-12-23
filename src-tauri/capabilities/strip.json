@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "strip",
+  "description": "Capability for the strip over a game played with a friend, which only shows",
+  "windows": ["strip"],
+  "permissions": ["strip-window", "core:event:default"]
+}

@@ -149,6 +149,34 @@ fn with_shift_or_ctrl() -> bool {
     key_held(VK_SHIFT) || key_held(VK_CONTROL)
 }
 
+/// The two keys as they are read again and again from one place, for the
+/// window with a friend's game in it (coop/friend/real.rs).
+#[derive(Default)]
+pub(crate) struct MenuKeys {
+    key_was: bool,
+    second_was: bool,
+    switching_was: bool,
+}
+
+impl MenuKeys {
+    /// Whether each of the two went down since the last look, alone. Asked
+    /// every time, in front or not, so a press meant for another program is
+    /// used up rather than kept for later.
+    fn look(&mut self) -> (bool, bool) {
+        let key = menu_key_pressed(MENU_KEY, &mut self.key_was);
+        let second = menu_key_pressed(SECOND_MENU_KEY, &mut self.second_was);
+        // Alt+Tab let go between two looks reads as Tab alone.
+        let switching = key_held(VK_MENU) || key_held(VK_LWIN) || key_held(VK_RWIN);
+        let switched = std::mem::replace(&mut self.switching_was, switching) || switching;
+        (key && !with_shift_or_ctrl(), second && !key_held(VK_CONTROL) && !switched)
+    }
+
+    pub(crate) fn pressed(&mut self) -> bool {
+        let (key, second) = self.look();
+        key || second
+    }
+}
+
 /// Whether the game's window or the menu is in front, for `SECOND_MENU_KEY`.
 fn game_or_menu_in_front(app: &AppHandle, game: Option<isize>) -> bool {
     use crate::backends::rpcs3::overlay;
@@ -1021,12 +1049,38 @@ fn tell(app: &AppHandle, open: bool) {
     let _ = app.emit_to(LABEL, "portal-menu", MenuState { open, family: family() });
 }
 
-/// The toy whose page the window was last made with or turned to. The
+/// What the window over the game shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Page {
+    /// The menu of a toy.
+    Toy(Toy),
+    /// The card about the friend in the game (src/friend.html), over any
+    /// game.
+    Friend,
+}
+
+impl Page {
+    fn file(self) -> &'static str {
+        match self {
+            Page::Toy(toy) => toy.page(),
+            Page::Friend => "friend.html",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Page::Toy(toy) => toy.title(),
+            Page::Friend => "Playing with a friend",
+        }
+    }
+}
+
+/// The page the window was last made with or turned to. The
 /// window lives for one game, but the watch of the game before closes it up
 /// to a look after the next game started (`watch`), and a window still up
 /// then, made for another toy, is turned to this game's page rather than
 /// shown as it is.
-static BUILT_FOR: Mutex<Option<Toy>> = Mutex::new(None);
+static BUILT_FOR: Mutex<Option<Page>> = Mutex::new(None);
 
 /// The toy of the game running now, whose page the window shows. The
 /// portal's for a game with none, where the menu never opens (`watch`).
@@ -1042,6 +1096,45 @@ pub fn showing(app: &AppHandle) -> bool {
     app.get_webview_window(LABEL)
         .and_then(|window| window.is_visible().ok())
         .unwrap_or(false)
+}
+
+/// Whether what is on the screen is the card about a friend, which has no
+/// toy to ready.
+pub fn card_showing(app: &AppHandle) -> bool {
+    *BUILT_FOR.lock().unwrap() == Some(Page::Friend) && showing(app)
+}
+
+/// Whether the running game has a menu of its own that works in it.
+pub fn offered(app: &AppHandle) -> bool {
+    app.state::<Session>().playing().is_some_and(|playing| {
+        toys::toy_of(playing.console, &playing.title_id, &playing.title).is_some() && note(app).is_none()
+    })
+}
+
+/// Opens the card about the friend over the running game, or turns the menu
+/// that is up into it. Waits until it is up, so not on the main thread.
+pub fn open_card(app: &AppHandle) -> Result<(), String> {
+    const FAILED: &str = "Couldn't open the card over the game.";
+    if !crate::coop::is_seated(app) || app.state::<Session>().playing().is_none() {
+        return Err("Start a game with a friend first.".to_string());
+    }
+    let (done, opened) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = done.send(open_page(&handle, Page::Friend));
+    })
+    .map_err(|_| FAILED)?;
+    opened.recv_timeout(Duration::from_secs(10)).map_err(|_| FAILED)?.map_err(|_| FAILED.to_string())
+}
+
+/// Closes the card, and leaves any other menu up.
+pub fn close_card(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if card_showing(&handle) {
+            close(&handle);
+        }
+    });
 }
 
 /// Puts the menu over the whole screen Omoio is on now, which may have
@@ -1066,7 +1159,10 @@ fn cover_screen(app: &AppHandle, menu: &WebviewWindow) -> Result<(), String> {
 /// first time and kept, hidden, after that, so opening it again is instant.
 /// The game stops hearing the pad while it is up.
 fn open(app: &AppHandle) -> Result<(), String> {
-    let toy = running_toy(app);
+    open_page(app, Page::Toy(running_toy(app)))
+}
+
+fn open_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(LABEL) {
         // A second window can't be made under the same label while the
         // first is there (`Error::WindowLabelAlreadyExists`, tauri 2.11.5
@@ -1075,15 +1171,15 @@ fn open(app: &AppHandle) -> Result<(), String> {
         // src/webview/webview_window.rs lines 2379 to 2386, read 4 November
         // 2026).
         let mut built = BUILT_FOR.lock().unwrap();
-        if *built != Some(toy) {
+        if *built != Some(wanted) {
             let page = window
                 .url()
                 .map_err(|e| e.to_string())?
-                .join(toy.page())
+                .join(wanted.file())
                 .map_err(|e| e.to_string())?;
             window.navigate(page).map_err(|e| e.to_string())?;
-            let _ = window.set_title(toy.title());
-            *built = Some(toy);
+            let _ = window.set_title(wanted.title());
+            *built = Some(wanted);
         }
         drop(built);
         let _ = window.set_content_protected(hidden_from_capture(app));
@@ -1094,8 +1190,8 @@ fn open(app: &AppHandle) -> Result<(), String> {
         crate::session::quiet_game(app);
         return Ok(());
     }
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(toy.page())))
-        .title(toy.title())
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(wanted.file())))
+        .title(wanted.title())
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -1110,7 +1206,7 @@ fn open(app: &AppHandle) -> Result<(), String> {
     cover_screen(app, &window)?;
     window.show().map_err(|e| e.to_string())?;
     let _ = window.set_focus();
-    *BUILT_FOR.lock().unwrap() = Some(toy);
+    *BUILT_FOR.lock().unwrap() = Some(wanted);
     crate::session::quiet_game(app);
     Ok(())
 }
@@ -1199,7 +1295,8 @@ pub fn open_by_button(app: &AppHandle) -> Result<(), String> {
     let (done, opened) = std::sync::mpsc::channel();
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        let _ = done.send(if showing(&handle) {
+        // The card about a friend is turned into the menu, which it offers.
+        let _ = done.send(if showing(&handle) && !card_showing(&handle) {
             Ok(())
         } else {
             // The button is clicked, or pressed with Enter or Space, in
@@ -1256,7 +1353,9 @@ fn answers(menu_up: bool, waiting: bool, in_front: bool) -> bool {
 /// in, the same window shows only why (`note`). Read twenty times a second,
 /// since a press lasts about a tenth of one, and the choice is read again
 /// every two seconds so one made while playing counts. It ends with the game
-/// and takes the menu with it.
+/// and takes the menu with it. In a game played with a friend the same button
+/// is theirs too (`coop::button`), so there it is listened for whatever the
+/// game is.
 pub fn watch(app: AppHandle, pid: u32) {
     std::thread::spawn(move || {
         let mut was = false;
@@ -1264,22 +1363,15 @@ pub fn watch(app: AppHandle, pid: u32) {
         let mut ticks = 0u32;
         // Windows keeps its note of a press until asked, so one from before
         // the game started is cleared rather than taken for a press now.
-        let (mut key_was, mut second_was, mut switching_was) = (false, false, false);
-        menu_key_pressed(MENU_KEY, &mut key_was);
-        menu_key_pressed(SECOND_MENU_KEY, &mut second_was);
+        let mut keys = MenuKeys::default();
+        keys.look();
         loop {
             std::thread::sleep(Duration::from_millis(50));
             ticks = ticks.wrapping_add(1);
             if ticks % 40 == 0 {
                 wanted = button(&app);
             }
-            // Read every time, in front or not, so a press meant for another
-            // program is used up rather than kept for later.
-            let key = menu_key_pressed(MENU_KEY, &mut key_was);
-            let second = menu_key_pressed(SECOND_MENU_KEY, &mut second_was);
-            // Alt+Tab let go between two looks reads as Tab alone.
-            let switching = key_held(VK_MENU) || key_held(VK_LWIN) || key_held(VK_RWIN);
-            let switched = std::mem::replace(&mut switching_was, switching) || switching;
+            let (key, second) = keys.look();
             let session = app.state::<Session>();
             if session.pid() != Some(pid) {
                 let handle = app.clone();
@@ -1295,7 +1387,8 @@ pub fn watch(app: AppHandle, pid: u32) {
             };
             // Every Skylanders game, as `figures::is_skylanders` says, and a
             // game played with another toy.
-            if toys::toy_of(playing.console, &playing.title_id, &playing.title).is_none() {
+            let toy = toys::toy_of(playing.console, &playing.title_id, &playing.title).is_some();
+            if !toy && !crate::coop::is_seated(&app) {
                 return;
             }
             // Asked for from the game's page before the game was up. It opens
@@ -1303,7 +1396,7 @@ pub fn watch(app: AppHandle, pid: u32) {
             // program or to Big Picture meanwhile meets it once they are back
             // in the game.
             let may_open = || answers(false, session.is_hidden(), crate::session::front_is_ours(pid));
-            if session.window().is_some() && !showing(&app) && crate::runs::asked_for(&playing.title_id) && may_open() {
+            if toy && session.window().is_some() && !showing(&app) && crate::runs::asked_for(&playing.title_id) && may_open() {
                 // A look after the window comes, so it has the front first.
                 std::thread::sleep(Duration::from_secs(1));
                 if !may_open() {
@@ -1327,10 +1420,23 @@ pub fn watch(app: AppHandle, pid: u32) {
             // to. It closes the menu from anywhere, since the menu stays
             // drawn over the screen.
             let by_pad = now && !was && answers(showing(&app), session.is_hidden(), crate::session::front_is_ours(pid));
-            let by_key = ((key && !with_shift_or_ctrl() && omoio_or_game_in_front(session.window()))
-                || (second && !key_held(VK_CONTROL) && !switched && game_or_menu_in_front(&app, session.window())))
+            let by_key = ((key && omoio_or_game_in_front(session.window()))
+                || (second && game_or_menu_in_front(&app, session.window())))
                 && answers(showing(&app), session.is_hidden(), true);
-            if by_pad || by_key {
+            // A menu that is up closes. Otherwise a friend in the game comes
+            // first, and taking the controller back waits for no window.
+            let opens = if !(by_pad || by_key) {
+                None
+            } else if showing(&app) {
+                Some(None)
+            } else {
+                match crate::coop::button(&app) {
+                    crate::coop::Pressed::Card => Some(Some(Page::Friend)),
+                    crate::coop::Pressed::OwnMenu if toy => Some(Some(Page::Toy(running_toy(&app)))),
+                    crate::coop::Pressed::OwnMenu | crate::coop::Pressed::Taken => None,
+                }
+            };
+            if let Some(page) = opens {
                 *FAMILY.lock().unwrap() = match pressing.filter(|_| by_pad) {
                     Some(pad) => pad.family,
                     None => BY_KEYBOARD.to_string(),
@@ -1338,10 +1444,13 @@ pub fn watch(app: AppHandle, pid: u32) {
                 let handle = app.clone();
                 // Windows are made and shown on the main thread.
                 let _ = app.run_on_main_thread(move || {
-                    if showing(&handle) {
-                        close(&handle);
-                    } else {
-                        let _ = open(&handle);
+                    match page {
+                        // Closed or opened meanwhile by something else.
+                        _ if showing(&handle) => close(&handle),
+                        Some(page) => {
+                            let _ = open_page(&handle, page);
+                        }
+                        None => {}
                     }
                 });
             }

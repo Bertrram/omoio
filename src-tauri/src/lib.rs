@@ -57,6 +57,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _| start_game::again(app, &args)))
         .manage(commands::InstallState::default())
         .manage(session::Session::default())
+        .manage(coop::Coop::default())
         // The game picture is a separate window sitting over ours, so it has to
         // be moved whenever ours is, and taken down when ours closes rather
         // than left running with nothing to sit on.
@@ -83,7 +84,9 @@ pub fn run() {
                 // is left half in its place.
                 WindowEvent::CloseRequested { api, .. }
                     if window.label() == "main"
-                        && (session.playing().is_some() || app.state::<commands::InstallState>().is_moving_saves()) =>
+                        && (session.playing().is_some()
+                            || coop::is_on(app)
+                            || app.state::<commands::InstallState>().is_moving_saves()) =>
                 {
                     api.prevent_close();
                     let _ = window.hide();
@@ -94,6 +97,8 @@ pub fn run() {
                         // emulator's window, which may have hung.
                         let game = handle.clone();
                         std::thread::spawn(move || game.state::<session::Session>().hide_game());
+                        // The friend is told before the game goes.
+                        coop::close(&handle);
                         session::end_game(&handle);
                         session::finish_keeping();
                         commands::wait_for_saves(&handle);
@@ -112,9 +117,11 @@ pub fn run() {
                 // Its session is written here and now: Omoio ends right
                 // after. A close asked for over a game was seen to above.
                 WindowEvent::Destroyed if window.label() == "main" => {
+                    coop::close(app);
                     session::end_game(app);
                     session::finish_keeping();
                 }
+                WindowEvent::Destroyed if window.label() == coop::VISIT => coop::visit_closed(app),
                 // Omoio's window came to the front, as Alt+Tab back to Omoio
                 // brings it. Over a game that fills the screen the game gets
                 // the front, since Omoio has nothing there to use. On Windows
@@ -156,6 +163,7 @@ pub fn run() {
             commands::tidy_unpacking(app.handle());
             commands::finish_moving_saves(app.handle());
             own_folders::mark(app.handle());
+            controllers::put_back_left_behind(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

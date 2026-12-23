@@ -145,6 +145,9 @@ pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option
     if let Some(what) = state.busy(crate::figure_pictures::copying()) {
         return Some(format!("Omoio is {what}. Restart when that is done."));
     }
+    if crate::coop::is_on(&app) {
+        return Some("You are playing with a friend. Restart when you are done.".to_string());
+    }
     // The installer ends Omoio without its window ever being closed.
     crate::window_place::keep(&app);
     None
@@ -753,8 +756,7 @@ fn entry(app: &AppHandle, game: Game) -> GameEntry {
         .ok()
         .and_then(|totals| totals.get(&game.title_id).copied())
         .unwrap_or_default();
-    let own_portal =
-        crate::core::figures::is_skylanders(&game.title) && crate::own_portal::picked(app, &game.title_id);
+    let own_portal = has_own_portal(app, &game);
     let portal_menu =
         !own_portal && crate::core::figures::offers_portal_menu(features, game.console, &game.title);
     GameEntry {
@@ -783,6 +785,15 @@ fn entry(app: &AppHandle, game: Game) -> GameEntry {
         friend: crate::core::coop::shown::with_friend(game.console, &game.title, portal_menu),
         game,
     }
+}
+
+fn has_own_portal(app: &AppHandle, game: &Game) -> bool {
+    crate::core::figures::is_skylanders(&game.title) && crate::own_portal::picked(app, &game.title_id)
+}
+
+/// Whether Omoio's own portal menu works in this game.
+pub(crate) fn has_portal_menu(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> bool {
+    !has_own_portal(app, game) && crate::core::figures::offers_portal_menu(backend.features(), game.console, &game.title)
 }
 
 /// Notes down a game the user says they own, without files behind it yet.
@@ -1072,6 +1083,10 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning>
     if let Some(text) = backend.missing_file(&game) {
         return Some(LaunchWarning { title: "Part of the game is missing", text });
     }
+    // Player 1 is then the one controller Omoio plays for both.
+    if crate::coop::takes_turns(&app, &game.title_id) {
+        return None;
+    }
     crate::controllers::launch_warning(&app, backend, &game.title_id)
         .map(|text| LaunchWarning { title: "No controller for player 1", text })
 }
@@ -1232,15 +1247,12 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
             });
         }
     }
-    // Ready before the emulator starts: every player has their pad and
-    // buttons, a pad plugged in for the first time works, and the picture
-    // fits this machine.
-    crate::own_portal::starting(&app, &game.title_id);
-    backend.prepare(&app, game)?;
-    let unwritten = crate::controllers::before_launch(&app, backend, &game.title_id).is_err();
-    tune_picture(&app, backend);
-    starting.go_on()?;
-    let launched = backend.launch(&app, game)?;
+    // A friend who is ready for this game gets a place in it from here on,
+    // which `in_order` takes back if it doesn't start.
+    crate::coop::starting(&app, game)?;
+    let mut steps = ToStart { app: &app, backend, game, starting: &starting, unwritten: false };
+    let launched = crate::start_game::in_order(&mut steps)?;
+    let unwritten = steps.unwritten;
     let pid = launched.pid;
     session.begin(
         launched,
@@ -1286,6 +1298,46 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     crate::portal_menu::watch(app.clone(), pid);
     crate::runs::watch(app.clone(), pid);
     Ok(())
+}
+
+/// The steps of a start as they are done for a game in the library.
+struct ToStart<'a> {
+    app: &'a AppHandle,
+    backend: &'static dyn crate::backends::EmulatorBackend,
+    game: &'a Game,
+    starting: &'a crate::session::Starting<'a>,
+    /// The emulator couldn't be given the players' layout.
+    unwritten: bool,
+}
+
+impl crate::start_game::Steps for ToStart<'_> {
+    type Started = crate::process_watch::Launched;
+
+    fn prepare(&mut self) -> Result<(), String> {
+        crate::own_portal::starting(self.app, &self.game.title_id);
+        self.backend.prepare(self.app, self.game)
+    }
+
+    fn seat(&mut self) -> Result<(), String> {
+        self.unwritten = crate::controllers::before_launch(self.app, self.backend, &self.game.title_id).is_err();
+        if self.unwritten && crate::coop::is_seated(self.app) {
+            return Err(
+                "Couldn't give your friend a controller in this game, so it wasn't started. Check the Controller screen, then try again."
+                    .to_string(),
+            );
+        }
+        tune_picture(self.app, self.backend);
+        Ok(())
+    }
+
+    fn launch(&mut self) -> Result<Self::Started, String> {
+        self.starting.go_on()?;
+        self.backend.launch(self.app, self.game)
+    }
+
+    fn undo(&mut self) {
+        crate::coop::put_away(self.app);
+    }
 }
 
 /// The settings Omoio offers per game, what this game is currently set to, and
@@ -1349,6 +1401,7 @@ pub async fn stop_game(app: AppHandle) {
     let _ = tauri::async_runtime::spawn_blocking(move || {
         let session = app.state::<Session>();
         session.call_off();
+        crate::coop::wind_down(&app, crate::core::coop::words::Why::GameEnded);
         session.stop()
     })
     .await;
@@ -2359,7 +2412,11 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
     // chosen before anything is in them, whatever else is plugged in, and any
     // pad a player already has that is not plugged in right now.
     let unread = if connected.is_empty() { unread_controllers() } else { 0 };
+    // The slot a friend's own pad has in a PS3 game is nobody else's.
     let mut pads = crate::pads::xinput_slots();
+    if let Some(friends) = crate::pads::apart() {
+        pads.retain(|pad| *pad != crate::pads::xinput_slot(friends));
+    }
     for pad in connected.iter().chain(current.players.iter().map(|p| &p.pad)) {
         if !pads.iter().any(|known| known.device == pad.device) {
             pads.push(pad.clone());
@@ -2938,6 +2995,10 @@ pub fn pads_held(app: AppHandle, window: tauri::Window) -> Vec<&'static str> {
     // The portal menu's page lives on hidden between opens, and one hidden
     // before it heard so would otherwise act on presses made in the game.
     if !crate::portal_menu::hears(window.label(), crate::portal_menu::showing(&app)) {
+        return Vec::new();
+    }
+    // A friend's game is in front, in a window of Omoio's.
+    if crate::coop::visit_in_front(&app) {
         return Vec::new();
     }
     let mut ours = vec![std::process::id()];

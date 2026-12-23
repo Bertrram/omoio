@@ -521,7 +521,6 @@ static HUSHED: AtomicBool = AtomicBool::new(false);
 /// the game, and what is held as it ends out of the game until it is let go.
 /// It works within `EVERY` and needs no answer from the emulator. Each start
 /// begins without it.
-#[allow(dead_code, reason = "no session calls it yet")]
 pub fn hush(on: bool) {
     HUSHED.store(on, Ordering::Relaxed);
 }

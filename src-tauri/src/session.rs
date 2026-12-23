@@ -5,6 +5,8 @@
 //! outlives the app that started it.
 
 use crate::backends::rpcs3::overlay;
+use crate::core::console::Console;
+use crate::core::coop::words::{Phase, Why};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -382,6 +384,8 @@ const GONE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 pub fn end_game(app: &AppHandle) {
     let session = app.state::<Session>();
     if let Some(pid) = session.pid() {
+        // While the game still runs, so a friend in it is told and gone first.
+        crate::coop::wind_down(app, Why::GameEnded);
         session.stop_and_wait(pid);
         close_off(app, pid);
     }
@@ -405,6 +409,9 @@ fn close_off(app: &AppHandle, pid: u32) {
         return;
     };
     let ended_at = std::time::SystemTime::now();
+    // One that crashed or was closed by itself still has the friend in it.
+    crate::coop::wind_down(app, Why::GameEnded);
+    crate::coop::put_away(app);
     // Cemu says why it won't start a game only in a message, which Omoio read
     // and closed (backends::cemu::start_errors).
     let refused = crate::backends::cemu::start_errors::take(pid);
@@ -615,6 +622,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                 if let (Some(backend), Some(game)) = (backend, session.window()) {
                     backend.tidy_window(pid, game);
                 }
+                tell_phase(&app, pid);
             }
 
             if pads_unasked.is_some_and(|since| since.elapsed() >= PADS_SET_UP) {
@@ -632,11 +640,41 @@ pub fn watch(app: AppHandle, pid: u32) {
 fn take_window(app: &AppHandle, session: &Session, game: isize, host: isize, pid: u32) {
     overlay::attach(game, host);
     session.adopt_window(game);
+    crate::coop::window_taken(app, game, pid);
     if session.is_hidden() {
         overlay::hide(game);
     } else if overlay::front_belongs_to(&[std::process::id(), pid]) && !crate::portal_menu::showing(app) {
         overlay::focus(game);
     }
+}
+
+/// Tells a friend in the game whether it hears anyone now.
+fn tell_phase(app: &AppHandle, pid: u32) {
+    if !crate::coop::is_seated(app) {
+        return;
+    }
+    let session = app.state::<Session>();
+    let Some(playing) = session.playing() else { return };
+    let menu = crate::portal_menu::showing(app);
+    let away = !menu && !session.is_hidden() && deaf_behind(playing.console) && !front_is_ours(pid);
+    crate::coop::phase(app, phase_of(menu, session.is_hidden(), away));
+}
+
+fn phase_of(menu: bool, hidden: bool, away: bool) -> Phase {
+    match (menu, hidden, away) {
+        (true, ..) => Phase::Menu,
+        (_, true, _) => Phase::Hidden,
+        (.., true) => Phase::Away,
+        _ => Phase::Playing,
+    }
+}
+
+/// Whether this console's emulator hears a pad only while its game is the
+/// window in front. RPCS3 and Dolphin are kept so by Omoio (backends/rpcs3/
+/// launch.rs, backends/dolphin/settings.rs). Cemu hears one from anywhere, so
+/// the friend plays on while the host is in another program.
+fn deaf_behind(console: Console) -> bool {
+    console != Console::WiiU
 }
 
 /// How long the game's window may be gone, with no other in its place,
@@ -694,6 +732,12 @@ pub fn quiet_game(app: &AppHandle) {
         };
         let portal = crate::portal_menu::showing(&app);
         let over = portal || session.is_hidden();
+        // The pads Omoio plays itself go quiet first, since that takes no
+        // answer from the emulator, and are heard again last.
+        if over {
+            crate::dsu::hush(true);
+        }
+        tell_phase(&app, pid);
         // Cemu can't close its input settings window while its figure maker
         // is open over it (`backends::cemu::portal::making`); the portal
         // command under way lets the game hear when it ends
@@ -703,7 +747,7 @@ pub fn quiet_game(app: &AppHandle) {
         }
         // Over a game the menu isn't offered in, the window shows only why,
         // so the emulator's portal window stays shut.
-        if portal && crate::portal_menu::note(&app).is_none() {
+        if portal && !crate::portal_menu::card_showing(&app) && crate::portal_menu::note(&app).is_none() {
             // A game with another toy has its emulator's window for that toy
             // readied, and never the portal's: Cemu's opens its Emulated USB
             // Devices window whenever its portal server holds no Skylanders
@@ -742,6 +786,9 @@ pub fn quiet_game(app: &AppHandle) {
             if let Some(window) = app.get_webview_window(if portal { "portal" } else { "main" }) {
                 let _ = window.set_focus();
             }
+        }
+        if !over {
+            crate::dsu::hush(false);
         }
     });
 }
@@ -1338,6 +1385,14 @@ fn under_the_bar((x, y): (i32, i32), (width, height): (i32, i32), scale: f64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_friend_is_told_the_nearest_reason_the_game_is_deaf() {
+        assert_eq!(phase_of(false, false, false), Phase::Playing);
+        assert_eq!(phase_of(true, true, true), Phase::Menu);
+        assert_eq!(phase_of(false, true, true), Phase::Hidden);
+        assert_eq!(phase_of(false, false, true), Phase::Away);
+    }
 
     #[test]
     fn a_session_joins_the_list_without_costing_the_others() {

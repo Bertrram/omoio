@@ -1,6 +1,8 @@
 //! `omoio.exe --play <title id>`, what a game's desktop shortcut runs, and a
 //! second start of Omoio, which is handed to the one already open.
 //!
+//! And the order in which any game is started (`in_order`).
+//!
 //! What the command line asks for is only ever looked up in the library: the
 //! interface takes it from here (`asked`) and starts the game the way Play
 //! does, with the same questions first.
@@ -11,6 +13,27 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
 const PLAY: &str = "--play";
+
+/// What has to be ready before an emulator starts, each step for the next:
+/// the game's settings and the fixes in them, then every player's pad and
+/// buttons, the friend's with them, and the size of the picture. An emulator
+/// looks for all of it only as it starts.
+pub trait Steps {
+    type Started;
+    fn prepare(&mut self) -> Result<(), String>;
+    fn seat(&mut self) -> Result<(), String>;
+    fn launch(&mut self) -> Result<Self::Started, String>;
+    /// Takes back what a friend was given for a game that didn't start.
+    fn undo(&mut self);
+}
+
+pub fn in_order<S: Steps>(steps: &mut S) -> Result<S::Started, String> {
+    let started = steps.prepare().and_then(|()| steps.seat()).and_then(|()| steps.launch());
+    if started.is_err() {
+        steps.undo();
+    }
+    started
+}
 
 /// Given to Omoio by the installer as it starts it again after an update.
 /// The updater hands this run's own arguments on to the next one, so without
@@ -191,6 +214,48 @@ mod shortcut {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Fake {
+        fails: &'static str,
+        done: Vec<&'static str>,
+    }
+
+    impl Fake {
+        fn step(&mut self, name: &'static str) -> Result<(), String> {
+            self.done.push(name);
+            if self.fails == name { Err(name.to_string()) } else { Ok(()) }
+        }
+    }
+
+    impl Steps for Fake {
+        type Started = u32;
+        fn prepare(&mut self) -> Result<(), String> {
+            self.step("prepare")
+        }
+        fn seat(&mut self) -> Result<(), String> {
+            self.step("seat")
+        }
+        fn launch(&mut self) -> Result<u32, String> {
+            self.step("launch").map(|()| 7)
+        }
+        fn undo(&mut self) {
+            self.done.push("undo");
+        }
+    }
+
+    #[test]
+    fn a_start_that_fails_at_any_step_gives_everything_back() {
+        for (fails, done) in [
+            ("nothing", vec!["prepare", "seat", "launch"]),
+            ("prepare", vec!["prepare", "undo"]),
+            ("seat", vec!["prepare", "seat", "undo"]),
+            ("launch", vec!["prepare", "seat", "launch", "undo"]),
+        ] {
+            let mut steps = Fake { fails, done: Vec::new() };
+            assert_eq!(in_order(&mut steps), if fails == "nothing" { Ok(7) } else { Err(fails.to_string()) });
+            assert_eq!(steps.done, done);
+        }
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| arg.to_string()).collect()
