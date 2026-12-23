@@ -241,7 +241,7 @@ fn report(measured: &Value, seen: &Value, seconds: f64) {
 
 /// How the picture came through the line getting narrower.
 fn after(measured: &Value, rates: &Rows, fell: f64) {
-    let (pictures, each) = (numbers(&measured["pictures"]), numbers(&measured["each"]));
+    let (pictures, each, beeps) = (numbers(&measured["pictures"]), numbers(&measured["each"]), numbers(&measured["beeps"]));
     // The first moment from which on no picture in the next two seconds is
     // late, since the PC's own load makes one late now and then.
     let late: Vec<_> = pictures.iter().filter(|one| one[0] > fell && one[1] > 100.0).map(|one| one[0] - fell).collect();
@@ -256,8 +256,11 @@ fn after(measured: &Value, rates: &Rows, fell: f64) {
         let small = some.iter().filter(|one| one[2] < 720.0).count();
         let grain: Vec<_> = each.iter().filter(within).map(|one| one[1]).collect();
         let sent: Vec<_> = rates.iter().filter(within).map(|one| one[1]).collect();
-        println!("  {from:>3} to {to:>2} s  {:>5.1} a second, {} ms, {:.0}% in 540p, {:.0}% of the grain, {:.0} kbit/s",
-            some.len() as f64 / (to - from), middle(some.iter().map(|one| one[1]).collect()), 100.0 * small as f64 / some.len() as f64, mean(&grain), mean(&sent));
+        let mut sound: Vec<_> = beeps.iter().filter(within).map(|one| (one[0] + 500.0).rem_euclid(1000.0) - 500.0).collect();
+        sound.sort_by(f64::total_cmp);
+        println!("  {from:>3} to {to:>2} s  {:>5.1} a second, {} ms, {:.0}% in 540p, {:.0}% of the grain, {:.0} kbit/s, sound {:.0} ms",
+            some.len() as f64 / (to - from), middle(some.iter().map(|one| one[1]).collect()), 100.0 * small as f64 / some.len() as f64, mean(&grain), mean(&sent),
+            sound.get(sound.len() / 2).copied().unwrap_or(f64::NAN));
     }
 }
 
@@ -266,7 +269,7 @@ fn cut(seconds: u64) {
     if seconds > WAITS.as_secs() {
         return gone(seconds);
     }
-    let (mut host, mut friend) = joined(|| Options { line: "far".into(), ..Options::default() });
+    let (mut host, mut friend) = joined(|| Options { line: "far".into(), beeps_often: true, ..Options::default() });
     std::thread::sleep(Duration::from_secs(5));
     let load = Load::start();
     friend.tell(json!({ "hold": true }));
@@ -291,7 +294,13 @@ fn cut(seconds: u64) {
     let calm: Vec<_> = pictures.iter().filter(|one| one[0] > back + 3_000.0).map(|one| one[1]).collect();
     println!("from 3 s on      {} ms, {:.1} a second", middle(calm.clone()), calm.len() as f64 / ((pictures.last().map_or(back, |one| one[0]) - back) / 1000.0 - 3.0));
     let beeps = column(&numbers(&measured["beeps"]), 0);
-    println!("the sound        {} ms after the return", beeps.iter().find(|at| **at > back).map_or("NEVER".into(), |at| format!("{:.0}", at - back)));
+    let after: Vec<_> = beeps.iter().copied().filter(|at| *at > back).collect();
+    // A beep comes every 100 ms, so the sound itself is back up to that much
+    // earlier.
+    println!("the sound        {} ms after the return", after.first().map_or("NEVER".into(), |at| format!("{:.0}", at - back)));
+    for two in after.windows(2).filter(|two| two[1] - two[0] > 150.0) {
+        println!("  and nothing    from {:.0} to {:.0} ms", two[0] - back, two[1] - back);
+    }
     let seen = host.seen();
     let pads = column(&numbers(&seen["pads"]), 1);
     let after: Vec<_> = pads.iter().copied().filter(|at| *at > back).collect();
@@ -445,7 +454,7 @@ impl Out for Nowhere {
 }
 
 fn cost(seconds: u64, soft: bool) {
-    let game = Game::start(0.01);
+    let game = Game::start(0.01, 1_000_000);
     let setting = Arc::new(Mutex::new(Setting { video_kbps: 10_000, k: 10, height: 720 }));
     let out = Arc::new(Nowhere::default());
     let picture = picture_by(encoders(soft), game.window, game.child.id(), setting, out.clone());
