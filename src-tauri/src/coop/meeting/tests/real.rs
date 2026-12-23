@@ -225,6 +225,8 @@ fn asked(host: Server, friend: Server) -> (Hosting, Joining) {
     let joining = Joining::new(friend, &hosting.code().0, MIA);
     assert_eq!(hosting.asked().as_str(), MIA);
     soon(&joining.waiting);
+    // Until both are waiting at the server, which is what the tests end.
+    std::thread::sleep(Duration::from_millis(200));
     (hosting, joining)
 }
 
@@ -367,11 +369,11 @@ fn either_side_gone_midway_is_told_to_the_other() {
                 line.turn(state);
                 let (words, took) = after("the host alone", 2 * MINUTE, move || hosting.stopped().words());
                 println!("{how}: a host with a code shown: {words:?} after {took:.1?}");
-                assert_eq!(words, "Lost the connection.");
+                assert_eq!(words, LOST);
                 let late = at.server(TIMES);
                 let (stopped, took) = after("a friend after", MINUTE, move || Joining::new(late, &code, MIA).stopped());
                 println!("{how}: a friend who types that code then: {:?} after {took:.1?}", stopped.words());
-                assert!(matches!(stopped, FriendStopped::NoSuchCode | FriendStopped::StoppedAnswering));
+                assert!(matches!(stopped, FriendStopped::NoSuchCode | FriendStopped::StoppedAnswering | FriendStopped::CodeStopped));
             });
             for who in ["host", "friend"] {
                 all.spawn(move || {
@@ -382,12 +384,12 @@ fn either_side_gone_midway_is_told_to_the_other() {
                     let host = std::thread::spawn(move || after("the host", 2 * MINUTE, move || hosting.stopped().words()));
                     let (words, took) = after("the friend", 2 * MINUTE, move || joining.stopped().words());
                     println!("{how}: the {who} gone while asking: the friend sees {words:?} after {took:.1?}");
-                    let lost = "Lost the connection. Ask your friend for a new code.";
+                    let lost = "Lost the connection. Ask your friend for a new code, or for a long code.";
                     let left = "Your friend's Omoio stopped answering. Ask for a new code.";
                     assert_eq!(words, if who == "host" { left } else { lost });
                     let (words, took) = host.join().unwrap();
                     println!("{how}: the {who} gone while asking: the host sees {words:?} after {took:.1?}");
-                    assert_eq!(words, if who == "host" { "Lost the connection." } else { "MarkerMia left before you were connected." });
+                    assert_eq!(words, if who == "host" { LOST } else { "MarkerMia left before you were connected." });
                 });
             }
             // As the host presses Let in.
@@ -400,7 +402,7 @@ fn either_side_gone_midway_is_told_to_the_other() {
                 let approved = approved.unwrap_or_else(|why| panic!("{}", why.words()));
                 let (words, took) = after("the host", 2 * MINUTE, move || block_on(approved.invite(&invite(), &mut presses)).err().unwrap().words());
                 println!("{how}: the friend gone at Let in: the host sees {words:?} after {took:.1?}");
-                assert!(["Lost the connection.", "MarkerMia left before you were connected."].contains(&words.as_str()), "{words}");
+                assert!([LOST, "MarkerMia left before you were connected."].contains(&words.as_str()), "{words}");
                 assert_eq!(joining.stopped(), FriendStopped::Lost);
             });
         }
@@ -453,14 +455,14 @@ fn the_server_gone_midway_is_told_and_changes_nothing_once_they_have_met() {
     let started = Instant::now();
     assert!(let_in.reply(&reply()).is_ok(), "she goes on to open the path");
     assert!(started.elapsed() < Duration::from_secs(1));
-    assert_eq!(alone.stopped().words(), "Lost the connection.");
-    assert_eq!(hosting.stopped().words(), "Lost the connection.");
+    assert_eq!(alone.stopped().words(), LOST);
+    assert_eq!(hosting.stopped().words(), LOST);
     println!("the server killed: both have their words after {:.1?}", started.elapsed());
     assert_eq!(joining.stopped(), FriendStopped::Lost);
     let stopped = block_on(approved.invite(&invite(), &mut presses)).err().unwrap();
-    assert_eq!(stopped.words(), "Lost the connection.");
+    assert_eq!(stopped.words(), LOST);
     assert_eq!(let_in_later.stopped(), FriendStopped::Lost);
-    assert_eq!(replied_too.join().unwrap().err().unwrap().words(), "Lost the connection.");
+    assert_eq!(replied_too.join().unwrap().err().unwrap().words(), LOST);
     assert!(started.elapsed() < MINUTE, "{:?}", started.elapsed());
 
     // And again.
@@ -473,12 +475,37 @@ fn the_server_gone_midway_is_told_and_changes_nothing_once_they_have_met() {
     line.leads_to(second.port());
     let (new, after) = alone.code();
     assert!(after == Some(Spoiled::Stopped) && new != old);
-    assert_eq!(hosting.stopped().words(), "MarkerMia left before you were connected.");
-    assert_eq!(joining.stopped(), FriendStopped::StoppedAnswering);
+    assert!(hosting.stopped() == HostStopped::CodeStopped);
+    assert_eq!(joining.stopped(), FriendStopped::CodeStopped);
     let joining = Joining::new(server(), &new, MIA);
     alone.asked();
     let (replied, ..) = finish(alone, joining, invite(), reply());
     assert!(replied == reply());
+}
+
+/// Cloudflare starts the object again under the Worker, as it does when the
+/// code is deployed, while requests are held.
+/// Fails when the Worker gives up at the first error.
+#[test]
+#[ignore = "starts the server in meet/ with Node"]
+fn an_object_that_is_reset_gives_a_new_code_by_itself() {
+    let at = Real::with(serde_json::json!({ "main": "test/worker/reset.js" }));
+    let alone = Hosting::new(at.server(TIMES));
+    let (old, _) = alone.code();
+    let (hosting, joining) = asked(at.server(TIMES), at.server(TIMES));
+    std::thread::sleep(Duration::from_millis(500));
+    let client = at.builder().build().unwrap();
+    let said = block_on(async { client.get(&at.address).send().await.unwrap().text().await.unwrap() });
+    assert!(said.contains("reset"), "{said}");
+    let started = Instant::now();
+    let (new, after) = alone.code();
+    println!("the object reset: a new code after {:.1?}", started.elapsed());
+    assert!(after == Some(Spoiled::Stopped) && new != old);
+    assert!(hosting.stopped() == HostStopped::CodeStopped);
+    assert_eq!(joining.stopped(), FriendStopped::CodeStopped);
+    let joining = Joining::new(at.server(TIMES), &new, MIA);
+    alone.asked();
+    assert!(finish(alone, joining, invite(), reply()).0 == reply());
 }
 
 /// A line that takes everything and gives nothing back.
@@ -500,7 +527,7 @@ fn a_server_that_never_answers_is_told() {
     let started = Instant::now();
     let (words, _) = after("the host midway", Duration::from_secs(90), move || hosting.stopped().words());
     println!("the line falls silent midway: the host sees {words:?} {:.1?} after that", started.elapsed());
-    assert_eq!(words, "Lost the connection.");
+    assert_eq!(words, LOST);
     assert_eq!(joining.stopped(), FriendStopped::Lost);
 
     // It still takes connections and requests, and that is all.
@@ -516,7 +543,7 @@ fn a_server_that_never_answers_is_told() {
     let started = Instant::now();
     let (words, _) = after("the host midway", Duration::from_secs(90), move || hosting.stopped().words());
     println!("the server gets stuck midway: the host sees {words:?} after {:.1?}", started.elapsed());
-    assert_eq!(words, "Lost the connection.");
+    assert_eq!(words, LOST);
     assert_eq!(joining.stopped(), FriendStopped::Lost);
 }
 

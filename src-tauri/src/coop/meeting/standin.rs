@@ -295,7 +295,8 @@ impl Rooms {
                 return answer(0x88, &[]);
             }
             8 => {
-                room.over = Some(fields[0]);
+                // "Finished" is no reason the other side knows.
+                room.over = Some(if fields[0] == 0 { 4 } else { fields[0] });
                 self.changed.notify_all();
                 return answer(0x88, &[]);
             }

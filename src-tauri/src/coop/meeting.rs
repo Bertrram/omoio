@@ -17,7 +17,7 @@ use futures_util::future::{select, Either};
 use std::future::Future;
 use std::pin::{pin, Pin};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::async_runtime::spawn;
 use tokio::sync::mpsc::Receiver;
@@ -45,6 +45,8 @@ struct Times {
     connect: Duration,
     /// Making a code or joining one, tries and all.
     start: Duration,
+    /// How long the first try of that is alone, before one goes beside it.
+    alone: Duration,
     /// A request the server holds until it has something, which it does for
     /// 25 seconds.
     held: Duration,
@@ -73,6 +75,7 @@ struct Times {
 const TIMES: Times = Times {
     connect: Duration::from_secs(4),
     start: Duration::from_secs(6),
+    alone: Duration::from_secs(2),
     held: Duration::from_secs(32),
     again: [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)],
     again_in_all: Duration::from_secs(15),
@@ -209,10 +212,18 @@ impl Ticket {
         Ok(Ticket { server: server.clone(), id, over: AtomicBool::new(false) })
     }
 
-    /// The first request, answered at once.
+    /// The first request, answered at once. A connection kept from the last
+    /// code may have died without a sign, so when nothing comes the same bytes
+    /// go once more on another one. The first goes on, as it may only be slow.
     async fn start(&self, request: Request<'_>) -> Result<Answer, Fault> {
-        let within = self.server.times.start;
-        let answer = self.server.ask(&request.write(&self.id), within, Instant::now() + within).await;
+        let Times { start, alone, .. } = self.server.times;
+        let (body, until) = (request.write(&self.id), Instant::now() + start);
+        let beside = async {
+            sleep(alone).await;
+            self.server.ask(&body, start, until).await
+        };
+        let (Either::Left((answer, _)) | Either::Right((answer, _))) =
+            select(pin!(self.server.ask(&body, start, until)), pin!(beside)).await;
         self.heard(answer)
     }
 
@@ -295,9 +306,11 @@ impl Drop for Ticket {
 /// What `work` comes to or the next press, whichever is first. With nobody
 /// left who could press, the player has gone.
 async fn first<T>(work: Pin<&mut impl Future<Output = T>>, presses: &mut Presses) -> Either<T, Press> {
-    match select(work, pin!(presses.recv())).await {
-        Either::Left((done, _)) => Either::Left(done),
-        Either::Right((press, _)) => Either::Right(press.unwrap_or(Press::Cancel)),
+    // `select` looks at its first argument first, so a Cancel that is already
+    // waiting keeps `work` from sending anything.
+    match select(pin!(presses.recv()), work).await {
+        Either::Left((press, _)) => Either::Right(press.unwrap_or(Press::Cancel)),
+        Either::Right((done, _)) => Either::Left(done),
     }
 }
 
@@ -350,10 +363,20 @@ fn host_stopped(fault: Fault, name: Option<&Name>) -> HostStopped {
     match fault {
         Fault::Lost => HostStopped::Lost,
         Fault::Time | Fault::Ended(Ended::TimeRanOut) => HostStopped::TimeRanOut(name.cloned()),
-        Fault::Ended(Ended::NoSuchCode | Ended::WrongCode | Ended::NotLetIn | Ended::OtherLeft) => {
-            HostStopped::Left(name.cloned())
-        }
+        Fault::Ended(Ended::NoSuchCode) => HostStopped::CodeStopped,
+        Fault::Ended(Ended::WrongCode | Ended::NotLetIn | Ended::OtherLeft) => HostStopped::Left(name.cloned()),
         other => HostStopped::Server(other.into()),
+    }
+}
+
+/// The same while nobody has proved the code. Whoever joined and left may
+/// have looked at a guess first, whatever they said, and a server that
+/// started again knows none of its codes. The code is spent either way.
+fn before_proved(fault: Fault) -> Over {
+    match fault {
+        Fault::Ended(Ended::WrongCode) => Over::Spoiled(Spoiled::WrongCode),
+        Fault::Ended(Ended::NoSuchCode | Ended::NotLetIn | Ended::OtherLeft) => Over::Spoiled(Spoiled::Stopped),
+        other => host_stopped(other, None).into(),
     }
 }
 
@@ -407,11 +430,8 @@ async fn one_code(
     let ke1 = match ticket.unless(presses, ticket.next(Request::Wait(0), 0, joined_by)).await? {
         Ok(Answer::Asked(ke1)) => ke1,
         Ok(_) => return Err(NotOn::NotWorking.into()),
-        // A server that started again knows none of its codes.
-        Err(Fault::Ended(Ended::NoSuchCode)) => return Err(Over::Spoiled(Spoiled::Stopped)),
-        Err(Fault::Ended(Ended::WrongCode)) => return Err(Over::Spoiled(Spoiled::WrongCode)),
         Err(Fault::Time | Fault::Ended(Ended::TimeRanOut)) => return Err(HostStopped::RanOut.into()),
-        Err(fault) => return Err(host_stopped(fault, None).into()),
+        Err(fault) => return Err(before_proved(fault)),
     };
 
     // From here the code is spent, whoever this is and whatever they do.
@@ -423,15 +443,26 @@ async fn one_code(
     let proved = match ticket.unless(presses, ticket.next(Request::Answer(&ke2), 1, proved_by)).await? {
         Ok(Answer::Proved(proved)) => proved,
         Ok(_) => return Err(NotOn::NotWorking.into()),
-        Err(Fault::Ended(Ended::WrongCode)) => return Err(Over::Spoiled(Spoiled::WrongCode)),
         Err(Fault::Time) => return Err(Over::Spoiled(Spoiled::Stopped)),
-        Err(fault) => return Err(host_stopped(fault, None).into()),
+        Err(fault) => return Err(before_proved(fault)),
     };
     let Ok((step, name)) = step.name(&proved) else {
         ticket.end(End::WrongCode);
         return Err(Over::Spoiled(Spoiled::WrongCode));
     };
 
+    question(ticket, step, name, until, presses, says).await
+}
+
+/// Asks the player about the friend who had the code.
+async fn question(
+    ticket: Ticket,
+    step: meet::Asked,
+    name: Name,
+    until: Instant,
+    presses: &mut Presses,
+    says: &(impl Fn(HostSays) + Send + Sync),
+) -> Result<Approved, Over> {
     // A press from before anyone asked isn't a yes to this friend.
     while let Ok(press) = presses.try_recv() {
         if !matches!(press, Press::LetIn | Press::DontLetIn) {
@@ -493,14 +524,21 @@ impl Approved {
 
 /// The codes someone else answered for, kept until Omoio closes. A second
 /// try at one would be a second guess for a server that is guessing.
-static WRONG: Mutex<Vec<Short>> = Mutex::new(Vec::new());
+static TRIED: Mutex<Vec<Short>> = Mutex::new(Vec::new());
 
-fn known_wrong(code: &Short) -> bool {
-    WRONG.lock().unwrap_or_else(PoisonError::into_inner).contains(code)
+fn tried() -> MutexGuard<'static, Vec<Short>> {
+    TRIED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn remember_wrong(code: Short) {
-    WRONG.lock().unwrap_or_else(PoisonError::into_inner).push(code);
+/// Whether this is the first answer looked at for `code`. It is written down
+/// before it is looked at, so joining twice at once is no second guess.
+fn first_try(code: &Short) -> bool {
+    let mut tried = tried();
+    let first = !tried.contains(code);
+    if first {
+        tried.push(code.clone());
+    }
+    first
 }
 
 impl From<NotOn> for FriendStopped {
@@ -516,7 +554,8 @@ fn friend_stopped(fault: Fault) -> FriendStopped {
         Fault::Time | Fault::Ended(Ended::TimeRanOut) => FriendStopped::NoAnswer,
         Fault::Ended(Ended::WrongCode) => FriendStopped::WrongCode,
         Fault::Ended(Ended::NotLetIn) => FriendStopped::NotLetIn,
-        Fault::Ended(Ended::NoSuchCode | Ended::OtherLeft) => FriendStopped::StoppedAnswering,
+        Fault::Ended(Ended::NoSuchCode) => FriendStopped::CodeStopped,
+        Fault::Ended(Ended::OtherLeft) => FriendStopped::StoppedAnswering,
         other => FriendStopped::Server(other.into()),
     }
 }
@@ -538,7 +577,7 @@ pub async fn join(
     waiting: impl FnOnce() + Send,
 ) -> Result<LetIn, FriendStopped> {
     let code = Short::read(typed).map_err(|_| FriendStopped::Mistyped)?;
-    if known_wrong(&code) {
+    if tried().contains(&code) {
         return Err(FriendStopped::WrongCode);
     }
     let ticket = Ticket::new(server).map_err(|_| NotOn::NotWorking)?;
@@ -560,11 +599,15 @@ pub async fn join(
         Err(Fault::Time) => return Err(FriendStopped::StoppedAnswering),
         Err(fault) => return Err(friend_stopped(fault)),
     };
+    if !first_try(&code) {
+        return Err(FriendStopped::WrongCode);
+    }
     let Ok((step, prove)) = step.prove(&ke2, name) else {
-        remember_wrong(code);
         ticket.end(End::WrongCode);
         return Err(FriendStopped::WrongCode);
     };
+    // It was right, so whoever answered knows the code and has nothing to guess.
+    tried().retain(|one| *one != code);
     waiting();
 
     let locked = match ticket.unless(presses, ticket.next(Request::Prove(&prove), 1, until)).await? {

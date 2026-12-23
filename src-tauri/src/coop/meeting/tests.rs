@@ -18,6 +18,7 @@ use tauri::async_runtime::block_on;
 const QUICK: Times = Times {
     connect: Duration::from_secs(3),
     start: Duration::from_secs(4),
+    alone: Duration::from_secs(2),
     held: Duration::from_secs(5),
     again: [Duration::from_millis(20), Duration::from_millis(40), Duration::from_millis(80)],
     again_in_all: Duration::from_secs(8),
@@ -39,6 +40,8 @@ const HOLD: Duration = Duration::from_millis(400);
 const MIA: &str = "MarkerMia";
 const BERTRAM: &str = "MarkerBertram";
 const TITLE: &str = "MarkerTitle";
+
+const LOST: &str = "Lost the connection. Try a new code, or use a long code.";
 
 fn invite() -> Invite {
     Invite {
@@ -143,6 +146,13 @@ fn up_to_asked(at: &StandIn) -> (Hosting, Joining, String) {
     let joining = Joining::new(at.server(QUICK), &code, MIA);
     assert_eq!(hosting.asked().as_str(), MIA);
     soon(&joining.waiting);
+    // Until both are waiting there. Who comes a moment after the end hears
+    // only that there is no such code.
+    let waits = |kind: u8, have: Option<u8>| at.heard().iter().any(|(_, body)| body[3] == kind && (have.is_none() || body.get(20) == have.as_ref()));
+    while !(waits(2, Some(2)) && waits(5, None)) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
     (hosting, joining, code)
 }
 
@@ -209,7 +219,6 @@ fn two_pcs_meet_and_the_server_learns_nothing() {
     }
 }
 
-/// Fails when a press from before the question counts.
 #[test]
 fn let_in_pressed_before_anyone_asked_lets_nobody_in() {
     let (at, _) = rooms();
@@ -224,6 +233,61 @@ fn let_in_pressed_before_anyone_asked_lets_nobody_in() {
     assert!(!hosting.done.is_finished());
     hosting.press(Press::Cancel);
     assert!(hosting.stopped() == HostStopped::Cancelled);
+}
+
+/// The same in the moment after the friend has proved the code and before the
+/// player is asked, when nothing else takes the presses away.
+/// Fails when a press from before the question counts.
+#[test]
+fn a_press_from_just_before_the_question_is_no_answer_to_it() {
+    let asks_with = |pressed: &[Press]| {
+        // Whoever asked has left again, so the question ends by itself.
+        let at = StandIn::new(|request| if request[3] == 8 { answer(0x88, &[]) } else { ended(4) });
+        let code = Short::new(1).unwrap();
+        let (friend, ke1) = meet::Friend::new(&code).unwrap();
+        let (host, ke2) = meet::Host::new(&code).unwrap().answer(&ke1).unwrap();
+        let (step, name) = host.name(&friend.prove(&ke2, &Name::clean(MIA)).unwrap().1).unwrap();
+        let (press, mut presses) = tokio::sync::mpsc::channel(8);
+        pressed.iter().for_each(|one| press.try_send(*one).unwrap());
+        let shown = AtomicUsize::new(0);
+        let says = |_| drop(shown.fetch_add(1, Ordering::Relaxed));
+        let ticket = Ticket::new(&at.server(QUICK)).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        let done = block_on(question(ticket, step, name, until, &mut presses, &says));
+        let stopped = match done {
+            Err(Over::Stopped(why)) => why,
+            _ => panic!("let in by {pressed:?}"),
+        };
+        (stopped, shown.into_inner())
+    };
+    let left = || HostStopped::Left(Some(Name::clean(MIA)));
+    assert!(asks_with(&[Press::LetIn]) == (left(), 1));
+    assert!(asks_with(&[Press::DontLetIn, Press::LetIn]) == (left(), 1));
+    assert!(asks_with(&[Press::LetIn, Press::Cancel]) == (HostStopped::Cancelled, 0));
+}
+
+/// The player lets the friend in and thinks better of it while this PC still
+/// looks for its own addresses. A second connection lies ready, as after a
+/// spoiled code, so the invite could leave at once.
+/// Fails when a press that is already waiting comes second.
+#[test]
+fn cancel_before_the_invite_is_made_keeps_it_here() {
+    for _ in 0..30 {
+        let (at, _) = rooms();
+        let server = at.server(QUICK);
+        let hosting = Hosting::new(server.clone());
+        let joining = Joining::new(at.server(QUICK), &hosting.code().0, MIA);
+        hosting.asked();
+        let _ = block_on(server.once(&Request::End(End::Left).write(&[9; 16])));
+        hosting.press(Press::LetIn);
+        let Hosting { says: _says, press, done } = hosting;
+        let (approved, mut presses) = done.join().unwrap();
+        let approved = approved.unwrap_or_else(|why| panic!("{}", why.words()));
+        press.try_send(Press::Cancel).unwrap();
+        assert!(block_on(approved.invite(&invite(), &mut presses)).err() == Some(HostStopped::Cancelled));
+        assert_eq!(joining.stopped(), FriendStopped::StoppedAnswering);
+        assert!(!at.kinds().contains(&6), "the invite left");
+    }
 }
 
 #[test]
@@ -338,6 +402,29 @@ fn a_wrong_code_gives_the_host_a_new_one() {
     hosting.stopped();
 }
 
+/// A guess can be looked at without a word about it, so whoever joins and
+/// goes again has spent the code, whatever they say. The host is told and
+/// gets a new one.
+#[test]
+fn whoever_joins_and_leaves_before_proving_the_code_has_spoiled_it() {
+    for (looked, why) in [(false, End::Left), (true, End::Left), (true, End::NotLetIn), (true, End::Finished)] {
+        let (at, _) = rooms();
+        let hosting = Hosting::new(at.server(QUICK));
+        let code = Short::read(&hosting.code().0).unwrap_or_else(|_| panic!());
+        let guesser = at.server(QUICK);
+        let ask = |request: Request<'_>| block_on(guesser.once(&request.write(&[9; 16])));
+        let (_, ke1) = meet::Friend::new(&Short::new(code.room).unwrap()).unwrap();
+        assert!(matches!(ask(Request::Join { room: code.room, ke1: &ke1 }), Ok(Answer::Nothing)));
+        if looked {
+            assert!(matches!(ask(Request::Wait(0)), Ok(Answer::Answered(_))));
+        }
+        let _ = ask(Request::End(why));
+        assert!(hosting.code().1 == Some(Spoiled::Stopped));
+        hosting.press(Press::Cancel);
+        hosting.stopped();
+    }
+}
+
 /// A server that answers the friend itself, with a guess.
 /// Fails when the friend stops remembering a code that failed.
 #[test]
@@ -362,6 +449,38 @@ fn guessing_at_the_friend_gets_one_try_and_nothing_else() {
         assert_eq!(Joining::new(at.server(QUICK), &typed, MIA).stopped(), FriendStopped::WrongCode);
     }
     assert_eq!(at.heard().len(), heard, "a second try reached the server");
+}
+
+/// Two presses or two windows with one code are no way to a second guess.
+/// Fails when a code is only remembered once it was found to be wrong.
+#[test]
+fn guessing_at_one_code_joined_many_times_at_once_gets_one_try() {
+    let ke1s: Mutex<std::collections::HashMap<Vec<u8>, [u8; 96]>> = Mutex::default();
+    let at = StandIn::new(move |request| {
+        let ticket = request[4..20].to_vec();
+        match request[3] {
+            3 => {
+                ke1s.lock().unwrap().insert(ticket, request[22..].try_into().unwrap());
+                // Until all of them are here.
+                std::thread::sleep(Duration::from_millis(500));
+                answer(0x82, &[])
+            }
+            2 => {
+                let ke1 = ke1s.lock().unwrap()[&ticket];
+                answer(0x84, &meet::Host::new(&Short::new(9216).unwrap()).unwrap().answer(&ke1).unwrap().1)
+            }
+            _ => answer(0x88, &[]),
+        }
+    });
+    let code = Short::new(9216).unwrap().show();
+    let all: Vec<Joining> = (0..6).map(|_| Joining::new(at.server(QUICK), &code, MIA)).collect();
+    for one in all {
+        assert_eq!(one.stopped(), FriendStopped::WrongCode);
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // Only the one that worked its guess out can say that it was wrong.
+    let looked = at.heard().iter().filter(|(_, body)| body[3] == 8 && body[20] == 2).count();
+    assert_eq!(looked, 1);
 }
 
 #[test]
@@ -407,7 +526,8 @@ fn each_reason_has_its_words() {
     );
 
     for (why, host, friend) in [
-        (1, "MarkerMia left before you were connected.", FriendStopped::StoppedAnswering),
+        // Nobody knows who that was: the server started again, or a PC slept.
+        (1, "The code stopped working before you were connected.", FriendStopped::CodeStopped),
         (4, "MarkerMia left before you were connected.", FriendStopped::StoppedAnswering),
         (5, "MarkerMia waited, but the time ran out.", FriendStopped::NoAnswer),
     ] {
@@ -515,8 +635,50 @@ fn a_lost_connection_is_tried_again_with_the_same_bytes() {
     let (at, _) = self::rooms();
     let (hosting, joining, _) = up_to_asked(&at);
     at.go();
-    assert_eq!(hosting.stopped().words(), "Lost the connection.");
+    let stopped = hosting.stopped();
+    assert_eq!(stopped.words(), LOST);
+    // Some networks cut every wait short, and each new code ends the same way.
+    assert_eq!(stopped.can(), [Can::Code, Can::Long]);
     assert_eq!(joining.stopped(), FriendStopped::Lost);
+    assert!(FriendStopped::Lost.words().contains("long code"));
+}
+
+/// The connection kept from the last code has died without a sign, as when a
+/// VPN was switched on since. A new one works.
+/// Fails when the first request has only the one connection to wait for.
+#[test]
+fn a_dead_connection_from_before_costs_seconds_and_no_code() {
+    for joins in [false, true] {
+        let dead = Arc::new(AtomicUsize::new(0));
+        let swallow = dead.clone();
+        let at = StandIn::new(move |request| match request[3] {
+            1 | 3 if swallow.load(Ordering::Relaxed) == 1 => {
+                swallow.store(2, Ordering::Relaxed);
+                Says::Silence
+            }
+            1 => answer(0x81, &[1, 0]),
+            3 => ended(1),
+            8 => answer(0x88, &[]),
+            _ => answer(0x82, &[]),
+        });
+        let server = at.server(TIMES);
+        assert!(block_on(server.once(&Request::End(End::Left).write(&[9; 16]))).is_ok());
+        dead.store(1, Ordering::Relaxed);
+        let started = Instant::now();
+        if joins {
+            assert_eq!(Joining::new(server, "001-000-01J", MIA).stopped(), FriendStopped::NoSuchCode);
+        } else {
+            let hosting = Hosting::new(server);
+            hosting.code();
+            hosting.press(Press::Cancel);
+            hosting.stopped();
+        }
+        assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+        // However often it is sent, it is one request to the server.
+        let kind = if joins { 3 } else { 1 };
+        let sent: std::collections::HashSet<_> = at.heard().into_iter().filter(|(_, body)| body[3] == kind).collect();
+        assert_eq!(sent.len(), 1);
+    }
 }
 
 /// What isn't our server says so within seconds, with the times Omoio uses.
@@ -542,8 +704,10 @@ fn a_server_that_is_gone_or_silent_is_told_within_seven_seconds() {
         for (what, at) in &servers {
             all.spawn(move || {
                 let started = Instant::now();
-                let stopped = Hosting::new(at.server(TIMES)).stopped();
+                let Hosting { says, press: _press, done } = Hosting::new(at.server(TIMES));
+                let stopped = done.join().unwrap().0.err().unwrap();
                 assert_eq!(stopped.words(), "Short codes aren't working right now. Use a long code instead.", "{what}");
+                assert!(says.try_recv().is_err(), "{what}: a code was shown first");
                 assert!(started.elapsed() < Duration::from_secs(7), "{what}: {:?}", started.elapsed());
             });
             all.spawn(move || {
@@ -676,7 +840,7 @@ fn the_server_going_away_after_the_reply_changes_nothing() {
     assert!(let_in.reply(&reply()).is_ok());
     assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
     // The host has no address to go to, so it can't go on, and says so.
-    assert_eq!(replied.join().unwrap().err().unwrap().words(), "Lost the connection.");
+    assert_eq!(replied.join().unwrap().err().unwrap().words(), LOST);
 }
 
 /// A host with the right code that sends something else than an invite.

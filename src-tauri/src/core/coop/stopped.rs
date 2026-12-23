@@ -29,8 +29,8 @@ pub enum NotOn {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spoiled {
     WrongCode,
-    /// The server forgot it, or someone joined and then said nothing. Which
-    /// can't be told, so the words claim neither.
+    /// The server forgot it, or someone joined and then said nothing or left.
+    /// Which can't be told, so the words claim none of it.
     Stopped,
 }
 
@@ -45,6 +45,9 @@ pub enum HostStopped {
     /// Somebody did, but 10 minutes went.
     TimeRanOut(Option<Name>),
     Left(Option<Name>),
+    /// The server no longer has the code: it started again, or this PC or the
+    /// friend's slept too long. Which can't be told, so nobody is named.
+    CodeStopped,
     Lost,
     Server(NotOn),
 }
@@ -58,6 +61,8 @@ pub enum FriendStopped {
     NotLetIn,
     NoAnswer,
     StoppedAnswering,
+    /// As for the host.
+    CodeStopped,
     Lost,
     Server(NotOn),
 }
@@ -83,7 +88,8 @@ impl HostStopped {
             HostStopped::RanOut => "The code ran out.".into(),
             HostStopped::TimeRanOut(name) => format!("{} waited, but the time ran out.", who(name)),
             HostStopped::Left(name) => format!("{} left before you were connected.", who(name)),
-            HostStopped::Lost => "Lost the connection.".into(),
+            HostStopped::CodeStopped => "The code stopped working before you were connected.".into(),
+            HostStopped::Lost => "Lost the connection. Try a new code, or use a long code.".into(),
             HostStopped::Server(why) => why.words("Use a long code instead."),
         }
     }
@@ -92,7 +98,8 @@ impl HostStopped {
         match self {
             HostStopped::Cancelled => &[],
             HostStopped::Server(_) => &[Can::Long],
-            HostStopped::ThreeSpoiled => &[Can::Code, Can::Long],
+            // Some networks cut every wait short, and each new code would end so.
+            HostStopped::ThreeSpoiled | HostStopped::Lost => &[Can::Code, Can::Long],
             _ => &[Can::Code],
         }
     }
@@ -110,7 +117,8 @@ impl FriendStopped {
             FriendStopped::NotLetIn => "Your friend didn't let you in.",
             FriendStopped::NoAnswer => "Your friend didn't answer in time. Ask for a new code.",
             FriendStopped::StoppedAnswering => "Your friend's Omoio stopped answering. Ask for a new code.",
-            FriendStopped::Lost => "Lost the connection. Ask your friend for a new code.",
+            FriendStopped::CodeStopped => "That code stopped working. Ask your friend for a new one.",
+            FriendStopped::Lost => "Lost the connection. Ask your friend for a new code, or for a long code.",
             FriendStopped::Server(why) => return why.words("Ask your friend for a long code."),
         }
         .into()
