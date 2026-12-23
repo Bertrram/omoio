@@ -16,7 +16,7 @@ use crate::backends::{self, EmulatorBackend, Listed};
 use crate::core::console::Console;
 use crate::core::figure_data::{self, Trapped};
 use crate::core::figures::{self, Character, Class, Element, Kind, Movement};
-use crate::core::files::{change_list, read_list, replace};
+use crate::core::files::{change_list, move_without_replacing, read_list, replace};
 use crate::core::imaginators::{self, BattleClass, Casing};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy};
@@ -210,6 +210,10 @@ pub struct Figure {
     pub casing: Option<Casing>,
     /// The villain a trap holds, read from the data the game wrote to it.
     pub holds: Option<Trapped>,
+    /// Starred by the player.
+    pub favourite: bool,
+    /// On the running game's portal at some time since the game started.
+    pub been_on: bool,
 }
 
 /// The villain in a trap file. Only a trap is opened, and only read.
@@ -242,13 +246,30 @@ fn figure_in(bytes: &[u8]) -> Option<[u16; 2]> {
 
 /// Which character each figure Omoio had made is, by file name.
 fn made_file(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(data_dir(app)?.join("made-figures.json"))
+    Ok(made_in(&data_dir(app)?))
 }
 
-type Made = BTreeMap<String, [u16; 2]>;
+pub(crate) fn made_in(data: &Path) -> PathBuf {
+    data.join("made-figures.json")
+}
 
-fn made_list(app: &AppHandle) -> Made {
+/// Figures' ids and variants by file name.
+pub(crate) type Numbers = BTreeMap<String, [u16; 2]>;
+
+pub(crate) fn made_list(app: &AppHandle) -> Numbers {
     made_file(app).ok().and_then(|file| read_list(&file).ok()).unwrap_or_default()
+}
+
+/// Which character a saved figure is, as `list` tells it.
+pub(crate) fn character_of(app: &AppHandle, figure: &Path) -> Option<[u16; 2]> {
+    let file = figure.file_name()?.to_string_lossy();
+    made_list(app).get(file.as_ref()).copied().or_else(|| brought(figure))
+}
+
+/// A saved figure as a log names it: by its number, since its file's name
+/// may be the player's own words, such as a child's name.
+pub(crate) fn in_log(character: Option<[u16; 2]>) -> String {
+    character.map_or_else(|| "a figure Omoio doesn't know".to_string(), |[id, variant]| format!("figure {id} {variant:#06x}"))
 }
 
 /// Remembers which character a new figure is, so the menu files it under
@@ -257,7 +278,7 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
     let (Ok(file), Some(name)) = (made_file(app), figure.file_name()) else {
         return;
     };
-    let kept = change_list(&file, |list: &mut Made| {
+    let kept = change_list(&file, |list: &mut Numbers| {
         list.insert(name.to_string_lossy().into_owned(), [character.id, character.variant]);
         true
     });
@@ -290,17 +311,17 @@ pub fn correct(app: &AppHandle, figure: &Path) {
     match correct_file(figure, id, variant, right) {
         Ok(true) => {
             if let Ok(file) = made_file(app) {
-                let _ = change_list(&file, |list: &mut Made| {
+                let _ = change_list(&file, |list: &mut Numbers| {
                     list.insert(name.clone(), [id, right]);
                     true
                 });
             }
-            crate::omoio_log::line(&format!("Figure {name}: variant {variant:#06x} put right as {right:#06x}"));
+            crate::omoio_log::line(&format!("Figure {id}: variant {variant:#06x} put right as {right:#06x}"));
         }
         Ok(false) => crate::omoio_log::line(&format!(
-            "Figure {name}: variant {variant:#06x} left as made, the file isn't a new figure of {id}"
+            "Figure {id}: variant {variant:#06x} left as made, the file isn't a new figure of it"
         )),
-        Err(e) => crate::omoio_log::line(&format!("Figure {name}: couldn't put its variant right: {e}")),
+        Err(e) => crate::omoio_log::line(&format!("Figure {id}: couldn't put its variant right: {e}")),
     }
 }
 
@@ -361,6 +382,8 @@ fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
         battle_class: id.and_then(imaginators::battle_class),
         casing: character.and_then(|[id, variant]| imaginators::crystal(id, variant)).map(|crystal| crystal.casing),
         holds: held(path, id),
+        favourite: false,
+        been_on: false,
     }
 }
 
@@ -399,6 +422,7 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
             figure.name.to_lowercase(),
         )
     });
+    crate::figure_notes::mark(app, &mut found);
     found
 }
 
@@ -533,7 +557,7 @@ fn states(villain: Villain, caught: bool, traps: &[Figure]) -> Vec<VillainState>
 }
 
 /// `figure` as a path, when it is a figure file in the figures folder.
-fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, String> {
+pub(crate) fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, String> {
     let dir = folder(app)?;
     let path = Path::new(figure);
     let in_folder = path.parent().is_some_and(|parent| parent == dir);
@@ -544,7 +568,7 @@ fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, String> {
 }
 
 /// Moves one of the user's saved figures to the Recycle Bin, and forgets
-/// which character it was and that it was used. Only a figure file in the
+/// what was kept of it (`figure_notes::gone`). Only a figure file in the
 /// figures folder is taken. The Recycle Bin rather than gone for good, so a
 /// figure deleted by mistake, with everything its game saved on it, can be
 /// put back.
@@ -554,13 +578,7 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
     };
-    if let Ok(file) = made_file(app) {
-        let _ = change_list(&file, |list: &mut Made| list.remove(&name).is_some());
-    }
-    if let Ok(dir) = data_dir(app) {
-        let file = dir.join("settings.json");
-        let _ = Settings::edit(&file, |settings| settings.recent_figures.retain(|used| *used != name));
-    }
+    crate::figure_notes::gone(&data_dir(app)?, &name);
     Ok(())
 }
 
@@ -735,15 +753,15 @@ pub fn restore(app: &AppHandle, figure: &str, copy: &str) -> Result<(), String> 
         .map_or(0, |since| since.as_secs());
     restore_from(path, Path::new(copy), &backups(app)?, taken)?;
     crate::omoio_log::line(&format!(
-        "Figure {}: put back the copy {}",
-        path.file_name().unwrap_or_default().to_string_lossy(),
+        "Put back {}'s copy {}",
+        in_log(character_of(app, path)),
         Path::new(copy).file_name().unwrap_or_default().to_string_lossy()
     ));
     Ok(())
 }
 
 /// Windows' error for a file another program has open (ERROR_SHARING_VIOLATION).
-const IN_USE: i32 = 32;
+pub(crate) const IN_USE: i32 = 32;
 
 /// The figure's file is opened for Omoio alone. Every emulator keeps the file
 /// open for as long as the figure is on its portal (Cemu's `skyFile`, RPCS3's
@@ -795,6 +813,38 @@ pub(crate) fn copies_in(kept: &Path) -> Vec<PathBuf> {
         .unwrap_or_default();
     copies.sort();
     copies.into_iter().map(|(_, path)| path).collect()
+}
+
+/// A renamed figure's backups (`back_up`) go with it, so putting it back as
+/// it was still finds them. Where copies are kept under the new name
+/// already, from a figure of that name deleted before, they stay, and these
+/// join them under names of their own. Where only the case changes, Windows
+/// sees one folder, which is renamed.
+pub(crate) fn move_backups(backups: &Path, old: &str, new: &str, same_file: bool) {
+    let (from, to) = (backups.join(old), backups.join(new));
+    if !from.is_dir() {
+        return;
+    }
+    if same_file || !to.exists() {
+        let _ = move_without_replacing(&from, &to);
+        return;
+    }
+    for copy in std::fs::read_dir(&from).into_iter().flatten().flatten() {
+        let copy = copy.path();
+        let (Some(second), Some(extension)) =
+            (copy.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok()), copy.extension())
+        else {
+            continue;
+        };
+        let mut second = second;
+        let mut into = to.join(second.to_string()).with_extension(extension);
+        while into.exists() {
+            second += 1;
+            into = to.join(second.to_string()).with_extension(extension);
+        }
+        let _ = move_without_replacing(&copy, &into);
+    }
+    let _ = std::fs::remove_dir(&from);
 }
 
 /// The characters an emulator's figure maker offered, kept with the

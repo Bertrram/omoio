@@ -2639,6 +2639,9 @@ pub async fn portal_figures(app: AppHandle) -> Result<Vec<String>, String> {
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
+    if let Ok(names) = &names {
+        crate::figure_notes::read(pid, names);
+    }
     names
 }
 
@@ -2677,6 +2680,7 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     crate::duel_loans::turn_away(Path::new(&figure))?;
     crate::portal_menu::back_up(&app, Path::new(&figure));
     crate::portal_menu::correct(&app, Path::new(&figure));
+    crate::figure_notes::putting_on(pid, Path::new(&figure));
     let path = figure.clone();
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || {
@@ -2687,8 +2691,10 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
-    note_portal(&app, &format!("put {} on slot {slot}", file_name(&figure)), asked, &names);
+    let which = crate::portal_menu::in_log(crate::portal_menu::character_of(&app, Path::new(&figure)));
+    note_portal(&app, &format!("put {which} on slot {slot}"), asked, &names);
     let names = names?;
+    crate::figure_notes::put_on(&app, pid, slot, Path::new(&figure), &names);
     crate::portal_menu::used(&app, &figure);
     Ok(names)
 }
@@ -2918,8 +2924,10 @@ pub async fn portal_create(
     // a file it wrote is recorded as its character either way.
     if file.is_file() {
         crate::portal_menu::made(&app, &file, &made);
+        crate::figure_notes::putting_on(pid, &file);
     }
     let names = names?;
+    crate::figure_notes::put_on(&app, pid, slot, &file, &names);
     let path = file.to_string_lossy().into_owned();
     crate::portal_menu::used(&app, &path);
     Ok(Made { names, path })
@@ -2947,6 +2955,9 @@ pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, St
     crate::portal_menu::take_front(&app);
     let names = names.map_err(|e| e.to_string())?;
     note_portal(&app, &format!("took slot {slot} off"), asked, &names);
+    if names.is_ok() {
+        crate::figure_notes::took_off(pid, slot);
+    }
     names
 }
 
@@ -2971,14 +2982,6 @@ pub(crate) fn note_portal(app: &AppHandle, what: &str, asked: std::time::Instant
     let line = format!("portal: {what} in {} ms, {answer}", asked.elapsed().as_millis());
     app.state::<Session>().note(&line);
     crate::omoio_log::line(&line);
-}
-
-/// A figure's file name without its folder, which would name a player's own
-/// folders in a log they send.
-fn file_name(figure: &str) -> String {
-    Path::new(figure)
-        .file_name()
-        .map_or_else(|| "a figure".to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 /// The running game's toy, and for Disney Infinity which game it is, so the

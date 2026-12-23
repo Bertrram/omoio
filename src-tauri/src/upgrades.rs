@@ -206,6 +206,18 @@ pub fn used_in(data: &Path, file: &str, title_id: &str) {
     }
 }
 
+/// A figure's file has another name, `to`, or with `None` is gone.
+pub fn renamed(data: &Path, from: &str, to: Option<&str>) {
+    let mut games = last_games(data);
+    let Some(game) = games.remove(from) else { return };
+    if let Some(to) = to {
+        games.insert(to.to_string(), game);
+    }
+    if let Ok(text) = serde_json::to_string(&games) {
+        let _ = std::fs::write(data.join(LAST_GAMES), text);
+    }
+}
+
 /// The game a figure was last used in. For one used before Omoio remembered
 /// that, it is the game that ran when its file was last written, while that
 /// session is still kept.

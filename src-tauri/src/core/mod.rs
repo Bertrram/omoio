@@ -9,6 +9,7 @@ pub mod duel_draw;
 pub mod editions;
 pub mod ending;
 pub mod figure_data;
+pub mod figure_notes;
 pub mod figures;
 pub mod files;
 pub mod game_settings;

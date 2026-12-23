@@ -45,6 +45,19 @@ pub fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
     move_folder_while(from, to, || started.elapsed() < Duration::from_secs(5))
 }
 
+/// Renames a file, failing rather than replacing one already there:
+/// MoveFileExW without MOVEFILE_REPLACE_EXISTING (Microsoft Learn), where
+/// `std::fs::rename` replaces.
+pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
+    let wide = |path: &Path| path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    let (from, to) = (wide(from), wide(to));
+    unsafe { MoveFileExW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), MOVE_FILE_FLAGS(0)) }?;
+    Ok(())
+}
+
 /// What Windows says of a folder that can't be renamed because a program has
 /// a file in it open.
 pub fn in_use(error: &io::Error) -> bool {
