@@ -75,7 +75,7 @@ function endWords(duel: Duel, other: string): string {
     case "broken":
       return "The roll didn't add up, so this duel doesn't count";
     case "lost":
-      return `Omoio didn't hear from ${other} in time, so the duel is over`;
+      return "No answer came in time, so the duel is over";
     default:
       return `Nobody won. The score was ${score(duel)}`;
   }
@@ -189,6 +189,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         const again: Choice[] = me === 0 ? [{ words: now.placing ? "Putting them on" : "Put them on again", run: () => does.putOn?.() }] : [];
         return {
           line,
+          more: "The lent Skylanders come off after 15 minutes without an answer.",
           choices: [...(asks ? [] : [back]), { words: "I lost", run: press({ answer: "lost" }) }, { words: "I won", run: press({ answer: "won" }) }, { words: "It was a draw", run: press({ answer: "draw" }) }, ...(asks ? [back] : []), ...again, end],
         };
       }

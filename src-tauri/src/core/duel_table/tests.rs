@@ -246,6 +246,18 @@ fn nobody_waits_forever_and_nobody_is_taken_into_a_duel_by_saying_nothing() {
     assert_eq!(one.shown(now).unwrap().end, Some(End::Lost));
 }
 
+/// The figures are on the portal for as long as `is_fighting`.
+#[test]
+fn a_fight_nobody_ends_is_over_for_both_after_a_while() {
+    let mut two = Two::fighting(Format::TwoRandom);
+    two.wait(14 * 60);
+    assert!(two.tables[HOST].is_fighting());
+    assert_eq!(two.sees(HOST).seconds_left, None, "nothing hurries a fight");
+    two.wait(2 * 60);
+    assert!(!two.tables[HOST].is_fighting() && !two.tables[HOST].is_fought());
+    assert_eq!((two.sees(HOST).end, two.sees(FRIEND).end), (Some(End::Lost), Some(End::Lost)));
+}
+
 #[test]
 fn a_host_who_has_no_duel_any_more_ends_the_friends() {
     let mut two = Two::rolled(Format::TwoRandom);

@@ -30,6 +30,11 @@ const CHOOSES_IN: Duration = Duration::from_secs(20);
 /// for this long isn't following the rules, and the duel is given up.
 const SILENT: Duration = Duration::from_secs(90);
 
+/// How long the figures lent for a match stay on without a word on who lost
+/// it. They are for the fight and nothing else, and the games' own matches are
+/// over in a few minutes. The host's PC keeps this time, since they are there.
+const FIGHT_LASTS: Duration = Duration::from_secs(15 * 60);
+
 const ELEMENTS: u8 = 8;
 
 const NOT_NOW: &str = "That can't be done right now.";
@@ -393,6 +398,11 @@ impl Table {
             return Vec::new();
         }
         let press = match stage {
+            Stage::Fighting => {
+                let Some(duel) = &mut self.duel else { return Vec::new() };
+                duel.lose();
+                return vec![Word::None { id: *duel.id() }.write()];
+            }
             _ if limit == SILENT => {
                 if let Some(duel) = &mut self.duel {
                     duel.lose();
@@ -408,7 +418,7 @@ impl Table {
     }
 
     /// How long what is waited for now may take, or `None` for as long as it
-    /// takes: a fight, and the host on the way to one.
+    /// takes: the host on the way to a fight.
     fn limit(&self) -> Option<Duration> {
         let (stage, _, done) = self.waits?;
         let [mine, theirs] = [self.me, self.me.other()].map(|side| done[side as usize]);
@@ -416,6 +426,7 @@ impl Table {
             (Stage::Banning, false, _) if self.me == Side::Guest => Some(OFFER_LASTS),
             (Stage::Banning | Stage::Picking, false, true) => Some(CHOOSES_IN),
             (Stage::Banning | Stage::Picking, true, false) => Some(SILENT),
+            (Stage::Fighting, ..) if self.me == Side::Host => Some(FIGHT_LASTS),
             _ => None,
         }
     }
@@ -461,7 +472,7 @@ impl Table {
             _ => (None, None),
         };
         let cards = |hand: &Vec<u16>| hand.iter().copied().map(Card::new).collect();
-        let left = self.limit().filter(|&limit| limit != SILENT).zip(self.since);
+        let left = self.limit().filter(|limit| ![SILENT, FIGHT_LASTS].contains(limit)).zip(self.since);
         Some(Shown {
             game: duel.terms().game(),
             format: duel.terms().format(),
