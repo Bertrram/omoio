@@ -2622,8 +2622,20 @@ body:has(.emu-updating) .omoio-update {
   flex-wrap: wrap;
   gap: 10px 16px;
 }
+.pad-top .row-actions {
+  gap: 10px 16px;
+  padding: 0;
+}
+.pad-top .row-actions:last-child {
+  gap: 8px;
+}
 .pad-status {
+  margin-top: 10px;
+  color: var(--mute);
   font-size: 13px;
+}
+.pad-status:empty {
+  display: none;
 }
 .pad-scope {
   display: inline-flex;

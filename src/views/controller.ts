@@ -525,16 +525,11 @@ const STEAM = "Steam is open and can keep a controller to itself. Close Steam, t
 
 /// Whether the button that opens a toy's menu reaches Omoio, asked for by
 /// pressing it. Windows' Game Bar and Steam both use the home button, and
-/// neither says so.
-function menuButtonCheck(): HTMLElement {
-  const box = document.createElement("div");
-  box.className = "row-actions";
+/// neither says so. What it found goes in `said`.
+function menuButtonCheck(said: HTMLElement): HTMLButtonElement {
   const check = document.createElement("button");
   check.className = "small-btn";
   check.textContent = "Check the menu button";
-  const said = document.createElement("span");
-  said.className = "note plain";
-  said.setAttribute("role", "status");
   check.onclick = async () => {
     check.disabled = true;
     try {
@@ -544,7 +539,7 @@ function menuButtonCheck(): HTMLElement {
       const down = new Set(await padsHeld());
       const until = Date.now() + LISTEN_MS;
       let pressed: string | undefined;
-      while (!pressed && Date.now() < until && box.isConnected) {
+      while (!pressed && Date.now() < until && check.isConnected) {
         await new Promise((resolve) => setTimeout(resolve, 60));
         const now = await padsHeld();
         pressed = now.find((input) => !down.has(input) && !/^(LS|RS) [XY][+-]$/.test(input));
@@ -566,8 +561,7 @@ function menuButtonCheck(): HTMLElement {
       check.disabled = false;
     }
   };
-  box.append(check, said);
-  return box;
+  return check;
 }
 
 export async function renderController(): Promise<View> {
@@ -591,6 +585,8 @@ export async function renderController(): Promise<View> {
   const said = told;
   told = null;
 
+  // What to choose on the left and what to do on the right, the same whether
+  // or not there is anything to say under them.
   const head = document.createElement("div");
   head.className = "pad-top";
   const status = document.createElement("div");
@@ -601,10 +597,9 @@ export async function renderController(): Promise<View> {
       ? "This game uses the layout for every game. Changing a button gives it its own."
       : "";
 
-  const actions = document.createElement("div");
-  actions.className = "row-actions";
-  actions.appendChild(shownAsPicker(settings.buttons_shown_as ?? "", (words) => (note.textContent = words)));
-  actions.appendChild(scopePicker(scope));
+  const choices = document.createElement("div");
+  choices.className = "row-actions";
+  choices.append(shownAsPicker(settings.buttons_shown_as ?? "", (words) => (note.textContent = words)), scopePicker(scope));
   if (scope && view.own) {
     const back = document.createElement("button");
     back.className = "link-btn";
@@ -613,8 +608,10 @@ export async function renderController(): Promise<View> {
       await forgetController(scope);
       store.redraw();
     };
-    actions.appendChild(back);
+    status.append("This game has a layout of its own. ", back);
   }
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
   const reset = document.createElement("button");
   reset.className = "small-btn";
   reset.textContent = view.saved ? "Reset all players" : "Save these players";
@@ -626,8 +623,12 @@ export async function renderController(): Promise<View> {
       note.textContent = typeof err === "string" ? err : "Couldn't set up the controllers.";
     }
   };
-  actions.appendChild(reset);
-  head.append(status, actions);
+  actions.append(reset);
+  const checked = document.createElement("div");
+  checked.className = "pad-status";
+  checked.setAttribute("role", "status");
+  if ((store.get().games ?? []).some((game) => game.toy_menu)) actions.append(menuButtonCheck(checked));
+  head.append(choices, actions);
   // The library still has the game's page open when this was opened from it.
   if (game && store.get().selected === scope) {
     const back = document.createElement("button");
@@ -636,8 +637,7 @@ export async function renderController(): Promise<View> {
     back.onclick = () => store.setView("library");
     content.append(back);
   }
-  content.append(head, note);
-  if ((store.get().games ?? []).some((game) => game.toy_menu)) content.append(menuButtonCheck());
+  content.append(head, status, checked, note);
   // Only with no controller to show: Steam and Omoio get along on most PCs.
   if (view.connected.length === 0) {
     const steam = document.createElement("div");
