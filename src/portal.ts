@@ -2199,9 +2199,11 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
-/// Fades the ends of the tab bar with more tabs past them.
+/// Fades the ends of the tab bar with more tabs past them. The search has
+/// its field in the bar's place.
 function fadeTabs() {
-  const bar = root.querySelector<HTMLElement>(".portal-tabs")!;
+  const bar = root.querySelector<HTMLElement>(".portal-tabs");
+  if (!bar) return;
   bar.classList.toggle("more-before", bar.scrollLeft > 1);
   bar.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
 }
