@@ -10,11 +10,11 @@
 //! and Omoio itself has to start there too.
 
 use super::capture::go_first;
-use super::hold;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, TryLockError};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use windows::core::{s, w, Interface, Result, GUID, HRESULT, PCSTR};
 use windows::Win32::Foundation::{E_FAIL, HMODULE};
 use windows::Win32::Media::MediaFoundation::*;
@@ -231,12 +231,15 @@ pub struct Encoder {
     kbps: u32,
     tell: Tell,
     stopped: Arc<AtomicBool>,
-    /// Held while the listening thread is inside the encoder.
-    inside: Arc<Mutex<()>>,
+    /// Nothing is ever said over it. It is gone when the listening thread is.
+    listens: Option<Receiver<()>>,
 }
 
-/// How long the listening thread gets to come out of the encoder.
-const COMES_OUT: Duration = Duration::from_millis(400);
+/// How long a card's encoder gets to finish the pictures still in it.
+const EMPTIES: Duration = Duration::from_millis(400);
+/// How long it keeps after its last word. The thread it says that from is
+/// still inside it for a moment.
+const SETTLES: Duration = Duration::from_millis(20);
 
 impl Encoder {
     fn new(mft: IMFTransform, activate: IMFActivate, card: bool, shape: Shape, kbps: u32, tell: Tell) -> Result<Encoder> {
@@ -272,9 +275,9 @@ impl Encoder {
             mft.SetOutputType(0, &to, 0)?;
             mft.SetInputType(0, &video(MFVideoFormat_NV12, shape)?, 0)?;
 
-            let encoder = Encoder { mft, settings, activate, shape, card, kbps, tell, stopped: Arc::default(), inside: Arc::default() };
+            let mut encoder = Encoder { mft, settings, activate, shape, card, kbps, tell, stopped: Arc::default(), listens: None };
             if card {
-                encoder.listen()?;
+                encoder.listens = Some(encoder.listen()?);
             }
             encoder.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             encoder.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
@@ -319,10 +322,9 @@ impl Encoder {
         Ok(())
     }
 
-    /// Passes on what the card's encoder says. The thread ends with the
-    /// encoder. Nothing waits for it: a driver that has hung would then hang
-    /// Omoio as well.
-    fn listen(&self) -> Result<()> {
+    /// Passes on what the card's encoder says, until it has been stopped and
+    /// is empty.
+    fn listen(&self) -> Result<Receiver<()>> {
         struct Its {
             events: IMFMediaEventGenerator,
             mft: IMFTransform,
@@ -332,19 +334,24 @@ impl Encoder {
         unsafe impl Send for Its {}
 
         let its = Its { events: self.mft.cast()?, mft: self.mft.clone() };
-        let (tell, stopped, inside) = (self.tell.clone(), self.stopped.clone(), self.inside.clone());
+        let (tell, stopped) = (self.tell.clone(), self.stopped.clone());
+        let (end, listens) = channel();
         std::thread::spawn(move || {
+            let _end: std::sync::mpsc::Sender<()> = end;
             let its = its;
             go_first();
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            while !stopped.load(Ordering::Relaxed) {
-                let told = next(&its.events).and_then(|event| {
-                    let _inside = hold(&inside);
-                    // Shut down since the event came, it can't be asked.
-                    if stopped.load(Ordering::Relaxed) { Ok(None) } else { heard(event, &its.mft) }
-                });
-                if stopped.load(Ordering::Relaxed) {
+            let over = || stopped.load(Ordering::Relaxed);
+            loop {
+                let event = next(&its.events);
+                if over() && matches!(event, Err(_) | Ok(METransformDrainComplete)) {
                     break;
+                }
+                // What it still finishes is taken from it, or it never says
+                // that it is empty.
+                let told = event.and_then(|event| heard(event, &its.mft));
+                if over() {
+                    continue;
                 }
                 match told {
                     Ok(Some(told)) => tell(told),
@@ -356,25 +363,37 @@ impl Encoder {
                 }
             }
         });
-        Ok(())
+        Ok(listens)
+    }
+
+    /// Lets a card's encoder finish what is in it. `false` when it doesn't.
+    ///
+    /// NVIDIA's calls itself back on a thread of its own as each picture is
+    /// done, and nothing keeps it there until then. Shut down with a picture
+    /// still in it, it went for a lock it no longer had, and Omoio crashed.
+    fn empties(&self) -> bool {
+        let Some(listens) = &self.listens else { return true };
+        unsafe {
+            let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+            // One that is broken turns this down, and has nothing to finish.
+            if self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0).is_err() {
+                return true;
+            }
+        }
+        let emptied = listens.recv_timeout(EMPTIES) != Err(RecvTimeoutError::Timeout);
+        std::thread::sleep(SETTLES);
+        emptied
     }
 }
 
 impl Drop for Encoder {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Relaxed);
-        // Shut down while the listening thread is still in it, the encoder
-        // takes away the locks that thread waits for, and Omoio crashed. One
-        // that has hung is left as it is.
-        let began = Instant::now();
-        let _inside = loop {
-            match self.inside.try_lock() {
-                Ok(inside) => break inside,
-                Err(TryLockError::Poisoned(inside)) => break inside.into_inner(),
-                Err(TryLockError::WouldBlock) if began.elapsed() > COMES_OUT => return,
-                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
-            }
-        };
+        // A driver that has hung would hang Omoio as well, so its encoder is
+        // left as it is.
+        if !self.empties() {
+            return;
+        }
         unsafe {
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
@@ -491,7 +510,7 @@ fn with_headers(mft: &IMFTransform, bytes: Vec<u8>) -> Result<Vec<u8>> {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::{channel, Receiver};
+    use std::time::Instant;
 
     const SHAPE: Shape = Shape { width: 1280, height: 720, fps: 60 };
 
@@ -603,19 +622,30 @@ mod tests {
     }
 
     /// A friend can leave between any two moments of a picture's way through.
+    /// The large ones are in the encoder for longer.
     #[test]
     #[ignore = "needs this PC's encoders"]
     fn an_encoder_can_be_stopped_with_a_picture_still_in_it() {
-        for maker in &makers() {
+        let large = Shape { width: 3840, height: 2160, fps: 60 };
+        let picture = moving(large, 1);
+        for maker in makers().iter().filter(|maker| maker.card) {
             for turn in 0..150 {
-                let mut rig = start(maker, SHAPE, 6_000);
-                rig.encode(2, &[]);
-                while rig.ready > 0 {
-                    rig.encoder.give(&moving(SHAPE, rig.given), rig.given as u64 * 16_667, false).unwrap();
-                    (rig.ready, rig.given) = (rig.ready - 1, rig.given + 1);
+                let mut rig = start(maker, large, 20_000);
+                let (mut made, mut in_it) = (0, 0);
+                while made < 2 || in_it == 0 {
+                    match rig.told.recv_timeout(Duration::from_secs(5)).expect("it says something") {
+                        Told::Ready => {
+                            rig.encoder.give(&picture, rig.given as u64 * 16_667, false).unwrap();
+                            (rig.given, in_it) = (rig.given + 1, in_it + 1);
+                        }
+                        Told::Picture { .. } => (made, in_it) = (made + 1, in_it - 1),
+                        Told::Failed => panic!("the encoder failed"),
+                    }
                 }
                 std::thread::sleep(Duration::from_micros(turn % 50 * 150));
+                let began = Instant::now();
                 drop(rig.encoder);
+                assert!(began.elapsed() < EMPTIES, "it was left as it is after {:?}", began.elapsed());
             }
         }
     }
