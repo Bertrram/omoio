@@ -20,6 +20,7 @@ use crate::core::import_warning::Imported;
 use crate::core::library::Game;
 use crate::core::figures::Character;
 use crate::core::pad_layout::{Pad, Player};
+use crate::core::picture::{Picture, Screen};
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::trophies::Trophies;
 use crate::prepared_graphics::Prepared;
@@ -465,7 +466,13 @@ pub trait EmulatorBackend: Sync {
         Ok(())
     }
 
-    /// Draws a game at one of the sizes `game_settings` offers, by its value,
+    /// How large it draws this game, and the sizes to choose from on this
+    /// screen. `None` where there is no choice to make.
+    fn picture(&self, _app: &AppHandle, _game: &Game, _screen: &Screen) -> Option<Picture> {
+        None
+    }
+
+    /// Draws a game at one of the sizes `picture` offers, by its value,
     /// where the picture isn't one of the game's settings.
     fn set_picture(&self, _app: &AppHandle, _game: &Game, _value: &str) -> Result<(), String> {
         Err("This emulator's picture is one of the game's settings.".to_string())

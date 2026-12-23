@@ -468,6 +468,7 @@ export interface Settings {
   start_in_big_picture: boolean;
   /// Copy a game's saves each time it was played.
   copy_saves_after_play: boolean;
+  show_fps: boolean;
   /// Look for and download new versions of Omoio without being asked.
   auto_update: boolean;
   /// Install new versions of the emulators without being asked.
@@ -505,6 +506,10 @@ export function setStartFullscreen(on: boolean): Promise<void> {
 
 export function setStartInBigPicture(on: boolean): Promise<void> {
   return invoke("set_start_in_big_picture", { on });
+}
+
+export function setShowFps(on: boolean): Promise<void> {
+  return invoke("set_show_fps", { on });
 }
 
 export function setCopySavesAfterPlay(on: boolean): Promise<void> {

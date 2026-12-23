@@ -16,6 +16,7 @@ import {
   revealFolder,
   setAutoUpdate,
   setCopySavesAfterPlay,
+  setShowFps,
   setCovers,
   setGameLanguage,
   setGamesFolder,
@@ -61,6 +62,9 @@ async function generalPage(): Promise<HTMLElement[]> {
 
   const copies = row("Copy saves after playing", "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed.");
   copies.right.append(toggle(settings.copy_saves_after_play, setCopySavesAfterPlay));
+
+  const frames = row("Show frames per second", "A small counter in the corner of the game. Counts from the next start. Not for 3DS games.");
+  frames.right.append(toggle(settings.show_fps, setShowFps));
 
   const games = row("Games folder", "Where archives are unpacked. Other games stay where they are.");
   const folder = value(places.games_folder ?? "Not chosen yet");
@@ -134,7 +138,7 @@ async function generalPage(): Promise<HTMLElement[]> {
   }
 
   return [
-    section("Playing", fullscreen.row, bigPicture.row, copies.row, games.row),
+    section("Playing", fullscreen.row, bigPicture.row, copies.row, frames.row, games.row),
     section("Name, region and language", name.row, region.row, language.row),
   ];
 }

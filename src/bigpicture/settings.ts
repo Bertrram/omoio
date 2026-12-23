@@ -32,6 +32,7 @@ import {
   setPicture,
   setPortalButton,
   setRegion,
+  setShowFps,
   setStartInBigPicture,
   settingsToCome,
   EMULATOR_OF,
@@ -249,6 +250,16 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           settings.copy_saves_after_play = next;
         },
         "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed."
+      ),
+      switchRow(
+        "gen:fps",
+        "Show frames per second",
+        settings.show_fps,
+        async (next) => {
+          await setShowFps(next);
+          settings.show_fps = next;
+        },
+        "A small counter in the corner of the game. Counts from the next start. Not for 3DS games."
       )
     );
     if (settings.rawg_key) {

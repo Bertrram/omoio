@@ -264,6 +264,12 @@ pub fn set_copy_saves_after_play(app: AppHandle, on: bool) -> Result<(), String>
     Settings::edit(&settings_path(&app)?, |settings| settings.copy_saves_after_play = on)
 }
 
+/// Whether games show their frames a second, from their next start.
+#[tauri::command]
+pub fn set_show_fps(app: AppHandle, on: bool) -> Result<(), String> {
+    Settings::edit(&settings_path(&app)?, |settings| settings.show_fps = on)
+}
+
 #[tauri::command]
 pub fn set_start_in_big_picture(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
@@ -1276,6 +1282,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 pub fn game_settings(app: AppHandle, title_id: String) -> Result<crate::core::game_settings::GameSettings, String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
     let mut settings = backend.game_settings(&app, &game)?;
+    settings.picture = hardware::screen(&app).and_then(|screen| backend.picture(&app, &game, &screen));
     crate::own_portal::add(&app, backend.features(), &game, &mut settings);
     Ok(settings)
 }

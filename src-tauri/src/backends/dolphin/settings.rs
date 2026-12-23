@@ -9,6 +9,7 @@
 use super::ini;
 use crate::core::picture::{card_limit, Screen, Size, Sizes};
 use crate::core::toys::Toy;
+use crate::fps_counter::Counter;
 use std::path::Path;
 
 /// Settings for every game, set before each one.
@@ -210,6 +211,22 @@ pub fn quiet_hotkeys(config: &Path) -> std::io::Result<()> {
     std::fs::write(path, "[Hotkeys]\r\n")
 }
 
+/// Dolphin's frames a second in the corner of a game: `ShowFPS`, which is
+/// off and left out of GFX.ini until someone changes it
+/// (`GFX_SHOW_FPS`, Core/Config/GraphicsSettings.cpp line 45, Dolphin 2609a).
+pub const COUNTER: Counter = Counter {
+    name: "dolphin",
+    is_on: |text| ini::get(text, "Settings", SHOW_FPS).is_some_and(|value| value.eq_ignore_ascii_case("true")),
+    had: |text| ini::get(text, "Settings", SHOW_FPS).unwrap_or_default(),
+    turn_on: |text| ini::set(text, "Settings", SHOW_FPS, "True"),
+    put_back: |text, had| match had {
+        "" => ini::remove(text, "Settings", SHOW_FPS),
+        had => ini::set(text, "Settings", SHOW_FPS, had),
+    },
+};
+
+const SHOW_FPS: &str = "ShowFPS";
+
 /// Dolphin draws at 640x528 times its Internal Resolution (`EFB_WIDTH`,
 /// `EFB_HEIGHT`). Its own settings suggest, for each screen, the smallest
 /// multiple that covers the screen both ways (the list in
@@ -287,6 +304,13 @@ mod tests {
         assert_eq!(scale_for(3840, 2160, 16 * GB), 6);
         assert_eq!(scale_for(2196, 1464, 16 * GB), 4, "a 3:2 screen, wider than 1080p");
         assert_eq!(scale_for(640, 480, 16 * GB), 1);
+    }
+
+    #[test]
+    fn the_frame_counter_leaves_the_rest_of_gfx_ini() {
+        let off = "[Hardware]\r\nVSync = True\r\n[Settings]\r\nInternalResolution = 4\r\nBorderlessFullscreen = True\r\n";
+        crate::fps_counter::check(&COUNTER, off, &format!("{off}ShowFPS = True\r\n"));
+        crate::fps_counter::check(&COUNTER, "[Settings]\nShowFPS = False\nInternalResolution = 4\n", "[Settings]\nShowFPS = true\n");
     }
 
     #[test]

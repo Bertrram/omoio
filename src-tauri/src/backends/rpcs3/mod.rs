@@ -5,6 +5,7 @@ pub mod controllers;
 mod dimensions;
 pub mod firmware;
 pub mod fixes;
+mod fps;
 pub mod game_config;
 mod image_copy;
 pub use image_copy::{encrypted as image_encrypted, ENCRYPTED as ENCRYPTED_IMAGE};
@@ -477,7 +478,9 @@ impl super::EmulatorBackend for Rpcs3 {
         let skylanders =
             crate::core::figures::is_skylanders(&game.title) && !crate::own_portal::picked(app, &game.title_id);
         if exe_path(app)?.exists() {
-            let _ = portal_ipc::get_ready(&install_dir(app)?.join("config"), skylanders);
+            let config = install_dir(app)?.join("config");
+            let _ = portal_ipc::get_ready(&config, skylanders);
+            crate::fps_counter::prepare(app, &config.join("config.yml"), &fps::COUNTER);
         }
         #[cfg(windows)]
         if skylanders {
@@ -679,8 +682,12 @@ impl super::EmulatorBackend for Rpcs3 {
                 .map(|(key, reason)| (key.to_string(), reason.to_string()))
                 .collect(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
-            picture: crate::hardware::screen(app).and_then(|screen| game_config::picture(app, &game.title_id, &screen)),
+            picture: None,
         })
+    }
+
+    fn picture(&self, app: &AppHandle, game: &crate::core::library::Game, screen: &crate::core::picture::Screen) -> Option<crate::core::picture::Picture> {
+        game_config::picture(app, &game.title_id, screen)
     }
 
     fn set_game_settings(

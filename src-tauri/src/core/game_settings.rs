@@ -39,6 +39,7 @@ pub struct GameSettings {
     pub reasons: BTreeMap<String, String>,
     /// The groups the Common tab shows, in order.
     pub common_groups: Vec<String>,
-    /// The one choice above the settings, where the emulator has it.
+    /// The one choice above the settings, where the emulator has it. Added
+    /// by the command, which knows the screen.
     pub picture: Option<Picture>,
 }

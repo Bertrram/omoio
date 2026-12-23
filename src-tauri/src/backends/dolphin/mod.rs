@@ -35,6 +35,7 @@ use crate::core::figures::{self, Character};
 use crate::core::game_settings::{Chosen, GameSettings, Setting};
 use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
+use crate::core::picture::{Picture, Screen};
 use crate::core::settings::Settings;
 use crate::core::toys::{self, Toy, ToyFigure};
 use crate::prepared_graphics::{files_where, Prepared};
@@ -471,6 +472,7 @@ impl super::EmulatorBackend for Dolphin {
         settings::prepare(&config, self.plugged_in(app, game), &figures)
             .map_err(|_| "Couldn't change Dolphin's settings, so the game can't start. Try again in a moment.".to_string())?;
         let _ = settings::quiet_hotkeys(&config);
+        crate::fps_counter::prepare(app, &config.join("GFX.ini"), &settings::COUNTER);
         let _ = log::prepare(&user);
         Ok(())
     }
@@ -603,8 +605,12 @@ impl super::EmulatorBackend for Dolphin {
             chosen,
             reasons: Default::default(),
             common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
-            picture: crate::hardware::screen(app).and_then(|screen| game_config::picture(app, &game.title_id, &screen)),
+            picture: None,
         })
+    }
+
+    fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
+        game_config::picture(app, &game.title_id, screen)
     }
 
     fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {

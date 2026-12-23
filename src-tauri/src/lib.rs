@@ -22,6 +22,7 @@ pub mod import;
 mod net;
 mod pads;
 mod figure_pictures;
+mod fps_counter;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
@@ -296,6 +297,7 @@ pub fn run() {
             commands::get_settings,
             commands::set_start_fullscreen,
             commands::set_copy_saves_after_play,
+            commands::set_show_fps,
             commands::set_keep_sessions,
             commands::get_places,
             commands::reveal_folder,

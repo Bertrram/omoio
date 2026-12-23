@@ -22,6 +22,7 @@ use crate::core::console::{Console, Features};
 use crate::core::files::{change_list, read_list};
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
+use crate::core::picture::{Picture, Screen};
 use crate::core::settings::Settings;
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::types::Progress;
@@ -1360,6 +1361,21 @@ fn command(exe: &Path) -> std::process::Command {
     cmd
 }
 
+/// Cemu's overlay as a counter of frames a second: where on the screen it is,
+/// 0 for nowhere and 1 for the top left, and whether it has the frames in it
+/// (`XMLConfigParser` for `Overlay`, config/CemuConfig.cpp lines 225 to 237
+/// and 488 to 498, Omoio's Cemu v2.6). An overlay that is somewhere is one
+/// the player set up, whatever it shows.
+const COUNTER: crate::fps_counter::Counter = crate::fps_counter::Counter {
+    name: "cemu",
+    is_on: |text| setting(text, &OVERLAY, "Position").is_some_and(|place| place.trim() != "0"),
+    had: |text| setting(text, &OVERLAY, "FPS").unwrap_or_else(|| "true".to_string()),
+    turn_on: |text| set_setting(&set_setting(text, &OVERLAY, "Position", "1"), &OVERLAY, "FPS", "true"),
+    put_back: |text, had| set_setting(&set_setting(text, &OVERLAY, "Position", "0"), &OVERLAY, "FPS", had),
+};
+
+const OVERLAY: [&str; 2] = ["Graphic", "Overlay"];
+
 pub struct Cemu;
 
 impl super::EmulatorBackend for Cemu {
@@ -1548,6 +1564,7 @@ impl super::EmulatorBackend for Cemu {
                 portal::know_kept_names(&data.join("Omoio").join(crate::core::figures::characters_file(Console::WiiU)));
             }
         }
+        crate::fps_counter::prepare(app, &portable.join("settings.xml"), &COUNTER);
         packs::apply(app);
         // Cemu asks for a served pad only as it starts.
         controllers::serve_keyboard(app, game);
@@ -1644,7 +1661,7 @@ impl super::EmulatorBackend for Cemu {
             reasons: std::collections::BTreeMap::new(),
             common_groups: ["Graphics", "CPU", "General", "Controls"].map(String::from).to_vec(),
             // Cemu draws at the Wii U's own size unless a pack is switched on.
-            picture: crate::hardware::screen(app).and_then(|screen| packs::picture(app, &title_id, &screen)),
+            picture: None,
         })
     }
 
@@ -1895,6 +1912,10 @@ impl super::EmulatorBackend for Cemu {
         packs::set(app, title_id_for(app, game).as_deref(), change)
     }
 
+    fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
+        packs::picture(app, &title_id_for(app, game)?, screen)
+    }
+
     fn set_picture(&self, app: &AppHandle, game: &Game, value: &str) -> Result<(), String> {
         let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
         packs::set_picture(app, &title_id, value)
@@ -1916,6 +1937,18 @@ impl super::EmulatorBackend for Cemu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_frame_counter_leaves_the_rest_of_cemus_settings() {
+        let file = |place: &str, fps: &str| {
+            format!(
+                "<content>\n<Graphic>\n<VSync>0</VSync>\n<Overlay>\n<Position>{place}</Position>\n<TextColor>4294967295</TextColor>\n\
+                 <FPS>{fps}</FPS>\n<DrawCalls>false</DrawCalls>\n</Overlay>\n<Notification>\n<Position>1</Position>\n</Notification>\n</Graphic>\n</content>\n"
+            )
+        };
+        crate::fps_counter::check(&COUNTER, &file("0", "true"), &file("3", "true"));
+        crate::fps_counter::check(&COUNTER, &file("0", "false"), &file("6", "false"));
+    }
 
     #[test]
     fn only_this_titles_prepared_graphics_go() {
