@@ -1,0 +1,14 @@
+{
+  "name": "omoio-meet",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "test": "node --test --test-timeout=300000 \"test/*.test.mjs\"",
+    "vectors": "node test/vectors.mjs",
+    "local": "node test/local.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

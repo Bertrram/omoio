@@ -2,8 +2,10 @@
 //! of their own. The network, the capture and the windows are in `crate::coop`.
 //!
 //! The host's PC runs the game. The friend gets its picture and sound, and
-//! sends a controller's state and figures. Two pasted codes set it up
-//! (code.rs); no server of Omoio's has any part in it.
+//! sends a controller's state and figures. Two codes set it up (code.rs).
+//! The players paste them to each other, or they go sealed through a small
+//! server of Omoio's that both PCs reach with a short code (short.rs,
+//! meet.rs). Once the two are connected, no server has any part in it.
 //!
 //! What is read here comes from another PC. Nothing in it may stop Omoio,
 //! which a panic does (`panic = "abort"`), so none of these modules may
@@ -13,10 +15,13 @@
 
 pub mod address;
 pub mod code;
+pub mod meet;
 pub mod packet;
 pub mod pad;
 pub mod rate;
 pub mod repair;
+pub mod short;
+pub mod stopped;
 pub mod words;
 
 use hmac::{Hmac, KeyInit, Mac};

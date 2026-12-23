@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "omoio-meet",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  // A new Worker keeps logs unless this says otherwise, and they hold every
+  // caller's address.
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false },
+    "traces": { "enabled": false }
+  },
+  // Anything but "on" switches short codes off.
+  "vars": { "SHORT_CODES": "on" },
+  "durable_objects": { "bindings": [{ "name": "MEET", "class_name": "Meet" }] },
+  // The free plan only takes "sqlite". Nothing is ever written to it.
+  "exports": { "Meet": { "type": "durable-object", "storage": "sqlite" } }
+}

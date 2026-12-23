@@ -6,7 +6,8 @@
 //! encoded and go to the friend over WebRTC (peer.rs), and the friend's pad
 //! comes back the same way. On both PCs one socket carries all of it
 //! (path.rs). The friend's picture is a WebView2 page, which talks to its own
-//! Omoio over 127.0.0.1 (relay.rs).
+//! Omoio over 127.0.0.1 (relay.rs). Before all that, a short code can bring
+//! the two PCs together (meeting.rs).
 //!
 //! The rest of Omoio calls only what is in this file.
 //!
@@ -18,6 +19,7 @@
 pub mod away;
 pub mod capture;
 pub mod encode;
+pub mod meeting;
 pub mod path;
 pub mod peer;
 pub mod relay;
