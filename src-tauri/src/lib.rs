@@ -40,6 +40,7 @@ mod signed;
 mod sony_pad;
 mod start_game;
 mod switch_pro;
+mod tied;
 mod toy_menu;
 mod upgrades;
 mod vc_runtime;

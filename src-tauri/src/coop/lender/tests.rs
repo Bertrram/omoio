@@ -12,6 +12,12 @@ struct Game {
     holds_on: usize,
     /// How many go on before one doesn't.
     takes: usize,
+    /// The next one goes on, nothing says that it did, and it isn't let go of
+    /// this often.
+    silent: Option<usize>,
+    /// The emulator that goes with Omoio, and every change of it.
+    tied: Vec<Option<u32>>,
+    cant_tie: bool,
     closed: bool,
 }
 
@@ -31,6 +37,10 @@ impl Portal for Fake {
         game.takes = game.takes.checked_sub(1).ok_or("not read")?;
         assert_eq!(game.on[slot], "", "nothing lies under it");
         game.on[slot] = file.file_name().unwrap().to_string_lossy().into_owned();
+        if let Some(holds_on) = game.silent.take() {
+            game.holds_on = holds_on;
+            return Err("no answer".into());
+        }
         Ok(game.on.clone())
     }
     fn clear(&self, slot: usize) -> Result<Vec<String>, String> {
@@ -57,6 +67,12 @@ impl Portal for Fake {
     fn delete(&self) {
         let _ = std::fs::remove_dir_all(&self.1);
     }
+    fn tie(&mut self, pid: Option<u32>) -> Result<(), String> {
+        let mut game = self.0.lock().unwrap();
+        assert!(pid.is_some() || game.closed || game.on.iter().all(|name| !name.ends_with(".sky")), "tied while they are on");
+        game.tied.push(pid);
+        if game.cant_tie { Err("no".into()) } else { Ok(()) }
+    }
     fn changed(&self) {}
 }
 
@@ -73,7 +89,7 @@ impl Try {
         let on = ["", "Spyro", "", ""].map(String::from).to_vec();
         let fake = Fake(Arc::new(Mutex::new(Game { on, takes, ..Game::default() })), scratch(name).join("loans"));
         let ((ask, asked), (tell, told)) = (channel(), channel());
-        let mut lender = Lender { portal: fake.clone(), friend: "Mia".into(), on: Vec::new() };
+        let mut lender = Lender::new(fake.clone(), "Mia".into());
         let thread = std::thread::spawn(move || lender.go_on(&asked, &tell));
         Try { fake, ask, told, thread }
     }
@@ -102,7 +118,7 @@ impl Try {
 }
 
 fn is_lent() -> bool {
-    portal_lock::with(77, |portal| portal.lent)
+    portal_lock::with(77, |portal| portal.lent.is_some())
 }
 
 #[test]
@@ -145,4 +161,71 @@ fn one_that_doesnt_go_on_takes_the_rest_off_and_a_closed_game_leaves_no_file() {
     drop(one.ask);
     one.thread.join().unwrap();
     assert!(!one.fake.1.exists());
+}
+
+/// The emulator took a figure and only its answer got lost, which leaves it
+/// on unless it is taken off all the same.
+#[test]
+fn one_that_went_on_without_a_word_comes_off_too() {
+    let _alone = portal_lock::tests::alone();
+    let one = Try::new("lent-silent", 9);
+    one.fake.0.lock().unwrap().silent = Some(0);
+    assert!(one.put_on().is_err());
+    one.off(true);
+    assert!(!is_lent());
+
+    // It isn't let go of at once, and the duel is over meanwhile: the portal
+    // stays the duel's until it is.
+    one.fake.0.lock().unwrap().silent = Some(4);
+    assert!(one.put_on().is_err());
+    one.ask.send(Lend::Off { over: true }).unwrap();
+    while one.on() != ["", "", "", ""] {
+        assert!(is_lent());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    one.off(true);
+    assert!(!is_lent());
+}
+
+/// A friend's own figure that makes way has to be read and sent, and the game
+/// may be stopped at any moment, so nobody waits for the lender's own waits.
+#[test]
+fn the_portal_is_free_between_the_steps() {
+    let _alone = portal_lock::tests::alone();
+    let one = Try::new("lent-free", 9);
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let longest = std::thread::scope(|scope| {
+        let other = scope.spawn(|| {
+            let mut longest = Duration::ZERO;
+            while !done.load(Ordering::Relaxed) {
+                let asked = Instant::now();
+                portal_lock::with(77, |_| ());
+                longest = longest.max(asked.elapsed());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            longest
+        });
+        let put = one.put_on();
+        done.store(true, Ordering::Relaxed);
+        put.unwrap();
+        other.join().unwrap()
+    });
+    assert!(longest < Duration::from_millis(150), "{longest:?}");
+    one.off(true);
+}
+
+/// Should Omoio end, the emulator ends with it for exactly as long as the
+/// figures are on.
+#[test]
+fn the_emulator_is_tied_to_omoio_only_while_they_are_on() {
+    let _alone = portal_lock::tests::alone();
+    let one = Try::new("lent-tied", 9);
+    one.put_on().unwrap();
+    assert_eq!(one.fake.0.lock().unwrap().tied, [Some(77)]);
+    one.off(true);
+    assert_eq!(one.fake.0.lock().unwrap().tied, [Some(77), None]);
+
+    one.fake.0.lock().unwrap().cant_tie = true;
+    assert!(one.put_on().is_err());
+    assert_eq!(one.on(), ["", "", "", ""], "then none goes on");
 }
