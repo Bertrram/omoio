@@ -187,7 +187,9 @@ struct Work {
     last: Option<Last>,
     /// The time the last picture went out with. The next has a later one.
     sent_us: u64,
-    /// When the next picture is due.
+    /// When the next picture is due. It may go half a picture sooner: a
+    /// screen that isn't at 60 shows a game's pictures unevenly, and waiting
+    /// would only make them older.
     due: Instant,
     whole_at: Option<Instant>,
     whole_wanted: bool,
@@ -260,7 +262,7 @@ impl Work {
         // picture, the window being minimised, and the thread being stopped.
         let mut wait = Duration::from_millis(20);
         if self.ready > 0 && self.waiting.is_some() {
-            wait = wait.min(self.due.saturating_duration_since(Instant::now()));
+            wait = wait.min(self.soonest().saturating_duration_since(Instant::now()));
         }
         match self.woken.recv_timeout(wait) {
             Ok(Wake::Frame) => match self.grab.newest() {
@@ -301,6 +303,11 @@ impl Work {
         }
     }
 
+    fn soonest(&self) -> Instant {
+        let fps = if self.maker.card { FPS } else { FPS_WITHOUT_CARD };
+        self.due.checked_sub(Duration::from_secs(1) / fps / 2).unwrap_or(self.due)
+    }
+
     /// Gives the encoder the next picture, if it is time, it takes one and
     /// there is one to give.
     fn feed(&mut self) -> Result<(), Trouble> {
@@ -308,7 +315,7 @@ impl Work {
         let now = Instant::now();
         let whole = self.whole_wanted && self.whole_at.is_none_or(|at| now - at >= WHOLE);
         let again = self.last.as_ref().is_some_and(|last| whole || now - last.given >= STILL);
-        if self.ready == 0 || now < self.due || self.waiting.is_none() && !again {
+        if self.ready == 0 || now < self.soonest() || self.waiting.is_none() && !again {
             return Ok(());
         }
         let setting = self.links.setting();
