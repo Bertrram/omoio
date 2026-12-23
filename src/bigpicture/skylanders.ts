@@ -115,14 +115,14 @@ function hero(kit: Kit, figure: UsedSkylander): HTMLElement {
 
 function stats(figure: UsedSkylander): HTMLElement {
   const made = h("span", "bp-fig-stats");
-  for (const [value, label] of [
-    [figure.seconds === null ? null : playTimeText(figure.seconds), "played"],
-    [figure.level?.toString(), "level"],
-    [figure.gold?.toLocaleString(), "gold"],
+  for (const [before, value, after] of [
+    ["", figure.seconds === null ? null : playTimeText(figure.seconds), "played"],
+    ["Level", figure.level?.toString(), ""],
+    ["", figure.gold?.toLocaleString(), "gold"],
   ]) {
     if (!value) continue;
-    const one = h("span", "", label!);
-    one.prepend(h("b", "", value));
+    const one = h("span");
+    one.append(before!, h("b", "", value), after!);
     made.append(one);
   }
   return made;

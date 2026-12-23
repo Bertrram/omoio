@@ -243,7 +243,11 @@ function hero(entry: Entry): HTMLElement {
     facts.append(one);
   };
   if (best.seconds !== null) fact(playTimeText(best.seconds), "played");
-  if (best.level !== null) fact(String(best.level), "level");
+  if (best.level !== null) {
+    const level = node("span", "", "Level");
+    level.append(node("b", "", String(best.level)));
+    facts.append(level);
+  }
   if (best.gold !== null) fact(best.gold.toLocaleString(), "gold");
   words.append(node("span", "fig-label", "Most played"), node("span", "fig-hero-name", best.nickname ?? entry.name), about(entry), facts);
   made.append(words, art(entry, "fig-hero-art"));
