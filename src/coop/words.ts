@@ -140,7 +140,7 @@ export function hostPad(state: CoopState, own: string): PadWords {
 }
 
 export function friendPad(state: CoopState): PadWords {
-  return { name: friendName(state), line: state.way === "turns" ? "Can be given it" : "Player 2, over the internet" };
+  return { name: friendName(state), line: state.way === "turns" ? "Can be given it" : "Player 2, on their own PC" };
 }
 
 export const PRESS = "Press a button";
