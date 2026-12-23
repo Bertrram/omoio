@@ -20,7 +20,7 @@
 //! which is how long it then waits before it asks for a lost piece again.
 //!
 //! The page sends a pad when it changes, with 5 ms at least between two, and
-//! once more when none went for 8 ms. A controller may change 1,000 times a
+//! every 8 ms besides. A controller may change 1,000 times a
 //! second, and the host takes 250 (`PADS`).
 //!
 //! The page sends no pad while more than two wait to go out (`bufferedAmount`).

@@ -202,7 +202,7 @@ impl Rate {
         // picture it begins with would cost more than it saves. Two different
         // numbers, so the size doesn't go back and forth around one.
         let carries = self.after.map_or(self.total, |(carries, _)| carries);
-        self.small = carries < if self.small { 4_800.0 } else { 4_000.0 };
+        self.small = carries < if self.small { 3_600.0 } else { 3_000.0 };
         self.setting()
     }
 
@@ -425,7 +425,7 @@ mod tests {
     /// got narrower.
     #[test]
     fn a_steady_line_keeps_its_rate_and_its_picture_size() {
-        for carries in [5_000.0, 6_000.0, 7_000.0, 8_000.0, 10_000.0, 14_000.0] {
+        for carries in [4_000.0, 5_000.0, 6_000.0, 7_000.0, 8_000.0, 10_000.0, 14_000.0] {
             for (whole_every, seed) in [(1e9, 1), (1e9, 2), (5.0, 3)] {
                 let (small, changes, mean) = played(carries, whole_every, seed);
                 assert!(small < 0.02 && changes <= 2, "{carries}: {small} of it in 540p, {changes} changes");
@@ -434,8 +434,8 @@ mod tests {
             }
         }
         // One that can't carry 720p has the smaller picture and stays there.
-        let (small, changes, mean) = played(3_500.0, 1e9, 1);
-        assert!(small > 0.98 && changes <= 2 && mean > 2_500.0, "{small} of it in 540p, {changes} changes, {mean} kbit/s");
+        let (small, changes, mean) = played(2_800.0, 1e9, 1);
+        assert!(small > 0.98 && changes <= 2 && mean > 2_100.0, "{small} of it in 540p, {changes} changes, {mean} kbit/s");
     }
 
     #[test]

@@ -203,9 +203,9 @@ function figureCame({ slot, version, figure }) {
 }
 
 // The keyboard and the first controller, sent on each change with 5 ms between
-// two at least, and again when none went for 8 ms.
+// two at least, and again every 8 ms.
 const APART = 5, REPEATS = 8;
-let sentAt = -REPEATS, waits = 0;
+let sentAt = -APART, waits = 0;
 const KEYS = { ArrowUp: 4, ArrowRight: 5, ArrowDown: 6, ArrowLeft: 7, KeyS: 14, Space: 14, KeyD: 13, KeyA: 15, KeyW: 12, KeyQ: 10, KeyE: 11, Enter: 3, Backspace: 0 };
 const FROM_PAD = [14, 13, 15, 12, 10, 11, 8, 9, 0, 3, 1, 2, 4, 6, 7, 5];
 const HOLDS = 14;
@@ -239,10 +239,7 @@ function sendPad() {
   sentAt = performance.now();
   pad.send(bytes);
 }
-setInterval(() => {
-  // A timer comes a little early at times.
-  if (performance.now() - sentAt > REPEATS - 1) sendPad();
-}, REPEATS);
+setInterval(sendPad, REPEATS);
 const hold = (on) => { holds = on; sendPad(); };
 document.addEventListener('keydown', (event) => {
   if ($('#play').hidden || !(event.code in KEYS) || event.target.tagName === 'BUTTON') return;
