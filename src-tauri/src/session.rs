@@ -1377,7 +1377,8 @@ pub fn place(window: &WebviewWindow, session: &Session) {
         if let Ok(Some(monitor)) = window.current_monitor() {
             let pos = monitor.position();
             let size = monitor.size();
-            overlay::place(game, pos.x, pos.y, size.width as i32, size.height as i32);
+            let seen = crate::coop::is_seated(window.app_handle());
+            overlay::place(game, pos.x, pos.y, size.width as i32, covering(size.height as i32, seen));
         }
         return;
     }
@@ -1387,6 +1388,15 @@ pub fn place(window: &WebviewWindow, session: &Session) {
     };
     let (x, y, width, height) = under_the_bar((pos.x, pos.y), (size.width as i32, size.height as i32), scale);
     overlay::place(game, x, y, width, height);
+}
+
+/// How tall the game's window is to cover a screen this tall. One line more
+/// while a friend is shown the game: a graphics card may hand the screen
+/// itself to a window that fits it exactly, and Windows then has no picture
+/// of the window to send. Seen with Cemu's Vulkan on an NVIDIA card, 24
+/// December 2026.
+fn covering(screen: i32, friend: bool) -> i32 {
+    screen + i32::from(friend)
 }
 
 /// The part of Omoio's window below the bar, in the screen's pixels: its
@@ -1445,6 +1455,11 @@ mod tests {
         assert_eq!(listed(), [4, 3], "written again, it stays one");
         assert!(dir.join("3.log").exists() && !dir.join("2.log").exists() && !dir.join("1.log").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_game_a_friend_sees_never_fits_the_screen_exactly() {
+        assert_eq!((covering(1440, false), covering(1440, true)), (1440, 1441));
     }
 
     #[test]
