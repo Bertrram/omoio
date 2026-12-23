@@ -13,6 +13,7 @@ import {
   figurePictures,
   figures as listFigures,
   forgetPair,
+  lastFigure,
   latePadNote,
   notePair,
   onCommunityProgress,
@@ -346,6 +347,9 @@ let slotFiles: ({ path: string; name: string } | null)[] = [];
 let mine: Figure[] = [];
 /// The swappers the user has put together of two, the last one first.
 let pairs: SwapperPair[] = [];
+/// The Skylanders to offer to bring back, the best first: each by its file
+/// or a swapper's two.
+let lately: string[][] = [];
 let offers: Offer[] = [];
 /// Trap Team's villains, which the user has caught and which trap holds each.
 let villainList: Villain[] = [];
@@ -919,11 +923,25 @@ function count(): number {
   return current?.tray ? trayOrder().length : (current?.entries.length ?? 0);
 }
 
+/// How many things the selection can be on in the portal row: the figures
+/// on it, and the one to bring back.
+function rowLength(): number {
+  return placed().length + Number(toBringBack() !== null);
+}
+
+/// Moves the selection up from the grid's `column` to the portal row, onto
+/// a figure rather than the one to bring back where there is one.
+function upToRow(column: number) {
+  if (rowLength() === 0) return;
+  zone = "portal";
+  chip = Math.max(0, Math.min(column, placed().length - 1));
+}
+
 /// Keeps the selection on something that is there. An empty portal row
 /// hands it back to the grid.
 function settle() {
   at = Math.max(0, Math.min(at, count() - 1));
-  const on = placed().length;
+  const on = rowLength();
   if (on === 0) zone = "grid";
   chip = Math.max(0, Math.min(chip, on - 1));
 }
@@ -1297,8 +1315,22 @@ function renderHead(): HTMLElement {
       row.appendChild(button);
     }
   });
+  const last = toBringBack();
+  if (last) row.appendChild(backChip(last, zone === "portal" && chip === on.length));
   head.appendChild(row);
   return head;
+}
+
+/// The last thing in the portal row: the Skylander that was on last, to
+/// swap back for.
+function backChip(figures: Figure[], selected: boolean): HTMLElement {
+  const button = node("button", `portal-chip portal-back${selected ? " sel" : ""}`);
+  const [first] = figures;
+  button.append(mark(first.element, first.kind, pictureOf(first.id, first.variant)), node("span", "", `Bring back ${nameOf(figures)}`));
+  // The pad's button that closes the menu can't do this too. The key can.
+  if (opener !== "LT" || named("LT") === "L") button.appendChild(node("kbd", "", named("LT")));
+  button.onclick = () => void act(bringBack);
+  return button;
 }
 
 /// The search box, in the tabs' place while it is open.
@@ -2235,7 +2267,7 @@ function renderFoot(): HTMLElement {
   const entry = tabs[tab]?.entries[at];
   const hints: Hint[] = [];
   if (zone === "portal") {
-    hints.push(["South", "Take off"]);
+    hints.push(["South", placed()[chip] ? "Take off" : "Bring back"]);
   } else if (tabs[tab]?.modes) {
     hints.push(...modes.hints());
   } else if (tabs[tab]?.tray) {
@@ -2404,10 +2436,7 @@ function moveGrid(move: Move) {
   else if (move === "down" && at + COLUMNS < total) at += COLUMNS;
   else if (move === "down" && Math.floor(at / COLUMNS) < lastRow) at = total - 1;
   else if (move === "up" && at >= COLUMNS) at -= COLUMNS;
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(at, placed().length - 1);
-  }
+  else if (move === "up") upToRow(at);
   render();
 }
 
@@ -2439,10 +2468,7 @@ function moveColumns(move: Move, sizes: number[]) {
   else if (move === "right" && column < sizes.length - 1) at = first(column + 1) + Math.min(row, sizes[column + 1] - 1);
   else if (move === "down" && row + 1 < sizes[column]) at += 1;
   else if (move === "up" && row > 0) at -= 1;
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(column, placed().length - 1);
-  }
+  else if (move === "up") upToRow(column);
   render();
 }
 
@@ -2459,10 +2485,7 @@ function moveRows(move: Move) {
   else if (move === "right" && column < sizes[row] - 1) at += 1;
   else if (move === "down" && row < sizes.length - 1) at = first(row + 1) + Math.min(column, sizes[row + 1] - 1);
   else if (move === "up" && row > 0) at = first(row - 1) + Math.min(column, sizes[row - 1] - 1);
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(column, placed().length - 1);
-  }
+  else if (move === "up") upToRow(column);
   render();
 }
 
@@ -2486,10 +2509,7 @@ function moveDojo(move: Move) {
   else if (move === "down" && start + BAND < sizes.length) to(Math.min(column + BAND, sizes.length - 1), 0);
   else if (move === "up" && row > 0) at -= 1;
   else if (move === "up" && start > 0) to(column - BAND, sizes[column - BAND] - 1);
-  else if (move === "up" && placed().length > 0) {
-    zone = "portal";
-    chip = Math.min(column, placed().length - 1);
-  }
+  else if (move === "up") upToRow(column);
   render();
 }
 
@@ -2767,6 +2787,80 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
   });
 }
 
+// ---- the last Skylander again ----
+
+/// The Skylander that was on the portal last, or a swapper's halves: the
+/// first of `lately` that this game reads and that isn't on. A run decides
+/// who plays, so none while one is on.
+function toBringBack(): Figure[] | null {
+  if (modes.running()) return null;
+  for (const files of lately) {
+    const figures = files.map((path) => mine.find((figure) => figure.path === path));
+    const there = figures.filter((figure) => figure !== undefined && !follows(figure.class) && !isSavedOn(figure)) as Figure[];
+    if (there.length > 0 && there.length === files.length) return there;
+  }
+  return null;
+}
+
+function isSavedOn(figure: Figure): boolean {
+  return slotOf({ name: figure.name, element: figure.element, kind: figure.kind, figure }) >= 0;
+}
+
+/// What a saved Skylander, or a swapper in two files, is called.
+function nameOf(figures: Figure[]): string {
+  const [one, other] = figures;
+  if (!other) return one.name;
+  const [top, bottom] = [one, other].map(offerOf).sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0));
+  if (!top || !bottom) return `${one.name} and ${other.name}`;
+  return top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom);
+}
+
+/// The Skylanders playing now, each by its slots: one, or a swapper's two.
+function playing(): { slots: number[]; name: string }[] {
+  const found: { slots: number[]; name: string }[] = [];
+  const on = filled().filter(({ slot }) => playsIn(slot));
+  const half = (slot: number) => offers.find((offer) => offer.name === onPortal[slot])?.half ?? null;
+  const bottoms = on.filter(({ slot }) => half(slot) === "bottom");
+  for (const { slot, name } of on) {
+    if (half(slot) === "bottom") continue;
+    const under = half(slot) === "top" ? bottoms.shift() : undefined;
+    const slots = under ? [slot, under.slot] : [slot];
+    const [top, bottom] = slots.map((each) => offers.find((offer) => offer.name === onPortal[each]));
+    const both = top && bottom && (top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom));
+    found.push({ slots, name: both || name });
+  }
+  return [...found, ...bottoms.map(({ slot, name }) => ({ slots: [slot], name }))];
+}
+
+/// Swaps the Skylander on the portal for the one that was on last. That one
+/// is the last then, so once more swaps them back.
+async function bringBack() {
+  const figures = toBringBack();
+  if (!figures) return;
+  const name = nameOf(figures);
+  const on = playing();
+  let leaving = on[0];
+  if (on.length > 1) {
+    const picked = await ask(`Which one makes way for ${name}?`, null, on.map((each) => each.name), "Choose");
+    if (picked === null) return;
+    leaving = on[picked];
+  }
+  const free = onPortal.filter((held) => !held).length + (leaving?.slots.length ?? 0);
+  if (onPortal.length > 0 && free < figures.length) {
+    return notify({ kind: "problem", title: free > 0 ? "A swapper needs two free places" : "The portal is full", detail: "Take a figure off first." });
+  }
+  for (const slot of leaving?.slots ?? []) {
+    if (!(await takeOffSlot(slot, onPortal[slot]))) return;
+  }
+  for (const figure of figures) {
+    if (!(await putOn(figure.name, figure, offerOf(figure)))) return;
+  }
+  const [one] = figures;
+  if (figures.length > 1) {
+    notify({ kind: "done", title: `${name} is on the portal`, picture: figures.sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).map((half) => pictureOf(half.id, half.variant)) });
+  } else if (one.id !== null && one.class === "supercharger" && pairsUp()) tellDriving(one.id, []);
+}
+
 /// Puts the trap that holds the picked villain on the portal, which brings
 /// the villain into the game with it. A villain in no trap says why.
 async function chooseVillain() {
@@ -2797,7 +2891,7 @@ function already(slot: number) {
 /// otherwise a new one the emulator makes.
 async function choose() {
   settle();
-  if (zone === "portal") return takeOff();
+  if (zone === "portal") return placed()[chip] ? takeOff() : bringBack();
   if (tabs[tab]?.tray) return chooseVillain();
   const entry = tabs[tab]?.entries[at];
   if (!entry) return;
@@ -2957,9 +3051,15 @@ async function refresh() {
 /// Lists the saved figures and the villains, marking those caught since
 /// `before`.
 async function takeLists(before: Set<number> | null) {
-  const [files, found, mixed] = await Promise.all([listFigures(true), listVillains().catch(() => [] as Villain[]), swapperPairs().catch(() => pairs)]);
+  const [files, found, mixed, last] = await Promise.all([
+    listFigures(true),
+    listVillains().catch(() => [] as Villain[]),
+    swapperPairs().catch(() => pairs),
+    lastFigure().catch(() => lately),
+  ]);
   mine = files;
   pairs = mixed;
+  lately = last;
   villainList = found;
   const caught = new Set(found.filter((villain) => villain.caught).map((villain) => villain.id));
   caughtNew = before ? new Set([...caught].filter((id) => !before.has(id))) : new Set();
@@ -3011,6 +3111,7 @@ function press(input: string) {
   if (input === "South") void act(choose);
   else if (input === "West") void act(takeOff);
   else if (input === "Start" || (input === "LS" && opener === "Start")) void act(more);
+  else if (input === "LT") void act(bringBack);
   else if (input === "Favourite") void act(turnFavourite);
   else if (input === "North") {
     if (deletable(tabs[tab]?.entries[at])) startHold("pad");
@@ -3163,7 +3264,7 @@ const LOSES: Partial<Record<FigureKind, string>> = {
 /// can't be made again.
 function canStartOver(figure: Figure): boolean {
   const offer = offerOf(figure);
-  return !figure.brought && !figure.been_on && offer !== undefined && offer.kind in LOSES && !isOn({ name: figure.name, element: null, kind: figure.kind, figure });
+  return !figure.brought && !figure.been_on && offer !== undefined && offer.kind in LOSES && !isSavedOn(figure);
 }
 
 async function startOver(figure: Figure) {
@@ -3205,7 +3306,7 @@ async function more() {
 
 /// Lists the saved figures again after one of them changed.
 async function readSaved() {
-  mine = await listFigures(true).catch(() => mine);
+  [mine, lately] = await Promise.all([listFigures(true).catch(() => mine), lastFigure().catch(() => lately)]);
   buildTabs();
   render();
 }
@@ -3237,7 +3338,7 @@ async function turnFavourite() {
 /// Says a saved figure has to come off the portal first, when it is on:
 /// the emulator has its file open.
 function isBusy(figure: Figure, then: string): boolean {
-  const on = isOn({ name: figure.name, element: figure.element, kind: figure.kind, figure });
+  const on = isSavedOn(figure);
   if (on) notify({ kind: "info", title: `Take ${figure.name} off the portal first`, detail: then });
   return on;
 }
@@ -3368,7 +3469,7 @@ modes.borrow({
   classCorner,
   elementOf: (id) => offers.find((offer) => offer.id === id)?.element ?? null,
   up() {
-    if (placed().length > 0) zone = "portal";
+    upToRow(chip);
     render();
   },
   show: showModes,

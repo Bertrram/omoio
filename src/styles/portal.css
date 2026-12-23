@@ -105,6 +105,31 @@ body {
   border-color: var(--brand);
 }
 
+/* The Skylander that was on last. It isn't on the portal, so its frame is
+   only drawn in. */
+.portal-back {
+  padding-right: 10px;
+  background: none;
+  border-style: dashed;
+  border-color: var(--line2);
+  color: var(--mute);
+}
+
+.portal-back:hover,
+.portal-back.sel {
+  color: var(--ink);
+}
+
+.portal-back kbd {
+  padding: 1px 7px;
+  border: 1px solid var(--line2);
+  border-radius: 5px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 /* ---- tabs ---- */
 
 .portal-nav {
