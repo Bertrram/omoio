@@ -7,7 +7,7 @@
 
 [![The Omoio video on YouTube, 1 minute 14 seconds](design/screenshots/video.jpg)](https://youtu.be/0TUUBSyC67I)
 
-![The library with 17 games, and the panel for Skylanders Giants open](design/screenshots/library.png)
+![The library with 14 games, and Skylanders Giants ready to carry on playing](design/screenshots/library.png)
 <sub>Covers in these pictures come from [RAWG](https://rawg.io).</sub>
 
 Omoio is a game library for Windows. You import the dumps of games you own
@@ -265,7 +265,7 @@ PS Vita and DS. Each one is added once its download and its licence have been
 checked. PS4 isn't among them: its emulator runs only games that are already
 decrypted, and a PS4 game you bought is locked to Sony's keys.
 
-![The Emulators screen, with RPCS3, Dolphin and Cemu installed and six more coming](design/screenshots/emulators.png)
+![Emulators in Settings, with RPCS3, Dolphin and Cemu installed](design/screenshots/emulators.png)
 
 </details>
 
@@ -393,7 +393,7 @@ tilt, chosen in the game's settings. Click a button on the Controller
 screen and press any key to change it. While you play, the cursor is hidden and
 stays in the game, and a pad plugged in goes to the next player.
 
-![The Controller screen, with an Xbox pad and what each button does on PS3, Wii U, Wii and GameCube](design/screenshots/controller.png)
+![Controllers in Settings, with an Xbox pad and what each button does on PS3, Wii U, Wii, GameCube and 3DS](design/screenshots/controller.png)
 
 </details>
 
