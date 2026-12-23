@@ -211,8 +211,8 @@ impl Maker {
             unsafe {
                 // The one at work, not another. Windows' own goes on after a
                 // shutdown for as long as it is held, but not without a type.
-                let mft: IMFTransform = activate.ActivateObject().unwrap();
-                let _ = mft.SetInputType(0, None, 0);
+                let mft: windows::core::Result<IMFTransform> = activate.ActivateObject();
+                let _ = mft.map(|mft| mft.SetInputType(0, None, 0));
                 let _ = activate.ShutdownObject();
             }
         }

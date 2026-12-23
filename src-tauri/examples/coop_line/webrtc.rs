@@ -4,12 +4,12 @@
 //! are str0m. The friend's stands where WebView2 will, on a socket of its own
 //! on 127.0.0.1.
 
-use super::{reach, stand_in, wait_up, world, End, Heard, Side, GIVE_UP, HOME, STRICT};
+use super::{reach, stand_in, wait_up, world, End, Heard, Hears, Side, GIVE_UP, HOME, STRICT};
 use omoio_lib::coop::{path::Path, relay};
 use sha2::{Digest, Sha256};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
@@ -150,7 +150,7 @@ fn frame(epoch: u16, sent: f64) -> Vec<u8> {
     frame
 }
 
-fn run_host(path: &Path, heard: &Receiver<Heard>, cert: &DtlsCert, theirs: [u8; 32], stop: &AtomicBool, seen: &Mutex<Seen>, clock: &dyn Fn() -> f64) {
+fn run_host(path: &Path, heard: &Hears, cert: &DtlsCert, theirs: [u8; 32], stop: &AtomicBool, seen: &Mutex<Seen>, clock: &dyn Fn() -> f64) {
     let mut epochs = Epochs::start(path);
     let mut now: Option<(u16, Rtc, ChannelId, bool)> = None;
     let mut next = Instant::now();
@@ -211,7 +211,7 @@ fn run_host(path: &Path, heard: &Receiver<Heard>, cert: &DtlsCert, theirs: [u8; 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_friend(path: &Path, heard: &Receiver<Heard>, relay: SocketAddr, cert: &DtlsCert, theirs: [u8; 32], stop: &AtomicBool, seen: &Mutex<Seen>, clock: &dyn Fn() -> f64) {
+fn run_friend(path: &Path, heard: &Hears, relay: SocketAddr, cert: &DtlsCert, theirs: [u8; 32], stop: &AtomicBool, seen: &Mutex<Seen>, clock: &dyn Fn() -> f64) {
     let mut epochs = Epochs::start(path);
     let mut now: Option<(Rtc, ChannelId, UdpSocket)> = None;
     let mut buffer = [0; 2048];

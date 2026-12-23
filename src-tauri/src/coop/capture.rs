@@ -56,6 +56,9 @@ const HUNG: Duration = Duration::from_secs(2);
 /// One that worked this long before it failed is tried again before the next.
 const WORKED: Duration = Duration::from_secs(30);
 
+/// How long the end of a capture is waited for. It takes a few milliseconds.
+const CLOSES: Duration = Duration::from_millis(500);
+
 /// How the picture is doing, for both players to be told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -562,9 +565,20 @@ impl Grab {
 }
 
 impl Drop for Grab {
+    /// Closes it on a thread of its own. When the window's program has only
+    /// just ended Windows sometimes never comes back from this, and this thread
+    /// has to end all the same.
     fn drop(&mut self) {
-        let _ = self.session.Close();
-        let _ = self.pool.Close();
+        let (session, pool, item) = (self.session.clone(), self.pool.clone(), self._item.clone());
+        let (end, ended) = channel::<()>();
+        std::thread::spawn(move || {
+            let _end = end;
+            let _ = session.Close();
+            let _ = pool.Close();
+            // Letting go of them may wait for the same thing.
+            drop((session, pool, item));
+        });
+        let _ = ended.recv_timeout(CLOSES);
     }
 }
 
@@ -902,7 +916,8 @@ mod tests {
             let (wake, _woken) = channel();
             let mut grab = Grab::start(scene.window, wake).unwrap();
             let picture = seen(&mut grab, 3);
-            println!("framed: {framed}, sharp: {sharp}");
+            let scale = unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } * 100 / 96;
+            println!("framed: {framed}, sharp: {sharp}, the screen at {scale}%");
             patches_are_right(&picture);
             assert!(close(at(&picture, 8, 8), hd([0; 3])) && close(at(&picture, 500, 8), hd([255; 3])));
         }
@@ -974,6 +989,21 @@ mod tests {
         let mut other = Grab::start(found.0 as isize, wake).unwrap();
         assert!(magenta(&seen(&mut other, 0)) > 100_000);
         drop(over);
+    }
+
+    /// C12, as far as a PC with no screen can tell.
+    #[test]
+    fn only_a_window_of_the_games_own_process_is_captured() {
+        let kept: Arc<dyn Out> = Arc::new(Kept::default());
+        let shell = unsafe { GetShellWindow() }.0 as isize;
+        let desktop = unsafe { GetDesktopWindow() }.0 as isize;
+        for (window, pid) in [(desktop, std::process::id()), (shell, std::process::id()), (0, 0), (0, std::process::id()), (0x7FFF_FFF0, std::process::id())] {
+            assert_eq!(picture(window, pid, setting(720), kept.clone()).err(), Some(Trouble::NotTheGame), "{window:#x}");
+        }
+        let source = include_str!("capture.rs");
+        for never in [concat!("CreateFor", "Monitor"), concat!("DuplicateOutput", "("), concat!("Bit", "Blt")] {
+            assert!(!source.contains(never), "{never}");
+        }
     }
 
     #[test]

@@ -341,7 +341,8 @@
     "mended": 3,
     "lost": 1,
     "delay_us": -1250,
-    "packet": "c30200000a000000000000009c01030001001efbffff454b2c355706cd0a2068baa86421c19a"
+    "kbps": 5421,
+    "packet": "c30200000a000000000000009c01030001001efbffff2d1500007f5d3f4392d6cd7ca2285fd9c06edb70"
    },
    {
     "kind": "report",
@@ -351,7 +352,8 @@
     "mended": 0,
     "lost": 0,
     "delay_us": 40000,
-    "packet": "c30200000b00000000000000ffff00000000409c00002d499786457805e473d1314bebf7b085"
+    "kbps": 70000,
+    "packet": "c30200000b00000000000000ffff00000000409c0000701101007756718afcfcc09fec1945a6066bb45a"
    },
    {
     "kind": "setup",

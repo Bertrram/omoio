@@ -19,6 +19,10 @@
 //! doesn't measure how long the trip is and takes it for a tenth of a second,
 //! which is how long it then waits before it asks for a lost piece again.
 //!
+//! The page sends a pad when it changes, with 5 ms at least between two, and
+//! once more when none went for 8 ms. A controller may change 1,000 times a
+//! second, and the host takes 250 (`PADS`).
+//!
 //! The page sends no pad while more than two wait to go out (`bufferedAmount`).
 //! They pile up while the line is gone, and would all come at once after it:
 //! presses from seconds ago, and more than the host takes, so that it hears
@@ -30,7 +34,7 @@
 
 use super::capture::{go_first, View};
 use super::encode::Encoded;
-use super::path::Path;
+use super::path::{Path, DTLS};
 use crate::core::coop::code::Fingerprint;
 use crate::core::coop::packet::{PASS, UFRAG};
 use base64::prelude::{Engine, BASE64_STANDARD_NO_PAD};
@@ -76,8 +80,39 @@ pub enum Said {
     Ctl(String),
     /// How the picture is doing on this PC.
     View(View),
-    /// The connection has ended, and why, for the log.
+    /// The connection has ended, and why, for the log. A new one may be made.
     Closed(&'static str),
+    /// It was ended because the friend's side sent what no page of Omoio's
+    /// does. The session ends with it: a new one would only go the same way.
+    CutOff(&'static str),
+}
+
+/// How often in a row a connection is made that doesn't last.
+const TRIES: u32 = 3;
+const LASTED: Duration = Duration::from_secs(10);
+
+/// Counts the connections of a session, so that one that breaks off again and
+/// again isn't made for ever.
+#[derive(Default)]
+pub struct Tries {
+    made: u32,
+    connected: Option<Instant>,
+}
+
+impl Tries {
+    pub fn connected(&mut self, now: Instant) {
+        self.connected = Some(now);
+    }
+
+    /// Whether another may be made after the last one. The count starts over
+    /// after one that lasted a while, not one that only came to be.
+    pub fn another(&mut self, now: Instant) -> bool {
+        if self.connected.take().is_some_and(|since| now.duration_since(since) >= LASTED) {
+            self.made = 0;
+        }
+        self.made += 1;
+        self.made <= TRIES
+    }
 }
 
 /// Where the picture and sound go. `Peer` is one, a test's own another.
@@ -129,9 +164,6 @@ const SOUND: u8 = 111;
 #[cfg(test)]
 const PACKET: usize = 1_200;
 
-/// What a packet of the encrypted channels begins with (RFC 7983).
-const DTLS: std::ops::RangeInclusive<u8> = 20..=63;
-
 /// A piece of a picture that was lost and is sent again goes twice, this far
 /// apart so that no short run of losses takes both. Asking once more takes the
 /// page another trip there and back, and the picture stands still for it.
@@ -154,12 +186,24 @@ const SAYING: usize = 256 * 1024;
 const PACKETS: usize = 512;
 const QUEUE: usize = 1_024;
 
-/// How much a friend may send in a second. A page sends 125 pads and each
-/// change besides, and a few messages a minute.
+/// How much a friend may send in a second. A page sends up to 200 pads, and a
+/// few messages a minute. This many pads at once are taken after a pause, as
+/// when the line stood still.
 const PADS: u32 = 250;
+const PADS_AT_ONCE: f32 = 50.0;
 const WORDS: u32 = 10;
 
-/// A friend who sends too much this many seconds in a row is cut off.
+/// The packets of a friend that are opened in a second. A page sends 200 pads,
+/// answers to them and to the picture, and what it asks for again.
+const OPENED: u32 = 1_000;
+
+/// And the bytes of them. A page sends a third of it, and what comes on a
+/// channel no one opened is never heard of here, only seen in this.
+const OPENED_BYTES: usize = 100_000;
+
+/// A friend who sends this many pads, or more words or packets than may be, for
+/// this many seconds in a row is cut off.
+const PADS_TOO_MANY: u32 = 2 * PADS;
 const TOO_MUCH: u32 = 5;
 
 enum Task {
@@ -282,11 +326,14 @@ fn credentials() -> Result<IceCreds, String> {
 }
 
 /// Why the connection's thread stops.
-struct Over(&'static str);
+enum Over {
+    Ended(&'static str),
+    CutOff(&'static str),
+}
 
 impl From<RtcError> for Over {
     fn from(why: RtcError) -> Over {
-        Over(match why {
+        Over::Ended(match why {
             RtcError::RemoteSdp(_) => "the other side's certificate isn't the one in its code",
             RtcError::Dtls(_) => "the encryption couldn't be set up",
             _ => "WebRTC gave up",
@@ -308,11 +355,15 @@ struct Link {
     /// What is sent a second time, and when.
     again: VecDeque<(Instant, Vec<u8>)>,
     second: Second,
+    /// How many pads are taken now, and since when that is so.
+    takes: (f32, Instant),
 }
 
 /// What the friend has sent in this second.
 struct Second {
     began: Instant,
+    packets: u32,
+    bytes: usize,
     pads: u32,
     words: u32,
     /// How many seconds before it had too much.
@@ -340,8 +391,9 @@ impl Link {
             }
         }
         let (pad, ctl) = describe(&mut rtc.direct_api());
-        let second = Second { began: now, pads: 0, words: 0, before: 0 };
-        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), again: VecDeque::new(), second }
+        let second = Second { began: now, packets: 0, bytes: 0, pads: 0, words: 0, before: 0 };
+        let takes = (PADS_AT_ONCE, now);
+        Link { rtc, way, friend, said, shared, pad, ctl, met: false, saying: VecDeque::new(), again: VecDeque::new(), second, takes }
     }
 
     fn go_on(mut self, to_do: Receiver<Task>) {
@@ -354,7 +406,7 @@ impl Link {
             let done = match to_do.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(task) => self.take(task),
                 Err(RecvTimeoutError::Timeout) => self.rtc.handle_input(Input::Timeout(Instant::now())).map_err(Over::from),
-                Err(RecvTimeoutError::Disconnected) => Err(Over("this side ended it")),
+                Err(RecvTimeoutError::Disconnected) => Err(Over::Ended("this side ended it")),
             };
             if let Err(over) = done {
                 break over;
@@ -365,7 +417,12 @@ impl Link {
         if self.rtc.close().is_ok() {
             let _ = self.pump(None);
         }
-        let _ = self.said.try_send(Said::Closed(ended.0));
+        // This one is waited with until there is room for it, since a session
+        // that never hears of it would go on without a connection.
+        let _ = self.said.send(match ended {
+            Over::Ended(why) => Said::Closed(why),
+            Over::CutOff(why) => Said::CutOff(why),
+        });
     }
 
     fn take(&mut self, task: Task) -> Result<(), Over> {
@@ -373,7 +430,10 @@ impl Link {
         match task {
             Task::Packet(packet) => {
                 self.shared.packets.fetch_sub(1, Ordering::Relaxed);
-                if !self.met {
+                self.second.packets += 1;
+                self.second.bytes += packet.len();
+                self.count()?;
+                if !self.met || self.second.packets > OPENED || self.second.bytes > OPENED_BYTES {
                     return Ok(());
                 }
                 let Ok(contents) = packet.as_slice().try_into() else { return Ok(()) };
@@ -478,7 +538,7 @@ impl Link {
                 self.second.pads += 1;
                 self.count()?;
                 // Sixteen bytes, as core/coop/pad.rs lays them out.
-                if data.binary && data.data.len() == 16 && self.second.pads <= PADS {
+                if data.binary && data.data.len() == 16 && self.takes_pad() {
                     let _ = self.said.try_send(Said::Pad(data.data));
                 }
             }
@@ -491,11 +551,27 @@ impl Link {
                     }
                 }
             }
-            Event::IceConnectionStateChange(IceConnectionState::Disconnected) => return Err(Over("the page stopped answering")),
-            Event::Closed => return Err(Over("the page ended it")),
+            Event::ChannelOpen(id, _) if id != self.pad && id != self.ctl => return Err(Over::CutOff("the other side opened a channel of its own")),
+            // WebRTC closes the channel of a text longer than `HEAR`, and what
+            // is said after it would come to nothing.
+            Event::ChannelClose(_) => return Err(Over::Ended("a channel was closed")),
+            Event::IceConnectionStateChange(IceConnectionState::Disconnected) => return Err(Over::Ended("the page stopped answering")),
+            Event::Closed => return Err(Over::Ended("the page ended it")),
             _ => {}
         }
         Ok(())
+    }
+
+    /// Whether one more pad is taken. They are let through evenly, so that one
+    /// who sends too many has a pad that is a little late and not one that
+    /// stands still for the rest of each second.
+    fn takes_pad(&mut self) -> bool {
+        let now = Instant::now();
+        let (left, since) = self.takes;
+        let left = (left + now.duration_since(since).as_secs_f32() * PADS as f32).min(PADS_AT_ONCE);
+        let taken = left >= 1.0;
+        self.takes = (if taken { left - 1.0 } else { left }, now);
+        taken
     }
 
     /// Starts a new second when it is time, and cuts off a friend who keeps
@@ -506,11 +582,11 @@ impl Link {
         if past == 0 {
             return Ok(());
         }
-        let too_much = second.pads > PADS || second.words > WORDS;
+        let too_much = second.pads > PADS_TOO_MANY || second.words > WORDS || second.packets > OPENED || second.bytes > OPENED_BYTES;
         let before = if too_much && past == 1 { second.before + 1 } else { 0 };
-        self.second = Second { began: Instant::now(), pads: 0, words: 0, before };
+        self.second = Second { began: Instant::now(), packets: 0, bytes: 0, pads: 0, words: 0, before };
         if before >= TOO_MUCH {
-            Err(Over("the other side sent far too much"))
+            Err(Over::CutOff("the other side sent far too much"))
         } else {
             Ok(())
         }
@@ -632,6 +708,8 @@ mod tests {
         loses: usize,
         /// Those that came again, and when.
         again: Vec<(Instant, Vec<u8>)>,
+        /// Every packet that went either way.
+        on_the_wire: Vec<Vec<u8>>,
     }
 
     impl Page {
@@ -659,7 +737,7 @@ mod tests {
             api.start_sctp(true);
             rtc.add_remote_candidate(Candidate::host(HOST, "udp").unwrap());
             let page =
-                Page { rtc, sent, pad, ctl, up: false, pictures: Vec::new(), sounds: 0, words: Vec::new(), loses: 0, again: Vec::new() };
+                Page { rtc, sent, pad, ctl, up: false, pictures: Vec::new(), sounds: 0, words: Vec::new(), loses: 0, again: Vec::new(), on_the_wire: Vec::new() };
             (page, ours)
         }
 
@@ -672,7 +750,10 @@ mod tests {
                 }
                 loop {
                     match self.rtc.poll_output() {
-                        Ok(Output::Transmit(out)) => peer.take(&out.contents),
+                        Ok(Output::Transmit(out)) => {
+                            peer.take(&out.contents);
+                            self.on_the_wire.push(out.contents.to_vec());
+                        }
                         Ok(Output::Event(Event::Connected)) => self.up = true,
                         Ok(Output::Event(Event::MediaData(media))) if media.mid == "v".into() => {
                             self.pictures.push(media.data.to_vec());
@@ -689,6 +770,7 @@ mod tests {
                     Ok(Sent::Packets(packets)) => packets,
                     _ => Vec::new(),
                 };
+                self.on_the_wire.extend(packets.iter().cloned());
                 for packet in &packets {
                     if self.loses > 0 && packet.len() > 1_000 {
                         self.loses -= 1;
@@ -827,7 +909,7 @@ mod tests {
             for what in said.try_iter() {
                 match what {
                     Said::Pad(_) => heard += 1,
-                    Said::Closed(why) => ended = Some(why),
+                    Said::CutOff(why) => ended = Some(why),
                     _ => {}
                 }
             }
@@ -838,6 +920,250 @@ mod tests {
         assert!(seconds <= 8, "{seconds}");
         // The second it began in and the one it ended in may not be whole.
         assert!(heard <= PADS * (seconds + 1), "{heard} in {seconds} s");
+    }
+
+    /// How the connection ended, if it has.
+    fn ended(said: &Receiver<Said>) -> Option<&'static str> {
+        said.try_iter().find_map(|what| if let Said::CutOff(why) = what { Some(why) } else { None })
+    }
+
+    /// A controller at 250 Hz, whose page repeats each state besides.
+    #[test]
+    fn a_page_that_sends_half_again_too_many_pads_plays_on_evenly() {
+        let (peer, said, mut page) = joined();
+        let pad = page.pad;
+        let (began, mut written) = (Instant::now(), 0);
+        let mut heard = Vec::new();
+        page.run(&peer, Duration::from_secs(7), |page| {
+            while f64::from(written) < began.elapsed().as_secs_f64() * 375.0 {
+                page.write(pad, true, &[7; 16]);
+                written += 1;
+            }
+            for what in said.try_iter() {
+                match what {
+                    Said::Pad(_) => heard.push(Instant::now()),
+                    Said::Closed(why) | Said::CutOff(why) => panic!("{why}"),
+                    _ => {}
+                }
+            }
+            false
+        });
+        assert!((1_600..=1_810).contains(&heard.len()), "{} of {written}", heard.len());
+        let longest = heard.windows(2).map(|two| two[1] - two[0]).max().unwrap();
+        assert!(longest < Duration::from_millis(300), "{longest:?}");
+    }
+
+    #[test]
+    fn a_channel_of_the_friends_own_ends_it() {
+        let (peer, said, mut page) = joined();
+        let own = page.rtc.direct_api().create_data_channel(ChannelConfig { label: "own".into(), negotiated: None, ..Default::default() });
+        let mut why = None;
+        page.run(&peer, Duration::from_secs(5), |page| {
+            for _ in 0..50 {
+                page.write(own, true, &[7; 16]);
+            }
+            why = why.or(ended(&said));
+            why.is_some()
+        });
+        assert!(why.is_some_and(|why| why.ends_with("a channel of its own")), "{why:?}");
+    }
+
+    /// WebRTC says nothing of what comes on one that was never opened, so
+    /// only the packets tell of it.
+    #[test]
+    fn a_flood_on_a_channel_that_was_never_opened_ends_it_too() {
+        let (peer, said, mut page) = joined();
+        let own = page.rtc.direct_api().create_data_channel(ChannelConfig { negotiated: Some(5), ordered: false, ..Default::default() });
+        let (mut why, mut others) = (None, 0);
+        // Five seconds, and as many again after one in which the PC is too busy
+        // to flood.
+        page.run(&peer, 3 * LONG, |page| {
+            for _ in 0..100 {
+                page.write(own, true, &[7; 16]);
+            }
+            for what in said.try_iter() {
+                match what {
+                    Said::CutOff(reason) => why = Some(reason),
+                    _ => others += 1,
+                }
+            }
+            why.is_some()
+        });
+        assert_eq!((why, others), (Some("the other side sent far too much"), 0));
+    }
+
+    #[test]
+    fn a_text_longer_than_any_of_ours_isnt_heard_and_ends_it() {
+        let (peer, said, mut page) = joined();
+        let ctl = page.ctl;
+        assert!(page.write(ctl, false, &[b'a'; HEAR]) && page.write(ctl, false, &[b'b'; HEAR + 1]));
+        let (mut heard, mut ends) = (Vec::new(), None);
+        page.run(&peer, LONG, |_| {
+            for what in said.try_iter() {
+                match what {
+                    Said::Ctl(text) => heard.push(text),
+                    Said::Closed(why) => ends = Some(why),
+                    _ => {}
+                }
+            }
+            ends.is_some()
+        });
+        assert!(ends.is_some() && heard == ["a".repeat(HEAR)], "{} texts, ended: {ends:?}", heard.len());
+    }
+
+    /// Without its words or its pad a connection would go on for nothing.
+    #[test]
+    fn a_channel_the_page_closes_ends_it() {
+        let (peer, said, mut page) = joined();
+        let ctl = page.ctl;
+        page.rtc.direct_api().close_data_channel(ctl);
+        let mut ends = None;
+        page.run(&peer, LONG, |_| {
+            ends = ends.or(said.try_iter().find_map(|what| if let Said::Closed(why) = what { Some(why) } else { None }));
+            ends.is_some()
+        });
+        assert_eq!(ends, Some("a channel was closed"));
+    }
+
+    #[test]
+    fn more_words_than_may_be_are_left_out() {
+        let (peer, said, mut page) = joined();
+        let ctl = page.ctl;
+        for _ in 0..100 {
+            page.write(ctl, false, b"hello");
+        }
+        page.run(&peer, Duration::from_millis(500), |_| false);
+        let heard = said.try_iter().filter(|what| matches!(what, Said::Ctl(_))).count() as u32;
+        // They may come on both sides of the turn of a second.
+        assert!((WORDS..=2 * WORDS).contains(&heard), "{heard}");
+    }
+
+    /// While the connection's thread is busy.
+    #[test]
+    fn a_flood_leaves_room_for_the_hosts_own() {
+        let (tasks, to_do) = sync_channel(QUEUE);
+        let shared = Arc::new(Shared::default());
+        shared.up.store(true, Ordering::Relaxed);
+        let peer = Peer { tasks, shared, said: sync_channel(1).0 };
+        for _ in 0..10_000 {
+            peer.take(&[0; 40]);
+        }
+        peer.video(Encoded { bytes: vec![0], at_us: 1, key: true, k: 5 });
+        assert!(!peer.wants_whole(), "the picture had room");
+        let waiting: Vec<_> = to_do.try_iter().collect();
+        assert_eq!((waiting.len(), waiting.iter().filter(|task| matches!(task, Task::Packet(_))).count()), (PACKETS + 1, PACKETS));
+    }
+
+    /// C20: 50,000 packets in each second, real ones among them.
+    #[test]
+    fn a_flood_of_packets_ends_it_and_nothing_piles_up() {
+        flood(Duration::from_secs(8));
+    }
+
+    #[test]
+    #[ignore = "a minute, and it measures the memory of the whole program"]
+    fn a_minute_of_a_flood_takes_no_more_memory() {
+        flood(Duration::from_secs(2));
+        let before = memory();
+        flood(Duration::from_secs(60));
+        let grown = memory().saturating_sub(before);
+        println!("{} KB more", grown / 1024);
+        assert!(grown < 8 << 20, "{grown} bytes more");
+    }
+
+    fn memory() -> u64 {
+        let this = sysinfo::Pid::from_u32(std::process::id());
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[this]), true);
+        system.process(this).unwrap().memory()
+    }
+
+    /// Goes on for `long`, through as many connections as that ends.
+    fn flood(long: Duration) {
+        let until = Instant::now() + long;
+        let (mut sent, mut ends, mut most) = (0u64, 0, 0);
+        while Instant::now() < until {
+            let (peer, said, mut page) = joined();
+            let pad = page.pad;
+            let from = page.on_the_wire.len();
+            page.write(pad, true, &[7; 16]);
+            page.run(&peer, Duration::from_millis(50), |_| false);
+            let real = page.on_the_wire[from..].iter().find(|packet| DTLS.contains(&packet[0])).unwrap().clone();
+            let began = Instant::now();
+            let mut here = 0u64;
+            let why = loop {
+                if let Some(why) = ended(&said) {
+                    break Some(why);
+                }
+                if Instant::now() >= until || began.elapsed() > Duration::from_secs(8) {
+                    break None;
+                }
+                while here < began.elapsed().as_millis() as u64 * 50 {
+                    here += 1;
+                    let packet = match here % 3 {
+                        0 => real.clone(),
+                        1 => vec![0x80; 1_200],
+                        _ => here.to_le_bytes().repeat(5),
+                    };
+                    peer.take(&packet);
+                }
+                most = most.max(peer.shared.packets.load(Ordering::Relaxed));
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            sent += here;
+            if let Some(why) = why {
+                ends += 1;
+                assert_eq!(why, "the other side sent far too much");
+                assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
+            }
+        }
+        println!("{sent} packets, cut off {ends} times, {most} waited at most");
+        assert!(most <= PACKETS + 1 && (ends > 0 || long < Duration::from_secs(8)), "{most} waited, cut off {ends} times");
+    }
+
+    /// C6: what is said is encrypted both ways.
+    #[test]
+    fn no_name_and_no_figure_can_be_read_on_the_way() {
+        const NAME: &str = "Quetzalcoatlus of Marker Lane";
+        let figure = BASE64_STANDARD_NO_PAD.encode((0..1_024).map(|at| (at * 7 % 251) as u8).collect::<Vec<_>>());
+        let (peer, said, mut page) = joined();
+        let ctl = page.ctl;
+        peer.say(&format!("{{\"name\":\"{NAME}\",\"figure\":\"{figure}\"}}")).unwrap();
+        assert!(page.write(ctl, false, format!("{{\"name\":\"{NAME}\",\"figure\":\"{figure}\"}}").as_bytes()));
+        let mut heard = false;
+        assert!(page.run(&peer, LONG, |page| {
+            heard |= said.try_iter().any(|what| matches!(what, Said::Ctl(text) if text.contains(NAME) && text.contains(&figure)));
+            heard && page.words.iter().any(|text| text.contains(NAME) && text.contains(&figure))
+        }), "both came whole");
+        let has = |packet: &[u8], part: &[u8]| packet.windows(part.len()).any(|found| found == part);
+        assert!(page.on_the_wire.len() > 10);
+        for packet in &page.on_the_wire {
+            assert!(!has(packet, &NAME.as_bytes()[..12]) && !has(packet, b"figure"));
+            // Any piece of the figure, wherever a packet begins with it.
+            assert!((0..figure.len() - 16).step_by(16).all(|at| !has(packet, &figure.as_bytes()[at..at + 16])));
+        }
+    }
+
+    #[test]
+    fn a_connection_that_never_lasts_is_not_made_for_ever() {
+        let began = Instant::now();
+        let after = |seconds| began + Duration::from_secs(seconds);
+        let mut tries = Tries::default();
+        assert!((0..TRIES).all(|_| tries.another(began)));
+        assert!(!tries.another(began));
+
+        let mut tries = Tries::default();
+        for turn in 0..u64::from(TRIES) {
+            assert!(tries.another(after(turn * 6)));
+            tries.connected(after(turn * 6));
+        }
+        assert!(!tries.another(after(18)), "one that comes to be and is ended five seconds later counts too");
+
+        let mut tries = Tries::default();
+        for turn in 0..50 {
+            assert!(tries.another(after(turn * 20)), "after ones that lasted");
+            tries.connected(after(turn * 20));
+        }
     }
 
     #[test]
@@ -942,6 +1268,6 @@ mod tests {
         assert!(page.run(&peer, LONG, |_| said.try_iter().count() == 0 && peer.shared.packets.load(Ordering::Relaxed) == 0));
         // Whether the connection still stands or was ended, the thread that
         // holds it hasn't panicked: it still takes what it is given.
-        assert!(peer.tasks.try_send(Task::Packet(Vec::new())).is_ok() || said.try_iter().any(|what| matches!(what, Said::Closed(_))));
+        assert!(peer.tasks.try_send(Task::Packet(Vec::new())).is_ok() || said.try_iter().any(|what| matches!(what, Said::Closed(_) | Said::CutOff(_))));
     }
 }

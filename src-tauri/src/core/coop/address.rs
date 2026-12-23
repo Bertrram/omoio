@@ -31,6 +31,20 @@ impl Net {
         Net { ip, prefix: whole, gateway }
     }
 
+    /// Whether `ip` is, or is likely to be, the router of this network. Windows
+    /// names an IPv6 router by its link-local address alone. On the network
+    /// itself it is as a rule the first address, and else one that ends as
+    /// that link-local one does. The very first, all zeros, reaches whichever
+    /// router there is (RFC 4291, section 2.6.1).
+    fn router(&self, ip: IpAddr) -> bool {
+        if self.gateway == Some(ip) {
+            return true;
+        }
+        let IpAddr::V6(v6) = ip else { return false };
+        let end = |ip: Ipv6Addr| ip.to_bits() as u64;
+        self.has(ip) && self.ip != ip && (end(v6) <= 1 || matches!(self.gateway, Some(IpAddr::V6(gateway)) if end(gateway) == end(v6)))
+    }
+
     fn has(&self, ip: IpAddr) -> bool {
         let (mine, theirs, bits) = match (self.ip, ip) {
             (IpAddr::V4(mine), IpAddr::V4(theirs)) => (u128::from(mine.to_bits()), u128::from(theirs.to_bits()), 32),
@@ -49,9 +63,11 @@ impl Net {
 }
 
 /// Whether Omoio may send to `at`. Never loopback, multicast, link-local or
-/// a port under 1024. Elsewhere only a public address, at home only one on
-/// a network in `mine`, and never its router. This PC's own address on such
-/// a network is allowed, for two Omoios on one PC.
+/// a port under 1024. Elsewhere only a public address that is on none of the
+/// networks in `mine`: with IPv6 the other devices of a home have public
+/// addresses too, which its router keeps the internet away from. At home only
+/// one on such a network, and never its router. This PC's own address is
+/// allowed there, for two Omoios on one PC.
 pub fn allowed(at: SocketAddr, place: Place, mine: &[Net]) -> bool {
     // An IPv4 address can be written as an IPv6 one, and is still what it is.
     let ip = at.ip().to_canonical();
@@ -59,8 +75,8 @@ pub fn allowed(at: SocketAddr, place: Place, mine: &[Net]) -> bool {
         return false;
     }
     match place {
-        Place::Elsewhere => public(ip),
-        Place::Home => mine.iter().any(|net| net.has(ip)) && !mine.iter().any(|net| net.gateway == Some(ip)),
+        Place::Elsewhere => public(ip) && !mine.iter().any(|net| net.has(ip)),
+        Place::Home => mine.iter().any(|net| net.has(ip)) && !mine.iter().any(|net| net.router(ip)),
     }
 }
 
@@ -209,7 +225,7 @@ mod tests {
             Net::of(ip("100.101.102.103"), 32, None),
             Net::of(ip("fd12:3456::20"), 64, Some(ip("fe80::1"))),
             Net::of(ip("fd7a:115c:a1e0::5"), 128, None),
-            Net::of(ip("2606:4700:1:2::20"), 64, None),
+            Net::of(ip("2606:4700:1:2::20"), 64, Some(ip("fe80::a2b:cff:fed0:1122"))),
         ]
     }
 
@@ -244,9 +260,15 @@ mod tests {
             ("198.18.0.1:50000", false, false),
             ("192.0.0.1:50000", false, false),
             ("203.0.113.7:50000", false, false),
-            ("[2606:4700:1:2::30]:50000", true, true),
+            ("[2606:4700:1:2::30]:50000", false, true),
+            ("[2606:4700:1:2::20]:50000", false, true),
+            ("[2606:4700:1:2::1]:50000", false, false),
+            ("[2606:4700:1:2::]:50000", false, false),
+            ("[2606:4700:1:2:a2b:cff:fed0:1122]:50000", false, false),
+            ("[2606:4700:1:3:a2b:cff:fed0:1122]:50000", true, false),
             ("[2606:4700:1:3::30]:50000", true, false),
             ("[fd12:3456::30]:50000", false, true),
+            ("[fd12:3456::1]:50000", false, false),
             ("[fd12:3457::30]:50000", false, false),
             ("[fd7a:115c:a1e0:1::9]:50000", false, true),
             ("[::1]:50000", false, false),

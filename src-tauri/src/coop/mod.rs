@@ -20,6 +20,7 @@ pub mod away;
 pub mod capture;
 pub mod commands;
 pub mod encode;
+pub mod heard;
 pub mod meeting;
 pub mod path;
 pub mod peer;
@@ -32,7 +33,9 @@ use crate::core::coop::pad::FriendPad;
 use crate::core::coop::turns::{Turns, Way};
 use crate::core::coop::words::{Phase, Why};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::AppHandle;
 
 /// Why the picture or sound can't be sent.
@@ -72,23 +75,35 @@ impl Trouble {
 /// waits for it to end.
 pub struct Running {
     stop: Arc<AtomicBool>,
+    /// Nothing is ever said over it. It is gone when the work is.
+    ended: Receiver<()>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
+
+/// How long is waited at most. Windows and the drivers have never come back
+/// from some calls, and Omoio must be able to go on after a game all the same.
+/// The picture and the sound together fit in the three seconds of `wind_down`.
+const ENDS: Duration = Duration::from_millis(1_200);
 
 impl Running {
     /// Starts `work`, which ends soon after what it is given turns true.
     pub fn start(work: impl FnOnce(&AtomicBool) + Send + 'static) -> Running {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
-        let thread = std::thread::spawn(move || work(&stopping));
-        Running { stop, thread: Some(thread) }
+        let (end, ended) = channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let _end = end;
+            work(&stopping);
+        });
+        Running { stop, ended, thread: Some(thread) }
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
+        let hangs = matches!(self.ended.recv_timeout(ENDS), Err(RecvTimeoutError::Timeout));
+        if let Some(thread) = self.thread.take().filter(|_| !hangs) {
             let _ = thread.join();
         }
     }
@@ -156,7 +171,45 @@ pub fn visiting(_app: &AppHandle) -> Option<Visiting> {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::time::Instant;
+
+    #[test]
+    fn work_that_hangs_is_waited_for_only_so_long() {
+        let (_never, waits) = channel::<()>();
+        let running = Running::start(move |_| {
+            let _ = waits.recv();
+        });
+        let began = Instant::now();
+        drop(running);
+        assert!((ENDS..ENDS * 2).contains(&began.elapsed()), "{:?}", began.elapsed());
+    }
+
+    /// The compiler's own check for this needs Clippy, which not every PC has.
+    /// A panic in these would close Omoio with the game.
+    #[test]
+    fn nothing_that_reads_another_pcs_words_unwraps_or_indexes() {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = 0;
+        for folder in ["coop", "core/coop"] {
+            for file in std::fs::read_dir(source.join(folder)).unwrap() {
+                let path = file.unwrap().path();
+                // The examples are only read by tests.
+                if path.extension().is_none_or(|kind| kind != "rs") || path.ends_with("vectors.rs") {
+                    continue;
+                }
+                files += 1;
+                let text = std::fs::read_to_string(&path).unwrap();
+                let shipped = text.split("\n#[cfg(test)]").next().unwrap();
+                for (at, line) in shipped.lines().enumerate() {
+                    let line = line.split("//").next().unwrap();
+                    let panics = [".unwrap()", ".expect(", "panic!(", "unreachable!("].iter().any(|word| line.contains(word));
+                    let indexes = line.as_bytes().windows(2).any(|two| two[1] == b'[' && (two[0].is_ascii_alphanumeric() || b"_)]".contains(&two[0])));
+                    assert!(!panics && !indexes, "{} line {}: {}", path.display(), at + 1, line.trim());
+                }
+            }
+        }
+        assert!(files > 12, "{files}");
+    }
 
     #[test]
     fn dropping_what_runs_stops_it_and_waits() {

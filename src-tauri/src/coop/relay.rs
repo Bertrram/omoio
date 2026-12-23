@@ -70,7 +70,8 @@ fn stun(packet: &[u8]) -> Option<([u8; 2], [u8; 12])> {
     let (kind, rest) = packet.split_first_chunk::<2>()?;
     let (cookie, rest) = rest.get(2..)?.split_first_chunk::<4>()?;
     let (id, _) = rest.split_first_chunk::<12>()?;
-    (kind[0] < 2 && *cookie == [0x21, 0x12, 0xA4, 0x42]).then_some((*kind, *id))
+    let [first, _] = kind;
+    (*first < 2 && *cookie == [0x21, 0x12, 0xA4, 0x42]).then_some((*kind, *id))
 }
 
 /// Starts passing packets between `path` and the page, and gives the port on

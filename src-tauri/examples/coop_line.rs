@@ -17,7 +17,7 @@
 //! | server | this PC's outside address and router, by the address server |
 //! | fuzz | changed and made-up input for every reader, for `seed` seconds |
 
-use omoio_lib::coop::path::{self, Found, Heard, Path, Wire};
+use omoio_lib::coop::path::{self, Found, Heard, Hears, Path, Wire};
 use omoio_lib::coop::relay;
 use omoio_lib::core::coop::address::{Net, NoWay, GIVE_UP};
 use omoio_lib::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply, Router};
@@ -27,7 +27,6 @@ use omoio_lib::core::coop::Side;
 use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,7 +41,7 @@ const KEY: [u8; 32] = [7; 32];
 const HOME: Way = Way { delay_ms: 20.0, jitter_ms: 2.0, lost: 0.0, lost_in_runs: 0.0, kbps: 0.0, buffer_ms: 0.0, cut: false };
 const STRICT: Kind = Kind { changes: false, lets: Lets::Port };
 
-type End = (Path, Found, Receiver<Heard>);
+type End = (Path, Found, Hears);
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -355,7 +354,7 @@ fn path_send(path: &Path, packets: Vec<Vec<u8>>, k: usize) {
 }
 
 fn path_line(lost: f32, delay_up_us: i32) -> omoio_lib::core::coop::rate::Line {
-    omoio_lib::core::coop::rate::Line { lost, mended: 0.0, delay_up_us }
+    omoio_lib::core::coop::rate::Line { lost, mended: 0.0, delay_up_us, kbps: 0 }
 }
 
 /// The longest time between two whole frames, in ms.
@@ -580,7 +579,7 @@ fn fuzz(for_how_long: Duration) {
     }));
     let good: Vec<Vec<u8>> = [
         Body::Probe { what: What::Ask, sent: 5, echo: 6 },
-        Body::Report { received: 1, mended: 2, lost: 3, delay_us: -4 },
+        Body::Report { received: 1, mended: 2, lost: 3, delay_us: -4, kbps: 5 },
         Body::Setup { epoch: 1, ufrag: "abcd".into(), pass: "abcdefghijklmnopqrstuvwx".into() },
     ].into_iter().map(|body| packet::write(&Signed { side: Side::Host, counter: 1, body }, &KEY)).collect();
     let packets = run("signed packets", Box::new(move |next| {
