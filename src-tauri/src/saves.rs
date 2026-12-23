@@ -232,7 +232,7 @@ const NO_ID: &str = "Omoio doesn't know this game's own id yet, which its saves 
 fn take_out_in(backups: &Path, mut label: Label, into: &Path) -> Result<String, String> {
     let from = backups.join(label.made.to_string());
     if !from.is_dir() {
-        return Err("That backup isn't there any more.".into());
+        return Err("That copy isn't there any more.".into());
     }
     let day = crate::omoio_log::stamp(label.made.saturating_mul(1000));
     let name = format!("{} saves {}", crate::start_game::file_name(&label.title), day.split(' ').next().unwrap_or_default());
@@ -475,7 +475,7 @@ fn restore_in(
 ) -> Result<(), String> {
     let from = backups.join(made.to_string());
     if !from.is_dir() {
-        return Err("That backup isn't there any more.".into());
+        return Err("That copy isn't there any more.".into());
     }
 
     // Every part has to have somewhere to go before anything is touched, so
@@ -486,7 +486,7 @@ fn restore_in(
             continue;
         }
         let kept_as = part.file_name().to_string_lossy().into_owned();
-        let folder = folder_for(&kept_as).ok_or("Omoio can't tell where this backup's saves go back.")?;
+        let folder = folder_for(&kept_as).ok_or("Omoio can't tell where this copy's saves go back.")?;
         parts.push((part.path(), kept_as, folder));
     }
 
@@ -519,10 +519,10 @@ fn restore_in(
         Err(undone) => undone,
     };
     Err(if undone {
-        "Couldn't put this backup back, so your saves were left as they were. Close the game, check that the \
+        "Couldn't put this copy back, so your saves were left as they were. Close the game, check that the \
          drive isn't full, then try again."
     } else {
-        "Couldn't put this backup back. The saves you had are in the newest backup of this game."
+        "Couldn't put this copy back. The saves you had are in the newest copy of this game."
     }
     .to_string())
 }
@@ -1326,6 +1326,6 @@ mod tests {
     fn a_backup_that_is_gone_is_said_so() {
         let tree = Tree::new("restore-gone");
         let err = restore_in(&tree.0.join("note.json"), &tree.0.join("backups"), 100, &[], &|_| None, &by_name, &any).unwrap_err();
-        assert_eq!(err, "That backup isn't there any more.");
+        assert_eq!(err, "That copy isn't there any more.");
     }
 }
