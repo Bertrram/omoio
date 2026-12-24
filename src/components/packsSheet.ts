@@ -150,8 +150,12 @@ export async function openPacks(titleId: string, title: string, console: Console
 
   const empty = (text: string) => body.appendChild(line("sheet-p", text));
 
+  // Reads can overlap, and an older answer would put back a pack changed since.
+  let reads = 0;
   async function show() {
+    const mine = ++reads;
     const packs = await communityPacks(titleId, console);
+    if (mine !== reads) return;
     body.textContent = "";
     intro.textContent = `Fixes and changes to ${title}, made by ${packs.source || "the emulator's community"}. Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.`;
     get.textContent = packs.have_list ? "Check for new packs" : "Download packs";
