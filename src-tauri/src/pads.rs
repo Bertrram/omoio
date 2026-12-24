@@ -392,6 +392,36 @@ pub fn seatable(connected: &[Pad]) -> Vec<Pad> {
     connected.iter().filter(|pad| !left_out(pad)).cloned().collect()
 }
 
+/// `connected` without Sony's wireless adapters no pad is on, for handing
+/// pads out: Windows lists an empty one too, and it would take a player's
+/// place from the pad in their hands.
+pub fn awake(connected: &[Pad]) -> Vec<Pad> {
+    let adapters = adapters(seen().lock().unwrap().as_deref().unwrap_or_default());
+    if adapters.is_empty() {
+        return connected.to_vec();
+    }
+    let found = crate::sony_pad::found().iter().filter(|pad| pad.product == DS4_ADAPTER).count();
+    let idle = idle_adapters(adapters, found, adapter_has_pad);
+    connected.iter().filter(|pad| !idle.contains(&pad.device)).cloned().collect()
+}
+
+fn adapters(seen: &[Seen]) -> Vec<String> {
+    let adapters = seen.iter().filter(|s| (s.vendor, s.product) == (Some(SONY), Some(DS4_ADAPTER)));
+    adapters.map(|s| s.pad.device.clone()).collect()
+}
+
+/// The `adapters` with no pad on them. Omoio reads the first `found` of
+/// them. One it can't open may well have a pad.
+fn idle_adapters(adapters: Vec<String>, found: usize, has_pad: impl Fn(usize) -> bool) -> Vec<String> {
+    let read = adapters.into_iter().take(found).enumerate();
+    read.filter(|&(nth, _)| !has_pad(nth)).map(|(_, device)| device).collect()
+}
+
+/// Whether a pad is heard through the `nth` adapter.
+fn adapter_has_pad(nth: usize) -> bool {
+    crate::sony_pad::heard(DS4_ADAPTER, nth).is_some_and(|heard| heard.at.elapsed() < FRESH)
+}
+
 /// The pads among `connected` made for the Switch 2, whose player is waiting
 /// for one that works, as Omoio 0.5.0 gave them out.
 pub fn switch_2s(connected: &[Pad]) -> Vec<Pad> {
@@ -987,9 +1017,7 @@ pub fn usb_ids_counting(device: &str, same: impl Fn((u16, u16), (u16, u16)) -> b
     watch();
     let seen = seen().lock().unwrap();
     let mut listed = with_ids(seen.as_ref()?);
-    without_idle_adapters(&mut listed, device, |nth| {
-        crate::sony_pad::heard(DS4_ADAPTER, nth).is_some_and(|heard| heard.at.elapsed() < FRESH)
-    });
+    without_idle_adapters(&mut listed, device, adapter_has_pad);
     ids_before(&listed, device, same)
 }
 
@@ -1119,6 +1147,18 @@ mod tests {
         assert_eq!(before("PS4 Controller 2", |nth| nth == 1), 1);
         assert_eq!(before("PS4 Controller 2", |_| true), 2);
         assert_eq!(before("PS4 Controller 1", |_| false), 0, "a player's own adapter keeps its name");
+    }
+
+    #[test]
+    fn an_adapter_with_no_pad_on_it_takes_no_players_place() {
+        let seen = [
+            gilrs_listed("PS4 Controller", 0, SONY, DS4_ADAPTER),
+            gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6),
+            gilrs_listed("PS4 Controller", 1, SONY, DS4_ADAPTER),
+        ];
+        assert_eq!(idle_adapters(adapters(&seen), 2, |_| false), ["PS4 Controller 0", "PS4 Controller 1"]);
+        assert_eq!(idle_adapters(adapters(&seen), 2, |nth| nth == 0), ["PS4 Controller 1"]);
+        assert!(idle_adapters(adapters(&seen), 0, |_| false).is_empty(), "Omoio can't open them, so it doesn't know");
     }
 
     #[test]

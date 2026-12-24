@@ -113,6 +113,7 @@ pub fn current(app: &AppHandle, title_id: &str, connected: &[Pad]) -> Current {
     let found = layouts.get(if own { title_id } else { "" }).cloned();
     let saved = found.is_some();
     let spare = crate::pads::xinput_slots();
+    let connected = &crate::pads::awake(connected);
     // A joystick no hand holds, such as vJoy, is given to a player only when
     // someone picks it (pads.rs, `seatable`).
     let seatable = crate::pads::seatable(connected);
@@ -153,7 +154,7 @@ pub fn save_player(
 
 /// Gives all four players their pad's own layout, pads plugged in first.
 pub fn restore_defaults(app: &AppHandle, title_id: &str) -> Result<(), String> {
-    let connected = crate::pads::connected();
+    let connected = crate::pads::awake(&crate::pads::connected());
     let players = pad_layout::default_players(&crate::pads::seatable(&connected), &crate::pads::xinput_slots());
     keep(app, title_id, &players)
 }
@@ -175,6 +176,7 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
 /// Hands out the pads plugged in, as pressing Play does. Says whether anyone
 /// moved.
 fn seat(players: &mut [Player], connected: &[Pad]) -> bool {
+    let connected = &crate::pads::awake(connected);
     pad_layout::seat_past(players, &crate::pads::switch_2s(connected), connected, &crate::pads::seatable(connected))
 }
 
@@ -183,6 +185,7 @@ fn seat(players: &mut [Player], connected: &[Pad]) -> bool {
 /// player 1 at its title screen, and Omoio may have given the pads out itself
 /// on a day when both were on. Never kept (`pad_layout::player_one_first`).
 fn lone_pad_first(players: &[Player], connected: &[Pad]) -> Vec<Player> {
+    let connected = &crate::pads::awake(connected);
     let seatable = crate::pads::seatable(connected);
     let offered = if seatable.len() == 1 { &seatable[..] } else { &[] };
     pad_layout::player_one_first(players, connected, offered)
