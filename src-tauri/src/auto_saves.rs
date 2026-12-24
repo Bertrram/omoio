@@ -93,6 +93,21 @@ pub fn take_missed(app: &AppHandle) {
     }
 }
 
+/// Puts the games noted on disk back among those owed a copy, for a game about
+/// to start: one that outlived the last Omoio has only now been closed, and
+/// its saves are to be copied before anything writes to them again.
+pub fn recall(app: &AppHandle) {
+    if let Some(file) = owed_file(app).filter(|_| wanted(app)) {
+        note_all(&mut locked(&OWED), &file);
+    }
+}
+
+fn note_all(owed: &mut Vec<String>, file: &Path) {
+    for title_id in files::read_list::<Vec<String>>(file).unwrap_or_default() {
+        note(owed, &title_id);
+    }
+}
+
 /// Notes that this game was played and is over, and starts taking its copy.
 pub fn owe(app: &AppHandle, title_id: &str) {
     if !wanted(app) {
@@ -554,6 +569,10 @@ mod tests {
             files::change_list(&file, |owed| note(owed, title_id)).unwrap();
         }
         files::change_list(&file, |owed| forget(owed, "BLES01234")).unwrap();
-        assert_eq!(files::read_list::<Vec<String>>(&file).unwrap(), ["SSPP52"]);
+        // The next game's start takes it too, beside one that just ended.
+        let mut owed = vec!["BLES01234".to_string()];
+        note_all(&mut owed, &file);
+        note_all(&mut owed, &file);
+        assert_eq!(owed, ["BLES01234", "SSPP52"]);
     }
 }

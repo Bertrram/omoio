@@ -1292,6 +1292,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // its play time and its log kept before this one takes its place.
     crate::session::end_game(&app);
     crate::backends::end_left_running(&app, backend);
+    crate::auto_saves::recall(&app);
     // Its saves are copied now, before this game can write to them: the
     // thread that would is waiting for this turn to end.
     if crate::auto_saves::owed() {
