@@ -189,11 +189,9 @@ fn list(kind: MFT_ENUM_FLAG, card: bool) -> Vec<Maker> {
 
 /// Read from what Windows has listed, without starting the encoder.
 fn name(activate: &IMFActivate) -> String {
-    let (mut name, mut length) = ([0; 128], 0);
-    match unsafe { activate.GetString(&MFT_FRIENDLY_NAME_Attribute, &mut name, Some(&mut length)) } {
-        Ok(()) => String::from_utf16_lossy(&name[..length as usize]),
-        Err(_) => String::new(),
-    }
+    let mut name = [0; 128];
+    let _ = unsafe { activate.GetString(&MFT_FRIENDLY_NAME_Attribute, &mut name, None) };
+    String::from_utf16_lossy(&name).trim_end_matches('\0').into()
 }
 
 impl Maker {
