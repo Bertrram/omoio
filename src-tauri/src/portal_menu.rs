@@ -1119,7 +1119,9 @@ pub fn showing(app: &AppHandle) -> bool {
 /// Whether what is on the screen is the card about a friend, which has no
 /// toy to ready.
 pub fn card_showing(app: &AppHandle) -> bool {
-    *BUILT_FOR.lock().unwrap() == Some(Page::Friend) && showing(app)
+    // Asked first: off the main thread it waits for that thread, which takes
+    // the same lock in `show_page`.
+    showing(app) && *BUILT_FOR.lock().unwrap() == Some(Page::Friend)
 }
 
 /// Whether the running game has a menu of its own that works in it.
@@ -1185,13 +1187,20 @@ fn open(app: &AppHandle, by: &str) -> Result<(), String> {
 /// What opened the menu, in Omoio's log, when it was a button of Omoio's own.
 const IN_OMOIO: &str = "a button in Omoio";
 
-/// Says in Omoio's log what opened a toy's menu, or why it didn't open. A
+/// Writes a line about a toy's menu in the running game's log, beside the
+/// emulator's own, and in Omoio's, in the same words.
+fn write_down(app: &AppHandle, line: &str) {
+    app.state::<Session>().note(line);
+    crate::omoio_log::line(line);
+}
+
+/// Says in both logs what opened a toy's menu, or why it didn't open. A
 /// press that wasn't answered at all is `watch`'s to say.
 fn open_page(app: &AppHandle, wanted: Page, by: &str) -> Result<(), String> {
     let opened = show_page(app, wanted);
     if let Page::Toy(toy) = wanted {
         let menu = crate::toy_menu::menu_name(toy);
-        crate::omoio_log::line(&how_it_opened(menu, by, &opened, note(app)));
+        write_down(app, &how_it_opened(menu, by, &opened, note(app)));
     }
     opened
 }
@@ -1273,7 +1282,7 @@ fn hidden_from_capture(app: &AppHandle) -> bool {
 pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         if showing(app) && !card_showing(app) {
-            crate::omoio_log::line("The menu over the game closed");
+            write_down(app, "The menu over the game closed");
         }
         // The game takes the front while the menu still has it: hiding the
         // window in front lets Windows choose who gets the front next, and

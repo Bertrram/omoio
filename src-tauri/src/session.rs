@@ -576,7 +576,7 @@ pub fn watch(app: AppHandle, pid: u32) {
         // about.
         let mut pads_unasked: Option<std::time::Instant> = None;
         let mut counted_at = std::time::Instant::now();
-        let (mut menu_over, mut behind) = (false, Behind::default());
+        let (mut covered, mut behind) = (false, Behind::default());
         std::thread::spawn({
             let app = app.clone();
             move || note_sound_output(&app, pid)
@@ -690,11 +690,17 @@ pub fn watch(app: AppHandle, pid: u32) {
 
                 // For a report of sound or a pad that stopped "after a menu"
                 // (Discord, October and December 2026), whose log said
-                // nothing of either.
+                // nothing of either. A toy's menu writes its own lines
+                // (`portal_menu::write_down`).
                 let over = crate::portal_menu::showing(&app) || session.is_hidden();
-                if over != menu_over {
-                    menu_over = over;
-                    session.note(if over { "a menu of Omoio's opened over the game" } else { "back in the game from Omoio's menu" });
+                let covers = session.is_hidden() || crate::portal_menu::card_showing(&app);
+                if covers != covered {
+                    covered = covers;
+                    session.note(if covers {
+                        "Big Picture or the friend's card came over the game"
+                    } else {
+                        "back in the game from Big Picture or the friend's card"
+                    });
                 }
                 let front = session.shown().filter(|_| !over).map(|(game, _)| front_now(game, pid, host));
                 if let Some(front) = behind.look(front, std::time::Instant::now()) {
