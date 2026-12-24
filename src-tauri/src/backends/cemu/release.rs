@@ -64,7 +64,7 @@ pub const OFFICIAL: Release = Release {
 /// Cemu's own release this one is built from, and Omoio's earlier builds of
 /// it, which name SDL pads the same way and are what an Omoio before this
 /// build installed. A pad stays named while such a Cemu waits to be updated.
-const BUILT_FROM: [&str; 3] = ["2.6", "2.6-1", "2.6-2"];
+const BUILT_FROM: [&str; 4] = ["2.6", "2.6-1", "2.6-2", "2.6-3"];
 
 /// The first of Omoio's builds of v2.6, by the number after the dash, that
 /// drops a pad's packet for a place past the eighth or from a sender it

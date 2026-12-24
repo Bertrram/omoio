@@ -2617,7 +2617,8 @@ async function takeOffSlot(slot: number, name: string): Promise<boolean> {
     async () => ({ names: await portalClear(slot) }),
     () => ({ kind: "done", title: `${called} is off the portal`, picture })
   );
-  if (done) await modes.tookOff(slot, name);
+  // A figure that couldn't be saved is a problem to tell of, and off all the same.
+  if (done || onPortal[slot] === "") await modes.tookOff(slot, name);
   return done;
 }
 
