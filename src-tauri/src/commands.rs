@@ -3168,14 +3168,30 @@ pub fn set_portal_button(app: AppHandle, button: String) -> Result<(), String> {
 pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
     let asked = std::time::Instant::now();
-    let clear = move || crate::portal_lock::clears(pid, slot, || backend.portal_clear(pid, slot));
-    let names = tauri::async_runtime::spawn_blocking(clear).await;
+    let clear = move || {
+        use crate::backends::portal_ipc::NOT_SAVED;
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut saved = true;
+        let names = crate::portal_lock::clears(pid, slot, || {
+            // Only this figure's, not that of one taken off before.
+            NOT_SAVED.store(false, Relaxed);
+            let names = backend.portal_clear(pid, slot);
+            saved = !NOT_SAVED.swap(false, Relaxed);
+            names
+        });
+        (names, saved)
+    };
+    let cleared = tauri::async_runtime::spawn_blocking(clear).await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
-    let names = names.map_err(|e| e.to_string())?;
-    note_portal(&app, &format!("took slot {slot} off"), asked, &names);
+    let (names, saved) = cleared.map_err(|e| e.to_string())?;
+    note_portal(&app, &format!("took slot {slot} off{}", if saved { "" } else { ", not saved" }), asked, &names);
     if names.is_ok() {
         crate::figure_notes::took_off(pid, slot);
+    }
+    if !saved {
+        // The menu reads the portal again after this, and finds the slot empty.
+        return Err("Couldn't save this figure. Check the drive it's on.".to_string());
     }
     names.map(crate::portal_lock::as_shown)
 }

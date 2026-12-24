@@ -15,6 +15,7 @@
 
 use std::io::{BufRead, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// A refused connection on this machine can take Windows a second or more to
@@ -39,6 +40,11 @@ const LONGEST_ANSWER: u64 = 64 * 1024;
 /// RPCS3's portal is the same). A trap or a vehicle swapped by the menu is
 /// only milliseconds behind the one before it.
 pub const SETTLE: Duration = Duration::from_millis(200);
+
+/// Whether a figure came off whose file couldn't be written, since this was
+/// last looked at. Kept apart from the answer, since the figure is off all
+/// the same and the slot free.
+pub static NOT_SAVED: AtomicBool = AtomicBool::new(false);
 
 /// Why a command didn't do what it asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -99,9 +105,14 @@ impl Server {
     }
 
     /// Takes the figure in `slot` off; "slot empty" when there was none
-    /// (`SkylanderPortalIPC.cpp` lines 95 to 104).
+    /// (`SkylanderPortalIPC.cpp` lines 95 to 104). Omoio's Cemu from v2.6-4
+    /// answers "ok not saved" when it is off and its file couldn't be written.
     pub fn remove(&self, slot: usize) -> Result<(), Failed> {
-        self.ask(&format!("remove {slot}")).map(drop)
+        let answer = self.ask(&format!("remove {slot}"))?;
+        if answer.last().is_some_and(|last| last == "ok not saved") {
+            NOT_SAVED.store(true, Ordering::Relaxed);
+        }
+        Ok(())
     }
 
     /// Sends one command on a connection of its own and gives back the
@@ -310,6 +321,26 @@ mod tests {
         let [(first, _), (off, came_off), (again, went_on)] = server.join().unwrap();
         assert_eq!([first.as_str(), &off, &again], ["load 2 C:\\Spyro.sky\n", "remove 2\n", "load 2 C:\\Spyro.sky\n"]);
         assert!(went_on - came_off >= SETTLE);
+    }
+
+    #[test]
+    fn a_figure_that_came_off_unsaved_is_off_and_noted() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for answer in ["ok\n", "ok not saved\n"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let portal = Server::new(port, 16);
+        assert_eq!(portal.remove(0), Ok(()));
+        assert!(!NOT_SAVED.load(Ordering::Relaxed));
+        assert_eq!(portal.remove(0), Ok(()));
+        assert!(NOT_SAVED.swap(false, Ordering::Relaxed));
+        server.join().unwrap();
     }
 
     #[test]
