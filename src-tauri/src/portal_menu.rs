@@ -254,12 +254,13 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
 }
 
 /// The id and variant of the figure in a file the user brought. A file that
-/// isn't a figure's size isn't opened.
+/// isn't a figure's size isn't opened, and one Dolphin has on the portal is
+/// told by its newest copy (`as_it_was`).
 fn brought(path: &Path) -> Option<[u16; 2]> {
     if path.metadata().ok()?.len() != figure_data::SIZE as u64 {
         return None;
     }
-    figure_in(&std::fs::read(path).ok()?)
+    figure_in(&as_it_was(path)?)
 }
 
 /// A figure's id and variant, read from its first two blocks, which no game
@@ -1681,6 +1682,12 @@ mod tests {
         assert_eq!(as_it_was(&figure).unwrap()[0], 3);
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&figure).unwrap();
         assert_eq!(as_it_was(&figure).unwrap()[0], 2);
+        drop(held);
+        // So one the player brought keeps its picture while it is on.
+        std::fs::write(&figure, made_figure(16, 0)).unwrap();
+        back_up_into(&figure, &root.join("Backups"), 3).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&figure).unwrap();
+        assert_eq!(brought(&figure), Some([16, 0]));
         drop(held);
         let _ = std::fs::remove_dir_all(&root);
     }
