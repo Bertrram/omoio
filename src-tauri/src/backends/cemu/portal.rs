@@ -349,14 +349,10 @@ fn on_portal(server: &Server) -> Result<Vec<String>, String> {
 /// Load takes off what its row held first (`EmulatedUSBDeviceFrame.cpp`
 /// lines 283 to 300), and the server's `load` wants the slot empty, as
 /// RPCS3's does ("no free slot", the build's `SkylanderPortalIPC.cpp` lines
-/// 136 to 138), so a full slot is emptied and the figure tried again.
+/// 136 to 138), so a full slot is emptied first (`Server::load_over`).
 fn load_through(server: &Server, slot: usize, file: &Path) -> Result<(), String> {
     let path = file.to_str().ok_or(LOAD_FAILED)?;
-    let loaded = match server.load(slot, path) {
-        Err(Failed::Refused(why)) if why == "no free slot" => server.remove(slot).and_then(|()| server.load(slot, path)),
-        other => other,
-    };
-    match loaded {
+    match server.load_over(slot, path) {
         Ok(_) => Ok(()),
         Err(Failed::Refused(_)) => Err(LOAD_FAILED.to_string()),
         Err(_) => Err(NOT_ANSWERING.to_string()),

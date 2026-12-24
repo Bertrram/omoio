@@ -156,6 +156,10 @@ pub struct Settings {
     /// name it, so it is remembered here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    /// The controller setups made in RPCS3 the player was told a game plays
+    /// on, by their file among RPCS3's (rpcs3/controllers.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rpcs3_setups_told: Vec<String>,
     /// The kind of pad every pad's buttons are named and drawn as: "xbox",
     /// "playstation" or "nintendo". None goes by the pad Windows reports,
     /// which DS4Windows and Steam make an Xbox one whatever is in the hand.
@@ -242,6 +246,7 @@ impl Default for Settings {
             game_language: None,
             language_kept: Default::default(),
             region: None,
+            rpcs3_setups_told: Vec::new(),
             buttons_shown_as: None,
             unopened: false,
         }
@@ -389,6 +394,7 @@ mod tests {
             game_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
             region: Some("eu-en".to_string()),
+            rpcs3_setups_told: vec!["global/Wheel.yml".to_string()],
             buttons_shown_as: Some("playstation".to_string()),
             unopened: false,
         };
@@ -424,6 +430,7 @@ mod tests {
         assert_eq!(loaded.game_language.as_deref(), Some("de"));
         assert_eq!(loaded.language_kept["rpcs3"], "English (UK)");
         assert_eq!(loaded.region.as_deref(), Some("eu-en"));
+        assert_eq!(loaded.rpcs3_setups_told, ["global/Wheel.yml"]);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("recent_toypad"), "an empty list isn't written");
         let _ = std::fs::remove_file(&path);

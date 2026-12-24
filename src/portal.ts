@@ -2590,8 +2590,21 @@ async function change(saying: Notice, job: () => Promise<Outcome>, said: (names:
   return done;
 }
 
-/// The first empty slot, or -1 when the portal is full. Before the portal
-/// has been read, slot 1.
+/// Reads the portal when it hasn't been read yet, as after a read that failed
+/// when the menu opened: a figure already on it would be replaced by one put
+/// in the first slot. Says why when it can't be read.
+async function portalKnown(): Promise<boolean> {
+  if (onPortal.length > 0) return true;
+  try {
+    readPortal(await inTurn(portalFigures));
+    return true;
+  } catch (err) {
+    notify(problem(err, "Couldn't read the portal."));
+    return false;
+  }
+}
+
+/// The first empty slot, or -1 when the portal is full.
 function freeSlot(): number {
   return onPortal.length === 0 ? 0 : onPortal.indexOf("");
 }
@@ -2701,6 +2714,7 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
 /// vehicle for a vehicle. Gives the slot it can go in, or -1, having said
 /// why, when there is none.
 async function makeRoom(kind: FigureKind | null | undefined): Promise<number> {
+  if (!(await portalKnown())) return -1;
   const others = kind === "trap" ? placed().filter((each) => holds(each.slot, "trap")) : kind === "vehicle" ? vehiclesOn() : [];
   for (const other of others) {
     if (!(await takeOffSlot(other.slot, other.name))) return -1;
@@ -2763,7 +2777,7 @@ async function pairUp() {
   settle();
   if (zone !== "grid" || tabs[tab]?.tray) return;
   const pair = pairOf(tabs[tab]?.entries[at]);
-  if (!pair) return;
+  if (!pair || !(await portalKnown())) return;
   const driverIn = slotWith(pair.driver.id) >= 0;
   const vehicleIn = slotWith(pair.vehicle.id) >= 0;
   if (driverIn && vehicleIn) return tellDriving(pair.vehicle.id, []);
@@ -2794,6 +2808,7 @@ async function pairUp() {
 /// they are kept as a pair in the Saved tab. From there one press asked for
 /// both (`together`), so a first half without its second comes off again.
 async function putSwapper(top: Offer, bottom: Offer, together = false) {
+  if (!(await portalKnown())) return;
   if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
   const halves = [top, bottom].filter((half) => !onPortal.includes(half.name));
   const free = onPortal.length === 0 ? halves.length : onPortal.filter((name) => !name).length;
@@ -2873,6 +2888,7 @@ function playing(): { slots: number[]; name: string }[] {
 /// Swaps the Skylander on the portal for the one that was on last. That one
 /// is the last then, so once more swaps them back.
 async function bringBack() {
+  if (!(await portalKnown())) return;
   const figures = toBringBack();
   if (!figures) return;
   const name = nameOf(figures);
@@ -3487,6 +3503,7 @@ async function clearPortal(everything: boolean): Promise<boolean> {
 /// of it they have, or has the plain one made as from any other tab. Gives
 /// the slots they are in.
 async function putSaved(one: RunMember): Promise<number[] | null> {
+  if (!(await portalKnown())) return null;
   const slots: number[] = [];
   for (const ids of one.bottom === null ? [one.versions] : [[one.id], [one.bottom]]) {
     const picks = ids.map(pickFor);

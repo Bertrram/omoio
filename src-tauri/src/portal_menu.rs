@@ -1183,6 +1183,10 @@ fn open(app: &AppHandle) -> Result<(), String> {
 }
 
 fn open_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
+    // A player whose game ignores a button says so in a report, and only
+    // this tells whether a menu was over the game then (Discord,
+    // support-0070, 24 December 2026).
+    app.state::<Session>().note(&format!("a menu of Omoio's opened, by {}, with {} as its button", family(), button(app)));
     if let Some(window) = app.get_webview_window(LABEL) {
         // A second window can't be made under the same label while the
         // first is there (`Error::WindowLabelAlreadyExists`, tauri 2.11.5
@@ -1249,6 +1253,9 @@ fn hidden_from_capture(app: &AppHandle) -> bool {
 /// same, and is on the portal when the menu opens again.
 pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
+        if showing(app) {
+            app.state::<Session>().note("the menu closed");
+        }
         // The game takes the front while the menu still has it: hiding the
         // window in front lets Windows choose who gets the front next, and
         // in Big Picture Omoio may then be refused it

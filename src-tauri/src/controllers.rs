@@ -61,6 +61,34 @@ fn hand_over(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
     failed.map_or(Ok(()), Err)
 }
 
+/// Keeps the players of `title_id`, or with an empty one every game's, and
+/// hands them over. An emulator whose file for the game isn't Omoio's yet
+/// keeps a copy of it first.
+fn keep(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), String> {
+    let mut layouts = load(app)?;
+    if !title_id.is_empty() && !layouts.games.contains_key(title_id) {
+        for backend in crate::backends::all() {
+            backend.keep_layout(app, title_id)?;
+        }
+    }
+    layouts.set(title_id, players.to_vec());
+    store(app, &layouts)?;
+    hand_over(app, title_id, players)
+}
+
+/// Whether Omoio keeps a layout of this game's own. Yes when that can't be
+/// read now, so its own file is never taken for one made in the emulator.
+pub fn keeps(app: &AppHandle, title_id: &str) -> bool {
+    load(app).map_or(true, |layouts| layouts.games.contains_key(title_id))
+}
+
+/// Layouts made in the emulators, back as they were before a game.
+pub fn give_back(app: &AppHandle) {
+    for backend in crate::backends::all() {
+        backend.give_back_layouts(app);
+    }
+}
+
 pub struct Current {
     pub players: Vec<Player>,
     /// Whether this game has a layout of its own.
@@ -120,20 +148,14 @@ pub fn save_player(
     let kept = players.get(at).map_or(crate::core::keys::DEFAULT_MOUSE, |p| p.mouse);
     let player = player.with_mouse(mouse.unwrap_or(kept));
     pad_layout::give(&mut players, at, player);
-    let mut layouts = load(app)?;
-    layouts.set(title_id, players.clone());
-    store(app, &layouts)?;
-    hand_over(app, title_id, &players)
+    keep(app, title_id, &players)
 }
 
 /// Gives all four players their pad's own layout, pads plugged in first.
 pub fn restore_defaults(app: &AppHandle, title_id: &str) -> Result<(), String> {
     let connected = crate::pads::connected();
     let players = pad_layout::default_players(&crate::pads::seatable(&connected), &crate::pads::xinput_slots());
-    let mut layouts = load(app)?;
-    layouts.set(title_id, players.clone());
-    store(app, &layouts)?;
-    hand_over(app, title_id, &players)
+    keep(app, title_id, &players)
 }
 
 /// Takes a game's own layout away, so it goes back to the one for every game.
@@ -182,9 +204,12 @@ fn warning(
 }
 
 /// Whether someone on this PC plays this game on the keyboard and mouse,
-/// with the players `before_launch` set up. A player whose place a friend has
-/// sits out.
-pub fn keyboard_plays(app: &AppHandle, title_id: &str) -> bool {
+/// with the players `before_launch` set up, or those of a layout made in the
+/// emulator. A player whose place a friend has sits out.
+pub fn keyboard_plays(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &str) -> bool {
+    if let Some(types) = backend.made_layout_types(app, title_id) {
+        return types;
+    }
     let players = current(app, title_id, &crate::pads::connected()).players;
     types(&players, crate::coop::seating(app).map(|seating| seating.way))
 }
@@ -313,6 +338,7 @@ fn put_back_now(app: &AppHandle, seated: &mut bool) -> Result<(), String> {
 /// `put_back` as Omoio starts, for a friend Omoio was ended with. An emulator
 /// still running from then is waited for, on a thread of its own.
 pub fn put_back_left_behind(app: &AppHandle) {
+    give_back(app);
     let Some(backend) =
         seat_note(app).ok().and_then(|note| FriendSeat::read(&note)).and_then(|seat| crate::backends::for_console(seat.console))
     else {
