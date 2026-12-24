@@ -6,8 +6,9 @@
 //!   aliases and the same key repeated at the top level, which is why this is
 //!   the one place Omoio uses a YAML parser rather than reading lines.
 //! - `config/patch_config.yml` is what is switched on. RPCS3 writes only the
-//!   patches that are enabled, so switching one off means removing its entry,
-//!   not writing `false`.
+//!   patches that are enabled or have values of their own chosen, so switching
+//!   one off means removing `Enabled`, not writing `false`, and the entry too
+//!   once nothing else is in it.
 //!
 //! Both shapes were read out of RPCS3's bin_patch.cpp rather than guessed, and
 //! a test loads the real published file to check this still reads it.
@@ -473,6 +474,18 @@ fn switch(root: &mut Hash, keys: &[String; 5], on: bool) {
         let leaf = nested(nested(nested(nested(nested(root, hash), name), game), serial), version);
         leaf.insert(Yaml::String(K_ENABLED.into()), Yaml::Boolean(true));
     } else {
+        let mut leaf = Some(&mut *root);
+        for key in keys {
+            leaf = leaf.and_then(|map| map.get_mut(&Yaml::String(key.clone()))).and_then(Yaml::as_mut_hash);
+        }
+        // Values the player chose for the patch in RPCS3 stay for when it is
+        // switched on again, as RPCS3 keeps them.
+        if let Some(values) = leaf {
+            values.remove(&Yaml::String(K_ENABLED.into()));
+            if !values.is_empty() {
+                return;
+            }
+        }
         remove(root, &[hash.as_str(), name.as_str(), game.as_str(), serial.as_str(), version.as_str()]);
     }
 }
@@ -886,6 +899,34 @@ PPU-old:
                 keys(["PPU-old", "From before values", "LittleBigPlanet 2", "BCES00850", "01.33"]),
             ]
         );
+    }
+
+    #[test]
+    fn a_patch_switched_off_keeps_the_values_chosen_in_rpcs3() {
+        let text = "\
+PPU-abc:
+  \"Unlock FPS\":
+    \"LittleBigPlanet 3\":
+      BCES01663:
+        01.26:
+          Enabled: true
+          Configurable Values:
+            Speed: 2
+";
+        let mut root = parse(text).unwrap().into_hash().unwrap();
+        let on = root.clone();
+        let keys = ["PPU-abc", "Unlock FPS", "LittleBigPlanet 3", "BCES01663", "01.26"].map(str::to_string);
+        switch(&mut root, &keys, false);
+        assert!(switched_on(&root).is_empty());
+        assert!(!root.is_empty(), "the values went with it");
+        switch(&mut root, &keys, true);
+        assert_eq!(switched_on(&root), switched_on(&on));
+        let values = |root: Hash| Yaml::Hash(root)["PPU-abc"]["Unlock FPS"]["LittleBigPlanet 3"]["BCES01663"]["01.26"]["Configurable Values"].clone();
+        assert_eq!(values(root)["Speed"].as_i64(), Some(2));
+        // The older form is the switch alone, so all of it goes.
+        let mut old = parse("PPU-abc:\n  \"Unlock FPS\":\n    \"LittleBigPlanet 3\":\n      BCES01663:\n        01.26: true\n").unwrap().into_hash().unwrap();
+        switch(&mut old, &keys, false);
+        assert!(old.is_empty());
     }
 
     #[test]
