@@ -2798,6 +2798,10 @@ pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate
         let Some(installed) = backend.detect_version(&app) else {
             continue;
         };
+        // It may be the newest, only slow to say so.
+        if !asked && installed == rpcs3::UNKNOWN_VERSION {
+            continue;
+        }
         let Ok(newest) = backend.newest_version().await else {
             continue;
         };
