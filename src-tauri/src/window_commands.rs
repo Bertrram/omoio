@@ -79,7 +79,7 @@ fn a_window_with_a_friends_game_in_it_reaches_none_of_omoios_commands() {
     for command in ["launch_game", "add_figures", "read_session_log"] {
         assert!(!omoio.reaches("visit", command), "{command}");
     }
-    for command in every_command().into_iter().filter(|name| !name.starts_with("visit_")) {
+    for command in every_command().into_iter().filter(|name| !name.starts_with("visit_") && *name != "language") {
         assert!(!omoio.reaches("visit", command), "{command}");
     }
     // Its own, and only it: Omoio's window has no use for them.
@@ -106,11 +106,22 @@ fn omoios_own_window_reaches_every_command() {
     assert!(!omoio.reaches("main", "no_such_command"));
 }
 
+/// src/language.ts asks for it as every page loads, and shows English in a
+/// window that may not.
+#[test]
+fn every_window_can_ask_for_omoios_language() {
+    let mut omoio = Windows::new();
+    for window in ["main", "portal", "strip", "visit"] {
+        assert!(omoio.reaches(window, "language"), "{window}");
+        assert_eq!(omoio.reaches(window, "set_language"), window == "main", "{window}");
+    }
+}
+
 /// It lies over the game and only shows, so it can do nothing.
 #[test]
 fn the_strip_over_a_game_only_reads() {
     let mut omoio = Windows::new();
-    let reads = ["coop_state", "portal_button", "portal_menu_family"];
+    let reads = ["coop_state", "language", "portal_button", "portal_menu_family"];
     for command in every_command() {
         assert_eq!(omoio.reaches("strip", command), reads.contains(&command), "{command}");
     }

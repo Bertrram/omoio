@@ -25,6 +25,7 @@ commands.allow = [
     "figures",
     "forget_pair",
     "get_settings",
+    "language",
     "last_figure",
     "late_pad_note",
     "modes_opening",

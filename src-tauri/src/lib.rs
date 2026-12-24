@@ -18,6 +18,7 @@ mod keyboard_pad;
 mod leftovers;
 mod omoio_log;
 mod own_folders;
+mod own_language;
 mod own_portal;
 mod prepared_graphics;
 pub mod import;
@@ -401,6 +402,8 @@ pub fn run() {
             commands::begin_import,
             import_room::import_room,
             commands::restart_blocked,
+            own_language::language,
+            own_language::set_language,
             commands::big_picture,
             commands::set_big_picture,
             commands::resume_game,

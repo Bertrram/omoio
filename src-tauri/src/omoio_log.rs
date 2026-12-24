@@ -5,6 +5,7 @@
 //! passes a megabyte it becomes omoio.old.log and a new one starts, so two
 //! are kept at most.
 
+use crate::own_language;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -79,6 +80,8 @@ fn failed_at(came_to: u8) -> Option<&'static str> {
     }
 }
 
+const IN_THE_LOG: &str = "What went wrong is in Omoio's log, in the logs folder beside Omoio's settings.";
+
 /// Says that Omoio couldn't start, in a box Windows draws itself, as Omoio's
 /// own window is what failed.
 pub fn couldnt_open() {
@@ -88,9 +91,8 @@ pub fn couldnt_open() {
     use windows::core::PCWSTR;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let text = wide(&format!(
-        "{what}\n\nWhat went wrong is in Omoio's log, in the logs folder beside Omoio's settings."
-    ));
+    let language = folder().map_or("en", |logs| own_language::current(&logs.with_file_name("settings.json")));
+    let text = wide(&format!("{}\n\n{}", own_language::say(language, what), own_language::say(language, IN_THE_LOG)));
     let title = wide("Omoio");
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
 }
@@ -172,7 +174,7 @@ pub fn stamp(millis: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{failed_at, line, path, read_in, stamp, NO_WINDOW, PAGE, WINDOW};
+    use super::{failed_at, IN_THE_LOG, line, path, read_in, stamp, NO_WINDOW, PAGE, WINDOW};
 
     #[test]
     fn a_test_never_writes_to_the_players_own_log() {
@@ -193,6 +195,14 @@ mod tests {
         std::fs::write(folder.join("omoio.old.log"), "the fault\n").unwrap();
         assert_eq!(read_in(&folder).as_deref(), Some("the fault\nafter\n"));
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_start_that_fails_says_so_in_german_too() {
+        for text in [failed_at(NO_WINDOW).unwrap(), failed_at(WINDOW).unwrap(), IN_THE_LOG] {
+            assert_ne!(crate::own_language::say("de", text), text);
+            assert_eq!(crate::own_language::say("en", text), text);
+        }
     }
 
     #[test]

@@ -99,6 +99,10 @@ impl InstallState {
         self.updating.load(Ordering::Relaxed).then(|| "updating a game".to_string())
     }
 
+    pub fn is_busy(&self) -> bool {
+        self.busy(crate::figure_pictures::copying()).is_some()
+    }
+
     pub fn is_moving_saves(&self) -> bool {
         self.moving_saves.load(Ordering::Relaxed)
     }

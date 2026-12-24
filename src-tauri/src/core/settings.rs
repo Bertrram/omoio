@@ -144,6 +144,10 @@ pub struct Settings {
     /// so nothing changes for someone who never picks one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_language: Option<String>,
+    /// The language Omoio itself is in, by own_language.rs' id. None goes by
+    /// Windows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omoio_language: Option<String>,
     /// What the emulators' own files held before a game language first
     /// replaced it, by emulator ("rpcs3": config.yml's Language, "cemu":
     /// settings.xml's console_language), put back once the setting is on its
@@ -244,6 +248,7 @@ impl Default for Settings {
             gamepads: Default::default(),
             vsync_kept: None,
             game_language: None,
+            omoio_language: None,
             language_kept: Default::default(),
             region: None,
             rpcs3_setups_told: Vec::new(),
