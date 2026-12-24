@@ -675,7 +675,8 @@ export function cancelImport(): Promise<void> {
 }
 
 export interface ImportProgress {
-  stage: "unpacking" | "identifying";
+  /// "checking" reads a copy unpacked before, to see that it is the same.
+  stage: "checking" | "unpacking" | "identifying";
   bytes: number;
   total: number;
 }

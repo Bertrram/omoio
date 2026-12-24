@@ -151,13 +151,13 @@ function sheet(dropped?: string[]): void {
   /// import does not get a needless "1 of 1".
   function showProgress(progress: ImportProgress, counter = "", room = "") {
     const pct =
-      progress.stage === "unpacking" && progress.total > 0
+      progress.stage !== "identifying" && progress.total > 0
         ? Math.min(100, Math.round((progress.bytes / progress.total) * 100))
         : null;
     const label =
       progress.stage === "identifying"
         ? "Reading the game…"
-        : `Unpacking… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
+        : `${progress.stage === "checking" ? "Checking the files already unpacked" : "Unpacking"}… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
     sheet.innerHTML = `
       <div class="sheet-h">Importing${counter ? ` ${counter}` : ""}</div>
       ${room ? `<div class="sheet-p">${room}</div>` : ""}

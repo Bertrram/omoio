@@ -40,16 +40,27 @@ pub fn detect_kind(path: &Path) -> Option<Kind> {
 /// Total unpacked size, read from the archive's index before extracting, so
 /// progress is a real percentage and we can check the disk first.
 pub fn unpacked_size(path: &Path, kind: Kind) -> Result<u64, String> {
-    Ok(files(path, kind)?.iter().map(|(_, size)| size).sum())
+    Ok(files(path, kind)?.iter().map(|file| file.size).sum())
 }
 
-/// Every file that comes out of the archive, by its path inside, with its
-/// size.
-fn files(path: &Path, kind: Kind) -> Result<Vec<(String, u64)>, String> {
-    let mut found: Vec<(String, u64)> = match kind {
+/// A file that comes out of an archive.
+struct Packed {
+    /// Its path inside.
+    name: String,
+    size: u64,
+    /// The checksum the archive holds for it. A package has none.
+    crc: Option<u32>,
+}
+
+/// Every file that comes out of the archive, from its index.
+fn files(path: &Path, kind: Kind) -> Result<Vec<Packed>, String> {
+    let mut found: Vec<Packed> = match kind {
         Kind::SevenZip => {
             let reader = open_7z(path)?;
-            reader.archive().files.iter().filter(|f| !f.is_directory()).map(|f| (f.name.clone(), f.size)).collect()
+            let files = reader.archive().files.iter().filter(|f| !f.is_directory());
+            // A 7z holds no checksum for an empty file, whose own is 0.
+            let crc = |f: &sevenz_rust2::ArchiveEntry| (f.has_crc || f.size == 0).then_some(f.crc as u32);
+            files.map(|f| Packed { name: f.name.clone(), size: f.size, crc: crc(f) }).collect()
         }
         Kind::Zip => {
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -58,29 +69,104 @@ fn files(path: &Path, kind: Kind) -> Result<Vec<(String, u64)>, String> {
             for i in 0..archive.len() {
                 let entry = archive.by_index(i).map_err(|e| e.to_string())?;
                 if !entry.is_dir() {
-                    found.push((entry.name().to_string(), entry.size()));
+                    found.push(Packed { name: entry.name().to_string(), size: entry.size(), crc: Some(entry.crc32()) });
                 }
             }
             found
         }
-        Kind::Package => vec![(program_name(path), program(path)?.1.size)],
+        Kind::Package => vec![Packed { name: program_name(path), size: program(path)?.1.size, crc: None }],
     };
-    found.retain(|(name, _)| !is_mac_leftover(name));
+    found.retain(|file| !is_mac_leftover(&file.name));
     Ok(found)
 }
 
 /// The folder in `parent` this archive was unpacked into before, under
-/// `name` or a number after it, when every file is still there at its size.
-/// Removing a game from the library leaves its files, so importing its
+/// `name` or a number after it, when every file in it is still as it came
+/// out. Removing a game from the library leaves its files, so importing its
 /// archive again put a second copy of it all on the drive.
-pub fn unpacked_before(path: &Path, kind: Kind, parent: &Path, name: &str) -> Option<PathBuf> {
-    let files = files(path, kind).ok().filter(|files| !files.is_empty())?;
-    folders_for(parent, name).take_while(|folder| folder.is_dir()).find(|folder| {
-        let root = extended_length(folder);
-        files.iter().all(|(name, size)| {
-            safe_join(&root, name).is_some_and(|file| std::fs::metadata(file).is_ok_and(|held| held.is_file() && held.len() == *size))
-        })
-    })
+///
+/// The files are read through, since every GameCube disc image is the same
+/// size, and two games often come in archives named alike. `progress` gets
+/// the bytes read.
+pub fn unpacked_before(
+    path: &Path,
+    kind: Kind,
+    parent: &Path,
+    name: &str,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Option<PathBuf>, Cancelled> {
+    let files = files(path, kind).unwrap_or_default();
+    if files.is_empty() {
+        return Ok(None);
+    }
+    for folder in folders_for(parent, name).take_while(|folder| folder.is_dir()) {
+        let root = extended_length(&folder);
+        let there = |file: &Packed| {
+            let held = safe_join(&root, &file.name)?;
+            std::fs::metadata(&held).is_ok_and(|now| now.is_file() && now.len() == file.size).then_some(held)
+        };
+        let held: Option<Vec<PathBuf>> = files.iter().map(there).collect();
+        if let Some(held) = held {
+            if as_packed(path, kind, &files, &held, cancel, progress)? {
+                return Ok(Some(folder));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Whether each of `held` holds what the archive has for it. Where that
+/// can't be told, it doesn't.
+fn as_packed(
+    path: &Path,
+    kind: Kind,
+    files: &[Packed],
+    held: &[PathBuf],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64),
+) -> Result<bool, Cancelled> {
+    let mut done = 0;
+    for (file, held) in files.iter().zip(held) {
+        let packed = match file.crc {
+            None if kind == Kind::Package => match open_program(path) {
+                Ok(mut program) => checksum(&mut program, cancel, &mut |_| {})?,
+                Err(_) => None,
+            },
+            crc => crc,
+        };
+        let Ok(mut now) = std::fs::File::open(held) else {
+            return Ok(false);
+        };
+        let now = checksum(&mut now, cancel, &mut |read| {
+            done += read;
+            progress(done);
+        })?;
+        if packed.is_none() || packed != now {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The checksum a zip and a 7z keep of each file, or `None` for one that
+/// can't be read to its end.
+fn checksum(from: &mut dyn Read, cancel: &AtomicBool, read: &mut dyn FnMut(u64)) -> Result<Option<u32>, Cancelled> {
+    let mut crc = flate2::Crc::new();
+    let mut buffer = vec![0u8; 1024 * 1024];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
+        match from.read(&mut buffer) {
+            Ok(0) => return Ok(Some(crc.sum())),
+            Ok(count) => {
+                crc.update(&buffer[..count]);
+                read(count as u64);
+            }
+            Err(_) => return Ok(None),
+        }
+    }
 }
 
 /// Whether a file or folder is what a Mac leaves beside the player's own: a
@@ -503,6 +589,13 @@ fn program(package: &Path) -> Result<(std::fs::File, ctr::Part), String> {
     Ok((file, part))
 }
 
+/// A package's program, to be read from its start to its end.
+fn open_program(package: &Path) -> Result<std::io::Take<std::fs::File>, String> {
+    let (mut file, part) = program(package)?;
+    file.seek(SeekFrom::Start(part.at)).map_err(|e| e.to_string())?;
+    Ok(file.take(part.size))
+}
+
 fn program_name(package: &Path) -> String {
     let stem = package.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     format!("{stem}.cxi")
@@ -515,12 +608,12 @@ fn extract_program(
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Result<(), Cancelled>, Failure> {
-    let (mut file, part) = program(package).map_err(Failure::Archive)?;
-    file.seek(SeekFrom::Start(part.at)).map_err(|e| Failure::Archive(e.to_string()))?;
+    let mut whole = open_program(package).map_err(Failure::Archive)?;
+    let size = whole.limit();
     let mut out = std::fs::File::create(dest.join(program_name(package))).map_err(Failure::Drive)?;
     let mut written = 0;
-    match copy_watching_cancel(&mut file.take(part.size), &mut out, cancel, &mut written, progress) {
-        Ok(Completed::Whole) if written == part.size => Ok(Ok(())),
+    match copy_watching_cancel(&mut whole, &mut out, cancel, &mut written, progress) {
+        Ok(Completed::Whole) if written == size => Ok(Ok(())),
         Ok(Completed::Whole) => Err(Failure::Archive("the package ended early".to_string())),
         Ok(Completed::Stopped) => Ok(Err(Cancelled)),
         Err(why) => Err(why),
@@ -1040,7 +1133,7 @@ mod tests {
             writer.push_archive_entries(entries, bytes).unwrap();
         } else {
             for (name, bytes) in files {
-                writer.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(*bytes)).unwrap();
+                writer.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), (!bytes.is_empty()).then_some(*bytes)).unwrap();
             }
         }
         writer.finish().unwrap();
@@ -1096,6 +1189,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn before(path: &Path, games: &Path, name: &str) -> Result<Option<PathBuf>, Cancelled> {
+        unpacked_before(path, detect_kind(path).unwrap(), games, name, &AtomicBool::new(false), &mut |_| {})
+    }
+
+    /// Every GameCube disc image is the same size, and dumps of two regions
+    /// often carry the same name.
+    #[test]
+    fn another_game_of_the_same_name_and_size_is_never_taken_for_this_one() {
+        use crate::core::ctr::tests::{package, program, TITLE};
+        use std::io::Write;
+        let dir = scratch("alike");
+        let games = dir.join("games");
+        let archives = |folder: &str, game: &[u8]| {
+            let folder = dir.join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let files: [(&str, &[u8]); 2] = [("Giants.iso", game), ("empty.txt", b"")];
+            seven_zip(&folder.join("solid.7z"), &files, true);
+            seven_zip(&folder.join("each.7z"), &files, false);
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(folder.join("zipped.zip")).unwrap());
+            for (name, bytes) in files {
+                zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(bytes).unwrap();
+            }
+            zip.finish().unwrap();
+        };
+        archives("pal", b"the European game");
+        archives("us", b"the American game");
+        let mut other = program(TITLE);
+        *other.last_mut().unwrap() ^= 1;
+        std::fs::write(dir.join("pal").join("package.cia"), package(TITLE, &program(TITLE), false)).unwrap();
+        std::fs::write(dir.join("us").join("package.cia"), package(TITLE, &other, false)).unwrap();
+
+        for archive in ["solid.7z", "each.7z", "zipped.zip", "package.cia"] {
+            let (pal, us) = (dir.join("pal").join(archive), dir.join("us").join(archive));
+            out_of(&pal, &games.join(archive)).unwrap().unwrap();
+            assert_eq!(before(&us, &games, archive).unwrap(), None, "{archive}");
+            assert_eq!(before(&pal, &games, archive).unwrap(), Some(games.join(archive)), "{archive}");
+        }
+
+        let mut read = 0;
+        let pal = dir.join("pal").join("solid.7z");
+        let found = unpacked_before(&pal, Kind::SevenZip, &games, "solid.7z", &AtomicBool::new(false), &mut |now| read = now);
+        assert!(found.unwrap().is_some());
+        assert_eq!(read, b"the European game".len() as u64);
+        let stop = AtomicBool::new(true);
+        assert!(unpacked_before(&pal, Kind::SevenZip, &games, "solid.7z", &stop, &mut |_| {}).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_game_still_unpacked_from_before_is_found_only_when_it_is_whole() {
         let dir = scratch("before");
@@ -1103,7 +1245,7 @@ mod tests {
         std::fs::create_dir_all(&games).unwrap();
         let path = dir.join("game.7z");
         seven_zip(&path, &[("Game: One/a.bin", b"first"), ("Game: One/b.bin", b"second")], true);
-        let before = || unpacked_before(&path, Kind::SevenZip, &games, "game");
+        let before = || before(&path, &games, "game").unwrap();
         assert_eq!(before(), None, "never unpacked");
         out_of(&path, &games.join("game (2)")).unwrap().unwrap();
         // Another game's folder has the archive's own name.

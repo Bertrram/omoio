@@ -635,24 +635,31 @@ fn unpack_archive(
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .ok_or("That file has no name.")?;
-    if let Some(before) = archive::unpacked_before(source, kind, games_folder, &name)
-        .filter(|before| crate::backends::identify(before).is_ok())
-    {
+    let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
+    // One event per percent rather than per chunk: 3900 files would
+    // otherwise flood the interface with redundant redraws.
+    let step = (needed / 100).max(1);
+    let mut last_sent = 0u64;
+    let before = archive::unpacked_before(source, kind, games_folder, &name, cancel, &mut |done| {
+        // It starts over for each folder looked through.
+        if done.abs_diff(last_sent) >= step {
+            last_sent = done;
+            emit_import_progress(app, "checking", done, needed);
+        }
+    })
+    .map_err(|archive::Cancelled| "cancelled".to_string())?;
+    if let Some(before) = before.filter(|before| crate::backends::identify(before).is_ok()) {
         return Ok((before, false));
     }
 
     // For an archive inside another, the outer one's files are on the drive
     // already, so what is free is what is left for the game.
-    let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
     if let Some(free) = crate::core::files::free_space(games_folder).filter(|free| *free < needed) {
         return Err(no_room(needed, free));
     }
 
-    let mut last_sent = 0u64;
+    last_sent = 0;
     let outcome = archive::unpack(source, kind, games_folder, &name, &unpacking_note(app)?, cancel, &mut |done| {
-        // One event per percent rather than per chunk: 3900 files would
-        // otherwise flood the interface with redundant redraws.
-        let step = (needed / 100).max(1);
         if done - last_sent >= step || done >= needed {
             last_sent = done;
             // Whole, it may still wait for a virus scanner to get its name.
