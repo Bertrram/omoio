@@ -100,7 +100,7 @@ pub fn unpacked_before(
     if files.is_empty() {
         return Ok(None);
     }
-    for folder in folders_for(parent, name).take_while(|folder| folder.is_dir()) {
+    for folder in folders_named(parent, name) {
         let root = extended_length(&folder);
         let there = |file: &Packed| {
             let held = safe_join(&root, &file.name)?;
@@ -678,6 +678,26 @@ fn folders_for(parent: &Path, name: &str) -> impl Iterator<Item = PathBuf> {
     }))
 }
 
+/// The folders `folders_for` gives that are there, whichever of them are
+/// gone: an archive inside another is first unpacked into the second one,
+/// while the outer one has the first.
+fn folders_named(parent: &Path, name: &str) -> Vec<PathBuf> {
+    let named = windows_name(name).to_lowercase();
+    let number = |folder: &str| match folder.to_lowercase().strip_prefix(&named)? {
+        "" => Some(1),
+        rest => rest.strip_prefix(" (")?.strip_suffix(')')?.parse::<u32>().ok(),
+    };
+    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| Some((number(&entry.file_name().to_string_lossy())?, entry.path())))
+        .filter(|(_, folder)| folder.is_dir())
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, folder)| folder).collect()
+}
+
 /// The .zip and .7z files a folder is mostly made of, by their size, for an
 /// archive that held another one rather than the game. A game with a small
 /// archive among its own files has none.
@@ -1248,6 +1268,7 @@ mod tests {
         let before = || before(&path, &games, "game").unwrap();
         assert_eq!(before(), None, "never unpacked");
         out_of(&path, &games.join("game (2)")).unwrap().unwrap();
+        assert_eq!(before(), Some(games.join("game (2)")), "the first folder is gone");
         // Another game's folder has the archive's own name.
         std::fs::create_dir_all(games.join("game")).unwrap();
         assert_eq!(before(), Some(games.join("game (2)")));
