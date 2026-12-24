@@ -50,7 +50,11 @@ impl std::fmt::Display for Error {
                 write!(f, "Couldn't read PARAM.SFO. This folder doesn't look like a PS3 game dump.")
             }
             Self::IsAnUpdate => {
-                write!(f, "This is a game update, not a game. Import the game itself first.")
+                write!(
+                    f,
+                    "This is a game update, or other extra data, not the game. Import the game first. \
+                     Omoio gets its official updates itself, under Game version on the game's page."
+                )
             }
             Self::NoTitleId => {
                 write!(f, "This dump has no title ID Omoio can read, so it can't be identified.")

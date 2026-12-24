@@ -41,7 +41,7 @@ pub struct InstallState {
 }
 
 /// Holds one of `InstallState`'s marks until it is dropped.
-struct Marked<'a>(&'a AtomicBool);
+pub(crate) struct Marked<'a>(&'a AtomicBool);
 
 impl<'a> Marked<'a> {
     /// `None` when it is held already.
@@ -71,6 +71,11 @@ impl Drop for Installing<'_> {
 }
 
 impl InstallState {
+    /// Held while something is put in or taken out of the player's games.
+    pub(crate) fn begin_importing(&self) -> Result<Marked<'_>, String> {
+        Marked::begin(&self.importing).ok_or_else(|| "Omoio is already importing a game. Wait for it to finish.".to_string())
+    }
+
     fn begin_install(&self, emulator: &dyn crate::backends::EmulatorBackend) -> Result<Installing<'_>, String> {
         let emulator = emulator.name();
         let mut busy = self.installing.lock().unwrap();
@@ -386,7 +391,7 @@ pub fn cancel_import(state: State<'_, InstallState>) {
 
 /// Where a game being unpacked is noted, for taking it away if Omoio is
 /// closed before it is whole.
-fn unpacking_note(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn unpacking_note(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(omoio_data_dir(app)?.join("unpacking.txt"))
 }
 
@@ -458,8 +463,8 @@ pub async fn import_archive(
     app: AppHandle,
     path: String,
     state: State<'_, InstallState>,
-) -> Result<GameEntry, String> {
-    let _importing = Marked::begin(&state.importing).ok_or("Omoio is already importing a game. Wait for it to finish.")?;
+) -> Result<GameImport, String> {
+    let _importing = state.begin_importing()?;
     let cancel = state.cancel_import.clone();
 
     let games_folder = Settings::load(&settings_path(&app)?)
@@ -478,6 +483,7 @@ pub async fn import_archive(
         if crate::backends::processes::only_omoio() {
             archive::clear_partial(&games_folder);
         }
+        crate::game_extras::check_archive(&app, Path::new(&path))?;
         let mut dest = unpack_archive(&app, Path::new(&path), &games_folder, &cancel)?;
         let mut found = crate::backends::identify(&dest);
         // An archive made of an archive, as sharing a folder twice leaves.
@@ -492,6 +498,14 @@ pub async fn import_archive(
             crate::leftovers::remove(&note, &outer);
             dest = unpacked?;
             found = crate::backends::identify(&dest);
+        }
+        if crate::backends::extra(&dest).is_some() {
+            // A part again, so it goes at a later start should Omoio be
+            // closed before it is in.
+            let part = on_its_way_out(&note, &dest);
+            let added = add_extra(&app, crate::backends::extra(&part).ok_or(FILES_IN_USE)?, true, &cancel);
+            crate::leftovers::remove(&note, &part);
+            return added;
         }
         let mut game = match found {
             Ok(game) => game,
@@ -529,10 +543,29 @@ pub async fn import_archive(
             NOT_ADDED.to_string()
         })?;
         crate::leftovers::forget(&note, &dest);
-        Ok(entry(&app, game))
+        Ok(GameImport { game: entry(&app, game), added: None })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What an import gives: the game that came in, or the one that got the
+/// update or add-ons picked, which `added` says.
+#[derive(serde::Serialize)]
+pub struct GameImport {
+    #[serde(flatten)]
+    game: GameEntry,
+    added: Option<crate::game_extras::Added>,
+}
+
+fn add_extra(
+    app: &AppHandle,
+    (backend, extra): (&dyn EmulatorBackend, crate::backends::Extra),
+    ours: bool,
+    cancel: &Arc<AtomicBool>,
+) -> Result<GameImport, String> {
+    let (game, added) = crate::game_extras::add(app, backend, &extra, ours, cancel)?;
+    Ok(GameImport { game: entry(app, game), added: Some(added) })
 }
 
 /// Makes a whole folder a part again before it is deleted, on disk and in
@@ -649,21 +682,22 @@ fn unpack_archive(
 /// What an archive that doesn't fit is told. What it needs is rounded up and
 /// what is free down, so the two never look the same.
 fn no_room(needed: u64, free: u64) -> String {
-    let size = |bytes: u64, up: bool| {
-        let (unit, name) = if bytes < 1 << 30 { (1u64 << 20, "MB") } else { (1 << 30, "GB") };
-        let tenths = u128::from(bytes) * 10;
-        let unit = u128::from(unit);
-        let tenths = if up { tenths.div_ceil(unit) } else { tenths / unit };
-        match tenths % 10 {
-            0 => format!("{} {name}", tenths / 10),
-            rest => format!("{}.{rest} {name}", tenths / 10),
-        }
-    };
     format!(
         "This game needs {} unpacked, and the drive your games folder is on has {} free. Free some room, or choose another folder in Settings.",
-        size(needed, true),
-        size(free, false)
+        size_text(needed, true),
+        size_text(free, false)
     )
+}
+
+pub(crate) fn size_text(bytes: u64, up: bool) -> String {
+    let (unit, name) = if bytes < 1 << 30 { (1u64 << 20, "MB") } else { (1 << 30, "GB") };
+    let tenths = u128::from(bytes) * 10;
+    let unit = u128::from(unit);
+    let tenths = if up { tenths.div_ceil(unit) } else { tenths / unit };
+    match tenths % 10 {
+        0 => format!("{} {name}", tenths / 10),
+        rest => format!("{}.{rest} {name}", tenths / 10),
+    }
 }
 
 const NO_GAMES_FOLDER: &str =
@@ -719,7 +753,7 @@ fn for_an_archive(said: &str) -> String {
     }
 }
 
-fn emit_import_progress(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
+pub(crate) fn emit_import_progress(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
     let _ = app.emit(
         "import-progress",
         Progress {
@@ -1058,7 +1092,16 @@ pub async fn game_warning(app: AppHandle, title_id: String) -> Result<Option<War
 }
 
 #[tauri::command]
-pub async fn import_game(app: AppHandle, path: String, state: State<'_, InstallState>) -> Result<GameEntry, String> {
+pub async fn import_game(app: AppHandle, path: String, state: State<'_, InstallState>) -> Result<GameImport, String> {
+    let picked = PathBuf::from(&path);
+    let extra = tauri::async_runtime::spawn_blocking(move || crate::backends::extra(&picked)).await.map_err(|e| e.to_string())?;
+    if let Some(extra) = extra {
+        let _importing = state.begin_importing()?;
+        let cancel = state.cancel_import.clone();
+        return tauri::async_runtime::spawn_blocking(move || add_extra(&app, extra, false, &cancel))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     // Measuring a dump means walking every file in it, so this stays off the
     // UI thread, and a Cancel doesn't wait for it: it only reads, so it is
     // left to finish with nobody listening.
@@ -1080,7 +1123,7 @@ pub async fn import_game(app: AppHandle, path: String, state: State<'_, InstallS
             Ok(())
         })?;
         crate::own_folders::mark(&app);
-        Ok(entry(&app, game))
+        Ok(GameImport { game: entry(&app, game), added: None })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1181,6 +1224,11 @@ pub async fn launch_game(app: AppHandle, title_id: String) -> Result<(), String>
 /// would each start a game, and only one would be known to stop, and a game
 /// started while its saves are put back would read half of them.
 static STARTING_OR_MOVING_SAVES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// No game starts until this is dropped.
+pub(crate) fn nothing_starts() -> std::sync::MutexGuard<'static, ()> {
+    STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Off the window's thread: saves can be large, and moving one waits for a
 /// program that has it open.
@@ -3528,7 +3576,7 @@ mod tests {
         assert_eq!(leave(&Error::EncryptedBy3k3y.to_string()), 2);
         assert_eq!(leave(&Error::IsAnUpdate.to_string()), 2);
         assert_eq!(leave("This is add-on content, not a game. Import the game itself first."), 2);
-        assert_eq!(leave("This .wua holds a game update, not the game. Import the game itself first."), 2);
+        assert_eq!(leave("This .wua holds a game update, not the game. Omoio can add an update that is a folder with code, content and meta in it."), 2);
         assert_eq!(leave("This is an add-on for a 3DS game, which Omoio doesn't install yet. Import the game itself."), 2);
     }
 

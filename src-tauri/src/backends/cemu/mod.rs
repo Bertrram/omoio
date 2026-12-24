@@ -6,6 +6,7 @@
 pub mod compat;
 pub mod controllers;
 pub mod convert;
+pub mod extras;
 pub mod game_profile;
 pub mod infinity;
 pub mod keys;
@@ -963,8 +964,8 @@ fn game_in_wua(folders: &[String]) -> Result<&str, String> {
         return Ok(folder);
     }
     Err(match titles.first().map(|(_, kind)| kind) {
-        Some(0x0E) => "This .wua holds a game update, not the game. Import the game itself first.",
-        Some(0x0C) => "This .wua holds add-on content, not the game. Import the game itself first.",
+        Some(0x0E) => "This .wua holds a game update, not the game. Omoio can add an update that is a folder with code, content and meta in it.",
+        Some(0x0C) => "This .wua holds add-on content, not the game. Omoio can add add-ons that are a folder with code, content and meta in it.",
         _ => "Couldn't find a Wii U game inside this .wua file.",
     }
     .to_string())
@@ -1004,18 +1005,22 @@ fn read_meta(xml: &str) -> Result<(String, String, Option<String>), String> {
         _ => {}
     }
 
+    let title = title_in(&meta, &title_id);
+    Ok((title_id, title, (!meta.version.is_empty()).then_some(meta.version)))
+}
+
+/// A title's name from its meta.xml, as `title_id`'s game.
+fn title_in(meta: &Meta, title_id: &str) -> String {
     // Nintendo breaks long names over lines for the console's menu.
-    let title = [meta.long_name, meta.short_name]
+    let title = [&meta.long_name, &meta.short_name]
         .into_iter()
         .map(|name| name.split_whitespace().collect::<Vec<_>>().join(" "))
         .find(|name| !name.is_empty())
-        .unwrap_or_else(|| title_id.clone());
+        .unwrap_or_else(|| title_id.to_string());
     // A Skylanders game whose English name doesn't say so, as the Japanese
     // Spyro's Adventure's needn't, goes by its English name, so its portal is
     // on and the portal menu knows it.
-    let title = crate::core::figures::english_name(Console::WiiU, &title_id, &title).map_or(title, str::to_string);
-
-    Ok((title_id, title, (!meta.version.is_empty()).then_some(meta.version)))
+    crate::core::figures::english_name(Console::WiiU, title_id, &title).map_or(title, str::to_string)
 }
 
 /// Cemu shows its Getting started window whenever `settings.xml` is missing
@@ -1519,6 +1524,26 @@ impl super::EmulatorBackend for Cemu {
 
     fn identify_packed(&self, names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
         identify_packed(names, read)
+    }
+
+    fn extra(&self, path: &Path) -> Option<super::Extra> {
+        extras::find(path)
+    }
+
+    fn extra_packed(&self, names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<super::Extra> {
+        extras::find_packed(names, read)
+    }
+
+    fn extra_target(&self, app: &AppHandle, extra: &super::Extra, library: &[Game]) -> Result<(Game, PathBuf), String> {
+        extras::target(app, extra, library)
+    }
+
+    fn extras(&self, app: &AppHandle, game: &Game) -> Vec<super::Extra> {
+        extras::added(app, game)
+    }
+
+    fn running_version(&self, app: &AppHandle, game: &Game) -> Option<String> {
+        extras::running_version(app, game)
     }
 
     fn older_id(&self, game: &Game) -> Option<String> {
