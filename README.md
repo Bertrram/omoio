@@ -99,10 +99,14 @@ the emulator.
 - **Take turns:** you share one controller and pass it with a button. This works
   in one-player games too, and you can always take it back.
 
-In a Skylanders game you put on the figures for both of you.
+In a Skylanders game on PS3 or Wii, you put on the figures for both of you. In
+the Wii U games, as two players, your friend can also put their own Skylanders on
+your portal, and what they earn goes home with them. This has been tried in SWAP
+Force.
 
-<!-- [only if tried] [In Two players your friend can put their own Skylanders on your portal, and what they earn goes home to your friend's Omoio.] -->
-<!-- [only if tried] [Two friends can duel: best of three, with fully upgraded Skylanders that Omoio lends for the fight and takes back after it.] -->
+In SWAP Force on Wii U you can also duel: best of three, with fully upgraded
+Skylanders that Omoio lends you both. They are gone after the duel, though the
+game may still count them in the host's collection.
 
 A PS3 game needs a Windows driver on your PC, called ViGEmBus, so RPCS3 can see
 your friend's controller. Omoio downloads its makers' own installer when you
@@ -112,8 +116,9 @@ updating it in 2023. Your friend doesn't need it, and no other console does.
 This is new, so expect rough edges. The connection has been tested over
 the internet, not between two homes. Three games have been played this way, both
 as two players and taking turns, with two copies of Omoio on one PC: Skylanders
-SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3. Some home networks can't connect to
-each other, and Omoio says so when that happens. Tell us how it goes.
+SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3. Some home
+networks can't connect to each other, and Omoio says so when that happens. Tell
+us how it goes.
 
 What your friend and our server get to see is on the
 [privacy page](https://omoio.app/privacy#friend).
