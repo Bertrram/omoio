@@ -155,6 +155,8 @@ pub struct Maker {
     activate: IMFActivate,
     /// The graphics card's, not Windows' own.
     pub card: bool,
+    /// What its maker calls it, for the log. Empty when it doesn't say.
+    pub name: String,
 }
 
 /// This PC's H.264 encoders, the graphics card's first. None on a Windows
@@ -179,9 +181,18 @@ fn list(kind: MFT_ENUM_FLAG, card: bool) -> Vec<Maker> {
         }
         // SAFETY: it gave an array of this many, which is ours to empty and free.
         let list = std::slice::from_raw_parts_mut(found, count as usize);
-        let makers = list.iter_mut().filter_map(Option::take).map(|activate| Maker { activate, card }).collect();
+        let makers = list.iter_mut().filter_map(Option::take).map(|activate| Maker { name: name(&activate), activate, card }).collect();
         CoTaskMemFree(Some(found as *const c_void));
         makers
+    }
+}
+
+/// Read from what Windows has listed, without starting the encoder.
+fn name(activate: &IMFActivate) -> String {
+    let (mut name, mut length) = ([0; 128], 0);
+    match unsafe { activate.GetString(&MFT_FRIENDLY_NAME_Attribute, &mut name, Some(&mut length)) } {
+        Ok(()) => String::from_utf16_lossy(&name[..length as usize]),
+        Err(_) => String::new(),
     }
 }
 
@@ -595,6 +606,7 @@ mod tests {
         let makers = makers();
         assert!(!makers.is_empty());
         for maker in &makers {
+            assert!(!maker.name.is_empty(), "the log needs it to tell two cards apart");
             for shape in [SHAPE, Shape { width: 960, height: 540, fps: 30 }] {
                 let made = start(maker, shape, 6_000).encode(90, &[40]);
                 let whole: Vec<_> = made.iter().enumerate().filter(|(_, picture)| picture.2).map(|(at, _)| at).collect();

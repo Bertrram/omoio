@@ -314,7 +314,7 @@ impl Work {
             whole_wanted: false,
             view: None,
         };
-        crate::omoio_log::line(&format!("a friend's picture: begins with {}", encoder_name(work.maker.card)));
+        crate::omoio_log::line(&format!("a friend's picture: begins with {}", encoder_name(&work.maker)));
         work.look()?;
         Ok(work)
     }
@@ -467,7 +467,7 @@ impl Work {
     /// Starts this encoder anew, or the next one when this one may not be or
     /// won't start.
     fn start_encoder(&mut self, why: Change) -> Result<(), Trouble> {
-        let (worked, before) = (self.encoder_began.elapsed(), encoder_name(self.maker.card));
+        let (worked, before) = (self.encoder_began.elapsed(), encoder_name(&self.maker));
         let log = |then: &str| crate::omoio_log::line(&format!("a friend's picture: {before} {then}, {why:?} after {} s", worked.as_secs()));
         // The one before it has to be gone: both would be the same one.
         let finished = match self.encoder.take() {
@@ -490,7 +490,7 @@ impl Work {
             };
             self.maker = next;
             self.encoder = self.links.start(&self.maker, self.turn);
-            log(&format!("gave way to {}{}", encoder_name(self.maker.card), if self.encoder.is_some() { "" } else { ", which didn't start" }));
+            log(&format!("gave way to {}{}", encoder_name(&self.maker), if self.encoder.is_some() { "" } else { ", which didn't start" }));
         }
         let now = Instant::now();
         (self.ready, self.owing, self.silent, self.encoder_began) = (0, None, now + (STARTS - HUNG), now);
@@ -502,9 +502,9 @@ impl Work {
     }
 }
 
-/// What the log calls an encoder.
-fn encoder_name(card: bool) -> &'static str {
-    if card { "a graphics card's encoder" } else { "Windows' own encoder" }
+/// What the log calls an encoder. A PC with two graphics cards has one of each.
+fn encoder_name(maker: &Maker) -> String {
+    format!("{} encoder ({})", if maker.card { "a graphics card's" } else { "Windows' own" }, maker.name)
 }
 
 fn shape(height: u16, card: bool) -> Shape {
