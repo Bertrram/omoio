@@ -397,6 +397,7 @@ mod tests {
             gamepads: [("0005000010181f00".to_string(), "Player 2".to_string())].into(),
             vsync_kept: Some("0".to_string()),
             game_language: Some("de".to_string()),
+            omoio_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
             region: Some("eu-en".to_string()),
             rpcs3_setups_told: vec!["global/Wheel.yml".to_string()],
@@ -433,6 +434,7 @@ mod tests {
         assert_eq!(loaded.recent_figures, ["Whirlwind.sky"]);
         assert_eq!(loaded.recent_infinity, ["Mr. Incredible.bin"], "each menu's own");
         assert_eq!(loaded.game_language.as_deref(), Some("de"));
+        assert_eq!(loaded.omoio_language.as_deref(), Some("de"));
         assert_eq!(loaded.language_kept["rpcs3"], "English (UK)");
         assert_eq!(loaded.region.as_deref(), Some("eu-en"));
         assert_eq!(loaded.rpcs3_setups_told, ["global/Wheel.yml"]);
