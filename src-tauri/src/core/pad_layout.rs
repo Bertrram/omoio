@@ -310,6 +310,29 @@ pub fn seat_from(players: &mut [Player], connected: &[Pad], seatable: &[Pad]) ->
     moved
 }
 
+/// `seat_from` when some of the pads plugged in are ones Omoio can't read
+/// (`unread`, pads.rs `switch_2s`). A player on one of those is waiting: a
+/// free pad that works takes its place, and with none free, the pad of a
+/// player further down does, who gets the one that can't be read. Omoio
+/// 0.5.0 gave such a pad to player 1 and the Xbox pads to those after, and
+/// kept that.
+pub fn seat_past(players: &mut [Player], unread: &[Pad], connected: &[Pad], seatable: &[Pad]) -> bool {
+    let is_in = |pads: &[Pad], pad: &Pad| pads.iter().any(|p| p.device == pad.device);
+    let read: Vec<Pad> = connected.iter().filter(|pad| !is_in(unread, pad)).cloned().collect();
+    let mut moved = seat_from(players, &read, seatable);
+    for at in 0..players.len() {
+        if !is_in(unread, &players[at].pad) {
+            continue;
+        }
+        if let Some(other) = (at + 1..players.len()).find(|&other| is_in(seatable, &players[other].pad)) {
+            let works = players[other].pad.clone();
+            players[other].pad = std::mem::replace(&mut players[at].pad, works);
+            moved = true;
+        }
+    }
+    moved
+}
+
 /// Gives player 1 the only pad plugged in when it is one XInput doesn't read,
 /// such as a DualSense or a Switch Pro Controller, and no player has it.
 /// Players otherwise wait on the XInput slots, so a lone PlayStation pad
@@ -570,6 +593,32 @@ mod tests {
             devices(&players),
             ["PS4 Controller 0", "XInput Pad #2", "XInput Pad #3", "XInput Pad #4"]
         );
+    }
+
+    #[test]
+    fn a_pad_that_works_takes_the_place_of_one_omoio_cant_read() {
+        let switch_2 = pad("Switch 2 Pro Controller 0");
+        let unread = std::slice::from_ref(&switch_2);
+        // As 0.5.0 kept it with the Switch 2 pad alone, by either way it had.
+        let first = default_players(unread, &slots());
+        let mut taken = default_players(&[], &slots());
+        assert!(give_lone_pad(&mut taken, unread));
+        for kept in [first, taken] {
+            for works in [pad("XInput Pad #1"), pad("PS5 Controller 0")] {
+                let mut players = kept.clone();
+                players[0].buttons.insert("South".to_string(), "East".to_string());
+                let connected = [switch_2.clone(), works.clone()];
+                assert!(seat_past(&mut players, unread, &connected, &connected[1..]));
+                assert_eq!(players[0].pad, works);
+                assert_eq!(players[0].buttons.get("South").map(String::as_str), Some("East"), "the buttons stay");
+                assert_eq!(players.iter().filter(|p| p.pad == works).count(), 1);
+                assert!(!seat_past(&mut players, unread, &connected, &connected[1..]), "and it stays there");
+            }
+            // With nothing else plugged in, nobody moves.
+            let mut players = kept.clone();
+            assert!(!seat_past(&mut players, unread, unread, &[]));
+            assert_eq!(players, kept);
+        }
     }
 
     #[test]

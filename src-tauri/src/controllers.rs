@@ -172,6 +172,12 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Hands out the pads plugged in, as pressing Play does. Says whether anyone
+/// moved.
+fn seat(players: &mut [Player], connected: &[Pad]) -> bool {
+    pad_layout::seat_past(players, &crate::pads::switch_2s(connected), connected, &crate::pads::seatable(connected))
+}
+
 /// Why the game would start with nobody to play player 1, set up as
 /// `before_launch` would set the players up, or `None`. A game with its own
 /// layout is not asked about: the emulator may keep that layout apart. Nor is
@@ -199,7 +205,7 @@ fn warning(
         return None;
     }
     let mut players = current.players;
-    pad_layout::seat_from(&mut players, connected, &crate::pads::seatable(connected));
+    seat(&mut players, connected);
     ask(&players, connected)
 }
 
@@ -225,7 +231,7 @@ fn types(players: &[Player], way: Option<Way>) -> bool {
 pub fn about_to_play(app: &AppHandle, title_id: &str) -> Vec<Player> {
     let connected = crate::pads::connected();
     let mut players = current(app, title_id, &connected).players;
-    pad_layout::seat_from(&mut players, &connected, &crate::pads::seatable(&connected));
+    seat(&mut players, &connected);
     players
 }
 
@@ -377,8 +383,9 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     crate::pads::rescan();
     let connected = crate::pads::connected();
     crate::pads::note_start(&connected);
+    crate::pads::note_steam();
     let Current { mut players, own, saved, lone } = current(app, title_id, &connected);
-    let moved = pad_layout::seat_from(&mut players, &connected, &crate::pads::seatable(&connected));
+    let moved = seat(&mut players, &connected);
     let scope = if own { title_id } else { "" };
     if moved || lone || !saved {
         if let Ok(mut layouts) = load(app) {

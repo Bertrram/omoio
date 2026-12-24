@@ -549,7 +549,7 @@ const STEAM = "Steam is open and can keep a controller to itself. Close Steam, t
 /// Whether the button that opens a toy's menu reaches Omoio, asked for by
 /// pressing it. Windows' Game Bar and Steam both use the home button, and
 /// neither says so. What it found goes in `said`.
-function menuButtonCheck(said: HTMLElement): HTMLButtonElement {
+function menuButtonCheck(said: HTMLElement, switch2: boolean): HTMLButtonElement {
   const check = document.createElement("button");
   check.className = "small-btn";
   check.textContent = "Check the menu button";
@@ -573,7 +573,7 @@ function menuButtonCheck(said: HTMLElement): HTMLButtonElement {
       } else if (pressed) {
         said.textContent = `Omoio saw ${pressName(pressed)}, but the menu opens with ${pressName(wanted)}. Change that on the game's page.`;
       } else {
-        const steam = await steamRunning().catch(() => false);
+        const steam = !switch2 && (await steamRunning().catch(() => false));
         said.textContent = `Omoio saw nothing. ${
           steam ? STEAM : "If Windows' Game Bar opened, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar."
         } Insert or Tab on the keyboard opens the menu too.`;
@@ -652,7 +652,7 @@ export async function renderController(): Promise<View> {
   const checked = document.createElement("div");
   checked.className = "pad-status";
   checked.setAttribute("role", "status");
-  if ((store.get().games ?? []).some((game) => game.toy_menu)) actions.append(menuButtonCheck(checked));
+  if ((store.get().games ?? []).some((game) => game.toy_menu)) actions.append(menuButtonCheck(checked, view.switch_2));
   head.append(choices, actions);
   // The library still has the game's page open when this was opened from it.
   if (game && store.get().selected === scope) {
@@ -663,16 +663,27 @@ export async function renderController(): Promise<View> {
     content.append(back);
   }
   content.append(head, status, checked, note);
-  // Only with no controller to show: Steam and Omoio get along on most PCs.
-  if (view.connected.length === 0) {
-    const steam = document.createElement("div");
-    steam.className = "note plain";
-    content.append(steam);
-    void steamRunning().then(
-      (open) => (steam.textContent = open ? `Plugged in a controller that isn't shown? ${STEAM}` : ""),
-      () => {}
-    );
+  // Steam can stand an Xbox pad in for one, and that pad plays.
+  if (view.switch_2 && !view.connected.some((pad) => pad.handler === "XInput")) {
+    const unsupported = document.createElement("div");
+    unsupported.className = "note plain";
+    unsupported.textContent =
+      "Your Switch 2 controller is plugged in, but Omoio doesn't support Switch 2 controllers yet. Use another controller or the keyboard and mouse.";
+    content.append(unsupported);
   }
+  const steam = document.createElement("div");
+  steam.className = "note plain";
+  content.append(steam);
+  // Steam and Omoio get along on most PCs, so this asks rather than warns. A
+  // Switch 2 controller plays only through Steam, so it is never told to go.
+  const trouble =
+    view.connected.length === 0
+      ? "Plugged in a controller that isn't shown?"
+      : "Does a button do nothing, or only work sometimes?";
+  void steamRunning().then(
+    (open) => (steam.textContent = open && !view.switch_2 ? `${trouble} ${STEAM}` : ""),
+    () => {}
+  );
 
   const tabs = document.createElement("div");
   tabs.className = "player-tabs";

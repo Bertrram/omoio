@@ -2464,6 +2464,8 @@ pub struct ControllerView {
     /// the screen can say one is there that Omoio can't read rather than
     /// that nothing is plugged in.
     pub unread: usize,
+    /// Whether a Switch 2 controller is plugged in, which Omoio can't read.
+    pub switch_2: bool,
 }
 
 /// The game controllers Windows lists that Omoio can't read, noted in
@@ -2525,6 +2527,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         made_in,
         connected,
         unread,
+        switch_2: crate::pads::has_switch_2(),
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
         consoles: crate::backends::all()
             .iter()
@@ -3090,16 +3093,12 @@ pub fn pads_held(app: AppHandle, window: tauri::Window) -> Vec<&'static str> {
     crate::pads::held_anywhere()
 }
 
-/// Whether Steam is open. It can take a pad for its own use, so the
-/// Controller screen names it, but only where a pad isn't seen: for most
-/// people the two get along. Async, since looking through every process
-/// takes a moment and a plain command would hold the window up.
+/// Whether Steam is open. It can take a pad for its own use, or some of its
+/// buttons, so the Controller screen names it. Async, since looking through
+/// every process takes a moment and a plain command would hold the window up.
 #[tauri::command]
 pub async fn steam_running() -> bool {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    system.processes().values().any(|process| process.name().eq_ignore_ascii_case("steam.exe"))
+    crate::pads::has_steam(&crate::pads::processes())
 }
 
 /// Every character the running game's emulator can make a figure of that
