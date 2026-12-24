@@ -579,20 +579,13 @@ pub fn load(pid: u32, slot: usize, file: &Path) -> Result<Vec<String>, String> {
 
 /// Whether the server put the figure on. The manager's Load takes off what
 /// the slot held first (`skylander_dialog.cpp` lines 753 to 777), and the
-/// server's `load` wants the slot empty, so a full slot is emptied and the
-/// figure tried again. A figure turned down for any other reason goes
+/// server's `load` wants the slot empty, so a full slot is emptied first
+/// (`Server::load_over`). A figure turned down for any other reason goes
 /// through the manager, which takes some files the server doesn't, such as
 /// one longer than a figure (`SkylanderPortalIPC.cpp` lines 74 to 86), and
 /// says what went wrong in RPCS3's own message.
 fn load_through(server: &Server, slot: usize, file: &Path) -> bool {
-    let Some(path) = file.to_str() else {
-        return false;
-    };
-    match server.load(slot, path) {
-        Ok(_) => true,
-        Err(Failed::Refused(why)) if why == "no free slot" => server.remove(slot).is_ok() && server.load(slot, path).is_ok(),
-        Err(_) => false,
-    }
+    file.to_str().is_some_and(|path| server.load_over(slot, path).is_ok())
 }
 
 /// Takes the figure in `slot` off the portal, and returns what is left.

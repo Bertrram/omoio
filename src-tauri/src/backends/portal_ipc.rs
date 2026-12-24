@@ -31,6 +31,15 @@ const ANSWER_WAIT: Duration = Duration::from_secs(2);
 /// costs a short answer such as `status` nothing.
 const LONGEST_ANSWER: u64 = 64 * 1024;
 
+/// How long the portal is left alone after a figure came off. The game asks
+/// what is on about every 22 ms, and hears of a figure leaving over two
+/// answers. The emulators mark a slot filled again at once, so a write the
+/// game had begun for the figure that left would land in the next one's file
+/// (Cemu's `SkylanderUSB::LoadSkylander`, `WriteBlock` and `GetStatus`;
+/// RPCS3's portal is the same). A trap or a vehicle swapped by the menu is
+/// only milliseconds behind the one before it.
+pub const SETTLE: Duration = Duration::from_millis(200);
+
 /// Why a command didn't do what it asked.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failed {
@@ -74,6 +83,19 @@ impl Server {
     /// drive (`SkylanderPortalIPC.cpp` lines 52 to 93, 167 to 180).
     pub fn load(&self, slot: usize, file: &str) -> Result<usize, Failed> {
         loaded_slot(&self.ask(&format!("load {slot} {file}"))?, self.slots).ok_or(Failed::NoAnswer)
+    }
+
+    /// `load`, taking off what the slot holds first, as the emulators' own
+    /// windows do. The game is given time to hear of that figure leaving.
+    pub fn load_over(&self, slot: usize, file: &str) -> Result<usize, Failed> {
+        match self.load(slot, file) {
+            Err(Failed::Refused(why)) if why == "no free slot" => {
+                self.remove(slot)?;
+                std::thread::sleep(SETTLE);
+                self.load(slot, file)
+            }
+            other => other,
+        }
     }
 
     /// Takes the figure in `slot` off; "slot empty" when there was none
@@ -268,6 +290,26 @@ mod tests {
         assert_eq!(lines.len(), 323);
         assert_eq!(lines[321], "figure 1000322 1 Figure number 322");
         assert_eq!(lines[322], "ok");
+    }
+
+    #[test]
+    fn a_figure_put_over_another_waits_until_the_game_has_seen_that_one_leave() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            ["error no free slot\n", "ok\n", "ok 2\n"].map(|answer| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
+                let heard = std::time::Instant::now();
+                stream.write_all(answer.as_bytes()).unwrap();
+                (line, heard)
+            })
+        });
+        assert_eq!(Server::new(port, 8).load_over(2, "C:\\Spyro.sky"), Ok(2));
+        let [(first, _), (off, came_off), (again, went_on)] = server.join().unwrap();
+        assert_eq!([first.as_str(), &off, &again], ["load 2 C:\\Spyro.sky\n", "remove 2\n", "load 2 C:\\Spyro.sky\n"]);
+        assert!(went_on - came_off >= SETTLE);
     }
 
     #[test]

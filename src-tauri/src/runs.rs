@@ -715,7 +715,7 @@ pub async fn run_make_ahead(app: AppHandle, run: String, slot: usize) -> Result<
             let numbers = Some([character.id, character.variant]);
             portal_lock::host_puts(pid, slot, &file, numbers, || backend.portal_create(pid, slot, &character, &file))?;
             // Long enough for the game to have seen it, so it is told of
-            // the figure leaving too (commands.rs, `SETTLE`).
+            // the figure leaving too (portal_ipc.rs, `SETTLE`).
             std::thread::sleep(Duration::from_millis(300));
             portal_lock::clears(pid, slot, || backend.portal_clear(pid, slot))?;
         }
