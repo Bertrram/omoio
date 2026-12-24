@@ -73,14 +73,19 @@ fn option(console: Console) -> Setting {
     }
 }
 
-fn kept(app: &AppHandle) -> Settings {
+pub(crate) fn kept(app: &AppHandle) -> Settings {
     crate::commands::settings_path(app).map(|file| Settings::load(&file)).unwrap_or_default()
 }
 
 /// Whether this game is set to the player's own portal. Only a Skylanders
 /// game can be.
 pub fn picked(app: &AppHandle, title_id: &str) -> bool {
-    kept(app).portals.get(title_id).is_some_and(|choice| choice == OWN)
+    picks(&kept(app), title_id)
+}
+
+/// The same from settings already read, for a whole list of games.
+pub fn picks(settings: &Settings, title_id: &str) -> bool {
+    settings.portals.get(title_id).is_some_and(|choice| choice == OWN)
 }
 
 /// Notes down, as a game starts, which portal it is on.
@@ -127,6 +132,15 @@ pub fn keep(app: &AppHandle, title_id: &str, choice: Option<String>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_game_set_to_it_is_on_the_players_own_portal() {
+        let mut settings = Settings::default();
+        settings.portals.insert("BLES01234".to_string(), OWN.to_string());
+        settings.portals.insert("BLES05678".to_string(), CHOICES[0].to_string());
+        assert!(picks(&settings, "BLES01234"));
+        assert!(!picks(&settings, "BLES05678") && !picks(&settings, "BLES09999"));
+    }
 
     #[test]
     fn the_choice_never_reaches_the_emulator() {

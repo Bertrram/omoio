@@ -737,14 +737,8 @@ fn cached_cover(app: &AppHandle, game: &Game) -> Option<String> {
 
 /// The picture for a game: RAWG's cover when the user has switched that on
 /// and one was found, otherwise the dump's own picture.
-fn cover_for(
-    app: &AppHandle,
-    game: &Game,
-) -> (Option<String>, Option<&'static str>) {
-    let rawg_on = settings_path(app)
-        .map(|file| Settings::load(&file).covers)
-        .unwrap_or(false);
-    if rawg_on {
+fn cover_for(app: &AppHandle, settings: &Settings, game: &Game) -> (Option<String>, Option<&'static str>) {
+    if settings.covers {
         if let Ok(dir) = omoio_data_dir(app) {
             let path = crate::covers::cached_path(&dir.join("covers"), &game.title_id);
             if path.is_file() {
@@ -759,7 +753,7 @@ fn cover_for(
 
 fn entry(app: &AppHandle, game: Game) -> GameEntry {
     let played = played_totals(app).get(&game.title_id).copied().unwrap_or_default();
-    entry_with(app, game, played)
+    entry_with(app, &crate::own_portal::kept(app), game, played)
 }
 
 /// Adds what was played in an earlier Omoio, before a game can add to the
@@ -774,8 +768,8 @@ fn played_totals(app: &AppHandle) -> crate::core::playtime::Totals {
     omoio_data_dir(app).and_then(|dir| crate::core::playtime::read(&dir)).unwrap_or_default()
 }
 
-fn entry_with(app: &AppHandle, game: Game, played: crate::core::playtime::Played) -> GameEntry {
-    let (cover, cover_source) = cover_for(app, &game);
+fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::core::playtime::Played) -> GameEntry {
+    let (cover, cover_source) = cover_for(app, settings, &game);
     let backend = crate::backends::for_console(game.console);
     let mut features = backend.map(|backend| backend.features()).unwrap_or_default();
     features.saves &= backend.is_some_and(|backend| backend.knows_saves_of(&game));
@@ -785,18 +779,21 @@ fn entry_with(app: &AppHandle, game: Game, played: crate::core::playtime::Played
         Some(backend) => backend.running_version(app, &game),
         None => game.running_version().map(str::to_string),
     };
-    let own_portal = has_own_portal(app, &game);
+    let own_portal = has_own_portal(settings, &game);
     let portal_menu =
         !own_portal && crate::core::figures::offers_portal_menu(features, game.console, &game.title);
+    // Asked once: a drive that is slow to answer is slow every time.
+    let there = game.is_set_up() && game.path.exists();
+    let missing = game.is_set_up() && !there;
     GameEntry {
         running_version,
         played_seconds: played.seconds,
         last_played: played.last,
         set_up: game.is_set_up(),
         // A folder for most games, a single file for a Wii U disc image.
-        available: game.is_set_up() && game.path.exists(),
-        looked_in: (game.is_set_up() && !game.path.exists()).then(|| crate::core::types::where_it_was(&game.path)),
-        drive_away: game.is_set_up() && !game.path.exists() && crate::core::types::drive_is_away(&game.path),
+        available: there,
+        looked_in: missing.then(|| crate::core::types::where_it_was(&game.path)),
+        drive_away: missing && crate::core::types::drive_is_away(&game.path),
         cover,
         cover_source,
         features,
@@ -817,13 +814,14 @@ fn entry_with(app: &AppHandle, game: Game, played: crate::core::playtime::Played
     }
 }
 
-fn has_own_portal(app: &AppHandle, game: &Game) -> bool {
-    crate::core::figures::is_skylanders(&game.title) && crate::own_portal::picked(app, &game.title_id)
+fn has_own_portal(settings: &Settings, game: &Game) -> bool {
+    crate::core::figures::is_skylanders(&game.title) && crate::own_portal::picks(settings, &game.title_id)
 }
 
 /// Whether Omoio's own portal menu works in this game.
 pub(crate) fn has_portal_menu(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> bool {
-    !has_own_portal(app, game) && crate::core::figures::offers_portal_menu(backend.features(), game.console, &game.title)
+    !has_own_portal(&crate::own_portal::kept(app), game)
+        && crate::core::figures::offers_portal_menu(backend.features(), game.console, &game.title)
 }
 
 /// Notes down a game the user says they own, without files behind it yet.
@@ -932,14 +930,26 @@ pub fn catalogue(
     })
 }
 
+/// Does a job that looks at a game's own files where nothing else waits for
+/// it. A drive that is asleep can take many seconds to answer, and one on the
+/// network that is gone longer, so it is never done on the window's thread,
+/// nor on the few threads the running game's watcher shares with the rest.
+async fn off_the_window<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(job).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-pub fn list_games(app: AppHandle) -> Result<Vec<GameEntry>, String> {
-    let library = Library::load(&library_path(&app)?);
-    // Read once: the file is parsed whole each time, which adds up over a
-    // big library.
-    let totals = played_totals(&app);
-    let played = |game: &Game| totals.get(&game.title_id).copied().unwrap_or_default();
-    Ok(library.games().iter().map(|game| entry_with(&app, game.clone(), played(game))).collect())
+pub async fn list_games(app: AppHandle) -> Result<Vec<GameEntry>, String> {
+    off_the_window(move || {
+        let library = Library::load(&library_path(&app)?);
+        // Read once: each file is parsed whole each time, which adds up over
+        // a big library.
+        let totals = played_totals(&app);
+        let settings = crate::own_portal::kept(&app);
+        let played = |game: &Game| totals.get(&game.title_id).copied().unwrap_or_default();
+        Ok(library.games().iter().map(|game| entry_with(&app, &settings, game.clone(), played(game))).collect())
+    })
+    .await?
 }
 
 /// Said once over the library when loading it had to keep a copy of the file
@@ -1396,12 +1406,15 @@ impl crate::start_game::Steps for ToStart<'_> {
 /// The settings Omoio offers per game, what this game is currently set to, and
 /// the reason for any Omoio sets itself.
 #[tauri::command]
-pub fn game_settings(app: AppHandle, title_id: String) -> Result<crate::core::game_settings::GameSettings, String> {
-    let (backend, game) = game_and_emulator(&app, &title_id)?;
-    let mut settings = backend.game_settings(&app, &game)?;
-    settings.picture = hardware::screen(&app).and_then(|screen| backend.picture(&app, &game, &screen));
-    crate::own_portal::add(&app, backend.features(), &game, &mut settings);
-    Ok(settings)
+pub async fn game_settings(app: AppHandle, title_id: String) -> Result<crate::core::game_settings::GameSettings, String> {
+    off_the_window(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        let mut settings = backend.game_settings(&app, &game)?;
+        settings.picture = hardware::screen(&app).and_then(|screen| backend.picture(&app, &game, &screen));
+        crate::own_portal::add(&app, backend.features(), &game, &mut settings);
+        Ok(settings)
+    })
+    .await?
 }
 
 /// Saves only what was chosen. Clearing everything puts the game back on its
@@ -1496,15 +1509,18 @@ pub fn get_places(app: AppHandle) -> Result<Places, String> {
 /// Opens a folder in Explorer. Creates it first if it isn't there yet, so the
 /// button never just does nothing.
 #[tauri::command]
-pub fn reveal_folder(path: String) -> Result<(), String> {
-    let path = PathBuf::from(path);
-    let folder = if path.is_dir() {
-        path
-    } else {
-        path.parent().map(Path::to_path_buf).ok_or("No such folder.")?
-    };
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    rpcs3::open_in_explorer(&folder)
+pub async fn reveal_folder(path: String) -> Result<(), String> {
+    off_the_window(move || {
+        let path = PathBuf::from(path);
+        let folder = if path.is_dir() {
+            path
+        } else {
+            path.parent().map(Path::to_path_buf).ok_or("No such folder.")?
+        };
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        rpcs3::open_in_explorer(&folder)
+    })
+    .await?
 }
 
 /// Empties the library list. The games themselves are the user's and are never
@@ -1751,24 +1767,38 @@ pub fn cancel_compatibility(state: State<'_, InstallState>) {
 /// uses. A game from the catalogue isn't in the library, so it names its
 /// console.
 #[tauri::command]
-pub fn community_packs(app: AppHandle, title_id: String, console: Option<Console>) -> crate::core::community::Packs {
-    let game = library_path(&app)
-        .ok()
-        .and_then(|file| Library::load(&file).games().iter().find(|g| g.title_id == title_id).cloned());
-    let Some(backend) = game.as_ref().map(|g| g.console).or(console).and_then(crate::backends::for_console) else {
-        return crate::core::community::Packs::default();
-    };
-    backend.community_packs(&app, &title_id, game.as_ref())
+pub async fn community_packs(
+    app: AppHandle,
+    title_id: String,
+    console: Option<Console>,
+) -> Result<crate::core::community::Packs, String> {
+    off_the_window(move || {
+        let game = library_path(&app)
+            .ok()
+            .and_then(|file| Library::load(&file).games().iter().find(|g| g.title_id == title_id).cloned());
+        let Some(backend) = game.as_ref().map(|g| g.console).or(console).and_then(crate::backends::for_console) else {
+            return crate::core::community::Packs::default();
+        };
+        backend.community_packs(&app, &title_id, game.as_ref())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_community_pack(
+pub async fn set_community_pack(
     app: AppHandle,
     title_id: String,
     change: crate::core::community::PackChange,
 ) -> Result<(), String> {
-    let (backend, game) = game_and_emulator(&app, &title_id)?;
-    backend.set_community_pack(&app, &game, &change)
+    // One at a time: each reads the emulator's list, changes it and writes it
+    // back, so two at once would lose one of them.
+    static CHANGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    off_the_window(move || {
+        let _turn = CHANGING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        backend.set_community_pack(&app, &game, &change)
+    })
+    .await?
 }
 
 /// Downloads the newest packs for one console's emulator, with progress, and
@@ -2105,10 +2135,16 @@ fn note_update(file: &Path, title_id: &str, version: String) -> Result<(), Strin
 /// Whether the game has saved anything, the copies kept of its saves, and
 /// why Omoio didn't take one after it was last played, if it couldn't.
 #[tauri::command]
-pub fn game_saves(app: AppHandle, title_id: String) -> (bool, Vec<crate::saves::Backup>, Option<&'static str>) {
-    let has_saves = game_and_emulator(&app, &title_id)
-        .is_ok_and(|(backend, game)| crate::saves::has_saves(&app, backend, &game));
-    (has_saves, crate::saves::list(&app, &title_id), crate::auto_saves::why_not(&title_id))
+pub async fn game_saves(
+    app: AppHandle,
+    title_id: String,
+) -> Result<(bool, Vec<crate::saves::Backup>, Option<&'static str>), String> {
+    off_the_window(move || {
+        let has_saves = game_and_emulator(&app, &title_id)
+            .is_ok_and(|(backend, game)| crate::saves::has_saves(&app, backend, &game));
+        (has_saves, crate::saves::list(&app, &title_id), crate::auto_saves::why_not(&title_id))
+    })
+    .await
 }
 
 /// The game's trophies, for its page. Off the window's thread, since a disc
@@ -2280,10 +2316,14 @@ pub struct PendingUpdate {
 /// newest version for every title. No request is made per game, so this is
 /// instant and works with the network off.
 #[tauri::command]
-pub fn pending_updates(app: AppHandle) -> Result<(bool, Vec<PendingUpdate>), String> {
-    let newest = rpcs3::compat::newest_versions(&app);
-    let have_list = rpcs3::compat::have_list(&app);
-    let library = Library::load(&library_path(&app)?);
+pub async fn pending_updates(app: AppHandle) -> Result<(bool, Vec<PendingUpdate>), String> {
+    off_the_window(move || updates_waiting(&app)).await?
+}
+
+fn updates_waiting(app: &AppHandle) -> Result<(bool, Vec<PendingUpdate>), String> {
+    let newest = rpcs3::compat::newest_versions(app);
+    let have_list = rpcs3::compat::have_list(app);
+    let library = Library::load(&library_path(app)?);
 
     let mut waiting: Vec<PendingUpdate> = library
         .games()
@@ -2292,7 +2332,7 @@ pub fn pending_updates(app: AppHandle) -> Result<(bool, Vec<PendingUpdate>), Str
             let published = newest.get(&game.title_id)?;
             // What the emulator runs, so an update put in through RPCS3's
             // own window isn't offered again.
-            let installed = crate::backends::for_console(game.console)?.running_version(&app, game)?;
+            let installed = crate::backends::for_console(game.console)?.running_version(app, game)?;
             rpcs3::compat::is_newer(published, &installed).then(|| PendingUpdate {
                 title_id: game.title_id.clone(),
                 title: game.title.clone(),
@@ -3352,14 +3392,20 @@ pub fn delete_toy_figure(app: AppHandle, path: String) -> Result<(), String> {
 /// title id is given, which is how the portal menu asks, and the base and
 /// Toy Pad menus.
 #[tauri::command]
-pub fn figure_pictures(app: AppHandle, title_id: Option<String>) -> Result<crate::figure_pictures::Pictures, String> {
-    let title_id = match title_id {
-        Some(id) => id,
-        None => app.state::<Session>().playing().ok_or("Start a game first.")?.title_id,
-    };
-    let library = Library::load(&library_path(&app)?);
-    let game = library.games().iter().find(|game| game.title_id == title_id);
-    crate::figure_pictures::pictures(&app, &title_id, game)
+pub async fn figure_pictures(
+    app: AppHandle,
+    title_id: Option<String>,
+) -> Result<crate::figure_pictures::Pictures, String> {
+    off_the_window(move || {
+        let title_id = match title_id {
+            Some(id) => id,
+            None => app.state::<Session>().playing().ok_or("Start a game first.")?.title_id,
+        };
+        let library = Library::load(&library_path(&app)?);
+        let game = library.games().iter().find(|game| game.title_id == title_id);
+        crate::figure_pictures::pictures(&app, &title_id, game)
+    })
+    .await?
 }
 
 /// Reads the figures' pictures out of the user's own copy of the game.
@@ -3412,6 +3458,25 @@ pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A command that isn't async runs on the window's thread, and these look
+    /// at a game's own files, which may be on a drive that is asleep.
+    #[test]
+    fn no_command_that_looks_at_a_games_drive_holds_the_window() {
+        let source = include_str!("commands.rs").replace('\r', "");
+        for name in [
+            "list_games",
+            "game_settings",
+            "reveal_folder",
+            "community_packs",
+            "set_community_pack",
+            "game_saves",
+            "pending_updates",
+            "figure_pictures",
+        ] {
+            assert!(source.contains(&format!("#[tauri::command]\npub async fn {name}(")), "{name}");
+        }
+    }
 
     #[test]
     fn a_game_that_does_not_fit_is_told_both_sizes() {
