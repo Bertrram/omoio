@@ -1,0 +1,50 @@
+name: Tests
+
+# Runs the tests on every push to a branch where the next version is made, so
+# a fault shows before the installer is built. No signing key comes near this.
+on:
+  push:
+    branches: ["051", "051-*"]
+
+permissions: {}
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+
+  rust:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      # Tauri needs the built screens and the icons before the Rust code compiles.
+      - run: npm run build
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
