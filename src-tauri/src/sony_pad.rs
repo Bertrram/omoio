@@ -356,7 +356,7 @@ pub struct Found {
 }
 
 /// Every pad being read now, in the order found, whether or not gilrs lists
-/// it: pads.rs lists the ones it doesn't (`pads::with_unlisted_sonys`).
+/// it: pads.rs lists the ones it doesn't (`pads::with_unlisted`).
 pub fn found() -> Vec<Found> {
     imp::found()
 }

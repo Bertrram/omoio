@@ -17,6 +17,10 @@
 //! (dekuNukem's Nintendo_Switch_Reverse_Engineering, "bluetooth_hid_notes"
 //! and "USB-HID-Notes", read 10 October 2026), which SDL reads too
 //! (`HIDAPI_DriverSwitch_HandleFullControllerState`).
+//!
+//! A pad gilrs doesn't list at all is read from its simple reports here too
+//! (`reported`), so pads.rs can list it. On a cable a Pro Controller may send
+//! nothing until Steam or an emulator has started it.
 
 use crate::core::pad_state::Pushed;
 
@@ -31,6 +35,50 @@ pub fn held(nth: usize) -> Option<Vec<&'static str>> {
 /// Controller are buttons, so they are all the way down or not at all.
 pub fn state(nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
     imp::state(nth)
+}
+
+/// How many Pro Controllers are being read now, whether or not gilrs lists
+/// them: pads.rs lists the ones it doesn't (`pads::with_unlisted`).
+pub fn found() -> usize {
+    imp::found()
+}
+
+/// What the `nth` holds by its last report of either kind, for a pad gilrs
+/// doesn't list. A simple report comes only when something changes, so it
+/// counts until the next one.
+pub fn reported(nth: usize) -> Vec<&'static str> {
+    imp::reported(nth)
+}
+
+/// The USB vendor and product ids of every game controller Windows has as a
+/// HID device, and of every Switch 2 controller whatever it says it is.
+pub fn game_controllers() -> Vec<(u16, u16)> {
+    imp::game_controllers()
+}
+
+/// Whether these are the ids of a controller made for the Switch 2: the
+/// Joy-Cons, right, left and as a pair, the Pro Controller and the GameCube
+/// one (`USB_PRODUCT_NINTENDO_SWITCH2_*`, `src/joystick/usb_ids.h`, SDL
+/// release-3.4.0). Omoio can't read one: it sends nothing until it is started
+/// over a USB interface of its own, which SDL needs libusb for, and SDL has no
+/// support for them over Bluetooth (`HIDAPI_DriverSwitch2_InitUSB` and
+/// `_InitBluetooth`, `SDL_hidapi_switch2.c`). The SDL 2.30.3 in Cemu has no
+/// driver for them.
+pub fn is_switch_2(vendor: u16, product: u16) -> bool {
+    vendor == 0x057E && matches!(product, 0x2066..=0x2069 | 0x2073)
+}
+
+/// The vendor and product ids a HID device's path names. A cable's is
+/// `vid_057e&pid_2009`, Bluetooth's `vid&0002057e_pid&2009`, with the kind of
+/// vendor id before it.
+fn ids_in(path: &str) -> Option<(u16, u16)> {
+    let lower = path.to_lowercase();
+    let id = |name: &str| {
+        let after = lower.get(lower.find(name)? + name.len() + 1..)?;
+        let digits = after.find(|c: char| !c.is_ascii_hexdigit()).map_or(after, |end| &after[..end]);
+        u16::from_str_radix(digits.get(digits.len().checked_sub(4)?..)?, 16).ok()
+    };
+    Some((id("vid")?, id("pid")?))
 }
 
 /// Starts looking for Pro Controllers to read, once.
@@ -109,9 +157,54 @@ fn decode(report: &[u8]) -> Option<(Vec<&'static str>, Pushed)> {
     Some((held, pushed))
 }
 
+/// What a simple report says is held, by place. `None` for any other report.
+/// Two bytes of buttons, the d-pad as a hat, 0 for up going round clockwise,
+/// and four 16-bit axes with 0x8000 in the middle, counting up as a stick
+/// falls (`SwitchSimpleStatePacket_t` and `HandleSimpleControllerState`,
+/// `SDL_hidapi_switch.c`, release-3.4.0). SDL starts from sticks that reach
+/// half the range, so half of that counts as pushed here.
+fn decode_simple(report: &[u8]) -> Option<Vec<&'static str>> {
+    const HALF: i32 = 0x2000;
+    if report.len() < 12 || report[0] != 0x3F {
+        return None;
+    }
+    const FIRST: [&str; 8] = ["South", "East", "West", "North", "LB", "RB", "LT", "RT"];
+    const SECOND: [&str; 5] = ["Back", "Start", "LS", "RS", "Guide"];
+    let mut held: Vec<&'static str> = Vec::new();
+    for (byte, places) in [(report[1], &FIRST[..]), (report[2], &SECOND[..])] {
+        held.extend(places.iter().enumerate().filter(|(bit, _)| byte & (1 << bit) != 0).map(|(_, place)| *place));
+    }
+    let hat = report[3];
+    for (on, place) in [
+        (matches!(hat, 7 | 0 | 1), "Up"),
+        (matches!(hat, 3..=5), "Down"),
+        (matches!(hat, 5..=7), "Left"),
+        (matches!(hat, 1..=3), "Right"),
+    ] {
+        if on {
+            held.push(place);
+        }
+    }
+    let axis = |at: usize| i32::from(u16::from_le_bytes([report[at], report[at + 1]])) - 0x8000;
+    for (value, plus, minus) in [
+        (axis(4), "LS X+", "LS X-"),
+        (-axis(6), "LS Y+", "LS Y-"),
+        (axis(8), "RS X+", "RS X-"),
+        (-axis(10), "RS Y+", "RS Y-"),
+    ] {
+        if value > HALF {
+            held.push(plus);
+        } else if value < -HALF {
+            held.push(minus);
+        }
+    }
+    Some(held)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Pushed;
+    use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
@@ -124,10 +217,12 @@ mod imp {
     const LOOK_EVERY: Duration = Duration::from_secs(2);
 
     /// One Pro Controller being read, by its device path, with what its last
-    /// full report said and when.
+    /// full report said and when, and what its last simple one said if that
+    /// came after it.
     struct Reading {
         path: String,
         last: Option<(Instant, (Vec<&'static str>, Pushed))>,
+        simple: Option<Vec<&'static str>>,
     }
 
     /// In the order found.
@@ -143,12 +238,47 @@ mod imp {
         (at.elapsed() < FRESH).then(|| state.clone())
     }
 
+    pub fn found() -> usize {
+        watch();
+        readings().lock().unwrap().len()
+    }
+
+    pub fn reported(nth: usize) -> Vec<&'static str> {
+        let simple = readings().lock().unwrap().get(nth).and_then(|r| r.simple.clone());
+        simple.or_else(|| state(nth).map(|(held, _)| held)).unwrap_or_default()
+    }
+
+    static GAME_CONTROLLERS: Mutex<Vec<(u16, u16)>> = Mutex::new(Vec::new());
+
+    pub fn game_controllers() -> Vec<(u16, u16)> {
+        watch();
+        GAME_CONTROLLERS.lock().unwrap().clone()
+    }
+
+    /// Whether a HID device says it is a joystick or a gamepad (usage page 1,
+    /// usages 4 and 5, USB HID Usage Tables). Opened for neither reading nor
+    /// writing, which is enough to ask and disturbs nobody using it.
+    fn is_game_controller(path: &str) -> bool {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+        std::fs::OpenOptions::new()
+            .access_mode(0)
+            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+            .open(path)
+            .ok()
+            .and_then(|file| caps(&file))
+            .is_some_and(|caps| caps.UsagePage == 1 && matches!(caps.Usage, 4 | 5))
+    }
+
     pub fn watch() {
         static STARTED: OnceLock<()> = OnceLock::new();
         STARTED.get_or_init(|| {
             std::thread::spawn(|| {
+                // Each device is asked what it is once, when it first shows.
+                let mut asked: HashMap<String, bool> = HashMap::new();
                 loop {
-                    for path in hid_paths() {
+                    let paths = hid_paths();
+                    for path in &paths {
                         // A device's path names its ids, in a form that
                         // differs between USB and Bluetooth, so this only
                         // spares opening every other device.
@@ -156,14 +286,23 @@ mod imp {
                         if !lower.contains("057e") || !lower.contains("2009") {
                             continue;
                         }
-                        if readings().lock().unwrap().iter().any(|r| r.path == path) {
+                        if readings().lock().unwrap().iter().any(|r| r.path == *path) {
                             continue;
                         }
-                        if let Some((file, length)) = open(&path) {
-                            readings().lock().unwrap().push(Reading { path: path.clone(), last: None });
+                        if let Some((file, length)) = open(path) {
+                            readings().lock().unwrap().push(Reading { path: path.clone(), last: None, simple: None });
+                            let path = path.clone();
                             std::thread::spawn(move || read(path, file, length));
                         }
                     }
+                    asked.retain(|path, _| paths.contains(path));
+                    let mut controllers = Vec::new();
+                    for path in &paths {
+                        let is_one = *asked.entry(path.clone()).or_insert_with(|| is_game_controller(path));
+                        let ids = super::ids_in(path);
+                        controllers.extend(ids.filter(|&(vendor, product)| is_one || super::is_switch_2(vendor, product)));
+                    }
+                    *GAME_CONTROLLERS.lock().unwrap() = controllers;
                     std::thread::sleep(LOOK_EVERY);
                 }
             });
@@ -178,10 +317,16 @@ mod imp {
             if read == 0 {
                 break;
             }
-            if let Some(state) = super::decode(&report[..read]) {
-                if let Some(reading) = readings().lock().unwrap().iter_mut().find(|r| r.path == path) {
+            let full = super::decode(&report[..read]);
+            let simple = super::decode_simple(&report[..read]);
+            if full.is_none() && simple.is_none() {
+                continue;
+            }
+            if let Some(reading) = readings().lock().unwrap().iter_mut().find(|r| r.path == path) {
+                if let Some(state) = full {
                     reading.last = Some((Instant::now(), state));
                 }
+                reading.simple = simple;
             }
         }
         readings().lock().unwrap().retain(|r| r.path != path);
@@ -204,10 +349,7 @@ mod imp {
     pub(crate) fn open_shared(path: &str, wanted: impl Fn(u16, u16) -> bool) -> Option<(std::fs::File, usize, u16)> {
         use std::os::windows::fs::OpenOptionsExt;
         use std::os::windows::io::AsRawHandle;
-        use windows::Win32::Devices::HumanInterfaceDevice::{
-            HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetPreparsedData, HidP_GetCaps, HIDD_ATTRIBUTES,
-            HIDP_CAPS, HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
-        };
+        use windows::Win32::Devices::HumanInterfaceDevice::{HidD_GetAttributes, HIDD_ATTRIBUTES};
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 
@@ -221,25 +363,37 @@ mod imp {
             Size: std::mem::size_of::<HIDD_ATTRIBUTES>() as u32,
             ..Default::default()
         };
+        // The call fills in what it is handed.
+        let known = unsafe { HidD_GetAttributes(handle, &mut attributes) };
+        if !known || !wanted(attributes.VendorID, attributes.ProductID) {
+            return None;
+        }
+        let length = usize::from(caps(&file)?.InputReportByteLength);
+        Some((file, length, attributes.ProductID))
+    }
+
+    /// What Windows knows of an open HID device: what kind it is and how long
+    /// its reports are.
+    fn caps(file: &std::fs::File) -> Option<windows::Win32::Devices::HumanInterfaceDevice::HIDP_CAPS> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Devices::HumanInterfaceDevice::{
+            HidD_FreePreparsedData, HidD_GetPreparsedData, HidP_GetCaps, HIDP_CAPS, HIDP_STATUS_SUCCESS,
+            PHIDP_PREPARSED_DATA,
+        };
+        use windows::Win32::Foundation::HANDLE;
+
         // Each call fills in what it is handed, and the preparsed data is
         // freed once read.
-        let length = unsafe {
-            if !HidD_GetAttributes(handle, &mut attributes) || !wanted(attributes.VendorID, attributes.ProductID) {
-                return None;
-            }
+        unsafe {
             let mut preparsed = PHIDP_PREPARSED_DATA::default();
-            if !HidD_GetPreparsedData(handle, &mut preparsed) {
+            if !HidD_GetPreparsedData(HANDLE(file.as_raw_handle()), &mut preparsed) {
                 return None;
             }
             let mut caps: HIDP_CAPS = std::mem::zeroed();
             let status = HidP_GetCaps(preparsed, &mut caps);
             let _ = HidD_FreePreparsedData(preparsed);
-            if status != HIDP_STATUS_SUCCESS {
-                return None;
-            }
-            usize::from(caps.InputReportByteLength)
-        };
-        Some((file, length, attributes.ProductID))
+            (status == HIDP_STATUS_SUCCESS).then_some(caps)
+        }
     }
 
     /// The paths of the HID devices plugged in. sony_pad.rs looks among them
@@ -303,6 +457,18 @@ pub(crate) use imp::{hid_paths, open_shared};
 mod imp {
     pub fn state(_nth: usize) -> Option<(Vec<&'static str>, super::Pushed)> {
         None
+    }
+
+    pub fn found() -> usize {
+        0
+    }
+
+    pub fn reported(_nth: usize) -> Vec<&'static str> {
+        Vec::new()
+    }
+
+    pub fn game_controllers() -> Vec<(u16, u16)> {
+        Vec::new()
     }
 
     pub fn watch() {}
@@ -374,6 +540,43 @@ mod tests {
     #[test]
     fn a_reply_to_a_command_is_read_like_a_full_report() {
         assert_eq!(held_in(&report(0x21, 0x04, 0, 0, [(0, 0), (0, 0)])), Some(vec!["South"]));
+    }
+
+    /// A simple report with these buttons, hat and axes.
+    fn simple(first: u8, second: u8, hat: u8, axes: [u16; 4]) -> Vec<u8> {
+        let mut report = vec![0x3F, first, second, hat];
+        report.extend(axes.iter().flat_map(|axis| axis.to_le_bytes()));
+        report.resize(64, 0);
+        report
+    }
+
+    #[test]
+    fn a_simple_report_gives_the_same_places() {
+        const REST: [u16; 4] = [0x8000; 4];
+        assert_eq!(decode_simple(&simple(0, 0, 8, REST)), Some(vec![]));
+        assert_eq!(decode_simple(&simple(0x01 | 0x08 | 0x80, 0x10, 1, REST)).unwrap(), ["South", "North", "RT", "Guide", "Up", "Right"]);
+        assert_eq!(decode_simple(&simple(0, 0x01 | 0x02 | 0x20, 5, REST)).unwrap(), ["Back", "Start", "Down", "Left"]);
+        let pushed = simple(0, 0, 8, [0xC000, 0x4000, 0x8400, 0xC000]);
+        assert_eq!(decode_simple(&pushed).unwrap(), ["LS X+", "LS Y+", "RS Y-"], "up counts down in this one");
+        assert_eq!(decode_simple(&report(0x30, 0x04, 0, 0, [(0, 0), (0, 0)])), None);
+        assert_eq!(decode_simple(&[0x3F, 0x01]), None);
+    }
+
+    #[test]
+    fn a_path_names_its_ids_on_a_cable_and_over_bluetooth() {
+        // The last part of a path is Windows' own and may hold any digits.
+        let cable = r"\\?\hid#vid_057e&pid_2069&mi_00#8&2009abc&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        assert_eq!(ids_in(cable), Some((0x057E, 0x2069)));
+        let bluetooth = r"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002057e_PID&2009#8&1&0&0000#{4d1e55b2}";
+        assert_eq!(ids_in(bluetooth), Some((0x057E, 0x2009)));
+        assert_eq!(ids_in(r"\\?\hid#elan0001&col01#5&1"), None);
+    }
+
+    #[test]
+    fn a_switch_2_controller_is_told_from_the_first_switchs() {
+        assert!([0x2066, 0x2067, 0x2068, 0x2069, 0x2073].iter().all(|&product| is_switch_2(0x057E, product)));
+        assert!(!is_switch_2(0x057E, 0x2009));
+        assert!(!is_switch_2(0x045E, 0x2069), "someone else's");
     }
 
     #[test]
