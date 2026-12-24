@@ -10,7 +10,7 @@
 //! stays as the game left it.
 
 use crate::backends::EmulatorBackend;
-use crate::commands::{game_and_emulator, note_portal, running_emulator};
+use crate::commands::{game_and_emulator, note_portal, running_emulator, take_off};
 use crate::core::community::Check;
 use crate::core::draws::{self, DailyRule};
 use crate::core::figure_data;
@@ -1015,8 +1015,12 @@ fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> 
         let Some(next) = next else { continue };
         for one in &placed {
             let asked = Instant::now();
-            let names = portal_lock::clears(pid, one.slot, || backend.portal_clear(pid, one.slot));
-            note_portal(app, &format!("took slot {} off for a run", one.slot), asked, &names);
+            let (names, saved) = take_off(backend, pid, one.slot);
+            note_portal(app, &format!("took slot {} off for a run{}", one.slot, if saved { "" } else { ", not saved" }), asked, &names);
+            if !saved {
+                // The menu is away, so it is said where a missing pad is.
+                let _ = app.emit("pad-not-found", format!("Couldn't save {}'s figure. Check the drive it's on.", old.member.name()));
+            }
             names?;
         }
         match put_figure(app, &folder, next.id, slot) {

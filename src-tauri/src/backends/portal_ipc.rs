@@ -111,6 +111,7 @@ impl Server {
         let answer = self.ask(&format!("remove {slot}"))?;
         if answer.last().is_some_and(|last| last == "ok not saved") {
             NOT_SAVED.store(true, Ordering::Relaxed);
+            crate::omoio_log::line(&format!("portal: the figure on slot {slot} came off, but its file couldn't be saved"));
         }
         Ok(())
     }
