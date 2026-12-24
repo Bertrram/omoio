@@ -271,6 +271,19 @@ pub fn chain(updates: &[Update], installed: &str, target: &str) -> Vec<Update> {
     steps
 }
 
+/// `chain`, or why there is nothing to install. An official update names the
+/// version it goes on top of, or for a first one takes only an installed
+/// version that isn't newer, so RPCS3 refuses every older one
+/// (Crypto/unpkg.cpp, `package_reader::check_target_app_version`, read
+/// 24 December 2026).
+pub fn steps(updates: &[Update], installed: &str, target: &str) -> Result<Vec<Update>, String> {
+    let steps = chain(updates, installed, target);
+    if steps.is_empty() {
+        return Err(format!("RPCS3 can't go from version {installed} to {target}. It only installs updates newer than the one a game has."));
+    }
+    Ok(steps)
+}
+
 /// The version of a game RPCS3 runs, read from its files now, so the
 /// patches, the fixes and the Updates page follow an update however it went
 /// in: through Omoio, through RPCS3's own window or copied in by hand. A run
@@ -545,7 +558,8 @@ mod tests {
         let all = published(&["01.01", "01.02", "01.09", "01.10"]);
         assert_eq!(versions(&chain(&all, "01.02", "01.10")), ["01.09", "01.10"]);
         assert!(chain(&all, "01.10", "01.10").is_empty());
-        assert!(chain(&all, "01.10", "01.02").is_empty(), "going back is not a chain");
+        assert!(steps(&all, "01.10", "01.02").is_err(), "RPCS3 refuses to go back");
+        assert_eq!(versions(&steps(&all, "01.02", "01.09").unwrap()), ["01.09"]);
     }
 
     /// A PARAM.SFO with these keys as null-terminated text, as real ones

@@ -183,14 +183,13 @@ export async function openUpdates(
     }
     count.textContent = `${updates.length} published`;
 
-    // Going back is possible, but a save written by a newer version may not
-    // load on an older one, and that part cannot be undone. Said once, above
-    // the list, rather than on every row.
+    // RPCS3 installs no update older than the one a game has. Said once,
+    // above the list, rather than on every row.
     const warning = document.createElement("div");
     warning.className = "notice";
     warning.style.marginBottom = "14px";
     warning.textContent =
-      "Each update needs the one before it, so installing one also installs any older ones still missing. You can go back to an older version later, but a saved game made on a newer one may not load on it.";
+      "Each update needs the one before it, so installing one also installs any older ones still missing. RPCS3 can't go back to an older one afterwards.";
     list.appendChild(warning);
 
     const from = installed ?? shipped;
@@ -220,7 +219,7 @@ export async function openUpdates(
         mark.className = "status go";
         mark.textContent = "Installed";
         right.appendChild(mark);
-      } else {
+      } else if (isNewer(update.version, from)) {
         const install = document.createElement("button");
         install.className = "small-btn";
         install.textContent = "Install";

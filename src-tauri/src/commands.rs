@@ -2098,6 +2098,7 @@ pub async fn install_update(
     let _updating = Marked::begin(&state.updating).ok_or("Omoio is already updating a game. Wait for it to finish.")?;
     state.cancel_update.store(false, Ordering::Relaxed);
     let cancel = state.cancel_update.clone();
+    rpcs3::updates::clear_downloads(&app);
 
     let file = library_path(&app)?;
     // The chain starts from what RPCS3 runs, read from its own files, or the
@@ -2114,15 +2115,11 @@ pub async fn install_update(
         return note_update(&file, &title_id, installed);
     }
     let published = rpcs3::updates::available(&title_id).await?;
-    let mut steps = rpcs3::updates::chain(&published, &installed, &update.version);
-    // Going back to an older version is one package on its own.
-    if steps.is_empty() {
-        steps.push(update.clone());
-    }
+    let steps = rpcs3::updates::steps(&published, &installed, &update.version)?;
 
-    // Updating is the moment saves are worth keeping: going back to an older
-    // version afterwards is possible, but a save written by the newer one may
-    // not load on it. Told to back up and given no way to, people would not.
+    // Updating is the moment saves are worth keeping: a save written by the
+    // newer version may not load on the older one, should the player go back
+    // to it. Told to back up and given no way to, people would not.
     // A failure here is not a reason to refuse the update; the updates sheet
     // says so and the update goes ahead.
     if let Err(e) = back_up_saves(app.clone(), title_id.clone()).await {
