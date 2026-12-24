@@ -55,7 +55,7 @@ import { renderEmulators } from "./views/emulators";
 import { renderUpdates } from "./views/updates";
 import { renderSystem } from "./views/system";
 import { renderLogs } from "./views/logs";
-import { renderSettings } from "./views/settings";
+import { reopenAfterLanguage, renderSettings } from "./views/settings";
 import { renderSettingsSearch } from "./views/settingsSearch";
 import { emptyState, type View } from "./views/view";
 
@@ -106,6 +106,7 @@ shell.append(
 );
 
 app.append(renderTitlebar(), shell, renderBigPicture());
+reopenAfterLanguage();
 
 let renderToken = 0;
 let pageShown: string | null = null;

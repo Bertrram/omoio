@@ -1,5 +1,6 @@
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getSettings, playingGame, restartBlocked } from "../api";
+import { said, t } from "../language";
 import { store } from "../state";
 
 /// Omoio's own updates. GitHub is asked a little after the library loads and
@@ -84,15 +85,15 @@ async function look(): Promise<Update | null> {
 export async function restartToUpdate(): Promise<string> {
   if (!ready) return "";
   // The store can be a moment behind a game that is only now starting.
-  if (store.get().playing || (await playingGame())) return "A game is running. Restart when it has closed.";
+  if (store.get().playing || (await playingGame())) return t("A game is running. Restart when it has closed.");
   // The installer ends Omoio at once, whatever it is in the middle of.
   const blocked = await restartBlocked();
-  if (blocked) return blocked;
+  if (blocked) return said(blocked);
   await ready.install();
   return "";
 }
 
-const COULD_NOT_INSTALL = "Couldn't start the update. Try again, or download it from omoio.app.";
+const COULD_NOT_INSTALL = t("Couldn't start the update. Try again, or download it from omoio.app.");
 
 /// A quiet card in the corner once an update has downloaded. Hidden while a
 /// game runs and in Big Picture, and by the stylesheet while a sheet or an
@@ -106,8 +107,8 @@ function renderPrompt(): HTMLElement {
     <div class="omoio-update-h"></div>
     <div class="omoio-update-p"></div>
     <div class="sheet-actions">
-      <button class="btn solid">Restart to update</button>
-      <button class="btn ghost">Later</button>
+      <button class="btn solid">${t("Restart to update")}</button>
+      <button class="btn ghost">${t("Later")}</button>
     </div>
   `;
   const heading = box.querySelector<HTMLElement>(".omoio-update-h")!;
@@ -120,14 +121,14 @@ function renderPrompt(): HTMLElement {
     box.hidden = !ready || later || !!playing || bigPicture;
     if (ready && ready.version !== showing) {
       showing = ready.version;
-      heading.textContent = `Omoio ${ready.version} is ready`;
+      heading.textContent = t("Omoio {version} is ready", { version: ready.version });
       notes.textContent = ready.body ?? "";
     }
   };
 
   restart.onclick = async () => {
     restart.disabled = dismiss.disabled = true;
-    restart.textContent = "Restarting…";
+    restart.textContent = t("Restarting…");
     try {
       notes.textContent = (await restartToUpdate()) || (ready?.body ?? "");
     } catch (err) {
@@ -135,7 +136,7 @@ function renderPrompt(): HTMLElement {
       notes.textContent = COULD_NOT_INSTALL;
     }
     restart.disabled = dismiss.disabled = false;
-    restart.textContent = "Restart to update";
+    restart.textContent = t("Restart to update");
     refresh();
   };
   dismiss.onclick = () => {
@@ -169,8 +170,8 @@ export function startUpdateChecks(): void {
 /// The Settings line: what is happening, and a button that checks now or,
 /// once an update is ready, restarts to install it.
 export function updateControls(): HTMLElement[] {
-  const said = document.createElement("span");
-  said.className = "update-said";
+  const status = document.createElement("span");
+  status.className = "update-said";
   const button = document.createElement("button");
   button.className = "small-btn";
   /// What the last press came to. A failure stays until the next press; "Up
@@ -187,11 +188,11 @@ export function updateControls(): HTMLElement[] {
       return;
     }
     button.disabled = phase !== "idle";
-    button.textContent = ready ? "Restart to update" : "Check for updates";
-    if (phase === "checking") said.textContent = "Checking…";
-    else if (phase === "downloading") said.textContent = "Downloading the update…";
-    else if (ready && !failed) said.textContent = `${ready.version} is ready`;
-    else said.textContent = answer;
+    button.textContent = ready ? t("Restart to update") : t("Check for updates");
+    if (phase === "checking") status.textContent = t("Checking…");
+    else if (phase === "downloading") status.textContent = t("Downloading the update…");
+    else if (ready && !failed) status.textContent = t("{version} is ready", { version: ready.version });
+    else status.textContent = answer;
   };
   const stop = onUpdateChange(refresh);
 
@@ -200,7 +201,7 @@ export function updateControls(): HTMLElement[] {
     failed = false;
     if (ready) {
       button.disabled = true;
-      said.textContent = "Restarting…";
+      status.textContent = t("Restarting…");
       try {
         answer = await restartToUpdate();
         failed = answer !== "";
@@ -211,10 +212,10 @@ export function updateControls(): HTMLElement[] {
       }
     } else {
       try {
-        if (!(await lookForUpdate())) answer = "Up to date";
+        if (!(await lookForUpdate())) answer = t("Up to date");
       } catch (err) {
         console.warn("Couldn't check for an Omoio update:", err);
-        answer = "Couldn't reach GitHub. Check your internet connection and try again.";
+        answer = t("Couldn't reach GitHub. Check your internet connection and try again.");
         failed = true;
       }
     }
@@ -222,5 +223,5 @@ export function updateControls(): HTMLElement[] {
   };
 
   refresh();
-  return [said, button];
+  return [status, button];
 }

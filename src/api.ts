@@ -1,6 +1,13 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke as ask, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { said, type LanguageId } from "./language";
 import type { CoopState, Driver, DuelPress, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
+
+/// What Omoio refuses comes as a finished English sentence, for the player.
+const invoke = <T>(command: string, given?: InvokeArgs): Promise<T> =>
+  ask<T>(command, given).catch((err: unknown) => {
+    throw typeof err === "string" ? said(err) : err;
+  });
 
 export interface CpuInfo {
   brand: string;
@@ -518,6 +525,8 @@ export interface Settings {
   /// The language games start in, by LanguageChoice id. Absent while each
   /// emulator keeps its own.
   game_language?: string;
+  /// The language Omoio is in. Absent while it goes by Windows.
+  omoio_language?: LanguageId;
   /// The kind of pad every pad's buttons are named as. Absent while they go
   /// by the pad.
   buttons_shown_as?: string;
@@ -525,6 +534,12 @@ export interface Settings {
 
 export function getSettings(): Promise<Settings> {
   return invoke("get_settings");
+}
+
+/// The language Omoio is in, or null to go by Windows. The page has to load
+/// again after.
+export function setLanguage(id: string | null): Promise<void> {
+  return invoke("set_language", { id });
 }
 
 /// Whether this version of Omoio has news its player hasn't been shown.

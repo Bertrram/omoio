@@ -1,6 +1,7 @@
 import { icon } from "../components/icons";
 import { section } from "../components/settingRow";
 import { openPage, RAIL, type Entry } from "../components/sidebar";
+import { t } from "../language";
 import { store } from "../state";
 import { renderEmulators } from "./emulators";
 import { logSettings, settingsCards } from "./settings";
@@ -35,7 +36,7 @@ async function build(): Promise<HTMLElement> {
   const entries = RAIL.flatMap(([, list]) => list);
   const content = document.createElement("div");
   content.className = "hw";
-  content.append(section("Pages", ...entries.map(pageRow)));
+  content.append(section(t("Pages"), ...entries.map(pageRow)));
   const pages = await Promise.all(
     entries.map(async (entry) => ({
       entry,
@@ -53,12 +54,12 @@ async function build(): Promise<HTMLElement> {
     const open = document.createElement("button");
     open.className = "set-link";
     open.textContent = entry.label;
-    open.title = `Open ${entry.label}`;
+    open.title = t("Open {page}", { page: entry.label });
     open.onclick = () => openPage(entry);
     card.querySelector("h2")!.replaceChildren(open);
     content.append(card);
   }
-  content.append(emptyState("", "Try another word, or look under Controllers or Emulators."));
+  content.append(emptyState("", t("Try another word, or look under Controllers or Emulators.")));
   return content;
 }
 
@@ -85,8 +86,8 @@ export async function renderSettingsSearch(): Promise<View> {
   for (const card of [...cards, links]) {
     let here = 0;
     for (const each of card.querySelectorAll<HTMLElement>(".setting, .d-row")) {
-      const said = [...each.querySelectorAll(".setting-k, .setting-hint, .d-row-k, .d-row-h")].map((part) => part.textContent);
-      const text = [...said, each.dataset.words].join(" ").toLowerCase();
+      const written = [...each.querySelectorAll(".setting-k, .setting-hint, .d-row-k, .d-row-h")].map((part) => part.textContent);
+      const text = [...written, each.dataset.words].join(" ").toLowerCase();
       each.hidden = !words.every((word) => text.includes(word)) || (card === links && opened.has(each.dataset.page));
       if (!each.hidden && !each.classList.contains("gone")) here++;
     }
@@ -96,6 +97,6 @@ export async function renderSettingsSearch(): Promise<View> {
   }
   const none = content.querySelector<HTMLElement>(".empty")!;
   none.hidden = found > 0;
-  none.querySelector(".empty-t")!.textContent = `No setting matches "${settingsSearch.trim()}"`;
-  return { title: "Search", subtitle: found === 0 ? "" : `${found} found`, content };
+  none.querySelector(".empty-t")!.textContent = t('No setting matches "{words}"', { words: settingsSearch.trim() });
+  return { title: t("Search"), subtitle: found === 0 ? "" : t("{n} found", { n: found }), content };
 }

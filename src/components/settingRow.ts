@@ -1,3 +1,5 @@
+import { t } from "../language";
+
 /// The rows every page under Settings is made of: a name and what it is for
 /// on the left, the control on the right, and how a change went under the
 /// name.
@@ -53,7 +55,7 @@ export function savesTo(
   field.onchange = async () => {
     try {
       await save();
-      say("Saved");
+      say(t("Saved"));
     } catch (err) {
       say(typeof err === "string" ? err : failed, field);
     }
@@ -138,10 +140,10 @@ export function asksFirst(b: HTMLButtonElement, confirm: string, doing: string, 
     b.textContent = doing;
     try {
       await run();
-      b.textContent = "Done";
+      b.textContent = t("Done");
     } catch (err) {
       console.warn(`Couldn't finish "${label}":`, err);
-      b.textContent = "That didn't work. Try again";
+      b.textContent = t("That didn't work. Try again");
       b.disabled = false;
     }
   };
