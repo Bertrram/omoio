@@ -1223,11 +1223,12 @@ pub fn finish_moving_saves(app: &AppHandle) {
         // Why not is in Omoio's log, and it is tried again before a game
         // starts.
         let saves = app.clone();
-        let _ = move_saves(app, move || {
+        let _ = move_saves(app.clone(), move || {
             crate::saves::tidy(&saves);
             Ok(())
         })
         .await;
+        crate::auto_saves::take_missed(&app);
     });
 }
 
