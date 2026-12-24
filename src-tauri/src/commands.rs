@@ -1614,18 +1614,22 @@ pub async fn save_report(app: AppHandle, log_file: Option<String>, to: String) -
     crate::report::write(&app, session.as_ref(), Path::new(&to))
 }
 
-/// The whole log for one session, for when the errors alone are not enough.
+/// The kept log of one session, for when the errors alone are not enough.
 /// Only a log in the list of sessions is read, never any other file.
 #[tauri::command]
-pub fn read_session_log(app: AppHandle, path: String) -> Result<String, String> {
-    let logs = omoio_data_dir(&app)?.join("logs");
-    list_sessions(app, None)?
-        .iter()
-        .find(|session| session.log_file == path)
-        .and_then(|session| kept_log(&logs, Path::new(&session.log_file)))
-        .and_then(|log| std::fs::read_to_string(log).ok())
-        .map(|log| crate::report::without_addresses(&log))
-        .ok_or_else(|| "That log isn't there any more.".to_string())
+pub async fn read_session_log(app: AppHandle, path: String) -> Result<String, String> {
+    off_the_window(move || {
+        let logs = omoio_data_dir(&app)?.join("logs");
+        list_sessions(app, None)?
+            .iter()
+            .find(|session| session.log_file == path)
+            .and_then(|session| kept_log(&logs, Path::new(&session.log_file)))
+            // One kept before logs had a limit can be any size.
+            .and_then(|log| crate::core::files::read_ends(&log, crate::core::files::LOG_END).ok())
+            .map(|log| crate::report::without_addresses(&log))
+            .ok_or_else(|| "That log isn't there any more.".to_string())
+    })
+    .await?
 }
 
 /// `path` with every link in it followed, when that is a file in the `logs`
@@ -3555,6 +3559,7 @@ mod tests {
             "game_saves",
             "pending_updates",
             "figure_pictures",
+            "read_session_log",
             // These start RPCS3 to ask its version.
             "get_rpcs3_version",
             "previous_rpcs3",
