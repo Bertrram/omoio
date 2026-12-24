@@ -172,6 +172,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
   let controllers: Controllers | null = null;
   let system: System | null = null;
   const asked = new Set<Category>();
+  const failed = new Map<Category, string>();
   let pane: HTMLElement | null = null;
 
   const screen: Screen = {
@@ -216,9 +217,11 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     if (!asked.has(which)) {
       asked.add(which);
       job()
-        .catch((err) => kit.say(problem(err, "Couldn't read these settings.")))
+        .catch((err) => failed.set(which, problem(err, "Couldn't read these settings.")))
         .finally(() => kit.redraw(screen));
     }
+    const why = failed.get(which);
+    if (why) return [row("opt:none", why, "")];
     return [h("div", "bp-quiet", "Reading…")];
   }
 
@@ -748,7 +751,8 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
 
 export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
   let found: Packs | null = null;
-  let asked = false;
+  let asked: Promise<Packs> | null = null;
+  let failed: string | null = null;
   /// What the download is doing, while it runs.
   let getting: string | null = null;
 
@@ -757,16 +761,13 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
     first: () => {
       const first = found?.packs.find((pack) => pack.applies);
       if (first) return `pack:${first.id}`;
-      return found?.with_emulator ? "pack:none" : "pack:get";
+      return !found || found.with_emulator ? "pack:none" : "pack:get";
     },
     draw() {
       const { page, list } = listPage(game.title, "Community packs");
       if (!found) {
-        if (!asked) {
-          asked = true;
-          void read();
-        }
-        list.append(h("div", "bp-quiet", "Reading…"));
+        if (!asked) void read();
+        list.append(failed ? row("pack:none", failed, "") : h("div", "bp-quiet", "Reading…"));
         return page;
       }
       const { have_list, waiting, with_emulator, packs, source } = found;
@@ -878,7 +879,16 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
   };
 
   async function read(): Promise<void> {
-    found = await communityPacks(game.title_id);
+    const mine = (asked = communityPacks(game.title_id));
+    try {
+      const packs = await mine;
+      // A newer read shows what has changed since.
+      if (mine !== asked) return;
+      found = packs;
+    } catch (err) {
+      failed = problem(err, "Couldn't read this game's packs.");
+      if (found) kit.say(failed);
+    }
     kit.redraw(screen);
   }
 
