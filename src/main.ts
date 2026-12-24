@@ -34,6 +34,7 @@ import { dropFirstStart, noticeStarting, showPlayingNote } from "./components/pl
 import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
+import { watchForRealPortal } from "./components/realPortal";
 import { showWhatsNewOnce } from "./components/whatsNew";
 import { watchForDroppedGames } from "./components/dropZone";
 import { friendScreen } from "./coop/screen";
@@ -338,6 +339,7 @@ void openSetupIfNeeded()
   .then(() => updateEmulatorsInBackground());
 
 watchPadBatteries();
+watchForRealPortal(sayOverBigPicture);
 
 // Dragging a game onto the window imports it, the same as the Import button.
 void watchForDroppedGames();

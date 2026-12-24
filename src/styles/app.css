@@ -2176,8 +2176,13 @@ img.cover-behind {
 }
 .omoio-update[hidden],
 body:has(.scrim) .omoio-update,
-body:has(.emu-updating) .omoio-update {
+body:has(.emu-updating) .omoio-update,
+body:has(.omoio-update:not(.real-portal, [hidden])) .real-portal {
   display: none;
+}
+/* All of it is worth reading before the answer. */
+.real-portal .omoio-update-p {
+  display: block;
 }
 @keyframes omoio-update-in {
   from {

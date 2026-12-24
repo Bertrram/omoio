@@ -2,5 +2,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // The copy Windows gave permission to change a portal's driver does that
+    // and nothing else.
+    if let Some(code) = omoio_lib::asked_to_change() {
+        std::process::exit(code);
+    }
     omoio_lib::run();
 }

@@ -1,7 +1,8 @@
 //! Running somebody else's installer as administrator: only as its maker
 //! signed it, and with nobody able to swap the file after it was checked.
 //! Microsoft's runtime (vc_runtime.rs) and the controller driver
-//! (pad_driver.rs) are installed this way.
+//! (pad_driver.rs) are installed this way. Omoio starts itself with permission
+//! through here too, to change a portal's driver (real_portal.rs).
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
@@ -79,7 +80,7 @@ pub fn write_held(installer: &Path, bytes: &[u8], organisation: &str) -> Result<
 }
 
 /// Opens a file so others can read and run it and nothing more.
-fn hold(file: &Path) -> std::io::Result<std::fs::File> {
+pub fn hold(file: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
     std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(file)

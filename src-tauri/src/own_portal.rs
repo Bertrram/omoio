@@ -18,8 +18,9 @@
 //!
 //! All read on 22 December 2026, none tried with a real portal. So on RPCS3
 //! and Cemu a real portal that is plugged in is used whatever is chosen, and
-//! the hint says so. libusb needs the WinUSB driver on the portal, which the
-//! player puts there: Omoio never touches a driver.
+//! the hint and a question before the start say so. libusb needs the WinUSB
+//! driver on the portal, which Omoio switches it to when the player asks
+//! (real_portal.rs).
 
 use crate::core::console::{Console, Features};
 use crate::core::figures::{is_skylanders, one_player_note};
@@ -65,9 +66,8 @@ fn option(console: Console) -> Setting {
         label: "Portal".to_string(),
         hint: format!(
             "Left on default, it is Omoio's, which the portal menu fills. Your own has to be a portal for \
-             PlayStation, Wii or Wii U, plugged in before the game starts. An Xbox portal won't work. It also needs \
-             the WinUSB driver, which you install yourself with a program such as Zadig. Omoio never changes a \
-             driver.{which} This hasn't been tried with a real portal yet."
+             PlayStation, Wii or Wii U, made ready below and plugged in before the game starts. An Xbox portal won't \
+             work.{which} This hasn't been tried with a real portal yet."
         ),
         kind: "choice".to_string(),
         choices: &CHOICES,
@@ -152,6 +152,15 @@ mod tests {
         settings.portals.insert("BLES05678".to_string(), CHOICES[0].to_string());
         assert!(picks(&settings, "BLES01234"));
         assert!(!picks(&settings, "BLES05678") && !picks(&settings, "BLES09999"));
+    }
+
+    #[test]
+    fn nobody_is_sent_elsewhere_for_a_driver() {
+        for console in [Console::Ps3, Console::WiiU, Console::Wii] {
+            let hint = option(console).hint;
+            assert!(!hint.contains("Zadig") && !hint.contains("driver") && !hint.contains("  "), "{hint}");
+            assert!(hint.contains("hasn't been tried with a real portal yet"));
+        }
     }
 
     #[test]

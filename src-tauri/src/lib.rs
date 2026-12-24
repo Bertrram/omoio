@@ -32,6 +32,7 @@ mod portal_lock;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
+mod real_portal;
 mod report;
 mod runs;
 mod saves;
@@ -48,6 +49,8 @@ mod whats_new;
 mod window_place;
 #[cfg(test)]
 mod window_commands;
+
+pub use real_portal::asked_to_change;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -247,6 +250,10 @@ pub fn run() {
             pad_driver::driver_state,
             pad_driver::driver_install,
             pad_driver::driver_cancel,
+            real_portal::real_portal,
+            real_portal::get_portal_ready,
+            real_portal::put_portal_back,
+            real_portal::portal_not_now,
             commands::stop_game,
             commands::playing_game,
             commands::first_start,
