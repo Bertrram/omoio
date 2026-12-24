@@ -13,7 +13,7 @@ import { addListing } from "../components/addListing";
 import { placeholderArt } from "../components/art";
 import { coverFor, knownCover } from "../components/catalogueCovers";
 import { offerConsoles } from "../components/catalogueRail";
-import { openImportSheet } from "../components/importSheet";
+import { NO_GAMES, openImportSheet } from "../components/importSheet";
 import { rawgCredit } from "../components/rawgCredit";
 import { CATALOGUE_PAGE, NO_FILTER, store } from "../state";
 import { emptyState, type View } from "./view";
@@ -320,6 +320,9 @@ async function drawCatalogue(): Promise<View> {
     }
     return { title: "Catalogue", subtitle: "No matches", content };
   }
+
+  // Add to library is on every tile, so this is said once, above them all.
+  content.appendChild(tag("catalogue-says", `${NO_GAMES} Adding a game here doesn't download it.`));
 
   const grid = document.createElement("div");
   grid.className = "grid";
