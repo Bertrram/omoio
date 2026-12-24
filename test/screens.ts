@@ -5,6 +5,7 @@ import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
 import type { Listing } from "../src/api";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
+import { renderTitlebar } from "../src/components/titlebar";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
@@ -175,6 +176,15 @@ test("The button on a catalogue tile is pressed with the keyboard", async () => 
   check(press(page.querySelector(".card")!), "the tile still answers");
   check(store.get().catalogueSelected !== null, "the tile still opens the panel");
   store.setCatalogueSelected(null);
+});
+
+test("The desktop's bar is gone in Big Picture", async () => {
+  const bar = onScreen(renderTitlebar());
+  check(getComputedStyle(bar).display !== "none", "the bar is there on the desktop");
+  document.body.classList.add("bp-on");
+  const shown = getComputedStyle(bar).display;
+  document.body.classList.remove("bp-on");
+  check(shown === "none", "Tab still reaches the bar behind Big Picture");
 });
 
 const results: { name: string; failed?: string }[] = [];
