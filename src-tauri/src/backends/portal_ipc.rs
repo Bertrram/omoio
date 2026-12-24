@@ -44,7 +44,16 @@ pub const SETTLE: Duration = Duration::from_millis(200);
 /// Whether a figure came off whose file couldn't be written, since this was
 /// last looked at. Kept apart from the answer, since the figure is off all
 /// the same and the slot free.
-pub static NOT_SAVED: AtomicBool = AtomicBool::new(false);
+static NOT_SAVED: AtomicBool = AtomicBool::new(false);
+
+/// Runs an errand that takes a figure off, and says whether its file was
+/// saved too.
+pub fn noting_saved<T>(errand: impl FnOnce() -> T) -> (T, bool) {
+    // Only this figure's, not that of one taken off before.
+    NOT_SAVED.store(false, Ordering::Relaxed);
+    let done = errand();
+    (done, !NOT_SAVED.swap(false, Ordering::Relaxed))
+}
 
 /// Why a command didn't do what it asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -105,19 +114,17 @@ impl Server {
     }
 
     /// Takes the figure in `slot` off; "slot empty" when there was none
-    /// (`SkylanderPortalIPC.cpp` lines 95 to 104). Omoio's Cemu from v2.6-4
-    /// answers "ok not saved" when it is off and its file couldn't be written.
+    /// (`SkylanderPortalIPC.cpp` lines 95 to 104).
     pub fn remove(&self, slot: usize) -> Result<(), Failed> {
-        let answer = self.ask(&format!("remove {slot}"))?;
-        if answer.last().is_some_and(|last| last == "ok not saved") {
-            NOT_SAVED.store(true, Ordering::Relaxed);
-            crate::omoio_log::line(&format!("portal: the figure on slot {slot} came off, but its file couldn't be saved"));
-        }
-        Ok(())
+        self.ask(&format!("remove {slot}")).map(drop)
     }
 
     /// Sends one command on a connection of its own and gives back the
     /// server's answer, up to and with its last line.
+    ///
+    /// Omoio's Cemu from v2.6-4 answers "ok not saved" when a figure is off
+    /// and its file couldn't be written. That is noted here (`noting_saved`),
+    /// since each toy takes its figures off with a command of its own.
     ///
     /// Omoio ends its side first, once the command is sent, and reads until
     /// the server has closed. A server bound for itself alone can't bind its
@@ -136,7 +143,12 @@ impl Server {
         let mut answer = Vec::new();
         // A read that waits out its time after the answer came still has it.
         let _ = stream.take(LONGEST_ANSWER).read_to_end(&mut answer);
-        reply(&answer)
+        let lines = reply(&answer)?;
+        if lines.last().is_some_and(|last| last == "ok not saved") {
+            NOT_SAVED.store(true, Ordering::Relaxed);
+            crate::omoio_log::line(&format!("portal: \"{command}\" took the figure off, but its file couldn't be saved"));
+        }
+        Ok(lines)
     }
 }
 
@@ -329,7 +341,7 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
-            for answer in ["ok\n", "ok not saved\n"] {
+            for answer in ["ok\n", "ok not saved\n", "ok not saved\n", "ok\n"] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut line = String::new();
                 std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
@@ -337,10 +349,12 @@ mod tests {
             }
         });
         let portal = Server::new(port, 16);
-        assert_eq!(portal.remove(0), Ok(()));
-        assert!(!NOT_SAVED.load(Ordering::Relaxed));
-        assert_eq!(portal.remove(0), Ok(()));
-        assert!(NOT_SAVED.swap(false, Ordering::Relaxed));
+        assert_eq!(noting_saved(|| portal.remove(0)), (Ok(()), true));
+        assert_eq!(noting_saved(|| portal.remove(0)), (Ok(()), false));
+        // The Toy Pad's and the base's commands are heard the same way, and
+        // one that wasn't saved isn't held against the next.
+        assert_eq!(noting_saved(|| portal.ask("toypad remove 3").is_ok()), (true, false));
+        assert_eq!(noting_saved(|| portal.ask("infinity remove 3").is_ok()), (true, true));
         server.join().unwrap();
     }
 

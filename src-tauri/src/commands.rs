@@ -3224,16 +3224,14 @@ pub fn set_portal_button(app: AppHandle, button: String) -> Result<(), String> {
     crate::portal_menu::set_button(&app, &button)
 }
 
+const FIGURE_NOT_SAVED: &str = "Couldn't save this figure. Check the drive it's on.";
+
 /// Takes the figure in `slot` off, and says whether its file was saved too.
 pub(crate) fn take_off(backend: &dyn EmulatorBackend, pid: u32, slot: usize) -> (Result<Vec<String>, String>, bool) {
-    use crate::backends::portal_ipc::NOT_SAVED;
-    use std::sync::atomic::Ordering::Relaxed;
     let mut saved = true;
     let names = crate::portal_lock::clears(pid, slot, || {
-        // Only this figure's, not that of one taken off before.
-        NOT_SAVED.store(false, Relaxed);
-        let names = backend.portal_clear(pid, slot);
-        saved = !NOT_SAVED.swap(false, Relaxed);
+        let names;
+        (names, saved) = crate::backends::portal_ipc::noting_saved(|| backend.portal_clear(pid, slot));
         names
     });
     (names, saved)
@@ -3253,7 +3251,7 @@ pub async fn portal_clear(app: AppHandle, slot: usize) -> Result<Vec<String>, St
     }
     if !saved {
         // The menu reads the portal again after this, and finds the slot empty.
-        return Err("Couldn't save this figure. Check the drive it's on.".to_string());
+        return Err(FIGURE_NOT_SAVED.to_string());
     }
     names.map(crate::portal_lock::as_shown)
 }
@@ -3326,12 +3324,22 @@ pub async fn toy_load(app: AppHandle, place: usize, path: String) -> Result<Vec<
 pub async fn toy_remove(app: AppHandle, place: usize) -> Result<Vec<String>, String> {
     let crate::toy_menu::Running { backend, pid, game } = crate::toy_menu::running(&app)?;
     let toy = game.toy;
-    let places = tauri::async_runtime::spawn_blocking(move || backend.toy_remove(pid, toy, place)).await;
+    let removed = tauri::async_runtime::spawn_blocking(move || {
+        crate::backends::portal_ipc::noting_saved(|| backend.toy_remove(pid, toy, place))
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
-    let places = places.map_err(|e| e.to_string())??;
-    crate::toy_menu::after_remove(&app, &game, pid, place, &places);
-    Ok(places)
+    let (places, saved) = removed.map_err(|e| e.to_string())?;
+    if let Ok(places) = &places {
+        crate::toy_menu::after_remove(&app, &game, pid, place, places);
+    }
+    if !saved {
+        // The figure is off all the same, and the menu reads the places
+        // again after this.
+        return Err(FIGURE_NOT_SAVED.to_string());
+    }
+    places
 }
 
 /// Every figure the running game's emulator can make that the game takes,
