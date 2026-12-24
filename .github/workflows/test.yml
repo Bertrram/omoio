@@ -4,7 +4,7 @@ name: Tests
 # a fault shows before the installer is built. No signing key comes near this.
 on:
   push:
-    branches: ["051", "051-*"]
+    branches: ["051", "051-*", "060*"]
 
 permissions: {}
 
