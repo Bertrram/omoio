@@ -86,6 +86,20 @@ fn readable(backups: &Path) -> Result<Vec<Backup>, String> {
     }
 }
 
+/// Whether the game has saved anything, its copies, and what to say of them.
+pub type Told = (bool, Vec<Backup>, Option<String>);
+
+/// Copies that can be read are shown even when the game can't be looked up,
+/// with why beside them. Whether it has saved anything isn't known then, so
+/// it isn't said to have none.
+pub fn told(has_saves: Result<bool, String>, copies: Vec<Backup>, not_taken: Option<&str>) -> Result<Told, String> {
+    match has_saves {
+        Ok(has_saves) => Ok((has_saves, copies, not_taken.map(str::to_string))),
+        Err(why) if copies.is_empty() => Err(why),
+        Err(why) => Ok((true, copies, Some(why))),
+    }
+}
+
 /// Puts a backup back, replacing what the game has saved under the same
 /// names, and what the emulator says is the same save under another name.
 /// Saves the game made since that the backup doesn't hold are left.
@@ -837,6 +851,17 @@ mod tests {
         // A file where the folder should be is one Windows won't list either.
         tree.file("broken", b"");
         assert!(readable(&tree.0.join("broken")).is_err());
+    }
+
+    #[test]
+    fn copies_are_shown_when_the_game_cant_be_looked_up() {
+        let copy = Backup { made: 100, bytes: 8, saves: 1, automatic: false, replaced: false };
+        let locked = || Err("Couldn't open the game list.".to_string());
+        let why = Some("Couldn't open the game list.".to_string());
+        assert_eq!(told(locked(), vec![copy.clone()], None), Ok((true, vec![copy.clone()], why)));
+        assert!(told(locked(), vec![], None).is_err(), "no copies is not no saves");
+        let no_room = Some("No room.".to_string());
+        assert_eq!(told(Ok(false), vec![copy.clone()], Some("No room.")), Ok((false, vec![copy], no_room)));
     }
 
     #[test]

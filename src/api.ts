@@ -893,7 +893,7 @@ export interface SaveBackup {
 }
 
 /// Whether the game has saved anything, the copies kept, and why Omoio took
-/// none after it was last played, if it couldn't.
+/// none after it was last played or couldn't look the game up, if so.
 export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
   return invoke("game_saves", { titleId });
 }

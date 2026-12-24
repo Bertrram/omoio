@@ -1455,12 +1455,7 @@ pub(crate) fn game_and_emulator(
     app: &AppHandle,
     title_id: &str,
 ) -> Result<(&'static dyn crate::backends::EmulatorBackend, Game), String> {
-    let game = Library::load(&library_path(app)?)
-        .games()
-        .iter()
-        .find(|game| game.title_id == title_id)
-        .cloned()
-        .ok_or("That game isn't in the library any more.")?;
+    let game = Library::load(&library_path(app)?).find(title_id)?;
     let backend = crate::backends::for_console(game.console).ok_or("No emulator runs this game.")?;
     Ok((backend, game))
 }
@@ -2160,11 +2155,12 @@ fn note_update(file: &Path, title_id: &str, version: String) -> Result<(), Strin
 pub async fn game_saves(
     app: AppHandle,
     title_id: String,
-) -> Result<(bool, Vec<crate::saves::Backup>, Option<&'static str>), String> {
+) -> Result<crate::saves::Told, String> {
     off_the_window(move || {
-        let (backend, game) = game_and_emulator(&app, &title_id)?;
         let copies = crate::saves::list(&app, &title_id)?;
-        Ok((crate::saves::has_saves(&app, backend, &game), copies, crate::auto_saves::why_not(&title_id)))
+        let has_saves = game_and_emulator(&app, &title_id)
+            .map(|(backend, game)| crate::saves::has_saves(&app, backend, &game));
+        crate::saves::told(has_saves, copies, crate::auto_saves::why_not(&title_id))
     })
     .await?
 }
