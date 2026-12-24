@@ -37,6 +37,7 @@ use super::keyboard::{self, Layout};
 use crate::core::files::replace;
 use crate::core::keys;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
+use crate::core::settings::Settings;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -428,13 +429,23 @@ fn beside(profile: &Path, ending: &str) -> PathBuf {
 }
 
 /// A setup as the player has it: with the PS button Omoio took off for a game
-/// back on, unless the setup was changed since.
+/// back on, for each player whose handler and PS button are still as Omoio
+/// left them. Whatever else was changed in RPCS3 meanwhile stays.
 fn as_made(profile: &Path) -> std::io::Result<String> {
     let now = std::fs::read_to_string(profile)?;
-    let before = std::fs::read_to_string(beside(profile, BEFORE_PLAY)).ok();
-    Ok(before
-        .filter(|before| [false, true].iter().any(|&wholly| without_ps_button(before, wholly) == now))
-        .unwrap_or(now))
+    let Ok(before) = std::fs::read_to_string(beside(profile, BEFORE_PLAY)) else {
+        return Ok(now);
+    };
+    let mut made = BTreeMap::new();
+    with_ps_buttons(&before, |player, handler, on| {
+        made.insert((player.to_string(), handler.to_string()), on.to_string());
+        None
+    });
+    Ok(with_ps_buttons(&now, |player, handler, on| {
+        let made = made.get(&(player.to_string(), handler.to_string()))?;
+        let left = |wholly| left_on_ps_button(made.trim_matches('"'), handler, wholly);
+        [left(false), left(true)].iter().any(|left| left == on.trim_matches('"')).then(|| made.clone())
+    }))
 }
 
 /// Every setup a game has without its PS button, each with its copy.
@@ -706,8 +717,8 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
 }
 
 /// Takes the PS button off the pads in the profile RPCS3 reads for `title_id`
-/// (`cfg_input::load`, pad_config.cpp lines 130 to 158): off the Guide button
-/// before every game, and with `wholly` off any button a player gave it, for a
+/// (`cfg_input::load`, pad_config.cpp lines 130 to 158): off Guide, and
+/// Start with Back, before every game, and with `wholly` off any button a player gave it, for a
 /// game with a toy whose menu opens on Guide and for any game with a friend in
 /// it. RPCS3 opens its own Home menu on any press bound to "PS Button" while a
 /// game runs (`pad_thread::operator()`, rpcs3/Input/pad_thread.cpp lines 701
@@ -769,26 +780,70 @@ fn free_ps_button(setups: &Path, title_id: &str, kept: bool, wholly: bool) {
     let _ = replace(&played, updated);
 }
 
+/// What stays on a player's PS button, `on` as RPCS3 writes it: bindings with
+/// a comma between, each one button or several held together with "&"
+/// (`cfg_pad::get_combos`, pad_config.cpp). RPCS3's own default is Guide, or
+/// Start with Back, spelled as the handler does (`init_config` in
+/// xinput_pad_handler.cpp, sdl_pad_handler.cpp and dualsense_pad_handler.cpp,
+/// master, read 24 December 2026). Both are Omoio's, and any other stays
+/// unless `wholly`.
+fn left_on_ps_button(on: &str, handler: &str, wholly: bool) -> String {
+    if handler == "Keyboard" {
+        return on.to_string();
+    }
+    if wholly {
+        return String::new();
+    }
+    let omoios = |binding: &str| {
+        let mut held: Vec<String> = binding.split('&').map(|button| from_handler(button, handler)).collect();
+        held.sort();
+        held == ["Guide"] || held == ["Back", "Start"]
+    };
+    on.split(',').filter(|binding| !omoios(binding)).collect::<Vec<_>>().join(",")
+}
+
+/// `profile` with the PS button each player plays with changed to what `put`
+/// gives for the player, the handler and what is on it, or left alone. That
+/// is the first one after the player's handler: RPCS3 keeps those of the
+/// handlers the player isn't on further down, indented deeper, under "Saved
+/// Configurations" (`cfg_player`, pad_config.h, master, read 24 December
+/// 2026). Every line keeps its own indentation and ending.
+fn with_ps_buttons(profile: &str, mut put: impl FnMut(&str, &str, &str) -> Option<String>) -> String {
+    let (mut player, mut handler, mut to_come) = ("", "", false);
+    let mut changed = String::with_capacity(profile.len());
+    for line in profile.split_inclusive('\n') {
+        let words = line.trim();
+        if words.ends_with(" Input:") {
+            player = words;
+        } else if let Some(named) = words.strip_prefix("Handler:") {
+            handler = named.trim().trim_matches('"');
+            to_come = true;
+        } else if let Some(on) = words.strip_prefix("PS Button:").filter(|_| to_come) {
+            to_come = false;
+            if let Some(new) = put(player, handler, on.trim()) {
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let ending = &line[line.trim_end().len()..];
+                changed.push_str(&format!("{indent}PS Button: {new}{ending}"));
+                continue;
+            }
+        }
+        changed.push_str(line);
+    }
+    changed
+}
+
 fn without_ps_button(profile: &str, wholly: bool) -> String {
-    // Each line keeps its own ending, so a file with Windows line endings
-    // keeps them.
-    let mut handler = String::new();
-    profile
-        .split_inclusive('\n')
-        .map(|line| {
-            let ending = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            if let Some(named) = line.trim().strip_prefix("Handler:") {
-                handler = named.trim().to_string();
-            }
-            let taken = handler != "Keyboard"
-                && read_value(line, "PS Button").is_some_and(|on| wholly || from_handler(&on, &handler) == "Guide");
-            if taken {
-                format!("    PS Button: \"\"{ending}")
-            } else {
-                line.to_string()
-            }
-        })
-        .collect()
+    with_ps_buttons(profile, |_, handler, on| {
+        let on = on.trim_matches('"');
+        let left = left_on_ps_button(on, handler, wholly);
+        (left != on).then(|| quoted(&left))
+    })
+}
+
+/// `keyboard_plays` for a game that plays on a setup made in RPCS3, and `None`
+/// for one that plays on Omoio's.
+pub fn keyboard_plays_on_rpcs3s_own(app: &AppHandle, title_id: &str) -> Option<bool> {
+    plays_on_rpcs3s_own(app, title_id).then(|| keyboard_plays(app, title_id))
 }
 
 /// Whether the profile RPCS3 reads for `title_id` has a keyboard-and-mouse
@@ -950,12 +1005,29 @@ fn notice(player: usize, pad_name: &str, why: Unbound) -> String {
 /// `None` when RPCS3 found every pad plugged in, or there is no log to read.
 pub fn unfound(app: &AppHandle, title_id: &str) -> Option<String> {
     not_found(app, title_id).or_else(|| {
-        plays_on_rpcs3s_own(app, title_id).then(|| {
-            "This game uses a controller setup made in RPCS3, not the one in Omoio. \
-             To use Omoio's, open Controls on the game's page and press Reset all players."
-                .to_string()
-        })
+        if !plays_on_rpcs3s_own(app, title_id) {
+            return None;
+        }
+        made_there_notice(&crate::commands::settings_path(app).ok()?, &setups(app).ok()?, title_id)
     })
+}
+
+/// What Omoio says about a setup made in RPCS3 that a game plays on. Once for
+/// each setup: a player may well use it on purpose, as for a wheel, which
+/// Omoio can't set up.
+fn made_there_notice(settings: &Path, setups: &Path, title_id: &str) -> Option<String> {
+    let played = played_from(setups, title_id);
+    let setup = played.strip_prefix(setups).ok()?.to_string_lossy().into_owned();
+    if Settings::load(settings).rpcs3_setups_told.contains(&setup) {
+        return None;
+    }
+    let _ = Settings::edit(settings, |settings| settings.rpcs3_setups_told.push(setup));
+    let way_out = if played == profile_path(setups, title_id) {
+        "To use Omoio's, open Controls on the game's page and press Reset all players."
+    } else {
+        "To use Omoio's, choose Default in RPCS3's Pads, or open Controls on the game's page and press Reset all players."
+    };
+    Some(format!("This game uses a controller setup made in RPCS3, not the one in Omoio. {way_out}"))
 }
 
 fn not_found(app: &AppHandle, title_id: &str) -> Option<String> {
@@ -1106,13 +1178,56 @@ mod tests {
 
             // Changed in RPCS3 while the game ran.
             free_ps_button(&setups, game, false, false);
-            let changed = text().replace("1234", "4321");
-            replace(&profile, &changed).unwrap();
+            replace(&profile, text().replace("1234", "4321")).unwrap();
             give_back(&setups);
-            assert_eq!(text(), changed);
+            assert_eq!(text(), MADE.replace("1234", "4321"), "what was changed stays, and the PS button is back");
             assert!(!beside(&profile, BEFORE_PLAY).exists());
             let _ = std::fs::remove_dir_all(setups);
         }
+    }
+
+    /// As RPCS3 writes a player who was set up on XInput, then switched to
+    /// SDL (`cfg_player`, pad_config.h).
+    const SWITCHED: &str = "Player 1 Input:\n  Handler: SDL\n  Device: Xbox 360 Controller 1\n  Config:\n    PS Button: Back&Start,Guide\n    Pressure Intensity Percent: 50\n  Buddy Device: \"\"\n  Saved Configurations:\n    XInput:\n      Device: \"XInput Pad #1\"\n      Config:\n        PS Button: Guide\n        Pressure Intensity Percent: 50\n      Buddy Device: \"\"\nPlayer 2 Input:\n  Handler: Keyboard\n  Device: Keyboard\n  Config:\n    PS Button: Backspace\n  Buddy Device: \"\"\n  Saved Configurations:\n    XInput:\n      Device: \"XInput Pad #2\"\n      Config:\n        PS Button: Guide\n      Buddy Device: \"\"\n";
+
+    #[test]
+    fn only_the_ps_button_a_player_plays_with_is_taken_off() {
+        for wholly in [false, true] {
+            assert_eq!(
+                without_ps_button(SWITCHED, wholly),
+                SWITCHED.replace("PS Button: Back&Start,Guide", "PS Button: \"\""),
+            );
+        }
+    }
+
+    /// The defaults are the ones each handler's `init_config` makes.
+    #[test]
+    fn rpcs3s_own_default_ps_button_is_taken_off_and_a_button_added_to_it_stays() {
+        let left = |on, handler| left_on_ps_button(on, handler, false);
+        for handler in ["XInput", "SDL"] {
+            assert_eq!(left("Back&Start,Guide", handler), "");
+            assert_eq!(left("Guide,Start&Back,RS", handler), "RS");
+            assert_eq!(left("Start&RS", handler), "Start&RS");
+        }
+        for handler in ["DualSense", "DualShock 4"] {
+            assert_eq!(left("Options&Share,PS Button", handler), "");
+        }
+        assert_eq!(left_on_ps_button("Back&Start,Guide,RS", "XInput", true), "");
+    }
+
+    #[test]
+    fn a_setup_made_in_rpcs3_is_told_of_once() {
+        let picks = "Active Configurations:\n  global: Wheel\n";
+        let files = [("active_input_configurations.yml", picks), ("global/Wheel.yml", MADE), ("BLES00003/Default.yml", MADE)];
+        let setups = setups_with("told", &files);
+        let settings = setups.join("settings.json");
+        let told = |title_id| made_there_notice(&settings, &setups, title_id);
+        assert!(told("BLES00001").unwrap().contains("choose Default in RPCS3's Pads"));
+        assert_eq!(told("BLES00001"), None);
+        assert_eq!(told("BLES00002"), None, "the same setup in another game");
+        assert!(!told("BLES00003").unwrap().contains("Pads"), "the game's own, which no pick changes");
+        assert_eq!(told("BLES00003"), None);
+        let _ = std::fs::remove_dir_all(setups);
     }
 
     #[test]
