@@ -289,10 +289,19 @@ pub(crate) fn made_list(app: &AppHandle) -> Numbers {
     made_file(app).ok().and_then(|file| read_list(&file).ok()).unwrap_or_default()
 }
 
+/// Which character Omoio had `figure` made as, by the list of them. `None`
+/// when the file itself says it is another: the player has put a figure of
+/// their own there under the name. One that can't be read, as while Dolphin
+/// has it on the portal, is what the list says.
+pub(crate) fn made_as(made: &Numbers, figure: &Path) -> Option<[u16; 2]> {
+    let noted = *made.get(figure.file_name()?.to_string_lossy().as_ref())?;
+    let own = std::fs::read(figure).ok().and_then(|bytes| figure_in(&bytes));
+    own.is_none_or(|own| own == noted).then_some(noted)
+}
+
 /// Which character a saved figure is, as `list` tells it.
 pub(crate) fn character_of(app: &AppHandle, figure: &Path) -> Option<[u16; 2]> {
-    let file = figure.file_name()?.to_string_lossy();
-    made_list(app).get(file.as_ref()).copied().or_else(|| brought(figure))
+    made_as(&made_list(app), figure).or_else(|| brought(figure))
 }
 
 /// A saved figure as a log names it: by its number, since its file's name
@@ -431,12 +440,9 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
                 .flatten()
                 .map(|entry| entry.path())
                 .filter(|path| path.is_file() && is_figure(path))
-                .map(|path| {
-                    let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    match made.get(&file) {
-                        Some(&character) => described(&path, Some(character)),
-                        None => Figure { brought: true, ..described(&path, brought(&path)) },
-                    }
+                .map(|path| match made_as(&made, &path) {
+                    Some(character) => described(&path, Some(character)),
+                    None => Figure { brought: true, ..described(&path, brought(&path)) },
                 })
                 .collect()
         })
@@ -667,6 +673,10 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
             continue;
         }
         std::fs::copy(from, &to).map_err(|_| "Couldn't copy that figure file.".to_string())?;
+        // What was noted of a file of this name that is gone isn't this one's.
+        if let (Some(name), true) = (to.file_name().map(|name| name.to_string_lossy()), into == dir) {
+            let _ = change_list(&made_file(app)?, |made: &mut Numbers| made.remove(name.as_ref()).is_some());
+        }
         added += 1;
     }
     Ok(added)
@@ -1842,6 +1852,31 @@ mod tests {
         let crc = figure_data::crc16(&figure[..0x1E]);
         figure[0x1E..0x20].copy_from_slice(&crc.to_le_bytes());
         figure
+    }
+
+    #[test]
+    fn a_file_put_under_a_made_figures_name_is_what_it_says_it_is() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = scratch("made-as");
+        let figure = root.join("Spyro.sky");
+        let made = Numbers::from([("Spyro.sky".to_string(), [16, 0x0000])]);
+        std::fs::write(&figure, made_figure(16, 0x0000)).unwrap();
+        assert_eq!(made_as(&made, &figure), Some([16, 0x0000]));
+        // While Dolphin has it on the portal.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&figure).unwrap();
+        assert_eq!(made_as(&made, &figure), Some([16, 0x0000]));
+        drop(held);
+        // Another variant and another character under the name.
+        for (id, variant) in [(16, 0x1801), (18, 0x0000)] {
+            std::fs::write(&figure, made_figure(id, variant)).unwrap();
+            assert_eq!(made_as(&made, &figure), None);
+            assert_eq!(brought(&figure), Some([id, variant]));
+        }
+        // One whose number doesn't check out says nothing.
+        std::fs::write(&figure, [7u8; figure_data::SIZE]).unwrap();
+        assert_eq!(made_as(&made, &figure), Some([16, 0x0000]));
+        assert_eq!(made_as(&made, &root.join("Eruptor.sky")), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

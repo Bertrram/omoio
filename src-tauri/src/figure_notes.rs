@@ -258,7 +258,7 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
     let figure = saved(&app, &path)?.to_path_buf();
     away::is_here(&app, &figure)?;
     let name = stem(&figure);
-    let made = portal_menu::made_list(&app).get(&file_name(&figure)).copied();
+    let made = portal_menu::made_as(&portal_menu::made_list(&app), &figure);
     let is_crystal = figures::kind(character.id) == Kind::Crystal;
     if is_crystal || made.is_none_or(|[id, _]| id != character.id) {
         return Err(format!("Omoio can't make {name} again."));
