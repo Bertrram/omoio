@@ -964,6 +964,46 @@ mod tests {
         assert_eq!(unknown("Unknown (Id:16 Var:6145)"), Some((16, 0x1801)));
     }
 
+    /// Reads the whole list and makes a swapper's halves, a trap, a vehicle
+    /// and a plain figure numbered as Cemu numbers it. Needs a Dolphin
+    /// running as the test below does, but no figure and no game, with its
+    /// portal switched on in Dolphin.ini, so it runs only by hand:
+    /// `OMOIO_DOLPHIN_PID=<pid> cargo test whole_list_of_a_running_dolphin -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs a running Dolphin"]
+    fn whole_list_of_a_running_dolphin() {
+        use std::time::Instant;
+        let pid: u32 = std::env::var("OMOIO_DOLPHIN_PID").unwrap().parse().unwrap();
+        ready(pid);
+        for _ in 0..2 {
+            let started = Instant::now();
+            let read = characters(pid, Some(figures::Game::TrapTeam)).unwrap();
+            println!("{} figures in {:?}", read.items.len(), started.elapsed());
+        }
+        let list = characters(pid, Some(figures::Game::SwapForce)).unwrap().items;
+        let folder = std::env::temp_dir().join(format!("omoio-dolphin-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let wanted = [
+            (2015, 0x2000, "Wash Buckler (Top)"),
+            (1015, 0x2402, "Wash Buckler (Dark) (Bottom)"),
+            (212, 0x300E, "Air Hourglass"),
+            (3233, 0x4000, "Clown Cruiser"),
+            (485, 0x3000, "Blackout"),
+        ];
+        for (slot, (id, variant, name)) in wanted.into_iter().enumerate() {
+            let listed = list.iter().find(|c| (c.id, c.variant) == (id, variant)).unwrap();
+            assert_eq!(listed.name, name);
+            let started = Instant::now();
+            let after = create(pid, slot, listed, &folder.join(format!("{slot}.sky"))).unwrap();
+            println!("{name} took {:?}", started.elapsed());
+            assert_eq!(after[slot], name);
+        }
+        let plain = Character { name: "Jet-Vac".into(), id: 100, variant: 0x0000 };
+        assert_eq!(create(pid, 5, &plain, &folder.join("plain.sky")).unwrap()[5], "Jet-Vac");
+        assert!(clear(pid, 0).unwrap()[0].is_empty());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
     /// Needs a Dolphin running with its main window there, started with
     /// `QT_QPA_PLATFORM` set as `launch` sets it, and a figure file, so it
     /// runs only by hand:
