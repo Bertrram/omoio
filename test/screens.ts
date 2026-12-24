@@ -431,6 +431,24 @@ test("The catalogue's panel follows a game added from its tile", async () => {
   store.setGames([]);
 });
 
+test("The catalogue's panel follows an import of a game the list has no ids for", async () => {
+  const listing = { ...LISTING, releases: [] };
+  store.setGames([]);
+  store.setView("catalogue");
+  const panel = renderDetail();
+  store.setCatalogueSelected({ listing });
+  const add = panel.querySelector<HTMLButtonElement>("#listing-add")!;
+  check(!add.disabled && add.textContent === "Import game", "it can be imported");
+  answer("get_settings", () => ({ covers: false }));
+  answer("catalogue", () => ({ have_list: true, consoles: [], missing: [], total: 1, shown: [{ ...listing, owned: true }], sources: [] }));
+  store.setGames([{ title_id: "BLES00001", title: "A game" } as Game]);
+  await renderCatalogue();
+  check(add.disabled && add.textContent === "In your library", "the panel still offers it");
+  store.setCatalogueSelected(null);
+  store.setView("library");
+  store.setGames([]);
+});
+
 const OWNED = { title_id: "BLES00001", title: "A game", console: "ps3", features: { updates: false } } as Game;
 const UNREAD = "Omoio couldn't read the copies.";
 

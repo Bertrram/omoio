@@ -244,6 +244,15 @@ export async function renderCatalogue(): Promise<View> {
   return view;
 }
 
+/// The open panel's listing was read when it was picked, and the game can
+/// have come in since. Only the backend knows a game by its name, where the
+/// list has no ids.
+function refreshPicked(shown: Listing[]): void {
+  const picked = store.get().catalogueSelected?.listing;
+  const listing = shown.find(({ key }) => key === picked?.key);
+  if (picked && listing && listing.owned && !picked.owned) store.setCatalogueSelected({ listing });
+}
+
 /// The tiles are laid out anew as the panel opens and closes, which can take
 /// the picked one off the screen. Closing it goes back to that tile, unless
 /// the focus has gone somewhere else.
@@ -278,6 +287,7 @@ async function drawCatalogue(): Promise<View> {
     getSettings(),
   ]);
   offerConsoles(view.consoles);
+  refreshPicked(view.shown);
   const covers = settings.covers && Boolean(settings.rawg_key);
 
   if (!view.have_list) {
