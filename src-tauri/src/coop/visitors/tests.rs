@@ -166,6 +166,12 @@ impl Try {
         std::mem::take(&mut *self.said.lock().unwrap()).into_iter().filter(|word| !matches!(word, FromHost::Portal { .. })).collect()
     }
 
+    /// How much the friend was told is on the portal, each time.
+    fn portals(&self) -> Vec<usize> {
+        let said = std::mem::take(&mut *self.said.lock().unwrap());
+        said.iter().filter_map(|word| if let FromHost::Portal { slots } = word { Some(slots.len()) } else { None }).collect()
+    }
+
     fn answer(&self) -> Result<u8, Why> {
         match self.said().as_slice() {
             [FromHost::Done { slot, .. }] => Ok(*slot),
@@ -241,6 +247,23 @@ fn only_a_whole_figure_that_is_nobodys_loan_is_let_in() {
     one.put(9, &good);
     assert_eq!(one.answer(), Err(Why::PortalFull));
     assert_eq!(one.files().len(), 3);
+}
+
+/// The host's own go on and off while the friend has brought nothing, and
+/// also while the friend isn't there to hear of it.
+#[test]
+fn the_friend_knows_what_the_host_has_on() {
+    let mut one = Try::new("told");
+    one.visitors.again();
+    assert_eq!(one.portals(), [1], "on before the friend was there");
+    one.wait(200);
+    assert!(one.portals().is_empty(), "once");
+    one.portal.take(0);
+    one.wait(200);
+    // This one went out over a line that was gone.
+    assert_eq!(one.portals(), [0]);
+    one.visitors.again();
+    assert_eq!(one.portals(), [0], "or the friend still sees the one that came off");
 }
 
 /// C15. There is no field a name could come in, and what is written has a
