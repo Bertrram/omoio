@@ -663,6 +663,32 @@ pub fn rescan() {
     }
 }
 
+/// Every program running, by process id and name. It takes a moment, so not
+/// on a thread anything waits for.
+pub fn processes() -> Vec<(u32, String)> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.processes().iter().map(|(pid, process)| (pid.as_u32(), process.name().to_string_lossy().into_owned())).collect()
+}
+
+/// Whether Steam is among the programs running. It can take a pad, or only
+/// its Xbox button, for its own use.
+pub fn has_steam(running: &[(u32, String)]) -> bool {
+    running.iter().any(|(_, name)| name.eq_ignore_ascii_case("steam.exe"))
+}
+
+/// Says in Omoio's log when a game starts with Steam open, so a report of a
+/// pad that works only in part shows it (codelotus, Discord, 20 November
+/// 2026, whose pad worked again with Steam closed).
+pub fn note_steam() {
+    std::thread::spawn(|| {
+        if has_steam(&processes()) {
+            crate::omoio_log::line("Pads: Steam is open as this game starts");
+        }
+    });
+}
+
 /// The pads plugged in as the last game started, by device.
 static AT_START: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -937,6 +963,14 @@ mod tests {
     fn buttons_come_out_by_their_place() {
         assert_eq!(decode(0x1000 | 0x0400, 0, 0, [0; 4]), ["Guide", "South"]);
         assert_eq!(decode(0x0020 | 0x0010, 0, 0, [0; 4]), ["Start", "Back"]);
+    }
+
+    #[test]
+    fn steam_is_known_by_its_own_program() {
+        let running = |names: &[&str]| names.iter().map(|name| (1, name.to_string())).collect::<Vec<_>>();
+        assert!(has_steam(&running(&["explorer.exe", "Steam.exe"])));
+        assert!(!has_steam(&running(&["explorer.exe", "steamwebhelper.exe"])));
+        assert!(!has_steam(&[]));
     }
 
     #[test]

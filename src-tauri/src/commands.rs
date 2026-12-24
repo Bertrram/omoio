@@ -3069,16 +3069,12 @@ pub fn pads_held(app: AppHandle, window: tauri::Window) -> Vec<&'static str> {
     crate::pads::held_anywhere()
 }
 
-/// Whether Steam is open. It can take a pad for its own use, so the
-/// Controller screen names it, but only where a pad isn't seen: for most
-/// people the two get along. Async, since looking through every process
-/// takes a moment and a plain command would hold the window up.
+/// Whether Steam is open. It can take a pad for its own use, or some of its
+/// buttons, so the Controller screen names it. Async, since looking through
+/// every process takes a moment and a plain command would hold the window up.
 #[tauri::command]
 pub async fn steam_running() -> bool {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    system.processes().values().any(|process| process.name().eq_ignore_ascii_case("steam.exe"))
+    crate::pads::has_steam(&crate::pads::processes())
 }
 
 /// Every character the running game's emulator can make a figure of that

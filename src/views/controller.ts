@@ -661,16 +661,18 @@ export async function renderController(): Promise<View> {
     content.append(back);
   }
   content.append(head, status, checked, note);
-  // Only with no controller to show: Steam and Omoio get along on most PCs.
-  if (view.connected.length === 0) {
-    const steam = document.createElement("div");
-    steam.className = "note plain";
-    content.append(steam);
-    void steamRunning().then(
-      (open) => (steam.textContent = open ? `Plugged in a controller that isn't shown? ${STEAM}` : ""),
-      () => {}
-    );
-  }
+  const steam = document.createElement("div");
+  steam.className = "note plain";
+  content.append(steam);
+  // Steam and Omoio get along on most PCs, so this asks rather than warns.
+  const trouble =
+    view.connected.length === 0
+      ? "Plugged in a controller that isn't shown?"
+      : "Does a button do nothing, or only work sometimes?";
+  void steamRunning().then(
+    (open) => (steam.textContent = open ? `${trouble} ${STEAM}` : ""),
+    () => {}
+  );
 
   const tabs = document.createElement("div");
   tabs.className = "player-tabs";

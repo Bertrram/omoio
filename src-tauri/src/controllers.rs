@@ -351,6 +351,7 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     crate::pads::rescan();
     let connected = crate::pads::connected();
     crate::pads::note_start(&connected);
+    crate::pads::note_steam();
     let Current { mut players, own, saved, lone } = current(app, title_id, &connected);
     let moved = pad_layout::seat_from(&mut players, &connected, &crate::pads::seatable(&connected));
     let scope = if own { title_id } else { "" };
