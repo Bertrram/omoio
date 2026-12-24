@@ -1,0 +1,352 @@
+//! Which console's version of each toy game to play, with the reason.
+//!
+//! The one list behind the catalogue's badge, a game's page, Big Picture,
+//! the import warning and set-up, so none of them can say something else.
+//! What a version does wrong stays in `problems`, and where Omoio's menus
+//! work stays in `toys::has_menu`. Read the list again before each release:
+//! the tests notice a new menu, but not a game that runs better or worse.
+
+use crate::core::catalogue::{is_demo, same_game};
+use crate::core::console::Console;
+use crate::core::dimensions::is_dimensions;
+use crate::core::figures::menu_untried;
+use crate::core::infinity::InfinityGame;
+use crate::core::problems::{self, Problem};
+use crate::core::toys::{has_menu, Toy};
+use serde::Serialize;
+
+#[derive(Debug)]
+pub struct Pick {
+    pub toy: Toy,
+    /// As set-up lists it. A Skylanders game is known by it as well.
+    pub name: &'static str,
+    pub console: Console,
+    /// Whether it has been played in Omoio.
+    pub tried: bool,
+    /// Whole sentences, shown as they are after the version's name.
+    pub why: &'static str,
+    /// Where the choice comes from. Never shown.
+    pub source: &'static str,
+}
+
+pub const PICKS: [Pick; 8] = [
+    Pick {
+        toy: Toy::Skylanders,
+        name: "Skylanders Spyro's Adventure",
+        console: Console::Wii,
+        tried: true,
+        why: "It runs better than the PS3 version, and the portal menu works in it.",
+        source: "The PS3's freeze in problems.rs. A player who had it moved to the Wii version, which ran \
+                 much better (support ticket, 2026). The Wii U version, sold in Japan only, is untested \
+                 (figures.rs, `menu_untried`).",
+    },
+    Pick {
+        toy: Toy::Skylanders,
+        name: "Skylanders Giants",
+        console: Console::Ps3,
+        tried: true,
+        why: "It is the only version the portal menu has been tested in.",
+        source: "Played by Bertram on 6 October 2026, and with a friend on 23 December. It is no safe pick: \
+                 its fault is in problems.rs, and is said wherever this is.",
+    },
+    Pick {
+        toy: Toy::Skylanders,
+        name: "Skylanders SWAP Force",
+        console: Console::WiiU,
+        tried: true,
+        why: "It is tested with the portal menu, and you can duel a friend in it. The PS3 version is tested too.",
+        source: "tested.rs has both. Duels, and a friend's own figures, are on the Wii U alone \
+                 (coop/shown.rs, `DUELS` and `OWN_FIGURES`).",
+    },
+    Pick {
+        toy: Toy::Skylanders,
+        name: "Skylanders Trap Team",
+        console: Console::WiiU,
+        tried: true,
+        why: "It is tested with the portal menu and its villains, and the PS3 version can lag.",
+        source: "tested.rs, with why the PS3 version came off that list on 27 October 2026.",
+    },
+    Pick {
+        toy: Toy::Skylanders,
+        name: "Skylanders SuperChargers",
+        console: Console::WiiU,
+        tried: true,
+        why: "It is the only version the portal menu works in.",
+        source: "figures.rs, `has_portal_menu`: played by Bertram on 7 October 2026.",
+    },
+    Pick {
+        toy: Toy::Skylanders,
+        name: "Skylanders Imaginators",
+        console: Console::WiiU,
+        tried: true,
+        why: "It is the only version the portal menu works in.",
+        source: "figures.rs, `has_portal_menu` and `made_figures_note`, and tested.rs.",
+    },
+    // Neither of these has been played through in Omoio (toys.rs).
+    Pick {
+        toy: Toy::Infinity,
+        name: "Disney Infinity 1.0, 2.0 and 3.0",
+        console: Console::Ps3,
+        tried: false,
+        why: "It is the only version the base menu works in. The picture can show blocky squares.",
+        source: "toys.rs, `INFINITY_MENU`. The squares are RPCS3 issue 14572, open on 25 December 2026.",
+    },
+    Pick {
+        toy: Toy::ToyPad,
+        name: "LEGO Dimensions",
+        console: Console::Ps3,
+        tried: false,
+        why: "It is the only version the Toy Pad menu works in.",
+        source: "toys.rs, `TOYPAD_MENU`.",
+    },
+];
+
+impl Pick {
+    /// A console's own game with a like name is another game, such as
+    /// SuperChargers Racing on the Wii and all of the 3DS's.
+    fn is(&self, console: Console, title_id: &str, title: &str) -> bool {
+        matches!(console, Console::Ps3 | Console::WiiU | Console::Wii)
+            && !is_demo(title)
+            && match self.toy {
+                Toy::Skylanders => same_game(self.name) == same_game(title),
+                Toy::Infinity => InfinityGame::of(console, title_id, title).is_some(),
+                Toy::ToyPad => is_dimensions(console, title_id, title),
+            }
+    }
+
+    fn problem(&self) -> Option<&'static Problem> {
+        problems::known(self.console, self.name)
+    }
+
+    /// The reason, and what goes wrong in this version all the same.
+    fn why(&self) -> String {
+        match self.problem() {
+            Some(problem) => format!("{} {}", self.why, problem.says),
+            None => self.why.to_string(),
+        }
+    }
+}
+
+/// What to say of one version of a game.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Version {
+    /// The version to play.
+    pub pick: bool,
+    /// For the game's tile in the catalogue. Empty where only its menu has
+    /// something to say.
+    pub badge: String,
+    /// "go", "warn" or empty, for the badge's colour.
+    pub tone: &'static str,
+    /// What this version is known to do wrong, or empty.
+    pub problem: &'static str,
+    /// Why it is the one to play, or which one is.
+    pub says: String,
+}
+
+/// `None` for a game that isn't in the list.
+pub fn version(console: Console, title_id: &str, title: &str) -> Option<Version> {
+    let pick = PICKS.iter().find(|pick| pick.is(console, title_id, title))?;
+    let problem = problems::known(console, title).map_or("", |known| known.says);
+    if pick.console == console {
+        return Some(Version {
+            pick: true,
+            badge: "Recommended".to_string(),
+            tone: if pick.tried && problem.is_empty() { "go" } else { "" },
+            problem,
+            says: pick.why.to_string(),
+        });
+    }
+    let other = pick.console.short();
+    let recommends = format!("Omoio recommends the {other} version.");
+    Some(Version {
+        pick: false,
+        badge: if problem.is_empty() { String::new() } else { format!("Runs better on {other}") },
+        tone: if problem.is_empty() { "" } else { "warn" },
+        problem,
+        // Where the menu doesn't work, its own line already says where it does.
+        says: if has_menu(pick.toy, console, title_id, title) {
+            format!("{recommends} {}", pick.why())
+        } else {
+            recommends
+        },
+    })
+}
+
+/// The same for a game in the library, where somebody with a good version
+/// has nothing to be told. Playing on a portal of your own, only the fault is
+/// left: the advice is about Omoio's menu too.
+pub fn of_owned(console: Console, title_id: &str, title: &str, own_portal: bool) -> Option<Version> {
+    let mut version = version(console, title_id, title)?;
+    let toy = PICKS.iter().find(|pick| pick.is(console, title_id, title))?.toy;
+    let good = has_menu(toy, console, title_id, title)
+        && !(toy == Toy::Skylanders && menu_untried(console, title))
+        && version.problem.is_empty();
+    if version.pick || own_portal || good {
+        version.says.clear();
+    }
+    (!version.says.is_empty() || !version.problem.is_empty()).then_some(version)
+}
+
+/// One game in set-up's list.
+#[derive(Debug, Serialize)]
+pub struct Suggestion {
+    pub name: &'static str,
+    pub console: Console,
+    pub console_name: &'static str,
+    pub why: String,
+}
+
+pub fn suggestions() -> Vec<Suggestion> {
+    PICKS
+        .iter()
+        .map(|pick| Suggestion {
+            name: pick.name,
+            console: pick.console,
+            console_name: pick.console.short(),
+            why: pick.why(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Console::{GameCube, N3ds, Ps3, Wii, WiiU};
+
+    /// Each game a row stands for, by the name it goes by.
+    fn titles(pick: &Pick) -> Vec<&'static str> {
+        match pick.toy {
+            Toy::Infinity => [InfinityGame::One, InfinityGame::Two, InfinityGame::Three].map(InfinityGame::name).to_vec(),
+            _ => vec![pick.name],
+        }
+    }
+
+    fn known(console: Console, title: &str) -> Version {
+        version(console, "", title).unwrap_or_else(|| panic!("{title}"))
+    }
+
+    #[test]
+    fn omoios_menu_works_and_is_tested_in_every_version_it_recommends() {
+        for pick in &PICKS {
+            for title in titles(pick) {
+                assert!(has_menu(pick.toy, pick.console, "", title), "{title}");
+                assert!(!menu_untried(pick.console, title), "{title}");
+                assert!(known(pick.console, title).pick, "{title}");
+            }
+        }
+    }
+
+    /// Fails when a menu comes to another console, or is tested there: then
+    /// the reason has to be written again.
+    #[test]
+    fn a_version_called_the_only_one_is_the_only_one() {
+        for pick in PICKS.iter().filter(|pick| pick.why.contains("the only version")) {
+            let tested = pick.why.contains("tested in");
+            for title in titles(pick) {
+                for console in Console::ALL.into_iter().filter(|&console| console != pick.console) {
+                    let menu = has_menu(pick.toy, console, "", title);
+                    assert!(!menu || (tested && menu_untried(console, title)), "{title} on {console:?}");
+                }
+            }
+        }
+    }
+
+    /// A fault is told as a reason to play another version, so the game needs
+    /// one, and a version recommended in spite of its fault says both.
+    #[test]
+    fn every_game_with_a_known_problem_has_a_version_to_play() {
+        for problem in problems::PROBLEMS {
+            assert_eq!(known(problem.console, problem.title).problem, problem.says);
+        }
+        assert!(suggestions()[1].why.contains("get stuck"), "{}", suggestions()[1].why);
+    }
+
+    #[test]
+    fn the_reasons_read_as_interface_text() {
+        for made in suggestions() {
+            assert!(made.why.ends_with('.'), "{}", made.name);
+            for unwanted in ['\u{2014}', '\u{2013}', '!'] {
+                assert!(!made.why.contains(unwanted), "{}: {unwanted}", made.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_version_that_runs_worse_says_what_goes_wrong_and_which_one_to_play() {
+        let spyro = known(Ps3, "Skylanders: Spyro's Adventure\u{2122}");
+        assert_eq!((spyro.pick, spyro.badge.as_str(), spyro.tone), (false, "Runs better on Wii", "warn"));
+        assert_eq!(spyro.problem, "In RPCS3 the picture can freeze at random while the sound plays on.");
+        assert_eq!(
+            spyro.says,
+            "Omoio recommends the Wii version. It runs better than the PS3 version, and the portal menu works in it."
+        );
+        assert_eq!(known(Ps3, "Skylanders Trap Team").badge, "Runs better on Wii U");
+    }
+
+    #[test]
+    fn only_a_version_played_and_without_a_fault_is_green() {
+        let badge = |console, title| {
+            let version = known(console, title);
+            (version.badge, version.tone)
+        };
+        assert_eq!(badge(Wii, "Skylanders: Spyro's Adventure"), ("Recommended".into(), "go"));
+        assert_eq!(badge(Ps3, "Skylanders Giants"), ("Recommended".into(), ""), "it can get stuck");
+        assert_eq!(badge(Ps3, "Disney Infinity 3.0"), ("Recommended".into(), ""), "nobody has played it");
+        assert_eq!(badge(Ps3, "Skylanders SWAP Force"), (String::new(), ""), "its menu says it works");
+    }
+
+    /// Its own line says where the menu works, right above.
+    #[test]
+    fn a_version_without_the_menu_is_only_told_which_one_to_play() {
+        assert_eq!(known(Wii, "Skylanders Trap Team").says, "Omoio recommends the Wii U version.");
+        assert_eq!(known(WiiU, "LEGO\u{ae} DIMENSIONS\u{2122}").says, "Omoio recommends the PS3 version.");
+        assert_eq!(version(WiiU, "00050000101AC900", "").unwrap().says, "Omoio recommends the PS3 version.");
+    }
+
+    #[test]
+    fn a_different_game_with_a_like_name_gets_no_advice() {
+        for (console, title) in [
+            (Wii, "Skylanders SuperChargers Racing"),
+            (N3ds, "Skylanders Giants"),
+            (N3ds, "Disney Infinity"),
+            (GameCube, "LEGO Dimensions"),
+            (Ps3, "Skylanders Trap Team Demo"),
+            (Ps3, "Disney Infinity Demo"),
+            (WiiU, "Skylanders"),
+            (WiiU, "Mario Kart 8"),
+            (Ps3, ""),
+        ] {
+            assert_eq!(version(console, "", title), None, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_game_you_have_says_it_only_where_there_is_something_to_tell() {
+        let owned = |console, title, own_portal| of_owned(console, "", title, own_portal);
+        assert_eq!(owned(Wii, "Skylanders Spyro's Adventure", false), None);
+        assert_eq!(owned(Ps3, "Skylanders SWAP Force", false), None, "tested, and runs well");
+        assert_eq!(owned(Ps3, "LEGO Dimensions", false), None);
+
+        let giants = owned(Ps3, "Skylanders Giants", false).unwrap();
+        assert!(giants.problem.contains("get stuck") && giants.says.is_empty());
+        let untested = owned(WiiU, "Skylanders: Giants", false).unwrap();
+        assert!(untested.says.starts_with("Omoio recommends the PS3 version.") && untested.says.contains("get stuck"));
+        assert!(!owned(Wii, "Skylanders Trap Team", false).unwrap().says.is_empty());
+
+        let own_portal = owned(Ps3, "Skylanders Spyro's Adventure", true).unwrap();
+        assert!(!own_portal.problem.is_empty() && own_portal.says.is_empty());
+        assert_eq!(owned(Wii, "Skylanders Trap Team", true), None, "a portal of your own needs no menu");
+    }
+
+    /// The README's table is where players read it before they have Omoio.
+    #[test]
+    fn the_readme_recommends_the_same_versions() {
+        let readme = include_str!("../../../README.md");
+        for pick in PICKS.iter().filter(|pick| pick.toy == Toy::Skylanders) {
+            let row = format!("| {} | **", pick.name.trim_start_matches("Skylanders "));
+            let cell = readme.lines().find_map(|line| line.strip_prefix(row.as_str())).unwrap_or_else(|| panic!("{row}"));
+            let named = cell.split('.').next().unwrap();
+            assert!(named.split(" or ").any(|console| console == pick.console.short()), "{}: {named}", pick.name);
+        }
+    }
+}

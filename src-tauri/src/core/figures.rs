@@ -219,7 +219,7 @@ pub fn has_portal_menu(console: Console, title: &str) -> bool {
 
 /// Whether the menu is offered in a version nobody has played with it yet,
 /// as `has_portal_menu` says of each.
-fn menu_untried(console: Console, title: &str) -> bool {
+pub fn menu_untried(console: Console, title: &str) -> bool {
     matches!(
         (console, game_from_title(title)),
         (Console::WiiU, Some(Game::Spyro | Game::Giants)) | (Console::Wii, Some(Game::Giants))

@@ -9,36 +9,51 @@
 use crate::core::catalogue::same_game;
 use crate::core::console::Console;
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 pub struct Problem {
-    #[serde(skip)]
     pub console: Console,
     /// Matched the way names are matched across consoles, as the tested
     /// list's are.
-    #[serde(skip)]
     pub title: &'static str,
-    /// What the player meets, and the version that does better.
+    /// What the player meets. Which version to play instead is said by
+    /// `which_version`, from its own list.
     pub says: &'static str,
-    /// The version that does better, in the few words a catalogue tile has.
-    pub badge: &'static str,
     /// The public report, and what was seen.
-    #[serde(skip)]
     pub source: &'static str,
 }
 
-pub const PROBLEMS: &[Problem] = &[Problem {
-    console: Console::Ps3,
-    title: "Skylanders Spyro's Adventure",
-    says: "In RPCS3 the picture can freeze at random while the sound plays on. The Wii version runs better.",
-    badge: "Runs better on Wii",
-    source: "RPCS3 issue 13844, github.com/RPCS3/rpcs3/issues/13844, \"Freezing in Skylanders: \
-             Spyro's Adventure\", open since 12 May 2023 and still open on 27 October 2026: the \
-             game freezes at random while the music plays on, and none of the settings tried \
-             there (SPU threads, driver wake-up delay, shader quality, frame limit, RSX FIFO \
-             accuracy) stops it. A player saw it in five sessions in a row, after 1.5 to 14 \
-             minutes, on RPCS3 0.0.43-20395 with its defaults and nothing wrong in the log \
-             (reported on Discord, October 2026).",
-}];
+pub const PROBLEMS: &[Problem] = &[
+    Problem {
+        console: Console::Ps3,
+        title: "Skylanders Spyro's Adventure",
+        says: "In RPCS3 the picture can freeze at random while the sound plays on.",
+        source: "RPCS3 issue 13844, github.com/RPCS3/rpcs3/issues/13844, \"Freezing in Skylanders: \
+                 Spyro's Adventure\", open since 12 May 2023 and still open on 27 October 2026: the \
+                 game freezes at random while the music plays on, and none of the settings tried \
+                 there (SPU threads, driver wake-up delay, shader quality, frame limit, RSX FIFO \
+                 accuracy) stops it. A player saw it in five sessions in a row, after 1.5 to 14 \
+                 minutes, on RPCS3 0.0.43-20395 with its defaults and nothing wrong in the log \
+                 (reported on Discord, October 2026).",
+    },
+    Problem {
+        console: Console::Ps3,
+        title: "Skylanders Giants",
+        says: "The PS3 version can get stuck while it loads or after changing figures.",
+        source: "RPCS3 issue 20142, github.com/RPCS3/rpcs3/issues/20142, \"Skylanders Giants Hangs while \
+                 Loading\", opened on 22 November 2026 and still open on 25 December: loading a save or \
+                 swapping a figure sometimes never ends, while the music plays on. Players say the same \
+                 with Omoio (its issues 14 and 38).",
+    },
+    Problem {
+        console: Console::Ps3,
+        title: "Skylanders Trap Team",
+        says: "The PS3 version can lag, and dark bars can show on the ground.",
+        source: "RPCS3 issue 20232, github.com/RPCS3/rpcs3/issues/20232, \"Skylanders Trap Team: black bars \
+                 and fps dips\", opened on 18 December 2026 and still open on 25 December. A player had the \
+                 drops on a Ryzen 7 5800X and an RTX 4060 with a clean log (reported on Discord, October \
+                 2026).",
+    },
+];
 
 /// The problem this game is known to have on this console, if any.
 pub fn known(console: Console, title: &str) -> Option<&'static Problem> {
@@ -66,7 +81,7 @@ mod tests {
         assert!(known(Console::Ps3, "Skylanders: Spyro's Adventure").is_some());
         assert!(known(Console::Ps3, "Skylanders Spyro's Adventure™").is_some());
         assert!(known(Console::Wii, "Skylanders Spyro's Adventure").is_none());
-        assert!(known(Console::Ps3, "Skylanders Giants").is_none());
+        assert!(known(Console::Ps3, "Skylanders SWAP Force").is_none());
         assert!(known(Console::Ps3, "").is_none());
     }
 }

@@ -105,6 +105,9 @@ pub struct GameEntry {
     /// For a game played in Omoio, what its pages say beside the list's
     /// rating, with or without one shown (`tested::played`).
     pub tested: Option<crate::core::tested::Played>,
+    /// What this version of a toy game is known to do wrong, and the version
+    /// to play instead (`which_version::of_owned`).
+    pub version: Option<crate::core::which_version::Version>,
 }
 
 #[derive(Clone, Serialize)]

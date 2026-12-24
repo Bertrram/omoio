@@ -1398,6 +1398,8 @@ function gamePage(titleId: string, section: Section): Screen {
       const menuNote = game.portal_note ?? game.toy_note;
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
       if (game.figures_note) notes.append(h("p", "bp-page-note", game.figures_note));
+      if (game.version?.problem) notes.append(h("p", "bp-page-note", game.version.problem));
+      if (game.version?.says) notes.append(h("p", "bp-page-note", game.version.says));
       if (game.toy_menu && game.figure_pictures && playable(game)) {
         const button = navButton("bp-btn gone", "game:pictures", () =>
           void (figureRead(titleId).running ? stopFigurePictures() : readPictures(game))

@@ -6,9 +6,9 @@
 
 use crate::core::console::{Console, Features};
 use crate::core::figures::{has_portal_menu, is_skylanders, portal_menu_note};
-use crate::core::problems::{self, Problem};
 use crate::core::tested::{played, Played};
 use crate::core::toys::{self, Toy};
+use crate::core::which_version::{self, Version};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -95,9 +95,9 @@ pub struct Listing {
     /// For a game played in Omoio, what its card and page say beside
     /// `status`, which stays the list's own (`tested::played`).
     pub tested: Option<Played>,
-    /// What this version is known to do wrong, whatever its list rates it
-    /// and whether Omoio's menu works in it.
-    pub problem: Option<&'static Problem>,
+    /// For a game played with a toy, whether this is the version to play,
+    /// and what it is known to do wrong, whatever its list rates it.
+    pub version: Option<Version>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -241,7 +241,7 @@ pub fn same_game(name: &str) -> String {
 
 /// Demos, trials and betas are their own titles with their own results, and
 /// someone who owns one should find it, so they are marked rather than dropped.
-fn is_demo(name: &str) -> bool {
+pub fn is_demo(name: &str) -> bool {
     name.contains("体験版")
         || fold(name)
             .split(' ')
@@ -334,6 +334,10 @@ fn listing_of(mut entries: Vec<Entry>) -> Listing {
     let toy_menu = toy.map(|(toy, entry)| toys::has_menu(toy, entry.console, &entry.title_id, &entry.name));
     let toy_note = toy.and_then(|(_, entry)| toys::page_note(entry.console, &entry.title_id, &entry.name));
 
+    let version = entries
+        .iter()
+        .find_map(|entry| which_version::version(entry.console, &entry.title_id, &entry.name));
+
     let first = &entries[0];
     Listing {
         console: first.console,
@@ -355,7 +359,7 @@ fn listing_of(mut entries: Vec<Entry>) -> Listing {
         toy_menu,
         toy_note,
         tested: played(first.console, &first.name),
-        problem: problems::known(first.console, &first.name),
+        version,
     }
 }
 
@@ -516,16 +520,14 @@ mod tests {
             ps3("BLES02055", "Skylanders Trap Team", "EU", "warn"),
             titled(Console::Wii, "SSPP52", "Skylanders: Spyro's Adventure", vec!["EU"], "go"),
         ]);
-        let problem = |console: Console, name: &str| {
-            let listing = listings.iter().find(|l| l.console == console && l.name == name).unwrap();
-            serde_json::to_value(listing).unwrap()["problem"].clone()
+        let version = |console: Console, name: &str| {
+            listings.iter().find(|l| l.console == console && l.name == name).unwrap().version.clone().unwrap()
         };
-        let on_ps3 = problem(Console::Ps3, "Skylanders: Spyro's Adventure");
-        assert_eq!(on_ps3["badge"], "Runs better on Wii");
-        assert!(on_ps3["says"].as_str().unwrap().contains("freeze"));
-        assert_eq!(on_ps3.as_object().unwrap().len(), 2, "only what the page shows: {on_ps3}");
-        assert!(problem(Console::Wii, "Skylanders: Spyro's Adventure").is_null());
-        assert!(problem(Console::Ps3, "Skylanders Trap Team").is_null());
+        let on_ps3 = version(Console::Ps3, "Skylanders: Spyro's Adventure");
+        assert_eq!(on_ps3.badge, "Runs better on Wii");
+        assert!(on_ps3.problem.contains("freeze"));
+        assert!(version(Console::Wii, "Skylanders: Spyro's Adventure").pick);
+        assert_eq!(version(Console::Ps3, "Skylanders Trap Team").badge, "Runs better on Wii U");
     }
 
     #[test]

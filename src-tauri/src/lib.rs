@@ -289,6 +289,7 @@ pub fn run() {
             commands::finish_setup,
             commands::pending_updates,
             commands::catalogue,
+            commands::toy_versions,
             commands::add_to_library,
             commands::installed_packages,
             commands::install_package,

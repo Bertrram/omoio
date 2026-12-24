@@ -813,6 +813,7 @@ fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::c
         toy_note: crate::core::toys::page_note(game.console, &game.title_id, &game.title),
         figure_pictures: crate::figure_pictures::offered(features, game.console, &game.title_id, &game.title),
         tested: crate::core::tested::played(game.console, &game.title),
+        version: crate::core::which_version::of_owned(game.console, &game.title_id, &game.title, own_portal),
         friend: crate::core::coop::shown::with_friend(game.console, &game.title, portal_menu),
         game,
     }
@@ -849,6 +850,12 @@ pub fn add_to_library(
         library.upsert(Game::not_set_up(console, title_id, title));
         Ok(())
     })
+}
+
+/// Which version of each toy game to play, for set-up.
+#[tauri::command]
+pub fn toy_versions() -> Vec<crate::core::which_version::Suggestion> {
+    crate::core::which_version::suggestions()
 }
 
 #[derive(serde::Serialize)]

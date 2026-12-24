@@ -143,6 +143,23 @@ export interface Game {
   /// For a game played in Omoio, what its pages say beside the list's
   /// rating. Null for any other game.
   tested: Played | null;
+  /// What this version of a toy game is known to do wrong, and the version to
+  /// play instead. Null where there is nothing to tell.
+  version: Version | null;
+}
+
+/// What Omoio says of one console's version of a toy game. The same list is
+/// behind set-up, the catalogue, the pages and the import warning.
+export interface Version {
+  /// The version to play.
+  pick: boolean;
+  /// For its tile in the catalogue, or empty.
+  badge: string;
+  tone: string;
+  /// What it is known to do wrong, or empty.
+  problem: string;
+  /// Why it is the one to play, or which one is. May be empty.
+  says: string;
 }
 
 /// "Played in Omoio" and what was seen, for a game on Omoio's own short
@@ -1008,6 +1025,18 @@ export function finishSetup(): Promise<void> {
   return invoke("finish_setup");
 }
 
+/// A toy game set-up can be answered with, and the version to play.
+export interface ToyVersion {
+  name: string;
+  console: Console;
+  console_name: string;
+  why: string;
+}
+
+export function toyVersions(): Promise<ToyVersion[]> {
+  return invoke("toy_versions");
+}
+
 export interface PendingUpdate {
   title_id: string;
   title: string;
@@ -1070,9 +1099,9 @@ export interface Listing {
   /// For a game played in Omoio, what its card and page say beside `status`,
   /// which stays the list's own. Null for any other game.
   tested: Played | null;
-  /// What this version is known to do wrong, and in a few words the version
-  /// that does better.
-  problem: { says: string; badge: string } | null;
+  /// Whether this is the version of a toy game to play. Null for any other
+  /// game.
+  version: Version | null;
 }
 
 export interface CatalogueFilter {
