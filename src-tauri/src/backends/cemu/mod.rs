@@ -62,6 +62,21 @@ fn needs_pro_first(app: &AppHandle, game: &Game) -> bool {
         || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()))
 }
 
+/// Whether only player 1's GamePad may be connected here
+/// (`controllers::GAMEPAD_ONLY`).
+fn gamepad_only(app: &AppHandle, game: &Game) -> bool {
+    controllers::gamepad_only(&game.title, title_id_for(app, game).as_deref())
+}
+
+/// The player with the GamePad in this game, counted from 0, or none. A choice
+/// made before a game was known to take only the GamePad no longer counts.
+fn gamepad_in(app: &AppHandle, game: &Game) -> Option<usize> {
+    if gamepad_only(app, game) {
+        return Some(0);
+    }
+    controllers::gamepad_player(gamepad_choice(app, game).as_deref(), needs_pro_first(app, game))
+}
+
 fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched, String> {
     let exe = exe_path(app)?;
     if !exe.is_file() {
@@ -72,26 +87,16 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     }
     let pro = needs_pro_first(app, game);
     let chosen = gamepad_choice(app, game);
-    let gamepad = controllers::gamepad_player(chosen.as_deref(), pro);
-    let _ = controllers::seat(app, gamepad, pro);
-    // Cemu gives each Pro Controller the first WPAD channel free, in the
-    // order of its files (`InputManager::set_controller`,
-    // src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
-    // player 1 is a Pro Controller and on channel 0 when they have the
-    // GamePad. Unless told otherwise Trap Team is the one game where it is
-    // 1, and the one where a second player's buttons were reported dead
-    // (Discord, Zero and Spruceee); written down so a report says which way
-    // the game started.
+    let alone = gamepad_only(app, game);
+    let gamepad = gamepad_in(app, game);
+    let seated = match controllers::seat(app, gamepad, pro, alone) {
+        Ok(connected) => controllers::seats_told(gamepad, connected),
+        Err(why) => format!("the players as Cemu had them, since they couldn't be seated: {why}"),
+    };
     crate::omoio_log::line(&format!(
-        "Cemu: {} starts with {}{}",
+        "Cemu: {} starts with {seated}{}",
         game.title,
-        match gamepad {
-            Some(0) => "player 1 on the GamePad, player 2 on WPAD channel 0".to_string(),
-            Some(1) => "player 1 on WPAD channel 0, player 2 on the GamePad".to_string(),
-            Some(other) => format!("players 1 and 2 on WPAD channels 0 and 1, player {} on the GamePad", other + 1),
-            None => "players 1 and 2 on WPAD channels 0 and 1, nobody on the GamePad".to_string(),
-        },
-        if chosen.is_some() { ", as chosen for this game" } else { "" }
+        if chosen.is_some() && !alone { ", as chosen for this game" } else { "" }
     ));
     // The game's own folder or .wua, so Cemu reads its meta and starts it
     // as a proper title rather than in the standalone mode it keeps for
@@ -1659,7 +1664,11 @@ impl super::EmulatorBackend for Cemu {
     fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<crate::core::game_settings::GameSettings, String> {
         let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
         let mut options = game_profile::options();
-        options.push(gamepad_option());
+        // Nobody else can have the GamePad where it is the only controller.
+        let one_player = gamepad_only(app, game);
+        if !one_player {
+            options.push(gamepad_option());
+        }
         options.push(mouse_aim_option());
         options.push(vsync_option());
         let mut chosen = game_profile::read(&install_dir(app)?, &title_id);
@@ -1670,7 +1679,7 @@ impl super::EmulatorBackend for Cemu {
         if let Some(vsync) = own.vsyncs.get(&game.title_id) {
             chosen.insert(VSYNC.to_string(), vsync.clone());
         }
-        if let Some(player) = own.gamepads.get(&game.title_id) {
+        if let Some(player) = own.gamepads.get(&game.title_id).filter(|_| !one_player) {
             chosen.insert(GAMEPAD.to_string(), player.clone());
         }
         Ok(crate::core::game_settings::GameSettings {
@@ -1901,14 +1910,18 @@ impl super::EmulatorBackend for Cemu {
 
     fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
         checks_pads(detect_version(app).as_deref())?;
+        if way == Way::Two && gamepad_only(app, game) {
+            return Err("Skylanders Giants closes on the Wii U when a second controller is connected. \
+                        Choose Take turns, or play the PS3 version together."
+                .to_string());
+        }
         // A disc image Cemu has never run has no id Omoio knows yet, and so
         // nothing to look for in Cemu.
         if let Some(id) = title_id_for(app, game) {
             controllers::taken_in_cemu(app, &id, way)?;
         }
         super::friend::can_pass(app, &game.title_id, way)?;
-        let gamepad = controllers::gamepad_player(gamepad_choice(app, game).as_deref(), needs_pro_first(app, game));
-        Ok(Seat { plays_with: controllers::friend_plays_with(way, gamepad) })
+        Ok(Seat { plays_with: controllers::friend_plays_with(way, gamepad_in(app, game)) })
     }
 
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {

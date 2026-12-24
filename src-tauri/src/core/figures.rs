@@ -261,7 +261,13 @@ pub fn versions(consoles: &[Console]) -> String {
 /// but for a version nobody has tried it in, whose page says so.
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
     if is_skylanders(title) && menu_untried(console, title) {
-        return Some("Nobody has tested the portal menu in this version yet. Tell us how it goes.".to_string());
+        let untried = "Nobody has tested the portal menu in this version yet. Tell us how it goes.";
+        // Cemu gets the GamePad alone in it (cemu/controllers.rs, `GAMEPAD_ONLY`).
+        return Some(if (console, game_from_title(title)) == (Console::WiiU, Some(Game::Giants)) {
+            format!("{untried} Only player 1 can play it on the Wii U for now. Two can play the PS3 version.")
+        } else {
+            untried.to_string()
+        });
     }
     let elsewhere = portal_menu_elsewhere(console, title)?;
     Some(if elsewhere.is_empty() {
@@ -1385,8 +1391,14 @@ mod tests {
             Some("The portal menu doesn't work in this game yet.")
         );
         assert_eq!(portal_menu_note(Console::WiiU, "Skylanders SuperChargers"), None);
+        assert_eq!(
+            portal_menu_note(Console::WiiU, "Skylanders: Giants").as_deref(),
+            Some(
+                "Nobody has tested the portal menu in this version yet. Tell us how it goes. \
+                 Only player 1 can play it on the Wii U for now. Two can play the PS3 version."
+            )
+        );
         for (console, title) in [
-            (Console::WiiU, "Skylanders: Giants"),
             (Console::WiiU, "Skylanders Spyro's Adventure"),
             (Console::Wii, "Skylanders Giants"),
         ] {
