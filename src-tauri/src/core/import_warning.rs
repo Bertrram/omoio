@@ -173,9 +173,9 @@ pub struct Warning {
 /// playing well. `None` when none of these: it plays well, has been played
 /// in Omoio, or nobody has rated it.
 pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
-    let recommended = which_version::version(game.console, &game.title_id, &game.title)
-        .filter(|version| !version.pick)
-        .map(|version| version.says)
+    let recommended = which_version::advice(game.console, &game.title_id, &game.title)
+        .filter(|advice| !advice.pick)
+        .map(|advice| advice.says)
         .unwrap_or_default();
     let portal = portal_warning(game, &recommended);
     let rated = rated(game, lists);

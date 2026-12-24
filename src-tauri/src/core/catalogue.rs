@@ -8,7 +8,7 @@ use crate::core::console::{Console, Features};
 use crate::core::figures::{has_portal_menu, is_skylanders, portal_menu_note};
 use crate::core::tested::{played, Played};
 use crate::core::toys::{self, Toy};
-use crate::core::which_version::{self, Version};
+use crate::core::which_version::{self, Advice};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -97,7 +97,7 @@ pub struct Listing {
     pub tested: Option<Played>,
     /// For a game played with a toy, whether this is the version to play,
     /// and what it is known to do wrong, whatever its list rates it.
-    pub version: Option<Version>,
+    pub advice: Option<Advice>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -334,9 +334,9 @@ fn listing_of(mut entries: Vec<Entry>) -> Listing {
     let toy_menu = toy.map(|(toy, entry)| toys::has_menu(toy, entry.console, &entry.title_id, &entry.name));
     let toy_note = toy.and_then(|(_, entry)| toys::page_note(entry.console, &entry.title_id, &entry.name));
 
-    let version = entries
+    let advice = entries
         .iter()
-        .find_map(|entry| which_version::version(entry.console, &entry.title_id, &entry.name));
+        .find_map(|entry| which_version::advice(entry.console, &entry.title_id, &entry.name));
 
     let first = &entries[0];
     Listing {
@@ -359,7 +359,7 @@ fn listing_of(mut entries: Vec<Entry>) -> Listing {
         toy_menu,
         toy_note,
         tested: played(first.console, &first.name),
-        version,
+        advice,
     }
 }
 
@@ -520,14 +520,14 @@ mod tests {
             ps3("BLES02055", "Skylanders Trap Team", "EU", "warn"),
             titled(Console::Wii, "SSPP52", "Skylanders: Spyro's Adventure", vec!["EU"], "go"),
         ]);
-        let version = |console: Console, name: &str| {
-            listings.iter().find(|l| l.console == console && l.name == name).unwrap().version.clone().unwrap()
+        let advice = |console: Console, name: &str| {
+            listings.iter().find(|l| l.console == console && l.name == name).unwrap().advice.clone().unwrap()
         };
-        let on_ps3 = version(Console::Ps3, "Skylanders: Spyro's Adventure");
+        let on_ps3 = advice(Console::Ps3, "Skylanders: Spyro's Adventure");
         assert_eq!(on_ps3.badge, "Runs better on Wii");
         assert!(on_ps3.problem.contains("freeze"));
-        assert!(version(Console::Wii, "Skylanders: Spyro's Adventure").pick);
-        assert_eq!(version(Console::Ps3, "Skylanders Trap Team").badge, "Runs better on Wii U");
+        assert!(advice(Console::Wii, "Skylanders: Spyro's Adventure").pick);
+        assert_eq!(advice(Console::Ps3, "Skylanders Trap Team").badge, "Runs better on Wii U");
     }
 
     #[test]

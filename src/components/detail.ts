@@ -26,9 +26,9 @@ import {
   CONSOLE_SHORT,
   EMULATOR_OF,
   type Game,
+  type Advice,
   type Played,
   type Toy,
-  type Version,
 } from "../api";
 import { addListing } from "./addListing";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
@@ -105,8 +105,8 @@ function markedNote(label: string, tone: string, says: string): HTMLElement {
 
 /// What a toy game's version is known to do wrong, and whether it is the one
 /// to play. The same on a library game's page and a catalogue listing's.
-function versionNotes({ pick, badge, tone, problem, says }: Version): HTMLElement[] {
-  const plain = (text: string) => {
+function adviceNotes({ pick, badge, tone, problem, says }: Advice): HTMLElement[] {
+  const plain = (text: string): HTMLElement => {
     const note = document.createElement("div");
     note.className = "note plain";
     note.textContent = text;
@@ -735,8 +735,8 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   if (offers.compatibility) void showCompat();
   // Said whether or not the page shows a rating. Only RPCS3's shows here, so
   // a Wii U game played in Omoio has this line on its own.
-  if (game.version) {
-    compat.after(...versionNotes(game.version));
+  if (game.advice) {
+    compat.after(...adviceNotes(game.advice));
     runs.classList.remove("gone");
   }
   if (game.tested) {
@@ -888,7 +888,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   badge.textContent = listing.status.label || "No result";
   badge.className = `status ${listing.status.tone || "mute"}`;
   compatNote.textContent = listing.status.explanation || "Nobody has reported on this game yet.";
-  if (listing.version) compatNote.after(...versionNotes(listing.version));
+  if (listing.advice) compatNote.after(...adviceNotes(listing.advice));
   if (listing.tested) compatNote.after(playedNote(listing.tested));
   const menuNote = listing.portal_note ?? listing.toy_note;
   if (menuNote) {

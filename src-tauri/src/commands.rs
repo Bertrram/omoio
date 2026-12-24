@@ -813,7 +813,7 @@ fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::c
         toy_note: crate::core::toys::page_note(game.console, &game.title_id, &game.title),
         figure_pictures: crate::figure_pictures::offered(features, game.console, &game.title_id, &game.title),
         tested: crate::core::tested::played(game.console, &game.title),
-        version: crate::core::which_version::of_owned(game.console, &game.title_id, &game.title, own_portal),
+        advice: crate::core::which_version::of_owned(game.console, &game.title_id, &game.title, own_portal),
         friend: crate::core::coop::shown::with_friend(game.console, &game.title, portal_menu),
         game,
     }

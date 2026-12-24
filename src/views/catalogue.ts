@@ -61,12 +61,12 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
     // A menu that is offered and still has a note is one nobody has tested.
     const mark = !works
       ? tag("badge warn", "Not in Omoio yet")
-      : listing.version?.badge
-        ? tag(`badge ${listing.version.tone}`, listing.version.badge)
+      : listing.advice?.badge
+        ? tag(`badge ${listing.advice.tone}`, listing.advice.badge)
         : menuNote
           ? tag("badge", "Not tested yet")
           : tag("badge go", "Works in Omoio");
-    const why = works && listing.version?.badge ? listing.version.problem || listing.version.says : menuNote;
+    const why = works && listing.advice?.badge ? listing.advice.problem || listing.advice.says : menuNote;
     if (why) mark.title = why;
     card.querySelector<HTMLElement>(".art")!.appendChild(mark);
   }

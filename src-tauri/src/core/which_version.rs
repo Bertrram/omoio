@@ -129,7 +129,7 @@ impl Pick {
 
 /// What to say of one version of a game.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Version {
+pub struct Advice {
     /// The version to play.
     pub pick: bool,
     /// For the game's tile in the catalogue. Empty where only its menu has
@@ -144,11 +144,11 @@ pub struct Version {
 }
 
 /// `None` for a game that isn't in the list.
-pub fn version(console: Console, title_id: &str, title: &str) -> Option<Version> {
+pub fn advice(console: Console, title_id: &str, title: &str) -> Option<Advice> {
     let pick = PICKS.iter().find(|pick| pick.is(console, title_id, title))?;
     let problem = problems::known(console, title).map_or("", |known| known.says);
     if pick.console == console {
-        return Some(Version {
+        return Some(Advice {
             pick: true,
             badge: "Recommended".to_string(),
             tone: if pick.tried && problem.is_empty() { "go" } else { "" },
@@ -158,7 +158,7 @@ pub fn version(console: Console, title_id: &str, title: &str) -> Option<Version>
     }
     let other = pick.console.short();
     let recommends = format!("Omoio recommends the {other} version.");
-    Some(Version {
+    Some(Advice {
         pick: false,
         badge: if problem.is_empty() { String::new() } else { format!("Runs better on {other}") },
         tone: if problem.is_empty() { "" } else { "warn" },
@@ -175,16 +175,16 @@ pub fn version(console: Console, title_id: &str, title: &str) -> Option<Version>
 /// The same for a game in the library, where somebody with a good version
 /// has nothing to be told. Playing on a portal of your own, only the fault is
 /// left: the advice is about Omoio's menu too.
-pub fn of_owned(console: Console, title_id: &str, title: &str, own_portal: bool) -> Option<Version> {
-    let mut version = version(console, title_id, title)?;
+pub fn of_owned(console: Console, title_id: &str, title: &str, own_portal: bool) -> Option<Advice> {
+    let mut advice = advice(console, title_id, title)?;
     let toy = PICKS.iter().find(|pick| pick.is(console, title_id, title))?.toy;
     let good = has_menu(toy, console, title_id, title)
         && !(toy == Toy::Skylanders && menu_untried(console, title))
-        && version.problem.is_empty();
-    if version.pick || own_portal || good {
-        version.says.clear();
+        && advice.problem.is_empty();
+    if advice.pick || own_portal || good {
+        advice.says.clear();
     }
-    (!version.says.is_empty() || !version.problem.is_empty()).then_some(version)
+    (!advice.says.is_empty() || !advice.problem.is_empty()).then_some(advice)
 }
 
 /// One game in set-up's list.
@@ -221,8 +221,8 @@ mod tests {
         }
     }
 
-    fn known(console: Console, title: &str) -> Version {
-        version(console, "", title).unwrap_or_else(|| panic!("{title}"))
+    fn known(console: Console, title: &str) -> Advice {
+        advice(console, "", title).unwrap_or_else(|| panic!("{title}"))
     }
 
     #[test]
@@ -286,8 +286,8 @@ mod tests {
     #[test]
     fn only_a_version_played_and_without_a_fault_is_green() {
         let badge = |console, title| {
-            let version = known(console, title);
-            (version.badge, version.tone)
+            let advice = known(console, title);
+            (advice.badge, advice.tone)
         };
         assert_eq!(badge(Wii, "Skylanders: Spyro's Adventure"), ("Recommended".into(), "go"));
         assert_eq!(badge(Ps3, "Skylanders Giants"), ("Recommended".into(), ""), "it can get stuck");
@@ -300,7 +300,7 @@ mod tests {
     fn a_version_without_the_menu_is_only_told_which_one_to_play() {
         assert_eq!(known(Wii, "Skylanders Trap Team").says, "Omoio recommends the Wii U version.");
         assert_eq!(known(WiiU, "LEGO\u{ae} DIMENSIONS\u{2122}").says, "Omoio recommends the PS3 version.");
-        assert_eq!(version(WiiU, "00050000101AC900", "").unwrap().says, "Omoio recommends the PS3 version.");
+        assert_eq!(advice(WiiU, "00050000101AC900", "").unwrap().says, "Omoio recommends the PS3 version.");
     }
 
     #[test]
@@ -316,7 +316,7 @@ mod tests {
             (WiiU, "Mario Kart 8"),
             (Ps3, ""),
         ] {
-            assert_eq!(version(console, "", title), None, "{title}");
+            assert_eq!(advice(console, "", title), None, "{title}");
         }
     }
 

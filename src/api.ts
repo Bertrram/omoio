@@ -145,12 +145,12 @@ export interface Game {
   tested: Played | null;
   /// What this version of a toy game is known to do wrong, and the version to
   /// play instead. Null where there is nothing to tell.
-  version: Version | null;
+  advice: Advice | null;
 }
 
 /// What Omoio says of one console's version of a toy game. The same list is
 /// behind set-up, the catalogue, the pages and the import warning.
-export interface Version {
+export interface Advice {
   /// The version to play.
   pick: boolean;
   /// For its tile in the catalogue, or empty.
@@ -1101,7 +1101,7 @@ export interface Listing {
   tested: Played | null;
   /// Whether this is the version of a toy game to play. Null for any other
   /// game.
-  version: Version | null;
+  advice: Advice | null;
 }
 
 export interface CatalogueFilter {

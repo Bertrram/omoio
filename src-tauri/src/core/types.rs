@@ -107,7 +107,7 @@ pub struct GameEntry {
     pub tested: Option<crate::core::tested::Played>,
     /// What this version of a toy game is known to do wrong, and the version
     /// to play instead (`which_version::of_owned`).
-    pub version: Option<crate::core::which_version::Version>,
+    pub advice: Option<crate::core::which_version::Advice>,
 }
 
 #[derive(Clone, Serialize)]
