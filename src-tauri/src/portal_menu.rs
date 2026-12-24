@@ -1652,7 +1652,9 @@ pub fn watch(app: AppHandle, pid: u32) {
                 owner if owner == pid || owner == std::process::id() => Front::Ours,
                 _ => Front::Other,
             };
-            if let Some(goes) = beneath.look(Instant::now(), front) {
+            // One the menu isn't in the way of leaves it where it is.
+            let in_the_way = front != Front::Other || overlay::can_be_covered(window, session.window());
+            if let Some(goes) = beneath.look(Instant::now(), if in_the_way { front } else { Front::Nobody }) {
                 stack(&app, goes, window);
             }
             let press = pad_button.look(Instant::now(), pressing.is_some(), front, || showing(&app));
@@ -1873,6 +1875,11 @@ mod tests {
         assert_eq!(look(5_000, Nobody), None);
         assert_eq!(look(5_020, Ours), Some(false));
         assert_eq!(look(5_040, Ours), None);
+        // A browser from the Start menu, which counts as nobody.
+        assert_eq!(look(6_000, Nobody), None);
+        assert_eq!(look(8_000, Nobody), None);
+        assert_eq!(look(8_020, Other), None);
+        assert_eq!(look(8_520, Other), Some(true));
     }
 
     /// Windows notes a key held down as pressed again and again.
