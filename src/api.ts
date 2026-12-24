@@ -1399,9 +1399,15 @@ export function startFigureOver(
   return invoke("start_figure_over", { path, slot, character });
 }
 
-/// The Skylanders to offer to bring back, the best first: the file of each,
-/// or a swapper's two.
-export function lastFigure(): Promise<string[][]> {
+/// A Skylander to offer to bring back: its file or a swapper's two, and the
+/// files of those that were on when it came off.
+export interface LastFigure {
+  files: string[];
+  beside: string[];
+}
+
+/// The Skylanders to offer to bring back, the best first.
+export function lastFigure(): Promise<LastFigure[]> {
   return invoke("last_figure");
 }
 

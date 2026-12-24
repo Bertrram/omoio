@@ -69,10 +69,18 @@ pub fn mark(app: &AppHandle, figures: &mut [portal_menu::Figure]) {
     }
 }
 
-/// The Skylanders the menu may offer to bring back, each by its file or a
-/// swapper's two, the best first (`Portal::last`).
+/// A Skylander the menu may offer to bring back: its file or a swapper's two,
+/// and the files of those that were on when it came off.
+#[derive(Serialize)]
+pub struct LastFigure {
+    files: Vec<String>,
+    beside: Vec<String>,
+}
+
+/// The Skylanders the menu may offer to bring back, the best first
+/// (`Portal::last`).
 #[tauri::command]
-pub fn last_figure(app: AppHandle) -> Vec<Vec<String>> {
+pub fn last_figure(app: AppHandle) -> Vec<LastFigure> {
     let (Some(pid), Ok(data)) = (app.state::<Session>().pid(), data_dir(&app)) else {
         return Vec::new();
     };
@@ -85,8 +93,10 @@ pub fn last_figure(app: AppHandle) -> Vec<Vec<String>> {
             Some((file, id))
         })
         .collect();
-    let found = portal().of(pid).last(&recent);
-    found.into_iter().map(|files| files.iter().map(|file| folder.join(file).to_string_lossy().into_owned()).collect()).collect()
+    let mut portal = portal();
+    let portal = portal.of(pid);
+    let paths = |files: &[String]| -> Vec<String> { files.iter().map(|file| folder.join(file).to_string_lossy().into_owned()).collect() };
+    portal.last(&recent).iter().map(|files| LastFigure { files: paths(files), beside: paths(portal.beside()) }).collect()
 }
 
 // ---- favourites and mixed swappers ----

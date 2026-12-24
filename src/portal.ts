@@ -41,6 +41,7 @@ import {
   type FigureClass,
   type FigureElement,
   type FigureKind,
+  type LastFigure,
   type MadeFigures,
   type Movement,
   type Offer,
@@ -350,8 +351,8 @@ let mine: Figure[] = [];
 /// The swappers the user has put together of two, the last one first.
 let pairs: SwapperPair[] = [];
 /// The Skylanders to offer to bring back, the best first: each by its file
-/// or a swapper's two.
-let lately: string[][] = [];
+/// or a swapper's two, with the files that were on beside it.
+let lately: LastFigure[] = [];
 let offers: Offer[] = [];
 /// Trap Team's villains, which the user has caught and which trap holds each.
 let villainList: Villain[] = [];
@@ -2892,7 +2893,7 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
 /// who plays, so none while one is on.
 function toBringBack(): Figure[] | null {
   if (modes.running()) return null;
-  for (const files of lately) {
+  for (const { files } of lately) {
     const figures = files.map((path) => mine.find((figure) => figure.path === path));
     const there = figures.filter((figure) => figure !== undefined && !follows(figure.class) && !isSavedOn(figure)) as Figure[];
     if (there.length > 0 && there.length === files.length) return there;
@@ -2935,7 +2936,9 @@ function playing(): { slots: number[]; name: string }[] {
 }
 
 /// Swaps the Skylander on the portal for the one that was on last. That one
-/// is the last then, so once more swaps them back.
+/// is the last then, so once more swaps them back. When the one on now stood
+/// beside it, as another player's does, it stays, and so does the other half
+/// of a swapper that only one half came off.
 async function bringBack() {
   if (!(await portalKnown())) return;
   const figures = toBringBack();
@@ -2943,17 +2946,21 @@ async function bringBack() {
   const name = nameOf(figures);
   const picked = zone === "portal";
   const on = playing();
-  let leaving = on[0];
+  const beside = lately.find(({ files }) => files.includes(figures[0].path))?.beside ?? [];
+  let leaving: number[] = on[0]?.slots ?? [];
+  if (on.length === 1 && leaving.some((slot) => beside.includes(slotFiles[slot]?.path ?? ""))) leaving = [];
   if (on.length > 1) {
     const answer = await ask(`Which one makes way for ${name}?`, null, on.map((each) => each.name), "Choose");
     if (answer === null) return;
-    leaving = on[answer];
+    leaving = on[answer].slots;
   }
-  const free = onPortal.filter((held) => !held).length + (leaving?.slots.length ?? 0);
+  const half = figures.length === 1 ? offerOf(figures[0])?.half : null;
+  if (half && leaving.some(halfIn)) leaving = leaving.filter((slot) => halfIn(slot) === half);
+  const free = onPortal.filter((held) => !held).length + leaving.length;
   if (onPortal.length > 0 && free < figures.length) {
     return notify({ kind: "problem", title: free > 0 ? "A swapper needs two free places" : "The portal is full", detail: "Take a figure off first." });
   }
-  for (const slot of leaving?.slots ?? []) {
+  for (const slot of leaving) {
     if (!(await takeOffSlot(slot, onPortal[slot]))) return;
   }
   for (const figure of figures) {
