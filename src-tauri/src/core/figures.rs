@@ -255,6 +255,13 @@ pub fn versions(consoles: &[Console]) -> String {
     }
 }
 
+/// What a two player game's page says while only player 1 can play it here:
+/// Cemu gets the GamePad alone in it (cemu/controllers.rs, `GAMEPAD_ONLY`).
+pub fn one_player_note(console: Console, title: &str) -> Option<&'static str> {
+    (console == Console::WiiU && is_skylanders(title) && game_from_title(title) == Some(Game::Giants))
+        .then_some("Only player 1 can play it on the Wii U for now. Two can play the PS3 version.")
+}
+
 /// The line a Skylanders game's page shows when the portal menu doesn't
 /// work in it: "The portal menu doesn't work in this version yet. It works
 /// in the Wii U version." `None` when the menu works, or there is no portal,
@@ -262,11 +269,9 @@ pub fn versions(consoles: &[Console]) -> String {
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
     if is_skylanders(title) && menu_untried(console, title) {
         let untried = "Nobody has tested the portal menu in this version yet. Tell us how it goes.";
-        // Cemu gets the GamePad alone in it (cemu/controllers.rs, `GAMEPAD_ONLY`).
-        return Some(if (console, game_from_title(title)) == (Console::WiiU, Some(Game::Giants)) {
-            format!("{untried} Only player 1 can play it on the Wii U for now. Two can play the PS3 version.")
-        } else {
-            untried.to_string()
+        return Some(match one_player_note(console, title) {
+            Some(alone) => format!("{untried} {alone}"),
+            None => untried.to_string(),
         });
     }
     let elsewhere = portal_menu_elsewhere(console, title)?;

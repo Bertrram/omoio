@@ -22,7 +22,7 @@
 //! player puts there: Omoio never touches a driver.
 
 use crate::core::console::{Console, Features};
-use crate::core::figures::is_skylanders;
+use crate::core::figures::{is_skylanders, one_player_note};
 use crate::core::game_settings::{Chosen, GameSettings, Setting};
 use crate::core::library::Game;
 use crate::core::settings::Settings;
@@ -34,9 +34,14 @@ const KEY: &str = "Controls\nPortal";
 const OWN: &str = "My own portal";
 const CHOICES: [&str; 2] = ["Omoio's portal", OWN];
 
-/// What the game's page and the menu's key say while a game is on it.
+/// What the menu's key says while a game is on it, and its page (`page_note`).
 pub const NOTE: &str =
     "This game uses your own portal, so the portal menu is off. Put your figures on the portal, or change Portal in this game's settings.";
+
+/// `NOTE` on the game's page, with who can play it where that isn't everyone.
+pub fn page_note(console: Console, title: &str) -> String {
+    one_player_note(console, title).map_or(NOTE.to_string(), |alone| format!("{NOTE} {alone}"))
+}
 
 /// Whether the running game was started on the player's own portal. The
 /// choice can change while a game runs, and the emulator read it as it
@@ -127,6 +132,13 @@ pub fn keep(app: &AppHandle, title_id: &str, choice: Option<String>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_for_one_player_says_so_on_the_players_own_portal_too() {
+        assert!(page_note(Console::WiiU, "Skylanders: Giants").contains("Only player 1 can play it"));
+        assert_eq!(page_note(Console::Ps3, "Skylanders: Giants"), NOTE);
+        assert_eq!(page_note(Console::WiiU, "Skylanders SWAP Force"), NOTE);
+    }
 
     #[test]
     fn the_choice_never_reaches_the_emulator() {
