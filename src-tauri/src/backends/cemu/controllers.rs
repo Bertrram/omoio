@@ -781,7 +781,8 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
     let ids = |device: &str| crate::pads::usb_ids(device);
     let served = friend::served(players);
     let usable = |player: &Player| reader_for(player, &hid, &ids, &served).is_some();
-    let players = stand_in(players, &crate::pads::connected(), &usable);
+    let connected = crate::pads::connected();
+    let players = stand_in(players, &connected, &usable);
     let readers: Vec<Option<Reader>> = players.iter().map(|player| reader_for(player, &hid, &ids, &served)).collect();
     let told: Vec<String> = players
         .iter()
@@ -790,7 +791,10 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
         .filter(|(_, (player, _))| !player.pad.is_none())
         .map(|(at, (player, reader))| {
             let read = reader.as_ref().map_or("nothing Cemu can read".to_string(), |r| r.names(player).0.to_string());
-            format!("player {} {} as {read}", at + 1, player.pad.device)
+            // Which players could press anything at all, for a report that
+            // one of them did nothing in the game.
+            let away = player.pad.waits_to_be_plugged_in() && !connected.iter().any(|pad| pad.device == player.pad.device);
+            format!("player {} {} as {read}{}", at + 1, player.pad.device, if away { ", not plugged in" } else { "" })
         })
         .collect();
     crate::omoio_log::line(&format!("Cemu controllers: {}", told.join("; ")));

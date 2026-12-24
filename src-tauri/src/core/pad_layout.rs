@@ -113,7 +113,7 @@ impl Pad {
 
     /// Whether a player on this is waiting for a pad to be plugged in. No
     /// controller and the keyboard were chosen, and are there already.
-    fn waits_to_be_plugged_in(&self) -> bool {
+    pub fn waits_to_be_plugged_in(&self) -> bool {
         !self.is_none() && !self.is_keyboard() && self.handler != OMOIO
     }
 }
