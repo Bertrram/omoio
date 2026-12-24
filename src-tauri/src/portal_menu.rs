@@ -1185,18 +1185,24 @@ fn open(app: &AppHandle, by: &str) -> Result<(), String> {
 /// What opened the menu, in Omoio's log, when it was a button of Omoio's own.
 const IN_OMOIO: &str = "a button in Omoio";
 
-/// Says in Omoio's log what opened a toy's menu, or why it didn't open: a
-/// report of a menu that never came told neither.
+/// Says in Omoio's log what opened a toy's menu, or why it didn't open. A
+/// press that wasn't answered at all is `watch`'s to say.
 fn open_page(app: &AppHandle, wanted: Page, by: &str) -> Result<(), String> {
     let opened = show_page(app, wanted);
     if let Page::Toy(toy) = wanted {
         let menu = crate::toy_menu::menu_name(toy);
-        crate::omoio_log::line(&match &opened {
-            Ok(()) => format!("The {menu} opened, by {by}"),
-            Err(why) => format!("The {menu} didn't open, by {by}: {why}"),
-        });
+        crate::omoio_log::line(&how_it_opened(menu, by, &opened, note(app)));
     }
     opened
+}
+
+/// `note` is what the window shows in place of the menu, if it does.
+fn how_it_opened(menu: &str, by: &str, opened: &Result<(), String>, note: Option<String>) -> String {
+    match (opened, note) {
+        (Err(why), _) => format!("The {menu} didn't open, by {by}: {why}"),
+        (Ok(()), Some(note)) => format!("Shown in place of the {menu}, by {by}: {note}"),
+        (Ok(()), None) => format!("The {menu} opened, by {by}"),
+    }
 }
 
 fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
@@ -1387,7 +1393,17 @@ pub fn hears(page: &str, menu_up: bool) -> bool {
 /// Picture there is none to put a figure in, and the presses would go to Big
 /// Picture's own page, with Quit game on it, too.
 fn answers(menu_up: bool, waiting: bool, in_front: bool) -> bool {
-    menu_up || (!waiting && in_front)
+    unanswered(menu_up, waiting, in_front).is_none()
+}
+
+/// Why the menu's button does nothing, for Omoio's log.
+fn unanswered(menu_up: bool, waiting: bool, in_front: bool) -> Option<&'static str> {
+    match (menu_up, waiting, in_front) {
+        (true, ..) => None,
+        (_, true, _) => Some("the game waits behind Big Picture"),
+        (.., false) => Some("another program is in front of the game"),
+        _ => None,
+    }
 }
 
 /// While a game played with a toy runs, a Skylanders game or another, the
@@ -1404,6 +1420,10 @@ pub fn watch(app: AppHandle, pid: u32) {
         let mut was = false;
         let mut wanted = button(&app);
         let mut ticks = 0u32;
+        // What the log was last told, so it isn't told the same twenty times
+        // a second, or at every press in another program.
+        let mut told = String::new();
+        let mut ignored = None;
         // Windows keeps its note of a press until asked, so one from before
         // the game started is cleared rather than taken for a press now.
         let mut keys = MenuKeys::default();
@@ -1434,6 +1454,12 @@ pub fn watch(app: AppHandle, pid: u32) {
             if !toy && !crate::coop::is_seated(&app) {
                 return;
             }
+            // A player who presses another button than this one sees no menu.
+            if toy && told != wanted {
+                let menu = crate::toy_menu::menu_name(running_toy(&app));
+                crate::omoio_log::line(&format!("The {menu}'s button on a controller is {wanted}"));
+                told.clone_from(&wanted);
+            }
             // Asked for from the game's page before the game was up. It opens
             // where the button would open it, so a player who went to another
             // program or to Big Picture meanwhile meets it once they are back
@@ -1462,7 +1488,19 @@ pub fn watch(app: AppHandle, pid: u32) {
             // over Omoio or the game, never over a program the player went
             // to. It closes the menu from anywhere, since the menu stays
             // drawn over the screen.
-            let by_pad = now && !was && answers(showing(&app), session.is_hidden(), crate::session::front_is_ours(pid));
+            let pressed = now && !was;
+            let why_not = if pressed {
+                unanswered(showing(&app), session.is_hidden(), crate::session::front_is_ours(pid))
+            } else {
+                None
+            };
+            let by_pad = pressed && why_not.is_none();
+            if pressed && toy {
+                if let Some(why) = why_not.filter(|_| why_not != ignored) {
+                    crate::omoio_log::line(&format!("{wanted} on a controller opened nothing: {why}"));
+                }
+                ignored = why_not;
+            }
             let by_key = ((key && omoio_or_game_in_front(session.window()))
                 || (second && game_or_menu_in_front(&app, session.window())))
                 && answers(showing(&app), session.is_hidden(), true);
@@ -1542,11 +1580,23 @@ mod tests {
     }
 
     #[test]
+    fn the_log_tells_the_menu_from_the_note_in_its_place() {
+        let says = |opened: Result<(), String>, note: Option<&str>| {
+            how_it_opened("portal menu", "Guide on a controller", &opened, note.map(str::to_string))
+        };
+        assert_eq!(says(Ok(()), None), "The portal menu opened, by Guide on a controller");
+        assert_eq!(says(Ok(()), Some("Not here.")), "Shown in place of the portal menu, by Guide on a controller: Not here.");
+        assert_eq!(says(Err("no".into()), Some("Not here.")), "The portal menu didn't open, by Guide on a controller: no");
+    }
+
+    #[test]
     fn the_menu_never_opens_over_big_picture_or_shares_its_presses() {
         assert!(answers(false, false, true), "over the game");
         assert!(!answers(false, false, false), "not over another program");
         assert!(!answers(false, true, true), "not while the game waits behind Big Picture");
         assert!(answers(true, true, false), "one that is up always closes");
+        assert_eq!(unanswered(false, true, true), Some("the game waits behind Big Picture"));
+        assert_eq!(unanswered(false, false, false), Some("another program is in front of the game"));
         for up in [true, false] {
             assert_ne!(hears(LABEL, up), hears("main", up));
         }
