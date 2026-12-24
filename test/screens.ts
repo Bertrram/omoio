@@ -463,6 +463,7 @@ test("Big Picture never says a game has no saves when they couldn't be read", as
   check(!/hasn't saved anything|0 copies/.test(page.textContent!), "it says there are none");
   answer("game_saves", () => [true, [{ made: 1_700_000_000, bytes: 8, saves: 1, automatic: false, replaced: false }], null]);
   page.querySelector<HTMLElement>('[data-key="save:again"]')!.click();
+  check(page.textContent!.includes("Reading…") && !page.textContent!.includes(UNREAD), "the press shows");
   await until(() => page.textContent!.includes("1 copy kept"), "the copies once they can be read");
 });
 

@@ -941,7 +941,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
     draw() {
       const { page, list } = listPage(game.title, "Saved games");
       if (unread) {
-        list.append(row("save:again", "Try again", "", () => void read(), unread));
+        list.append(row("save:again", "Try again", "", again, unread));
         return page;
       }
       if (!saves) {
@@ -1029,6 +1029,15 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       return page;
     },
   };
+
+  /// Goes back to "Reading…", or a second failure would look like a press
+  /// that did nothing.
+  function again(): void {
+    unread = "";
+    saves = null;
+    kit.redraw(screen);
+    void read();
+  }
 
   copiesShown = { titleId: game.title_id, read };
   async function read(): Promise<void> {
