@@ -683,13 +683,96 @@ pub fn back_up(app: &AppHandle, toy: Toy, figure: &Path) {
     }
 }
 
+/// Whether the emulator can put `figure` on. Asked before anything comes off
+/// to make way for it. RPCS3 wants a whole figure in a file it can write to,
+/// and holds that file open against other writers while the figure is on
+/// (`load_figure_path`, rpcs3qt/infinity_dialog.cpp lines 861 to 890 and
+/// rpcs3qt/dimensions_dialog.cpp lines 741 to 759, master b2e52d6). Nothing
+/// is written here.
+fn can_go_on(toy: Toy, figure: &Path) -> Result<(), String> {
+    let (noun, on) = words(toy);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(figure)
+        .map_err(|_| format!("Couldn't open that {noun}'s file. If it is on {on} already, take it off first."))?;
+    let size = file.metadata().map(|file| file.len()).ok();
+    if toy.file_size().is_some_and(|whole| size != Some(whole)) {
+        return Err(format!("That file isn't a whole {noun}. Pick another one."));
+    }
+    Ok(())
+}
+
 /// Before one of the player's figures goes in `place`: that it is one of
-/// their figures for this toy and goes there, and a copy of it kept.
+/// their figures for this toy, goes there and can go on, and a copy of it
+/// kept.
 pub fn before_load(app: &AppHandle, game: &ToyGame, place: usize, figure: &Path) -> Result<(), String> {
     let file = saved(app, game.toy, figure)?;
     goes(game, known(app, game.toy).figure(game.toy, &file), place)?;
+    can_go_on(game.toy, figure)?;
     back_up(app, game.toy, figure);
     Ok(())
+}
+
+/// What a toy's places hold, or why the emulator couldn't say.
+type Places = Result<Vec<String>, String>;
+
+/// Puts a figure in `place` with `put`, taking off what is there first and
+/// giving the game time to hear of it leaving. The emulators' own windows
+/// clear a place and fill it in one go, and find the figure to write to by
+/// its place (RPCS3's `infinity_base::write_block`, Emu/Io/Infinity.cpp, and
+/// `dimensions_toypad::write_block`, Emu/Io/Dimensions.cpp, master b2e52d6),
+/// so a write the game had begun for the one that left would land in the new
+/// one's file. When `put` fails and leaves the place empty, `back` puts what
+/// was there on again.
+fn in_place_of(
+    place: usize,
+    read: impl Fn() -> Places,
+    clear: impl FnOnce() -> Places,
+    put: impl FnOnce() -> Places,
+    back: impl FnOnce(),
+) -> Places {
+    let is_full = |places: &[String]| places.get(place).is_some_and(|name| !name.trim().is_empty());
+    let was_full = is_full(&read()?);
+    if was_full {
+        let left = clear();
+        crate::commands::came_off();
+        if is_full(&left?) {
+            return Err("The figure in that place didn't come off. Try again.".to_string());
+        }
+    }
+    crate::commands::let_the_portal_settle();
+    let put = put();
+    if put.is_err() && was_full && read().is_ok_and(|places| !is_full(&places)) {
+        back();
+    }
+    put
+}
+
+/// `in_place_of` on the running game's toy. What was in `place` is put back
+/// only when Omoio knows its file.
+pub fn put_on(app: &AppHandle, running: &Running, place: usize, figure: impl FnOnce() -> Places) -> Places {
+    let Running { backend, pid, game } = running;
+    let (pid, toy) = (*pid, game.toy);
+    let before = on_toy(pid, |files| files.get(&place).cloned());
+    in_place_of(
+        place,
+        || backend.toy_places(pid, toy),
+        || {
+            let left = backend.toy_remove(pid, toy, place)?;
+            on_toy(pid, |files| read(files, &left));
+            Ok(left)
+        },
+        figure,
+        || {
+            let (Some(file), Ok(dir)) = (before, folder(app, toy)) else {
+                return;
+            };
+            if backend.toy_load(pid, toy, place, &dir.join(&file)).is_ok() {
+                on_toy(pid, |files| put(files, place, file));
+            }
+        },
+    )
 }
 
 /// After a figure went in `place` of the game whose emulator is `pid`:
@@ -1116,6 +1199,64 @@ mod tests {
         assert!(goes(&one, None, 0).is_ok());
         assert!(goes(&one, None, 8).is_ok());
         assert!(goes(&one, None, 9).is_err(), "the base has nine places");
+    }
+
+    #[test]
+    fn a_figure_waits_for_the_one_it_replaces_to_leave() {
+        use std::cell::{Cell, RefCell};
+        let settle = crate::backends::portal_ipc::SETTLE;
+        let base = RefCell::new(vec!["Stitch".to_string(), String::new()]);
+        let left = Cell::new(None);
+        let places = || Ok(base.borrow().clone());
+        let clear = |place: usize| {
+            base.borrow_mut()[place].clear();
+            left.set(Some(std::time::Instant::now()));
+            places()
+        };
+        let put = |place: usize| {
+            assert!(base.borrow()[place].is_empty(), "the old one is off first");
+            assert!(left.get().is_none_or(|left| left.elapsed() >= settle), "and the game has heard");
+            base.borrow_mut()[place] = "Jack Sparrow".to_string();
+            places()
+        };
+        let untouched = || panic!("nothing to put back");
+        assert_eq!(in_place_of(0, places, || clear(0), || put(0), untouched).unwrap(), ["Jack Sparrow", ""]);
+        // An empty place has nothing to take off.
+        let never = || panic!("nothing is there");
+        assert_eq!(in_place_of(1, places, never, || put(1), untouched).unwrap(), ["Jack Sparrow", "Jack Sparrow"]);
+
+        // One that fails leaves the place as it was.
+        let failed = || Err("RPCS3 couldn't make that figure.".to_string());
+        let back = || base.borrow_mut()[0] = "Jack Sparrow".to_string();
+        assert!(in_place_of(0, places, || clear(0), failed, back).is_err());
+        assert_eq!(*base.borrow(), ["Jack Sparrow", "Jack Sparrow"]);
+        // One that is on after all isn't put on over.
+        let half_done = || {
+            base.borrow_mut()[0] = "Stitch".to_string();
+            Err("RPCS3 put up a message.".to_string())
+        };
+        assert!(in_place_of(0, places, || clear(0), half_done, untouched).is_err());
+        // Nothing goes on over one that stays.
+        assert!(in_place_of(0, places, places, || put(0), untouched).is_err());
+        assert_eq!(base.borrow()[0], "Stitch");
+    }
+
+    #[test]
+    fn a_file_the_emulator_would_turn_down_is_known_before_anything_comes_off() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("can-go-on");
+        let file = dir.join("Stitch.bin");
+        std::fs::write(&file, [7u8; 320]).unwrap();
+        assert!(can_go_on(Toy::Infinity, &file).is_ok());
+        assert_eq!(std::fs::read(&file).unwrap(), [7u8; 320]);
+        assert!(can_go_on(Toy::ToyPad, &file).is_err(), "not a tag's size");
+        assert!(can_go_on(Toy::Infinity, &dir.join("gone.bin")).is_err());
+        // As RPCS3 holds one that is on: others may read it, not write to it.
+        const FILE_SHARE_READ: u32 = 1;
+        let on = std::fs::OpenOptions::new().read(true).write(true).share_mode(FILE_SHARE_READ).open(&file).unwrap();
+        assert!(can_go_on(Toy::Infinity, &file).is_err());
+        drop(on);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
