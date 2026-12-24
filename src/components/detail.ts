@@ -771,7 +771,17 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   body.querySelector<HTMLButtonElement>("#detail-remove")!.onclick = async (event) => {
     const remove = event.currentTarget as HTMLButtonElement;
     remove.disabled = true;
-    await removeGame(game.title_id).finally(() => (remove.disabled = false));
+    try {
+      await removeGame(game.title_id);
+    } catch (err) {
+      const says =
+        remove.querySelector<HTMLElement>(".d-row-h") ??
+        remove.querySelector(".d-words")!.appendChild(Object.assign(document.createElement("span"), { className: "d-row-h" }));
+      says.textContent = typeof err === "string" ? err : "Couldn't remove this game from the library.";
+      return;
+    } finally {
+      remove.disabled = false;
+    }
     store.setSelected(null);
     store.setGames(await listGames());
   };
