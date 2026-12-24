@@ -51,6 +51,18 @@ jobs:
           & $usbip list -r 127.0.0.1
           & $usbip attach -r 127.0.0.1 -b 1-1
           & $usbip port
+      - name: Everything about it
+        run: |
+          pnputil /enum-devices /connected | Out-File all.txt
+          "pnputil exit $LASTEXITCODE, lines $((Get-Content all.txt).Count)"
+          Select-String -Path all.txt -Pattern '1430|USBIP' -Context 1,8
+          pnputil /enum-devices /class USB
+          pnputil /enum-devices /class HIDClass
+          "wmi: $(@(Get-CimInstance Win32_PnPEntity).Count) devices"
+          reg query HKLM\SYSTEM\CurrentControlSet\Enum\USB
+          reg query HKLM\SYSTEM\CurrentControlSet\Enum\ROOT
+          Get-ChildItem C:\Windows\INF\setupapi*.log | Format-Table Name, Length, LastWriteTime
+          exit 0
       - name: Windows sees a HID device
         run: .\lab\state.ps1 HidUsb
       - name: libusb can't open it yet
