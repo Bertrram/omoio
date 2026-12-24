@@ -1,26 +1,44 @@
-<p align="center">
-  <img src="Images/Icon/omoio-icon.svg" width="96" alt="Omoio logo">
-</p>
+<p align="center"><img src="Images/Icon/omoio-icon.svg" width="88" alt="Omoio logo"></p>
 <h1 align="center">Omoio</h1>
-<p align="center">Your PS3, Wii U, Wii, GameCube and 3DS games in one library. Press Play and Omoio sets up the emulator for you.</p>
-<p align="center"><a href="https://omoio.app">omoio.app</a> · <a href="https://ko-fi.com/omoio">Support on Ko-fi</a></p>
+<p align="center">Your PS3, Wii U, Wii, GameCube and 3DS games in one library.<br>Press Play and Omoio sets up the emulator for you.</p>
+<p align="center"><b><a href="https://omoio.app">Download for Windows</a></b> · <a href="https://youtu.be/hGOlxon-QVM">Setup guide</a> · <a href="https://discord.gg/ghnAm5CbdP">Discord</a> · <a href="https://ko-fi.com/omoio">Ko-fi</a></p>
 
-[![The Omoio video on YouTube, 1 minute 5 seconds](design/screenshots/video.jpg)](https://youtu.be/UqSZeP9NxYU)
+![Omoio's library, with Skylanders Giants ready to carry on playing](design/screenshots/readme/library.webp)
 
-![The library with 14 games, and Skylanders Giants ready to carry on playing](design/screenshots/library.png)
-<sub>Covers in these pictures come from [RAWG](https://rawg.io).</sub>
+Omoio is a free, open source game library for Windows. You add dumps of games
+you own, and Omoio installs the emulators, sets up your controller and starts
+the game in its own window. If you have Skylanders games, it puts the figures on
+the portal for you, so you don't need the toys or the portal.
 
-Omoio is a game library for Windows. You import the dumps of games you own
-and press Play. Omoio installs the emulator and sets up your controller, then
-starts the game in its own window. It's made for big collections spread across
-systems, the kind that sits on a few drives in a home lab.
+> [!NOTE]
+> Omoio is in early development, so things will break. Tell us on
+> [Discord](https://discord.gg/ghnAm5CbdP) or [open an issue](../../issues).
 
-Omoio is in very early development. PS3 games run through RPCS3, Wii U games
-through Cemu, Wii and GameCube games through Dolphin, and 3DS games through
-Azahar. More systems are planned. Things will break, and feedback is really
-appreciated, so open an issue.
+| [![Watch the Omoio trailer on YouTube](design/screenshots/readme/trailer.webp)](https://youtu.be/UqSZeP9NxYU) | [![Watch the setup guide on YouTube](design/screenshots/readme/guide.webp)](https://youtu.be/hGOlxon-QVM) |
+|---|---|
+| **[The trailer](https://youtu.be/UqSZeP9NxYU)**<br>What Omoio does, in a minute. | **[The setup guide](https://youtu.be/hGOlxon-QVM)**<br>Every step from download to Play, in 4 minutes. |
+
+**On this page:** [What you get](#what-you-get) · [Consoles](#consoles) · [Install](#install) · [Play with a friend](#play-with-a-friend-beta) · [Skylanders](#skylanders) · [Disney Infinity and LEGO Dimensions](#disney-infinity-and-lego-dimensions) · [Q&A](#qa) · [The plan](#the-plan) · [Build](#build)
 
 ## What you get
+
+| ![The portal menu over SWAP Force, with Blast Zone and Boom Jet on the portal](design/screenshots/readme/portal.webp) | ![The Skylanders page, with Horn Blast Whirlwind's level, gold and time played](design/screenshots/readme/figures.webp) |
+|---|---|
+| **A portal menu for Skylanders**<br>Pick any figure with your controller and it goes on the portal. You can mix swappers, too. | **How far each Skylander has come**<br>Level, gold, time played and upgrades, read from the file your game wrote. |
+
+| ![Horn Blast Whirlwind's upgrades, six of nine bought](design/screenshots/readme/upgrades.webp) | ![The One element game mode, which drew Magic](design/screenshots/readme/modes.webp) |
+|---|---|
+| **Every upgrade**<br>What you've bought, what's left and what it costs, with the game's own names and pictures. | **Game modes**<br>Five new ways to play an old Skylanders game, with Skylanders that Omoio draws for you. |
+
+| ![Skylanders Giants' trophies on PS3](design/screenshots/readme/trophies.webp) | ![Big Picture, with Skylanders Giants picked](design/screenshots/readme/big-picture.webp) |
+|---|---|
+| **PS3 trophies**<br>The ones you have and the ones you don't. A hidden one stays secret until you press it. | **Big Picture**<br>Your library on a TV, with a controller. View and Menu together take you out of a game and back in. |
+
+<sub>Covers come from [RAWG](https://rawg.io). Pictures of figures, upgrades and trophies are read from your own copy of the game. Omoio doesn't come with them.</sub>
+
+<details>
+<summary>Everything else Omoio does</summary>
+<br>
 
 - One library for every system. Import a folder, a zip or 7z file, or scan a
   whole drive at once.
@@ -32,6 +50,8 @@ appreciated, so open an issue.
   Skylanders portal menu and plays Trap Team's portal speaker.
 - One controller layout for every emulator, set by pressing the buttons, for up
   to four players.
+- Big Picture for a TV and a controller, with each game's settings, community
+  packs and saves inside it. The game keeps running while you're there.
 - Keyboard and mouse for any player, on every system. W A S D move, the mouse
   buttons attack and the mouse aims, and every key can be changed.
 - A Skylanders portal menu that puts figures, traps, vehicles and crystals on
@@ -87,12 +107,84 @@ appreciated, so open an issue.
   banner for GameCube, the save's banner for Wii and the icon for 3DS), and
   draws a tile when there is none.
 
+</details>
+
+## Consoles
+
+| Console | Emulator | What you can import |
+|---|---|---|
+| **PS3** | RPCS3 | Game folders and .iso. An encrypted .iso needs the .dkey from your own dump beside it |
+| **Wii U** | Cemu | Unpacked folders and .wua. Disc images (.wud, .wux) need your own keys |
+| **Wii, GameCube** | Dolphin | .iso, .rvz, .wbfs, .gcm, .wia, .gcz, .ciso, .tgc and unpacked discs |
+| **3DS** | Azahar | Decrypted .3ds, .cci, .cxi and .cia, and .3dsx homebrew |
+
+Folders can also be in a .zip or .7z, and Omoio can scan a whole drive at once.
+
+## Install
+
+1. Download Omoio from [omoio.app](https://omoio.app) or from
+   [Releases](../../releases), and run it. It doesn't need admin rights.
+2. Pick your consoles. Omoio installs the emulators for them. PS3 games also need
+   Sony's free firmware: Omoio opens Sony's page, and you pick the file you
+   downloaded.
+3. Import your games and press **Play**.
+
+> [!IMPORTANT]
+> Windows may warn you, because the installer isn't code signed yet. Click **More
+> info**, then **Run anyway**.
+
+<details>
+<summary>The Windows warnings, step by step</summary>
+<br>
+
+The installer isn't code signed yet, so Windows may warn you twice.
+
+1. Edge may say the file isn't commonly downloaded. Point at it in the downloads
+   list, open the menu with the three dots and choose **Keep**, then **Show
+   more** and **Keep anyway**.
+2. If Windows shows a blue SmartScreen box when you open the file, click **More
+   info**, then **Run anyway**.
+
+A signing certificate costs money every year, so Omoio doesn't have one yet.
+Download Omoio only from omoio.app or from the releases here. If your antivirus
+names a threat, don't run the file, and open an issue with what it said.
+
+</details>
+
+<details>
+<summary>Updates, and what else gets installed</summary>
+<br>
+
+The emulators need Microsoft's Visual C++ runtime, which Windows doesn't come
+with. If it's missing or too old, Omoio installs it before the first emulator,
+or before a game starts. That one step needs admin rights, so Windows asks
+first.
+
+From 0.2.2 on, Omoio updates itself. It downloads a new version in the
+background and asks before it restarts, never while a game is running. If you
+have an older version, install the newest one once by hand; it keeps your
+library. Automatic updates can be switched off in Settings, for Omoio and for
+the emulators separately.
+
+</details>
+
 ## Play with a friend (beta)
 
-Open a game's page and choose Play with a friend. Omoio gives you a code. Your
-friend chooses Join a friend in their Omoio and types it, and you say yes before
-they get in. Both of you need Omoio 0.5.0 or newer. Only you need the game and
-the emulator.
+![Skylanders Spyro's Adventure on your PC and on your friend's PC](design/screenshots/readme/friend.webp)
+
+Your friend sees and hears the game on their own PC and plays with their own
+controller. It works in PS3, Wii U and Wii games, and only you need the game.
+
+1. Open a game's page and choose **Play with a friend**. You get a code.
+2. Your friend chooses **Join a friend** in their Omoio and types it.
+3. You say yes, and start the game.
+
+There are no accounts. You both need Omoio 0.5.0 or newer. This is new, and some
+home networks can't connect to each other, so tell us how it goes.
+
+<details>
+<summary>Two players, taking turns, duels and the PS3 driver</summary>
+<br>
 
 - **Two players:** your friend is player 2. This works in games with two players
   on one TV.
@@ -113,55 +205,35 @@ your friend's controller. Omoio downloads its makers' own installer when you
 press the button for it, and Windows asks for your permission. The makers stopped
 updating it in 2023. Your friend doesn't need it, and no other console does.
 
-This is new, so expect rough edges. Some home networks can't connect to each
-other, and Omoio says so when that happens. Tell us how it goes.
-
 What your friend and our server get to see is on the
 [privacy page](https://omoio.app/privacy#friend).
 
-## Big Picture
+</details>
 
-![Big Picture with Skylanders Giants picked](design/screenshots/big-picture.png)
+## Skylanders
 
-Big Picture fills the screen and is made for a TV and a controller, with each
-game's settings, community packs and saves inside it. Press View and Menu together
-during a game to come back to Big Picture while the game keeps running. The same
-two buttons take you back into the game.
-
-## The Skylanders portal
-
-![The portal menu over Skylanders SWAP Force, with a swapper going on the portal](design/screenshots/portal-menu.jpg)
-
-Skylanders games need figures on a portal. Omoio opens a portal menu over the
-game instead, and these games have it so far:
-
-- Skylanders Spyro's Adventure on PS3 and Wii, through RPCS3 and Dolphin, and
-  on Wii U, through Cemu (sold in Japan only, and not tested there yet)
-- Skylanders Giants on PS3, through RPCS3, and on Wii and Wii U, through
-  Dolphin and Cemu (not tested on those two yet)
-- Skylanders SWAP Force on PS3 and Wii U, through RPCS3 and Cemu
-- Skylanders Trap Team on PS3 and Wii U, through RPCS3 and Cemu
-- Skylanders SuperChargers on Wii U, through Cemu
-- Skylanders Imaginators on Wii U, through Cemu
-
-### Which version to play
+Skylanders games need figures on a portal. Omoio opens a menu over the game
+instead: press your controller's home button (Guide, PS or Home), or Insert or
+Tab on the keyboard, pick a character, and it goes on the portal. It keeps what
+it earns.
 
 Most of the games came out on several consoles, and one version usually runs
-better in Omoio than the others.
+better than the others.
 
 | Game | Play this one | The others |
 |---|---|---|
-| Spyro's Adventure | **Wii.** Rated Perfect in Dolphin, and the portal menu works. | PS3: has the menu, but the picture can freeze at random. Wii U: sold in Japan only, and the menu is not tested. |
+| Spyro's Adventure | **Wii.** Rated Perfect in Dolphin, and the portal menu works. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, and the menu is not tested. |
 | Giants | **PS3.** Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures. | Wii and Wii U: have the menu, not tested. |
 | SWAP Force | **Wii U or PS3.** Both tested in Omoio with the portal menu. | Wii: no menu yet. |
-| Trap Team | **Wii U.** Tested in Omoio with the portal menu and its villains. | PS3: the menu works, but the game is unstable, with drops and lag. Wii: no menu yet. |
+| Trap Team | **Wii U.** Tested in Omoio with the portal menu and its villains. | PS3: the menu works, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet. |
 | SuperChargers | **Wii U.** Rated Perfect in Cemu, and the portal menu works. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
 | Imaginators | **Wii U.** Tested in Omoio with the portal menu, Senseis and Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
 
-Tested means that version was played in Omoio. The other ratings come from the
-emulators' own compatibility lists.
+<sub>Tested means that version was played in Omoio. The other ratings come from the emulators' own compatibility lists.</sub>
 
-### Using the menu
+<details>
+<summary>Using the portal menu</summary>
+<br>
 
 During the game, press your controller's home button (Guide, PS or Home), or
 Insert or Tab on the keyboard, and the menu opens. You can pick another button
@@ -200,6 +272,12 @@ In Spyro's Adventure on Wii, the menu works Dolphin's own Skylanders Manager out
 of sight: it puts figures on, takes them off and makes new ones. A figure made
 in Cemu or RPCS3 works in Dolphin too.
 
+</details>
+
+<details>
+<summary>Traps and villains in Trap Team</summary>
+<br>
+
 ![The Villains tab in Trap Team, with 31 of 46 villains caught and Golden Queen in a Rock Hawk trap](design/screenshots/portal-villains.jpg)
 
 In Trap Team, traps go on one at a time, as on a real portal. The Villains tab
@@ -208,8 +286,11 @@ each, and picking a villain puts its trap on. A variant, such as Outlaw Brawl
 and Chain, shows under its own name. Omoio reads the villain from what the game
 saved in the trap. It only reads, and never changes what a game saved.
 
-<!-- A screenshot of the garage in SuperChargers goes here, once it has been
-     played: design/screenshots/portal-garage.jpg -->
+</details>
+
+<details>
+<summary>Vehicles in SuperChargers</summary>
+<br>
 
 In SuperChargers, the Vehicles tab is a garage with a column each for land, sea
 and sky vehicles, your saved ones first. The game uses one vehicle at a time, so
@@ -220,8 +301,11 @@ the mods you bought for it. Trophies have a tab of their own, and traps, items
 and adventure packs from the earlier games come last, each saying what it does
 in this game.
 
-<!-- A screenshot of the Senseis tab in Imaginators goes here, once it has been
-     played: design/screenshots/portal-senseis.jpg -->
+</details>
+
+<details>
+<summary>Senseis and Creation Crystals in Imaginators</summary>
+<br>
 
 In Imaginators, the Imaginators tab holds your Creation Crystals, the one you
 used last first, and choosing one puts it on. Under them is a blank crystal of
@@ -238,6 +322,12 @@ there, and Omoio says so before you import Imaginators. Figures, traps,
 items, vehicles and trophies from the earlier games work too, each saying what
 it does in this game.
 
+</details>
+
+<details>
+<summary>Where the figures' pictures come from</summary>
+<br>
+
 Omoio doesn't come with the figures' pictures. It reads them from your own copy
 of the game when you press Get pictures once on the game's page. In Spyro's
 Adventure on Wii the magic items and adventure packs get pictures too, small
@@ -249,8 +339,13 @@ Dolphin's own DolphinTool for a Wii game. Omoio never decrypts a game itself.
 It says how much room the copy needs for the few minutes it takes. For a PS3 game it reads the game's folder, or for a disc image copies out the few files that hold the pictures. An encrypted PS3 disc image can't give them. A small
 separate program, [omoio-portraits](https://github.com/Bertrram/omoio-portraits), does the reading.
 Omoio downloads it only when you ask and checks it before it runs. The pictures
-stay on your computer, and the screenshots above show them as they look once
-read.
+stay on your computer.
+
+</details>
+
+<details>
+<summary>Where the menu doesn't work yet</summary>
+<br>
 
 In Giants on Wii and Wii U the menu shows Omoio's own drawings, as its pictures
 can't be read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
@@ -259,7 +354,17 @@ supported. In the catalogue, Skylanders games show whether the portal menu works
 in them, and importing one where it doesn't warns you and names the version
 where it does.
 
+</details>
+
 ## Disney Infinity and LEGO Dimensions
+
+On PS3, Disney Infinity 1.0, 2.0 and 3.0 get an Infinity Base menu and LEGO
+Dimensions a Toy Pad menu, laid out as the real ones and opened with the same
+buttons as the portal menu. They aren't on Wii U or Wii yet.
+
+<details>
+<summary>Using the two menus</summary>
+<br>
 
 Disney Infinity and LEGO Dimensions on PS3 get menus of their own, through
 RPCS3: an Infinity Base and a Toy Pad, laid out as the real ones. They open
@@ -286,30 +391,7 @@ Get pictures on the game's page reads the figures' pictures from your own copy
 of Disney Infinity 1.0 or LEGO Dimensions, as it does for Skylanders. The menus
 aren't on Wii U or Wii yet. They are new, so tell us how they go.
 
-## Install
-
-Download Omoio from [omoio.app](https://omoio.app), or download
-`Omoio_x.y.z_x64-setup.exe` from [Releases](../../releases), and run it.
-It doesn't need admin rights. On first start it asks which emulators you want.
-PS3 games also need Sony's free firmware: Omoio opens Sony's download page and
-installs the file you pick.
-
-The emulators need Microsoft's Visual C++ runtime, which Windows doesn't come
-with. If it's missing or too old, Omoio installs it before the first emulator,
-or before a game starts. That one step needs admin rights, so Windows asks
-first.
-
-From 0.2.2 on, Omoio updates itself. It downloads a new version in the
-background and asks before it restarts, never while a game is running. If you
-have an older version, install the newest one once by hand; it keeps your
-library. Automatic updates can be switched off in Settings, for Omoio and for
-the emulators separately.
-
-The installer isn't code signed yet, so Windows may warn you twice.
-Edge may say the file isn't commonly downloaded. Point at it in the downloads
-list, open the menu with the three dots and choose Keep, then Show more and Keep
-anyway. If Windows shows a blue SmartScreen box when you open the file, click
-More info, then Run anyway.
+</details>
 
 ## Q&A
 
@@ -352,18 +434,6 @@ it, and your controllers keep working. Omoio checks
 Dolphin's and Azahar's downloads before it installs them, and keeps both in
 folders of its own, apart from any you already have. It runs them as separate
 programs, and you never have to open any of them.
-
-</details>
-
-<details>
-<summary>Why does Windows warn me about the installer?</summary>
-<br>
-
-SmartScreen warns about programs that aren't code signed, and a signing
-certificate costs money every year, so Omoio doesn't have one yet. The steps
-past the warning are under [Install](#install). Download Omoio only from
-omoio.app or from the releases here. If your antivirus names a threat, don't run
-the file, and open an issue with what it said.
 
 </details>
 
@@ -625,24 +695,6 @@ date.
 - Mac and Linux
 - Downloading games, or helping anyone find them
 
-## The small print
-
-Omoio doesn't come with games and won't help you find any, so bring your own
-dumps of games you own. It doesn't crack anything: Wii U disc images need your
-own keys file, and Cemu does the decrypting, as Dolphin does for Wii discs and RPCS3 for
-an encrypted PS3 disc image with the .dkey that came with it. PS3 firmware comes from Sony's page,
-downloaded by you. Covers come only from RAWG or your own games and saves, and the
-Skylanders, Disney Infinity and LEGO Dimensions pictures only from your own copy of the game. Omoio has
-no connection with Activision, who publish Skylanders, Disney, or the LEGO Group and Warner Bros.,
-who make Disney Infinity and LEGO Dimensions. RPCS3, Cemu, Dolphin and Azahar are separate projects, and all
-credit for the emulation goes to them. RPCS3, Dolphin and Azahar run as their
-official builds. Cemu runs as Omoio's build of Cemu 2.6, which mainly adds a portal server,
-Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker;
-it is under Cemu's licence, the MPL 2.0, with its source on
-[GitHub](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). Emulators
-in Settings shows each emulator's own icon, unchanged, under its project's
-licence; [the notice beside them](src/icons/emulators/NOTICE.md) lists which.
-
 ## Build
 
 Needs Rust, Node 20 or newer, CMake, and the Tauri prerequisites for Windows.
@@ -664,6 +716,24 @@ The installer also needs the key its updates are signed with, in
 Omoio is free and stays free. If it saved you some setup and you want to help,
 you can buy me a coffee on [Ko-fi](https://ko-fi.com/omoio). It goes into
 getting the installer code signed and adding the next emulators.
+
+## The small print
+
+Omoio doesn't come with games and won't help you find any, so bring your own
+dumps of games you own. It doesn't crack anything: Wii U disc images need your
+own keys file, and Cemu does the decrypting, as Dolphin does for Wii discs and RPCS3 for
+an encrypted PS3 disc image with the .dkey that came with it. PS3 firmware comes from Sony's page,
+downloaded by you. Covers come only from RAWG or your own games and saves, and the
+Skylanders, Disney Infinity and LEGO Dimensions pictures only from your own copy of the game. Omoio has
+no connection with Activision, who publish Skylanders, Disney, or the LEGO Group and Warner Bros.,
+who make Disney Infinity and LEGO Dimensions. RPCS3, Cemu, Dolphin and Azahar are separate projects, and all
+credit for the emulation goes to them. RPCS3, Dolphin and Azahar run as their
+official builds. Cemu runs as Omoio's build of Cemu 2.6, which mainly adds a portal server,
+Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker;
+it is under Cemu's licence, the MPL 2.0, with its source on
+[GitHub](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). Emulators
+in Settings shows each emulator's own icon, unchanged, under its project's
+licence; [the notice beside them](src/icons/emulators/NOTICE.md) lists which.
 
 ## Licence
 
