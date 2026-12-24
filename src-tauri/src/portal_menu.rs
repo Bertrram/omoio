@@ -770,7 +770,7 @@ pub(crate) fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: 
 
 /// What tells a figure from every other: the first 16 bytes of its file,
 /// which carry the serial number in all three toys and which no game writes.
-fn serial(figure: &[u8]) -> &[u8] {
+pub(crate) fn serial(figure: &[u8]) -> &[u8] {
     &figure[..figure.len().min(16)]
 }
 

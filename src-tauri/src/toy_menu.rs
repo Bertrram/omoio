@@ -157,16 +157,19 @@ fn sorted_into(size: u64) -> Option<Toy> {
 
 /// What a figure file the player adds is called in its toy's folder: as it
 /// was, but ending in .bin (`EXTENSION`). One that ended in something else
-/// takes the next free name where another figure has that one already.
+/// takes the next free name where another figure has that one already. One
+/// added before is told by its serial number, since a game has written to it.
 pub fn name_in(folder: &Path, from: &Path) -> String {
     let stem = from.file_stem().unwrap_or_default().to_string_lossy();
-    let name = format!("{stem}.{EXTENSION}");
-    let there = folder.join(&name);
-    let is_another = || std::fs::read(from).ok() != std::fs::read(&there).ok();
-    if !is_bin(from) && there.exists() && is_another() {
-        return free_name(&stem, |file| folder.join(file).exists());
+    if is_bin(from) {
+        return format!("{stem}.{EXTENSION}");
     }
-    name
+    let new = std::fs::read(from).unwrap_or_default();
+    let is_it = |there: &Path| std::fs::read(there).is_ok_and(|held| crate::portal_menu::serial(&held) == crate::portal_menu::serial(&new));
+    free_name(&stem, |file| {
+        let there = folder.join(file);
+        there.exists() && !is_it(&there)
+    })
 }
 
 /// A file name for a new figure that isn't taken yet, as a Skylander's is
@@ -1166,6 +1169,15 @@ mod tests {
         std::fs::write(toys.join("Batman.bin"), [1; 180]).unwrap();
         assert_eq!(name_in(&toys, &from("Batman.dump", 1)), "Batman.bin", "added before, so it is there already");
         assert_eq!(name_in(&toys, &from("Batman.dmp", 2)), "Batman 2.bin", "another figure isn't lost");
+        // Both added, and then played: the serial in the first 16 bytes stays.
+        for (file, serial) in [("Batman.bin", 1), ("Batman 2.bin", 2)] {
+            let mut played = [9; 180];
+            played[..16].fill(serial);
+            std::fs::write(toys.join(file), played).unwrap();
+        }
+        assert_eq!(name_in(&toys, &from("Batman.dump", 1)), "Batman.bin", "played since");
+        assert_eq!(name_in(&toys, &from("Batman.dmp", 2)), "Batman 2.bin", "played since");
+        assert_eq!(name_in(&toys, &from("Batman.dmp", 3)), "Batman 3.bin");
         assert_eq!(name_in(&toys, &from("Batman.bin", 2)), "Batman.bin", "one of the same name is kept as before");
         let _ = std::fs::remove_dir_all(&root);
     }
