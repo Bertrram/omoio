@@ -1,16 +1,18 @@
-; An install whose files were deleted by hand, without its uninstaller, still
-; has its keys in the registry. The generated script then offers "Uninstall
-; before installing", which runs an uninstaller that isn't there and ends in
-; "Unable to uninstall" (PageReinstall and PageLeaveReinstall, installer.nsi
-; lines 188 to 381 at tauri-cli-v2.11.4, read 6 November 2026). So before
-; that page, an install that is gone is forgotten: when neither its
-; uninstaller nor its main program is where its keys say, the keys an
-; install writes (lines 682 to 718) are removed as the uninstaller removes
-; them (lines 853 to 879). An install on a drive that isn't there now, such
-; as an external one unplugged, is left alone. The page then finds nothing (lines 217 to 220),
-; the installer goes on as a fresh install, and Windows' list of installed
-; apps loses the dead entry. No file or folder is touched. An install still
-; there, Omoio's own updates (/UPDATE) and a silent install go as before.
+; An install whose uninstaller was deleted by hand, alone or with the rest,
+; still has its keys in the registry. The generated script then offers
+; "Uninstall before installing", which runs an uninstaller that isn't there
+; and ends in "Unable to uninstall" (PageReinstall and PageLeaveReinstall,
+; installer.nsi lines 188 to 381 at tauri-cli-v2.11.4, read 6 November
+; 2026). So before that page, such an install is forgotten: when its
+; uninstaller isn't where its keys say, the keys an install writes (lines
+; 682 to 718) are removed as the uninstaller removes them (lines 853 to
+; 879). An install on a drive that isn't there now, such as an external one
+; unplugged, is left alone. The page then finds nothing (lines 217 to 220),
+; the installer goes on as a fresh install, over what is left in the same
+; folder, which .onInit has read by then, and Windows' list of installed
+; apps loses the dead entry. No file or folder is touched. An install with
+; its uninstaller, Omoio's own updates (/UPDATE) and a silent install go as
+; before.
 ;
 ; Modern UI 2 runs MUI_CUSTOMFUNCTION_GUIINIT from its own .onGUIInit, just
 ; before the first page shows, and the define has to come before the
@@ -39,29 +41,24 @@ Function ForgetGoneInstall
   Push $0
   Push $1
   Push $2
-  Push $3
   ClearErrors
   ${GetOptions} $CMDLINE "/UPDATE" $0
   ${If} ${Errors}
     ReadRegStr $0 SHCTX "${OMOIO_UNINSTKEY}" "UninstallString"
     ReadRegStr $1 SHCTX "${OMOIO_UNINSTKEY}" "InstallLocation"
-    ReadRegStr $2 SHCTX "${OMOIO_UNINSTKEY}" "MainBinaryName"
     ; Both paths are written in quotes (lines 702 and 703).
     ${WordReplace} $0 '"' "" "+" $0
     ${WordReplace} $1 '"' "" "+" $1
-    ${GetRoot} $1 $3
+    ${GetRoot} $1 $2
     ${If} $0 != ""
     ${AndIf} $1 != ""
-    ${AndIf} $2 != ""
-    ${AndIf} ${FileExists} "$3\*.*"
+    ${AndIf} ${FileExists} "$2\*.*"
     ${AndIfNot} ${FileExists} "$0"
-    ${AndIfNot} ${FileExists} "$1\$2"
       DeleteRegKey SHCTX "${OMOIO_UNINSTKEY}"
       DeleteRegKey SHCTX "${OMOIO_MANUPRODUCTKEY}"
       DeleteRegKey /ifempty SHCTX "${OMOIO_MANUKEY}"
     ${EndIf}
   ${EndIf}
-  Pop $3
   Pop $2
   Pop $1
   Pop $0
