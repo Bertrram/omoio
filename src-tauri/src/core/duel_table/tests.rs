@@ -324,7 +324,7 @@ fn every_word_is_read_as_it_was_written_and_nothing_else_is() {
     ];
     let mut words: Vec<Word> = moves.map(|step| Word::Made { id, at: 300, step }).to_vec();
     words.extend([Word::None { id }, Word::Have { id, moves: 9 }]);
-    for game in [Game::Spyro, Game::Giants, Game::SwapForce] {
+    for game in [Game::Spyro, Game::Giants, Game::SwapForce, Game::SuperChargers, Game::Imaginators] {
         words.extend([Format::TwoRandom, Format::OneOfThree].map(|format| Word::Offer { id, game, format }));
     }
     for word in words {
@@ -383,6 +383,6 @@ fn the_page_speaks_the_same() {
     let two = Two::offered(Format::TwoRandom);
     assert_eq!(
         serde_json::to_string(&two.sees(FRIEND)).unwrap(),
-        r#"{"game":"giants","format":"two-random","me":1,"stage":"banning","end":null,"who":null,"round":1,"asked":0,"startedOver":false,"banned":[false,false],"bans":null,"hands":null,"picked":[false,false],"fighters":[null,null],"answers":[null,null],"played":[],"rematch":[false,false],"left":[false,false],"secondsLeft":null}"#
+        r#"{"game":"giants","format":"two-random","me":1,"stage":"banning","end":null,"who":null,"round":1,"asked":0,"startedOver":false,"banned":[false,false],"bans":null,"hands":null,"vehicle":null,"picked":[false,false],"fighters":[null,null],"answers":[null,null],"played":[],"rematch":[false,false],"left":[false,false],"secondsLeft":null}"#
     );
 }

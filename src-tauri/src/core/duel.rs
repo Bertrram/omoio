@@ -1,4 +1,4 @@
-//! A duel: two players in a Skylanders game's own versus mode, with
+//! A duel: two players in a Skylanders game's own versus mode or race, with
 //! Skylanders Omoio lends them, best of three.
 //!
 //! A duel is the two lists of moves its players made, and everything else is
@@ -19,10 +19,11 @@
 //! seeing the roll; and, as the host, start a fight over. Duels are for
 //! friends, and nothing is ranked.
 
-use super::duel_draw::{commitment, hands, seed, Format, Secret, Side, Terms};
+use super::duel_draw::{commitment, hands, seed, vehicle, Format, Secret, Side, Terms};
 use super::figure_data::{Path, SIZE};
 use super::figures::Element;
 use super::loan;
+use super::vehicles::Vehicle;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -141,6 +142,8 @@ pub struct View {
     /// The hands dealt so far, the last one this match's. Empty before the
     /// roll.
     pub hands: Vec<[Vec<u16>; 2]>,
+    /// What both drive in this match, in a game with races.
+    pub vehicle: Option<&'static Vehicle>,
     /// Who has picked for this match, and what, which stays hidden from the
     /// other player until both have.
     pub picked: [bool; 2],
@@ -280,6 +283,7 @@ impl Duel {
             hands: now.roll.as_ref().map_or_else(Vec::new, |(_, hands)| {
                 hands.iter().take(now.round.into()).cloned().collect()
             }),
+            vehicle: now.roll.as_ref().and_then(|(seed, _)| vehicle(&self.terms, seed, now.round)),
             picked: chosen.map(|fighter| fighter.is_some()),
             fighters: Side::BOTH.map(|side| {
                 let hidden = now.phase == Phase::Picking && viewer == Some(side.other());
@@ -311,7 +315,9 @@ impl Duel {
             return None;
         };
         let files = |side, fighter: Fighter| loan::files(fighter.id, fighter.path, seed, round, again, side);
-        Some((Move::Placed { round, again }, [files(Side::Host, host), files(Side::Guest, guest)]))
+        let mut hosts = files(Side::Host, host);
+        hosts.extend(vehicle(&self.terms, seed, round).map(|vehicle| loan::vehicle(vehicle.id, seed, round, again)));
+        Some((Move::Placed { round, again }, [hosts, files(Side::Guest, guest)]))
     }
 
     /// The next duel, once both have asked for it. Its roll is new, bans and
@@ -570,6 +576,30 @@ mod tests {
         assert_eq!(view.played.iter().map(|played| played.winner).collect::<Vec<_>>(), [Host, Host]);
         assert_eq!(duel.act(Host, Move::Placed { round: 3, again: 0 }), Err(Refused::NotNow));
         assert!(duel.loans().is_none());
+    }
+
+    #[test]
+    fn a_race_lends_each_a_skylander_and_both_one_vehicle() {
+        let mut duel = Duel::new([9; 16], Terms::new(Game::SuperChargers, Format::TwoRandom).unwrap());
+        assert_eq!(duel.view(None).vehicle, None, "not before the roll");
+        settle(&mut duel);
+        let mut driven = Vec::new();
+        for round in 1..=2 {
+            if round == 1 {
+                pick(&mut duel, Host, 0);
+                pick(&mut duel, Guest, 0);
+            }
+            let (_, [host, guest]) = duel.loans().unwrap();
+            let shown = duel.view(None).vehicle.unwrap().id;
+            assert_eq!((host.len(), guest.len()), (2, 1));
+            assert_eq!(figure_data::id(&host[1]), shown);
+            assert!(host.iter().chain(&guest).all(|file| is_loan(file)));
+            driven.push(shown);
+            place(&mut duel);
+            say(&mut duel, Guest, Answer::Lost);
+        }
+        assert_ne!(driven[0], driven[1]);
+        assert_eq!(duel.view(None).phase, Phase::Over(Outcome::Won(Host)));
     }
 
     #[test]

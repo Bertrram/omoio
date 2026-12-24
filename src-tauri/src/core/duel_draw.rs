@@ -6,6 +6,7 @@
 //! the way no longer fits its commitment.
 
 use super::figures::{self, Class, Element, Game};
+use super::vehicles::{self, Vehicle, VEHICLES};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -53,10 +54,20 @@ pub struct Terms {
 }
 
 impl Terms {
-    /// `None` for a game with no fights between players on foot: Trap Team
-    /// and later.
+    /// `None` for Trap Team, the one game where two players can't meet: the
+    /// first without the Battle Mode the three before it have (the Skylanders
+    /// wiki's page on it, and Kotaku's review names Story, Arena and Kaos
+    /// modes only, read 24 December 2026).
     pub fn new(game: Game, format: Format) -> Option<Terms> {
-        (game <= Game::SwapForce).then_some(Terms { game, format })
+        (game != Game::TrapTeam).then_some(Terms { game, format })
+    }
+
+    /// Whether two players race instead of fighting. SuperChargers and
+    /// Imaginators have no Battle Mode, and both have races for two on a
+    /// split screen (SuperChargers' manual, page 13, and Activision's
+    /// "Skylanders Imaginators Racing FAQ", read 24 December 2026).
+    fn is_race(&self) -> bool {
+        self.game >= Game::SuperChargers
     }
 
     pub fn game(&self) -> Game {
@@ -131,17 +142,36 @@ pub(super) fn seed(id: &[u8; 16], terms: &Terms, [host, guest]: [&Secret; 2]) ->
 /// Every Skylander a duel in `game` may draw, by id: the ones that came out
 /// up to that game, once each. Variants and new poses are left out, so one
 /// player never gets a Wow Pow the other can't, and a swapper is its top,
-/// lent with its own bottom.
+/// lent with its own bottom. A race has no swappers, whose halves would take
+/// a place each beside the vehicle, and nobody newer: a SuperCharger's
+/// own vehicle goes SuperCharged, and the two share one.
 pub(super) fn pool(game: Game) -> Vec<u16> {
     // 28 is Dark Spyro, a variant with an id of its own.
     let mut ids: Vec<u16> = (0..=32).filter(|&id| id != 28).collect();
     if game >= Game::Giants {
         ids.extend(100..=115);
     }
+    if game == Game::SwapForce {
+        ids.extend(2000..=2015);
+    }
     if game >= Game::SwapForce {
-        ids.extend((2000..=2015).chain(3000..=3015));
+        ids.extend(3000..=3015);
     }
     ids
+}
+
+/// The vehicle both players race match `round` in, or `None` in a game with
+/// fights. They share one, as the portal takes one at a time and the game has
+/// both drive it (Co-Optimus' SuperChargers review: two Skylanders and one
+/// vehicle). Each match has another one. Nintendo's own are left out.
+pub(super) fn vehicle(terms: &Terms, seed: &[u8; 32], round: u8) -> Option<&'static Vehicle> {
+    if !terms.is_race() {
+        return None;
+    }
+    let mut left: Vec<&Vehicle> = VEHICLES.iter().filter(|vehicle| !vehicles::nintendo_only(vehicle.id)).collect();
+    // Other bytes of the seed than the hands are drawn from.
+    let mut stream = Stream(u64::from_le_bytes(seed[8..16].try_into().expect("8 bytes")));
+    (0..round).map(|_| left.remove(stream.below(left.len()))).last()
 }
 
 /// SplitMix64, whose numbers are the same on every PC and in every version.
@@ -292,8 +322,24 @@ mod tests {
     }
 
     #[test]
-    fn only_the_games_with_fights_on_foot_have_duels() {
+    fn every_race_has_a_vehicle_of_its_own_and_no_fight_has_one() {
+        let mut seen = BTreeSet::new();
+        for game in [Game::Spyro, Game::Giants, Game::SwapForce, Game::SuperChargers, Game::Imaginators] {
+            let terms = Terms::new(game, Format::TwoRandom).unwrap();
+            for n in 0..300u32 {
+                let seed: [u8; 32] = Sha256::digest(n.to_le_bytes()).into();
+                let drawn: BTreeSet<u16> = (1..=BEST_OF).filter_map(|round| vehicle(&terms, &seed, round)).map(|one| one.id).collect();
+                assert_eq!(drawn.len(), if terms.is_race() { 3 } else { 0 }, "{game:?}");
+                seen.extend(drawn);
+            }
+        }
+        assert_eq!(seen.len(), 18, "all but Nintendo's two");
+    }
+
+    #[test]
+    fn only_trap_team_has_no_duels() {
         assert_eq!(Terms::new(Game::TrapTeam, Format::TwoRandom), None);
+        assert_eq!([Game::SuperChargers, Game::Imaginators].map(|game| pool(game).len()), [64, 64]);
         assert_eq!([Game::Spyro, Game::Giants, Game::SwapForce].map(|game| pool(game).len()), [32, 48, 80]);
         for id in pool(Game::SwapForce) {
             assert!(figures::element(id).is_some_and(|element| BANNABLE.contains(&element)), "{id}");
@@ -302,7 +348,7 @@ mod tests {
 
     #[test]
     fn every_roll_is_fair() {
-        for game in [Game::Spyro, Game::Giants, Game::SwapForce] {
+        for game in [Game::Spyro, Game::Giants, Game::SwapForce, Game::SuperChargers, Game::Imaginators] {
             for format in [Format::TwoRandom, Format::OneOfThree] {
                 let terms = Terms::new(game, format).unwrap();
                 let mut dealt: BTreeMap<u16, [u32; 2]> = BTreeMap::new();
