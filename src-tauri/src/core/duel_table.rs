@@ -445,6 +445,12 @@ impl Table {
         self.duel.as_ref().is_some_and(|duel| matches!(duel.view(None).phase, Phase::Picking | Phase::Placing | Phase::Fighting))
     }
 
+    /// Which duel this is, since the next may begin while something is still
+    /// done for the last.
+    pub fn id(&self) -> Option<[u8; 16]> {
+        self.duel.as_ref().map(|duel| *duel.id())
+    }
+
     pub fn is_fighting(&self) -> bool {
         self.duel.as_ref().is_some_and(|duel| duel.view(None).phase == Phase::Fighting)
     }

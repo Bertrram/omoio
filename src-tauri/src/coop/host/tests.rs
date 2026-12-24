@@ -856,17 +856,42 @@ fn dueling() -> (Try, Rival) {
     let mut one = Try::playing(Way::Two);
     one.host.about.duels = Some(figures::Game::Giants);
     let mut mia = Rival(Table::new(Side::Guest));
-    press_duel(&mut one, DuelPress::Start(crate::core::duel_draw::Format::TwoRandom)).unwrap();
-    mia.hears(&mut one);
-    let pick = DuelPress::Pick { card: 0, path: crate::core::figure_data::Path::Left };
-    for press in [DuelPress::Ban(0), pick] {
-        press_duel(&mut one, press).unwrap();
-        mia.hears(&mut one);
-        mia.press(&mut one, press);
-    }
-    assert!(!one.state().duel.unwrap().placing);
+    begin_duel(&mut one, &mut mia);
     one.did();
     (one, mia)
+}
+
+fn begin_duel(one: &mut Try, mia: &mut Rival) {
+    press_duel(one, DuelPress::Start(crate::core::duel_draw::Format::TwoRandom)).unwrap();
+    mia.hears(one);
+    let pick = DuelPress::Pick { card: 0, path: crate::core::figure_data::Path::Left };
+    for press in [DuelPress::Ban(0), pick] {
+        press_duel(one, press).unwrap();
+        mia.hears(one);
+        mia.press(one, press);
+    }
+    assert!(!one.state().duel.unwrap().placing);
+}
+
+/// Putting figures on takes seconds, and the next duel can be ready for its
+/// own before the last one's are.
+#[test]
+fn figures_for_a_duel_that_is_over_dont_start_the_next_ones_fight() {
+    for how in [Ok(()), Err("No.".to_string())] {
+        let (mut one, mut mia) = dueling();
+        put_on(&mut one).unwrap();
+        press_duel(&mut one, DuelPress::Leave).unwrap();
+        begin_duel(&mut one, &mut mia);
+        assert_eq!(one.did(), ["lend 2 of Mia", "take back, over true"]);
+        assert_eq!(put_on(&mut one).unwrap_err(), "The last Skylanders are still coming off. Try again in a moment.");
+        one.tell(Told::Lent(how));
+        assert!(!one.host.duel.is_fighting() && one.state().duel.unwrap().said.is_none());
+        assert!(one.did().is_empty());
+        put_on(&mut one).unwrap();
+        assert_eq!(one.did(), ["lend 2 of Mia"]);
+        one.tell(Told::Lent(Ok(())));
+        assert!(one.host.duel.is_fighting());
+    }
 }
 
 #[test]
