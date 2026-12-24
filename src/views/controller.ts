@@ -661,6 +661,13 @@ export async function renderController(): Promise<View> {
     content.append(back);
   }
   content.append(head, status, checked, note);
+  if (view.switch_2) {
+    const unsupported = document.createElement("div");
+    unsupported.className = "note plain";
+    unsupported.textContent =
+      "Your Switch 2 controller is plugged in, but Omoio doesn't support Switch 2 controllers yet. Use another controller or the keyboard and mouse.";
+    content.append(unsupported);
+  }
   const steam = document.createElement("div");
   steam.className = "note plain";
   content.append(steam);

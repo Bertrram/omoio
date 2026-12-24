@@ -368,6 +368,10 @@ fn is_virtual_joystick(vendor: Option<u16>, product: Option<u16>) -> bool {
 /// joystick no hand holds (`is_virtual_joystick`). That one can still be
 /// picked on the Controller screen.
 ///
+/// Nor is a controller made for the Switch 2, which Omoio can't read
+/// (`switch_pro::is_switch_2`). One was "connected but wasnt working at all"
+/// (Discord, ticket 47, 13 November 2026).
+///
 /// Nor is a pad only HID shows (`with_unlisted`) while an XInput
 /// pad is plugged in: DS4Windows and the like read such a pad and stand an
 /// Xbox pad in for it, and gilrs, which may have missed the pad itself,
@@ -383,7 +387,15 @@ pub fn seatable(connected: &[Pad]) -> Vec<Pad> {
 }
 
 fn may_seat(pad: &Seen, xinput: bool) -> bool {
-    !(is_virtual_joystick(pad.vendor, pad.product) || (xinput && pad.hid_only))
+    let switch_2 = pad.vendor.zip(pad.product).is_some_and(|(vendor, product)| crate::switch_pro::is_switch_2(vendor, product));
+    !(switch_2 || is_virtual_joystick(pad.vendor, pad.product) || (xinput && pad.hid_only))
+}
+
+/// Whether a controller made for the Switch 2 is plugged in, so the
+/// Controller screen can say Omoio doesn't support it. Asked of the pad
+/// itself, never of an Xbox pad Steam stands in for it.
+pub fn has_switch_2() -> bool {
+    crate::switch_pro::game_controllers().iter().any(|&(vendor, product)| crate::switch_pro::is_switch_2(vendor, product))
 }
 
 /// What is kept of a DualSense or DualShock 4 between looks, to tell whether
@@ -1217,6 +1229,12 @@ mod tests {
         let mut seen = vec![gilrs_listed("Nintendo Switch Pro Controller", 0, NINTENDO, PRO_CONTROLLER)];
         with_unlisted(&mut seen, &[PRO], |_, _| Vec::new());
         assert_eq!(seen.len(), 1, "listed once");
+    }
+
+    #[test]
+    fn a_switch_2_controller_is_never_seated_by_itself() {
+        assert!(!may_seat(&gilrs_listed("Switch 2 Pro Controller", 0, NINTENDO, 0x2069), false));
+        assert!(may_seat(&gilrs_listed("Nintendo Switch Pro Controller", 0, NINTENDO, PRO_CONTROLLER), true));
     }
 
     #[test]

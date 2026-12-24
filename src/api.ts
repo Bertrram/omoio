@@ -1176,6 +1176,8 @@ export interface ControllerView {
   keyboard: KeyboardChoices;
   /// Game controllers Windows lists while Omoio shows none.
   unread: number;
+  /// A Switch 2 controller is plugged in, which Omoio can't read.
+  switch_2: boolean;
 }
 
 export function controllerView(titleId: string): Promise<ControllerView> {
