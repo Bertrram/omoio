@@ -115,13 +115,15 @@ const SECOND_MENU_KEY: VIRTUAL_KEY = VK_TAB;
 /// the note. The note isn't relied on alone, since another program asking
 /// can take it (`GetAsyncKeyState`, Microsoft's documentation, Remarks). Once
 /// the key has been seen down, nothing counts again until it has been seen
-/// up, so holding it never opens and closes the menu over and over.
+/// up, so holding it never opens and closes the menu over and over. F11 is
+/// read the same way (`session::watch`), every 400 ms, where most taps are
+/// only in the note.
 fn key_went_down(was: bool, down: bool, tapped: bool) -> bool {
     !was && (down || tapped)
 }
 
 /// Reads `key`, remembering in `was` whether it was down.
-fn menu_key_pressed(key: VIRTUAL_KEY, was: &mut bool) -> bool {
+pub(crate) fn menu_key_pressed(key: VIRTUAL_KEY, was: &mut bool) -> bool {
     let state = unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16;
     let down = state & 0x8000 != 0;
     let pressed = key_went_down(*was, down, state & 0x0001 != 0);
@@ -1807,6 +1809,15 @@ mod tests {
         // Let go: nothing, even with a note still there.
         assert!(!key_went_down(true, false, true));
         assert!(!key_went_down(false, false, false));
+    }
+
+    /// Windows notes a key held down as pressed again and again.
+    #[test]
+    fn f11_held_changes_the_picture_once() {
+        let mut was = false;
+        let looks = [(true, true), (true, true), (true, true), (false, true), (false, false), (false, true)];
+        let pressed = looks.map(|(down, tapped)| key_went_down(std::mem::replace(&mut was, down), down, tapped));
+        assert_eq!(pressed, [true, false, false, false, false, true], "and a new tap counts again");
     }
 
     #[test]

@@ -109,23 +109,6 @@ pub fn exists(game: isize) -> bool {
     unsafe { IsWindow(Some(HWND(game as *mut _))) }.as_bool()
 }
 
-/// Asks whether F11 went down since the last time we asked, which is the low
-/// bit of GetAsyncKeyState.
-///
-/// The obvious reading, "is the key down right now", does not work here. We
-/// look every 400ms and a tap lasts around a hundred, so most presses fall
-/// between two looks and are never seen. That is not a rare miss: it means the
-/// only way out of a picture covering the screen is to hold the key down and
-/// hope, which is exactly how it behaved. The low bit is remembered by Windows
-/// until read, so a tap between polls still counts.
-///
-/// The bit is per-process and nothing else here reads this key, so one press
-/// gives exactly one event.
-pub fn fullscreen_key_pressed() -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F11};
-    unsafe { GetAsyncKeyState(VK_F11.0 as i32) as u16 & 0x0001 != 0 }
-}
-
 /// Whether the game or Omoio is the window being used.
 ///
 /// The key is read globally, because the game holds the keyboard and Omoio
