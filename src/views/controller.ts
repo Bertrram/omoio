@@ -784,9 +784,8 @@ export async function renderController(): Promise<View> {
   const save = async () => {
     try {
       await saveController(scope, shownPlayer + 1, pad, buttons);
-      note.textContent = "";
     } catch (err) {
-      note.textContent = typeof err === "string" ? err : "Couldn't save the controller settings.";
+      told = typeof err === "string" ? err : "Couldn't save the controller settings.";
     }
     store.redraw();
   };

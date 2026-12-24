@@ -122,6 +122,21 @@ test("Saving the first players needs no question", async () => {
   check(called.includes("set_up_controller"), "one press saves them");
 });
 
+test("A button that couldn't be saved says why on the page drawn after it", async () => {
+  const page = await controllersPage({ players: [{ pad: PAD, connected: false, buttons: { South: "South", East: "East" }, mouse: 100 }] });
+  answer("save_controller", () => {
+    throw "The settings file is read-only.";
+  });
+  const before = store.redraws;
+  page.querySelector<HTMLButtonElement>('[data-key="place:South"]')!.click();
+  const list = page.querySelector<HTMLSelectElement>(".pad-choose")!;
+  list.value = "East";
+  list.dispatchEvent(new Event("change"));
+  await until(() => store.redraws > before, "the page being drawn again");
+  const again = await controllersPage();
+  check(again.textContent!.includes("The settings file is read-only."), "the reason is on it");
+});
+
 const results: { name: string; failed?: string }[] = [];
 for (const { name, run } of tests) {
   begin();
