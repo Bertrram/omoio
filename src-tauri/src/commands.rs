@@ -1913,8 +1913,8 @@ pub struct ScanResult {
 #[derive(Debug, PartialEq)]
 enum Known {
     New,
-    /// Its files are gone from where they were, or it was only noted from
-    /// the catalogue and never had any.
+    /// Its files are gone from where they were or in the Recycle Bin, or it
+    /// was only noted from the catalogue and never had any.
     Lost,
     Here,
     /// Another game goes by the same id, as Wii U disc images in files of
@@ -1928,7 +1928,7 @@ fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known
         Some(had) if !crate::backends::for_console(had.console).is_some_and(|backend| backend.is_same_game(had, found)) => {
             Known::Another
         }
-        Some(had) if had.is_set_up() && had.path.exists() => Known::Here,
+        Some(had) if had.is_set_up() && had.path.exists() && !crate::import::in_recycle_bin(&had.path) => Known::Here,
         Some(_) => Known::Lost,
     }
 }
@@ -3679,6 +3679,13 @@ mod tests {
         assert_eq!(known("BLES00002"), Known::Lost, "its drive has another letter now");
         assert_eq!(known("BLES00003"), Known::Lost, "noted from the catalogue");
         assert_eq!(known("BLES00004"), Known::New);
+
+        let dir = there.join(format!("omoio-deleted-{}", std::process::id()));
+        let deleted = dir.join("$Recycle.Bin").join("$RABC");
+        std::fs::create_dir_all(&deleted).unwrap();
+        let had = [game("BLES00001", &deleted)];
+        assert_eq!(super::known(had.iter(), &game("BLES00001", &there)), Known::Lost, "an older scan took the deleted copy");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Disc dumpers call every image game.wux, and its id is made of its name.

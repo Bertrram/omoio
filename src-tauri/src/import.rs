@@ -888,7 +888,12 @@ const SCAN_DEPTH: usize = 4;
 /// Windows' own folders at the top of a drive. A deleted game sits whole in
 /// the first until it is emptied, and was taken before the copy the player
 /// kept.
-const NOT_SCANNED: [&str; 2] = ["$RECYCLE.BIN", "System Volume Information"];
+const NOT_SCANNED: [&str; 2] = [RECYCLE_BIN, "System Volume Information"];
+const RECYCLE_BIN: &str = "$RECYCLE.BIN";
+
+pub fn in_recycle_bin(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str().eq_ignore_ascii_case(RECYCLE_BIN))
+}
 
 /// Every dump under a folder, found by walking rather than by asking the user
 /// to point at each one: folders an emulator takes as a game, and files one
