@@ -222,11 +222,12 @@ pub fn recognises(picked: &Path) -> bool {
 
 /// Why RPCS3 couldn't start a disc game from this folder, by the shape
 /// `GetBdvdDir` and `IsValidSfb` look for (Emu/System.cpp, RPCS3/rpcs3
-/// 127867b, read 24 December 2026). One in RPCS3's own dev_hdd0/game it
-/// starts another way, without the disc's file.
+/// 127867b, read 24 December 2026). One in its own dev_hdd0/game it starts
+/// another way, without the disc's file, and its own is the one in the RPCS3
+/// Omoio manages (`rpcs3::install_dir`), not in another the player has.
 fn disc_problem(root: &Path) -> Option<Error> {
     let names: Vec<String> = root.iter().map(|part| part.to_string_lossy().to_ascii_lowercase()).collect();
-    if names.windows(2).any(|pair| pair[0] == "dev_hdd0" && pair[1] == "game") {
+    if names.windows(4).any(|parts| parts == ["omoio", "rpcs3", "dev_hdd0", "game"]) {
         return None;
     }
     let has_disc_file =
@@ -234,12 +235,15 @@ fn disc_problem(root: &Path) -> Option<Error> {
     if root.join("PS3_GAME").join("PARAM.SFO").is_file() {
         return (!has_disc_file(root)).then_some(Error::NoDiscFile);
     }
-    // One game of a disc that holds several, PS3_GM01 and on.
-    let one_of_several = names
-        .last()
-        .and_then(|name| name.strip_prefix("ps3_gm"))
-        .is_some_and(|number| number.len() == 2 && number.bytes().all(|digit| digit.is_ascii_digit()));
+    let one_of_several = names.last().is_some_and(|name| is_one_of_several(name));
     (!(one_of_several && root.parent().is_some_and(has_disc_file))).then_some(Error::InsideTheGame)
+}
+
+/// The folder of one game of a disc that holds several, PS3_GM01 and on.
+fn is_one_of_several(folder: &str) -> bool {
+    let name = folder.to_ascii_lowercase();
+    name.strip_prefix("ps3_gm")
+        .is_some_and(|number| number.len() == 2 && number.bytes().all(|digit| digit.is_ascii_digit()))
 }
 
 /// The title id, name and version a PARAM.SFO gives, and whether it is a
@@ -365,6 +369,38 @@ fn packed_sfo(names: &[String]) -> Option<&str> {
 pub fn identify_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
     let (title_id, title, ..) = read_sfo(&read(packed_sfo(names)?)?).ok()?;
     Some(Imported { console: Console::Ps3, title_id, title })
+}
+
+/// What `disc_problem` will say of an archive's game, by the names inside,
+/// so it is said before the wait for unpacking rather than after it.
+pub fn packed_problem(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Error> {
+    let sfo = packed_sfo(names)?;
+    let (.., disc_game) = read_sfo(&read(sfo)?).ok()?;
+    if !disc_game {
+        return None;
+    }
+    let parts = |name: &str| -> Vec<String> {
+        name.split(['/', '\\']).filter(|part| !part.is_empty()).map(str::to_ascii_lowercase).collect()
+    };
+    let folders = parts(sfo);
+    // PARAM.SFO's own folder, and what holds that one. None when PARAM.SFO is
+    // at the archive's top.
+    let Some((folder, above)) = folders[..folders.len() - 1].split_last() else {
+        return Some(Error::InsideTheGame);
+    };
+    let whole = folder == "ps3_game";
+    if !whole && !is_one_of_several(folder) {
+        return Some(Error::InsideTheGame);
+    }
+    let has_disc_file = names.iter().any(|name| {
+        let name = parts(name);
+        name.split_last().is_some_and(|(file, within)| file == "ps3_disc.sfb" && within == above)
+    });
+    match (has_disc_file, whole) {
+        (true, _) => None,
+        (false, true) => Some(Error::NoDiscFile),
+        (false, false) => Some(Error::InsideTheGame),
+    }
 }
 
 /// Sums what it can and ignores what it cannot read, because a size shown in
@@ -558,9 +594,12 @@ pub(crate) mod tests {
         disc("Alone/PS3_GM01");
         assert_eq!(said("Alone/PS3_GM01"), Err(Error::InsideTheGame));
 
-        // RPCS3's own folder, which it starts without the disc's file.
-        disc("dev_hdd0/game/BCES00141");
-        assert_eq!(said("dev_hdd0/game/BCES00141"), whole());
+        // RPCS3's own folder, which it starts without the disc's file, and
+        // that of another RPCS3, which it doesn't.
+        disc("Omoio/rpcs3/dev_hdd0/game/BCES00141");
+        assert_eq!(said("Omoio/rpcs3/dev_hdd0/game/BCES00141"), whole());
+        disc("RPCS3/dev_hdd0/game/BCES00141");
+        assert_eq!(said("RPCS3/dev_hdd0/game/BCES00141"), Err(Error::InsideTheGame));
     }
 
     #[test]
@@ -695,6 +734,25 @@ pub(crate) mod tests {
         // A PSN title at the top, with Windows separators.
         let read = |name: &str| (name == "PARAM.SFO").then(|| bytes.clone());
         assert!(identify_packed(&names(&["USRDIR\\EBOOT.BIN", "PARAM.SFO"]), &read).is_some());
+    }
+
+    #[test]
+    fn an_archive_rpcs3_could_not_mount_is_told_before_unpacking() {
+        let disc = sfo(&disc_game());
+        let psn = sfo(&[("CATEGORY", "HG"), ("TITLE", "A game"), ("TITLE_ID", "NPEA00243")]);
+        let said = |list: &[&str], bytes: &Vec<u8>| packed_problem(&names(list), &|_: &str| Some(bytes.clone()));
+
+        assert_eq!(said(&["Game/PS3_GAME/PARAM.SFO", "Game/PS3_DISC.SFB"], &disc), None);
+        assert_eq!(said(&["PS3_GAME\\PARAM.SFO", "ps3_disc.sfb"], &disc), None);
+        assert_eq!(said(&["Game/PS3_GAME/PARAM.SFO"], &disc), Some(Error::NoDiscFile));
+        assert_eq!(said(&["Game/PS3_GAME/PARAM.SFO", "PS3_DISC.SFB"], &disc), Some(Error::NoDiscFile), "not beside it");
+        assert_eq!(said(&["My game/PARAM.SFO"], &disc), Some(Error::InsideTheGame));
+        assert_eq!(said(&["PARAM.SFO"], &disc), Some(Error::InsideTheGame));
+        assert_eq!(said(&["PS3_GM01/PARAM.SFO", "PS3_DISC.SFB"], &disc), None);
+        assert_eq!(said(&["PS3_GM01/PARAM.SFO"], &disc), Some(Error::InsideTheGame));
+
+        assert_eq!(said(&["My game/PARAM.SFO"], &psn), None, "an installed game has no disc");
+        assert_eq!(packed_problem(&names(&["PS3_GAME/PARAM.SFO"]), &|_: &str| None), None, "too deep to read");
     }
 
     #[test]

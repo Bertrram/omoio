@@ -594,8 +594,12 @@ fn unpack_archive(
 
     // Unpacking the same archive again would leave a second copy of the
     // whole game behind the replaced library entry.
-    if let Some(game) = crate::backends::identify_packed(&names, &|name| archive::read_small(source, kind, name)) {
+    let read = |name: &str| archive::read_small(source, kind, name);
+    if let Some(game) = crate::backends::identify_packed(&names, &read) {
         there(&game.title_id)?;
+    }
+    if let Some(why) = crate::import::packed_problem(&names, &read) {
+        return Err(why.to_string());
     }
     // The same for a 3DS game, which says it in the start of its one large
     // file.
