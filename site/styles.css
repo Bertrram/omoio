@@ -22,6 +22,8 @@
   --frame-1: #5b9bff;
   --frame-2: #126bfc;
   --frame-3: #0a4bc9;
+  --rim: rgba(255, 255, 255, 0.14);
+  --drop: rgba(0, 0, 0, 0.45);
 
   --sans: "Segoe UI Variable Text", "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -313,8 +315,9 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 .paused .tour-dot.on span::after { animation: none; transform: none; }
 @keyframes tour-fill { from { transform: scaleX(0); } }
 
-.tour-pause {
+.round {
   display: grid;
+  flex: none;
   place-items: center;
   width: 36px;
   height: 36px;
@@ -325,9 +328,10 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
   color: var(--brand);
   cursor: pointer;
 }
-.tour-pause svg { width: 15px; height: 15px; }
-.tour-pause .if-paused, .paused .tour-pause .if-playing { display: none; }
-.paused .tour-pause .if-paused { display: block; }
+.round[hidden] { display: none; }
+.round svg { width: 15px; height: 15px; }
+.round .if-paused, .paused .round .if-playing { display: none; }
+.paused .round .if-paused { display: block; }
 
 .media-text { padding-top: 12px; }
 .media.flip { grid-template-columns: minmax(0, 59fr) minmax(0, 41fr); }
@@ -382,8 +386,108 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
   width: 100%;
   height: auto;
   border-radius: 8px 8px 0 0;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 40px -12px rgb(0 0 0 / 0.45);
+  box-shadow: 0 0 0 1px var(--rim), 0 18px 40px -12px var(--drop);
 }
+
+/* The new things: words across the top, then the pictures as wide as the page. */
+.feature { margin-top: 32px; margin-bottom: 112px; }
+.feature-head {
+  display: grid;
+  grid-template-columns: minmax(0, 41fr) minmax(0, 59fr);
+  gap: 12px 32px;
+  align-items: baseline;
+  margin-bottom: 28px;
+}
+.feature-head h2 { margin: 0; font-size: 32px; line-height: 1.15; }
+.feature-head p {
+  max-width: 36em;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.42;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.beta {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 13px/1 var(--sans);
+  letter-spacing: 0;
+  vertical-align: 0.3em;
+}
+
+.feature figure { margin: 0; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+.pair figcaption {
+  max-width: 38em;
+  margin-top: 14px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.pair figcaption strong { color: var(--ink); font-weight: 600; }
+
+/* One game, seen on two PCs. The videos lie over their first pictures. */
+.windows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.2%;
+  padding: 2.2%;
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--frame-1), transparent 60%),
+    linear-gradient(160deg, var(--frame-2), var(--frame-3));
+}
+.window {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 960 / 524;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--rim), 0 18px 40px -12px var(--drop);
+}
+.window img, .window video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.window video { position: absolute; inset: 0; }
+.window-label {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--glass);
+  color: var(--on-brand);
+  font: 600 14px/1.2 var(--sans);
+}
+.friend-loop figcaption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--soft);
+}
+.duel {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 32px;
+  align-items: center;
+  margin-top: 40px;
+}
+.duel img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.duel h3 { margin: 0; font: 600 20px/1.3 var(--sans); }
+.duel p { max-width: 38em; margin: 10px 0 0; font-size: 16px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
+
+.modes { margin: 20px 0 0; }
+.modes > div { padding: 12px 0; border-top: 1px solid var(--line); }
+.modes dt { font-size: 16px; font-weight: 600; }
+.modes dd { margin: 2px 0 0; font-size: 16px; line-height: 1.45; color: var(--text); }
+/* Two pictures in one frame, the second over the corner of the first. */
+.shot.two { aspect-ratio: 16 / 11; padding: 5.5%; }
+.shot.two img { width: 74%; border-radius: 8px; }
+.shot.two picture + picture img { position: absolute; right: 5.5%; bottom: 7%; }
 
 /* Which version of each game to play, and the plan. */
 .versions, .plan { margin-top: 32px; margin-bottom: 96px; }
@@ -420,9 +524,9 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 .versions td strong { display: block; font-weight: 600; color: var(--brand); }
 
 .plan-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 24px; }
-.plan h3 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); font: 600 17px/1.4 var(--sans); color: var(--ink); }
+.plan h3, .feature .plan-columns h3 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); font: 600 17px/1.4 var(--sans); color: var(--ink); }
 .plan ul { margin: 0; padding: 0; list-style: none; }
-.plan li { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
+.plan li, .plan-columns p { margin: 12px 0 0; font-size: 16px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
 
 .film-text { margin-bottom: 24px; }
 
@@ -623,7 +727,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .pill.quiet:hover { background: var(--surface-hover); }
   .ready .pill.quiet:hover { background: var(--surface-hover); }
   .tour-dot:hover span { background: color-mix(in srgb, var(--brand) 50%, transparent); }
-  .tour-pause:hover { background: var(--surface-hover); }
+  .round:hover { background: var(--surface-hover); }
   .question-list summary:hover { background: var(--surface-hover); }
   .foot-columns a:hover { color: var(--ink); }
   a:hover { text-decoration-color: currentColor; }
@@ -641,7 +745,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
 }
 
 @media (max-width: 960px) {
-  .top-nav .top-link:nth-child(n + 3) { display: none; }
+  .top-nav .top-link:nth-child(n + 4) { display: none; }
 }
 
 @media (max-width: 760px) {
@@ -653,7 +757,15 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .hero h1 { font-size: 32px; }
   .lede { font-size: 18px; }
   .hero .pill { align-self: stretch; width: 100%; }
-  .tour, .media, .film, .versions, .plan { margin-bottom: 64px; }
+  .tour, .media, .film, .versions, .plan, .feature { margin-bottom: 72px; }
+  .feature-head, .pair, .windows, .duel { grid-template-columns: minmax(0, 1fr); }
+  .feature-head { margin-bottom: 20px; }
+  .feature-head h2 { font-size: 27px; }
+  .feature-head p { font-size: 17px; }
+  .pair { gap: 28px; }
+  .windows { gap: 12px; padding: 12px; border-radius: 12px; }
+  .window-label { left: 8px; top: 8px; font-size: 13px; }
+  .duel { gap: 18px; }
   .tour-slide, .media, .media.flip { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .media.flip > :first-child { order: 0; }
   .tour-text { padding: 0; }

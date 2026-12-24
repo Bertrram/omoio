@@ -93,6 +93,74 @@ function startTour() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) setPaused(true);
 }
 
+// One game seen on two PCs, as two silent videos over their first pictures.
+// They load when the section comes near and play only while it is on screen.
+// With reduced motion or data saving on, nothing loads until play is pressed.
+function startFriendLoop() {
+  const loop = document.querySelector(".friend-loop");
+  if (!loop) return;
+  const windows = loop.querySelector(".windows");
+  const button = loop.querySelector(".loop-pause");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let videos = [];
+  let paused = still.matches || Boolean(navigator.connection?.saveData);
+  let onScreen = false;
+
+  function load() {
+    const files = windows.dataset.loop.split(" ");
+    videos = [...windows.querySelectorAll(".window")].map((frame, n) => {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.width = 960;
+      video.height = 524;
+      video.setAttribute("aria-hidden", "true");
+      video.src = files[n];
+      video.addEventListener("ended", startOver);
+      // Shown once it can play, so the picture stays until then.
+      video.addEventListener("canplay", () => {
+        frame.querySelector("picture").after(video);
+        update();
+      }, { once: true });
+      return video;
+    });
+  }
+
+  // Both start over together, so the two windows never drift apart.
+  function startOver() {
+    if (!videos.every((video) => video.ended)) return;
+    for (const video of videos) video.currentTime = 0;
+    update();
+  }
+
+  function update() {
+    const play = onScreen && !paused;
+    loop.classList.toggle("paused", paused);
+    button.setAttribute("aria-label", paused ? "Play the video" : "Pause the video");
+    if (play && !videos.length) load();
+    const ready = videos.length > 0 && videos.every((video) => video.isConnected);
+    for (const video of videos) {
+      if (play && ready) video.play().catch(() => {});
+      else video.pause();
+    }
+  }
+
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    paused = !paused;
+    update();
+  });
+  still.addEventListener("change", () => {
+    if (still.matches) paused = true;
+    update();
+  });
+  new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting;
+    update();
+  }, { rootMargin: "100px" }).observe(windows);
+  update();
+}
+
 // The header gets its own backing once the page scrolls under it.
 function watchScroll() {
   const update = () => document.documentElement.classList.toggle("scrolled", window.scrollY > 4);
@@ -116,4 +184,5 @@ for (const frame of document.querySelectorAll("a[data-video]")) {
 }
 watchScroll();
 startTour();
+startFriendLoop();
 findInstaller();

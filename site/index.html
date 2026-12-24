@@ -30,8 +30,8 @@
   <link rel="manifest" href="/site.webmanifest">
   <!-- Cloudflare tells browsers to keep files for hours, so a changed stylesheet
        or script gets a new ?v= here or visitors see the old one. -->
-  <link rel="stylesheet" href="styles.css?v=4">
-  <script src="site.js?v=2" defer></script>
+  <link rel="stylesheet" href="styles.css?v=5">
+  <script src="site.js?v=3" defer></script>
   <!-- What search engines and AI tools read about the app. The questions mirror the Questions section; change both together. -->
   <script type="application/ld+json">
   {
@@ -80,6 +80,7 @@
           "Automatic updates that can be switched off, for Omoio and for the emulators",
           "Playing with a friend over the internet, in beta, for PS3, Wii U and Wii games",
           "In Skylanders games on Wii U, a friend's own figures, and duels in SWAP Force",
+          "Special editions, saved swaps, favourites and a search in the Skylanders portal menu",
           "Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One element and Daily three",
           "One game language for PS3, Wii U, Wii and GameCube",
           "Logs that say when a game ended unexpectedly, with what the emulator and Windows reported"
@@ -267,6 +268,7 @@
       <span>Omoio</span>
     </a>
     <nav class="top-nav" aria-label="Main">
+      <a class="top-link" href="#friend">Play with a friend</a>
       <a class="top-link" href="#guide">Setup guide</a>
       <a class="top-link" href="#questions">Questions</a>
       <a class="top-link" href="https://discord.gg/ghnAm5CbdP">Discord</a>
@@ -294,58 +296,245 @@
       </div>
     </section>
 
+    <section class="wrap feature" id="friend" aria-labelledby="friend-title">
+      <div class="feature-head">
+        <h2 id="friend-title">Play with a friend online <span class="beta">Beta</span></h2>
+        <p>Your friend sees and hears the game on their own PC and plays with their own controller. Only you need the game. It works in PS3, Wii U and Wii games.</p>
+      </div>
+      <figure class="friend-loop">
+        <div class="windows" data-loop="shots/friend-host.mp4 shots/friend-guest.mp4">
+          <div class="window">
+            <picture>
+              <source type="image/avif" srcset="shots/friend-host.avif">
+              <img src="shots/friend-host.webp" width="960" height="524" alt="Skylanders Spyro's Adventure on your PC, with Wrecking Ball as player 1 and Stealth Elf as player 2">
+            </picture>
+            <span class="window-label">Your PC</span>
+          </div>
+          <div class="window">
+            <picture>
+              <source type="image/avif" srcset="shots/friend-guest.avif">
+              <img src="shots/friend-guest.webp" width="960" height="524" alt="The same moment of the game on your friend's PC">
+            </picture>
+            <span class="window-label">Your friend's PC</span>
+          </div>
+        </div>
+        <figcaption>
+          <button class="round loop-pause" type="button" aria-label="Pause the video" hidden>
+            <svg class="if-playing" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="2.6" height="10" rx="1"/><rect x="9.4" y="3" width="2.6" height="10" rx="1"/></svg>
+            <svg class="if-paused" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.9v8.2a.9.9 0 0 0 1.37.77l6.6-4.1a.9.9 0 0 0 0-1.54l-6.6-4.1A.9.9 0 0 0 5 3.9Z"/></svg>
+          </button>
+          <span>Skylanders Spyro's Adventure on Wii, filmed with two copies of Omoio on one PC. No sound.</span>
+        </figcaption>
+      </figure>
+      <div class="plan-columns">
+        <div>
+          <h3>Give them a code</h3>
+          <p>Choose Play with a friend on the game's page. Your friend types the code in their Omoio, and nobody gets in before you say yes. There's no account to make.</p>
+        </div>
+        <div>
+          <h3>Two players, or take turns</h3>
+          <p>Your friend is player 2 in games with two players on one TV. In any other game you pass one controller between you.</p>
+        </div>
+        <div>
+          <h3>What to expect</h3>
+          <p>This is new. The connection has been tested over the internet, not between two homes, and some home networks can't connect. PS3 games need a driver, which Omoio gets when you press the button for it.</p>
+        </div>
+      </div>
+      <p class="caption">You and your friend see each other's internet address. <a href="/privacy#friend">What is shared, and with whom</a>.</p>
+      <div class="duel">
+        <picture>
+          <source type="image/avif" srcset="shots/duel-800.avif 800w, shots/duel-1600.avif 1522w" sizes="(max-width: 760px) calc(100vw - 32px), 420px">
+          <img src="shots/duel-1600.webp" srcset="shots/duel-800.webp 800w, shots/duel-1600.webp 1522w" sizes="(max-width: 760px) calc(100vw - 32px), 420px" width="1522" height="856" loading="lazy" alt="SWAP Force before a duel, Wrecking Ball against Dune Bug">
+        </picture>
+        <div>
+          <h3>Duels in SWAP Force on Wii U</h3>
+          <p>Best of three, with fully upgraded Skylanders that Omoio lends you both.</p>
+          <p>In Skylanders games on Wii U, your friend can also bring their own Skylanders, and what they earn goes home with them. SWAP Force is the only game either has been tried in.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap feature" id="look" aria-labelledby="look-title">
+      <div class="feature-head">
+        <h2 id="look-title">A new look, with a page for every game</h2>
+        <p>PS3, Wii U, Wii, GameCube and 3DS games sit side by side. Import a folder, a zip or 7z file or a disc image, or scan a whole drive.</p>
+      </div>
+      <div class="pair">
+        <figure>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/library-800.avif 800w, shots/library-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/library-1600.webp" srcset="shots/library-800.webp 800w, shots/library-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="Omoio's library with 14 games, and Skylanders Giants ready to carry on playing">
+            </picture></div>
+          <figcaption><strong>Your library.</strong> The game you played last is at the top, ready to carry on.</figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/game-page-800.avif 800w, shots/game-page-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/game-page-1600.webp" srcset="shots/game-page-800.webp 800w, shots/game-page-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="The page for Skylanders SWAP Force, with Play, when it was last played, the portal menu's steps and how well it runs">
+            </picture></div>
+          <figcaption><strong>A game's page.</strong> Play, its settings and controls, how long you've played and how well it runs.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap feature" id="your-skylanders" aria-labelledby="your-skylanders-title">
+      <div class="feature-head">
+        <h2 id="your-skylanders-title">See how far each Skylander has come</h2>
+        <p>Every Skylander you've used, with its level, gold, time played and upgrades, read from the file your game wrote. Omoio never changes it.</p>
+      </div>
+      <div class="pair">
+        <figure>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/skylander-800.avif 800w, shots/skylander-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/skylander-1600.webp" srcset="shots/skylander-800.webp 800w, shots/skylander-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="The Skylanders page with Horn Blast Whirlwind open: level 12, 1,885 gold, 2.1 hours played and its upgrade path">
+            </picture></div>
+          <figcaption><strong>The Skylanders page.</strong> Sort by time played, or look at one element or one game.</figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/upgrades-800.avif 800w, shots/upgrades-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/upgrades-1600.webp" srcset="shots/upgrades-800.webp 800w, shots/upgrades-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="Horn Blast Whirlwind's upgrades by name, with Ultimate Rainbower as the chosen path and two of its three bought">
+            </picture></div>
+          <figcaption><strong>The upgrade path.</strong> What you've bought, what's left and what it costs. The names and pictures come from your own copy of the game.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap media" id="trophies" aria-labelledby="trophies-title">
+      <div class="media-text">
+        <h2 id="trophies-title">Trophies, also the missing ones</h2>
+        <p>A PS3 game lists the trophies you have and the ones you don't, with what each one takes.</p>
+        <p>Hidden ones stay hidden until you press them.</p>
+      </div>
+      <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/trophies-800.avif 800w, shots/trophies-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+              <img src="shots/trophies-1600.webp" srcset="shots/trophies-800.webp 800w, shots/trophies-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="The trophies in Skylanders Giants, 46 in all, each with its picture and how to earn it">
+            </picture></div>
+    </section>
+
+    <section class="wrap media flip" id="modes" aria-labelledby="modes-title">
+      <div class="media-text">
+        <h2 id="modes-title">Game modes for Skylanders</h2>
+        <p>Omoio draws the Skylanders and you play the game with them.</p>
+        <dl class="modes">
+          <div><dt>Unboxing</dt><dd>Start with three. Each chapter opens a pack to pick one more from.</dd></div>
+          <div><dt>Last one standing</dt><dd>A drawn team plays the game. Whoever falls is out.</dd></div>
+          <div><dt>Surprise</dt><dd>You never know who is next. Nobody is lost.</dd></div>
+          <div><dt>One element</dt><dd>The whole game with one element only.</dd></div>
+          <div><dt>Daily three</dt><dd>Three Skylanders and a rule, the same for everyone that day.</dd></div>
+        </dl>
+      </div>
+      <div class="shot two">
+        <picture>
+          <source type="image/avif" srcset="shots/wheel-800.avif 800w, shots/wheel-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+          <img src="shots/wheel-1600.webp" srcset="shots/wheel-800.webp 800w, shots/wheel-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="1043" loading="lazy" alt="The One element wheel, stopped on Magic">
+        </picture>
+        <picture>
+          <source type="image/avif" srcset="shots/magic-only-800.avif 800w, shots/magic-only-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+          <img src="shots/magic-only-1600.webp" srcset="shots/magic-only-800.webp 800w, shots/magic-only-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="1043" loading="lazy" alt="The six Skylanders drawn for a Magic only game, from Wrecking Ball to Spyro">
+        </picture>
+      </div>
+    </section>
+
+    <section class="wrap feature" id="portal" aria-labelledby="skylanders-title">
+      <div class="feature-head">
+        <h2 id="skylanders-title">Skylanders without the portal</h2>
+        <p>Press your controller's home button, or Insert or Tab on the keyboard, and a portal menu opens over the game. Pick any figure, trap, vehicle or crystal and it goes on the portal, in a moment on PS3 and Wii U, where the menu talks to the emulator's own portal server.</p>
+      </div>
+      <div class="pair">
+        <figure>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/special-editions-800.avif 800w, shots/special-editions-1600.avif 1484w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/special-editions-1600.webp" srcset="shots/special-editions-800.webp 800w, shots/special-editions-1600.webp 1484w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1484" height="924" loading="lazy" alt="The Special editions tab in the portal menu, with Jolly Bumble Blast, Snowderdash, Halloween Fright Rider and the Legendary Skylanders">
+            </picture></div>
+          <figcaption><strong>Special editions.</strong> Christmas, Halloween, Easter, Legendary and more in a tab of their own. A chase variant looks like the ordinary Skylander in the game, and says so.</figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/saved-swap-800.avif 800w, shots/saved-swap-1600.avif 1484w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/saved-swap-1600.webp" srcset="shots/saved-swap-800.webp 800w, shots/saved-swap-1600.webp 1484w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1484" height="924" loading="lazy" alt="The Saved tab with Blast Jet, a swap of Blast Zone and Boom Jet, first and on the portal">
+            </picture></div>
+          <figcaption><strong>Saved swaps and favourites.</strong> A swap you've made is saved as one, and your favourites come first. Press F3 or the right trigger to search.</figcaption>
+        </figure>
+      </div>
+      <div class="plan-columns">
+        <div>
+          <h3>Where it works</h3>
+          <p>It's there in Spyro's Adventure, Giants, SWAP Force and Trap Team on PS3, in SWAP Force, Trap Team, SuperChargers and Imaginators on Wii U, and in Spyro's Adventure on Wii. Giants on Wii and Wii U and Spyro's Adventure on Wii U, sold in Japan only, have it too, but it isn't tested there yet.</p>
+        </div>
+        <div>
+          <h3>Villains, vehicles and crystals</h3>
+          <p>Trap Team shows which villains you've caught, SuperChargers keeps a garage of vehicles, and Imaginators keeps your crystals together.</p>
+        </div>
+        <div>
+          <h3>Disney Infinity and LEGO Dimensions</h3>
+          <p>On PS3 they get the same kind of menu: an Infinity Base and a Toy Pad, laid out as the real ones.</p>
+        </div>
+      </div>
+      <p class="caption">Omoio doesn't come with the games' or the figures' pictures. It reads them from your own copy of the game.</p>
+    </section>
+
+    <section class="wrap plan" aria-labelledby="small-title">
+      <h2 id="small-title">Smaller things you'll notice</h2>
+      <div class="plan-columns">
+        <div>
+          <h3>3DS games</h3>
+          <p>They run through Azahar, from decrypted dumps only. No real game has been tried yet, so <a href="https://discord.gg/ghnAm5CbdP">tell us what works</a>.</p>
+        </div>
+        <div>
+          <h3>Saves kept safe</h3>
+          <p>Omoio copies a game's saves after you play it, on every console. Put an older copy back when you need it. PS3 games also get their official updates, with the saves backed up before each one.</p>
+        </div>
+        <div>
+          <h3>Play time</h3>
+          <p>Every game shows how long you've played it and when you last did. Sort the library by either.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="wrap tour" aria-roledescription="carousel" aria-label="What Omoio does">
       <div class="tour-slides">
-        <article class="tour-slide on" id="tour-library" aria-roledescription="slide" aria-label="1 of 5">
-          <div class="tour-text">
-            <h2>One library for five consoles</h2>
-            <p>Import a folder, a zip or 7z file or a disc image, or scan a whole drive. PS3, Wii U, Wii, GameCube and 3DS games sit side by side.</p>
-            <p>Each game starts in its own emulator. Pick it and press Play.</p>
-          </div>
-          <div class="shot"><img src="shots/library.jpg" width="1600" height="900" alt="Omoio's library with 14 games, and Skylanders Giants ready to carry on playing"></div>
-        </article>
-        <article class="tour-slide" id="tour-big-picture" aria-roledescription="slide" aria-label="2 of 5">
+        <article class="tour-slide on" id="tour-big-picture" aria-roledescription="slide" aria-label="1 of 3">
           <div class="tour-text">
             <h2>Big Picture for the TV</h2>
             <p>The library made for a TV and a controller, with every game a few presses away.</p>
             <p>View and Menu together take you from a running game to Big Picture and back, with the game still running.</p>
           </div>
-          <div class="shot"><img src="shots/big-picture.jpg" width="1600" height="900" loading="lazy" alt="Big Picture's home screen with Skylanders Giants picked"></div>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/big-picture-800.avif 800w, shots/big-picture-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+              <img src="shots/big-picture-1600.webp" srcset="shots/big-picture-800.webp 800w, shots/big-picture-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="Big Picture's home screen with Skylanders Giants picked">
+            </picture></div>
         </article>
-        <article class="tour-slide" id="tour-controller" aria-roledescription="slide" aria-label="3 of 5">
+        <article class="tour-slide" id="tour-controller" aria-roledescription="slide" aria-label="2 of 3">
           <div class="tour-text">
             <h2>One layout for every emulator</h2>
             <p>Set your buttons once, for up to four players, and they work in RPCS3, Cemu, Dolphin and Azahar. In a Wii game your pad is a Wii Remote with a Nunchuk.</p>
             <p>Xbox, PS5 and PS4 controllers and the Switch Pro Controller all work, without DS4Windows. Or play on keyboard and mouse, with the mouse to aim.</p>
           </div>
-          <div class="shot"><img src="shots/controller.jpg" width="1600" height="900" loading="lazy" alt="Controllers in Settings, with what each button does on PS3, Wii U, Wii, GameCube and 3DS"></div>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/controller-800.avif 800w, shots/controller-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+              <img src="shots/controller-1600.webp" srcset="shots/controller-800.webp 800w, shots/controller-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="Controllers in Settings, with what each button does on PS3, Wii U, Wii, GameCube and 3DS">
+            </picture></div>
         </article>
-        <article class="tour-slide" id="tour-emulators" aria-roledescription="slide" aria-label="4 of 5">
+        <article class="tour-slide" id="tour-emulators" aria-roledescription="slide" aria-label="3 of 3">
           <div class="tour-text">
             <h2>Emulators installed for you</h2>
             <p>Omoio installs the official builds of RPCS3, Dolphin and Azahar, and its own build of Cemu 2.6, which adds a portal server and Trap Team's portal speaker. RPCS3 stays up to date, and the others move to the newest version Omoio has tested, so your controllers keep working.</p>
             <p>For PS3 games it opens Sony's firmware page, and you pick the file you downloaded there.</p>
           </div>
-          <div class="shot"><img src="shots/emulators.jpg" width="1600" height="900" loading="lazy" alt="Emulators in Settings, with RPCS3, Dolphin and Cemu installed"></div>
-        </article>
-        <article class="tour-slide" id="tour-saves" aria-roledescription="slide" aria-label="5 of 5">
-          <div class="tour-text">
-            <h2>Saves kept safe</h2>
-            <p>Omoio copies a game's saves after you play it, on PS3, Wii U, Wii, GameCube and 3DS. Put an older copy back when you need it.</p>
-            <p>PS3 games also get their official updates, with the saves backed up before each one.</p>
-          </div>
-          <div class="shot"><img src="shots/saves.jpg" width="1600" height="900" loading="lazy" alt="Four copies of the saves for Skylanders Giants, three of them made after playing"></div>
+          <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/emulators-800.avif 800w, shots/emulators-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+              <img src="shots/emulators-1600.webp" srcset="shots/emulators-800.webp 800w, shots/emulators-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="Emulators in Settings, with RPCS3, Dolphin and Cemu installed">
+            </picture></div>
         </article>
       </div>
       <div class="tour-controls">
         <div class="tour-dots" role="group" aria-label="Pick a screen">
-          <button class="tour-dot on" type="button" aria-controls="tour-library" aria-current="true" aria-label="One library"><span></span></button>
-          <button class="tour-dot" type="button" aria-controls="tour-big-picture" aria-label="Big Picture"><span></span></button>
+          <button class="tour-dot on" type="button" aria-controls="tour-big-picture" aria-current="true" aria-label="Big Picture"><span></span></button>
           <button class="tour-dot" type="button" aria-controls="tour-controller" aria-label="Controllers"><span></span></button>
           <button class="tour-dot" type="button" aria-controls="tour-emulators" aria-label="Emulators"><span></span></button>
-          <button class="tour-dot" type="button" aria-controls="tour-saves" aria-label="Saves"><span></span></button>
         </div>
-        <button class="tour-pause" type="button" aria-label="Pause">
+        <button class="round tour-pause" type="button" aria-label="Pause">
           <svg class="if-playing" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="2.6" height="10" rx="1"/><rect x="9.4" y="3" width="2.6" height="10" rx="1"/></svg>
           <svg class="if-paused" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.9v8.2a.9.9 0 0 0 1.37.77l6.6-4.1a.9.9 0 0 0 0-1.54l-6.6-4.1A.9.9 0 0 0 5 3.9Z"/></svg>
         </button>
@@ -358,77 +547,10 @@
         <p>Patches and graphic packs from RPCS3's and Cemu's communities download from the same place, and the patches, cheat codes and graphics mods that come with Dolphin are there to switch on.</p>
         <p>A fix Omoio turns on by itself says why. Everything else stays off until you turn it on.</p>
       </div>
-      <div class="shot"><img src="shots/packs.jpg" width="1600" height="900" loading="lazy" alt="Community packs for Skylanders SWAP Force, with Cemu's Portal Stability Fix on"></div>
-    </section>
-
-    <section class="wrap media" aria-labelledby="skylanders-title">
-      <div class="media-text">
-        <h2 id="skylanders-title">Skylanders without the portal</h2>
-        <p>Press your controller's home button, or Insert or Tab on the keyboard, and a portal menu opens over the game. Pick any figure, trap, vehicle or crystal and it goes on the portal, in a moment on PS3 and Wii U, where the menu talks to the emulator's own portal server.</p>
-        <p>It's there in Spyro's Adventure, Giants, SWAP Force and Trap Team on PS3, in SWAP Force, Trap Team, SuperChargers and Imaginators on Wii U, and in Spyro's Adventure on Wii. Giants on Wii and Wii U and Spyro's Adventure on Wii U, sold in Japan only, have it too, but it isn't tested there yet.</p>
-        <p>Trap Team shows which villains you've caught, SuperChargers keeps a garage of vehicles, and Imaginators keeps your crystals together.</p>
-        <p>Disney Infinity and LEGO Dimensions on PS3 get the same kind of menu: an Infinity Base and a Toy Pad, laid out as the real ones.</p>
-        <p class="media-note">Omoio doesn't come with the figures' pictures. It reads them from your own copy of the game.</p>
-      </div>
-      <div class="shot"><img src="shots/portal-menu.jpg" width="1600" height="900" loading="lazy" alt="The portal menu over Skylanders SWAP Force, with Blast Zone and Boom Jet on the portal"></div>
-    </section>
-
-    <section class="wrap plan" aria-labelledby="progress-title">
-      <h2 id="progress-title">See how far you've come</h2>
-      <div class="plan-columns">
-        <div>
-          <h3>Play time</h3>
-          <ul><li>Every game shows how long you've played it and when you last did. Sort the library by either.</li></ul>
-        </div>
-        <div>
-          <h3>Trophies</h3>
-          <ul><li>A PS3 game lists the trophies you have and the ones you don't. Hidden ones stay hidden until you press them.</li></ul>
-        </div>
-        <div>
-          <h3>Your Skylanders</h3>
-          <ul><li>Every Skylander you've used, with its level, gold, time played and upgrades, read from the file your game wrote.</li></ul>
-        </div>
-      </div>
-    </section>
-
-    <section class="wrap plan" id="friend" aria-labelledby="friend-title">
-      <h2 id="friend-title">Play with a friend (beta)</h2>
-      <p>Your friend sees and hears the game on their own PC and plays with their own controller. Only you need the game. It works in PS3, Wii U and Wii games.</p>
-      <div class="plan-columns">
-        <div>
-          <h3>Give them a code</h3>
-          <ul><li>Choose Play with a friend on the game's page. Your friend types the code in their Omoio, and nobody gets in before you say yes.</li></ul>
-        </div>
-        <div>
-          <h3>Two players, or take turns</h3>
-          <ul><li>Your friend is player 2 in games with two players on one TV. In any other game you pass one controller between you.</li></ul>
-        </div>
-        <div>
-          <h3>What to expect</h3>
-          <ul><li>This is new. The connection has been tested over the internet, not between two homes, and some home networks can't connect. PS3 games need a driver, which Omoio gets when you press the button for it.</li></ul>
-        </div>
-      </div>
-      <p>In Skylanders games on Wii U, your friend can bring their own Skylanders, and what they earn goes home with them. In SWAP Force on Wii U you can also duel, best of three, with fully upgraded Skylanders that Omoio lends you both. SWAP Force is the only game either has been tried in.</p>
-      <p class="caption">You and your friend see each other's internet address. <a href="/privacy#friend">What is shared, and with whom</a>.</p>
-    </section>
-
-    <section class="wrap plan" aria-labelledby="modes-title">
-      <h2 id="modes-title">Game modes for Skylanders</h2>
-      <p>Omoio draws the Skylanders and you play the game with them.</p>
-      <div class="plan-columns">
-        <div>
-          <h3>Unboxing</h3>
-          <ul><li>Start with three. Each chapter opens a pack to pick one more from.</li></ul>
-        </div>
-        <div>
-          <h3>Last one standing</h3>
-          <ul><li>A drawn team plays the game. Whoever falls is out.</li></ul>
-        </div>
-        <div>
-          <h3>And three more</h3>
-          <ul><li>Surprise, One element, and Daily three, which is the same for everyone that day.</li></ul>
-        </div>
-      </div>
+      <div class="shot"><picture>
+              <source type="image/avif" srcset="shots/packs-800.avif 800w, shots/packs-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+              <img src="shots/packs-1600.webp" srcset="shots/packs-800.webp 800w, shots/packs-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="Community packs for Skylanders SWAP Force, with Cemu's Portal Stability Fix on">
+            </picture></div>
     </section>
 
     <section class="wrap versions" id="versions" aria-labelledby="versions-title">
