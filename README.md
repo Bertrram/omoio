@@ -5,7 +5,7 @@
 <p align="center">Your PS3, Wii U, Wii, GameCube and 3DS games in one library. Press Play and Omoio sets up the emulator for you.</p>
 <p align="center"><a href="https://omoio.app">omoio.app</a> · <a href="https://ko-fi.com/omoio">Support on Ko-fi</a></p>
 
-[![The Omoio video on YouTube, 1 minute 14 seconds](design/screenshots/video.jpg)](https://youtu.be/0TUUBSyC67I)
+[![The Omoio video on YouTube, 1 minute 5 seconds](design/screenshots/video.jpg)](https://youtu.be/UqSZeP9NxYU)
 
 ![The library with 14 games, and Skylanders Giants ready to carry on playing](design/screenshots/library.png)
 <sub>Covers in these pictures come from [RAWG](https://rawg.io).</sub>

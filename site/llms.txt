@@ -75,7 +75,7 @@ Tested means that version was played in Omoio. The other ratings come from the e
 - [Issues and bug reports](https://github.com/Bertrram/omoio/issues)
 - Support email: hello@omoio.app
 - [Discord server](https://discord.gg/ghnAm5CbdP)
-- [The Omoio video](https://www.youtube.com/watch?v=0TUUBSyC67I)
+- [The Omoio video](https://www.youtube.com/watch?v=UqSZeP9NxYU)
 - [Setup guide video, 4 and a half minutes](https://www.youtube.com/watch?v=ZOjGMjNL6Dg)
 - [YouTube channel](https://www.youtube.com/@OmoioApp)
 - [TikTok](https://www.tiktok.com/@omoioapp)
