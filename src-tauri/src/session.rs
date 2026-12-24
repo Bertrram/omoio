@@ -1161,23 +1161,36 @@ static SESSIONS: Mutex<()> = Mutex::new(());
 
 /// Deletes every kept session with its log. Omoio's own log is in the same
 /// folder and stays, since a report is no help without it. The rest still go
-/// when one file won't, and the list of sessions goes last.
+/// when one file won't. That one's session stays in the list, so the Logs
+/// page still shows it and `list_session` deletes its log in time.
 pub fn forget_kept(logs: &std::path::Path) -> Result<(), String> {
     let _one_writer = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut kept: Vec<_> = std::fs::read_dir(logs).into_iter().flatten().flatten().collect();
     kept.retain(|entry| !crate::omoio_log::FILES.iter().any(|ours| entry.file_name().eq_ignore_ascii_case(ours)));
-    kept.sort_by_key(|entry| entry.file_name() == "sessions.json");
+    kept.retain(|entry| entry.file_name() != "sessions.json");
     let mut failed = None;
     for entry in kept {
         let path = entry.path();
         let gone = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
         failed = gone.err().or(failed);
     }
-    match failed {
+    let index = logs.join("sessions.json");
+    let listed = if failed.is_some() {
+        crate::core::files::change_list(&index, |all: &mut Vec<crate::core::playlog::Session>| {
+            let before = all.len();
+            all.retain(|session| std::path::Path::new(&session.log_file).exists());
+            all.len() != before
+        })
+    } else if index.exists() {
+        std::fs::remove_file(&index)
+    } else {
+        Ok(())
+    };
+    match failed.or(listed.err()) {
         None => Ok(()),
         Some(why) => {
             crate::omoio_log::line(&format!("couldn't delete every session's log: {why}"));
-            Err("Couldn't delete every log. Close the game and try again.".to_string())
+            Err("Couldn't delete every log. Another program may have one open. Try again.".to_string())
         }
     }
 }
@@ -1447,9 +1460,17 @@ mod tests {
         let logs = std::env::temp_dir().join(format!("omoio-forget-kept-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&logs);
         std::fs::create_dir_all(&logs).unwrap();
-        for name in ["1-BLES01234.log", "2-BLES01234.log", "omoio.log", "omoio.old.log", "sessions.json"] {
+        for name in ["1-BLES01234.log", "2-BLES01234.log", "omoio.log", "omoio.old.log"] {
             std::fs::write(logs.join(name), "x").unwrap();
         }
+        let index = logs.join("sessions.json");
+        let session = |n: u32| {
+            serde_json::json!({
+                "title_id": "BLES01234", "title": "A game", "started": n.to_string(), "seconds": n, "ending": "closed",
+                "machine": {}, "problems": [], "log_file": logs.join(format!("{n}-BLES01234.log")),
+            })
+        };
+        std::fs::write(&index, serde_json::json!([session(2), session(1)]).to_string()).unwrap();
         let left = || -> Vec<String> {
             let mut names: Vec<String> =
                 std::fs::read_dir(&logs).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
@@ -1461,7 +1482,9 @@ mod tests {
             .open(logs.join("1-BLES01234.log"))
             .unwrap();
         assert!(forget_kept(&logs).is_err());
-        assert_eq!(left(), ["1-BLES01234.log", "omoio.log", "omoio.old.log"]);
+        assert_eq!(left(), ["1-BLES01234.log", "omoio.log", "omoio.old.log", "sessions.json"]);
+        let listed: Vec<crate::core::playlog::Session> = crate::core::files::read_list(&index).unwrap();
+        assert_eq!(listed.iter().map(|session| session.seconds).collect::<Vec<_>>(), [1], "only the one still there");
         drop(held);
         assert_eq!(forget_kept(&logs), Ok(()));
         assert_eq!(left(), ["omoio.log", "omoio.old.log"]);
