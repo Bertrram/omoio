@@ -156,13 +156,24 @@ pub fn run() {
         })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .on_page_load(|webview, load| {
+            if webview.label() == "main" && load.event() == tauri::webview::PageLoadEvent::Finished {
+                omoio_log::opened();
+            }
+        })
+        // The window is there before this runs (`setup`, tauri 2.11.5,
+        // app.rs), and shows nothing until it is done.
         .setup(|app| {
-            omoio_log::opened();
+            omoio_log::window_made();
             // First, so Big Picture fills the screen Omoio was on.
             window_place::restore(app.handle());
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
+            // In the log, the last of these says how far a start came that
+            // ended without a word.
+            omoio_log::line("Starting: the window is placed");
             big_picture::start(app.handle());
+            omoio_log::line("Starting: the controllers are listened to");
             figure_pictures::tidy(app.handle());
             commands::tidy_unpacking(app.handle());
             commands::count_missed_sessions(app.handle());
@@ -172,6 +183,7 @@ pub fn run() {
             coop::visitors::tidy_left(app.handle());
             coop::away::take_in(app.handle());
             controllers::put_back_left_behind(app.handle());
+            omoio_log::line("Starting: all is tidied up");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

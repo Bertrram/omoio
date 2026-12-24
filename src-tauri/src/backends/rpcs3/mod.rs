@@ -29,7 +29,7 @@ pub mod updates;
 use super::{not_unpacked_7z, not_written, Temporary};
 use crate::core::library::is_plain_id;
 use crate::core::types::Progress;
-use crate::net::or_cancelled;
+use crate::net::{answer, or_cancelled, stopped};
 use crate::prepared_graphics::{folders_named, Prepared};
 use futures_util::StreamExt;
 use serde::Deserialize;
@@ -42,6 +42,12 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 
 const RELEASES_API: &str = "https://api.github.com/repos/RPCS3/rpcs3-binaries-win/releases/latest";
+/// What RPCS3 itself asks for a newer build (rpcs3qt/update_manager.cpp,
+/// line 116, RPCS3/rpcs3 master, read 24 December 2026), from a build of no
+/// known commit. It names the newest one all the same, with a `return_code`
+/// of -1 for the commit it doesn't know.
+const UPDATE_API: &str =
+    "https://update.rpcs3.net/?api=v3&c=00000000&os_type=windows&os_arch=x64&os_version=10.0.0";
 const USER_AGENT: &str = "Omoio";
 
 #[derive(Deserialize)]
@@ -51,8 +57,41 @@ struct Release {
 
 #[derive(Deserialize)]
 struct Asset {
-    name: String,
     browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+/// RPCS3's newest build for Windows: its archive's name, where that is and
+/// the SHA-256 its makers published for it.
+#[derive(Debug, PartialEq)]
+struct Build {
+    archive: String,
+    url: String,
+    sha256: String,
+}
+
+impl Build {
+    /// Only one from RPCS3's own releases, as RPCS3's updater takes them
+    /// (update_manager.cpp, line 249).
+    fn new(url: &str, sha256: &str) -> Option<Build> {
+        let archive = url.strip_prefix("https://github.com/RPCS3/rpcs3")?.rsplit(['/', '\\']).next()?;
+        version_from_archive(archive)?;
+        Some(Build { archive: archive.to_string(), url: url.to_string(), sha256: sha256.to_lowercase() })
+    }
+
+    fn from_github(text: &str) -> Option<Build> {
+        let release: Release = serde_json::from_str(text).ok()?;
+        release.assets.iter().find_map(|asset| {
+            Build::new(&asset.browser_download_url, asset.digest.as_deref()?.strip_prefix("sha256:")?)
+        })
+    }
+
+    fn from_rpcs3(text: &str) -> Option<Build> {
+        let answer: serde_json::Value = serde_json::from_str(text).ok()?;
+        let windows = answer.pointer("/latest_build/windows")?;
+        Build::new(windows.get("download")?.as_str()?, windows.get("checksum")?.as_str()?)
+    }
 }
 
 // RPCS3 ships as a portable folder, not an installer - extracting the
@@ -211,21 +250,26 @@ fn read_version(exe: &Path) -> Option<String> {
     text.split_whitespace().nth(1).map(|s| s.to_string())
 }
 
-const REFUSED: &str = "GitHub isn't handing out RPCS3 right now. Try again in a while.";
 const NO_BUILD: &str = "The newest RPCS3 release has no Windows build yet. Try again in a while.";
 
-async fn latest_release(client: &reqwest::Client) -> Result<Release, String> {
-    let response = client
-        .get(RELEASES_API)
-        .header("User-Agent", USER_AGENT)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        crate::omoio_log::line(&format!("RPCS3: GitHub answered {}", response.status()));
-        return Err(REFUSED.to_string());
-    }
-    response.json::<Release>().await.map_err(|e| e.to_string())
+async fn asked(client: &reqwest::Client, host: &str, url: &str) -> Result<String, String> {
+    let answered = answer(host, "RPCS3", client.get(url).header("User-Agent", USER_AGENT)).await?;
+    answered.text().await.map_err(|why| stopped("RPCS3", why))
+}
+
+/// The newest build, from GitHub or else from RPCS3's own updates. GitHub
+/// answers an address sixty times an hour, and everyone on a VPN shares one,
+/// so there it may answer nobody. The download itself has no such limit.
+async fn latest_build(client: &reqwest::Client, github: &str, rpcs3: &str) -> Result<Build, String> {
+    let from_github = asked(client, "GitHub", github).await;
+    let why = match from_github.map(|text| Build::from_github(&text)) {
+        Ok(Some(build)) => return Ok(build),
+        Ok(None) => NO_BUILD.to_string(),
+        Err(why) => why,
+    };
+    crate::omoio_log::line("RPCS3: GitHub named no build, so RPCS3's own update service is asked");
+    let own = asked(client, "RPCS3's update service", rpcs3).await;
+    own.ok().and_then(|text| Build::from_rpcs3(&text)).ok_or(why)
 }
 
 /// The version a build's archive carries in its name, in the form
@@ -236,20 +280,15 @@ fn version_from_archive(name: &str) -> Option<&str> {
 }
 
 pub async fn newest_version() -> Result<String, String> {
-    let release = latest_release(&crate::net::client()).await?;
-    release
-        .assets
-        .iter()
-        .find_map(|asset| version_from_archive(&asset.name))
-        .map(str::to_string)
-        .ok_or_else(|| NO_BUILD.to_string())
+    let build = latest_build(&crate::net::client(), RELEASES_API, UPDATE_API).await?;
+    version_from_archive(&build.archive).map(str::to_string).ok_or_else(|| NO_BUILD.to_string())
 }
 
 pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, String> {
     let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
-    let release = or_cancelled(&cancel, latest_release(&client)).await.ok_or("cancelled")??;
+    let build = or_cancelled(&cancel, latest_build(&client, RELEASES_API, UPDATE_API)).await.ok_or("cancelled")??;
 
     // Asked before the download, since RPCS3 is started once it is unpacked.
     if !crate::vc_runtime::present() {
@@ -259,33 +298,20 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         emit(&app, "downloading", 0, 0);
     }
 
-    let archive = release
-        .assets
-        .iter()
-        .find(|a| a.name.ends_with("_win64_msvc.7z"))
-        .ok_or(NO_BUILD)?;
-    let checksum_name = format!("{}.sha256", archive.name);
-    let checksum_asset = release
-        .assets
-        .iter()
-        .find(|a| a.name == checksum_name)
-        .ok_or(NO_BUILD)?;
-
     let dest_dir = install_dir(&app)?;
     std::fs::create_dir_all(&dest_dir).map_err(|e| not_written("RPCS3", &e))?;
     remove_old_archives(&dest_dir);
-    let archive_path = dest_dir.join(&archive.name);
+    let archive_path = dest_dir.join(&build.archive);
     let _archive_path = Temporary(archive_path.clone());
 
-    download(&client, &archive.browser_download_url, &archive_path, &app, &cancel).await?;
+    download(&client, &build.url, &archive_path, &app, &cancel).await?;
     if cancel.load(Ordering::Relaxed) {
         return Err("cancelled".to_string());
     }
 
     emit(&app, "verifying", 0, 1);
-    let expected = checksum(&client, &checksum_asset.browser_download_url, &cancel).await?;
     let actual = sha256_hex(&archive_path).map_err(|e| not_written("RPCS3", &e))?;
-    if actual != expected {
+    if actual != build.sha256 {
         return Err("The RPCS3 download wasn't the file its makers published. Try again.".to_string());
     }
 
@@ -294,7 +320,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     // way through would leave RPCS3 half old, half new.
     refuse_while_running(&app)?;
     // The build to go back to, unless this one is only being put in again.
-    let before = detect_version(&app).filter(|now| version_from_archive(&archive.name) != Some(now));
+    let before = detect_version(&app).filter(|now| version_from_archive(&build.archive) != Some(now));
     INSTALLING.store(true, Ordering::Relaxed);
     let _installing = Installing;
     let extract_dir = dest_dir.clone();
@@ -344,20 +370,6 @@ pub fn go_back(app: &AppHandle, version: &str) -> Result<String, String> {
     read_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
 }
 
-/// The SHA-256 the makers published beside the archive.
-async fn checksum(client: &reqwest::Client, url: &str, cancel: &AtomicBool) -> Result<String, String> {
-    let asked = async {
-        let response = client.get(url).header("User-Agent", USER_AGENT).send().await.map_err(|e| e.to_string())?;
-        // The page that comes with a refusal is no checksum.
-        if !response.status().is_success() {
-            crate::omoio_log::line(&format!("RPCS3: the checksum answered {}", response.status()));
-            return Err(REFUSED.to_string());
-        }
-        response.text().await.map_err(|e| e.to_string())
-    };
-    Ok(or_cancelled(cancel, asked).await.ok_or("cancelled")??.trim().to_lowercase())
-}
-
 async fn download(
     client: &reqwest::Client,
     url: &str,
@@ -366,14 +378,11 @@ async fn download(
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     // Stopping isn't told apart here: the caller looks at `cancel` after.
-    let Some(response) = or_cancelled(cancel, client.get(url).header("User-Agent", USER_AGENT).send()).await else {
+    let request = client.get(url).header("User-Agent", USER_AGENT);
+    let Some(response) = or_cancelled(cancel, answer("GitHub", "RPCS3", request)).await else {
         return Ok(());
     };
-    let response = response.map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        crate::omoio_log::line(&format!("RPCS3: the download answered {}", response.status()));
-        return Err(REFUSED.to_string());
-    }
+    let response = response?;
     let not_written = |why: std::io::Error| not_written("RPCS3", &why);
     let total = response.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(dest).await.map_err(not_written)?;
@@ -381,7 +390,7 @@ async fn download(
     let mut stream = response.bytes_stream();
 
     while let Some(chunk) = or_cancelled(cancel, stream.next()).await.flatten() {
-        let chunk = chunk.map_err(|e| e.to_string())?;
+        let chunk = chunk.map_err(|why| stopped("RPCS3", why))?;
         file.write_all(&chunk).await.map_err(not_written)?;
         downloaded += chunk.len() as u64;
         emit(app, "downloading", downloaded, total);
@@ -938,27 +947,46 @@ impl super::EmulatorBackend for Rpcs3 {
 mod tests {
     use super::*;
 
+    /// Both as they answered on 24 December 2026, less what isn't read.
+    const GITHUB: &str = r#"{"name":"0.0.44-20783","assets":[
+        {"name":"rpcs3-v0.0.44-20783-127867be_win64_msvc.7z.sha256","digest":"sha256:5d44f7396ab8a82b655fc9e5e04b6487f4aa00b7827b867267c3a3bb7ef601c1","browser_download_url":"https://github.com/RPCS3/rpcs3-binaries-win/releases/download/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z.sha256"},
+        {"name":"rpcs3-v0.0.44-20783-127867be_win64_msvc.7z","digest":"sha256:86704603ad1889da591bed5cfa05b57631681e931db2b3482f176e7be6fde79d","browser_download_url":"https://github.com/RPCS3/rpcs3-binaries-win/releases/download/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z"}]}"#;
+    const RPCS3: &str = r#"{"return_code":-1,"latest_build":{"pr":20252,"version":"0.0.44-20783","windows":{
+        "download":"https:\/\/github.com\/RPCS3\/rpcs3-binaries-win\/releases\/download\/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b\/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z",
+        "size":36659823,"checksum":"86704603AD1889DA591BED5CFA05B57631681E931DB2B3482F176E7BE6FDE79D"}}}"#;
+
     #[test]
-    fn a_refusal_is_no_checksum_and_stop_is_heard_while_it_waits() {
-        use crate::net::{client, tests::{press_soon, silent_server}};
-        let ask = |says: &'static [u8], cancel: &AtomicBool| {
-            tauri::async_runtime::block_on(checksum(&client(), &silent_server(says), cancel))
+    fn both_places_name_the_same_build() {
+        let build = Build::from_github(GITHUB).unwrap();
+        assert_eq!(version_from_archive(&build.archive), Some("0.0.44-20783-127867be"));
+        assert_eq!(build.sha256, "86704603ad1889da591bed5cfa05b57631681e931db2b3482f176e7be6fde79d");
+        assert_eq!(Build::from_rpcs3(RPCS3), Some(build));
+    }
+
+    #[test]
+    fn a_build_is_taken_only_from_rpcs3s_own_releases() {
+        assert_eq!(Build::from_rpcs3(&RPCS3.replace("github.com\\/RPCS3", "github.com\\/someone")), None);
+        assert_eq!(Build::from_rpcs3(&RPCS3.replace("github.com", "example.com")), None);
+    }
+
+    #[test]
+    fn rpcs3_is_still_found_when_github_answers_no_more() {
+        use crate::net::{client, tests::silent_server};
+        let says = |status: &str, body: &str| {
+            let answer = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            silent_server(answer.leak().as_bytes())
         };
-        let go = AtomicBool::new(false);
-        assert_eq!(ask(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nABC1\n", &go), Ok("abc1".to_string()));
-        for refused in [
-            &b"HTTP/1.1 403 Forbidden\r\nContent-Length: 4\r\n\r\nbusy"[..],
-            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 4\r\n\r\nbusy",
-            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\n\r\nbusy",
-        ] {
-            assert_eq!(ask(refused, &go), Err(REFUSED.to_string()));
+        let ask = |github: String, rpcs3: String| {
+            tauri::async_runtime::block_on(latest_build(&client(), &github, &rpcs3))
+        };
+        let limit = r#"{"message":"API rate limit exceeded"}"#;
+        let build = Build::from_github(GITHUB).unwrap();
+        for github in [says("403 Forbidden", limit), says("200 OK", r#"{"assets":[]}"#)] {
+            assert_eq!(ask(github, says("200 OK", RPCS3)), Ok(Build::from_rpcs3(RPCS3).unwrap()));
         }
-        // Before the server answers, and part way through its answer.
-        for says in [&b""[..], b"HTTP/1.1 200 OK\r\nContent-Length: 64\r\n\r\nab"] {
-            let stop = Arc::new(AtomicBool::new(false));
-            press_soon(&stop);
-            assert_eq!(ask(says, &stop), Err("cancelled".to_string()));
-        }
+        assert_eq!(ask(says("200 OK", GITHUB), says("500 Internal Server Error", "")), Ok(build));
+        let said = ask(says("403 Forbidden", limit), says("500 Internal Server Error", "")).unwrap_err();
+        assert!(said.starts_with("GitHub isn't handing out RPCS3 right now."), "{said}");
     }
 
     #[test]

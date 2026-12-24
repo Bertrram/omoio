@@ -241,6 +241,10 @@ async function toysPage(): Promise<HTMLElement[]> {
   return [section(null, menu.row, toys.row, place.row, capture.row)];
 }
 
+/// Why the logs didn't all go, for the row that takes the place of the one
+/// that was pressed.
+let notDeleted = "";
+
 /// How long session logs are kept and where, at the top of the Logs page.
 export async function logSettings(): Promise<HTMLElement[]> {
   const [places, settings] = await Promise.all([getPlaces(), getSettings()]);
@@ -252,11 +256,20 @@ export async function logSettings(): Promise<HTMLElement[]> {
   savesTo(keep, field, () => setKeepSessions(Number(field.value)), "Couldn't save that.");
 
   const logs = factRow("Session logs", places.logs);
+  logs.say(notDeleted);
+  notDeleted = "";
   logs.right.append(
     button("Open folder", () => revealFolder(places.logs)),
     confirming("Delete all", "Click again to delete", "Deleting…", async () => {
-      await clearSessionLogs();
-      store.redraw();
+      try {
+        await clearSessionLogs();
+      } catch (err) {
+        notDeleted = String(err);
+        throw err;
+      } finally {
+        // Some may be gone even when one wouldn't go.
+        store.redraw();
+      }
     })
   );
   return [keep.row, logs.row];

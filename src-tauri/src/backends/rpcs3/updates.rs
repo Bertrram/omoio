@@ -378,7 +378,7 @@ pub async fn install(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
-    use crate::net::or_cancelled;
+    use crate::net::{answer, or_cancelled, stopped};
     use futures_util::StreamExt;
     use sha1::{Digest, Sha1};
     use tokio::io::AsyncWriteExt;
@@ -393,14 +393,8 @@ pub async fn install(
         .ok_or("That update's address doesn't look right.")?;
     let path = dir.join(file_name);
 
-    let request = crate::net::client().get(&update.url).header("User-Agent", super::USER_AGENT).send();
-    let response = or_cancelled(cancel, request)
-        .await
-        .ok_or("cancelled")?
-        .map_err(|_| "Couldn't download the update.".to_string())?;
-    if !response.status().is_success() {
-        return Err("Couldn't download the update.".into());
-    }
+    let request = crate::net::client().get(&update.url).header("User-Agent", super::USER_AGENT);
+    let response = or_cancelled(cancel, answer("Sony's server", "the update", request)).await.ok_or("cancelled")??;
 
     let total = response.content_length().unwrap_or(update.size);
     let mut file = tokio::fs::File::create(&path).await.map_err(|e| e.to_string())?;
@@ -422,7 +416,7 @@ pub async fn install(
         let Some(chunk) = next else {
             break;
         };
-        let chunk = chunk.map_err(|_| "The download stopped early.".to_string())?;
+        let chunk = chunk.map_err(|why| stopped("The update", why))?;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         done += chunk.len() as u64;
 

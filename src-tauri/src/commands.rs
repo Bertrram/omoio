@@ -1523,11 +1523,7 @@ pub fn clear_session_logs(app: AppHandle) -> Result<(), String> {
     // Play time starts from these sessions, so it is kept before they go.
     crate::core::playtime::read(&data)
         .map_err(|_| "Couldn't keep your play time, so the logs are still there. Try again in a moment.")?;
-    let logs = data.join("logs");
-    if logs.is_dir() {
-        std::fs::remove_dir_all(&logs).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    crate::session::forget_kept(&data.join("logs"))
 }
 
 fn sessions_index(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1548,8 +1544,7 @@ pub fn list_sessions(app: AppHandle, title_id: Option<String>) -> Result<Vec<Pla
 /// Omoio's own log (omoio_log.rs), for the Logs page to copy.
 #[tauri::command]
 pub fn read_omoio_log() -> Result<String, String> {
-    crate::omoio_log::path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    crate::omoio_log::read()
         .map(|log| crate::report::without_addresses(&log))
         .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
 }

@@ -5,7 +5,7 @@
 use super::release;
 use crate::backends::{not_unpacked_7z, not_written, processes, Temporary};
 use crate::core::types::Progress;
-use crate::net::or_cancelled;
+use crate::net::{answer, or_cancelled, stopped};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -90,14 +90,8 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     let archive = dir.join(release::FILE);
     let _archive = Temporary(archive.clone());
 
-    let request = crate::net::client().get(release::DOWNLOAD).header("User-Agent", "Omoio").send();
-    let download = or_cancelled(&cancel, request)
-        .await
-        .ok_or("cancelled")?
-        .map_err(|_| "Couldn't download Dolphin. Check your internet connection and try again.".to_string())?;
-    if !download.status().is_success() {
-        return Err("Dolphin's download server isn't handing it out right now. Try again in a while.".to_string());
-    }
+    let request = crate::net::client().get(release::DOWNLOAD).header("User-Agent", "Omoio");
+    let download = or_cancelled(&cancel, answer("Dolphin's download server", "Dolphin", request)).await.ok_or("cancelled")??;
     let total = download.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(&archive).await.map_err(not_written)?;
     let mut stream = download.bytes_stream();
@@ -110,7 +104,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         let Some(chunk) = next else {
             break;
         };
-        let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
+        let chunk = chunk.map_err(|why| stopped("Dolphin", why))?;
         file.write_all(&chunk).await.map_err(not_written)?;
         hasher.update(&chunk);
         done += chunk.len() as u64;
