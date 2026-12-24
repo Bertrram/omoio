@@ -127,6 +127,9 @@ struct Running {
     began: std::time::SystemTime,
     /// How many seconds of it are in the game's lasting total already.
     counted: u64,
+    /// How many seconds in the game's window went, while no other has come:
+    /// an emulator that stays open after its game isn't being played.
+    over: Option<u64>,
     /// Set by Stop, so a session we ended is never reported as a crash.
     stopped_by_us: bool,
     /// What Omoio did to the game's emulator or its windows on its own, with
@@ -135,6 +138,12 @@ struct Running {
     /// Why the emulator wouldn't start the game, in the player's words, when
     /// Omoio stopped it for that.
     refused: Option<String>,
+}
+
+impl Running {
+    fn seconds(&self) -> u64 {
+        self.over.unwrap_or_else(|| self.started.seconds_since())
+    }
 }
 
 impl Session {
@@ -152,6 +161,7 @@ impl Session {
             started: Awake::now(),
             began: std::time::SystemTime::now(),
             counted: 0,
+            over: None,
             stopped_by_us: false,
             notes: Vec::new(),
             refused: None,
@@ -293,6 +303,14 @@ impl Session {
         }
     }
 
+    /// Stops the play time where the game's window went. One that comes back
+    /// was played all along.
+    fn window_gone(&self, gone: bool) {
+        if let Some(running) = self.inner.lock().unwrap().as_mut() {
+            running.over = gone.then(|| running.seconds());
+        }
+    }
+
     /// Ends the session of the game started as `pid`, and only that one,
     /// under one lock: its watcher can wait on tasklist between its look at
     /// the pid and this, and a game started meanwhile keeps its own session.
@@ -302,7 +320,7 @@ impl Session {
             return None;
         }
         inner.take().map(|r| Ended {
-            seconds: r.started.seconds_since(),
+            seconds: r.seconds(),
             counted: r.counted,
             opened: r.seen,
             stopped_by_us: r.stopped_by_us,
@@ -324,7 +342,7 @@ impl Session {
             .unwrap()
             .as_ref()
             .filter(|r| r.pid == pid)
-            .map(|r| (r.playing.title_id.clone(), r.started.seconds_since(), r.counted))
+            .map(|r| (r.playing.title_id.clone(), r.seconds(), r.counted))
         else {
             return;
         };
@@ -616,6 +634,11 @@ pub fn watch(app: AppHandle, pid: u32) {
                     pads_unasked = Some(std::time::Instant::now());
                     let _ = app.emit("game-started", session.playing());
                 }
+                // A 3DS game without a name of its own leaves its window's title
+                // as it was when it ends, so its picture is watched from the start.
+                if let (Look::Leave, Some(backend), Some(game)) = (&come_to, backend, found) {
+                    backend.tidy_window(pid, game);
+                }
                 gone = come_to == Look::Gone;
                 // An emulator that won't start the game never opens its
                 // window, so one that says why is asked every two seconds
@@ -632,13 +655,6 @@ pub fn watch(app: AppHandle, pid: u32) {
                         session.stop();
                     }
                 }
-            }
-
-            // Only once its window has come: an emulator can sit on a message
-            // that it won't start the game.
-            if seen && counted_at.elapsed() >= COUNT_EVERY {
-                counted_at = std::time::Instant::now();
-                session.count_play(&app, pid);
             }
 
             if attached {
@@ -665,6 +681,14 @@ pub fn watch(app: AppHandle, pid: u32) {
                     backend.tidy_window(pid, game);
                 }
                 tell_phase(&app, pid);
+            }
+
+            session.window_gone(gone);
+            // Only once its window has come: an emulator can sit on a message
+            // that it won't start the game.
+            if seen && !gone && counted_at.elapsed() >= COUNT_EVERY {
+                counted_at = std::time::Instant::now();
+                session.count_play(&app, pid);
             }
 
             if !gone {
@@ -1552,6 +1576,28 @@ mod tests {
         assert_eq!(look(true, true, true), Look::Leave);
         assert_eq!(look(true, false, true), Look::Take, "Omoio is back");
         assert_eq!(look(false, true, true), Look::Gone, "the game is over, so its emulator is asked to close");
+    }
+
+    #[test]
+    fn an_emulator_left_open_after_its_game_adds_no_play_time() {
+        let session = Session::default();
+        session.begin(crate::process_watch::Launched { pid: 1, process: None }, a_ps3_game());
+        let started = |ago: u64| {
+            let at = Awake(Awake::now().0 - ago * 10_000_000);
+            session.inner.lock().unwrap().as_mut().unwrap().started = at;
+        };
+        let seconds = || session.inner.lock().unwrap().as_ref().unwrap().seconds();
+
+        started(20);
+        session.window_gone(true);
+        started(60);
+        session.window_gone(true);
+        assert!((20..22).contains(&seconds()), "it stands where the window went");
+        session.window_gone(false);
+        assert!(seconds() >= 60, "a window made again was the game all along");
+        session.window_gone(true);
+        started(90);
+        assert!((60..62).contains(&session.end(1).unwrap().seconds));
     }
 
     fn ping(count: &str) -> std::process::Child {
