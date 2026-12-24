@@ -2815,7 +2815,8 @@ async function pairUp() {
 /// they are kept as a pair in the Saved tab. From there one press asked for
 /// both (`together`), so a first half without its second comes off again. A
 /// half that is on already keeps its place, and the one it stood with makes
-/// way. With two swappers on, the player says which one changes.
+/// way. With another Skylander on as well, which may be another player's, the
+/// player says who makes way, if anyone.
 async function putSwapper(top: Offer, bottom: Offer, together = false) {
   if (!(await portalKnown())) return;
   if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
@@ -2829,9 +2830,9 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     swappers.find(({ slots }) => slots.length === 1 && wanted.some((half) => has(slots, half)));
   if (!changing && swappers.some(({ slots }) => wanted.some((half) => has(slots, half)))) {
     changing = swappers[0];
-    if (swappers.length > 1) {
+    if (playing().length > 1) {
       const name = baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : mixedName(top, bottom);
-      const answer = await ask(`Which one makes way for ${name}?`, null, swappers.map((each) => each.name), "Choose");
+      const answer = await ask(`Which one makes way for ${name}?`, null, [...swappers.map((each) => each.name), "Keep them all on"], "Choose");
       if (answer === null) return;
       changing = swappers[answer];
     }
@@ -2885,7 +2886,7 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
   notify({
     kind: "done",
     title: `${same ? baseName(top.name) : mixedName(top, bottom)} is on the portal`,
-    detail: same ? undefined : `${baseName(top.name)} on ${baseName(bottom.name)}.`,
+    detail: [same ? "" : `${baseName(top.name)} on ${baseName(bottom.name)}.`, off.length > 0 ? `${off.map(({ called }) => called).join(" and ")} came off.` : ""].filter(Boolean).join(" ") || undefined,
     picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)),
   });
 }
