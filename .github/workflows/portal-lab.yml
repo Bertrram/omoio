@@ -10,7 +10,38 @@ on:
 permissions: {}
 
 jobs:
+  omoio:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      - run: cargo build --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib portal
+      - name: Keep Omoio and its tests for the stand-in
+        run: |
+          mkdir built
+          copy src-tauri\target\debug\omoio.exe built\
+          copy (Get-ChildItem src-tauri\target\debug\deps\omoio_lib-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1) built\tests.exe
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: built
+          path: built
+
   stand-in:
+    needs: omoio
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +57,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: built
+      - name: Omoio sees no portal, and has none to change
+        run: |
+          .\lab\omoio.ps1 not-plugged-in
+          if ($LASTEXITCODE) { exit 1 }
+          & .\omoio.exe --portal-get-ready
+          "ended with $LASTEXITCODE"
+          # The first step, finding the portal, with no error of Windows'.
+          if ($LASTEXITCODE -ne 0x100000) { exit 1 }
+          exit 0
       - name: Fetch the USB/IP client and libusb
         run: |
           function Fetch($url, $file, $sha) {
@@ -59,46 +102,52 @@ jobs:
           & $usbip port
       - name: Windows sees a HID device
         run: .\lab\state.ps1 HidUsb
-      - name: What libusb does on the usual driver
+      - name: Omoio sees it needs getting ready
+        run: .\lab\omoio.ps1 needs-getting-ready
+      - name: Without permission nothing changes
         run: |
-          python lab\read.py libusb\libusb-1.0.dll
-          "read.py exit $LASTEXITCODE"
-          exit 0
-      - name: Switch without the class write
-        run: python lab\switch.py list; exit 0
-      - name: Try it with an inherited list
-        continue-on-error: true
-        run: |
-          python lab\switch.py inherit
-          if ($LASTEXITCODE) { exit 1 }
-          .\lab\state.ps1 WINUSB
-          python lab\read.py libusb\libusb-1.0.dll
-          "read.py exit $LASTEXITCODE"
-          python lab\switch.py usual
+          runas /trustlevel:0x20000 "$PWD\omoio.exe --portal-get-ready"
+          Start-Sleep 8
           .\lab\state.ps1 HidUsb
-      - name: Switch to WinUSB
-        run: python lab\switch.py winusb
+          if ($LASTEXITCODE) { exit 1 }
+          .\lab\omoio.ps1 needs-getting-ready
+      - name: Omoio gets it ready
+        run: .\lab\omoio.ps1 ready --portal-get-ready
       - name: It runs on WinUSB
         run: .\lab\state.ps1 WINUSB
       - name: libusb opens it and hears an answer
         run: python lab\read.py libusb\libusb-1.0.dll
+      - name: Asked again it changes nothing
+        run: .\lab\omoio.ps1 ready --portal-get-ready
       - name: Unplug it and plug it in again
         run: |
           $usbip = 'C:\Program Files\USBip\usbip.exe'
           & $usbip detach --all
           Start-Sleep 3
+          .\lab\omoio.ps1 not-plugged-in
+          if ($LASTEXITCODE) { exit 1 }
           & $usbip attach -r 127.0.0.1 -b 1-1
           & $usbip port
       - name: It stays on WinUSB
         run: .\lab\state.ps1 WINUSB
-      - name: libusb still hears it
-        run: python lab\read.py libusb\libusb-1.0.dll
-      - name: Switch back
-        run: python lab\switch.py usual
+      - name: It is still ready and answers
+        run: |
+          .\lab\omoio.ps1 ready
+          if ($LASTEXITCODE) { exit 1 }
+          python lab\read.py libusb\libusb-1.0.dll
+      - name: Omoio puts Windows' driver back
+        run: .\lab\omoio.ps1 needs-getting-ready --portal-usual-driver
       - name: It is a HID device again
         run: .\lab\state.ps1 HidUsb
-      - name: It works on the usual driver
-        run: python lab\read.py libusb\libusb-1.0.dll
+      - name: Back and forth once more
+        run: |
+          .\lab\omoio.ps1 ready --portal-get-ready
+          if ($LASTEXITCODE) { exit 1 }
+          python lab\read.py libusb\libusb-1.0.dll
+          if ($LASTEXITCODE) { exit 1 }
+          .\lab\omoio.ps1 needs-getting-ready --portal-usual-driver
+          if ($LASTEXITCODE) { exit 1 }
+          .\lab\state.ps1 HidUsb
       - name: What happened
         if: always()
         run: |
