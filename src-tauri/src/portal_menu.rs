@@ -610,12 +610,24 @@ pub(crate) fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, St
 pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     let path = saved(app, figure)?;
     crate::coop::away::is_here(app, path)?;
-    to_recycle_bin(path)?;
+    throw_out(path, &backups(app)?, to_recycle_bin)?;
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
     };
     crate::figure_notes::gone(&data_dir(app)?, &name);
     Ok(())
+}
+
+/// Keeps a copy of a figure among `backups` and then puts it in the Recycle
+/// Bin with `bin`: Windows deletes for good on a drive whose Recycle Bin is
+/// switched off.
+pub(crate) fn throw_out(figure: &Path, backups: &Path, bin: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    let taken = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    back_up_into(figure, backups, taken)
+        .map_err(|_| "Couldn't keep a copy of that figure, so it wasn't deleted. Try again.".to_string())?;
+    bin(figure)
 }
 
 /// Moves a file to the Recycle Bin as Explorer's Delete does, without
@@ -1963,6 +1975,26 @@ mod tests {
         let newer = back_up_into(&figure, &backups, 3_000).unwrap().unwrap();
         assert_eq!(std::fs::read(&newer).unwrap(), played(2));
         assert_eq!(copies_in(&backups.join("King Pen.sky")), [copy, newer]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_deleted_figure_is_copied_as_it_is_first() {
+        let root = scratch("deleted");
+        let (figure, backups) = (root.join("Spyro.sky"), root.join("Backups"));
+        std::fs::write(&figure, played(1)).unwrap();
+        back_up_into(&figure, &backups, 1).unwrap();
+        std::fs::write(&figure, played(2)).unwrap();
+        let for_good = |figure: &Path| std::fs::remove_file(figure).map_err(|e| e.to_string());
+        throw_out(&figure, &backups, for_good).unwrap();
+        let newest = copies_in(&backups.join("Spyro.sky")).pop().unwrap();
+        assert_eq!(std::fs::read(newest).unwrap(), played(2));
+        // One that can't be copied isn't deleted.
+        std::fs::write(&figure, played(3)).unwrap();
+        let blocked = root.join("blocked");
+        std::fs::write(&blocked, b"a file where the folder goes").unwrap();
+        assert!(throw_out(&figure, &blocked, |_| panic!("nothing is deleted")).is_err());
+        assert!(figure.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

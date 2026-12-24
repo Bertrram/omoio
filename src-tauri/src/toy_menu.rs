@@ -1004,7 +1004,8 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
         .into_iter()
         .find_map(|toy| Some((toy, saved(app, toy, path).ok()?)))
         .ok_or("That isn't one of your saved figures.")?;
-    crate::portal_menu::to_recycle_bin(path)?;
+    let backups = folder(app, toy)?.join("Backups");
+    crate::portal_menu::throw_out(path, &backups, crate::portal_menu::to_recycle_bin)?;
     if let Ok(record) = known_file(app, toy) {
         change_known(&record, |known| known.forget(&name));
     }
