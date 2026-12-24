@@ -88,7 +88,7 @@ fn name_path(covers: &Path, title_id: &str) -> PathBuf {
 
 /// What is known of a title already: that it has a cover or that RAWG has
 /// none. `None` when it is still to be asked about.
-fn known(covers: &Path, title_id: &str) -> Option<bool> {
+pub fn known(covers: &Path, title_id: &str) -> Option<bool> {
     if cached(covers, title_id).is_some() {
         return name_path(covers, title_id).is_file().then_some(true);
     }
@@ -180,31 +180,63 @@ fn pick(results: &[serde_json::Value], name: &str, platform: &str) -> Option<Str
         .and_then(|game| image(game))
 }
 
+const TOLD_EVERY: usize = 10;
+
 const UNREACHABLE: &str = "Couldn't reach RAWG.";
 const KEY_REFUSED: &str = "RAWG didn't accept that key.";
 
 /// Asks about each game in turn and counts the covers there are. One game's
 /// failure is passed over, so a picture that won't download never keeps the
 /// games after it without theirs, and is said only when nothing came of the
-/// rest. Without RAWG or a key it takes, every game would fail alike.
-pub async fn each<T, F>(games: Vec<T>, ask: impl Fn(T) -> F) -> Result<usize, String>
+/// rest. Without RAWG or a key it takes, every game would fail alike, so the
+/// rest are left for another time.
+///
+/// `known` says what is known of a game without asking (`known`). `changed`
+/// is told every few games asked about and at the end, however it ends, so
+/// the covers there are show while the rest of a large library is looked up.
+pub async fn each<T, F>(
+    games: Vec<T>,
+    known: impl Fn(&T) -> Option<bool>,
+    ask: impl Fn(T) -> F,
+    changed: impl Fn(),
+) -> Result<usize, String>
 where
     F: std::future::Future<Output = Result<bool, String>>,
 {
     let mut found = 0;
+    let mut untold = 0;
+    let mut stopped = None;
     let mut failed = None;
     for game in games {
+        if let Some(there) = known(&game) {
+            found += usize::from(there);
+            continue;
+        }
         match ask(game).await {
-            Ok(there) => found += usize::from(there),
-            Err(why) if why == UNREACHABLE || why == KEY_REFUSED => return Err(why),
+            Ok(there) => {
+                found += usize::from(there);
+                untold += 1;
+                if untold == TOLD_EVERY {
+                    untold = 0;
+                    changed();
+                }
+            }
+            Err(why) if why == UNREACHABLE || why == KEY_REFUSED => {
+                stopped = Some(why);
+                break;
+            }
             Err(why) => {
                 crate::omoio_log::line(&format!("Covers: passed over a game: {why}"));
                 failed.get_or_insert(why);
             }
         }
     }
-    match failed {
-        Some(why) if found == 0 => Err(why),
+    if untold > 0 {
+        changed();
+    }
+    match (stopped, failed) {
+        (Some(why), _) => Err(why),
+        (None, Some(why)) if found == 0 => Err(why),
         _ => Ok(found),
     }
 }
@@ -327,17 +359,37 @@ mod tests {
 
     #[test]
     fn one_cover_that_fails_leaves_the_rest_theirs() {
-        let ask = |answers: Vec<Result<bool, &str>>| {
+        let ask = |answers: Vec<Result<bool, &'static str>>| {
             let asked = std::cell::Cell::new(0);
-            let done = tauri::async_runtime::block_on(each(answers, |answer| {
+            let ask = |answer: Result<bool, &'static str>| {
                 asked.set(asked.get() + 1);
                 async move { answer.map_err(str::to_string) }
-            }));
+            };
+            let done = tauri::async_runtime::block_on(each(answers, |_| None, ask, || {}));
             (done, asked.get())
         };
         assert_eq!(ask(vec![Ok(true), Err("no picture"), Ok(false), Ok(true)]), (Ok(2), 4));
         assert_eq!(ask(vec![Err("no picture"), Ok(false)]), (Err("no picture".to_string()), 2));
         assert_eq!(ask(vec![Ok(true), Err(KEY_REFUSED), Ok(true)]), (Err(KEY_REFUSED.to_string()), 2));
+    }
+
+    #[test]
+    fn covers_show_before_the_whole_library_has_been_asked_about() {
+        let told = |games: std::ops::Range<usize>, breaks_at: usize| {
+            let (asked, told) = (std::cell::RefCell::new(Vec::new()), std::cell::RefCell::new(Vec::new()));
+            let ask = |game: usize| {
+                asked.borrow_mut().push(game);
+                async move { if game == breaks_at { Err(UNREACHABLE.to_string()) } else { Ok(true) } }
+            };
+            // The first two have theirs from before.
+            let known = |game: &usize| (*game < 2).then_some(true);
+            let changed = || told.borrow_mut().push(asked.borrow().len());
+            let done = tauri::async_runtime::block_on(each(games.collect(), known, ask, changed));
+            (done, told.into_inner())
+        };
+        assert_eq!(told(0..27, 99), (Ok(27), vec![10, 20, 25]));
+        assert_eq!(told(0..10, 6), (Err(UNREACHABLE.to_string()), vec![5]), "those fetched before the break show");
+        assert_eq!(told(0..2, 99), (Ok(2), vec![]), "nothing new, nothing to draw again");
     }
 
     #[test]

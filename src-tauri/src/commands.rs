@@ -2670,9 +2670,12 @@ pub fn set_rawg_key(app: AppHandle, key: String) -> Result<(), String> {
 /// Looks up a cover for every game in the library. Each is asked about once,
 /// found or not, so calling this again only asks about new games. The
 /// library calls it whenever a game appears, so nothing is asked while
-/// covers are off.
+/// covers are off. One look-up at a time: a second waits for the first and
+/// then finds its answers.
 #[tauri::command]
 pub async fn fetch_covers(app: AppHandle) -> Result<usize, String> {
+    static LOOKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = LOOKING.lock().await;
     let settings = Settings::load(&settings_path(&app)?);
     if !settings.covers {
         return Ok(0);
@@ -2690,9 +2693,14 @@ pub async fn fetch_covers(app: AppHandle) -> Result<usize, String> {
 
     let client = crate::net::client();
     let (client, key, covers) = (&client, &key, &covers);
-    crate::covers::each(games, |(title_id, title, console)| async move {
-        crate::covers::fetch(client, key, covers, &title_id, &title, console).await
-    })
+    crate::covers::each(
+        games,
+        |(title_id, ..)| crate::covers::known(covers, title_id),
+        |(title_id, title, console)| async move { crate::covers::fetch(client, key, covers, &title_id, &title, console).await },
+        || {
+            let _ = app.emit("library-changed", ());
+        },
+    )
     .await
 }
 
