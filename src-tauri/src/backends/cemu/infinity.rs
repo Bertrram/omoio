@@ -14,7 +14,8 @@
 //! each (`ProcessCommand`, SkylanderPortalIPC.cpp line 251, v2.6-2), and
 //! v2.6-2 starts no server at all in a game without the Skylanders portal
 //! (`portal::never_answered`; both read 4 November 2026). Either way the
-//! menu says that it needs a newer Cemu.
+//! menu says that it needs the newest of Omoio's own. v2.6-3 has them all
+//! (commits ecd90b6, a4c43f5 and dda4064, read 25 December 2026).
 //!
 //! Omoio reads no figure file for the base: a figure's number is encrypted
 //! in it (`LoadFigure`, Infinity.cpp lines 856 to 878, v2.6-2). The numbers
@@ -28,7 +29,8 @@ use crate::core::toys::ToyFigure;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-const OLD_CEMU: &str = "The Infinity Base menu needs a newer version of Omoio's Cemu.";
+const OLD_CEMU: &str =
+    "The Infinity Base menu needs the newest version of Omoio's own Cemu. Get it in Settings, under Emulators.";
 const NOT_READY: &str = "Cemu's base isn't ready yet. Try again in a moment.";
 const NOT_ANSWERING: &str = "Cemu's base isn't answering. Try again.";
 const NO_BASE: &str = "Cemu started this game without its Infinity Base. Quit the game and start it again.";
@@ -58,7 +60,7 @@ static LIST: Mutex<Option<(u32, Vec<ToyFigure>)>> = Mutex::new(None);
 
 /// The server of the Cemu started as `pid`, or why there is none to ask.
 fn server(pid: u32) -> Result<Server, String> {
-    match portal::answered(pid) {
+    match portal::answered_late(pid) {
         Some(server) => Ok(server),
         None if portal::never_answered(pid) => Err(OLD_CEMU.to_string()),
         None => Err(NOT_READY.to_string()),
@@ -348,7 +350,7 @@ mod tests {
     #[test]
     fn what_the_server_turns_down_is_said_plainly() {
         let refused = |why: &str| refusal(Failed::Refused(why.to_string()), LOAD_FAILED);
-        assert_eq!(refused("unknown command"), "The Infinity Base menu needs a newer version of Omoio's Cemu.");
+        assert_eq!(refused("unknown command"), OLD_CEMU);
         assert_eq!(refused("base not emulated"), NO_BASE);
         assert_eq!(refused("invalid place"), NO_PLACE);
         assert_eq!(refused("not an infinity file"), NOT_A_FIGURE);

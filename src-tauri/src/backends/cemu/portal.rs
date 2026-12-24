@@ -268,6 +268,27 @@ pub(super) fn answered(pid: u32) -> Option<Server> {
     (*ANSWERED.lock().unwrap_or_else(PoisonError::into_inner) == Some((pid, true))).then(ours)
 }
 
+/// `answered`, for the Toy Pad and the Infinity Base, which have no window to
+/// go through instead: a Cemu that took longer than `SERVER_WAIT` to start
+/// its server is asked again each time the menu wants it, so a slow start
+/// doesn't leave the menu shut for the rest of the game.
+pub(super) fn answered_late(pid: u32) -> Option<Server> {
+    answered(pid).or_else(|| ask_again(pid, ours()))
+}
+
+fn ask_again(pid: u32, server: Server) -> Option<Server> {
+    if !never_answered(pid) || !says_hello(&server) {
+        return None;
+    }
+    let mut answered = ANSWERED.lock().unwrap_or_else(PoisonError::into_inner);
+    // Another Cemu may have been started meanwhile.
+    if *answered != Some((pid, false)) {
+        return None;
+    }
+    *answered = Some((pid, true));
+    Some(server)
+}
+
 /// Whether `prepare` asked the Cemu started as `pid` for its server for all
 /// of `SERVER_WAIT` and heard nothing back: a Cemu without the server, or
 /// one that starts it only for the Skylanders portal, as v2.6-2 does
@@ -1777,6 +1798,35 @@ mod tests {
         assert!(!gave_up(waiting.0, waiting.1, 8, asked + SERVER_WAIT));
         assert!(!gave_up(Some((8, false)), Some((8, asked)), 7, asked + SERVER_WAIT));
         assert!(!gave_up(None, None, 7, asked + SERVER_WAIT));
+    }
+
+    #[test]
+    fn a_server_that_starts_after_the_wait_is_found_for_the_other_toys() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let serving = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            (&stream).write_all(format!("{HELLO}\n").as_bytes()).unwrap();
+            line
+        });
+        let pid = 4_200_001;
+        let started = |since: Instant| {
+            *ANSWERED.lock().unwrap() = Some((pid, false));
+            *ASKED.lock().unwrap() = Some((pid, since));
+        };
+        // While `prepare` still asks, nothing else does.
+        started(Instant::now());
+        assert!(ask_again(pid, Server::new(port, SLOTS)).is_none());
+        started(Instant::now().checked_sub(SERVER_WAIT).unwrap());
+        assert!(never_answered(pid));
+        assert!(ask_again(pid, Server::new(port, SLOTS)).is_some());
+        assert_eq!(serving.join().unwrap(), "hello\n");
+        // Remembered, so it isn't asked again.
+        assert!(answered(pid).is_some());
+        assert!(!never_answered(pid));
     }
 
     /// Needs a Cemu running and a figure file, so it runs only by hand:

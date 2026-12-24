@@ -13,7 +13,8 @@
 //! to each (`ProcessCommand`, SkylanderPortalIPC.cpp line 251, v2.6-2), and
 //! v2.6-2 starts no server at all in a game without the Skylanders portal
 //! (`portal::never_answered`; both read 4 November 2026). Either way the
-//! menu says that it needs a newer Cemu.
+//! menu says that it needs the newest of Omoio's own. v2.6-3 has them all
+//! (commits ecd90b6, a4c43f5 and dda4064, read 25 December 2026).
 //!
 //! Omoio reads no tag. A minifigure's id is encrypted in its tag, and Cemu
 //! decrypts it as it puts the tag on, as it must to emulate the pad
@@ -24,13 +25,14 @@
 //! vehicle. The names here are the ones Cemu's two lists give those ids.
 
 use super::portal;
-use crate::backends::portal_ipc::{Failed, Server};
+use crate::backends::portal_ipc::{Failed, Server, SETTLE};
 use crate::core::dimensions::{self, PadLight, Piece, PLACES};
 use crate::core::toys::ToyFigure;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-const OLD_CEMU: &str = "The Toy Pad menu needs a newer version of Omoio's Cemu.";
+const OLD_CEMU: &str =
+    "The Toy Pad menu needs the newest version of Omoio's own Cemu. Get it in Settings, under Emulators.";
 const NOT_READY: &str = "Cemu's Toy Pad isn't ready yet. Try again in a moment.";
 const NOT_ANSWERING: &str = "Cemu's Toy Pad isn't answering. Try again.";
 const NO_TOY_PAD: &str = "Cemu started this game without its Toy Pad. Quit the game and start it again.";
@@ -73,7 +75,7 @@ static LIST: Mutex<Option<(u32, Vec<ToyFigure>)>> = Mutex::new(None);
 
 /// The server of the Cemu started as `pid`, or why there is none to ask.
 fn server(pid: u32) -> Result<Server, String> {
-    match portal::answered(pid) {
+    match portal::answered_late(pid) {
         Some(server) => Ok(server),
         None if portal::never_answered(pid) => Err(OLD_CEMU.to_string()),
         None => Err(NOT_READY.to_string()),
@@ -219,6 +221,9 @@ fn on_pad(server: &Server, pid: u32) -> Result<Vec<String>, String> {
 /// so one that holds a tag is emptied and the tag tried again, as Cemu's
 /// window takes off what its place held before it puts a tag on
 /// (`LoadMinifigPath`, EmulatedUSBDeviceFrame.cpp lines 620 to 644, v2.6-2).
+/// The game is given time to hear of the old tag leaving first. It names a
+/// tag by its place alone as it writes (`WriteBlock`), so a write meant for
+/// the old one would go in the new one's file.
 /// It opens the file for writing, as the window does (line 622): the game
 /// writes a vehicle to a Blank Tag and its rebuilds after, and Cemu saves
 /// the whole tag into the file on every page the game writes (`WriteBlock`
@@ -228,6 +233,7 @@ fn load_through(server: &Server, place: usize, file: &Path) -> Result<(), String
     let load = || server.ask(&format!("toypad load {place} {path}"));
     let loaded = match load() {
         Err(Failed::Refused(why)) if why == "place taken" => remove_through(server, place).and_then(|()| {
+            std::thread::sleep(SETTLE);
             load().map_err(|failed| refusal(failed, LOAD_FAILED))
         }),
         other => other.map_err(|failed| refusal(failed, LOAD_FAILED)),
@@ -448,7 +454,7 @@ mod tests {
     #[test]
     fn what_the_server_turns_down_is_said_plainly() {
         let refused = |why: &str| refusal(Failed::Refused(why.to_string()), LOAD_FAILED);
-        assert_eq!(refused("unknown command"), "The Toy Pad menu needs a newer version of Omoio's Cemu.");
+        assert_eq!(refused("unknown command"), OLD_CEMU);
         assert_eq!(refused("toypad not emulated"), NO_TOY_PAD);
         assert_eq!(refused("invalid place"), NO_PLACE);
         assert_eq!(refused("not a toypad file"), NOT_A_TAG);
@@ -662,6 +668,27 @@ mod tests {
         ];
         assert_eq!(heard, said);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tag_put_over_another_waits_until_the_game_has_seen_that_one_leave() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let serving = std::thread::spawn(move || {
+            ["error place taken\n", "ok\n", "ok 0\n"].map(|answer| {
+                let (stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let heard = std::time::Instant::now();
+                (&stream).write_all(answer.as_bytes()).unwrap();
+                (line, heard)
+            })
+        });
+        load_through(&Server::new(port, portal::SLOTS), 1, Path::new("C:\\Blank Tag.bin")).unwrap();
+        let [(first, _), (off, came_off), (again, went_on)] = serving.join().unwrap();
+        let load = "toypad load 1 C:\\Blank Tag.bin\n";
+        assert_eq!([first.as_str(), &off, &again], [load, "toypad remove 1\n", load]);
+        assert!(went_on - came_off >= SETTLE);
     }
 
     #[test]
