@@ -1182,7 +1182,7 @@ fn left_open(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend) ->
 fn with_left_open(emulator: Option<&str>, other: Option<LaunchWarning>) -> Option<LaunchWarning> {
     let Some(emulator) = emulator else { return other };
     let text = format!(
-        "{emulator} is still open, and a game may be running in it. Starting this game closes it, and anything not saved there is lost."
+        "{emulator} is still open, and a game or an install may be running in it. Starting this game closes it. Anything not saved there is lost, and an install stops part way."
     );
     let text = other.map_or_else(|| text.clone(), |other| format!("{text} {}", other.text));
     Some(LaunchWarning { title: "An emulator is still open", text })
@@ -3773,7 +3773,7 @@ mod tests {
         assert!(with_left_open(None, None).is_none());
         assert_eq!(with_left_open(None, missing()).unwrap().text, "A file is gone.");
         let alone = with_left_open(Some("Cemu"), None).unwrap().text;
-        assert!(alone.starts_with("Cemu is still open") && alone.contains("not saved there is lost"));
+        assert!(alone.starts_with("Cemu is still open") && alone.contains("not saved there is lost") && alone.contains("an install stops"));
         assert_eq!(with_left_open(Some("Cemu"), missing()).unwrap().text, format!("{alone} A file is gone."));
     }
 
