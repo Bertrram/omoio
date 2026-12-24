@@ -11,7 +11,8 @@
 //! (Cemu's `InfinityUSB::LoadFigure`, Infinity.cpp lines 856 to 878, v2.6-2,
 //! read 4 November 2026), and so is a LEGO Dimensions minifigure's
 //! (`DimensionsUSB::GetFigureId`, nsyshid/Dimensions.cpp lines 1001 to
-//! 1017, v2.6-2, read 4 November 2026). It knows a figure it had the
+//! 1017, v2.6-2, read 4 November 2026), so it only looks at whether a Blank
+//! Tag has been built on (`built_on`). It knows a figure it had the
 //! emulator make from its own record of what it asked for, and one the
 //! player brought only once the emulator has named it on the toy.
 
@@ -251,6 +252,15 @@ fn blank(toy: Toy, figure: &ToyFigure) -> bool {
     toy == Toy::ToyPad && matches!(dimensions::Piece::of_id(figure.number), dimensions::Piece::BlankTag)
 }
 
+/// Whether the game has written a vehicle or gadget to the Blank Tag in
+/// `file`: its page 36, which the makers leave empty on a Blank Tag and the
+/// game fills in plain (`blank`). RPCS3 names what is on it only as the tag
+/// goes on again (rpcs3qt/dimensions_dialog.cpp lines 759 to 778).
+fn built_on(file: &Path) -> bool {
+    const PAGE: std::ops::Range<usize> = 36 * 4..37 * 4;
+    std::fs::read(file).is_ok_and(|tag| tag.get(PAGE).is_some_and(|page| page.iter().any(|&byte| byte != 0)))
+}
+
 /// Not `made-figures.json`, which is the Skylanders menu's.
 fn known_file(app: &AppHandle, toy: Toy) -> Result<PathBuf, String> {
     Ok(crate::portal_menu::data_dir(app)?.join(format!("known-{}.json", key(&toy))))
@@ -449,6 +459,8 @@ pub struct ToyFile {
     pub recent: bool,
     /// Named by the player in the menu, so its name is the one to show.
     pub named: bool,
+    /// A Blank Tag the game has built on, with what not known yet.
+    pub built: bool,
 }
 
 fn files_in(dir: &Path, known: &Known, recent: &[String], game: &ToyGame) -> Vec<ToyFile> {
@@ -483,6 +495,7 @@ fn files_in(dir: &Path, known: &Known, recent: &[String], game: &ToyGame) -> Vec
                     };
                     let rank = recent.iter().position(|used| *used == file);
                     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    let built = figure.as_ref().is_some_and(|figure| blank(game.toy, figure)) && built_on(&path);
                     Some((
                         rank.unwrap_or(usize::MAX),
                         name.to_lowercase(),
@@ -494,6 +507,7 @@ fn files_in(dir: &Path, known: &Known, recent: &[String], game: &ToyGame) -> Vec
                             places,
                             recent: rank.is_some(),
                             named: known.named.contains(&file),
+                            built,
                         },
                     ))
                 })
@@ -1488,6 +1502,32 @@ mod tests {
         );
         assert!(files.iter().all(|file| file.places == (0..7).collect::<Vec<_>>()));
         assert_eq!(files[1].figure.as_ref().map(|f| f.name.as_str()), Some("Batmobile"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blank_tag_the_game_built_on_says_so_until_it_is_named() {
+        let dir = scratch("built");
+        // As RPCS3 makes a Blank Tag: a serial, and 1 in page 38
+        // (`create_blank_character`, Emu/Io/Dimensions.cpp lines 496 to 529).
+        let mut fresh = [0u8; 180];
+        fresh[..3].copy_from_slice(&[4, 9, 1]);
+        fresh[38 * 4 + 1] = 1;
+        let mut car = fresh;
+        car[36 * 4..37 * 4].copy_from_slice(&1000u32.to_le_bytes());
+        std::fs::write(dir.join("Blank Tag.bin"), fresh).unwrap();
+        for name in ["Batman.bin", "Blank Tag 2.bin", "Blank Tag 3.bin"] {
+            std::fs::write(dir.join(name), car).unwrap();
+        }
+        let mut known = Known::default();
+        known.made.insert("Batman.bin".to_string(), tag("Batman", 1));
+        for name in ["Blank Tag.bin", "Blank Tag 2.bin", "Blank Tag 3.bin"] {
+            known.made.insert(name.to_string(), tag("Blank Tag", 0));
+        }
+        known.seen.insert("Blank Tag 3.bin".to_string(), tag("Police Car", 1000));
+        let files = files_in(&dir, &known, &[], &toypad());
+        let built: Vec<(&str, bool)> = files.iter().map(|file| (file.name.as_str(), file.built)).collect();
+        assert_eq!(built, [("Batman", false), ("Blank Tag", false), ("Blank Tag 2", true), ("Blank Tag 3", false)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

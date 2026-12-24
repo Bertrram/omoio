@@ -1633,6 +1633,8 @@ export interface ToyFile {
   recent: boolean;
   /// Named by the player in the menu, so its name is the one to show.
   named: boolean;
+  /// A Blank Tag the game has built on, with what not known yet.
+  built: boolean;
 }
 
 /// The running game's toy, and for Disney Infinity which game it is. Null
