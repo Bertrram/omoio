@@ -617,7 +617,8 @@ impl<P: Parts> Host<P> {
                     title: about.title.clone(),
                 });
                 self.parts.say(&FromHost::Plays { way: about.way, figures: about.figures });
-                if self.brought {
+                // The friend is told what the host has on, before bringing any.
+                if about.figures || self.brought {
                     let name = linked.name.clone();
                     self.parts.figures(&name, Job::Again);
                 }

@@ -722,6 +722,19 @@ fn brought() -> Try {
     one
 }
 
+/// The friend's page asks the host to go first for as long as it knows of no
+/// figure of theirs, so it is told before the friend brings one.
+#[test]
+fn a_friend_is_told_what_is_on_the_portal_from_the_start() {
+    let mut one = Try::new(Way::Two);
+    one.host.about.figures = true;
+    one.link(Place::Elsewhere);
+    one.arrives();
+    assert_eq!(one.did(), ["reach", "connect 1", "again"]);
+    one.tell(Told::End(Why::Removed, channel().0));
+    assert!(one.is_over() && one.did() == ["end after a word"], "nothing was brought, so nothing is waited for");
+}
+
 #[test]
 fn what_a_friend_brings_is_turned_away_where_it_is_not_offered() {
     for way in [Way::Two, Way::Turns] {
