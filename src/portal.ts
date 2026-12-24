@@ -2777,7 +2777,7 @@ async function pairUp() {
   settle();
   if (zone !== "grid" || tabs[tab]?.tray) return;
   const pair = pairOf(tabs[tab]?.entries[at]);
-  if (!pair) return;
+  if (!pair || !(await portalKnown())) return;
   const driverIn = slotWith(pair.driver.id) >= 0;
   const vehicleIn = slotWith(pair.vehicle.id) >= 0;
   if (driverIn && vehicleIn) return tellDriving(pair.vehicle.id, []);
@@ -2808,6 +2808,7 @@ async function pairUp() {
 /// they are kept as a pair in the Saved tab. From there one press asked for
 /// both (`together`), so a first half without its second comes off again.
 async function putSwapper(top: Offer, bottom: Offer, together = false) {
+  if (!(await portalKnown())) return;
   if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
   const halves = [top, bottom].filter((half) => !onPortal.includes(half.name));
   const free = onPortal.length === 0 ? halves.length : onPortal.filter((name) => !name).length;
@@ -2887,6 +2888,7 @@ function playing(): { slots: number[]; name: string }[] {
 /// Swaps the Skylander on the portal for the one that was on last. That one
 /// is the last then, so once more swaps them back.
 async function bringBack() {
+  if (!(await portalKnown())) return;
   const figures = toBringBack();
   if (!figures) return;
   const name = nameOf(figures);
