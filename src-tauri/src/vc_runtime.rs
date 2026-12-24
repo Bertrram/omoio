@@ -25,7 +25,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use tokio::sync::Mutex;
 
-use crate::net::or_cancelled;
+use crate::net::{answer, or_cancelled, stopped};
 use crate::signed::{self, Refused};
 
 /// Microsoft's own link to the newest x64 runtime for Visual Studio 2015 to
@@ -35,7 +35,10 @@ const INSTALLER_URL: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 const OLDEST: (u32, u32) = (14, 40);
 
 const DECLINED: &str = "The emulators need Microsoft's Visual C++ runtime, and it wasn't installed. Try again and choose Yes when Windows asks.";
-const OFFLINE: &str = "Couldn't download Microsoft's Visual C++ runtime, which the emulators need. Check the internet connection and try again.";
+/// What the download is called when it fails. The player asked for an
+/// emulator, so it says why this comes first.
+const RUNTIME: &str = "the Visual C++ runtime the emulators need";
+const SENT_ELSEWHERE: &str = "The Visual C++ runtime the emulators need didn't come from Microsoft, so it wasn't used. A VPN, a firewall or a network's sign-in page may be in the way. Try again without it.";
 
 const COULDNT_KEEP: &str = "Couldn't keep Microsoft's Visual C++ runtime installer.";
 const NOT_MICROSOFTS: &str =
@@ -61,7 +64,7 @@ pub async fn ensure(cancel: &Arc<AtomicBool>, say: impl Fn(u64, u64)) -> Result<
     static TURNS: Turns = Turns::new();
     TURNS
         .take(cancel, present, async {
-            let bytes = download(cancel, &say).await?;
+            let bytes = download(INSTALLER_URL, cancel, &say).await?;
             // How long installing takes nobody knows.
             say(0, 0);
             let cancel = cancel.clone();
@@ -137,25 +140,19 @@ fn run_checked(installer: &Path, bytes: &[u8], cancel: &AtomicBool) -> Result<()
 
 /// Downloads Microsoft's installer. Microsoft's link goes on to its download
 /// servers, and the file is kept only when it came from one of them.
-async fn download(cancel: &AtomicBool, say: impl Fn(u64, u64)) -> Result<Vec<u8>, String> {
-    let offline = |why| {
-        crate::net::log("Visual C++ runtime", why);
-        OFFLINE.to_string()
-    };
-    let request = crate::net::client().get(INSTALLER_URL).header("User-Agent", "Omoio").send();
-    let response = or_cancelled(cancel, request)
-        .await
-        .ok_or("cancelled")?
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(offline)?;
+async fn download(url: &str, cancel: &AtomicBool, say: impl Fn(u64, u64)) -> Result<Vec<u8>, String> {
+    let request = crate::net::client().get(url).header("User-Agent", "Omoio");
+    let response = or_cancelled(cancel, answer("Microsoft", RUNTIME, request)).await.ok_or("cancelled")??;
     if !from_microsoft(response.url()) {
-        return Err(OFFLINE.to_string());
+        let host = response.url().host_str().unwrap_or("nowhere");
+        crate::omoio_log::line(&format!("{RUNTIME}: the download led to {host}, not to Microsoft"));
+        return Err(SENT_ELSEWHERE.to_string());
     }
     let total = response.content_length().unwrap_or(0);
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = or_cancelled(cancel, stream.next()).await.ok_or("cancelled")? {
-        bytes.extend_from_slice(&chunk.map_err(offline)?);
+        bytes.extend_from_slice(&chunk.map_err(|why| stopped(RUNTIME, why))?);
         say(bytes.len() as u64, total);
     }
     Ok(bytes)
@@ -291,6 +288,20 @@ mod tests {
         assert!(new_enough((14, 40)));
         assert!(new_enough((14, 44)));
         assert!(new_enough((15, 0)));
+    }
+
+    #[test]
+    fn a_download_in_the_way_of_something_blames_no_connection() {
+        let ask = |says: &'static [u8]| {
+            let url = crate::net::tests::silent_server(says);
+            tauri::async_runtime::block_on(download(&url, &AtomicBool::new(false), |_, _| {})).unwrap_err()
+        };
+        let refused = ask(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno");
+        assert!(refused.starts_with("Microsoft isn't handing out the Visual C++ runtime"), "{refused}");
+        // A filter's own page, in place of Microsoft's file.
+        assert_eq!(ask(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nno"), SENT_ELSEWHERE);
+        let log = std::fs::read_to_string(crate::omoio_log::path().unwrap()).unwrap();
+        assert!(log.contains("the download led to 127.0.0.1, not to Microsoft"));
     }
 
     #[test]
