@@ -885,6 +885,11 @@ pub(crate) mod tests {
 /// minutes and turn up nothing extra.
 const SCAN_DEPTH: usize = 4;
 
+/// Windows' own folders at the top of a drive. A deleted game sits whole in
+/// the first until it is emptied, and was taken before the copy the player
+/// kept.
+const NOT_SCANNED: [&str; 2] = ["$RECYCLE.BIN", "System Volume Information"];
+
 /// Every dump under a folder, found by walking rather than by asking the user
 /// to point at each one: folders an emulator takes as a game, and files one
 /// takes as a whole game, such as a Wii U .wua. Each is under the folder as
@@ -922,7 +927,8 @@ pub fn find_dumps(
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => {
                     let path = entry.path();
-                    if !crate::archive::is_partial(&path) && name != crate::figure_pictures::COPY_BESIDE {
+                    let left_out = NOT_SCANNED.iter().any(|folder| name.eq_ignore_ascii_case(folder));
+                    if !left_out && !crate::archive::is_partial(&path) && name != crate::figure_pictures::COPY_BESIDE {
                         stack.push((path, depth + 1));
                     }
                 }
@@ -1076,6 +1082,16 @@ mod scan_tests {
         tree.disc_dump(".omoio-picture-copy/Game B");
         tree.disc_dump("Game C");
         assert_eq!(scan(&tree.0), [tree.0.join("Game C")]);
+    }
+
+    #[test]
+    fn passes_over_a_game_the_player_deleted() {
+        let tree = Tree::new("recycle-bin");
+        tree.disc_dump("$Recycle.Bin/S-1-5-21/$RAB12CD");
+        tree.disc_dump("Games/Game A");
+        assert_eq!(scan(&tree.0), [tree.0.join("Games").join("Game A")]);
+        let bin = tree.0.join("$Recycle.Bin");
+        assert_eq!(scan(&bin).len(), 1, "picked itself, it is what the player asked for");
     }
 
     #[test]
