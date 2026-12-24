@@ -111,7 +111,12 @@ pub trait EmulatorBackend: Sync {
 
     /// Whether Omoio's own copy of the emulator is running, in a game or
     /// opened by itself, as Dolphin is for RetroAchievements.
-    fn is_running(&self, app: &AppHandle) -> bool;
+    fn is_running(&self, app: &AppHandle) -> bool {
+        self.program(app).is_ok_and(|exe| processes::running(&exe))
+    }
+
+    /// The program Omoio starts, in Omoio's own folder.
+    fn program(&self, app: &AppHandle) -> Result<PathBuf, String>;
 
     fn features(&self) -> Features;
 
@@ -816,6 +821,48 @@ pub fn close(backend: &dyn EmulatorBackend, pid: u32) -> bool {
     backend.closes_when_asked() && close_within(pid, &|| backend.ask_to_close(pid), ASK_AGAIN, GIVE_UP)
 }
 
+/// Ends every copy of Omoio's own emulator still running from `exe`: each is
+/// asked to close first, where it can be (`ask_to_close`), so it writes out
+/// what it holds, and ended if it doesn't.
+pub fn end_running(backend: &dyn EmulatorBackend, exe: &Path) {
+    let (system, ours) = processes::copies(exe);
+    for pid in &ours {
+        let id = pid.as_u32();
+        if close_within(id, &|| backend.ask_to_close(id), ASK_AGAIN, GIVE_UP) {
+            continue;
+        }
+        if let Some(process) = system.process(*pid) {
+            process.kill();
+        }
+    }
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while !ours.is_empty() && processes::running(exe) && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Ends a game an Omoio before this one left running as it crashed or was
+/// ended, before `starting` starts one: no session here knows of it, so it
+/// would play on with its sound, and a second Cemu would write the same saves
+/// and settings beside the first. Another console's emulator is ended only
+/// with a game in it, as the player may have opened it for something else,
+/// and never one busy making a copy for the figures' pictures.
+pub fn end_left_running(app: &AppHandle, starting: &dyn EmulatorBackend) {
+    let copying = crate::figure_pictures::copying();
+    for backend in all().iter().copied().filter(|backend| copying != Some(backend.name())) {
+        let Ok(exe) = backend.program(app) else { continue };
+        let in_a_game = || {
+            let (_, ours) = processes::copies(&exe);
+            ours.iter().any(|pid| {
+                rpcs3::overlay::find_window(pid.as_u32(), &|title| backend.is_game_window(title)).is_some()
+            })
+        };
+        if backend.name() == starting.name() || in_a_game() {
+            end_running(backend, &exe);
+        }
+    }
+}
+
 fn close_within(pid: u32, ask: &dyn Fn() -> bool, ask_again: Duration, give_up: Duration) -> bool {
     // Held from before the ask, so the wait is for this process even if its
     // id passes to another once it has gone.
@@ -1417,6 +1464,27 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    /// Ping under a name of its own, as the Cemu of an Omoio that crashed.
+    #[test]
+    fn a_cemu_left_running_is_ended() {
+        let dir = std::env::temp_dir().join(format!("omoio-left-running-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Cemu.exe");
+        std::fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("PING.EXE"), &exe).unwrap();
+        let mut left = std::process::Command::new(&exe)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(processes::running(&exe));
+        end_running(&cemu::Cemu, &exe);
+        let ended = !processes::running(&exe);
+        let _ = left.kill();
+        left.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(ended);
     }
 
     #[test]

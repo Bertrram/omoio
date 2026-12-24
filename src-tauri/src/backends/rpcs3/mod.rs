@@ -190,16 +190,7 @@ pub fn refuse_while_running(app: &AppHandle) -> Result<(), String> {
 /// nothing to close it by. The new game would otherwise meet RPCS3's "Fatal
 /// Error" window. Starting a game ends the one before it anyway.
 fn end_running(exe: &Path) {
-    let (system, ours) = super::processes::copies(exe);
-    for pid in &ours {
-        if let Some(process) = system.process(*pid) {
-            process.kill();
-        }
-    }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ours.is_empty() && running(exe) && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    super::end_running(&Rpcs3, exe);
 }
 
 /// The version a running RPCS3 gives on its log's first line, "RPCS3
@@ -457,8 +448,8 @@ impl super::EmulatorBackend for Rpcs3 {
         Box::pin(newest_version())
     }
 
-    fn is_running(&self, app: &AppHandle) -> bool {
-        exe_path(app).is_ok_and(|exe| running(&exe))
+    fn program(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        exe_path(app)
     }
 
     fn features(&self) -> crate::core::console::Features {

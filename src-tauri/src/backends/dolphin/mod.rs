@@ -386,8 +386,8 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     /// Not its DolphinTool, which never opens a save.
-    fn is_running(&self, app: &AppHandle) -> bool {
-        install::exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    fn program(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        install::exe_path(app)
     }
 
     fn features(&self) -> Features {

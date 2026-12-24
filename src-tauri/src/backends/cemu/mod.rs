@@ -1421,8 +1421,16 @@ impl super::EmulatorBackend for Cemu {
         on_official(app)
     }
 
-    fn is_running(&self, app: &AppHandle) -> bool {
-        exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    fn program(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        exe_path(app)
+    }
+
+    /// Only for a Cemu an Omoio before this one left running, whose save may
+    /// be half written: Cemu shuts its game down as its window is closed
+    /// (`MainWindow::OnClose`, src/gui/MainWindow.cpp, v2.6). Stop still ends
+    /// Cemu at once, so `closes_when_asked` stays as it is.
+    fn ask_to_close(&self, pid: u32) -> bool {
+        portal::ask_to_close(pid)
     }
 
     fn features(&self) -> Features {

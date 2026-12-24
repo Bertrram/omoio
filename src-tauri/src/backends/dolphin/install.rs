@@ -173,19 +173,7 @@ pub fn command(exe: &Path) -> std::process::Command {
 /// close first, as Omoio's Stop asks, so it writes out what it holds
 /// (`backends::close`), and ended if it doesn't.
 pub fn end_running(exe: &Path) {
-    let (system, ours) = processes::copies(exe);
-    for pid in &ours {
-        if crate::backends::close(&super::WII, pid.as_u32()) {
-            continue;
-        }
-        if let Some(process) = system.process(*pid) {
-            process.kill();
-        }
-    }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ours.is_empty() && processes::running(exe) && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    crate::backends::end_running(&super::WII, exe);
 }
 
 #[cfg(test)]

@@ -165,8 +165,8 @@ impl super::EmulatorBackend for Azahar {
         Box::pin(async { Ok(release::VERSION.to_string()) })
     }
 
-    fn is_running(&self, app: &AppHandle) -> bool {
-        install::running(app)
+    fn program(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        install::exe_path(app)
     }
 
     /// Azahar has no emulated toy portal, and its list of games and how they

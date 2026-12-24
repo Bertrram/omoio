@@ -729,6 +729,11 @@ pub(super) fn main_window(pid: u32) -> Option<HWND> {
     })
 }
 
+/// Asks Cemu to close, as its window's own button does.
+pub fn ask_to_close(pid: u32) -> bool {
+    main_window(pid).is_some_and(|main| unsafe { PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
+}
+
 /// Learns the commands Omoio uses from Cemu's menu bar, then takes the bar off
 /// the window so it never shows over the game. Called while the game runs,
 /// since Cemu puts the bar back each time it leaves its own fullscreen.
