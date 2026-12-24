@@ -138,12 +138,16 @@ fn run_checked(installer: &Path, bytes: &[u8], cancel: &AtomicBool) -> Result<()
 /// Downloads Microsoft's installer. Microsoft's link goes on to its download
 /// servers, and the file is kept only when it came from one of them.
 async fn download(cancel: &AtomicBool, say: impl Fn(u64, u64)) -> Result<Vec<u8>, String> {
+    let offline = |why| {
+        crate::net::log("Visual C++ runtime", why);
+        OFFLINE.to_string()
+    };
     let request = crate::net::client().get(INSTALLER_URL).header("User-Agent", "Omoio").send();
     let response = or_cancelled(cancel, request)
         .await
         .ok_or("cancelled")?
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|_| OFFLINE.to_string())?;
+        .map_err(offline)?;
     if !from_microsoft(response.url()) {
         return Err(OFFLINE.to_string());
     }
@@ -151,7 +155,7 @@ async fn download(cancel: &AtomicBool, say: impl Fn(u64, u64)) -> Result<Vec<u8>
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = or_cancelled(cancel, stream.next()).await.ok_or("cancelled")? {
-        bytes.extend_from_slice(&chunk.map_err(|_| OFFLINE.to_string())?);
+        bytes.extend_from_slice(&chunk.map_err(offline)?);
         say(bytes.len() as u64, total);
     }
     Ok(bytes)

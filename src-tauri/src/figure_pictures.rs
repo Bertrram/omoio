@@ -174,17 +174,9 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
     if std::fs::read(&path).is_ok_and(|bytes| fingerprint(&bytes) == READER_SHA256) {
         return Ok(path);
     }
-    let offline = |_| "Couldn't download the picture reader. Check the internet connection and try again.".to_string();
-    let bytes = crate::net::client()
-        .get(READER_URL)
-        .header("User-Agent", "Omoio")
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(offline)?
-        .bytes()
-        .await
-        .map_err(offline)?;
+    let request = crate::net::client().get(READER_URL).header("User-Agent", "Omoio");
+    let answered = crate::net::answer("GitHub", "the picture reader", request).await?;
+    let bytes = answered.bytes().await.map_err(|why| crate::net::stopped("The picture reader", why))?;
     if fingerprint(&bytes) != READER_SHA256 {
         return Err("The picture reader that came down isn't the one Omoio expects, so it wasn't run.".to_string());
     }

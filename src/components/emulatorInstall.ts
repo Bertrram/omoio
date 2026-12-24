@@ -126,7 +126,7 @@ export async function installEmulator(kind: Console, job: Job = "install", insta
           : "Stopped. Nothing was installed."
         : isReason(err)
           ? err
-          : `Couldn't get ${EMULATOR_OF[kind]}. Check your internet connection and try again.`;
+          : `Couldn't install ${EMULATOR_OF[kind]}. Restart Omoio and try again.`;
   } finally {
     unlisten();
     changed(kind, { running: false, job, stage: "", percent: null, said });

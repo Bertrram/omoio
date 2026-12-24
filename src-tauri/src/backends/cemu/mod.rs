@@ -28,7 +28,7 @@ use crate::core::picture::{Picture, Screen};
 use crate::core::settings::Settings;
 use crate::core::toys::{Toy, ToyFigure};
 use crate::core::types::Progress;
-use crate::net::or_cancelled;
+use crate::net::{answer, or_cancelled, stopped};
 use crate::prepared_graphics::Prepared;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
@@ -175,13 +175,8 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     let zip_path = dir.join(release.file);
     let _zip_path = Temporary(zip_path.clone());
 
-    let download = or_cancelled(&cancel, client.get(release.download).header("User-Agent", USER_AGENT).send())
-        .await
-        .ok_or("cancelled")?
-        .map_err(|_| "Couldn't download Cemu. Check your internet connection and try again.".to_string())?;
-    if !download.status().is_success() {
-        return Err("GitHub isn't handing out Cemu right now. Try again in a while.".to_string());
-    }
+    let request = client.get(release.download).header("User-Agent", USER_AGENT);
+    let download = or_cancelled(&cancel, answer("GitHub", "Cemu", request)).await.ok_or("cancelled")??;
     let total = download.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(&zip_path).await.map_err(not_written)?;
     let mut stream = download.bytes_stream();
@@ -194,7 +189,7 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
         let Some(chunk) = next else {
             break;
         };
-        let chunk = chunk.map_err(|_| "The download stopped part way. Try again.".to_string())?;
+        let chunk = chunk.map_err(|why| stopped("Cemu", why))?;
         file.write_all(&chunk).await.map_err(not_written)?;
         hasher.update(&chunk);
         done += chunk.len() as u64;
