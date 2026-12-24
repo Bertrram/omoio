@@ -1876,6 +1876,20 @@ impl super::EmulatorBackend for Cemu {
         controllers::write(app, title_id, players)
     }
 
+    fn write_layout_to_start(
+        &self,
+        app: &AppHandle,
+        title_id: &str,
+        scope: &str,
+        players: &[crate::core::pad_layout::Player],
+    ) -> Result<(), String> {
+        let alone = crate::commands::game_and_emulator(app, title_id).is_ok_and(|(_, game)| gamepad_only(app, &game));
+        if alone {
+            return controllers::write(app, scope, &controllers::only_player_one(players, &crate::pads::connected()));
+        }
+        controllers::write(app, scope, players)
+    }
+
     /// Cemu's picture is left as Cemu sets it.
     fn sizes_picture(&self) -> bool {
         false

@@ -642,6 +642,23 @@ fn stand_in(players: &[Player], plugged: &[Pad], usable: &dyn Fn(&Player) -> boo
     players
 }
 
+/// The players for a game only player 1 can play (`GAMEPAD_ONLY`). With
+/// player 1's pad not plugged in, the first of the others whose pad is gives
+/// it to them. An Xbox pad is not always in the first slot, and in a game
+/// with every player it plays as whoever has its slot, but here the game
+/// would hear nobody. Only Cemu's files change, as in `stand_in`.
+pub fn only_player_one(players: &[Player], plugged: &[Pad]) -> Vec<Player> {
+    let mut players = players.to_vec();
+    let is_in = |player: &Player| plugged.iter().any(|pad| pad.device == player.pad.device);
+    let Some(first) = players.first().filter(|first| first.pad.waits_to_be_plugged_in() && !is_in(first)).cloned() else {
+        return players;
+    };
+    if let Some(pad) = players.iter().find(|player| is_in(player)).map(|player| player.pad.clone()) {
+        pad_layout::give(&mut players, 0, Player { pad, ..first });
+    }
+    players
+}
+
 /// Why player 1 would have no pad in Cemu with these `players`, after
 /// `stand_in` has had its go with the pads `connected`, worded for the person
 /// about to press Play. `None` when they have one.
@@ -1058,6 +1075,23 @@ mod tests {
         // Nothing asks whether a pad is in the slot, so one can come later.
         assert_eq!(connected([xinput(1), xinput(2), xinput(3), xinput(4)], Some(0), false), 4);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_game_for_player_one_alone_is_played_on_the_pad_that_is_plugged_in() {
+        let buttons = BTreeMap::from([("East".to_string(), "South".to_string())]);
+        let mut players = vec![Player::with_buttons(xinput(1), buttons.clone())];
+        players.extend((2..=4).map(|slot| Player::on(xinput(slot))));
+        let given = only_player_one(&players, &[xinput(2)]);
+        assert_eq!(devices(&given), ["XInput Pad #2", "XInput Pad #1", "XInput Pad #3", "XInput Pad #4"]);
+        assert_eq!(given[0].buttons, buttons, "player 1 keeps their own buttons");
+
+        assert_eq!(only_player_one(&players, &[xinput(1), xinput(2)]), players, "player 1's own is there");
+        assert_eq!(only_player_one(&players, &[]), players, "nothing to give, and one can come later");
+        for chosen in [Pad::none(), Pad::keyboard(), Pad::omoio(0)] {
+            let players = vec![Player::on(chosen), Player::on(xinput(2))];
+            assert_eq!(only_player_one(&players, &[xinput(2)]), players, "not waiting for a pad");
+        }
     }
 
     #[test]
