@@ -254,7 +254,10 @@ impl Library {
         });
         let games = known.chain(self.unknown.iter().map(Entry::Unknown)).collect();
         let text = serde_json::to_string_pretty(&Written { games, rest: &self.rest }).map_err(|e| e.to_string())?;
-        replace(path, text).map_err(|e| e.to_string())
+        replace(path, text).map_err(|e| {
+            crate::omoio_log::line(&format!("couldn't save the game list: {e}"));
+            "Omoio couldn't save your game list. Try again in a moment.".to_string()
+        })
     }
 }
 
@@ -739,6 +742,23 @@ mod tests {
         assert!(path.is_dir());
         assert!(copies_in(&folder).is_empty());
 
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_library_that_cannot_be_written_says_so_in_plain_words() {
+        let folder = temp_folder("unwritten");
+        let path = folder.join("library.json");
+        Library::default().save(&path).unwrap();
+        let read_only = |on: bool| {
+            let mut may = std::fs::metadata(&path).unwrap().permissions();
+            may.set_readonly(on);
+            std::fs::set_permissions(&path, may).unwrap();
+        };
+        read_only(true);
+        let said = Library::edit(&path, |_| Ok(())).unwrap_err();
+        read_only(false);
+        assert_eq!(said, "Omoio couldn't save your game list. Try again in a moment.");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
