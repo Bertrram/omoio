@@ -37,6 +37,9 @@ pub struct GameSettings {
     pub chosen: Chosen,
     /// Why Omoio set any of them itself, by key.
     pub reasons: BTreeMap<String, String>,
+    /// The ones among them that are Omoio's while nothing is chosen, rather
+    /// than the emulator's own default, by key.
+    pub omoio_defaults: Vec<String>,
     /// The groups the Common tab shows, in order.
     pub common_groups: Vec<String>,
     /// The one choice above the settings, where the emulator has it. Added

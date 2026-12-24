@@ -56,7 +56,7 @@ fn detect_cpu_and_memory() -> (CpuInfo, MemoryInfo) {
 // DXGI reports dedicated video memory as a 64-bit SIZE_T. The alternative,
 // WMI's Win32_VideoController.AdapterRAM, is a 32-bit field that silently
 // wraps on any card with more than 4 GB of VRAM - which is most of them.
-fn detect_gpu() -> Option<GpuInfo> {
+pub fn detect_gpu() -> Option<GpuInfo> {
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
         let mut best: Option<GpuInfo> = None;
@@ -83,6 +83,7 @@ fn detect_gpu() -> Option<GpuInfo> {
             if is_better {
                 best = Some(GpuInfo {
                     name,
+                    vendor_id: desc.VendorId,
                     dedicated_memory_bytes,
                 });
             }

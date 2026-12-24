@@ -56,7 +56,7 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { GRAPHICS_COME_BACK, GROUP_TITLES, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
+import { GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
 import { aboutCopies, copiedWhen } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
 import { WHATS_NEW } from "../components/whatsNew";
@@ -612,11 +612,12 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         }
         const value = known.chosen[option.key];
         const why = known.reasons[option.key];
+        const untouched = known.omoio_defaults.includes(option.key) ? OMOIOS_CHOICE : fallback;
         const line = row(
           `opt:${option.key}`,
           option.label,
-          shown(option, value, fallback),
-          () => void change(known, option, fallback),
+          shown(option, value, untouched),
+          () => void change(known, option, untouched),
           why ? `Omoio sets this for this game. ${why}` : option.hint || undefined
         );
         line.classList.toggle("changed", value !== undefined);
@@ -627,7 +628,10 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
           row("opt:reset", `Put everything back to ${fallback}`, "", () =>
             kit.ask({
               title: "Put every setting back?",
-              text: `${game.title} goes back to ${known.emulator}'s own settings.`,
+              text:
+                known.omoio_defaults.length > 0
+                  ? `${game.title} goes back to ${known.emulator}'s own settings and what Omoio sets for it.`
+                  : `${game.title} goes back to ${known.emulator}'s own settings.`,
               confirm: "Put back",
               run: async () => {
                 try {

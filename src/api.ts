@@ -415,6 +415,9 @@ export interface GameSettings {
   chosen: ChosenSettings;
   /// Why Omoio set any of them itself, by key.
   reasons: Record<string, string>;
+  /// The ones among them that are Omoio's while nothing is chosen, rather than
+  /// the emulator's own default.
+  omoio_defaults: string[];
   /// The groups the Common tab shows, in order.
   common_groups: string[];
   /// How large the game is drawn, as one choice above the settings.

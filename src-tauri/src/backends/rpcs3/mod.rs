@@ -700,6 +700,7 @@ impl super::EmulatorBackend for Rpcs3 {
                 .into_iter()
                 .map(|(key, reason)| (key.to_string(), reason.to_string()))
                 .collect(),
+            omoio_defaults: Vec::new(),
             common_groups: ["Video", "Core", "Audio"].map(String::from).to_vec(),
             picture: None,
             smooth: None,
