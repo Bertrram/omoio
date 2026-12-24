@@ -161,9 +161,11 @@ pub(super) fn pool(game: Game) -> Vec<u16> {
 }
 
 /// The vehicle both players race match `round` in, or `None` in a game with
-/// fights. They share one, as the portal takes one at a time and the game has
-/// both drive it (Co-Optimus' SuperChargers review: two Skylanders and one
-/// vehicle). Each match has another one. Nintendo's own are left out.
+/// fights. They share one, as the portal takes one at a time. The sources
+/// disagree on whether a race does too: Co-Optimus' SuperChargers review has
+/// two Skylanders and one vehicle, Gaming Trend's has each player put on a
+/// vehicle of their own. A real race has to settle it before either game goes
+/// into `DUELS`. Each match has another one. Nintendo's own are left out.
 pub(super) fn vehicle(terms: &Terms, seed: &[u8; 32], round: u8) -> Option<&'static Vehicle> {
     if !terms.is_race() {
         return None;

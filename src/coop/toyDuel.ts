@@ -22,14 +22,15 @@ export const FORMATS: { format: Duel["format"]; line: string }[] = [
 ];
 
 /// Where the game keeps its fights or races, and what makes one fair. From
-/// the games' manuals, Giants' own menu and, for Imaginators, Activision's
-/// "Skylanders Imaginators Racing FAQ".
+/// the games' manuals and Giants' own menu. Imaginators' manuals (PS4, Xbox
+/// 360) have racing on the main menu too, and Activision's "Skylanders
+/// Imaginators Racing FAQ" has the split screen on every console.
 const PLACE: Record<Duel["game"], string> = {
   spyro: "In the game, choose Battle Mode, then Arena Rumble. Turn Restore Health on and Fair Fight off.",
   giants: "In the game, choose Battle Mode, then Arena Rumble. Turn Restore Health on and Fair Fight off.",
   swapforce: "In the game, choose Arena Modes, then Battle Arena. Leave Fair Fight off.",
   superchargers: "In the game, choose Racing, then Split Screen and Single Race.",
-  imaginators: "In the game, find Pandergast on the M.A.P. and choose a single race on a split screen.",
+  imaginators: "In the game, choose Racing from the main menu, then a single race on a split screen.",
 };
 
 /// The two latest games have races between players and no fights.
@@ -59,7 +60,7 @@ export function duelSays(was: Duel | null, now: Duel | null, other: string, open
   if (was === now || !was) return null;
   if (now.stage === "over" && was.stage !== "over") return { text: `${endWords(now, other)}.`, stays: false };
   if (now.stage === "fighting") {
-    if (was.stage !== "fighting") return { text: `${races(now) ? "Race" : "Fight"}. Whoever loses says so in the menu.`, stays: false };
+    if (was.stage !== "fighting") return { text: races(now) ? "Race. Whoever finishes behind the other says so in the menu." : "Fight. Whoever loses says so in the menu.", stays: false };
     if (now.asked > was.asked) return { text: `You don't agree on who won. Answer again. ${open}`, stays: false };
   }
   if (now.played.length > was.played.length) {
@@ -201,8 +202,9 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         if (now.answers[me] !== null) return { line: `You have answered. ${other} hasn't yet.`, choices: [end] };
         const asks = theirs === "won" ? `${other} says they won. Is that right?` : theirs === "draw" ? `${other} says it was a draw. Is that right?` : "";
         // After a second time the match starts over, and there is nothing to
-        // answer again.
-        const line = asks || (now.asked === 1 ? "You don't agree. Talk it over, then answer again." : "Who won? Whoever lost says so.");
+        // answer again. A race may have computer drivers in it, ahead of both.
+        const lost = races(now) ? "Whoever finished behind the other lost, and says so." : "Whoever lost says so.";
+        const line = asks || (now.asked === 1 ? "You don't agree. Talk it over, then answer again." : `Who won? ${lost}`);
         const back: Choice = { words: "Back to the game", run: does.play };
         const again: Choice[] = me === 0 ? [{ words: now.placing ? "Putting them on" : "Put them on again", run: () => does.putOn?.() }] : [];
         return {
