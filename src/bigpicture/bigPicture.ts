@@ -214,12 +214,17 @@ function showBackdrop(titleId: string): void {
 
 async function swapBackdrop(titleId: string): Promise<void> {
   const game = gameById(titleId);
-  const incoming = layers[1 - backdropAt];
-  if (game?.cover) {
-    const img = h("img");
+  const img = game?.cover ? h("img") : null;
+  if (game?.cover && img) {
     img.alt = "";
     img.src = convertFileSrc(game.cover);
     await img.decode().catch(() => {});
+    // Another game's picture may be up by now, on the layer that was free
+    // when this one was asked for.
+    if (backdropGame !== titleId) return;
+  }
+  const incoming = layers[1 - backdropAt];
+  if (game?.cover && img) {
     // RAWG's pictures and a Wii U game's boot picture are large enough to
     // show sharp across a TV. A PS3 icon, 320 pixels wide, or a Wii U icon,
     // 128, is only ever shown blurred.
@@ -231,7 +236,6 @@ async function swapBackdrop(titleId: string): Promise<void> {
     incoming.replaceChildren();
     incoming.style.background = `radial-gradient(ellipse at 70% 20%, ${front}, ${back} 70%)`;
   }
-  if (backdropGame !== titleId) return;
   layers[backdropAt].classList.remove("on");
   incoming.classList.add("on");
   backdropAt = 1 - backdropAt;
