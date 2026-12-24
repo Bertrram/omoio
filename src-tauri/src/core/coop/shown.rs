@@ -72,7 +72,9 @@ pub struct WithFriend {
 /// `None` while the game's console offers no way. `portal` is whether the
 /// game has Omoio's menu for a Skylanders portal.
 pub fn with_friend(console: Console, title: &str, portal: bool) -> Option<WithFriend> {
-    let ways: Vec<Way> = [Way::Two, Way::Turns].into_iter().filter(|&way| is_shown(console, way)).collect();
+    let alone = figures::one_player_note(console, title).is_some();
+    let ways: Vec<Way> =
+        [Way::Two, Way::Turns].into_iter().filter(|&way| is_shown(console, way) && !(alone && way == Way::Two)).collect();
     offered(ways, TRIED, console, title, (shows_all() || OWN_FIGURES.contains(&console)) && portal)
 }
 
@@ -122,6 +124,14 @@ mod tests {
             assert_eq!(tried, [(Way::Two, two.to_string()), (Way::Turns, "23 December 2026".to_string())], "{title}");
         }
         assert!(with_friend(Console::Ps3, "Skylanders - Swap Force", true).unwrap().tried.is_empty());
+    }
+
+    #[test]
+    fn a_game_only_player_one_can_play_is_for_taking_turns() {
+        let ways = |console, title| with_friend(console, title, true).unwrap().ways;
+        assert_eq!(ways(Console::WiiU, "Skylanders: Giants"), [Way::Turns]);
+        assert_eq!(ways(Console::Ps3, "Skylanders: Giants"), [Way::Two, Way::Turns]);
+        assert_eq!(ways(Console::WiiU, "Skylanders SWAP Force"), [Way::Two, Way::Turns]);
     }
 
     #[test]
