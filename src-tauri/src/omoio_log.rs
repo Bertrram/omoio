@@ -6,12 +6,15 @@
 //! are kept at most.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LIMIT: u64 = 1024 * 1024;
+
+/// The log's two files, the older first.
+pub const FILES: [&str; 2] = ["omoio.old.log", "omoio.log"];
 
 /// How far Omoio's start has come, for `say_if_start_fails`.
 static CAME_TO: AtomicU8 = AtomicU8::new(NO_WINDOW);
@@ -105,7 +108,19 @@ fn folder() -> Option<PathBuf> {
 }
 
 pub fn path() -> Option<PathBuf> {
-    Some(folder()?.join("omoio.log"))
+    Some(folder()?.join(FILES[1]))
+}
+
+/// The whole log, the older half first: right after a new one starts, what
+/// led up to a fault is in the old one. `None` before anything is written.
+pub fn read() -> Option<String> {
+    read_in(&folder()?)
+}
+
+fn read_in(folder: &Path) -> Option<String> {
+    let halves = FILES.map(|name| std::fs::read(folder.join(name)).ok());
+    let there: Vec<u8> = halves.into_iter().flatten().flatten().collect();
+    (!there.is_empty()).then(|| String::from_utf8_lossy(&there).into_owned())
 }
 
 /// Writes one line, stamped with the time in UTC. Never fails out loud: a
@@ -120,7 +135,7 @@ pub fn line(what: &str) {
         return;
     }
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > LIMIT) {
-        let _ = std::fs::rename(&path, folder.join("omoio.old.log"));
+        let _ = std::fs::rename(&path, folder.join(FILES[0]));
     }
     let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else {
         return;
@@ -157,7 +172,7 @@ pub fn stamp(millis: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{failed_at, line, path, stamp, NO_WINDOW, PAGE, WINDOW};
+    use super::{failed_at, line, path, read_in, stamp, NO_WINDOW, PAGE, WINDOW};
 
     #[test]
     fn a_test_never_writes_to_the_players_own_log() {
@@ -165,6 +180,19 @@ mod tests {
         assert!(!written.starts_with(std::env::var_os("APPDATA").unwrap()));
         line("written by a test");
         assert!(std::fs::read_to_string(&written).unwrap().contains("written by a test"));
+    }
+
+    #[test]
+    fn the_older_half_is_read_first() {
+        let folder = std::env::temp_dir().join(format!("omoio-log-halves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(read_in(&folder), None);
+        std::fs::write(folder.join("omoio.log"), "after\n").unwrap();
+        assert_eq!(read_in(&folder).as_deref(), Some("after\n"));
+        std::fs::write(folder.join("omoio.old.log"), "the fault\n").unwrap();
+        assert_eq!(read_in(&folder).as_deref(), Some("the fault\nafter\n"));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

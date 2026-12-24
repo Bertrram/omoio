@@ -64,7 +64,7 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
         lines.extend(session.summary.clone());
         lines.push(format!("\n==== The session's log ====\n{}", read(Path::new(&session.log_file))));
     }
-    let ours = crate::omoio_log::path().map(|path| read(&path)).unwrap_or_default();
+    let ours = crate::omoio_log::read().map(|log| ends(&log, HALF)).unwrap_or_default();
     lines.push(format!("\n==== Omoio's log ====\n{ours}"));
     lines.join("\n")
 }

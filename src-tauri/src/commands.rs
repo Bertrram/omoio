@@ -1548,8 +1548,7 @@ pub fn list_sessions(app: AppHandle, title_id: Option<String>) -> Result<Vec<Pla
 /// Omoio's own log (omoio_log.rs), for the Logs page to copy.
 #[tauri::command]
 pub fn read_omoio_log() -> Result<String, String> {
-    crate::omoio_log::path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    crate::omoio_log::read()
         .map(|log| crate::report::without_addresses(&log))
         .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
 }
