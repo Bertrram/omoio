@@ -2,9 +2,9 @@
 //!
 //! Only a fix tied to named games, with its reason written down, may be on
 //! without being asked. Anything that changes a game rather than fixing it waits for
-//! the user. Every entry here was measured on a real session, or reported
-//! by players and in RPCS3's own issue for the game, and its reason says
-//! what was seen. A fix is applied once per game, so one the user
+//! the user. Every entry here was measured on a real session, reported by
+//! players and in RPCS3's own issue for the game, or is in RPCS3's own
+//! settings or patch notes for it, and its reason says what was seen. A fix is applied once per game, so one the user
 //! switches off afterwards stays off.
 
 use tauri::AppHandle;
@@ -16,6 +16,9 @@ pub enum Change {
     Patch {
         hash: &'static str,
         name: &'static str,
+        /// Said while the game doesn't run a version the patch is for: how
+        /// it gets there. Empty for a patch made for every version.
+        waits: &'static str,
     },
     /// Sets one of the game's own RPCS3 settings, keyed the way
     /// `game_config` keys them.
@@ -31,6 +34,9 @@ pub struct Fix {
     pub id: &'static str,
     pub serials: &'static [&'static str],
     pub change: Change,
+    /// Only once the picture is drawn larger than the PS3's own, for a fault
+    /// that isn't there at 100%.
+    pub scaled_up: bool,
     /// Shown beside the patch or setting, so nobody has to wonder why it is on.
     pub reason: &'static str,
 }
@@ -71,14 +77,55 @@ const LBP2_AND_3: &[&str] = &[
     "NPHA80277",
 ];
 
+/// SWAP Force's mesh patch is written for each disc's own program (RPCS3's
+/// patch list, read 24 December 2026): the American by Alex Shaffer, whose
+/// notes name the fault, "When the resolution scale exceeds 100%, mesh
+/// trimming causes complex models like NPCs to be partially rendered at
+/// greater distances", and the European by Yahfz.
+const WHOLE_CHARACTERS: &str = "Above 100% resolution the game leaves out parts of characters seen from a distance.";
+
+/// Sony's update server has never had an update for either disc: its answer
+/// for both is an empty file from October 2013. Version 01.01 is a package
+/// on the disc itself, `PS3_GAME/INSDIR/DATA000.PKG`, which RPCS3 installs
+/// the first time the disc is started (Emu/System.cpp lines 2355 to 2455,
+/// RPCS3/rpcs3 7172747; the logs in RPCS3's issues 12271 and 13315 show it
+/// going in and 01.01 running after it).
+const UPDATE_ON_THE_DISC: &str = "That update is on the game's disc, and RPCS3 installs it the first time you play. \
+     Omoio turns this on at the start after that. If the game stays on 01.00, the update is missing from your copy \
+     of the disc.";
+
 pub const FIXES: &[Fix] = &[
+    Fix {
+        id: "swap-force-mesh-trimming",
+        serials: &["BLUS31076"],
+        change: Change::Patch {
+            hash: "PPU-3c5e08635d6768c273395b9c19e099b25050927b",
+            name: "Disable mesh trimming",
+            waits: UPDATE_ON_THE_DISC,
+        },
+        scaled_up: true,
+        reason: WHOLE_CHARACTERS,
+    },
+    Fix {
+        id: "swap-force-mesh-trimming-eu",
+        serials: &["BLES01860"],
+        change: Change::Patch {
+            hash: "PPU-e4996b3dde924372f97b4f928771a2896aadf3b4",
+            name: "Disable mesh trimming",
+            waits: UPDATE_ON_THE_DISC,
+        },
+        scaled_up: true,
+        reason: WHOLE_CHARACTERS,
+    },
     Fix {
         id: "lbp-disable-spu-mlaa",
         serials: LBP2_AND_3,
         change: Change::Patch {
             hash: "SPU-702d0205a89d445d15dc0f96548546c4e2e7a59f",
             name: "Disable SPU MLAA - LittleBigPlanet 2, LittleBigPlanet 3, LittleBigPlanet Hub",
+            waits: "",
         },
+        scaled_up: false,
         reason: "Stops LittleBigPlanet 3 freezing at a cutscene, where the picture waited on the game's edge smoothing.",
     },
     Fix {
@@ -88,6 +135,7 @@ pub const FIXES: &[Fix] = &[
             key: "Video\nResolution Scale",
             value: "100",
         },
+        scaled_up: false,
         reason: "Above 100% the emulator refuses the game's own image copies, which shows as dotted characters.",
     },
     // Named after the first game they were for. A game's settings remember
@@ -96,30 +144,35 @@ pub const FIXES: &[Fix] = &[
         id: "infinity1-write-color-buffers",
         serials: INFINITY,
         change: Change::Setting { key: "Video\nWrite Color Buffers", value: "true" },
+        scaled_up: false,
         reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-read-color-buffers",
         serials: INFINITY,
         change: Change::Setting { key: "Video\nRead Color Buffers", value: "true" },
+        scaled_up: false,
         reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-write-depth-buffer",
         serials: INFINITY,
         change: Change::Setting { key: "Video\nWrite Depth Buffer", value: "true" },
+        scaled_up: false,
         reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-read-depth-buffer",
         serials: INFINITY,
         change: Change::Setting { key: "Video\nRead Depth Buffer", value: "true" },
+        scaled_up: false,
         reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-memory-tiling",
         serials: INFINITY,
         change: Change::Setting { key: "Video\nHandle RSX Memory Tiling", value: "true" },
+        scaled_up: false,
         reason: "RPCS3's own settings for this game have it on.",
     },
 ];
@@ -132,10 +185,13 @@ pub fn for_game(title_id: &str) -> Vec<&'static Fix> {
         .collect()
 }
 
-/// Why Omoio switches this patch on for this game, when it does.
-pub fn patch_reason(title_id: &str, hash: &str, name: &str) -> Option<&'static str> {
+/// Why Omoio switches this patch on for this game, when it does, or what it
+/// waits for where the patch isn't for the version that runs.
+pub fn patch_reason(title_id: &str, hash: &str, name: &str, applies: bool) -> Option<&'static str> {
     for_game(title_id).into_iter().find_map(|fix| match fix.change {
-        Change::Patch { hash: h, name: n } if h == hash && n == name => Some(fix.reason),
+        Change::Patch { hash: h, name: n, waits } if h == hash && n == name => {
+            Some(if applies { fix.reason } else { waits })
+        }
         _ => None,
     })
 }
@@ -152,24 +208,36 @@ pub fn setting_reasons(title_id: &str) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// The fixes for this game that have not been applied yet.
-pub fn due(title_id: &str, applied: &[String]) -> Vec<&'static Fix> {
+/// The fixes for this game that have not been applied yet, at the resolution
+/// scale it is drawn at.
+pub fn due(title_id: &str, applied: &[String], scale: u32) -> Vec<&'static Fix> {
     for_game(title_id)
         .into_iter()
-        .filter(|fix| !applied.iter().any(|id| id == fix.id))
+        .filter(|fix| !applied.iter().any(|id| id == fix.id) && (scale > 100 || !fix.scaled_up))
         .collect()
 }
+
+/// How long the start of a game waits for the patch list.
+const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Applies the fixes due for this game and returns the ids it applied.
 ///
 /// A patch is only switched on when the patch list is downloaded and the
 /// patch covers the version that runs. Otherwise it is left for the next
-/// launch rather than recorded as done.
+/// launch rather than recorded as done. RPCS3 comes without the list, so a
+/// game with a patch due fetches it here if nobody has yet.
 pub fn apply(app: &AppHandle, title_id: &str, app_version: &str, applied: &[String]) -> Vec<&'static str> {
+    let scale = super::game_config::in_use(app, title_id).remove(super::game_config::RESOLUTION);
+    let due = due(title_id, applied, scale.and_then(|scale| scale.parse().ok()).unwrap_or(100));
+    if due.iter().any(|fix| matches!(fix.change, Change::Patch { .. })) && !super::patches::have_catalogue(app) {
+        let _ = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(LIST_WAIT, super::patches::refresh(app)).await
+        });
+    }
     let mut done = Vec::new();
-    for fix in due(title_id, applied) {
+    for fix in due {
         let ok = match fix.change {
-            Change::Patch { hash, name } => super::patches::for_title(app, title_id, app_version)
+            Change::Patch { hash, name, .. } => super::patches::for_title(app, title_id, app_version)
                 .into_iter()
                 .find(|patch| patch.hash == hash && patch.name == name && patch.applies)
                 .is_some_and(|patch| {
@@ -227,18 +295,27 @@ mod tests {
     #[test]
     fn a_fix_applied_once_is_not_due_again() {
         let applied = vec!["lbp-disable-spu-mlaa".to_string()];
-        assert_eq!(ids(&due("BCES01663", &applied)), ["lbp3-resolution-100"]);
+        assert_eq!(ids(&due("BCES01663", &applied, 200)), ["lbp3-resolution-100"]);
         let both = vec!["lbp-disable-spu-mlaa".to_string(), "lbp3-resolution-100".to_string()];
-        assert!(due("BCES01663", &both).is_empty());
+        assert!(due("BCES01663", &both, 200).is_empty());
     }
 
     #[test]
     fn a_patch_is_matched_by_both_its_hash_and_its_name() {
         let hash = "SPU-702d0205a89d445d15dc0f96548546c4e2e7a59f";
         let name = "Disable SPU MLAA - LittleBigPlanet 2, LittleBigPlanet 3, LittleBigPlanet Hub";
-        assert!(patch_reason("BCES01663", hash, name).is_some());
-        assert!(patch_reason("BCES01663", hash, "Something else").is_none());
-        assert!(patch_reason("BCES00141", hash, name).is_none(), "not for LittleBigPlanet 1");
+        assert!(patch_reason("BCES01663", hash, name, true).is_some());
+        assert!(patch_reason("BCES01663", hash, "Something else", true).is_none());
+        assert!(patch_reason("BCES00141", hash, name, true).is_none(), "not for LittleBigPlanet 1");
+    }
+
+    #[test]
+    fn swap_force_gets_its_whole_characters_only_when_scaled_up() {
+        for (disc, id) in [("BLUS31076", "swap-force-mesh-trimming"), ("BLES01860", "swap-force-mesh-trimming-eu")] {
+            assert!(due(disc, &[], 100).is_empty(), "{disc}");
+            assert_eq!(ids(&due(disc, &[], 150)), [id]);
+            assert!(due(disc, &[id.to_string()], 150).is_empty(), "switched off afterwards, it stays off");
+        }
     }
 
     #[test]
