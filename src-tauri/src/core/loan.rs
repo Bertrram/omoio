@@ -17,6 +17,7 @@ use super::duel_draw::Side;
 use super::figure_data::{cipher, crc16, sector_end, Path, AREA_STARTS, BLOCK, SIZE};
 use super::figures::{self, Class, Half};
 use super::roster;
+use super::vehicles::VEHICLES;
 use aes::cipher::BlockCipherEncrypt;
 use sha2::{Digest, Sha256};
 
@@ -37,7 +38,7 @@ pub fn is_loan(start: &[u8]) -> bool {
 
 /// A loan figure's serial number: a new one for each fight, so a Skylander
 /// lent again is a new toy to the game and not a tired one. `part` is 1 for a
-/// swapper's bottom half and 0 for anything else.
+/// swapper's bottom half, 2 for a race's vehicle and 0 for anything else.
 fn serial(seed: &[u8; 32], round: u8, again: u8, side: Side, part: u8) -> [u8; 4] {
     let digest = Sha256::new()
         .chain_update(b"omoio-duel-loan-1")
@@ -47,7 +48,7 @@ fn serial(seed: &[u8; 32], round: u8, again: u8, side: Side, part: u8) -> [u8; 4
     [digest[0], digest[1], digest[2], digest[3]]
 }
 
-/// The variant of the plain toy of each Skylander a duel draws: Dolphin's
+/// The variant of the plain toy of each Skylander and vehicle a duel draws: Dolphin's
 /// list has it for all of them (`list_skylanders`, Skylander.cpp, 2609a).
 /// RPCS3's and Cemu's own lists have 0x0000 for the ones after Spyro's
 /// Adventure. SWAP Force took 0x2000 for its own; a Giant hasn't been tried.
@@ -56,6 +57,7 @@ fn variant(id: u16) -> u16 {
         0..=99 => 0x0000,
         _ if figures::class(id) == Some(Class::Giant) => 0x1206,
         100..=199 => 0x1000,
+        3220..=3299 => 0x4000,
         _ => 0x2000,
     }
 }
@@ -64,7 +66,8 @@ fn variant(id: u16) -> u16 {
 /// has it. Cemu's own can't name one.
 pub fn plain_toy(id: u16, variant_there: u16) -> Option<String> {
     let known = variant_there != 0 && variant(id) == variant_there;
-    let name = Some(roster::name(id)).filter(|&name| known && name != roster::NOBODY)?;
+    let vehicle = VEHICLES.iter().find(|vehicle| vehicle.id == id).map(|vehicle| vehicle.name);
+    let name = vehicle.or(Some(roster::name(id))).filter(|&name| known && name != roster::NOBODY)?;
     Some(match figures::half(id) {
         Some(Half::Top) => format!("{name} (Top)"),
         Some(Half::Bottom) => format!("{name} (Bottom)"),
@@ -88,9 +91,15 @@ pub(super) fn files(id: u16, path: Path, seed: &[u8; 32], round: u8, again: u8, 
         .collect()
 }
 
-/// A figure as the emulators make one, marked, with every upgrade bought and
-/// the experience of level 20. No hat, gold, nickname or Wow Pow.
-fn figure(id: u16, variant: u16, path: Path, serial: [u8; 4]) -> [u8; SIZE] {
+/// The file for a race's vehicle, which both players drive. It is as new:
+/// what a vehicle keeps of its upgrades isn't known, and one that is shared
+/// puts neither player ahead.
+pub(super) fn vehicle(id: u16, seed: &[u8; 32], round: u8, again: u8) -> [u8; SIZE] {
+    unused(id, variant(id), serial(seed, round, again, Side::Host, 2))
+}
+
+/// A figure as the emulators make one, marked, that no game has written to.
+fn unused(id: u16, variant: u16, serial: [u8; 4]) -> [u8; SIZE] {
     let mut out = [0u8; SIZE];
     out[..4].copy_from_slice(&serial);
     out[4] = serial.iter().fold(0, |sum, byte| sum ^ byte);
@@ -105,6 +114,13 @@ fn figure(id: u16, variant: u16, path: Path, serial: [u8; 4]) -> [u8; SIZE] {
         let access = if sector == 0 { [0x0F, 0x0F, 0x0F, 0x69] } else { [0x7F, 0x0F, 0x08, 0x69] };
         bytes[54..58].copy_from_slice(&access);
     }
+    out
+}
+
+/// One with every upgrade bought and the experience of level 20. No hat,
+/// gold, nickname or Wow Pow.
+fn figure(id: u16, variant: u16, path: Path, serial: [u8; 4]) -> [u8; SIZE] {
+    let mut out = unused(id, variant, serial);
     for (first, counter) in AREA_STARTS.into_iter().zip(1..) {
         let data = area(id, path, counter);
         let blocks = (first..).filter(|&block| !sector_end(block));
@@ -208,6 +224,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_vehicle_is_a_new_one_of_omoios() {
+        let made = super::vehicle(3224, &[7; 32], 1, 0);
+        assert!(is_loan(&made) && figure_data::number_ok(&made));
+        assert_eq!((figure_data::id(&made), figure_data::variant(&made)), (3224, 0x4000));
+        assert_eq!(figures::kind(3224), figures::Kind::Vehicle);
+        assert!(!figure_data::is_written(&made));
+        assert_eq!(plain_toy(3224, 0x4000).as_deref(), Some("Hot Streak"));
+        assert_ne!(made[..4], super::vehicle(3224, &[7; 32], 1, 1)[..4]);
     }
 
     #[test]

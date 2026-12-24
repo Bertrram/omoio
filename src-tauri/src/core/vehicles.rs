@@ -24,7 +24,7 @@ pub enum Terrain {
     Sky,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Vehicle {
     pub id: u16,
     pub name: &'static str,

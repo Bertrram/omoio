@@ -1,4 +1,4 @@
-import type { Console, FigureElement, PadFamily } from "../api";
+import type { Console, FigureElement, PadFamily, Terrain } from "../api";
 
 /// The friend is player 2, or the two pass player 1's controller between
 /// them. `Way` in src-tauri/src/core/coop/turns.rs.
@@ -161,7 +161,7 @@ export type DuelAnswer = "won" | "lost" | "draw";
 /// src-tauri/src/core/coop/state.rs with `Shown` in duel_table.rs. Every pair
 /// is the host's, then the friend's.
 export interface Duel {
-  game: "spyro" | "giants" | "swapforce";
+  game: "spyro" | "giants" | "swapforce" | "superchargers" | "imaginators";
   format: "two-random" | "one-of-three";
   /// This player's place in the pairs.
   me: number;
@@ -176,6 +176,8 @@ export interface Duel {
   banned: boolean[];
   bans: (FigureElement | null)[] | null;
   hands: DuelCard[][] | null;
+  /// What both drive in this match, in a game with races.
+  vehicle: { name: string; terrain: Terrain } | null;
   picked: boolean[];
   fighters: (DuelCard | null)[];
   answers: (DuelAnswer | null)[];
