@@ -384,9 +384,9 @@ mod tests {
         lists.push(List::new(
             Console::Wii,
             "Dolphin",
-            vec![Entry { regions: vec!["EU"], ..entry(Console::Wii, "SK8P52", "Skylanders: SWAP Force", "Perfect") }],
+            vec![Entry { regions: vec!["EU"], ..entry(Console::Wii, "SVXP52", "Skylanders: SWAP Force", "Perfect") }],
         ));
-        let wii_swap = Imported { console: Console::Wii, title_id: "SK8P52".into(), title: "Skylanders SWAP Force".into() };
+        let wii_swap = Imported { console: Console::Wii, title_id: "SVXP52".into(), title: "Skylanders SWAP Force".into() };
         let swap = warning(&wii_swap, &lists).unwrap();
         assert_eq!(
             swap.portal,

@@ -669,7 +669,7 @@ mod tests {
     #[test]
     fn a_game_played_with_a_toy_starts_with_rpcs3s_window() {
         let toy = |title_id: &str, title: &str| toys::plugged_in(Console::Ps3, title_id, title);
-        assert!(with_main_window(toy("BLUS31006", "Skylanders Giants")));
+        assert!(with_main_window(toy("BLUS30968", "Skylanders Giants")));
         assert!(with_main_window(toy("BLUS30977", "Disney Infinity")));
         assert!(with_main_window(toy("BLES02064", "Disney Infinity [2.0]")));
         assert!(with_main_window(toy("BLJS10323", "Disney Infinity 3.0")));

@@ -288,7 +288,7 @@ mod tests {
         std::fs::write(&image, &bytes).unwrap();
         let spyro = game("BLUS30779", "Skylanders Spyro's Adventure", &image);
         assert_eq!(size(&spyro), Some(3 + 13));
-        assert_eq!(size(&game("BLES01804", "Skylanders SWAP Force", &image)), None, "none of SWAP Force's files");
+        assert_eq!(size(&game("BLES01860", "Skylanders SWAP Force", &image)), None, "none of SWAP Force's files");
         let folder = make(&spyro, &root.join("copy"), &|_| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(std::fs::read(folder.join("PS3_GAME/USRDIR/uigameimage.str")).unwrap(), b"strm pictures");
         assert_eq!(std::fs::read(folder.join("PS3_GAME/PARAM.SFO")).unwrap(), b"sfo");
