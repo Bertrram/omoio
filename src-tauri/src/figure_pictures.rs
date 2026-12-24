@@ -66,7 +66,8 @@ const COPIES_FOR: [(Console, figures::Game); 9] = [
 
 /// The games played with a toy other than Skylanders whose pictures the
 /// reader knows, by console, toy and, for Disney Infinity, release:
-/// Disney Infinity 1.0 and LEGO Dimensions, from the PS3 game's folder
+/// Disney Infinity 1.0 and LEGO Dimensions, from the PS3 game's folder, or
+/// from what is copied out of its disc image as for the PS3 games above
 /// (omoio-portraits v0.4.0's README, commits a581d09 and 782f0ed, read 4 November
 /// 2026). The reader tells them by the PS3 title ids core/infinity.rs and
 /// core/dimensions.rs know them by.
