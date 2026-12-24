@@ -387,7 +387,7 @@ impl<P: Parts> Host<P> {
         }
         let (id, (step, files)) = self.duel.id().zip(self.duel.loans()).ok_or("There is nobody to put on right now.")?;
         if self.placing.is_some() {
-            return Err("The last figures are still coming off. Try again in a moment.".into());
+            return Err("The last duel is still being put away. Try again in a moment.".into());
         }
         self.parts.lend(&linked.name, Lend::On(files));
         (self.placing, self.lent, self.kept, self.lend_said) = (Some((id, step)), true, true, None);
