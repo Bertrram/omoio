@@ -736,6 +736,22 @@ pub fn visit_closed(app: &AppHandle) {
     std::thread::spawn(move || leave(&app));
 }
 
+/// Whether the friend's window has to stay a moment after the player closes
+/// it: the line to the host is in it, and what the player brought comes home
+/// over it. It goes by itself then. The session is left off this thread, the
+/// window's own.
+pub fn leaves_before_closing(app: &AppHandle) -> bool {
+    if state(app).side != Some(Who::Friend) || !is_on(app) {
+        return false;
+    }
+    // Closed twice, it is on its way.
+    if hold(&app.state::<Coop>().on).friend.is_some() {
+        let app = app.clone();
+        std::thread::spawn(move || leave(&app));
+    }
+    true
+}
+
 /// Leaves the friend's game, or a window that still says why it ended.
 fn leave(app: &AppHandle) {
     if state(app).side != Some(Who::Host) {

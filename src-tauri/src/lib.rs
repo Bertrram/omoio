@@ -123,6 +123,12 @@ pub fn run() {
                 WindowEvent::Destroyed if window.label() == "main" => {
                     session::end_with_omoio(app);
                 }
+                WindowEvent::CloseRequested { api, .. }
+                    if window.label() == coop::VISIT && coop::leaves_before_closing(app) =>
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
                 WindowEvent::Destroyed if window.label() == coop::VISIT => coop::visit_closed(app),
                 // Omoio's window came to the front, as Alt+Tab back to Omoio
                 // brings it. Over a game that fills the screen the game gets
