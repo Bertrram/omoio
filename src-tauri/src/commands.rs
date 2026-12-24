@@ -542,6 +542,8 @@ pub async fn import_archive(
             return Err("That game is already in your library.".to_string());
         }
 
+        // A folder from before isn't noted yet, and `NOT_ADDED` counts on it.
+        crate::leftovers::add(&note, &dest);
         Library::edit(&library_path(&app)?, |library| {
             library.upsert(game.clone());
             drop_notes(&app, library, std::slice::from_ref(&game));
