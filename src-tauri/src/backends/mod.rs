@@ -913,6 +913,7 @@ fn seen(path: &Path) -> Option<String> {
         vec![path.to_path_buf()]
     };
     let takes = consoles(all().iter().map(|backend| backend.console().short()));
+    let what = if folder { "This folder holds" } else { "This is" };
     files.iter().find_map(|file| {
         let name = file.file_name()?.to_string_lossy().into_owned();
         let extension = file.extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -932,16 +933,36 @@ fn seen(path: &Path) -> Option<String> {
         if extension == "iso" && crate::core::ps3_image::has_ps3_files(&mut std::fs::File::open(file).ok()?) {
             return Some(NO_DISC_HEADER.to_string());
         }
+        if crate::core::picked::is_ps3_package(&head) {
+            return Some(format!("{what} a PS3 package. Install it in Settings, under Homebrew."));
+        }
+        // A Wii U disc image is told by its name (`cemu::is_disc_image`), and
+        // some are named .iso.
+        let named = if head.starts_with(&cemu::WUX) {
+            Some("wux")
+        } else {
+            head.starts_with(WUD).then_some("wud")
+        };
+        if let Some(named) = named.filter(|_| !matches!(extension.as_str(), "wud" | "wux")) {
+            return Some(format!(
+                "{what} a Wii U disc image under another name. Rename it so it ends in .{named}, then import it \
+                 again. Cemu also needs your own keys for it, which you add in Settings, under Emulators."
+            ));
+        }
         let console = crate::core::picked::other_console(&name, &head).or_else(|| {
             if extension != "iso" {
                 return None;
             }
             crate::core::picked::console_in_image(&mut std::fs::File::open(file).ok()?)
         })?;
-        let what = if folder { "This folder holds" } else { "This is" };
         Some(format!("{what} a game for the {console}. Omoio plays {takes} games."))
     })
 }
+
+/// What a plain Wii U disc image starts with, the disc's product code
+/// (`wudMagic1`, src/Cafe/TitleList/TitleInfo.cpp, cemu-project/Cemu main,
+/// read 24 December 2026).
+const WUD: &[u8] = b"WUP-";
 
 /// Files that hold a key or a licence, which Omoio never opens.
 const KEY_FILES: [&str; 5] = ["dkey", "key", "rap", "ird", "edat"];
@@ -1293,6 +1314,20 @@ mod tests {
         // A disc image's key file alone is told what it is for, and never read.
         let key = write("Spyro.dkey", b"never read");
         assert_eq!(identify(&key).unwrap_err(), KEY_FILE);
+        // A PS3 package is installed elsewhere, and a PSP's or Vita's isn't
+        // for Omoio.
+        let package = write("Addon.pkg", b"\x7FPKG\x80\x00\x00\x01");
+        assert_eq!(identify(&package).unwrap_err(), "This is a PS3 package. Install it in Settings, under Homebrew.");
+        let package = write("Vita.pkg", b"\x7FPKG\x80\x00\x00\x02");
+        assert!(identify(&package).unwrap_err().starts_with("This is a game for the PSP or PS Vita."));
+        // A Wii U disc image named as another kind.
+        for (name, start, ending) in [
+            ("Giants.iso", b"WUP-P-AXXP".as_slice(), "ends in .wud,"),
+            ("Trap Team.bin", b"WUX0\x2E\xD0\x99\x10".as_slice(), "ends in .wux,"),
+        ] {
+            let said = identify(&write(name, start)).unwrap_err();
+            assert!(said.starts_with("This is a Wii U disc image") && said.contains(ending), "{said}");
+        }
         // A PS3 game's ISO without the disc's header, as a PC tool makes one.
         let pc = crate::core::iso9660::tests::image(&[("PS3_DISC.SFB", b".SFB"), ("PS3_GAME/PARAM.SFO", b"\0PSF")]);
         let pc = write("Spyro.iso", &pc);

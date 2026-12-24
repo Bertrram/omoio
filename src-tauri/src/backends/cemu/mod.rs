@@ -479,7 +479,7 @@ fn is_whole(image: &Path) -> bool {
 }
 
 /// How a .wux begins.
-const WUX: [u8; 8] = [b'W', b'U', b'X', b'0', 0x2E, 0xD0, 0x99, 0x10];
+pub(crate) const WUX: [u8; 8] = [b'W', b'U', b'X', b'0', 0x2E, 0xD0, 0x99, 0x10];
 
 /// The game's English name, where the disc's product code says which
 /// Skylanders, Disney Infinity or LEGO Dimensions game it is and the name
