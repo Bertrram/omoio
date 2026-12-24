@@ -429,7 +429,8 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     // though it may play as another player.
     let types = given.first().is_some_and(|first| first.pad.is_keyboard());
     let later = if types { Vec::new() } else { backend.hears_later(app, title_id, &given) };
-    crate::pads::note_start(&connected, &later);
+    let pads: Vec<&Pad> = given.iter().map(|player| &player.pad).collect();
+    crate::pads::note_start(&connected, &pads, &later);
     backend.write_layout_to_start(app, title_id, scope, &given)
 }
 

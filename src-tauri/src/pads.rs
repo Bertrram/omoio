@@ -394,8 +394,18 @@ pub fn seatable(connected: &[Pad]) -> Vec<Pad> {
 
 /// `connected` without Sony's wireless adapters no pad is on, for handing
 /// pads out: Windows lists an empty one too, and it would take a player's
-/// place from the pad in their hands.
+/// place from the pad in their hands. With no other pad to give anyone they
+/// stay, as the pad may only be switched on once the game has started.
 pub fn awake(connected: &[Pad]) -> Vec<Pad> {
+    or_all(without_idle(connected), connected, seatable)
+}
+
+fn or_all(on: Vec<Pad>, connected: &[Pad], seatable: impl Fn(&[Pad]) -> Vec<Pad>) -> Vec<Pad> {
+    if seatable(&on).is_empty() { connected.to_vec() } else { on }
+}
+
+/// `connected` without the adapters no pad is on.
+fn without_idle(connected: &[Pad]) -> Vec<Pad> {
     let adapters = adapters(seen().lock().unwrap().as_deref().unwrap_or_default());
     if adapters.is_empty() {
         return connected.to_vec();
@@ -768,9 +778,16 @@ static AT_START: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Keeps which pads the running game has: the ones plugged in as it starts
 /// (controllers.rs, `before_launch`), which its emulator was told about, and
-/// the players' pads it hears once they come (`hears_later`).
-pub fn note_start(connected: &[Pad], later: &[Pad]) {
-    *AT_START.lock().unwrap() = connected.iter().chain(later).map(|pad| pad.device.clone()).collect();
+/// the players' pads it hears once they come (`hears_later`). `given` are the
+/// players' pads: an adapter with no pad on it is the game's only when one of
+/// them has it.
+pub fn note_start(connected: &[Pad], given: &[&Pad], later: &[Pad]) {
+    *AT_START.lock().unwrap() = at_start(&without_idle(connected), connected, given, later);
+}
+
+fn at_start(on: &[Pad], connected: &[Pad], given: &[&Pad], later: &[Pad]) -> Vec<String> {
+    let theirs = connected.iter().filter(|pad| given.iter().any(|had| had.device == pad.device));
+    on.iter().chain(theirs).chain(later).map(|pad| pad.device.clone()).collect()
 }
 
 /// Whether a pad is plugged in now that the running game doesn't hear.
@@ -780,7 +797,7 @@ pub fn note_start(connected: &[Pad], later: &[Pad]) {
 /// seblator, a pad plugged in with player 1 on the keyboard and mouse).
 pub fn plugged_since_start() -> bool {
     let at_start = AT_START.lock().unwrap().clone();
-    connected().iter().any(|pad| !at_start.contains(&pad.device))
+    without_idle(&connected()).iter().any(|pad| !at_start.contains(&pad.device))
 }
 
 /// Which XInput slots have a pad in them, the friend's as well
@@ -1160,6 +1177,25 @@ mod tests {
         assert_eq!(idle_adapters(adapters(&seen), 2, |_| false), ["PS4 Controller 0", "PS4 Controller 1"]);
         assert_eq!(idle_adapters(adapters(&seen), 2, |nth| nth == 0), ["PS4 Controller 1"]);
         assert!(idle_adapters(adapters(&seen), 0, |_| false).is_empty(), "Omoio can't open them, so it doesn't know");
+    }
+
+    #[test]
+    fn an_adapter_with_no_pad_on_it_is_left_out_only_beside_another_pad() {
+        let (adapter, xbox) = (gilrs_listed("PS4 Controller", 0, SONY, DS4_ADAPTER).pad, xinput_slot(0));
+        let all = |pads: &[Pad]| pads.to_vec();
+        let alone = [adapter.clone()];
+        assert_eq!(or_all(vec![], &alone, all), alone, "its pad may only be off");
+        let both = [xbox.clone(), adapter];
+        assert_eq!(or_all(vec![xbox.clone()], &both, all), [xbox.clone()]);
+        assert_eq!(or_all(vec![xbox], &both, |_| vec![]), both, "nobody would be given the other one");
+    }
+
+    #[test]
+    fn a_pad_that_comes_on_an_adapter_nobody_has_is_late() {
+        let (adapter, xbox) = (gilrs_listed("PS4 Controller", 0, SONY, DS4_ADAPTER).pad, xinput_slot(0));
+        let (on, connected) = ([xbox.clone()], [xbox.clone(), adapter.clone()]);
+        assert_eq!(at_start(&on, &connected, &[&xbox], &[]), [xbox.device.clone()]);
+        assert!(at_start(&on, &connected, &[&xbox, &adapter], &[]).contains(&adapter.device), "player 2 has it");
     }
 
     #[test]
