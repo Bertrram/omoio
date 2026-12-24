@@ -43,6 +43,7 @@ for name, args, back in (
         ("SetupDiBuildDriverInfoList", [P, P, w.DWORD], w.BOOL),
         ("SetupDiEnumDriverInfoW", [P, P, w.DWORD, w.DWORD, P], w.BOOL),
         ("SetupDiSetSelectedDriverW", [P, P, P], w.BOOL),
+        ("SetupDiSetDeviceRegistryPropertyW", [P, P, w.DWORD, c.c_wchar_p, w.DWORD], w.BOOL),
         ("SetupDiOpenDevRegKey", [P, P, w.DWORD, w.DWORD, w.DWORD, w.DWORD], P)):
     getattr(setup, name).argtypes, getattr(setup, name).restype = args, back
 newdev.DiInstallDevice.argtypes = [P, P, P, P, w.DWORD, P]
@@ -55,17 +56,26 @@ def ok(what, result):
     return result
 
 
-devices = setup.SetupDiGetClassDevsW(None, "USB", None, 0x2 | 0x4)  # DIGCF_PRESENT | DIGCF_ALLCLASSES
-info, name = DevInfo(size=c.sizeof(DevInfo)), c.create_unicode_buffer(300)
-index = 0
-while True:
-    ok("finding the portal", setup.SetupDiEnumDeviceInfo(devices, index, c.byref(info)))
-    ok("its name", setup.SetupDiGetDeviceInstanceIdW(devices, c.byref(info), name, 300, None))
-    if re.match(r"USB\\VID_1430&PID_0150\\", name.value, re.I):
-        break
-    index += 1
-print("portal", name.value, "class", uuid.UUID(bytes_le=bytes(info.cls.raw)))
+info, name, devices = DevInfo(size=c.sizeof(DevInfo)), c.create_unicode_buffer(300), None
 me = c.byref(info)
+
+
+def find():
+    global devices
+    devices = setup.SetupDiGetClassDevsW(None, "USB", None, 0x2 | 0x4)  # DIGCF_PRESENT | DIGCF_ALLCLASSES
+    index = 0
+    while True:
+        ok("finding the portal", setup.SetupDiEnumDeviceInfo(devices, index, me))
+        ok("its name", setup.SetupDiGetDeviceInstanceIdW(devices, me, name, 300, None))
+        if re.match(r"USB\\VID_1430&PID_0150\\", name.value, re.I):
+            break
+        index += 1
+    print("portal", name.value, "class", uuid.UUID(bytes_le=bytes(info.cls.raw)))
+
+
+def set_class(guid):
+    ok("class", setup.SetupDiSetDeviceRegistryPropertyW(devices, me, 8, guid, 2 * len(guid) + 2))  # SPDRP_CLASSGUID
+    find()
 
 
 def winusb():
@@ -87,7 +97,6 @@ def winusb():
         i += 1
     if not found:
         print("winusb.inf offers nothing", hex(c.get_last_error()))
-        sys.exit(1)
     return found
 
 
@@ -98,6 +107,7 @@ def parameters():
     return key
 
 
+find()
 VALUE = "DeviceInterfaceGUIDs"
 what = sys.argv[1]
 restart = w.BOOL()
@@ -105,6 +115,15 @@ if what == "list":
     winusb()
 elif what == "winusb":
     driver = winusb()
+    if not driver:
+        # The list holds only drivers of the device's own class, so the portal
+        # moves to winusb.inf's first, as picking a class in Device Manager does.
+        old = "{" + str(uuid.UUID(bytes_le=bytes(info.cls.raw))) + "}"
+        set_class("{88BAE032-5A81-49f0-BC3D-A4FF138216D6}")
+        driver = winusb()
+        if not driver:
+            set_class(old)
+            sys.exit(1)
     ok("select", setup.SetupDiSetSelectedDriverW(devices, me, c.byref(driver)))
     winreg.SetValueEx(parameters(), VALUE, 0, winreg.REG_MULTI_SZ, ["{" + str(uuid.uuid4()) + "}"])
     ok("DiInstallDevice", newdev.DiInstallDevice(None, devices, me, c.byref(driver), 0, c.byref(restart)))
