@@ -178,6 +178,16 @@ fn seat(players: &mut [Player], connected: &[Pad]) -> bool {
     pad_layout::seat_past(players, &crate::pads::switch_2s(connected), connected, &crate::pads::seatable(connected))
 }
 
+/// The players once seated, with the only pad plugged in on player 1 when it
+/// is another player's and player 1's isn't here. A game answers nobody but
+/// player 1 at its title screen, and Omoio may have given the pads out itself
+/// on a day when both were on. Never kept (`pad_layout::player_one_first`).
+fn lone_pad_first(players: &[Player], connected: &[Pad]) -> Vec<Player> {
+    let seatable = crate::pads::seatable(connected);
+    let offered = if seatable.len() == 1 { &seatable[..] } else { &[] };
+    pad_layout::player_one_first(players, connected, offered)
+}
+
 /// Why the game would start with nobody to play player 1, set up as
 /// `before_launch` would set the players up, or `None`. A game with its own
 /// layout is not asked about: the emulator may keep that layout apart. Nor is
@@ -206,7 +216,7 @@ fn warning(
     }
     let mut players = current.players;
     seat(&mut players, connected);
-    ask(&players, connected)
+    ask(&lone_pad_first(&players, connected), connected)
 }
 
 /// Whether someone on this PC plays this game on the keyboard and mouse,
@@ -232,7 +242,7 @@ pub fn about_to_play(app: &AppHandle, title_id: &str) -> Vec<Player> {
     let connected = crate::pads::connected();
     let mut players = current(app, title_id, &connected).players;
     seat(&mut players, &connected);
-    players
+    lone_pad_first(&players, &connected)
 }
 
 /// The players an emulator is given for one start, from the host's own as
@@ -393,6 +403,7 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
             let _ = store(app, &layouts);
         }
     }
+    let players = lone_pad_first(&players, &connected);
     let mut seated = SEATED.lock().unwrap_or_else(PoisonError::into_inner);
     // The pads being served by now are this game's, so what is left from the
     // last one no longer stops them.
@@ -457,6 +468,29 @@ mod tests {
     }
 
     const DUALSENSE: &str = "PS5 Controller 0";
+
+    #[test]
+    fn the_only_pad_plugged_in_plays_as_player_one() {
+        let (xbox, dualsense) = (crate::pads::xinput_slot(0), pad(DUALSENSE, "SDL"));
+        // As Omoio seated them with only the DualSense on, and with both.
+        for (first, second) in [(&dualsense, &xbox), (&xbox, &dualsense)] {
+            let mut kept = slots();
+            (kept[0], kept[1]) = (Player::on(first.clone()), Player::on(second.clone()));
+            let alone = std::slice::from_ref(second);
+            assert!(!seat(&mut kept, alone), "nothing to keep");
+            let given = lone_pad_first(&kept, alone);
+            assert_eq!((&given[0].pad, &given[1].pad), (second, first));
+            assert_eq!(lone_pad_first(&kept, &[xbox.clone(), dualsense.clone()]), kept, "both are on");
+            assert_eq!(lone_pad_first(&kept, &[]), kept);
+
+            // A friend has player 2's place, and the host still has a pad.
+            let beside = for_this_start(&given, Some((Way::Two, Pad::omoio(1))), None);
+            assert_eq!(devices(&beside)[..2], [second.device.as_str(), "Omoio 1"]);
+        }
+        let mut chosen = slots();
+        chosen[0] = Player::on(Pad::keyboard());
+        assert_eq!(lone_pad_first(&chosen, &[crate::pads::xinput_slot(1)]), chosen);
+    }
 
     fn devices(players: &[Player]) -> Vec<&str> {
         players.iter().map(|player| player.pad.device.as_str()).collect()
