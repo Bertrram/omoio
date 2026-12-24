@@ -255,13 +255,24 @@ pub fn versions(consoles: &[Console]) -> String {
     }
 }
 
+/// What a two player game's page says while only player 1 can play it here:
+/// Cemu gets the GamePad alone in it (cemu/controllers.rs, `GAMEPAD_ONLY`).
+pub fn one_player_note(console: Console, title: &str) -> Option<&'static str> {
+    (console == Console::WiiU && is_skylanders(title) && game_from_title(title) == Some(Game::Giants))
+        .then_some("Only player 1 can play it on the Wii U for now. Two can play the PS3 version.")
+}
+
 /// The line a Skylanders game's page shows when the portal menu doesn't
 /// work in it: "The portal menu doesn't work in this version yet. It works
 /// in the Wii U version." `None` when the menu works, or there is no portal,
 /// but for a version nobody has tried it in, whose page says so.
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
     if is_skylanders(title) && menu_untried(console, title) {
-        return Some("Nobody has tested the portal menu in this version yet. Tell us how it goes.".to_string());
+        let untried = "Nobody has tested the portal menu in this version yet. Tell us how it goes.";
+        return Some(match one_player_note(console, title) {
+            Some(alone) => format!("{untried} {alone}"),
+            None => untried.to_string(),
+        });
     }
     let elsewhere = portal_menu_elsewhere(console, title)?;
     Some(if elsewhere.is_empty() {
@@ -1385,8 +1396,14 @@ mod tests {
             Some("The portal menu doesn't work in this game yet.")
         );
         assert_eq!(portal_menu_note(Console::WiiU, "Skylanders SuperChargers"), None);
+        assert_eq!(
+            portal_menu_note(Console::WiiU, "Skylanders: Giants").as_deref(),
+            Some(
+                "Nobody has tested the portal menu in this version yet. Tell us how it goes. \
+                 Only player 1 can play it on the Wii U for now. Two can play the PS3 version."
+            )
+        );
         for (console, title) in [
-            (Console::WiiU, "Skylanders: Giants"),
             (Console::WiiU, "Skylanders Spyro's Adventure"),
             (Console::Wii, "Skylanders Giants"),
         ] {

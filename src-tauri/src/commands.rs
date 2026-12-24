@@ -806,7 +806,7 @@ fn entry_with(app: &AppHandle, game: Game, played: crate::core::playtime::Played
         features,
         portal_menu,
         portal_note: if own_portal {
-            Some(crate::own_portal::NOTE.to_string())
+            Some(crate::own_portal::page_note(game.console, &game.title))
         } else {
             crate::core::figures::portal_menu_note(game.console, &game.title)
         },
