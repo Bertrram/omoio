@@ -1,0 +1,77 @@
+name: Portal lab
+
+# Tries the portal's driver switch on a stand-in for a real portal, on a
+# machine thrown away afterwards. Only on this branch.
+on:
+  push:
+    branches: ["060-portal-lab"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  stand-in:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the USB/IP client and libusb
+        run: |
+          function Fetch($url, $file, $sha) {
+            Invoke-WebRequest $url -OutFile $file
+            if ((Get-FileHash $file).Hash -ne $sha) { throw "$file is not the file it should be" }
+          }
+          Fetch https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe usbip-setup.exe 38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a
+          Fetch https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.7z libusb.7z 7fb1dfec805b97983763d7d0ae244320da12add1003d4249c96cc4d586398c79
+          7z e libusb.7z -olibusb VS2022\MS64\dll\libusb-1.0.dll
+          Get-AuthenticodeSignature usbip-setup.exe | Format-List Status, SignerCertificate
+      - name: Install the USB/IP client
+        timeout-minutes: 5
+        run: |
+          $p = Start-Process .\usbip-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TYPE=compact /LOG=setup.log' -PassThru -Wait
+          "installer said $($p.ExitCode)"
+          Get-Content setup.log -Tail 80
+          Get-PnpDevice | Where-Object InstanceId -like 'ROOT\USBIP*' | Format-List Status, Problem, FriendlyName, InstanceId
+          Get-ChildItem C:\Windows\System32\DriverStore\FileRepository\usbip2* -Recurse -Filter *.sys | Get-AuthenticodeSignature | Format-List Path, Status, @{n='Signer';e={$_.SignerCertificate.Subject}}
+      - name: Plug the portal in
+        run: |
+          Start-Process python '-u lab\portal.py' -RedirectStandardOutput portal.log -RedirectStandardError portal.err -WindowStyle Hidden
+          Start-Sleep 3
+          $usbip = 'C:\Program Files\USBip\usbip.exe'
+          & $usbip list -r 127.0.0.1
+          & $usbip attach -r 127.0.0.1 -b 1-1
+          & $usbip port
+      - name: Windows sees a HID device
+        run: .\lab\state.ps1 HidUsb
+      - name: libusb can't open it yet
+        run: |
+          python lab\read.py libusb\libusb-1.0.dll
+          if ($LASTEXITCODE -eq 0) { throw 'It should not open on the usual driver' }
+          exit 0
+      - name: Switch to WinUSB
+        run: python lab\switch.py winusb
+      - name: It runs on WinUSB
+        run: .\lab\state.ps1 WINUSB
+      - name: libusb opens it and hears an answer
+        run: python lab\read.py libusb\libusb-1.0.dll
+      - name: Switch back
+        run: python lab\switch.py usual
+      - name: It is a HID device again
+        run: .\lab\state.ps1 HidUsb
+      - name: What happened
+        if: always()
+        run: |
+          Get-Content portal.log, portal.err -ErrorAction SilentlyContinue | Select-Object -Last 150
+          '--- setupapi'
+          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 250
