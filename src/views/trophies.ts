@@ -47,6 +47,10 @@ let sort: Sort = "last";
 let shown: Show = "all";
 /// The game on the stage, or `null` for every game.
 let open: string | null = null;
+/// How many a search shows at first and with each Show more: a few letters can
+/// match thousands across a library, and drawing them all held up the typing.
+const FOUND_AT_ONCE = 100;
+let foundShown = FOUND_AT_ONCE;
 /// The hidden trophies pressed, which show until the page is left.
 const pressed = new Set<string>();
 
@@ -230,8 +234,16 @@ function fillStage(): void {
     const found = rows.flatMap(matches).sort(newestFirst);
     stage.replaceChildren(
       stageHead("Trophies", `${found.length} found`),
-      found.length > 0 ? trophyList(found, true) : emptyState(`No trophies match "${query}"`, "Try another word.")
+      found.length > 0 ? trophyList(found.slice(0, foundShown), true) : emptyState(`No trophies match "${query}"`, "Try another word.")
     );
+    if (found.length > foundShown) {
+      const more = node("button", "small-btn", "Show more");
+      more.onclick = () => {
+        foundShown += FOUND_AT_ONCE;
+        drawStage(false);
+      };
+      stage.append(more);
+    }
   } else if (rows.length === 0) {
     if (read) stage.replaceChildren(stageHead("Trophies", ""), emptyState("No trophies yet", "Play a PS3 game with trophies and they show up here."));
   } else {
@@ -308,6 +320,7 @@ const stopInRail = roving(list);
 head.append(
   searchField("Search trophies", (text) => {
     query = text;
+    foundShown = FOUND_AT_ONCE;
     drawRail();
     drawStage();
   }),
