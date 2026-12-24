@@ -11,21 +11,35 @@ use serde::Serialize;
 
 /// What is offered: one line here switches it on in the game's page and in
 /// Big Picture.
-pub const SHOWN: &[(Console, Way)] = &[];
+pub const SHOWN: &[(Console, Way)] = &[
+    (Console::Ps3, Way::Two),
+    (Console::Ps3, Way::Turns),
+    (Console::WiiU, Way::Two),
+    (Console::WiiU, Way::Turns),
+    (Console::Wii, Way::Two),
+    (Console::Wii, Way::Turns),
+];
 
 /// Every game really played with a friend that worked, the way it was
 /// played, and the date as the interface shows it, "23 December 2026".
-pub const TRIED: &[(Console, &str, Way, &str)] = &[];
+pub const TRIED: &[(Console, &str, Way, &str)] = &[
+    (Console::Ps3, "Skylanders Giants", Way::Two, "23 December 2026"),
+    (Console::Ps3, "Skylanders Giants", Way::Turns, "23 December 2026"),
+    (Console::WiiU, "Skylanders Swap Force", Way::Two, "24 December 2026"),
+    (Console::WiiU, "Skylanders Swap Force", Way::Turns, "23 December 2026"),
+    (Console::Wii, "Skylanders Spyro's Adventure", Way::Two, "23 December 2026"),
+    (Console::Wii, "Skylanders Spyro's Adventure", Way::Turns, "23 December 2026"),
+];
 
 /// The consoles whose games a friend can bring their own figures to, in
 /// `Way::Two`. Each once a figure has gone to the host and come home with
 /// what it earned in a real game there.
-const OWN_FIGURES: &[Console] = &[];
+const OWN_FIGURES: &[Console] = &[Console::WiiU];
 
 /// The games two friends can duel in, by console, in `Way::Two`. Each once a
 /// duel has been fought in it: the game took the figures Omoio lends, gave
 /// each player their own, and they were off and gone after it.
-const DUELS: &[(Console, figures::Game)] = &[];
+const DUELS: &[(Console, figures::Game)] = &[(Console::WiiU, figures::Game::SwapForce)];
 
 /// Shows every console and both ways in a debug build, to try one that isn't
 /// in `SHOWN` yet.
@@ -94,6 +108,31 @@ mod tests {
     #[test]
     fn a_console_nobody_has_proven_offers_nothing() {
         assert_eq!(offered(Vec::new(), TRIED, Console::WiiU, "Any game", true), None);
+    }
+
+    /// The names the games' own pages have.
+    #[test]
+    fn a_tried_game_says_so_on_its_own_page() {
+        for (console, title, two) in [
+            (Console::Ps3, "Skylanders Giants", "23 December 2026"),
+            (Console::WiiU, "Skylanders - Swap Force (Europe) (En,Fr,De,Es,It,Nl,Sv,No,Da,Fi)", "24 December 2026"),
+            (Console::Wii, "Skylanders - Spyro\u{2019}s Adventure", "23 December 2026"),
+        ] {
+            let tried = with_friend(console, title, true).unwrap().tried;
+            assert_eq!(tried, [(Way::Two, two.to_string()), (Way::Turns, "23 December 2026".to_string())], "{title}");
+        }
+        assert!(with_friend(Console::Ps3, "Skylanders - Swap Force", true).unwrap().tried.is_empty());
+    }
+
+    #[test]
+    fn a_duel_is_offered_only_where_one_was_fought() {
+        if shows_all() {
+            return;
+        }
+        assert_eq!(duels(Console::WiiU, "Skylanders - Swap Force", Way::Two, true), Some(figures::Game::SwapForce));
+        assert_eq!(duels(Console::WiiU, "Skylanders - Swap Force", Way::Turns, true), None);
+        assert_eq!(duels(Console::Ps3, "Skylanders - Swap Force", Way::Two, true), None);
+        assert_eq!(duels(Console::Wii, "Skylanders Giants", Way::Two, true), None);
     }
 
     #[test]
