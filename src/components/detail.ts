@@ -806,6 +806,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
       <div class="sec-h">How well it runs</div>
       <div class="compat"><span class="status" id="listing-compat"></span></div>
       <div class="note plain" id="listing-compat-note"></div>
+      <div class="note plain gone" id="listing-problem"></div>
       <div class="note plain gone" id="listing-no-portal"></div>
       <div class="note plain gone" id="listing-figures"></div>
     </div>
@@ -866,6 +867,11 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   badge.className = `status ${listing.status.tone || "mute"}`;
   compatNote.textContent = listing.status.explanation || "Nobody has reported on this game yet.";
   if (listing.tested) compatNote.after(playedNote(listing.tested));
+  if (listing.problem) {
+    const problem = body.querySelector<HTMLElement>("#listing-problem")!;
+    problem.textContent = listing.problem.says;
+    problem.classList.remove("gone");
+  }
   const menuNote = listing.portal_note ?? listing.toy_note;
   if (menuNote) {
     const noPortal = body.querySelector<HTMLElement>("#listing-no-portal")!;
