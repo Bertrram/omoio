@@ -157,7 +157,7 @@ fn is_region_note(inside: &str) -> bool {
 
 /// The name without its region and language notes. Any other bracketed note
 /// stays: "(Multiplayer Beta)" is a different title from the game.
-fn without_region_notes(name: &str) -> String {
+pub(crate) fn without_region_notes(name: &str) -> String {
     let mut kept = String::new();
     let mut rest = name;
     while let Some(open) = rest.find(['(', '[']) {

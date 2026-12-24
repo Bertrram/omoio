@@ -452,6 +452,21 @@ fn add_unpacked(library: &Path, note: &Path, place: &Path) -> bool {
     added.unwrap_or(false)
 }
 
+/// `Library::drop_notes_of` for each game that came in, with the names its
+/// console's list has for it, which are read only when there is a note.
+fn drop_notes(app: &AppHandle, library: &mut Library, came: &[Game]) {
+    for backend in crate::backends::all() {
+        if !library.has_notes(backend.console()) {
+            continue;
+        }
+        let list = backend.catalogue(app).unwrap_or_default();
+        for game in came.iter().filter(|game| game.console == backend.console()) {
+            let listed = list.iter().find(|entry| entry.named && entry.title_id == game.title_id);
+            library.drop_notes_of(game, listed.map(|entry| entry.name.as_str()));
+        }
+    }
+}
+
 /// Unpacks a compressed dump into the games folder, then imports what came out.
 #[tauri::command]
 pub async fn import_archive(
@@ -522,6 +537,7 @@ pub async fn import_archive(
 
         Library::edit(&library_path(&app)?, |library| {
             library.upsert(game.clone());
+            drop_notes(&app, library, std::slice::from_ref(&game));
             Ok(())
         })
         .map_err(|why| {
@@ -1077,6 +1093,7 @@ pub async fn import_game(app: AppHandle, path: String, state: State<'_, InstallS
         Library::edit(&library_path(&app)?, |library| {
             crate::backends::keep_known_id(&mut game, library.games());
             library.upsert(game.clone());
+            drop_notes(&app, library, std::slice::from_ref(&game));
             Ok(())
         })?;
         crate::own_folders::mark(&app);
@@ -2021,6 +2038,7 @@ pub async fn scan_folder(
 
         if !found.is_empty() {
             Library::edit(&library_file, |library| {
+                drop_notes(&app, library, &found);
                 for mut game in found {
                     if matches!(known(library.games().iter(), &game), Known::New | Known::Lost) {
                         // Omoio's own note, which the game's files don't hold.
