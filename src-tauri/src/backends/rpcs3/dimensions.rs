@@ -466,6 +466,7 @@ pub fn ready(pid: u32) {
 fn manager(automation: &Qt, pid: u32) -> Result<HWND, String> {
     if let Some(window) = showing(pid).into_iter().find(|&w| title(w) == MANAGER) {
         out_of_sight(window);
+        qt::out_of_the_switcher(window);
         return Ok(window);
     }
     let main = main_window(pid).ok_or(NOT_READY)?;
@@ -474,7 +475,9 @@ fn manager(automation: &Qt, pid: u32) -> Result<HWND, String> {
     if !qt::choose_from_menus(automation, pid, &menus, &MENU) {
         return Err(LOOKS_DIFFERENT.to_string());
     }
-    arrives(pid, MANAGER).ok_or_else(|| DIDNT_OPEN.to_string())
+    let window = arrives(pid, MANAGER).ok_or_else(|| DIDNT_OPEN.to_string())?;
+    qt::out_of_the_switcher(window);
+    Ok(window)
 }
 
 /// Opens one of Qt's file windows and closes it again, unseen, while the

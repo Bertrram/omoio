@@ -27,6 +27,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, MAPVK_VK_TO_VSC_EX, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_SPACE, VK_UP,
 };
+use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
     PostMessageW, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER, SMTO_NORMAL,
@@ -281,16 +282,24 @@ pub fn out_of_sight(window: HWND) {
 }
 
 /// Keeps a window that stays open out of sight for the whole game, such as
-/// Dolphin's figure manager, out of Alt+Tab too. Picked there, it took the
-/// front, nothing seemed to happen, and the game heard no pad until the next
+/// Dolphin's figure manager, out of Alt+Tab and the taskbar too. Picked there,
+/// it took the front, nothing seemed to happen, and the game heard no pad until the next
 /// Alt+Tab. A tool window "does not appear in the taskbar or in the dialog
 /// that appears when the user presses ALT+TAB" ("Extended Window Styles",
-/// Microsoft Learn).
+/// Microsoft Learn). The taskbar keeps the button of a window that was showing
+/// already until it is asked to take it off, or the window is hidden and shown
+/// again ("The Taskbar", Microsoft Learn). Asked, since hiding a window that
+/// has the front hands the front to whatever program is behind it.
 pub fn out_of_the_switcher(window: HWND) {
     let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) };
     let wanted = (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
     if wanted != style {
-        unsafe { SetWindowLongPtrW(window, GWL_EXSTYLE, wanted) };
+        unsafe {
+            SetWindowLongPtrW(window, GWL_EXSTYLE, wanted);
+            if let Ok(taskbar) = CoCreateInstance::<_, ITaskbarList>(&TaskbarList, None, CLSCTX_INPROC_SERVER) {
+                let _ = taskbar.HrInit().and_then(|()| taskbar.DeleteTab(window));
+            }
+        }
     }
 }
 
