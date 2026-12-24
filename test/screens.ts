@@ -6,6 +6,7 @@ import "../src/styles/bigpicture.css";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { store } from "../src/state";
 import { renderController } from "../src/views/controller";
+import { renderUpdates } from "../src/views/updates";
 
 const tests: { name: string; run: () => Promise<void> }[] = [];
 
@@ -135,6 +136,19 @@ test("A button that couldn't be saved says why on the page drawn after it", asyn
   await until(() => store.redraws > before, "the page being drawn again");
   const again = await controllersPage();
   check(again.textContent!.includes("The settings file is read-only."), "the reason is on it");
+});
+
+test("Game updates is drawn again once the list is there", async () => {
+  store.setView("updates");
+  answer("pending_updates", () => [false, []]);
+  answer("refresh_compatibility", () => 1);
+  const page = onScreen((await renderUpdates()).content);
+  let drawn = -1;
+  const stop = store.subscribe(() => drawn++);
+  buttonSaying("Get the list", page).click();
+  await until(() => drawn > 0, "the page being drawn again");
+  stop();
+  store.setView("library");
 });
 
 const results: { name: string; failed?: string }[] = [];

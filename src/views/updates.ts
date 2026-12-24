@@ -32,7 +32,8 @@ export async function renderUpdates(): Promise<View> {
       get.textContent = "Getting…";
       try {
         await refreshCompatibility();
-        store.setView("updates");
+        // The page is the one on screen already, unless it was left meanwhile.
+        if (get.isConnected) store.redraw();
       } catch {
         get.textContent = "Couldn't get it";
         get.disabled = false;
