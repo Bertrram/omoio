@@ -7,6 +7,7 @@
 use crate::core::console::{Console, Features};
 use crate::core::editions::{self, Edition};
 use crate::core::imaginators::{self, BattleClass, Casing, Crystal};
+use crate::core::loan;
 use crate::core::vehicles::{self, Terrain};
 use serde::{Deserialize, Serialize};
 
@@ -779,14 +780,15 @@ pub fn fixed_name(id: u16, variant: u16) -> Option<&'static str> {
 }
 
 /// The name of a figure Omoio had made that the emulator's list can't name:
-/// one of those above, a special edition, a Sensei in another form, or a
-/// Creation Crystal, which no list has.
+/// one of those above, a special edition, a Sensei in another form, a
+/// Creation Crystal, which no list has, or one lent for a duel.
 pub fn unlisted_name(id: u16, variant: u16) -> Option<String> {
     fixed_name(id, variant)
         .or_else(|| editions::name(id, variant))
         .or_else(|| imaginators::sensei_variant(id, variant))
         .map(str::to_string)
         .or_else(|| imaginators::crystal(id, variant).map(Crystal::name))
+        .or_else(|| loan::plain_toy(id, variant))
 }
 
 /// A character as the menu lists it, with where it belongs.
@@ -1533,6 +1535,12 @@ mod tests {
         assert_eq!(unlisted_name(212, 0x300E).as_deref(), Some("Tempest Timer"));
         assert_eq!(unlisted_name(682, 0x5212), None, "Air Acorn was never sold");
         assert_eq!(unlisted_name(16, 0x0000), None);
+        // Lent for a duel, which Cemu's list has without a variant.
+        assert_eq!(unlisted_name(2013, 0x2000).as_deref(), Some("Rattle Shake (Top)"));
+        assert_eq!(unlisted_name(1013, 0x2000).as_deref(), Some("Rattle Shake (Bottom)"));
+        assert_eq!(unlisted_name(112, 0x1206).as_deref(), Some("Tree Rex"));
+        assert_eq!(unlisted_name(112, 0x2000), None);
+        assert_eq!(unlisted_name(999, 0x2000), None);
     }
 
     #[test]

@@ -9,12 +9,14 @@
 //! loan figure with its mark taken off no longer reads.
 //!
 //! What goes where is what `figure_data` reads: two areas, each with a copy
-//! of the same, and in each the part later games added. No game has been
-//! given one of these yet (22 December 2026).
+//! of the same, and in each the part later games added. SWAP Force on
+//! Cemu took them at level 20: Skylanders from the first game, its own and a
+//! swapper (24 December 2026).
 
 use super::duel_draw::Side;
 use super::figure_data::{cipher, crc16, sector_end, Path, AREA_STARTS, BLOCK, SIZE};
 use super::figures::{self, Class, Half};
+use super::roster;
 use aes::cipher::BlockCipherEncrypt;
 use sha2::{Digest, Sha256};
 
@@ -48,7 +50,7 @@ fn serial(seed: &[u8; 32], round: u8, again: u8, side: Side, part: u8) -> [u8; 4
 /// The variant of the plain toy of each Skylander a duel draws: Dolphin's
 /// list has it for all of them (`list_skylanders`, Skylander.cpp, 2609a).
 /// RPCS3's and Cemu's own lists have 0x0000 for the ones after Spyro's
-/// Adventure, so the first test in a game needs a Giant and one of those.
+/// Adventure. SWAP Force took 0x2000 for its own; a Giant hasn't been tried.
 fn variant(id: u16) -> u16 {
     match id {
         0..=99 => 0x0000,
@@ -56,6 +58,18 @@ fn variant(id: u16) -> u16 {
         100..=199 => 0x1000,
         _ => 0x2000,
     }
+}
+
+/// The name of a figure that carries the variant above, as an emulator's list
+/// has it. Cemu's own can't name one.
+pub fn plain_toy(id: u16, variant_there: u16) -> Option<String> {
+    let known = variant_there != 0 && variant(id) == variant_there;
+    let name = Some(roster::name(id)).filter(|&name| known && name != roster::NOBODY)?;
+    Some(match figures::half(id) {
+        Some(Half::Top) => format!("{name} (Top)"),
+        Some(Half::Bottom) => format!("{name} (Bottom)"),
+        None => name.to_string(),
+    })
 }
 
 /// A drawn swapper's own bottom half.

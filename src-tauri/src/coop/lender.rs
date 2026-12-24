@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 /// Between the host's figure and the friend's, so the game makes the first
-/// one player 1. A guess: no duel has been tried in a real game yet
-/// (23 December 2026).
+/// one player 1. Long enough in SWAP Force on Cemu, with a swapper too
+/// (24 December 2026). The other games haven't been tried.
 const APART: Duration = Duration::from_millis(1_500);
 
 /// How long after a figure came off the game may still write to it.

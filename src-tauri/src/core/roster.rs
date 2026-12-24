@@ -109,6 +109,9 @@ pub fn versions(id: u16) -> Vec<u16> {
     std::iter::once(id).chain(std::iter::once(first).chain(others).filter(|&other| other != id)).collect()
 }
 
+/// What one none of the lists has is called.
+pub const NOBODY: &str = "Skylander";
+
 /// A Skylander's name by id, a swapper's bottom half by its character's.
 pub fn name(id: u16) -> &'static str {
     let id = if (1000..1016).contains(&id) { id + 1000 } else { id };
@@ -118,7 +121,7 @@ pub fn name(id: u16) -> &'static str {
         .find(|&&(known, _)| known == id)
         .map(|&(_, name)| name)
         .or_else(|| imaginators::sensei(id).map(|sensei| sensei.name))
-        .unwrap_or("Skylander")
+        .unwrap_or(NOBODY)
 }
 
 /// The name of a swapper made of two: the first word of its top and the last

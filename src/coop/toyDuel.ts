@@ -26,7 +26,7 @@ export const FORMATS: { format: Duel["format"]; line: string }[] = [
 const PLACE: Record<Duel["game"], string> = {
   spyro: "In the game, choose Battle Mode and turn Fair Fight off.",
   giants: "In the game, choose Battle Mode. Turn Restore Health on and Fair Fight off.",
-  swapforce: "In the game, choose Arena Modes, then Battle Arena. Turn Fair Fight off.",
+  swapforce: "In the game, choose Arena Modes, then Battle Arena. Leave Fair Fight off.",
 };
 
 /// What this player has to do now, or null while it is the other's turn.
@@ -142,7 +142,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         if (now.banned[me]) return { line: waits, choices: [end] };
         return {
           line: `${offer}Ban an element, and nobody gets a Skylander from it.`,
-          more: "Omoio lends you both the Skylanders, fully upgraded. They are gone after the duel, and your own aren't used.",
+          more: "Omoio lends you both the Skylanders, fully upgraded. They are gone after the duel, and your own aren't used." + (me === 0 ? " The game may still count them in your collection." : ""),
           choices: [
             { words: "No ban", run: press({ ban: 0 }), first: true },
             ...BANNED.map(([element, words], index) => ({ words, element, run: press({ ban: index + 1 }) })),
@@ -173,7 +173,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         if (me === 1) return { line: `${other} puts the Skylanders on when the game asks for them.`, choices: [end] };
         return {
           line: PLACE[now.game],
-          more: `When the game asks for a champion, open this menu again and put them on. Yours goes first, then ${other}'s. Anything else comes off the portal.${now.played.length > 0 ? " Whoever lost the last match chooses the arena." : ""}`,
+          more: `When the game asks for a champion, open this menu again and put them on. Yours goes first, then ${other}'s. Anything else comes off the portal. If the game asks for a Skylander from before, go to its main menu and start the fight again.${now.played.length > 0 ? " Whoever lost the last match chooses the arena." : ""}`,
           choices: [
             { words: "Put them on", run: () => does.putOn?.(), first: true },
             { words: "Back to the game", run: does.play },
@@ -184,7 +184,9 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         const theirs = now.answers[1 - me];
         if (now.answers[me] !== null) return { line: `You have answered. ${other} hasn't yet.`, choices: [end] };
         const asks = theirs === "won" ? `${other} says they won. Is that right?` : theirs === "draw" ? `${other} says it was a draw. Is that right?` : "";
-        const line = asks || (now.asked > 0 ? "You don't agree. Talk it over, then answer again." : "Who won? Whoever lost says so.");
+        // After a second time the match starts over, and there is nothing to
+        // answer again.
+        const line = asks || (now.asked === 1 ? "You don't agree. Talk it over, then answer again." : "Who won? Whoever lost says so.");
         const back: Choice = { words: "Back to the game", run: does.play };
         const again: Choice[] = me === 0 ? [{ words: now.placing ? "Putting them on" : "Put them on again", run: () => does.putOn?.() }] : [];
         return {
