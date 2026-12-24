@@ -100,15 +100,15 @@ pub async fn download(app: &AppHandle, cancel: &AtomicBool) -> Result<usize, Str
 async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64, u64)) -> Result<usize, String> {
     let client = crate::net::client();
     emit("checking", 0, 0);
-    let release: Release = client
+    const UNREACHED: &str = "Couldn't reach GitHub. Check your internet connection and try again.";
+    let answer = client
         .get(RELEASES_API)
         .header("User-Agent", super::USER_AGENT)
         .send()
         .await
-        .map_err(|_| "Couldn't reach GitHub. Check your internet connection and try again.".to_string())?
-        .json()
-        .await
-        .map_err(|_| "GitHub answered in a form Omoio doesn't understand.".to_string())?;
+        .map_err(|_| UNREACHED.to_string())?;
+    let status = answer.status();
+    let release = release_in(status, &answer.bytes().await.map_err(|_| UNREACHED.to_string())?)?;
     let asset = release
         .assets
         .iter()
@@ -126,6 +126,7 @@ async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64
         .await
         .ok_or("cancelled")?
         .map_err(|_| "Couldn't download the graphic packs. Check your internet connection and try again.".to_string())?;
+    handed_out(response.status())?;
     let total = response.content_length().unwrap_or(0);
     let mut zip = Vec::with_capacity(total as usize);
     let mut stream = response.bytes_stream();
@@ -148,6 +149,22 @@ async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64
         .map_err(|e| e.to_string())??;
     emit("done", 1, 1);
     Ok(count)
+}
+
+/// GitHub refuses an address that has asked too often, a shared one such as a
+/// VPN's soonest, with a message in place of the release.
+fn handed_out(status: reqwest::StatusCode) -> Result<(), String> {
+    if status.is_success() {
+        return Ok(());
+    }
+    crate::omoio_log::line(&format!("GitHub answered {status} when asked for the graphic packs."));
+    Err("GitHub isn't handing out the graphic packs right now. Try again in a while.".to_string())
+}
+
+/// The release in GitHub's answer.
+fn release_in(status: reqwest::StatusCode, body: &[u8]) -> Result<Release, String> {
+    handed_out(status)?;
+    serde_json::from_slice(body).map_err(|_| "GitHub answered in a form Omoio doesn't understand.".to_string())
 }
 
 /// Unpacks beside the old packs and swaps them over, so a failure part way
@@ -1296,6 +1313,16 @@ category = FPS Limit
 default = 1
 $targetFPS:int = 30
 "#;
+
+    #[test]
+    fn github_refusing_is_said_as_that() {
+        let body = br#"{"message":"API rate limit exceeded for 203.0.113.7.","documentation_url":"https://docs.github.com"}"#;
+        let said = release_in(reqwest::StatusCode::FORBIDDEN, body).err().unwrap();
+        assert_eq!(said, "GitHub isn't handing out the graphic packs right now. Try again in a while.");
+        assert!(release_in(reqwest::StatusCode::OK, body).err().unwrap().contains("doesn't understand"));
+        let release = release_in(reqwest::StatusCode::OK, br#"{"name":"Graphic Packs 1000","assets":[]}"#).ok().unwrap();
+        assert_eq!(release.name, "Graphic Packs 1000");
+    }
 
     #[test]
     fn a_pack_is_read_as_cemu_reads_it() {
