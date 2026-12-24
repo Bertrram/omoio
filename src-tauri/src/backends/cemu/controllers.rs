@@ -8,6 +8,7 @@
 //! - Player 1 is the Wii U GamePad, which most games expect to be there, but a
 //!   Pro Controller in the few games that need one (`PRO_FIRST`).
 //! - Players 2 to 4 are Wii U Pro Controllers, which multiplayer games take.
+//!   The last of them with no pad Cemu can read have none (`seat_in`).
 //! - A game can be told in its settings who has the GamePad instead, which
 //!   leaves everyone else on Pro Controllers (`GAMEPAD_CHOICES`).
 //! - In a game that closes when a Pro Controller is connected, only player 1
@@ -569,7 +570,7 @@ fn dpad_from_stick(place: &str) -> &str {
 /// A player's file, as the `kind` of controller, with their pad read by
 /// `reader` and the d-pad taken from the stick when `stick_dpad`. A player
 /// Cemu cannot read the pad of still gets the file, with no pad in it, so one
-/// left from before does not keep driving them.
+/// left from before does not keep driving them, and `seat_in` can tell.
 fn profile(kind: Kind, player: &Player, reader: Option<&Reader>, stick_dpad: bool) -> String {
     let controller = reader
         .map(|reader| {
@@ -707,8 +708,17 @@ pub fn seat(app: &AppHandle, gamepad: Option<usize>, pro_first: bool, alone: boo
     seat_in(&profile_dir(app)?, gamepad, pro_first, alone).map_err(|why| why.to_string())
 }
 
+/// The last players with no pad in their file get no controller in Cemu, as
+/// a Wii U has none connected that nobody turned on: the game would hear
+/// nothing from it, plugged in or not, until it starts again. Anyone before a
+/// player with a pad keeps theirs, for each WPAD channel is counted from the
+/// files before it. An Xbox player's file names their slot whether or not a
+/// pad is in it, so one switched on during a game still plays.
 fn seat_in(dir: &Path, gamepad: Option<usize>, pro_first: bool, alone: bool) -> std::io::Result<usize> {
-    let connected = if alone { 1 } else { PLAYERS };
+    let has_pad = |player: &usize| {
+        std::fs::read_to_string(dir.join(kept_as(*player, Kind::Pro))).map_or(true, |file| file.contains("<controller>"))
+    };
+    let connected = if alone { 1 } else { (1..PLAYERS).rev().find(has_pad).map_or(1, |last| last + 1) };
     for player in 0..PLAYERS {
         let file = dir.join(format!("controller{player}.xml"));
         if player >= connected {
@@ -747,7 +757,7 @@ pub fn seats_told(gamepad: Option<usize>, connected: usize) -> String {
             _ => format!("player {} on WPAD channel {}", player + 1, channels.next().unwrap_or(0)),
         })
         .collect();
-    if gamepad.is_none() {
+    if !gamepad.is_some_and(|it| it < connected) {
         seats.push("nobody on the GamePad".to_string());
     }
     seats.join(", ")
@@ -1024,6 +1034,29 @@ mod tests {
     }
 
     #[test]
+    fn the_last_players_with_no_pad_have_no_controller_and_the_channels_stay() {
+        let dir = scratch("nobody");
+        let connected = |pads: [Pad; 4], gamepad, pro_first| {
+            let players = pads.map(Player::on);
+            let readers: Vec<Option<Reader>> = players.iter().map(|p| xinput_slot(&p.pad).map(Reader::XInput)).collect();
+            write_all(&dir, &players, &readers).unwrap();
+            let connected = seat_in(&dir, gamepad, pro_first, false).unwrap();
+            for player in 0..PLAYERS {
+                assert_eq!(dir.join(format!("controller{player}.xml")).is_file(), player < connected);
+            }
+            connected
+        };
+        let none = Pad::none;
+        assert_eq!(connected([xinput(1), none(), none(), none()], Some(0), false), 1);
+        assert_eq!(connected([xinput(1), xinput(2), none(), none()], None, true), 2, "Trap Team");
+        assert_eq!(connected([xinput(1), none(), xinput(3), none()], Some(0), false), 3, "player 3 keeps their channel");
+        assert_eq!(connected([none(), none(), none(), none()], Some(0), false), 1, "player 1 always has theirs");
+        // Nothing asks whether a pad is in the slot, so one can come later.
+        assert_eq!(connected([xinput(1), xinput(2), xinput(3), xinput(4)], Some(0), false), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn giants_is_known_by_its_name_and_by_its_ids() {
         assert!(gamepad_only("Skylanders: Giants", None), "a disc image Cemu has never run");
         assert!(gamepad_only("WUD87E51FD0F7F95", Some("0005000010116000")));
@@ -1044,6 +1077,7 @@ mod tests {
             "player 1 on WPAD channel 0, player 2 on WPAD channel 1, nobody on the GamePad"
         );
         assert_eq!(seats_told(Some(0), 1), "player 1 on the GamePad");
+        assert_eq!(seats_told(Some(2), 1), "player 1 on WPAD channel 0, nobody on the GamePad");
     }
 
     #[test]
