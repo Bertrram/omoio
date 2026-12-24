@@ -630,16 +630,39 @@ pub fn create(pid: u32, slot: usize, character: &Character, file: &Path) -> Resu
         put_away_leftovers(pid);
         return Err(problem);
     }
-    // The manager shows the new figure only at its next look at the portal,
-    // up to half a second later (`skylander_dialog.cpp` lines 706 to 709),
-    // where the server sees it at once.
-    if server(pid).is_some() {
-        if dismiss_message(pid) {
-            return Err(MAKE_FAILED.to_string());
-        }
-        return on_portal(pid);
+    if let Some(server) = server(pid) {
+        return went_on(slot, character, WAIT, || server.status().ok(), || dismiss_message(pid))
+            .unwrap_or_else(|| on_portal(pid));
     }
     settled(&automation, pid, window, MAKE_FAILED)
+}
+
+/// Waits until a figure just made is in `slot`, and gives what the portal
+/// holds then, or an error once RPCS3 has put up a message instead. The
+/// figure maker closes before RPCS3 puts the figure on
+/// (`skylander_dialog::create_skylander`, skylander_dialog.cpp lines 731 to
+/// 738, RPCS3/rpcs3 master, read 24 December 2026), and the server answers
+/// from a thread of its own, so asked at once it says the slot is empty.
+/// `None` when neither has happened within `limit`.
+fn went_on(
+    slot: usize,
+    character: &Character,
+    limit: Duration,
+    status: impl Fn() -> Option<Vec<Slot>>,
+    refused: impl Fn() -> bool,
+) -> Option<Result<Vec<String>, String>> {
+    let made = Some((character.id, character.variant));
+    soon(limit, || {
+        if let Some(slots) = status().filter(|slots| slots.get(slot) == Some(&made)) {
+            return Some(Ok(named(&slots)));
+        }
+        if refused() {
+            return Some(Err(MAKE_FAILED.to_string()));
+        }
+        // Each look is a connection of its own to the server.
+        std::thread::sleep(Duration::from_millis(10));
+        None
+    })
 }
 
 /// Fills in the figure maker and has it save the figure. Its ID and Variant
@@ -773,6 +796,30 @@ mod tests {
         know_kept_names(&file);
         let _ = std::fs::remove_file(&file);
         assert_eq!(named(&[Some((16, 0)), None, Some((999, 0))]), ["Spyro", "", "Unknown (Id:999 Var:0)"]);
+    }
+
+    #[test]
+    fn a_figure_just_made_is_waited_for_until_it_is_on() {
+        // One no list has, so its name is the same whatever other tests know.
+        let made = Character { name: String::new(), id: 998, variant: 2 };
+        let looks = std::cell::Cell::new(0);
+        let status = || {
+            looks.set(looks.get() + 1);
+            match looks.get() {
+                1 => None,
+                2 => Some(vec![None, None]),
+                // The figure from before is no sign of the new one.
+                3 => Some(vec![None, Some((997, 0))]),
+                _ => Some(vec![None, Some((998, 2))]),
+            }
+        };
+        let on = went_on(1, &made, WAIT, status, || false);
+        assert_eq!(on, Some(Ok(vec![String::new(), "Unknown (Id:998 Var:2)".to_string()])));
+        assert_eq!(looks.get(), 4);
+
+        let empty = || Some(vec![None, None]);
+        assert_eq!(went_on(1, &made, WAIT, empty, || true), Some(Err(MAKE_FAILED.to_string())));
+        assert_eq!(went_on(1, &made, Duration::ZERO, empty, || false), None);
     }
 
     #[test]
