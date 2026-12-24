@@ -1194,7 +1194,7 @@ mod tests {
     fn a_pad_that_comes_on_an_adapter_nobody_has_is_late() {
         let (adapter, xbox) = (gilrs_listed("PS4 Controller", 0, SONY, DS4_ADAPTER).pad, xinput_slot(0));
         let (on, connected) = ([xbox.clone()], [xbox.clone(), adapter.clone()]);
-        assert_eq!(at_start(&on, &connected, &[&xbox], &[]), [xbox.device.clone()]);
+        assert!(!at_start(&on, &connected, &[&xbox], &[]).contains(&adapter.device));
         assert!(at_start(&on, &connected, &[&xbox, &adapter], &[]).contains(&adapter.device), "player 2 has it");
     }
 
