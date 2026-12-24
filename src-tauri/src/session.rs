@@ -746,15 +746,42 @@ fn note_sound_output(app: &AppHandle, pid: u32) {
         CoTaskMemFree(Some(id.0 as *const _));
         text
     };
-    let mut before = output();
+    let mut heard = SoundOutput::at_first(output());
     let session = app.state::<Session>();
     while session.pid() == Some(pid) {
         std::thread::sleep(std::time::Duration::from_secs(2));
-        let now = output();
-        if now != before {
-            session.note(if now.is_some() { "Windows moved its sound to another device" } else { "Windows has no sound device" });
-            before = now;
+        if let Some(said) = heard.look(output()) {
+            session.note(said);
         }
+    }
+}
+
+/// The sound device Windows has now, by its id, and the last one it had.
+struct SoundOutput {
+    now: Option<String>,
+    last: Option<String>,
+}
+
+impl SoundOutput {
+    fn at_first(now: Option<String>) -> Self {
+        Self { last: now.clone(), now }
+    }
+
+    /// What to write down of the device there now, when it changed. A TV or a
+    /// headset that slept and woke is the same device back, not another.
+    fn look(&mut self, found: Option<String>) -> Option<&'static str> {
+        if found == self.now {
+            return None;
+        }
+        self.now = found.clone();
+        let Some(found) = found else {
+            return Some("Windows has no sound device");
+        };
+        Some(match self.last.replace(found.clone()) {
+            None => "Windows has a sound device now",
+            Some(last) if last == found => "Windows has its sound device back",
+            Some(_) => "Windows moved its sound to another device",
+        })
     }
 }
 
@@ -1510,6 +1537,21 @@ mod tests {
         assert_eq!(behind.look(None, at(9000)), None, "a menu is over it");
         assert_eq!(behind.look(Some(Front::Other), at(9400)), None, "counted afresh");
         assert_eq!(behind.look(Some(Front::Other), at(10_500)), Some(Front::Other));
+    }
+
+    #[test]
+    fn a_sound_device_that_slept_and_woke_is_not_another_one() {
+        let id = |name: &str| Some(name.to_string());
+        let mut sound = SoundOutput::at_first(id("tv"));
+        assert_eq!(sound.look(id("tv")), None);
+        assert_eq!(sound.look(None), Some("Windows has no sound device"));
+        assert_eq!(sound.look(None), None);
+        assert_eq!(sound.look(id("tv")), Some("Windows has its sound device back"));
+        assert_eq!(sound.look(id("headset")), Some("Windows moved its sound to another device"));
+        assert_eq!(sound.look(None), Some("Windows has no sound device"));
+        assert_eq!(sound.look(id("tv")), Some("Windows moved its sound to another device"));
+        let mut none = SoundOutput::at_first(None);
+        assert_eq!(none.look(id("tv")), Some("Windows has a sound device now"));
     }
 
     #[test]
