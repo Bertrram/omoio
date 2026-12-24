@@ -41,6 +41,12 @@ export function isOneFile(path: string): boolean {
   return new RegExp(`\\.(${[...PLAYED_IN_PLACE, "app"].join("|")})$`, "i").test(path);
 }
 
+/// A file or folder that couldn't be imported, by its own name.
+interface Missed {
+  file: string;
+  why: string;
+}
+
 /// Set while an import or a scan runs, which shares one progress and one
 /// Cancel with the next, so nothing else is taken on until it is done.
 let busy = false;
@@ -182,6 +188,16 @@ function sheet(dropped?: string[]): void {
     return item;
   }
 
+  /// By text, like a warning's: a file can be called anything.
+  function missedItem({ file, why }: Missed): HTMLElement {
+    const item = document.createElement("li");
+    item.className = "warn-item";
+    item.innerHTML = `<div class="warn-item-h"></div><div class="warn-item-p"></div>`;
+    item.querySelector<HTMLElement>(".warn-item-h")!.textContent = file;
+    item.querySelector<HTMLElement>(".warn-item-p")!.textContent = why;
+    return item;
+  }
+
   /// What a warning, or a list of them, is headed with: a game Omoio can't
   /// play yet, one that may not run well, or, for Imaginators on the Wii U,
   /// only what its made figures need.
@@ -247,25 +263,32 @@ function sheet(dropped?: string[]): void {
     });
   }
 
-  /// Games that went in and may not run well, said together once the
-  /// import is done.
-  function showWarnings(heading: string, lines: string[], warnings: ImportWarning[]) {
+  /// What came of the import, once it is done: the games that went in and may
+  /// not run well, and the files that didn't go in, with why.
+  function showWarnings(heading: string, lines: string[], warnings: ImportWarning[], missed: Missed[] = []) {
     busy = false;
     sheet.innerHTML = `
       <div class="sheet-h"></div>
       ${lines.length > 0 ? `<div class="sheet-p"></div>` : ""}
-      <div class="sec-h warn-list-h"></div>
-      <ul class="warn-list"></ul>
       <div class="sheet-actions">
         <button class="btn solid" id="warn-done">Done</button>
       </div>
     `;
     sheet.querySelector<HTMLElement>(".sheet-h")!.textContent = heading;
-    sheet.querySelector<HTMLElement>(".warn-list-h")!.textContent = kicker(warnings);
     const said = sheet.querySelector<HTMLElement>(".sheet-p");
     if (said) said.textContent = lines.join(" ");
-    const list = sheet.querySelector<HTMLElement>(".warn-list")!;
-    for (const warning of warnings) list.appendChild(warningItem(warning));
+    const list = (title: string, items: HTMLElement[]) => {
+      if (items.length === 0) return;
+      const head = document.createElement("div");
+      head.className = "sec-h warn-list-h";
+      head.textContent = title;
+      const all = document.createElement("ul");
+      all.className = "warn-list";
+      all.append(...items);
+      sheet.querySelector(".sheet-actions")!.before(head, all);
+    };
+    list("Not imported", missed.map(missedItem));
+    list(kicker(warnings), warnings.map(warningItem));
     const done = sheet.querySelector<HTMLButtonElement>("#warn-done")!;
     done.onclick = () => void offerPictures();
     done.focus();
@@ -527,7 +550,8 @@ function sheet(dropped?: string[]): void {
     const needs = !room || room.needed === 0 ? "" : `${gigabytes(room.needed)} needed${free === null ? "" : `, ${wholeGB(free)} free`}`;
     const counter = (at: number) => `${at + 1} of ${paths.length}`;
     let added = 0;
-    let problem = "";
+    let stopped = false;
+    const missed: Missed[] = [];
     const warnings: ImportWarning[] = [];
 
     for (const [at, path] of paths.entries()) {
@@ -542,8 +566,11 @@ function sheet(dropped?: string[]): void {
       } catch (err) {
         // Cancelling stops the run rather than moving to the next one: the
         // Cancel button means this, not this one.
-        if (err === "cancelled") break;
-        problem ||= typeof err === "string" ? err : "Couldn't import that game.";
+        if (err === "cancelled") {
+          stopped = true;
+          break;
+        }
+        missed.push({ file: path.split(/[\\/]/).pop()!, why: typeof err === "string" ? err : "Couldn't import that game." });
       } finally {
         unlisten();
       }
@@ -551,13 +578,11 @@ function sheet(dropped?: string[]): void {
 
     store.setGames(await listGames());
     busy = false;
-    if (warnings.length > 0) {
-      const count = added === 1 ? "1 game added." : `${added} games added.`;
-      showWarnings(added === 1 ? "Game added" : "Games added", [count, problem].filter(Boolean), warnings);
-      return;
-    }
-    if (added > 0 && !problem) return offerPictures();
-    showChoices(problem || "Nothing was imported.");
+    if (added === 0 && missed.length === 0) return showChoices("Nothing was imported.");
+    if (warnings.length === 0 && missed.length === 0 && !stopped) return offerPictures();
+    const count = added === 0 ? "" : added === 1 ? "1 game added." : `${added} games added.`;
+    const heading = added === 0 ? "Nothing was imported" : added === 1 ? "Game added" : "Games added";
+    showWarnings(heading, [count, stopped ? "Stopped early." : ""].filter(Boolean), warnings, missed);
   }
 
   if (dropped && dropped.length > 0) {

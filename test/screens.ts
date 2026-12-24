@@ -271,9 +271,9 @@ test("Cancel stays the same button while a game is unpacked", async () => {
 });
 
 test("Cancel stays the same button while a folder is scanned", async () => {
+  let stop = (_: string) => {};
   answer("plugin:dialog|open", () => "D:\\Games");
   answer("scan_folder", () => new Promise((_, fail) => (stop = fail)));
-  let stop = (_: string) => {};
   openImportSheet();
   buttonSaying("Scan a folder for games").click();
   await until(() => called.includes("scan_folder"), "the scan");
@@ -294,6 +294,37 @@ test("Cancel stays the same button while an update is installed", async () => {
   await cancelStays(() => send("update-progress", step), "40%");
   stop("cancelled");
   await until(() => document.querySelector("#updates-done"), "the list again");
+});
+
+function severalDropped(refused: Record<string, string>): string {
+  answer("dropped_kind", () => "other");
+  answer("begin_import", () => null);
+  answer("import_room", () => null);
+  answer("game_warning", () => null);
+  answer("list_games", () => []);
+  answer("import_game", ({ path }) => {
+    const name = path.split("\\").pop();
+    if (refused[name]) throw refused[name];
+    return { title_id: name };
+  });
+  importDropped(["one", "two", "three", "four <b>4</b>", "five"].map((name) => `C:\\Games\\${name}`));
+  return ".scrim #warn-done";
+}
+
+test("Importing several games says how many went in and which didn't", async () => {
+  const done = severalDropped({ two: "This one is encrypted.", "four <b>4</b>": "This one isn't a game." });
+  await until(() => document.querySelector(done), "what came of it");
+  const said = document.querySelector(".sheet")!.textContent!;
+  check(said.includes("3 games added."), said);
+  const missed = [...document.querySelectorAll(".warn-item")].map((item) => [...item.children].map((part) => part.textContent).join(": "));
+  check(missed.join("|") === "two: This one is encrypted.|four <b>4</b>: This one isn't a game.", missed.join("|"));
+});
+
+test("Importing several games and stopping says how many went in", async () => {
+  const done = severalDropped({ three: "cancelled" });
+  await until(() => document.querySelector(done), "what came of it");
+  const said = document.querySelector(".sheet")!.textContent!;
+  check(said.includes("2 games added. Stopped early.") && !said.includes("Not imported"), said);
 });
 
 const results: { name: string; failed?: string }[] = [];
