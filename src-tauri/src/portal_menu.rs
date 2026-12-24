@@ -1141,7 +1141,7 @@ pub fn open_card(app: &AppHandle) -> Result<(), String> {
     app.run_on_main_thread(move || {
         // From the button in Omoio's window, as in `open_by_button`.
         *FAMILY.lock().unwrap() = BY_KEYBOARD.to_string();
-        let _ = done.send(open_page(&handle, Page::Friend));
+        let _ = done.send(open_page(&handle, Page::Friend, IN_OMOIO));
     })
     .map_err(|_| FAILED)?;
     opened.recv_timeout(Duration::from_secs(10)).map_err(|_| FAILED)?.map_err(|_| FAILED.to_string())
@@ -1178,11 +1178,28 @@ fn cover_screen(app: &AppHandle, menu: &WebviewWindow) -> Result<(), String> {
 /// running game's toy: the portal's, the base's or the Toy Pad's. Made the
 /// first time and kept, hidden, after that, so opening it again is instant.
 /// The game stops hearing the pad while it is up.
-fn open(app: &AppHandle) -> Result<(), String> {
-    open_page(app, Page::Toy(running_toy(app)))
+fn open(app: &AppHandle, by: &str) -> Result<(), String> {
+    open_page(app, Page::Toy(running_toy(app)), by)
 }
 
-fn open_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
+/// What opened the menu, in Omoio's log, when it was a button of Omoio's own.
+const IN_OMOIO: &str = "a button in Omoio";
+
+/// Says in Omoio's log what opened a toy's menu, or why it didn't open: a
+/// report of a menu that never came told neither.
+fn open_page(app: &AppHandle, wanted: Page, by: &str) -> Result<(), String> {
+    let opened = show_page(app, wanted);
+    if let Page::Toy(toy) = wanted {
+        let menu = crate::toy_menu::menu_name(toy);
+        crate::omoio_log::line(&match &opened {
+            Ok(()) => format!("The {menu} opened, by {by}"),
+            Err(why) => format!("The {menu} didn't open, by {by}: {why}"),
+        });
+    }
+    opened
+}
+
+fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(LABEL) {
         // A second window can't be made under the same label while the
         // first is there (`Error::WindowLabelAlreadyExists`, tauri 2.11.5
@@ -1249,6 +1266,9 @@ fn hidden_from_capture(app: &AppHandle) -> bool {
 /// same, and is on the portal when the menu opens again.
 pub fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
+        if showing(app) && !card_showing(app) {
+            crate::omoio_log::line("The menu over the game closed");
+        }
         // The game takes the front while the menu still has it: hiding the
         // window in front lets Windows choose who gets the front next, and
         // in Big Picture Omoio may then be refused it
@@ -1325,7 +1345,7 @@ pub fn open_by_button(app: &AppHandle) -> Result<(), String> {
             if !card_showing(&handle) {
                 *FAMILY.lock().unwrap() = BY_KEYBOARD.to_string();
             }
-            open(&handle)
+            open(&handle, IN_OMOIO)
         });
     })
     .map_err(|_| format!("Couldn't open the {menu}."))?;
@@ -1430,7 +1450,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                     crate::pads::connected().into_iter().next().map_or_else(|| BY_KEYBOARD.to_string(), |pad| pad.family);
                 let handle = app.clone();
                 let _ = app.run_on_main_thread(move || {
-                    let _ = open(&handle);
+                    let _ = open(&handle, "the game's page");
                 });
                 continue;
             }
@@ -1460,6 +1480,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                 }
             };
             if let Some(page) = opens {
+                let by = if by_pad { format!("{wanted} on a controller") } else { "the keyboard".to_string() };
                 *FAMILY.lock().unwrap() = match pressing.filter(|_| by_pad) {
                     Some(pad) => pad.family,
                     None => BY_KEYBOARD.to_string(),
@@ -1471,7 +1492,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                         // Closed or opened meanwhile by something else.
                         _ if showing(&handle) => close(&handle),
                         Some(page) => {
-                            let _ = open_page(&handle, page);
+                            let _ = open_page(&handle, page, &by);
                         }
                         None => {}
                     }
