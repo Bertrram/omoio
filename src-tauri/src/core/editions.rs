@@ -239,7 +239,7 @@ mod tests {
         let superchargers = made(Game::SuperChargers);
         assert!(superchargers.contains(&(3406, 0x410E)) && superchargers.contains(&(3224, INSTANT)));
         assert!(!superchargers.contains(&(3237, INSTANT)));
-        let imaginators = made(Game::Imaginators);
+        let imaginators = offered(Vec::new(), Game::Imaginators, Console::WiiU);
         assert!(imaginators.contains(&(3237, INSTANT)) && imaginators.contains(&(608, 0x5004)));
     }
 
