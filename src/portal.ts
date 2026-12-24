@@ -3245,7 +3245,7 @@ async function finishHold() {
     try {
       await deleteFigure(path);
       await readSaved();
-      notify({ kind: "done", title: `${name} is in the Recycle Bin`, detail: "Restore it from there to get it back." });
+      notify({ kind: "done", title: `${name} is in the Recycle Bin`, detail: "Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Backups." });
     } catch (err) {
       render();
       notify(problem(err, "Couldn't delete that figure."));

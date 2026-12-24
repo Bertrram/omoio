@@ -603,12 +603,34 @@ pub(crate) fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, St
 pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     let path = saved(app, figure)?;
     crate::coop::away::is_here(app, path)?;
-    to_recycle_bin(path)?;
+    delete_in(path, &backups(app)?, to_recycle_bin)?;
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
     };
     crate::figure_notes::gone(&data_dir(app)?, &name);
     Ok(())
+}
+
+/// Has `bin` throw a figure out, once no emulator holds it and the newest of
+/// its `backups` is the figure as it is now: a drive can have its Recycle Bin
+/// switched off, where Windows deletes for good and says all went well, and
+/// the copy taken as the figure went on knows nothing of what it did since.
+pub(crate) fn delete_in(figure: &Path, backups: &Path, bin: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    if !crate::figure_notes::is_free(figure).map_err(|_| "Couldn't open that figure's file, so it wasn't deleted.".to_string())? {
+        return Err("Take it off the portal first, then delete it.".to_string());
+    }
+    if !copy_kept(figure, backups) {
+        return Err("Couldn't keep a copy of that figure, so it wasn't deleted. Check that the drive has room.".to_string());
+    }
+    bin(figure)
+}
+
+/// Keeps a copy of `figure` among `backups`, and says whether the newest
+/// one there is now the figure as it is.
+pub(crate) fn copy_kept(figure: &Path, backups: &Path) -> bool {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    let newest = || copies_in(&backups.join(figure.file_name()?)).pop().and_then(|copy| std::fs::read(copy).ok());
+    back_up_into(figure, backups, now).is_ok() && newest().is_some_and(|held| std::fs::read(figure).is_ok_and(|bytes| bytes == held))
 }
 
 /// Moves a file to the Recycle Bin as Explorer's Delete does, without
@@ -1921,6 +1943,28 @@ mod tests {
         let newer = back_up_into(&figure, &backups, 3_000).unwrap().unwrap();
         assert_eq!(std::fs::read(&newer).unwrap(), played(2));
         assert_eq!(copies_in(&backups.join("King Pen.sky")), [copy, newer]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_figure_is_deleted_only_with_a_copy_of_it_as_it_is_now() {
+        let root = scratch("deleted");
+        let (figure, backups) = (root.join("King Pen.sky"), root.join("Backups"));
+        std::fs::write(&figure, played(1)).unwrap();
+        back_up_into(&figure, &backups, 1_000).unwrap();
+        std::fs::write(&figure, played(2)).unwrap();
+        // On the portal, and with nowhere for the copy to go: it stays.
+        let never = |_: &Path| -> Result<(), String> { panic!("not without a copy") };
+        let on = std::fs::OpenOptions::new().read(true).write(true).open(&figure).unwrap();
+        assert!(delete_in(&figure, &backups, never).is_err());
+        drop(on);
+        assert!(delete_in(&figure, &figure, never).is_err());
+        // Windows, with the Recycle Bin switched off.
+        let for_good = |file: &Path| std::fs::remove_file(file).map_err(|e| e.to_string());
+        delete_in(&figure, &backups, for_good).unwrap();
+        assert!(!figure.exists());
+        let newest = copies_in(&backups.join("King Pen.sky")).pop().unwrap();
+        assert_eq!(std::fs::read(newest).unwrap(), played(2));
         let _ = std::fs::remove_dir_all(&root);
     }
 

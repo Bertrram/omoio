@@ -11,7 +11,7 @@ use crate::core::figure_notes::{Notes, Pair, Portal};
 use crate::core::figures::{self, Character, Kind};
 use crate::core::files::{change_list, move_without_replacing, read_list};
 use crate::core::settings::Settings;
-use crate::portal_menu::{self, back_up_into, copies_in, data_dir, move_backups, saved, Numbers};
+use crate::portal_menu::{self, copy_kept, data_dir, move_backups, saved, Numbers};
 use crate::session::Session;
 use serde::Serialize;
 use std::io;
@@ -167,7 +167,7 @@ pub fn gone(data: &Path, file: &str) {
 /// Whether no other program has the file open. Every emulator keeps a
 /// figure's open for as long as it is on its portal
 /// (`portal_menu::restore_from`).
-fn is_free(figure: &Path) -> io::Result<bool> {
+pub(crate) fn is_free(figure: &Path) -> io::Result<bool> {
     use std::os::windows::fs::OpenOptionsExt;
     match std::fs::OpenOptions::new().read(true).share_mode(0).open(figure) {
         Ok(_) => Ok(true),
@@ -319,12 +319,7 @@ fn start_over_in<T>(
 
     move_without_replacing(figure, &old).map_err(|_| as_it_was.clone())?;
     move_backups(&backups, &file, &old_file, false);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-    let copied = back_up_into(&old, &backups, now).is_ok() && {
-        let newest = copies_in(&backups.join(&old_file)).pop().and_then(|copy| std::fs::read(copy).ok());
-        newest.is_some() && newest == std::fs::read(&old).ok()
-    };
-    if !copied {
+    if !copy_kept(&old, &backups) {
         return Err(put_back().map_or_else(|_| format!("Couldn't start {name} over. It is in Saved as {}.", stem(&old)), |()| as_it_was));
     }
 
@@ -352,6 +347,7 @@ fn is_new(figure: &Path, id: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::portal_menu::copies_in;
     use std::os::windows::fs::OpenOptionsExt;
 
     /// A figure of `id`, `mark` standing in for what a game wrote to it.
