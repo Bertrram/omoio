@@ -42,7 +42,6 @@ jobs:
           $p = Start-Process .\usbip-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TYPE=compact /LOG=setup.log' -PassThru -Wait
           "installer said $($p.ExitCode)"
           Get-Content setup.log -Tail 80
-          Get-PnpDevice | Where-Object InstanceId -like 'ROOT\USBIP*' | Format-List Status, Problem, FriendlyName, InstanceId
           Get-ChildItem C:\Windows\System32\DriverStore\FileRepository\usbip2* -Recurse -Filter *.sys | Get-AuthenticodeSignature | Format-List Path, Status, @{n='Signer';e={$_.SignerCertificate.Subject}}
       - name: Plug the portal in
         run: |
@@ -74,4 +73,4 @@ jobs:
         run: |
           Get-Content portal.log, portal.err -ErrorAction SilentlyContinue | Select-Object -Last 150
           '--- setupapi'
-          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 250
+          (Get-Content C:\Windows\INF\setupapi.dev.log -Raw) -split '(?m)^>>>  \[' | Where-Object { $_ -match 'VID_1430' }
