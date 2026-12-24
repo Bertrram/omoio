@@ -639,7 +639,8 @@ export async function renderController(): Promise<View> {
   actions.className = "row-actions";
   const reset = document.createElement("button");
   reset.className = "small-btn";
-  reset.textContent = view.saved ? "Reset all players" : "Save these players";
+  // What Omoio says about a setup made in the emulator names this button.
+  reset.textContent = view.saved || view.made_in ? "Reset all players" : "Save these players";
   reset.onclick = async () => {
     try {
       await setUpController(scope);
