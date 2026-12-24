@@ -1,20 +1,25 @@
-// Opens the built Omoio on GitHub's PC and reads its pages in German: every
+// Builds Omoio on GitHub's PC, opens it and reads its pages in German: every
 // page waits for its language before it shows anything, so a fault in that is
 // an empty window. It writes Omoio's settings, so it runs nowhere else.
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 if (!process.env.GITHUB_ACTIONS) throw new Error("This replaces Omoio's settings, so it only runs on GitHub.");
 
+// The same window as always, with a way in for this script.
+const root = path.join(import.meta.dirname, "..");
+const { app } = JSON.parse(fs.readFileSync(path.join(root, "src-tauri/tauri.conf.json"), "utf8"));
+const windows = app.windows.map((window) => ({ ...window, additionalBrowserArgs: "--remote-debugging-port=9333" }));
+const config = path.join(process.env.RUNNER_TEMP, "open-in-german.json");
+fs.writeFileSync(config, JSON.stringify({ app: { windows } }));
+execSync(`npx tauri build --debug --no-bundle --config "${config}"`, { cwd: root, stdio: "inherit" });
+
 const settings = path.join(process.env.APPDATA, "Omoio");
 fs.mkdirSync(settings, { recursive: true });
 fs.writeFileSync(path.join(settings, "settings.json"), JSON.stringify({ omoio_language: "de", set_up: true, auto_update: false }));
 
-const omoio = spawn(path.join(import.meta.dirname, "../src-tauri/target/debug/omoio.exe"), {
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" },
-  stdio: "inherit",
-});
+const omoio = spawn(path.join(root, "src-tauri/target/debug/omoio.exe"), { stdio: "inherit" });
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Asks until the answer is there, for a minute. */
@@ -77,6 +82,10 @@ try {
     await until(`${other}.html in German`, () => run(`location.pathname === "/${other}.html" && document.documentElement.lang === "de"`));
   }
   console.log("Omoio opened in German, changed to English and back, and so did its other pages.");
+} catch (err) {
+  console.log(`Omoio ${omoio.exitCode === null ? "is still open" : `ended with ${omoio.exitCode}`}. Its log:`);
+  console.log(fs.readFileSync(path.join(settings, "logs/omoio.log"), "utf8"));
+  throw err;
 } finally {
   omoio.kill();
 }
