@@ -10,12 +10,13 @@
 //! window for one game writes these same settings there (DolphinQt/Config/
 //! Graphics/GeneralWidget.cpp and EnhancementsWidget.cpp, `m_game_layer`).
 //! The keys and values are in Core/Config/GraphicsSettings.cpp lines 16, 89
-//! to 91 and 110, and Core/Config/MainSettings.cpp line 250. All in Dolphin
-//! 2609a, read 22 December 2026.
+//! to 91, 110 and 213, and Core/Config/MainSettings.cpp line 250. All in
+//! Dolphin 2609a, read 22 and 24 December 2026.
 
 use super::{ini, packs};
 use crate::core::game_settings::{Chosen, Setting};
 use crate::core::picture::{Picture, Screen};
+use std::collections::BTreeMap;
 use tauri::AppHandle;
 
 /// A setting on offer. Each choice is the word the sheet shows and what is
@@ -29,13 +30,14 @@ struct Offered {
     values: &'static [&'static [&'static str]],
 }
 
-const OFFERED: [Offered; 5] = [
+const OFFERED: [Offered; 6] = [
     Offered {
         section: "Video_Settings",
         keys: &["InternalResolution"],
         label: "Resolution",
         hint: "How many times the console's own resolution the game is drawn at. Left on default, it is the one \
-               Omoio picked for your screen. If the picture has lines or seams in it, try 1x.",
+               Omoio picked for your screen. If the picture has seams in it, try 1x. For lines in cutscenes, try \
+               Manual texture sampling.",
         choices: &["1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"],
         values: &[&["1"], &["2"], &["3"], &["4"], &["5"], &["6"], &["7"], &["8"]],
     },
@@ -79,6 +81,20 @@ const OFFERED: [Offered; 5] = [
             &["8", "True"],
         ],
     },
+    // Dolphin's window has this the other way round from its file: Manual
+    // Texture Sampling ticked is `FastTextureSampling = False`, and "can fix
+    // graphical issues in some games on certain GPUs, most commonly vertical
+    // lines on FMVs" (DolphinQt/Config/Graphics/AdvancedWidget.cpp lines 226
+    // and 383).
+    Offered {
+        section: "Video_Hacks",
+        keys: &["FastTextureSampling"],
+        label: "Manual texture sampling",
+        hint: "For lines across a game's cutscenes, which some graphics cards draw. On can slow a game down, most \
+               of all at a high resolution.",
+        choices: &["Off", "On"],
+        values: &[&["True"], &["False"]],
+    },
     // By each backend's `CONFIG_NAME` (VideoBackends/*/VideoBackend.h).
     // Direct3D 11 is Dolphin's default on Windows (`GetDefaultVideoBackend`,
     // VideoCommon/VideoBackendBase.cpp).
@@ -95,6 +111,40 @@ const OFFERED: [Offered; 5] = [
 
 /// The sheet's one group for them.
 pub const GROUP: &str = "Graphics";
+
+/// The Wii games Omoio starts with manual texture sampling on, by the first
+/// three characters of their ids, which every region's disc shares: Spyro's
+/// Adventure, Giants and Trap Team. Dolphin's wiki asks for it for each of
+/// them ("Required to remove artifacts from FMVs on some GPUs"), and pull
+/// request 12059 to Dolphin shows the lines in Trap Team's cutscenes going
+/// away with it. It was closed since the setting costs speed on every card,
+/// so Dolphin leaves it to the player, in a window Omoio doesn't show. Not
+/// SWAP Force, whose wiki page doesn't ask for it.
+const LINES_IN_CUTSCENES: [&str; 3] = ["SSP", "SKY", "SK8"];
+
+fn has_lines(title_id: &str) -> bool {
+    LINES_IN_CUTSCENES.iter().any(|start| title_id.starts_with(start))
+}
+
+/// Dolphin's arguments that start such a game with manual texture sampling
+/// on. For that run alone and below the game's own file, as `language_args`
+/// (mod.rs) says, so nothing is written and Off in the sheet wins.
+pub fn sampling_args(title_id: &str) -> Vec<String> {
+    if !has_lines(title_id) {
+        return Vec::new();
+    }
+    vec!["--config".to_string(), "Graphics.Hacks.FastTextureSampling=False".to_string()]
+}
+
+/// Why Omoio sets any of these for this game, by the setting's key.
+pub fn reasons(title_id: &str) -> BTreeMap<String, String> {
+    let why = "Left on default it is on, because some graphics cards draw lines across this game's cutscenes without \
+               it. If the game runs slowly, try Off.";
+    has_lines(title_id)
+        .then(|| ("Video_Hacks\nFastTextureSampling".to_string(), why.to_string()))
+        .into_iter()
+        .collect()
+}
 
 const NOT_SAVED: &str = "Couldn't save this game's settings.";
 
@@ -253,6 +303,26 @@ mod tests {
                 assert_eq!(chosen_in(&with("", &picked)), picked);
             }
         }
+    }
+
+    #[test]
+    fn games_with_lines_in_their_cutscenes_start_without_them() {
+        for id in ["SSPE52", "SSPP52", "SKYE52", "SK8E52"] {
+            assert_eq!(sampling_args(id), ["--config", "Graphics.Hacks.FastTextureSampling=False"], "{id}");
+            // The sheet says so beside the setting itself.
+            let said = reasons(id);
+            assert!(options().iter().any(|option| said.contains_key(&option.key)), "{id}");
+        }
+        for id in ["SVXE52", "SK7E52", "GALE01", "RMCP01"] {
+            assert!(sampling_args(id).is_empty() && reasons(id).is_empty(), "{id}");
+        }
+    }
+
+    #[test]
+    fn manual_sampling_is_dolphins_fast_sampling_the_other_way_round() {
+        let with_it = |choice: &str| with("", &chosen(&[("Video_Hacks\nFastTextureSampling", choice)]));
+        assert_eq!(ini::get(&with_it("On"), "Video_Hacks", "FastTextureSampling").as_deref(), Some("False"));
+        assert_eq!(ini::get(&with_it("Off"), "Video_Hacks", "FastTextureSampling").as_deref(), Some("True"));
     }
 
     #[test]

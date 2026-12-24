@@ -606,7 +606,7 @@ impl super::EmulatorBackend for Dolphin {
             emulator: "Dolphin".to_string(),
             options,
             chosen,
-            reasons: Default::default(),
+            reasons: game_config::reasons(&game.title_id),
             common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
             picture: None,
             smooth: None,
@@ -772,6 +772,7 @@ impl super::EmulatorBackend for Dolphin {
         let omoio = app.path().data_dir().map(|dir| dir.join("Omoio").join("settings.json"));
         let game_language = omoio.ok().and_then(|file| crate::core::settings::Settings::load(&file).game_language);
         command.args(language_args(self.console, game_language.as_deref()));
+        command.args(game_config::sampling_args(&game.title_id));
         for disc in discs {
             command.arg("--exec").arg(disc);
         }
