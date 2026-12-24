@@ -127,6 +127,7 @@ impl Automation {
 fn manager(automation: &Automation, pid: u32) -> Result<HWND, String> {
     if let Some(window) = showing(pid).into_iter().find(|&w| title(w) == MANAGER) {
         out_of_sight(window);
+        qt::out_of_the_switcher(window);
         return Ok(window);
     }
     let main = portal::main_window(pid).ok_or(NOT_READY)?;
@@ -135,7 +136,9 @@ fn manager(automation: &Automation, pid: u32) -> Result<HWND, String> {
     if !qt::choose_from_menus(&automation.0, pid, &menus, &MENU) {
         return Err(LOOKS_DIFFERENT.to_string());
     }
-    arrives(pid, MANAGER).ok_or_else(|| "Dolphin's Infinity Base didn't open. Try again.".to_string())
+    let window = arrives(pid, MANAGER).ok_or_else(|| "Dolphin's Infinity Base didn't open. Try again.".to_string())?;
+    qt::out_of_the_switcher(window);
+    Ok(window)
 }
 
 /// Closes what a try that gave up left open: a message, a file window, the
