@@ -767,6 +767,15 @@ impl super::EmulatorBackend for Rpcs3 {
         &controllers::BUTTON_NAMES
     }
 
+    fn missing_first_player(
+        &self,
+        _app: &AppHandle,
+        players: &[crate::core::pad_layout::Player],
+        _connected: &[crate::core::pad_layout::Pad],
+    ) -> Option<String> {
+        controllers::missing_first_player(players)
+    }
+
     fn write_layout(
         &self,
         app: &AppHandle,

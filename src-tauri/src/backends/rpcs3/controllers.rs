@@ -204,6 +204,15 @@ fn rpcs3_pad(pad: &Pad, plugged: &[Plugged]) -> (String, String) {
     sony.unwrap_or_else(|| (pad.handler.clone(), pad.device.clone()))
 }
 
+/// Why nobody would play as player 1, worded for the person about to press
+/// Play. Any pad chosen for them is one RPCS3 waits for, plugged in or not.
+pub fn missing_first_player(players: &[Player]) -> Option<String> {
+    players.first().is_some_and(|first| first.pad.is_none()).then(|| {
+        "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 in Settings, under Controllers."
+            .to_string()
+    })
+}
+
 /// The pad a player in RPCS3's file is on, as Omoio names it: the pad plugged
 /// in that would be written as this device, else the device itself, waiting
 /// for its pad as an XInput slot does.
@@ -1087,6 +1096,14 @@ mod tests {
             assert_ne!(ps(picked.clone(), false), "", "{}", each.handler);
             assert_eq!(ps(picked, true), "", "{}", each.handler);
         }
+    }
+
+    #[test]
+    fn a_player_1_with_no_controller_is_told_of() {
+        let second = Player::on(crate::pads::xinput_slot(0));
+        assert!(missing_first_player(&[Player::on(Pad::none()), second.clone()]).is_some());
+        assert_eq!(missing_first_player(&[second, Player::on(Pad::none())]), None);
+        assert_eq!(missing_first_player(&[Player::on(Pad::keyboard())]), None);
     }
 
     /// The players one start is given with a friend on the XInput slot

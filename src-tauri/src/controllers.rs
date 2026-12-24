@@ -192,12 +192,14 @@ fn lone_pad_first(players: &[Player], connected: &[Pad]) -> Vec<Player> {
 }
 
 /// Why the game would start with nobody to play player 1, set up as
-/// `before_launch` would set the players up, or `None`. A game with its own
-/// layout is not asked about: the emulator may keep that layout apart. Nor is
-/// one two players take turns in: Omoio plays player 1's pad there, and a
-/// host with none can still give the friend the controller.
+/// `before_launch` would set the players up, or `None`. A game on a layout
+/// made in the emulator is not asked about, since it isn't these players who
+/// play it. Nor is one two players take turns in: Omoio plays player 1's pad
+/// there, and a host with none can still give the friend the controller.
 pub fn launch_warning(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &str) -> Option<String> {
-    if crate::coop::seating(app).is_some_and(|seating| seating.way == Way::Turns) {
+    if crate::coop::seating(app).is_some_and(|seating| seating.way == Way::Turns)
+        || backend.made_layout_types(app, title_id).is_some()
+    {
         return None;
     }
     crate::pads::rescan();
@@ -214,9 +216,6 @@ fn warning(
     connected: &[Pad],
     ask: impl FnOnce(&[Player], &[Pad]) -> Option<String>,
 ) -> Option<String> {
-    if current.own {
-        return None;
-    }
     let mut players = current.players;
     seat(&mut players, connected);
     ask(&lone_pad_first(&players, connected), connected)
@@ -453,9 +452,9 @@ mod tests {
     }
 
     #[test]
-    fn a_game_with_its_own_layout_is_not_asked_about() {
+    fn a_game_with_its_own_layout_is_asked_about_too() {
         let asked = warning(on_a_ps5_pad(true), &[], |_, _| Some("no pad".to_string()));
-        assert_eq!(asked, None);
+        assert_eq!(asked.as_deref(), Some("no pad"));
     }
 
     #[test]
