@@ -359,6 +359,12 @@ test("Done stays on the screen under two long lists", async () => {
   check(top >= 0 && bottom <= innerHeight, `the sheet runs from ${top} to ${bottom} of ${innerHeight}`);
 });
 
+test("A drive that couldn't be imported is named", async () => {
+  const done = severalDropped({ "": "This one isn't a game." }, ["D:\\", "one"]);
+  await until(() => document.querySelector(done), "what came of it");
+  check(document.querySelector(".warn-item-h")!.textContent === "D:", "its letter is on the line");
+});
+
 test("Importing several games and stopping says how many went in", async () => {
   const done = severalDropped({ three: "cancelled" });
   await until(() => document.querySelector(done), "what came of it");

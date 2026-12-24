@@ -571,7 +571,9 @@ function sheet(dropped?: string[]): void {
           stopped = true;
           break;
         }
-        missed.push({ file: path.split(/[\\/]/).pop()!, why: typeof err === "string" ? err : "Couldn't import that game." });
+        // A drive's path ends in a slash: D:\ is named D:.
+        const file = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!;
+        missed.push({ file, why: typeof err === "string" ? err : "Couldn't import that game." });
       } finally {
         unlisten();
       }
