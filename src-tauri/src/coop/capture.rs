@@ -50,8 +50,13 @@ const STILL: Duration = Duration::from_millis(100);
 /// the rest.
 const WHOLE: Duration = Duration::from_millis(300);
 
-/// An encoder that has had pictures this long and given none has hung.
+/// An encoder has hung when it has had pictures this long and given none, takes
+/// none for this long, or doesn't finish what is in it in this time.
 const HUNG: Duration = Duration::from_secs(2);
+
+/// How long a new one may take before it asks for its first picture. How long
+/// they really take hasn't been measured.
+const STARTS: Duration = Duration::from_secs(5);
 
 /// One that worked this long before it failed is tried again before the next.
 const WORKED: Duration = Duration::from_secs(30);
@@ -70,6 +75,34 @@ pub enum View {
     Hidden,
     /// It has ended for good.
     Ended(Trouble),
+}
+
+/// Why an encoder is replaced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Failed,
+    Hung,
+    /// The picture is to have another size.
+    Size,
+}
+
+/// Whether the same encoder is started anew, after it worked this long and
+/// did or didn't finish what was in it. Never one that has hung: starting it
+/// shuts down the one before, which may hang or crash Omoio.
+fn same_again(why: Change, worked: Duration, finished: bool) -> bool {
+    match why {
+        Change::Hung => false,
+        Change::Size => finished,
+        Change::Failed => finished && worked >= WORKED,
+    }
+}
+
+/// Whether an encoder has hung. `owing` is since when it has had pictures
+/// without giving one back, `starved` whether it takes none while there is one
+/// to give, and `silent` since when it has said nothing and been given nothing.
+fn has_hung(now: Instant, owing: Option<Instant>, starved: bool, silent: Instant) -> bool {
+    let long = |since: Instant| now.saturating_duration_since(since) > HUNG;
+    owing.is_some_and(long) || starved && long(silent)
 }
 
 /// Sends the picture of `window` to `out` as `setting` says, which may change
@@ -217,6 +250,9 @@ struct Work {
     ready: usize,
     /// Since when it has had pictures without giving one back.
     owing: Option<Instant>,
+    /// Since when it has said nothing and been given nothing. Later than now
+    /// for one that has only just begun, which may take longer.
+    silent: Instant,
     waiting: Option<Shot>,
     last: Option<Last>,
     /// The time the last picture went out with. The next has a later one.
@@ -269,6 +305,7 @@ impl Work {
             encoder_began: now,
             ready: 0,
             owing: None,
+            silent: now + (STARTS - HUNG),
             waiting: None,
             last: None,
             sent_us: 0,
@@ -277,6 +314,7 @@ impl Work {
             whole_wanted: false,
             view: None,
         };
+        crate::omoio_log::line(&format!("a friend's picture: begins with {}", encoder_name(work.maker.card)));
         work.look()?;
         Ok(work)
     }
@@ -298,22 +336,34 @@ impl Work {
         if self.ready > 0 && self.waiting.is_some() {
             wait = wait.min(self.soonest().saturating_duration_since(Instant::now()));
         }
-        match self.woken.recv_timeout(wait) {
-            Ok(Wake::Frame) => match self.grab.newest() {
+        let wake = self.woken.recv_timeout(wait).ok();
+        self.hear(wake)?;
+        while has_hung(Instant::now(), self.owing, self.ready == 0 && (self.waiting.is_some() || self.last.is_some()), self.silent) {
+            // What it said may wait behind something else when this thread was
+            // held up.
+            match self.woken.try_recv() {
+                Ok(wake) => self.hear(Some(wake))?,
+                Err(_) => self.start_encoder(Change::Hung)?,
+            }
+        }
+        self.feed()
+    }
+
+    /// Hears what woke the thread, or with `None` that nothing did.
+    fn hear(&mut self, wake: Option<Wake>) -> Result<(), Trouble> {
+        match wake {
+            Some(Wake::Frame) => match self.grab.newest() {
                 Ok(newest) => self.waiting = newest.or(self.waiting.take()),
                 Err(_) => self.begin_again()?,
             },
-            Ok(Wake::Closed) => return Err(Trouble::GameClosed),
-            Ok(Wake::Ready(turn)) if turn == self.turn => self.ready += 1,
-            Ok(Wake::Made(turn)) if turn == self.turn => self.owing = None,
-            Ok(Wake::Failed(turn)) if turn == self.turn => self.change_encoder()?,
-            Ok(Wake::Ready(_) | Wake::Made(_) | Wake::Failed(_)) => {}
-            Err(_) => self.look()?,
+            Some(Wake::Closed) => return Err(Trouble::GameClosed),
+            Some(Wake::Ready(turn)) if turn == self.turn => (self.ready, self.silent) = (self.ready + 1, Instant::now()),
+            Some(Wake::Made(turn)) if turn == self.turn => (self.owing, self.silent) = (None, Instant::now()),
+            Some(Wake::Failed(turn)) if turn == self.turn => self.start_encoder(Change::Failed)?,
+            Some(Wake::Ready(_) | Wake::Made(_) | Wake::Failed(_)) => {}
+            None => self.look()?,
         }
-        if self.owing.is_some_and(|since| since.elapsed() > HUNG) {
-            self.change_encoder()?;
-        }
-        self.feed()
+        Ok(())
     }
 
     /// Sees whether the window is still the game's, and whether it is shown.
@@ -355,7 +405,7 @@ impl Work {
         let setting = self.links.setting();
         let shape = shape(setting.height, self.maker.card);
         let Some(encoder) = self.encoder.as_mut().filter(|encoder| encoder.shape() == shape) else {
-            return self.start_encoder(false);
+            return self.start_encoder(Change::Size);
         };
         encoder.rate(setting.video_kbps);
 
@@ -378,9 +428,9 @@ impl Work {
         let given = encoder.give(&next.picture, self.sent_us, whole);
         self.last = Some(next);
         if given.is_err() {
-            return self.change_encoder();
+            return self.start_encoder(Change::Failed);
         }
-        self.ready -= 1;
+        (self.ready, self.silent) = (self.ready - 1, now);
         self.owing.get_or_insert(now);
         // Counted on from when this one was due, since a game's pictures don't
         // come quite evenly and each small delay would otherwise cost one.
@@ -414,31 +464,47 @@ impl Work {
         Err(Trouble::NoCapture)
     }
 
-    /// Goes on with the next encoder after this one failed, or with the same
-    /// when it had worked for a while.
-    fn change_encoder(&mut self) -> Result<(), Trouble> {
-        self.start_encoder(self.encoder_began.elapsed() < WORKED)
-    }
-
-    /// Starts this encoder anew, or the next one, with `other` or when this
-    /// one won't start.
-    fn start_encoder(&mut self, other: bool) -> Result<(), Trouble> {
+    /// Starts this encoder anew, or the next one when this one may not be or
+    /// won't start.
+    fn start_encoder(&mut self, why: Change) -> Result<(), Trouble> {
+        let (worked, before) = (self.encoder_began.elapsed(), encoder_name(self.maker.card));
+        let log = |then: &str| crate::omoio_log::line(&format!("a friend's picture: {before} {then}, {why:?} after {} s", worked.as_secs()));
         // The one before it has to be gone: both would be the same one.
-        self.encoder = None;
+        let finished = match self.encoder.take() {
+            Some(encoder) if why == Change::Hung => {
+                encoder.leave();
+                false
+            }
+            Some(encoder) => encoder.end(HUNG),
+            None => true,
+        };
         self.turn += 1;
-        self.encoder = if other { None } else { self.links.start(&self.maker, self.turn) };
+        self.encoder = if same_again(why, worked, finished) { self.links.start(&self.maker, self.turn) } else { None };
+        if self.encoder.is_some() {
+            log("started again");
+        }
         while self.encoder.is_none() {
-            self.maker = self.makers.next().ok_or(Trouble::NoEncoder)?;
+            let Some(next) = self.makers.next() else {
+                log("stopped and no other is left");
+                return Err(Trouble::NoEncoder);
+            };
+            self.maker = next;
             self.encoder = self.links.start(&self.maker, self.turn);
+            log(&format!("gave way to {}{}", encoder_name(self.maker.card), if self.encoder.is_some() { "" } else { ", which didn't start" }));
         }
         let now = Instant::now();
-        (self.ready, self.owing, self.encoder_began) = (0, None, now);
+        (self.ready, self.owing, self.silent, self.encoder_began) = (0, None, now + (STARTS - HUNG), now);
         // Its first picture is a whole one. A window that stands still gives
         // no other, so what was last seen of it goes again.
         self.whole_at = Some(now);
         self.waiting = self.waiting.take().or(self.last.take().map(|last| last.shot));
         self.look()
     }
+}
+
+/// What the log calls an encoder.
+fn encoder_name(card: bool) -> &'static str {
+    if card { "a graphics card's encoder" } else { "Windows' own encoder" }
 }
 
 fn shape(height: u16, card: bool) -> Shape {
@@ -820,6 +886,32 @@ mod tests {
         assert_eq!(cut(Some(rect(-8, 0, 2000, 900)), (1920, 800)), rect(0, 0, 1920, 800), "never more than was drawn");
         assert_eq!(cut(Some(rect(-32000, -32000, -31000, -31000)), (640, 480)), rect(0, 0, 640, 480), "nowhere in it");
         assert_eq!(cut(None, (640, 480)), rect(0, 0, 640, 480));
+    }
+
+    #[test]
+    fn an_encoder_that_hung_is_never_started_again() {
+        let long = WORKED * 10;
+        for why in [Change::Failed, Change::Hung, Change::Size] {
+            assert!(!same_again(why, long, false), "{why:?}, and left with a picture in it");
+        }
+        assert!(!same_again(Change::Hung, long, true));
+        assert!(same_again(Change::Failed, long, true), "one that worked for long gets another try");
+        assert!(!same_again(Change::Failed, WORKED / 2, true));
+        assert!(same_again(Change::Size, Duration::ZERO, true));
+    }
+
+    #[test]
+    fn an_encoder_has_hung_when_it_gives_or_takes_nothing_for_long() {
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        assert!(!has_hung(at(2_000), Some(began), false, at(1_900)));
+        assert!(has_hung(at(2_001), Some(began), false, at(1_900)), "it gives none back");
+        // It gave one back, still has another and never asks again.
+        assert!(!has_hung(at(2_000), None, true, began));
+        assert!(has_hung(at(2_001), None, true, began), "it takes none");
+        assert!(!has_hung(at(60_000), None, false, began), "there was nothing to give it");
+        let new = began + (STARTS - HUNG);
+        assert!(!has_hung(at(5_000), None, true, new) && has_hung(at(5_001), None, true, new), "a new one may take longer");
     }
 
     /// Keeps what a capture sends.

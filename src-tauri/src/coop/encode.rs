@@ -235,7 +235,8 @@ pub struct Encoder {
     listens: Option<Receiver<()>>,
 }
 
-/// How long a card's encoder gets to finish the pictures still in it.
+/// How long a card's encoder gets to finish the pictures still in it when the
+/// session ends.
 const EMPTIES: Duration = Duration::from_millis(400);
 /// How long it keeps after its last word. The thread it says that from is
 /// still inside it for a moment.
@@ -366,12 +367,13 @@ impl Encoder {
         Ok(listens)
     }
 
-    /// Lets a card's encoder finish what is in it. `false` when it doesn't.
+    /// Lets a card's encoder finish what is in it. `false` when it hasn't
+    /// `within` this long.
     ///
     /// NVIDIA's calls itself back on a thread of its own as each picture is
     /// done, and nothing keeps it there until then. Shut down with a picture
     /// still in it, it went for a lock it no longer had, and Omoio crashed.
-    fn empties(&self) -> bool {
+    fn empties(&self, within: Duration) -> bool {
         let Some(listens) = &self.listens else { return true };
         unsafe {
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
@@ -380,25 +382,44 @@ impl Encoder {
                 return true;
             }
         }
-        let emptied = listens.recv_timeout(EMPTIES) != Err(RecvTimeoutError::Timeout);
+        let emptied = listens.recv_timeout(within) != Err(RecvTimeoutError::Timeout);
         std::thread::sleep(SETTLES);
+        emptied
+    }
+
+    /// Ends it. `false` when it hasn't finished `within` this long and was
+    /// left as it is. Its maker isn't to start another then, since that would
+    /// shut this one down after all.
+    pub fn end(self, within: Duration) -> bool {
+        self.close(within)
+    }
+
+    /// Lets go of one that has hung without a word to it: its driver would
+    /// hang Omoio as well.
+    pub fn leave(self) {
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    fn close(&self, within: Duration) -> bool {
+        // Ended or left already.
+        if self.stopped.swap(true, Ordering::Relaxed) {
+            return false;
+        }
+        let emptied = self.empties(within);
+        if emptied {
+            unsafe {
+                let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+                let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+                let _ = self.activate.ShutdownObject();
+            }
+        }
         emptied
     }
 }
 
 impl Drop for Encoder {
     fn drop(&mut self) {
-        self.stopped.store(true, Ordering::Relaxed);
-        // A driver that has hung would hang Omoio as well, so its encoder is
-        // left as it is.
-        if !self.empties() {
-            return;
-        }
-        unsafe {
-            let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
-            let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
-            let _ = self.activate.ShutdownObject();
-        }
+        self.close(EMPTIES);
     }
 }
 
