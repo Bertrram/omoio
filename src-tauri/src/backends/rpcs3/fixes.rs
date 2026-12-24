@@ -42,18 +42,25 @@ const LBP3: &[&str] = &[
     "NPHA80277",
 ];
 
-/// Every Disney Infinity 1.0 disc (core/infinity.rs). Its picture comes out
-/// far too bright unless RPCS3 writes and reads the colour and depth buffers
-/// (RPCS3/rpcs3 issue 14572, "Disney Infinity 1.0 - lighting too bright",
-/// with the four settings confirmed in its comments, read 9 December 2026;
+/// Every Disney Infinity 1.0 disc (core/infinity.rs), then the releases of
+/// 2.0 and 3.0 that RPCS3's own settings database names. Their picture comes
+/// out far too bright unless RPCS3 writes and reads the colour and depth
+/// buffers (RPCS3/rpcs3 issue 14572, which says so of all three games;
 /// players on Omoio's Discord, December 2026). A later comment there adds
 /// Strict Rendering Mode, which is left out: it costs speed and nobody
-/// showed it was needed. RPCS3's own settings database has the same four for
-/// BLUS30977 and BLES01842 and nothing for the other two discs, with Handle
-/// RSX Memory Tiling as a fifth (api.rpcs3.net/config, the copy of 6
-/// November 2026), so that one is set here as well.
-const INFINITY_1: &[&str] = &["BLUS30977", "BLES01842", "BLES01843", "BLES01844"];
-const INFINITY_1_BRIGHT: &str = "Without it Disney Infinity 1.0's picture comes out far too bright.";
+/// showed it was needed. The database has the same four, with Handle RSX
+/// Memory Tiling as a fifth, for every release here but BLES01843 and
+/// BLES01844 (api.rpcs3.net/config, read 24 December 2026). It has nothing
+/// for the other releases of 2.0 and 3.0, so neither has this list.
+///
+/// For 3.0 the database also has PPU Decoder on its interpreter. That stays
+/// the database's (game_config.rs), so a player gets the faster one the day
+/// RPCS3 drops it.
+const INFINITY: &[&str] = &[
+    "BLUS30977", "BLES01842", "BLES01843", "BLES01844", "BLUS31418", "BLES02064", "BLUS31522",
+    "BLES02147", "BLJS10323", "NPUB31657",
+];
+const INFINITY_BRIGHT: &str = "Without it this game's picture comes out far too bright.";
 
 /// LittleBigPlanet 2 as RPCS3's patch list names it for update 01.33, then
 /// LittleBigPlanet 3 as above. The MLAA patch's own notes name both games.
@@ -83,35 +90,37 @@ pub const FIXES: &[Fix] = &[
         },
         reason: "Above 100% the emulator refuses the game's own image copies, which shows as dotted characters.",
     },
+    // Named after the first game they were for. A game's settings remember
+    // these ids, so they stay as they are.
     Fix {
         id: "infinity1-write-color-buffers",
-        serials: INFINITY_1,
+        serials: INFINITY,
         change: Change::Setting { key: "Video\nWrite Color Buffers", value: "true" },
-        reason: INFINITY_1_BRIGHT,
+        reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-read-color-buffers",
-        serials: INFINITY_1,
+        serials: INFINITY,
         change: Change::Setting { key: "Video\nRead Color Buffers", value: "true" },
-        reason: INFINITY_1_BRIGHT,
+        reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-write-depth-buffer",
-        serials: INFINITY_1,
+        serials: INFINITY,
         change: Change::Setting { key: "Video\nWrite Depth Buffer", value: "true" },
-        reason: INFINITY_1_BRIGHT,
+        reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-read-depth-buffer",
-        serials: INFINITY_1,
+        serials: INFINITY,
         change: Change::Setting { key: "Video\nRead Depth Buffer", value: "true" },
-        reason: INFINITY_1_BRIGHT,
+        reason: INFINITY_BRIGHT,
     },
     Fix {
         id: "infinity1-memory-tiling",
-        serials: INFINITY_1,
+        serials: INFINITY,
         change: Change::Setting { key: "Video\nHandle RSX Memory Tiling", value: "true" },
-        reason: "RPCS3's own settings for Disney Infinity 1.0 have it on.",
+        reason: "RPCS3's own settings for this game have it on.",
     },
 ];
 
@@ -203,13 +212,16 @@ mod tests {
     }
 
     #[test]
-    fn every_disney_infinity_1_disc_gets_the_bright_picture_fix() {
+    fn disney_infinity_gets_the_bright_picture_fix_where_it_has_a_source() {
         use crate::core::infinity::{InfinityGame, PS3};
+        // The releases of 2.0 and 3.0 in neither RPCS3's database nor its issue.
+        const UNNAMED: [&str; 6] = ["BLES02065", "BLES02066", "BLES02100", "BLES02148", "NPEB02230", "NPEB02231"];
         for (serial, game) in PS3 {
-            let fixed = ids(&for_game(serial)).contains(&"infinity1-write-color-buffers");
-            assert_eq!(fixed, game == InfinityGame::One, "{serial}");
+            let fixes = setting_reasons(serial).len();
+            assert_eq!(fixes, if UNNAMED.contains(&serial) { 0 } else { 5 }, "{serial}");
+            assert!(fixes == 5 || game != InfinityGame::One, "{serial}");
         }
-        assert!(INFINITY_1.iter().all(|serial| PS3.iter().any(|(known, _)| known == serial)));
+        assert!(INFINITY.iter().all(|serial| PS3.iter().any(|(known, _)| known == serial)));
     }
 
     #[test]
