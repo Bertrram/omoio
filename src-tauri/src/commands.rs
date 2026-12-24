@@ -773,8 +773,7 @@ fn cached_cover(app: &AppHandle, game: &Game) -> Option<String> {
 fn cover_for(app: &AppHandle, settings: &Settings, game: &Game) -> (Option<String>, Option<&'static str>) {
     if settings.covers {
         if let Ok(dir) = omoio_data_dir(app) {
-            let path = crate::covers::cached_path(&dir.join("covers"), &game.title_id);
-            if path.is_file() {
+            if let Some(path) = crate::covers::cached(&dir.join("covers"), &game.title_id) {
                 return (Some(path.to_string_lossy().into_owned()), Some("rawg"));
             }
         }

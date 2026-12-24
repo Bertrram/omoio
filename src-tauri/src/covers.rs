@@ -42,6 +42,13 @@ pub fn cached_path(covers: &Path, title_id: &str) -> PathBuf {
     covers.join(format!("{title_id}.rawg.jpg"))
 }
 
+/// RAWG's cover for a title, once there is one. A full disk once left an
+/// empty file here, which is no cover.
+pub fn cached(covers: &Path, title_id: &str) -> Option<PathBuf> {
+    let cover = cached_path(covers, title_id);
+    std::fs::metadata(&cover).is_ok_and(|held| held.is_file() && held.len() > 0).then_some(cover)
+}
+
 /// Keeps the game's own picture in `covers`, made by `picture` the first time
 /// there is one, so the library keeps it after the drive goes away. Until
 /// then `picture` is asked on every call, because one can turn up later:
@@ -184,7 +191,7 @@ pub async fn fetch(
         return Err("Couldn't look up that cover.".to_string());
     }
     let dest = cached_path(covers, title_id);
-    if dest.is_file() {
+    if cached(covers, title_id).is_some() {
         return Ok(true);
     }
     if miss_path(covers, title_id).is_file() {
@@ -238,7 +245,7 @@ pub async fn fetch(
             .await
             .ok_or("Couldn't download the cover.")?,
     };
-    std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+    crate::core::files::replace(&dest, &bytes).map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -272,6 +279,18 @@ mod tests {
         assert!(!covers.join("WUD87E51FD0F7F95.png.part").exists());
 
         assert_eq!(keep_own(&covers, "../outside", || Some(b"x".to_vec())), None);
+        let _ = std::fs::remove_dir_all(&covers);
+    }
+
+    #[test]
+    fn a_cover_that_was_never_written_whole_is_no_cover() {
+        let covers = std::env::temp_dir().join(format!("omoio-empty-cover-{}", std::process::id()));
+        std::fs::create_dir_all(&covers).unwrap();
+        assert_eq!(cached(&covers, "BLES01689"), None);
+        std::fs::write(cached_path(&covers, "BLES01689"), b"").unwrap();
+        assert_eq!(cached(&covers, "BLES01689"), None);
+        std::fs::write(cached_path(&covers, "BLES01689"), b"jpg").unwrap();
+        assert_eq!(cached(&covers, "BLES01689"), Some(cached_path(&covers, "BLES01689")));
         let _ = std::fs::remove_dir_all(&covers);
     }
 
