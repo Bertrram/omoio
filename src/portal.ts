@@ -542,8 +542,10 @@ function slotOf(entry: Entry): number {
 
 function isOn(entry: Entry): boolean {
   if (entry.swap) {
-    const halves = [entry.swap.top, entry.swap.bottom].map((half) => onPortal.includes(half.name));
-    return entry.pair ? halves.every(Boolean) : halves.some(Boolean);
+    const names = [entry.swap.top.name, entry.swap.bottom.name];
+    // A kept pair is on when its halves stand together, not in two swappers.
+    if (entry.pair) return playing().some(({ slots }) => slots.length === 2 && slots.every((slot, half) => onPortal[slot] === names[half]));
+    return names.some((name) => onPortal.includes(name));
   }
   return slotOf(entry) >= 0;
 }
@@ -2807,23 +2809,65 @@ async function pairUp() {
 /// Both halves of a swapper, one after the other, each the saved figure when
 /// there is one. The top and bottom may be of different characters, and then
 /// they are kept as a pair in the Saved tab. From there one press asked for
-/// both (`together`), so a first half without its second comes off again.
+/// both (`together`), so a first half without its second comes off again. A
+/// half that is on already keeps its place, and the one it stood with makes
+/// way. With two swappers on, the player says which one changes.
 async function putSwapper(top: Offer, bottom: Offer, together = false) {
   if (!(await portalKnown())) return;
   if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
-  const halves = [top, bottom].filter((half) => !onPortal.includes(half.name));
-  const free = onPortal.length === 0 ? halves.length : onPortal.filter((name) => !name).length;
+  const wanted = [top, bottom];
+  const swappers = playing().filter(({ slots }) => slots.some(halfIn));
+  const has = (slots: number[], half: Offer) => slots.some((slot) => onPortal[slot] === half.name);
+  // One of the two is on already: the swapper it stands in changes its other
+  // half, as by hand, and one alone gets the half it lacks.
+  let changing =
+    swappers.find(({ slots }) => wanted.every((half) => has(slots, half))) ??
+    swappers.find(({ slots }) => slots.length === 1 && wanted.some((half) => has(slots, half)));
+  if (!changing && swappers.some(({ slots }) => wanted.some((half) => has(slots, half)))) {
+    changing = swappers[0];
+    if (swappers.length > 1) {
+      const name = baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : mixedName(top, bottom);
+      const answer = await ask(`Which one makes way for ${name}?`, null, swappers.map((each) => each.name), "Choose");
+      if (answer === null) return;
+      changing = swappers[answer];
+    }
+  }
+  const stands = changing?.slots ?? [];
+  const leaving = stands.filter((slot) => !wanted.some((half) => half.name === onPortal[slot]));
+  const halves = wanted.filter((half) => !has(stands, half));
+  const free = onPortal.length === 0 ? halves.length : onPortal.filter((name) => !name).length + leaving.length;
   if (free < halves.length) {
     return notify({ kind: "problem", title: "A swapper needs two free places", detail: "Take a figure off first." });
   }
-  const before = new Set(filled().map(({ slot }) => slot));
-  for (const half of halves) {
-    if (await putOn(half.name, savedFor(half), half)) continue;
-    const alone = together && filled().find(({ slot }) => !before.has(slot));
-    if (!alone) return;
+  const off: { name: string; called: string; figure?: Figure }[] = [];
+  let before = new Set(filled().map(({ slot }) => slot));
+  const swap = async () => {
+    for (const slot of leaving) {
+      const one = { name: onPortal[slot], called: calledIn(slot), figure: mine.find((figure) => figure.path === slotFiles[slot]?.path) };
+      const done = await takeOffSlot(slot, one.name);
+      if (!onPortal[slot]) off.push(one);
+      if (!done) return false;
+    }
+    before = new Set(filled().map(({ slot }) => slot));
+    for (const half of halves) {
+      // One standing in another swapper stays there, and this one gets its own.
+      const second = onPortal.includes(half.name);
+      const saved = second ? mine.find((figure) => offerOf(figure)?.name === half.name && !isSavedOn(figure)) : savedFor(half);
+      if (!(await putOn(half.name, saved, half, second))) return false;
+    }
+    return true;
+  };
+  if (!(await swap())) {
     const why = notice;
-    await takeOffSlot(alone.slot, alone.name);
-    return notify(why);
+    const alone = (together || off.length > 0) && filled().find(({ slot }) => !before.has(slot));
+    if (alone) await takeOffSlot(alone.slot, alone.name);
+    // What made way goes back.
+    const gone: string[] = [];
+    for (const { name, called, figure } of off) {
+      if (!figure || !(await putOn(name, figure, offerOf(figure)))) gone.push(called);
+    }
+    const words = gone.length > 0 ? `${gone.join(" and ")} came off.` : "";
+    return notify(why && words ? { ...why, detail: why.detail ? `${why.detail} ${words}` : words } : why);
   }
   await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
@@ -2869,15 +2913,19 @@ function nameOf(figures: Figure[]): string {
   return top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom);
 }
 
+/// Which half of a swapper is in `slot`, if it is one.
+function halfIn(slot: number) {
+  return offers.find((offer) => offer.name === onPortal[slot])?.half ?? null;
+}
+
 /// The Skylanders playing now, each by its slots: one, or a swapper's two.
 function playing(): { slots: number[]; name: string }[] {
   const found: { slots: number[]; name: string }[] = [];
   const on = filled().filter(({ slot }) => playsIn(slot));
-  const half = (slot: number) => offers.find((offer) => offer.name === onPortal[slot])?.half ?? null;
-  const bottoms = on.filter(({ slot }) => half(slot) === "bottom");
+  const bottoms = on.filter(({ slot }) => halfIn(slot) === "bottom");
   for (const { slot } of on) {
-    if (half(slot) === "bottom") continue;
-    const under = half(slot) === "top" ? bottoms.shift() : undefined;
+    if (halfIn(slot) === "bottom") continue;
+    const under = halfIn(slot) === "top" ? bottoms.shift() : undefined;
     const slots = under ? [slot, under.slot] : [slot];
     const [top, bottom] = slots.map((each) => offers.find((offer) => offer.name === onPortal[each]));
     const both = top && bottom && (top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom));
