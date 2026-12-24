@@ -133,9 +133,11 @@ fn without_note(name: &str) -> &str {
 }
 
 /// Whether a result under another name is still the same game: a different
-/// spelling or edition of it, or one name with a subtitle after it, as
-/// "Uncharted 2" and "Uncharted 2: Among Thieves" are. A number after it
-/// makes it a sequel, and one word is too little to go by.
+/// spelling or edition of it, or a numbered name with a subtitle after it, as
+/// "Uncharted 2" and "Uncharted 2: Among Thieves" are. Without a number the
+/// name is a whole series', and what comes after it makes another game, as
+/// in "God of War: Ascension". So does a number after it, and one word is
+/// too little to go by.
 fn near(ours: &str, theirs: &str) -> bool {
     let (ours_key, theirs_key) = (same_game(ours), same_game(theirs));
     if !ours_key.is_empty() && ours_key == theirs_key {
@@ -145,6 +147,7 @@ fn near(ours: &str, theirs: &str) -> bool {
     let (ours, theirs) = (simplify(ours), simplify(theirs));
     let (short, long) = if ours.len() < theirs.len() { (&ours, &theirs) } else { (&theirs, &ours) };
     short.contains(' ')
+        && short.split(' ').next_back().is_some_and(is_number)
         && long
             .strip_prefix(short.as_str())
             .is_some_and(|rest| rest.starts_with(' ') && !rest.split_whitespace().any(is_number))
@@ -427,6 +430,9 @@ mod tests {
             ("Final Fantasy", "Final Fantasy XIII"),
             ("Dead Space 2", "Dead Space"),
             ("Dead Space 2", "Dead Space 3"),
+            ("God of War", "God of War: Ascension"),
+            ("Need for Speed Rivals", "Need for Speed"),
+            ("Dead Space", "Dead Space Extraction"),
         ] {
             assert!(!picked(ours, theirs), "{ours} got the cover of {theirs}");
         }
