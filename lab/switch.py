@@ -112,6 +112,8 @@ VALUE = "DeviceInterfaceGUIDs"
 what = sys.argv[1]
 restart = w.BOOL()
 if what == "list":
+    # Can the list be had without writing the device's class to the registry?
+    info.cls = Guid((c.c_ubyte * 16)(*uuid.UUID("88BAE032-5A81-49f0-BC3D-A4FF138216D6").bytes_le))
     winusb()
 elif what == "winusb":
     driver = winusb()

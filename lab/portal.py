@@ -92,6 +92,9 @@ class Portal:
                 if endpoint == 0:
                     status, back = answer(head[40:48], data)
                     print("control", head[40:48].hex(), "->", status, back.hex(), flush=True)
+                    if head[40:42] == b"\0\x09":  # a new configuration starts it afresh
+                        self.active = False
+                        self.replies.clear()
                     if head[40:42] == b"\x21\x09":
                         self.command(data)
                     self.done(seq, status, back, None if inward else len(data))

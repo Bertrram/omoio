@@ -28,15 +28,16 @@ if not portal:
     sys.exit(1)
 check("claimed", usb.libusb_claim_interface(portal, 0))
 heard = set()
-for command in (b"R", b"A\x01"):
-    sent = c.create_string_buffer(command.ljust(32, b"\0"), 32)
-    check("sent " + chr(command[0]), usb.libusb_control_transfer(portal, 0x21, 9, 0x0200, 0, sent, 32, 1000))
-    for _ in range(4):
-        got, size = c.create_string_buffer(32), c.c_int()
+for command, answer in ((b"R", b"R"), (b"A\x01", b"A"), (None, b"S")):
+    if command:
+        sent = c.create_string_buffer(command.ljust(32, b"\0"), 32)
+        check("sent " + chr(command[0]), usb.libusb_control_transfer(portal, 0x21, 9, 0x0200, 0, sent, 32, 1000))
+    for _ in range(20):  # what it said before the command can come first
+        got, size = c.create_string_buffer(64), c.c_int()
         check("read", usb.libusb_interrupt_transfer(portal, 0x81, got, 32, c.byref(size), 1000))
-        print(size.value, got.raw.hex())
-        heard.add(got.raw[:1])
-        if command == b"R" or b"S" in heard:
+        print(size.value, got.raw[:32].hex())
+        if got.raw[:1] == answer:
+            heard.add(answer)
             break
 usb.libusb_release_interface(portal, 0)
 usb.libusb_close(portal)

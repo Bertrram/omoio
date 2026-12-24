@@ -64,16 +64,31 @@ jobs:
           python lab\read.py libusb\libusb-1.0.dll
           "read.py exit $LASTEXITCODE"
           exit 0
+      - name: Switch without the class write
+        run: python lab\switch.py list; exit 0
       - name: Switch to WinUSB
         run: python lab\switch.py winusb
       - name: It runs on WinUSB
         run: .\lab\state.ps1 WINUSB
       - name: libusb opens it and hears an answer
         run: python lab\read.py libusb\libusb-1.0.dll
+      - name: Unplug it and plug it in again
+        run: |
+          $usbip = 'C:\Program Files\USBip\usbip.exe'
+          & $usbip detach --all
+          Start-Sleep 3
+          & $usbip attach -r 127.0.0.1 -b 1-1
+          & $usbip port
+      - name: It stays on WinUSB
+        run: .\lab\state.ps1 WINUSB
+      - name: libusb still hears it
+        run: python lab\read.py libusb\libusb-1.0.dll
       - name: Switch back
         run: python lab\switch.py usual
       - name: It is a HID device again
         run: .\lab\state.ps1 HidUsb
+      - name: It works on the usual driver
+        run: python lab\read.py libusb\libusb-1.0.dll
       - name: What happened
         if: always()
         run: |
