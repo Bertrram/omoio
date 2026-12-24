@@ -175,7 +175,11 @@ export function onLibraryChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("library-changed", () => handler());
 }
 
-export function importGame(path: string): Promise<Game> {
+/// The game that came in, or the one that got the update or add-ons picked,
+/// which `added` then says.
+export type Imported = Game & { added: { heading: string; said: string[] } | null };
+
+export function importGame(path: string): Promise<Imported> {
   return invoke("import_game", { path });
 }
 
@@ -649,7 +653,7 @@ export function setGamesFolder(path: string): Promise<void> {
   return invoke("set_games_folder", { path });
 }
 
-export function importArchive(path: string): Promise<Game> {
+export function importArchive(path: string): Promise<Imported> {
   return invoke("import_archive", { path });
 }
 
@@ -665,6 +669,21 @@ export function importRoom(paths: string[]): Promise<ImportRoom | null> {
   return invoke("import_room", { paths });
 }
 
+/// The same paths with updates and add-ons last, so each comes after its game.
+export function extrasLast(paths: string[]): Promise<string[]> {
+  return invoke("extras_last", { paths });
+}
+
+/// How many bytes a game's updates and add-ons take in its emulator, 0 with
+/// none.
+export function extrasSize(titleId: string): Promise<number> {
+  return invoke("extras_size", { titleId });
+}
+
+export function removeExtras(titleId: string): Promise<void> {
+  return invoke("remove_extras", { titleId });
+}
+
 /// Before the first of a new import's calls: a Cancel from then on counts.
 export function beginImport(): Promise<void> {
   return invoke("begin_import");
@@ -675,7 +694,7 @@ export function cancelImport(): Promise<void> {
 }
 
 export interface ImportProgress {
-  stage: "unpacking" | "identifying";
+  stage: "unpacking" | "identifying" | "copying";
   bytes: number;
   total: number;
 }

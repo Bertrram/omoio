@@ -9,6 +9,8 @@ import {
   gameSaves,
   gameSettings,
   clearPreparedGraphics,
+  extrasSize,
+  removeExtras,
   preparedGraphics,
   gameTrophies,
   gameUpdates,
@@ -258,7 +260,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   words.querySelector<HTMLElement>("#detail-id")!.textContent = game.title_id;
   // A game without an update list has its version nowhere else.
   words.querySelector<HTMLElement>("#detail-version")!.textContent =
-    !offers.updates && game.version ? `version ${game.version}` : "";
+    !offers.updates && game.running_version ? `version ${game.running_version}` : "";
 
   body.innerHTML = `
     <div class="playbar">
@@ -311,6 +313,9 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             ${listRow("packs", "puzzle", "Community packs", "Fixes and extras other players made")}
             ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
             ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
+            <div class="d-row still gone" id="detail-extras">
+              ${icon("download", "d-ico")}${rowWords("Updates and add-ons", "The ones you added. A save made with an update may not load without it")}<span class="d-row-v"></span>
+            </div>
             <div class="d-row still gone" id="detail-prepared">
               ${icon("brush-cleaning", "d-ico")}${rowWords("Prepared graphics", "Clear them if the picture is wrong or the game crashes while loading")}<span class="d-row-v"></span>
             </div>
@@ -618,6 +623,31 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   copiesChanged = { titleId: game.title_id, show: () => void showSaves() };
   body.querySelector<HTMLButtonElement>("#detail-saves")!.onclick = () =>
     openSaves(game, showSaves);
+
+  // Out until some were added.
+  const extras = body.querySelector<HTMLElement>("#detail-extras")!;
+  const showExtras = async () => {
+    const bytes = await extrasSize(game.title_id).catch(() => 0);
+    if (left() || bytes === 0) return;
+    extras.classList.remove("gone");
+    extras.querySelector(".d-row-v")!.textContent = fileSize(bytes);
+    const remove = button("Remove", () => {});
+    remove.setAttribute("aria-label", "Remove updates and add-ons");
+    asksFirst(remove, "Click again to remove", "Removing…", async () => {
+      try {
+        await removeExtras(game.title_id);
+        extras.classList.add("gone");
+        await reload();
+        // The page may have been drawn anew with the version it runs now.
+        if (!left()) body.querySelector("#detail-list-note")!.textContent = "Removed. The game is back on the version you imported.";
+      } catch (err) {
+        listNote.textContent = typeof err === "string" ? err : "Couldn't remove them. Restart Omoio, then try again.";
+        throw err;
+      }
+    });
+    extras.append(remove);
+  };
+  if (game.set_up) void showExtras();
 
   // Out until the emulator has made some.
   const prepared = body.querySelector<HTMLElement>("#detail-prepared")!;

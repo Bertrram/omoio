@@ -876,6 +876,27 @@ body.bp-on .scrim {
 .pick span {
   display: block;
 }
+.pick input[type="radio"] {
+  border-radius: 50%;
+}
+.pick:not(:has(:checked)) .pick-more {
+  display: none;
+}
+.sheet.import {
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.import-help {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.import-help .pick {
+  padding: var(--s2) var(--s3);
+}
+.sheet-h + .notice {
+  margin-top: var(--s3);
+}
 .setup-tasks {
   display: grid;
   gap: var(--s2);
