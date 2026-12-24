@@ -7,7 +7,7 @@ import { consoleWords } from "./padStage";
 import { openSheet } from "./sheet";
 
 export const PAD_STEP = "Press a button on your controller";
-export const PAD_STEP_LINE = "It becomes player 1. For two players, press a button on the second controller after that.";
+export const PAD_STEP_LINE = "It becomes player 1. The next controller you press becomes player 2.";
 
 export const TWO_PLAYERS =
   "For two players, have both controllers in before you press Play. In a Skylanders game, player 2 joins once a second figure is on the portal.";
@@ -98,7 +98,7 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     const pads = seats.filter((pad) => pad && !isKeyboard(pad)).length;
     write(
       said,
-      failed || (pads === 2 ? TWO_PLAYERS : pads === 1 ? "Have it plugged in or switched on before you press Play." : "")
+      failed || (pads === 2 ? TWO_PLAYERS : pads === 1 ? "Have the controller plugged in or switched on before you press Play." : "")
     );
     said.classList.toggle("gone", !said.textContent);
 
