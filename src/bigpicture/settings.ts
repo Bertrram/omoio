@@ -38,6 +38,7 @@ import {
   setStartInBigPicture,
   settingsToCome,
   EMULATOR_OF,
+  OWN_PORTAL,
   type Account,
   type BigPictureText,
   type ControllerView,
@@ -57,6 +58,15 @@ import {
 } from "../api";
 import { icon } from "../components/icons";
 import { GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
+import {
+  changePortal,
+  lookForPortal,
+  onPortalChange,
+  PORTAL_NAME,
+  portalButtonLabel,
+  portalNow,
+  portalWords,
+} from "../components/realPortal";
 import { aboutCopies, copiedWhen } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
 import { WHATS_NEW } from "../components/whatsNew";
@@ -433,6 +443,9 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         }, "The button that opens it while playing. Insert or Tab on the keyboard does too.")
       );
     }
+    if (store.get().showsSkylanders || !["not-plugged-in", undefined].includes(portalNow()?.state)) {
+      rows.push(portalRow(kit, screen));
+    }
     rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set in Settings, under Controllers, with Layout for."));
     return rows;
   }
@@ -485,6 +498,30 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
   }
 
   return screen;
+}
+
+/// The player's own Skylanders portal, with what can be done about it now.
+function portalRow(kit: Kit, screen: Screen): HTMLElement {
+  const label = portalButtonLabel();
+  const line = row(
+    "portal:own",
+    PORTAL_NAME,
+    portalNow()?.short ?? "",
+    label
+      ? () =>
+          kit.ask({
+            title: `${label}?`,
+            text: "Windows asks for permission first. You need a mouse or keyboard for that.",
+            confirm: label,
+            run: () => void changePortal(),
+          })
+      : undefined,
+    portalWords()
+  );
+  if (label) line.dataset.hint = label;
+  onPortalChange(line, () => kit.redraw(screen));
+  void lookForPortal();
+  return line;
 }
 
 /// Each line is a row, so the highlight brings the whole list into view.
@@ -625,6 +662,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         );
         line.classList.toggle("changed", value !== undefined);
         list.append(line);
+        if (option.key === OWN_PORTAL) list.append(portalRow(kit, screen));
       }
       if (Object.keys(known.chosen).length > 0) {
         list.append(

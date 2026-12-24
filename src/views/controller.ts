@@ -40,6 +40,8 @@ import {
   padStage,
   type Callout,
 } from "../components/padStage";
+import { onPortalChange, portalNow, realPortalRow } from "../components/realPortal";
+import { section } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
 
@@ -247,6 +249,17 @@ function playerTab(view: ControllerView, index: number): HTMLButtonElement {
     store.redraw();
   };
   return tab;
+}
+
+/// The player's own Skylanders portal, for one who plays those games or has a
+/// portal plugged in.
+function portalSection(): HTMLElement {
+  const made = section(null, realPortalRow());
+  const show = () =>
+    (made.hidden = !store.get().showsSkylanders && ["not-plugged-in", undefined].includes(portalNow()?.state));
+  onPortalChange(made, show);
+  show();
+  return made;
 }
 
 const PADS_EVERY_MS = 1000;
@@ -596,6 +609,7 @@ export async function renderController(): Promise<View> {
   const game = (store.get().games ?? []).find((each) => each.title_id === scope);
   if (game) view.consoles = view.consoles.filter((each) => each.console === game.console);
   const shown = (content: HTMLElement): View => {
+    content.append(portalSection());
     followPads(content, view);
     return { title: game ? `Controls for ${game.title}` : "Controllers", subtitle: subtitleOf(view), content };
   };

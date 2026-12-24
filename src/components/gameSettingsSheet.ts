@@ -1,4 +1,5 @@
 import {
+  OWN_PORTAL,
   gameSettings,
   setGameSettings,
   setPicture,
@@ -9,6 +10,7 @@ import {
   type Picture,
 } from "../api";
 import { segmented } from "./place";
+import { realPortalRow } from "./realPortal";
 import { row, toggle, value } from "./settingRow";
 import { openSheet } from "./sheet";
 
@@ -194,11 +196,14 @@ function groupInto(
       built.push({ group: section, rows });
     }
     const row = settingRow(option, chosen, onChanged, showKeys, reasons);
+    const text = `${option.group} ${option.name} ${option.label}`.toLowerCase();
     section.appendChild(row);
-    rows.push({
-      row,
-      text: `${option.group} ${option.name} ${option.label}`.toLowerCase(),
-    });
+    rows.push({ row, text });
+    if (option.key === OWN_PORTAL) {
+      const portal = realPortalRow();
+      section.appendChild(portal);
+      rows.push({ row: portal, text });
+    }
   }
   return built;
 }

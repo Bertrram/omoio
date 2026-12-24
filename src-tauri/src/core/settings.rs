@@ -114,6 +114,10 @@ pub struct Settings {
     /// would make the whole file unreadable, and with it every setting.
     #[serde(default)]
     pub toy_guides_seen: Vec<String>,
+    /// Whether Omoio stays quiet about a real portal that needs getting ready,
+    /// since the player said not now or put Windows' driver back.
+    #[serde(default)]
+    pub portal_not_now: bool,
     /// What the mouse turns for a keyboard-and-mouse player, by title id,
     /// in the words the game settings sheet shows. Only games someone chose
     /// for; any other has the one keyboard_pad.rs picks for it.
@@ -237,6 +241,7 @@ impl Default for Settings {
             hide_menu_from_capture: false,
             friends_see: None,
             toy_guides_seen: Vec::new(),
+            portal_not_now: false,
             mouse_aims: Default::default(),
             vsyncs: Default::default(),
             wii_remotes: Default::default(),
@@ -385,6 +390,7 @@ mod tests {
             hide_menu_from_capture: true,
             friends_see: Some("Mia".to_string()),
             toy_guides_seen: vec!["skylanders".to_string()],
+            portal_not_now: true,
             mouse_aims: [("0005000010181f00".to_string(), "Right stick".to_string())].into(),
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
             wii_remotes: [("SUKE01".to_string(), "Remote held sideways".to_string())].into(),
@@ -413,6 +419,7 @@ mod tests {
         assert!(loaded.hide_menu_from_capture);
         assert_eq!(loaded.friends_see.as_deref(), Some("Mia"));
         assert_eq!(loaded.toy_guides_seen, ["skylanders"]);
+        assert!(loaded.portal_not_now);
         assert!(!loaded.auto_update);
         assert!(!loaded.auto_update_emulators);
         assert!(loaded.official_cemu);
@@ -462,6 +469,7 @@ mod tests {
         assert!(!loaded.hide_menu_from_capture);
         assert_eq!(loaded.friends_see, None);
         assert!(loaded.toy_guides_seen.is_empty());
+        assert!(!loaded.portal_not_now);
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
         assert!(!loaded.official_cemu, "Omoio's own build unless chosen otherwise");
         assert!(!loaded.hold_rpcs3);
