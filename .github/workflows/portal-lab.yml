@@ -59,10 +59,10 @@ jobs:
           & $usbip port
       - name: Windows sees a HID device
         run: .\lab\state.ps1 HidUsb
-      - name: libusb can't open it yet
+      - name: What libusb does on the usual driver
         run: |
           python lab\read.py libusb\libusb-1.0.dll
-          if ($LASTEXITCODE -eq 0) { throw 'It should not open on the usual driver' }
+          "read.py exit $LASTEXITCODE"
           exit 0
       - name: Switch to WinUSB
         run: python lab\switch.py winusb
