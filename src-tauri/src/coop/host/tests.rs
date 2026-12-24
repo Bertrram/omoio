@@ -722,6 +722,19 @@ fn brought() -> Try {
     one
 }
 
+/// The friend's page asks the host to go first for as long as it knows of no
+/// figure of theirs, so it is told before the friend brings one.
+#[test]
+fn a_friend_is_told_what_is_on_the_portal_from_the_start() {
+    let mut one = Try::new(Way::Two);
+    one.host.about.figures = true;
+    one.link(Place::Elsewhere);
+    one.arrives();
+    assert_eq!(one.did(), ["reach", "connect 1", "again"]);
+    one.tell(Told::End(Why::Removed, channel().0));
+    assert!(one.is_over() && one.did() == ["end after a word"], "nothing was brought, so nothing is waited for");
+}
+
 #[test]
 fn what_a_friend_brings_is_turned_away_where_it_is_not_offered() {
     for way in [Way::Two, Way::Turns] {
@@ -843,17 +856,42 @@ fn dueling() -> (Try, Rival) {
     let mut one = Try::playing(Way::Two);
     one.host.about.duels = Some(figures::Game::Giants);
     let mut mia = Rival(Table::new(Side::Guest));
-    press_duel(&mut one, DuelPress::Start(crate::core::duel_draw::Format::TwoRandom)).unwrap();
-    mia.hears(&mut one);
-    let pick = DuelPress::Pick { card: 0, path: crate::core::figure_data::Path::Left };
-    for press in [DuelPress::Ban(0), pick] {
-        press_duel(&mut one, press).unwrap();
-        mia.hears(&mut one);
-        mia.press(&mut one, press);
-    }
-    assert!(!one.state().duel.unwrap().placing);
+    begin_duel(&mut one, &mut mia);
     one.did();
     (one, mia)
+}
+
+fn begin_duel(one: &mut Try, mia: &mut Rival) {
+    press_duel(one, DuelPress::Start(crate::core::duel_draw::Format::TwoRandom)).unwrap();
+    mia.hears(one);
+    let pick = DuelPress::Pick { card: 0, path: crate::core::figure_data::Path::Left };
+    for press in [DuelPress::Ban(0), pick] {
+        press_duel(one, press).unwrap();
+        mia.hears(one);
+        mia.press(one, press);
+    }
+    assert!(!one.state().duel.unwrap().placing);
+}
+
+/// Putting figures on takes seconds, and the next duel can be ready for its
+/// own before the last one's are.
+#[test]
+fn figures_for_a_duel_that_is_over_dont_start_the_next_ones_fight() {
+    for how in [Ok(()), Err("No.".to_string())] {
+        let (mut one, mut mia) = dueling();
+        put_on(&mut one).unwrap();
+        press_duel(&mut one, DuelPress::Leave).unwrap();
+        begin_duel(&mut one, &mut mia);
+        assert_eq!(one.did(), ["lend 2 of Mia", "take back, over true"]);
+        assert_eq!(put_on(&mut one).unwrap_err(), "The last duel is still being put away. Try again in a moment.");
+        one.tell(Told::Lent(how));
+        assert!(!one.host.duel.is_fighting() && one.state().duel.unwrap().said.is_none());
+        assert!(one.did().is_empty());
+        put_on(&mut one).unwrap();
+        assert_eq!(one.did(), ["lend 2 of Mia"]);
+        one.tell(Told::Lent(Ok(())));
+        assert!(one.host.duel.is_fighting());
+    }
 }
 
 #[test]

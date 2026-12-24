@@ -201,7 +201,8 @@ struct Real {
     pad: Arc<FriendPad>,
     short: bool,
     about: About,
-    /// What looks after what the friend brought, from the first of it on.
+    /// What looks after what the friend brings and says what is on the portal,
+    /// from when the friend is here in a game with figures.
     figures: Option<Sender<Job>>,
     /// Puts a duel's figures on, from the first of them on. Once this is
     /// dropped it takes them off and ends.
@@ -266,7 +267,7 @@ impl Parts for Real {
     }
 
     fn figures(&mut self, friend: &str, job: Job) {
-        if self.figures.is_none() && matches!(job, Job::Put { .. } | Job::Owed { .. }) {
+        if self.figures.is_none() && matches!(job, Job::Put { .. } | Job::Owed { .. } | Job::Again) {
             let sent = self.sent.clone();
             let say = move |word: &FromHost| {
                 if let (Some(peer), Ok(text)) = (sent.peer(), serde_json::to_string(word)) {

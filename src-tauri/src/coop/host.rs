@@ -206,8 +206,9 @@ pub(super) struct Host<P> {
     /// from an earlier one.
     brought: bool,
     duel: Table,
-    /// The move that is made once the figures lent for it are on.
-    placing: Option<Move>,
+    /// The duel figures are being put on for, which may be over by now, and
+    /// the move that is made once they are on.
+    placing: Option<([u8; 16], Move)>,
     /// Figures were lent and haven't been asked back.
     lent: bool,
     /// The portal is still kept for the duel.
@@ -351,15 +352,16 @@ impl<P: Parts> Host<P> {
                 let _ = answer.send(self.lend());
             }
             Told::Lent(how) => {
-                let step = self.placing.take();
-                match (how, step) {
-                    // Off again by itself if the duel went on without them.
-                    (Ok(()), Some(step)) => {
+                let current = self.is_placing();
+                // Those for a duel that is over come off again by themselves,
+                // and are nothing to the one that is on now.
+                let Some((_, step)) = self.placing.take().filter(|_| current) else { return };
+                match how {
+                    Ok(()) => {
                         let words = self.duel.placed(step).unwrap_or_default();
                         self.say_duel(words);
                     }
-                    (Err(why), _) => self.lend_said = Some(why),
-                    (Ok(()), None) => {}
+                    Err(why) => self.lend_said = Some(why),
                 }
             }
         }
@@ -373,14 +375,22 @@ impl<P: Parts> Host<P> {
         Ok(())
     }
 
+    /// Whether figures are on their way on for the duel that is on now.
+    fn is_placing(&self) -> bool {
+        self.placing.is_some_and(|(id, _)| self.duel.id() == Some(id))
+    }
+
     fn lend(&mut self) -> Result<(), String> {
         let Stage::Linked(linked) = &self.stage else { return Err("Your friend isn't there.".into()) };
-        if self.placing.is_some() {
+        if self.is_placing() {
             return Ok(());
         }
-        let (step, files) = self.duel.loans().ok_or("There is nobody to put on right now.")?;
+        let (id, (step, files)) = self.duel.id().zip(self.duel.loans()).ok_or("There is nobody to put on right now.")?;
+        if self.placing.is_some() {
+            return Err("The last duel is still being put away. Try again in a moment.".into());
+        }
         self.parts.lend(&linked.name, Lend::On(files));
-        (self.placing, self.lent, self.kept, self.lend_said) = (Some(step), true, true, None);
+        (self.placing, self.lent, self.kept, self.lend_said) = (Some((id, step)), true, true, None);
         Ok(())
     }
 
@@ -402,14 +412,14 @@ impl<P: Parts> Host<P> {
         let (fighting, fought) = (self.duel.is_fighting(), self.duel.is_fought());
         // While they are on their way on, a duel that is over takes them off
         // again at once, since these are done in order.
-        let wanted = fighting || (self.placing.is_some() && fought);
+        let wanted = fighting || (self.is_placing() && fought);
         if (self.lent && !wanted) || (self.kept && !fought) {
             if let Stage::Linked(linked) = &self.stage {
                 self.parts.lend(&linked.name, Lend::Off { over: !fought });
                 (self.lent, self.kept) = (false, fought && self.kept);
             }
         }
-        let placing = self.placing.is_some();
+        let placing = self.is_placing();
         self.state.duel = self.duel.shown(now).map(|table| DuelShown { table, placing, said: self.lend_said.clone() });
     }
 
@@ -571,7 +581,7 @@ impl<P: Parts> Host<P> {
                 self.state.problem = Some(Problem { text: trouble.says().into(), can: Vec::new() });
             }
             Said::View(View::Slow) => {
-                let text = "This PC's graphics card can't make video, so your friend sees 30 pictures a second.".into();
+                let text = "Your friend sees 30 pictures a second, since this PC's graphics card isn't making the video.".into();
                 self.state.problem = Some(Problem { text, can: Vec::new() });
             }
             Said::View(_) => {}
@@ -617,7 +627,8 @@ impl<P: Parts> Host<P> {
                     title: about.title.clone(),
                 });
                 self.parts.say(&FromHost::Plays { way: about.way, figures: about.figures });
-                if self.brought {
+                // The friend is told what the host has on, before bringing any.
+                if about.figures || self.brought {
                     let name = linked.name.clone();
                     self.parts.figures(&name, Job::Again);
                 }
