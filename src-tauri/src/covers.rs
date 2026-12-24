@@ -446,6 +446,7 @@ mod tests {
         assert_eq!(known(&covers, "BLES01689"), None);
         std::fs::write(cached_path(&covers, "BLES01689"), b"jpg").unwrap();
         assert_eq!(known(&covers, "BLES01689"), None);
+        assert!(cached(&covers, "BLES01689").is_some(), "it shows until RAWG has answered");
         std::fs::write(name_path(&covers, "BLES01689"), b"skylanders giants").unwrap();
         assert_eq!(known(&covers, "BLES01689"), Some(true));
         std::fs::write(miss_path(&covers, "BLES00002"), b"").unwrap();

@@ -2733,14 +2733,9 @@ pub async fn catalogue_cover(
     let rawg_key = settings.rawg_key.filter(|k| !k.is_empty())?;
     let covers = omoio_data_dir(&app).ok()?.join("covers");
     let client = crate::net::client();
-    match crate::covers::fetch(&client, &rawg_key, &covers, &key, &name, console).await {
-        Ok(true) => Some(
-            crate::covers::cached_path(&covers, &key)
-                .to_string_lossy()
-                .into_owned(),
-        ),
-        _ => None,
-    }
+    // One already here shows though RAWG couldn't be asked about it again.
+    let _ = crate::covers::fetch(&client, &rawg_key, &covers, &key, &name, console).await;
+    Some(crate::covers::cached(&covers, &key)?.to_string_lossy().into_owned())
 }
 
 #[derive(serde::Serialize)]
