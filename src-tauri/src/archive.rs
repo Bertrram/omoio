@@ -43,19 +43,28 @@ pub fn unpacked_size(path: &Path, kind: Kind) -> Result<u64, String> {
     match kind {
         Kind::SevenZip => {
             let reader = open_7z(path)?;
-            Ok(reader.archive().files.iter().map(|f| f.size).sum())
+            Ok(reader.archive().files.iter().filter(|f| !is_mac_leftover(&f.name)).map(|f| f.size).sum())
         }
         Kind::Zip => {
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
             let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
             let mut total = 0;
             for i in 0..archive.len() {
-                total += archive.by_index(i).map_err(|e| e.to_string())?.size();
+                let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+                total += if is_mac_leftover(entry.name()) { 0 } else { entry.size() };
             }
             Ok(total)
         }
         Kind::Package => Ok(program(path)?.1.size),
     }
+}
+
+/// Whether a file or folder is what a Mac leaves beside the player's own: a
+/// "._" file for each one, kept in a __MACOSX folder in a zip. It is named
+/// like the game's image, and was counted as a second one.
+pub fn is_mac_leftover(name: &str) -> bool {
+    let mut parts = name.split(['/', '\\']).filter(|part| !part.is_empty());
+    parts.clone().any(|part| part == "__MACOSX") || parts.next_back().is_some_and(|file| file.starts_with("._"))
 }
 
 /// The path of every file inside, read from the archive's index, so what an
@@ -64,12 +73,12 @@ pub fn names(path: &Path, kind: Kind) -> Result<Vec<String>, String> {
     match kind {
         Kind::SevenZip => {
             let reader = open_7z(path)?;
-            Ok(reader.archive().files.iter().map(|f| f.name.clone()).collect())
+            Ok(reader.archive().files.iter().map(|f| f.name.clone()).filter(|name| !is_mac_leftover(name)).collect())
         }
         Kind::Zip => {
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
             let archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
-            Ok(archive.file_names().map(str::to_string).collect())
+            Ok(archive.file_names().filter(|name| !is_mac_leftover(name)).map(str::to_string).collect())
         }
         Kind::Package => Ok(vec![program_name(path)]),
     }
@@ -367,8 +376,11 @@ fn extract_7z(
             stopped = true;
             return Ok(false);
         }
-        let Some(target) = safe_join(dest, entry.name()) else {
-            skipped(entry.name());
+        let leftover = is_mac_leftover(entry.name());
+        let Some(target) = safe_join(dest, entry.name()).filter(|_| !leftover) else {
+            if !leftover {
+                skipped(entry.name());
+            }
             // Read past: the next file in the block starts where this one's
             // bytes end, and would otherwise get them.
             std::io::copy(data, &mut std::io::sink())?;
@@ -431,6 +443,9 @@ fn extract_zip(
             return Ok(Err(Cancelled));
         }
         let mut entry = archive.by_index(i).map_err(|e| Failure::Archive(e.to_string()))?;
+        if is_mac_leftover(entry.name()) {
+            continue;
+        }
         let Some(target) = safe_join(dest, entry.name()) else {
             skipped(entry.name());
             continue;
@@ -1017,6 +1032,40 @@ mod tests {
         let game = dir.join("out").join("Game_ One Inc");
         assert_eq!(std::fs::read(game.join("a.bin")).unwrap(), b"first");
         assert_eq!(std::fs::read(game.join("b_.bin")).unwrap(), b"second");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_mac_adds_to_an_archive_is_left_out() {
+        use std::io::Write;
+        for (name, leftover) in [
+            ("__MACOSX/._Game.wux", true),
+            ("Games\\._Game.iso", true),
+            ("__MACOSX", true),
+            ("Game.wux", false),
+            ("Game._1/a.bin", false),
+        ] {
+            assert_eq!(is_mac_leftover(name), leftover, "{name}");
+        }
+        let dir = scratch("mac-zip");
+        let files: [(&str, &[u8]); 2] = [("__MACOSX/._Game.wux", b"\0\x05\x16\x07"), ("Game.wux", b"the game")];
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("game.zip")).unwrap());
+        for (name, bytes) in files {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        seven_zip(&dir.join("game.7z"), &files, true);
+        for packed in ["game.zip", "game.7z"] {
+            let (path, out) = (dir.join(packed), dir.join("out"));
+            let kind = detect_kind(&path).unwrap();
+            assert_eq!(names(&path, kind).unwrap(), ["Game.wux"], "{packed}");
+            assert_eq!(unpacked_size(&path, kind).unwrap(), 8, "{packed}");
+            out_of(&path, &out).unwrap().unwrap();
+            assert_eq!(std::fs::read(out.join("Game.wux")).unwrap(), b"the game");
+            assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1, "{packed}");
+            std::fs::remove_dir_all(&out).unwrap();
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

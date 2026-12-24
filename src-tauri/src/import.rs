@@ -924,15 +924,16 @@ pub fn find_dumps(
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
+            let mac_leftover = crate::archive::is_mac_leftover(&name);
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => {
                     let path = entry.path();
-                    let left_out = NOT_SCANNED.iter().any(|folder| name.eq_ignore_ascii_case(folder));
+                    let left_out = NOT_SCANNED.iter().any(|folder| name.eq_ignore_ascii_case(folder)) || mac_leftover;
                     if !left_out && !crate::archive::is_partial(&path) && name != crate::figure_pictures::COPY_BESIDE {
                         stack.push((path, depth + 1));
                     }
                 }
-                Ok(kind) if kind.is_file() && crate::backends::is_game_file(&name) => {
+                Ok(kind) if kind.is_file() && !mac_leftover && crate::backends::is_game_file(&name) => {
                     found(&entry.path());
                     dumps.push(entry.path());
                 }
@@ -1043,6 +1044,7 @@ mod scan_tests {
         tree.folder("Wii U/Game C (Europe)");
         std::fs::write(tree.0.join("Wii U").join("Game B.WUA"), b"x").unwrap();
         std::fs::write(tree.0.join("Wii U").join("notes.txt"), b"x").unwrap();
+        std::fs::write(tree.0.join("Wii U").join("._Game B.WUA"), b"a Mac's own").unwrap();
         std::fs::write(tree.0.join("Wii U/Game C (Europe)/Game C.wua"), b"x").unwrap();
 
         let found = scan(&tree.0);
