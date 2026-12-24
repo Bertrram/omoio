@@ -394,7 +394,6 @@ pub fn put_back_left_behind(app: &AppHandle) {
 pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &str) -> Result<(), String> {
     crate::pads::rescan();
     let connected = crate::pads::connected();
-    crate::pads::note_start(&connected);
     crate::pads::note_steam();
     let Current { mut players, own, saved, lone } = current(app, title_id, &connected);
     let moved = seat(&mut players, &connected);
@@ -426,6 +425,11 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     }
     *seated = friend.is_some();
     let given = for_this_start(&players, friend, crate::pads::apart());
+    // Someone playing alone on the keyboard isn't moved to a pad that comes,
+    // though it may play as another player.
+    let types = given.first().is_some_and(|first| first.pad.is_keyboard());
+    let later = if types { Vec::new() } else { backend.hears_later(app, title_id, &given) };
+    crate::pads::note_start(&connected, &later);
     backend.write_layout_to_start(app, title_id, scope, &given)
 }
 

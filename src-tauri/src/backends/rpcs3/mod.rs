@@ -767,6 +767,18 @@ impl super::EmulatorBackend for Rpcs3 {
         &controllers::BUTTON_NAMES
     }
 
+    fn hears_later(
+        &self,
+        app: &AppHandle,
+        title_id: &str,
+        players: &[crate::core::pad_layout::Player],
+    ) -> Vec<crate::core::pad_layout::Pad> {
+        if controllers::plays_on_rpcs3s_own(app, title_id) {
+            return Vec::new();
+        }
+        controllers::heard_later(players)
+    }
+
     fn missing_first_player(
         &self,
         _app: &AppHandle,

@@ -390,6 +390,14 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// The pads of these `players`, given to the game `title_id` as it
+    /// starts, that play in it as soon as they are switched on, though they
+    /// weren't then. A pad left out only has the player told to start the
+    /// game again (`pads::plugged_since_start`).
+    fn hears_later(&self, _app: &AppHandle, _title_id: &str, _players: &[Player]) -> Vec<Pad> {
+        Vec::new()
+    }
+
     /// Why a player's pad, plugged in, isn't reaching the game started for
     /// `title_id`, from what the emulator logged as it set its pads up,
     /// worded for the person playing. Asked once, a few seconds after the

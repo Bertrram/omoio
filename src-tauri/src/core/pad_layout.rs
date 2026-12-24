@@ -375,6 +375,12 @@ pub fn player_one_first(players: &[Player], connected: &[Pad], offered: &[Pad]) 
     players
 }
 
+/// The players' pads that are XInput slots, which an emulator is told of
+/// whether or not a pad is in them yet.
+pub fn xinput_pads(players: &[Player]) -> Vec<Pad> {
+    players.iter().filter(|player| player.pad.handler == "XInput").map(|player| player.pad.clone()).collect()
+}
+
 /// Gives player `at` this pad and layout. A pad another player had is swapped
 /// over, so no pad ever drives two players, and the keyboard counts as one
 /// pad. Any number of players can have no controller (`Pad::none`), so that

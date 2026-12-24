@@ -1882,6 +1882,19 @@ impl super::EmulatorBackend for Cemu {
         controllers::write(app, title_id, players)
     }
 
+    /// Cemu is told of an XInput slot whether or not a pad is in it
+    /// (`controllers::seat_in`), but only of player 1's in a game only they
+    /// can play.
+    fn hears_later(
+        &self,
+        app: &AppHandle,
+        title_id: &str,
+        players: &[crate::core::pad_layout::Player],
+    ) -> Vec<crate::core::pad_layout::Pad> {
+        let alone = crate::commands::game_and_emulator(app, title_id).is_ok_and(|(_, game)| gamepad_only(app, &game));
+        crate::core::pad_layout::xinput_pads(if alone { players.get(..1).unwrap_or_default() } else { players })
+    }
+
     fn write_layout_to_start(
         &self,
         app: &AppHandle,

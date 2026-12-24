@@ -763,16 +763,17 @@ pub fn note_steam() {
     });
 }
 
-/// The pads plugged in as the last game started, by device.
+/// The pads the last game started with, or hears once they come, by device.
 static AT_START: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Keeps which pads were plugged in as a game starts (controllers.rs,
-/// `before_launch`), which are the ones its emulator was told about.
-pub fn note_start(connected: &[Pad]) {
-    *AT_START.lock().unwrap() = connected.iter().map(|pad| pad.device.clone()).collect();
+/// Keeps which pads the running game has: the ones plugged in as it starts
+/// (controllers.rs, `before_launch`), which its emulator was told about, and
+/// the players' pads it hears once they come (`hears_later`).
+pub fn note_start(connected: &[Pad], later: &[Pad]) {
+    *AT_START.lock().unwrap() = connected.iter().chain(later).map(|pad| pad.device.clone()).collect();
 }
 
-/// Whether a pad is plugged in now that wasn't as the running game started.
+/// Whether a pad is plugged in now that the running game doesn't hear.
 /// The emulator was given the players' pads as the game started, so one
 /// plugged in since plays nothing in it: its Guide or PS button still opens
 /// Omoio's menu, which Omoio reads itself, and nothing else does (Discord,
