@@ -115,6 +115,9 @@ struct Running {
     process: Option<crate::process_watch::Watched>,
     playing: Playing,
     window: Option<isize>,
+    /// Whether the game's window ever came, in Omoio's or not: one that comes
+    /// while Omoio is minimised waits outside it.
+    seen: bool,
     fullscreen: bool,
     /// Taken off the screen for Big Picture while the game carries on.
     hidden: bool,
@@ -143,6 +146,7 @@ impl Session {
             process: launched.process,
             playing,
             window: None,
+            seen: false,
             fullscreen: false,
             hidden: false,
             started: Awake::now(),
@@ -282,6 +286,13 @@ impl Session {
         }
     }
 
+    /// Notes that the game's window came, so the game counts as played.
+    fn saw_window(&self) {
+        if let Some(running) = self.inner.lock().unwrap().as_mut() {
+            running.seen = true;
+        }
+    }
+
     /// Ends the session of the game started as `pid`, and only that one,
     /// under one lock: its watcher can wait on tasklist between its look at
     /// the pid and this, and a game started meanwhile keeps its own session.
@@ -293,7 +304,7 @@ impl Session {
         inner.take().map(|r| Ended {
             seconds: r.started.seconds_since(),
             counted: r.counted,
-            opened: r.window.is_some(),
+            opened: r.seen,
             stopped_by_us: r.stopped_by_us,
             playing: r.playing,
             notes: r.notes,
@@ -504,11 +515,37 @@ fn add_play(app: &AppHandle, title_id: &str, seconds: u64, at: std::time::System
     added.is_ok()
 }
 
+/// What a look for the game's window comes to, while it isn't in Omoio's.
+#[derive(Debug, PartialEq)]
+enum Look {
+    /// It is there, and Omoio's window has a place for it.
+    Take,
+    /// It is there, and waits until Omoio is no longer minimised.
+    Leave,
+    /// It hasn't come, so the emulator may have refused the game.
+    AskWhy,
+    /// It came, and has gone again.
+    Gone,
+}
+
+/// `seen` is whether an earlier look found it. A game that runs while Omoio is
+/// minimised was once taken for one that never started, and stopped after a
+/// minute.
+fn look(found: bool, minimised: bool, seen: bool) -> Look {
+    match (found, minimised, seen) {
+        (true, false, _) => Look::Take,
+        (true, true, _) => Look::Leave,
+        (false, _, false) => Look::AskWhy,
+        (false, _, true) => Look::Gone,
+    }
+}
+
 /// Keeps the game picture lined up with our window, and notices when the game
 /// ends. Runs until the game is gone, then tells the interface.
 pub fn watch(app: AppHandle, pid: u32) {
     tauri::async_runtime::spawn(async move {
-        let mut attached = false;
+        // Whether the game's window has come, and whether it is in Omoio's.
+        let (mut seen, mut attached) = (false, false);
         let since = std::time::SystemTime::now();
         // How many times the game's window has been looked for, and whether
         // the emulator's refusal to start the game has been passed on.
@@ -559,24 +596,32 @@ pub fn watch(app: AppHandle, pid: u32) {
                 }
             }
 
+            let backend = session.playing().and_then(|playing| crate::backends::for_console(playing.console));
+            let is_game = |title: &str| backend.is_none_or(|backend| backend.is_game_window(title));
+            let mut gone = false;
+
             if !attached {
                 // The window only exists once RPCS3 has something to draw, so
                 // this keeps looking while the game boots.
-                let backend = session.playing().and_then(|playing| crate::backends::for_console(playing.console));
-                let is_game = |title: &str| backend.is_none_or(|backend| backend.is_game_window(title));
+                let found = overlay::find_window(pid, &is_game);
                 // A window minimised has no place for it to go.
-                let minimised = window.is_minimized().unwrap_or(false);
-                if let Some(game) = overlay::find_window(pid, &is_game).filter(|_| !minimised) {
+                let come_to = look(found.is_some(), window.is_minimized().unwrap_or(false), seen);
+                if found.is_some() && !seen {
+                    seen = true;
+                    session.saw_window();
+                }
+                if let (Look::Take, Some(game)) = (&come_to, found) {
                     take_window(&app, &session, game, host, pid);
                     attached = true;
                     pads_unasked = Some(std::time::Instant::now());
                     let _ = app.emit("game-started", session.playing());
                 }
+                gone = come_to == Look::Gone;
                 // An emulator that won't start the game never opens its
                 // window, so one that says why is asked every two seconds
                 // meanwhile, and stopped once it has.
                 looks = looks.wrapping_add(1);
-                if !attached && !refused && looks % 5 == 0 {
+                if come_to == Look::AskWhy && !refused && looks % 5 == 0 {
                     if let Some(why) = backend.and_then(|backend| backend.refused_start(&app, since)) {
                         refused = true;
                         session.note(&format!("stopped the emulator, which said it won't start the game: {why}"));
@@ -591,18 +636,14 @@ pub fn watch(app: AppHandle, pid: u32) {
 
             // Only once its window has come: an emulator can sit on a message
             // that it won't start the game.
-            if attached && counted_at.elapsed() >= COUNT_EVERY {
+            if seen && counted_at.elapsed() >= COUNT_EVERY {
                 counted_at = std::time::Instant::now();
                 session.count_play(&app, pid);
             }
 
             if attached {
-                let backend = session.playing().and_then(|playing| crate::backends::for_console(playing.console));
                 match session.window().filter(|&game| overlay::exists(game)) {
-                    Some(game) => {
-                        overlay::keep(game, host);
-                        gone_since = None;
-                    }
+                    Some(game) => overlay::keep(game, host),
                     None => {
                         // Should an emulator make its game's window again
                         // while the game runs on, the new one is taken, and
@@ -611,22 +652,11 @@ pub fn watch(app: AppHandle, pid: u32) {
                         // once and over and over as before. That was a risk
                         // found in the code, not what closed Dolphin on
                         // Alt+Tab for players, which is still not found.
-                        let is_game = |title: &str| backend.is_none_or(|backend| backend.is_game_window(title));
                         if let Some(game) = overlay::find_window(pid, &is_game) {
                             take_window(&app, &session, game, host, pid);
                             session.note("took the game's new window: the one it had was gone, and the game ran on");
-                            gone_since = None;
                         } else {
-                            let since = *gone_since.get_or_insert_with(std::time::Instant::now);
-                            if !closed_after && since.elapsed() >= GAME_GONE {
-                                closed_after = true;
-                                if backend.is_some_and(|backend| backend.close_after_game(pid)) {
-                                    session.note(&format!(
-                                        "asked the emulator to close: its game's window had been gone for {} seconds, with no other in its place",
-                                        GAME_GONE.as_secs()
-                                    ));
-                                }
-                            }
+                            gone = true;
                         }
                     }
                 }
@@ -635,6 +665,18 @@ pub fn watch(app: AppHandle, pid: u32) {
                     backend.tidy_window(pid, game);
                 }
                 tell_phase(&app, pid);
+            }
+
+            if !gone {
+                gone_since = None;
+            } else if !closed_after && gone_since.get_or_insert_with(std::time::Instant::now).elapsed() >= GAME_GONE {
+                closed_after = true;
+                if backend.is_some_and(|backend| backend.close_after_game(pid)) {
+                    session.note(&format!(
+                        "asked the emulator to close: its game's window had been gone for {} seconds, with no other in its place",
+                        GAME_GONE.as_secs()
+                    ));
+                }
             }
 
             if pads_unasked.is_some_and(|since| since.elapsed() >= PADS_SET_UP) {
@@ -1494,10 +1536,22 @@ mod tests {
         let ended = Ended { seconds: 2400, ..session.end(1).unwrap() };
         assert_eq!(ended.uncounted(), None);
 
+        // Never taken into Omoio's, as with Omoio minimised all along.
         start();
-        session.adopt_window(7);
+        session.saw_window();
+        assert_eq!(session.window(), None);
         let ended = Ended { seconds: 2400, counted: 2340, ..session.end(1).unwrap() };
+        assert!(ended.opened, "a copy of its saves is owed too");
         assert_eq!(ended.uncounted(), Some(60));
+    }
+
+    #[test]
+    fn a_game_that_runs_while_omoio_is_minimised_is_never_asked_why_it_didnt_start() {
+        assert_eq!(look(false, true, false), Look::AskWhy, "still starting");
+        assert_eq!(look(true, true, false), Look::Leave);
+        assert_eq!(look(true, true, true), Look::Leave);
+        assert_eq!(look(true, false, true), Look::Take, "Omoio is back");
+        assert_eq!(look(false, true, true), Look::Gone, "the game is over, so its emulator is asked to close");
     }
 
     fn ping(count: &str) -> std::process::Child {
