@@ -94,11 +94,7 @@ pub fn as_pack(patch: Patch) -> Pack {
             let waits = patch.fix.as_deref().unwrap_or_default();
             format!("Written for version {}. {waits}", patch.versions.join(", ")).trim_end().to_string()
         }),
-        on_because: patch
-            .fix
-            .as_ref()
-            .filter(|_| patch.applies)
-            .map(|why| format!("Omoio turns this on for this game. {why}")),
+        on_because: patch.fix.filter(|_| patch.applies),
         choices: Vec::new(),
         name: patch.name,
     }
@@ -810,7 +806,9 @@ PPU-e4996b3dde924372f97b4f928771a2896aadf3b4:
         assert!(needs.starts_with("Written for version 01.01. That update is on the game's disc"), "{needs}");
         let ready = pack("01.01");
         assert!(ready.applies && ready.needs.is_none());
-        assert!(ready.on_because.unwrap().starts_with("Omoio turns this on for this game. Above 100%"));
+        // Both show at 100% too, where Omoio leaves the patch off.
+        assert!(needs.contains("Above 100% resolution, Omoio turns this on"), "{needs}");
+        assert!(ready.on_because.unwrap().starts_with("Omoio turns this on once the game is drawn above 100%"));
     }
 
     #[test]

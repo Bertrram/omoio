@@ -18,8 +18,9 @@
 
 use super::install;
 use crate::core::community::Pack;
+use crate::session::Session;
 use std::time::Duration;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 /// The release Omoio installs, which is without the file, as 2609 and 2609b
 /// are.
@@ -34,7 +35,8 @@ const DOWNLOAD: &str = "https://raw.githubusercontent.com/dolphin-emu/dolphin/\
 /// SHA-256 of `DOWNLOAD`, as hex. 650 bytes, read 24 December 2026.
 const SHA256: &str = "b5e835ddb5a368bc075945bbd020c696234fe97ab0dc1d56fd5f20720e672768";
 
-/// How long the start of the game waits for 650 bytes.
+/// How long the start of the game waits for 650 bytes, unless the player
+/// stops it first.
 const WAIT: Duration = Duration::from_secs(5);
 
 /// SWAP Force, by the first three characters every region's disc shares.
@@ -56,8 +58,7 @@ pub fn prepare(app: &AppHandle, id: &str) {
     if !wanted(id, install::detect_version(app).as_deref(), file.exists()) {
         return;
     }
-    let fetched = tauri::async_runtime::block_on(async { tokio::time::timeout(WAIT, fetch()).await });
-    if let Ok(Some(text)) = fetched {
+    if let Some(Some(text)) = app.state::<Session>().wait_for(WAIT, fetch()) {
         let _ = crate::core::files::replace(&file, text);
     }
 }

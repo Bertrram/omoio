@@ -7,7 +7,8 @@
 //! settings or patch notes for it, and its reason says what was seen. A fix is applied once per game, so one the user
 //! switches off afterwards stays off.
 
-use tauri::AppHandle;
+use crate::session::Session;
+use tauri::{AppHandle, Manager};
 
 /// What a fix changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,7 @@ pub struct Fix {
     /// that isn't there at 100%.
     pub scaled_up: bool,
     /// Shown beside the patch or setting, so nobody has to wonder why it is on.
+    /// A patch's says when Omoio turns it on, as it shows while it is off too.
     pub reason: &'static str,
 }
 
@@ -82,7 +84,8 @@ const LBP2_AND_3: &[&str] = &[
 /// notes name the fault, "When the resolution scale exceeds 100%, mesh
 /// trimming causes complex models like NPCs to be partially rendered at
 /// greater distances", and the European by Yahfz.
-const WHOLE_CHARACTERS: &str = "Above 100% resolution the game leaves out parts of characters seen from a distance.";
+const WHOLE_CHARACTERS: &str = "Omoio turns this on once the game is drawn above 100% resolution, where it leaves out \
+     parts of characters seen from a distance.";
 
 /// Sony's update server has never had an update for either disc: its answer
 /// for both is an empty file from October 2013. Version 01.01 is a package
@@ -91,8 +94,8 @@ const WHOLE_CHARACTERS: &str = "Above 100% resolution the game leaves out parts 
 /// RPCS3/rpcs3 7172747; the logs in RPCS3's issues 12271 and 13315 show it
 /// going in and 01.01 running after it).
 const UPDATE_ON_THE_DISC: &str = "That update is on the game's disc, and RPCS3 installs it the first time you play. \
-     Omoio turns this on at the start after that. If the game stays on 01.00, the update is missing from your copy \
-     of the disc.";
+     Above 100% resolution, Omoio turns this on at the start after that. If the game stays on 01.00, the update is \
+     missing from your copy of the disc.";
 
 pub const FIXES: &[Fix] = &[
     Fix {
@@ -126,7 +129,8 @@ pub const FIXES: &[Fix] = &[
             waits: "",
         },
         scaled_up: false,
-        reason: "Stops LittleBigPlanet 3 freezing at a cutscene, where the picture waited on the game's edge smoothing.",
+        reason: "Omoio turns this on for this game. Stops LittleBigPlanet 3 freezing at a cutscene, where the picture \
+                 waited on the game's edge smoothing.",
     },
     Fix {
         id: "lbp3-resolution-100",
@@ -217,7 +221,8 @@ pub fn due(title_id: &str, applied: &[String], scale: u32) -> Vec<&'static Fix> 
         .collect()
 }
 
-/// How long the start of a game waits for the patch list.
+/// How long the start of a game waits for the patch list, unless the player
+/// stops it first.
 const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Applies the fixes due for this game and returns the ids it applied.
@@ -230,9 +235,7 @@ pub fn apply(app: &AppHandle, title_id: &str, app_version: &str, applied: &[Stri
     let scale = super::game_config::in_use(app, title_id).remove(super::game_config::RESOLUTION);
     let due = due(title_id, applied, scale.and_then(|scale| scale.parse().ok()).unwrap_or(100));
     if due.iter().any(|fix| matches!(fix.change, Change::Patch { .. })) && !super::patches::have_catalogue(app) {
-        let _ = tauri::async_runtime::block_on(async {
-            tokio::time::timeout(LIST_WAIT, super::patches::refresh(app)).await
-        });
+        let _ = app.state::<Session>().wait_for(LIST_WAIT, super::patches::refresh(app));
     }
     let mut done = Vec::new();
     for fix in due {
