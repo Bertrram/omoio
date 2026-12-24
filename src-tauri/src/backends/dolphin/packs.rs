@@ -3,7 +3,8 @@
 //!
 //! Dolphin ships them in `Sys/GameSettings`, written by the people around
 //! Dolphin and published with it under its licence, the GPL. Omoio reads
-//! them from the Dolphin it installed and never copies them. A game's are
+//! them from the Dolphin it installed and never copies them, and for SWAP
+//! Force it fetches Dolphin's newer file (swap_force.rs). A game's are
 //! in the files named by the first letter of its id, its first three
 //! letters, the whole id and the id with the disc's revision, read in that
 //! order as one (`GetGameIniFilenames`, Core/ConfigLoaders/
@@ -34,7 +35,7 @@
 //! graphics mods are turned on in the game's own file while one is on for
 //! it, as its cheats are for codes.
 
-use super::{ini, mods};
+use super::{ini, mods, swap_force};
 use crate::core::community::{Pack, PackChange, Packs};
 use std::path::PathBuf;
 use tauri::AppHandle;
@@ -404,6 +405,7 @@ fn load(app: &AppHandle, game_id: &str, revision: Option<u16>) -> Result<Files, 
 fn everything(app: &AppHandle, game_id: &str, revision: Option<u16>) -> Result<Vec<Pack>, String> {
     let files = load(app, game_id, revision)?;
     let mut packs = list(&files);
+    swap_force::describe(game_id, &mut packs);
     packs.extend(mods::list(&mods::load(app, game_id)?, mods_on(&files)));
     Ok(packs)
 }

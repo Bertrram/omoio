@@ -26,6 +26,7 @@ pub mod portal;
 pub mod release;
 pub mod saves;
 pub mod settings;
+mod swap_force;
 
 pub use install::install;
 
@@ -476,6 +477,7 @@ impl super::EmulatorBackend for Dolphin {
         let _ = settings::quiet_hotkeys(&config);
         crate::fps_counter::prepare(app, &config.join("GFX.ini"), &settings::COUNTER);
         let _ = log::prepare(&user);
+        swap_force::prepare(app, &game.title_id);
         // Dolphin reads the keyboard and mouse itself.
         super::friend::serve_pads(app, &game.title_id, None)
     }

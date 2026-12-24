@@ -183,6 +183,15 @@ impl Session {
         }
     }
 
+    /// Waits for `work` as a game starts, for no longer than `limit`. `None`
+    /// when it wasn't done by then, or the player called the start off.
+    pub fn wait_for<T>(&self, limit: std::time::Duration, work: impl std::future::Future<Output = T>) -> Option<T> {
+        // The clock is made inside the block, where the runtime it needs is.
+        tauri::async_runtime::block_on(async {
+            crate::net::or_cancelled(&self.called_off, tokio::time::timeout(limit, work)).await?.ok()
+        })
+    }
+
     /// Keeps why the emulator wouldn't start the game, so the log kept of it
     /// says it was refused rather than stopped from Omoio.
     fn refused(&self, why: &str) {
@@ -1877,6 +1886,24 @@ mod tests {
         // Stop pressed with nothing starting is no word on the next start.
         session.call_off();
         assert_eq!(session.start().go_on(), Ok(()));
+    }
+
+    #[test]
+    fn a_wait_during_a_start_ends_when_the_player_stops_it() {
+        use std::time::{Duration, Instant};
+        let session = Session::default();
+        let _starting = session.start();
+        assert_eq!(session.wait_for(Duration::from_secs(5), async { 7 }), Some(7));
+        assert_eq!(session.wait_for(Duration::from_millis(20), std::future::pending::<()>()), None, "time is up");
+        let began = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                session.call_off();
+            });
+            assert_eq!(session.wait_for(Duration::from_secs(30), std::future::pending::<()>()), None);
+        });
+        assert!(began.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

@@ -58,7 +58,8 @@ pub struct Patch {
     /// Whether it covers the copy of the game actually installed.
     pub applies: bool,
     pub enabled: bool,
-    /// Why Omoio switches it on, when it is one of Omoio's own fixes.
+    /// Why Omoio switches it on, when it is one of Omoio's own fixes, or
+    /// what that waits for while the patch doesn't apply.
     #[serde(default)]
     pub fix: Option<String>,
 }
@@ -87,9 +88,13 @@ pub fn as_pack(patch: Patch) -> Pack {
         on: patch.enabled,
         applies: patch.applies,
         // A patch written for another release of the game would not be
-        // applied, so it says which one it wants.
-        needs: (!patch.applies).then(|| format!("Written for version {}.", patch.versions.join(", "))),
-        on_because: patch.fix.as_ref().map(|why| format!("Omoio turns this on for this game. {why}")),
+        // applied, so it says which one it wants, and for one of Omoio's own
+        // fixes how the game gets there.
+        needs: (!patch.applies).then(|| {
+            let waits = patch.fix.as_deref().unwrap_or_default();
+            format!("Written for version {}. {waits}", patch.versions.join(", ")).trim_end().to_string()
+        }),
+        on_because: patch.fix.filter(|_| patch.applies),
         choices: Vec::new(),
         name: patch.name,
     }
@@ -269,13 +274,13 @@ fn match_title(
             let Some(games) = last(info, K_GAMES).and_then(Yaml::as_hash) else {
                 continue;
             };
-            let fix = super::fixes::patch_reason(title_id, &hash, &name);
+            let fix = |applies| super::fixes::patch_reason(title_id, &hash, &name, applies);
 
             for (game, serials) in entries_last_wins(games) {
                 let Some(serials) = serials.as_hash() else { continue };
                 let (serial, versions) = match last(serials, title_id).and_then(Yaml::as_vec) {
                     Some(versions) => (title_id, versions),
-                    None => match (fix, last(serials, K_ALL).and_then(Yaml::as_vec)) {
+                    None => match (fix(true), last(serials, K_ALL).and_then(Yaml::as_vec)) {
                         (Some(_), Some(versions)) => (K_ALL, versions),
                         _ => continue,
                     },
@@ -294,7 +299,7 @@ fn match_title(
                     notes: text(info, K_NOTES),
                     version: text(info, K_PATCH_VERSION),
                     versions,
-                    fix: fix.map(str::to_string),
+                    fix: fix(applies).map(str::to_string),
                 };
                 patch.enabled = switched_on.contains(&entry_keys(&patch, title_id, app_version));
                 found.push(patch);
@@ -780,6 +785,30 @@ PPU-sf:
         switch(&mut config, &entry_keys(&updated, "BLES01860", "01.01"), false);
         assert!(!shown(&config, "01.01").enabled, "not stuck on");
         assert!(shown(&config, "01.00").enabled, "01.00's own is left as it was");
+    }
+
+    /// SWAP Force's entry as RPCS3's list has it, less what it changes.
+    const MESH: &str = "\
+PPU-e4996b3dde924372f97b4f928771a2896aadf3b4:
+  Disable mesh trimming:
+    Games:
+      \"Skylanders SWAP Force\":
+        BLES01860: [ \"01.01\" ]
+";
+
+    #[test]
+    fn a_fix_waiting_for_an_update_says_where_it_comes_from() {
+        let list = parse(MESH).unwrap();
+        let pack = |version: &str| as_pack(match_title(list.as_hash().unwrap(), "BLES01860", version, &[]).remove(0));
+        let waiting = pack("01.00");
+        assert!(!waiting.applies && waiting.on_because.is_none());
+        let needs = waiting.needs.unwrap();
+        assert!(needs.starts_with("Written for version 01.01. That update is on the game's disc"), "{needs}");
+        let ready = pack("01.01");
+        assert!(ready.applies && ready.needs.is_none());
+        // Both show at 100% too, where Omoio leaves the patch off.
+        assert!(needs.contains("Above 100% resolution, Omoio turns this on"), "{needs}");
+        assert!(ready.on_because.unwrap().starts_with("Omoio turns this on once the game is drawn above 100%"));
     }
 
     #[test]

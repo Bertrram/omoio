@@ -374,9 +374,10 @@ it, and Omoio saves it so it keeps what it has earned.
 
 In Disney Infinity 1.0, 2.0 and 3.0, each place offers only what fits it in that
 game: characters on Player One and Player Two, power discs under them, and play
-sets and Toy Box discs on the hexagon. RPCS3 draws Disney Infinity 1.0 too
-bright unless its colour and depth buffer settings are on, so Omoio switches
-those on for it. Parts of 2.0 and 3.0 may still look too bright.
+sets and Toy Box discs on the hexagon. RPCS3 draws these games too bright unless
+its colour and depth buffer settings are on, so Omoio switches those on for 1.0
+and for the releases of 2.0 and 3.0 that RPCS3 names. Other releases may still
+look too bright, and all three games can show blocky squares.
 
 In LEGO Dimensions, minifigures go on any pad and can be moved from one pad to
 another when the game asks. For a vehicle or gadget, put a Blank Tag on the
