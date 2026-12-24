@@ -475,23 +475,24 @@ mod tests {
     fn imaginators_gets_every_sensei_as_a_real_one_and_every_crystal() {
         let mut list = cemu_senseis();
         list.push(Character { name: "Whirlwind".into(), id: 0, variant: 0 });
-        for console in [Console::WiiU, Console::Ps3] {
-            let offered = figures::offers(list.clone(), Some(Game::Imaginators), console);
-            assert_eq!(offered.len(), 31 + 1 + 29 + 17);
-            let senseis: Vec<_> = offered
-                .iter()
-                .filter(|offer| sensei(offer.character.id).is_some() && sensei_variant(offer.character.id, offer.character.variant).is_none())
-                .collect();
-            assert_eq!(senseis.len(), 31);
-            let forms: Vec<_> = offered.iter().filter(|offer| sensei_variant(offer.character.id, offer.character.variant).is_some()).collect();
-            assert_eq!(forms.len(), 17);
-            assert!(forms.iter().all(|offer| offer.battle_class.is_some() && offer.element.is_some()));
-            assert!(senseis.iter().all(|offer| offer.character.variant == SENSEI_VARIANT));
-            assert!(senseis.iter().all(|offer| offer.battle_class.is_some() && offer.element.is_some()));
-            let crystals: Vec<_> = offered.iter().filter(|offer| offer.kind == Kind::Crystal).collect();
-            assert_eq!(crystals.len(), 29);
-            assert!(crystals.iter().all(|offer| offer.casing.is_some() && offer.element.is_some()));
-        }
+        let offered = figures::offers(list.clone(), Some(Game::Imaginators), Console::WiiU);
+        assert_eq!(offered.len(), 31 + 1 + 29 + 17);
+        let senseis: Vec<_> = offered
+            .iter()
+            .filter(|offer| sensei(offer.character.id).is_some() && sensei_variant(offer.character.id, offer.character.variant).is_none())
+            .collect();
+        assert_eq!(senseis.len(), 31);
+        let forms: Vec<_> = offered.iter().filter(|offer| sensei_variant(offer.character.id, offer.character.variant).is_some()).collect();
+        assert_eq!(forms.len(), 17);
+        assert!(forms.iter().all(|offer| offer.battle_class.is_some() && offer.element.is_some()));
+        assert!(senseis.iter().all(|offer| offer.character.variant == SENSEI_VARIANT));
+        assert!(senseis.iter().all(|offer| offer.battle_class.is_some() && offer.element.is_some()));
+        let crystals: Vec<_> = offered.iter().filter(|offer| offer.kind == Kind::Crystal).collect();
+        assert_eq!(crystals.len(), 29);
+        assert!(crystals.iter().all(|offer| offer.casing.is_some() && offer.element.is_some()));
+        // The PS3 game takes none an emulator made.
+        let on_ps3 = figures::offers(list, Some(Game::Imaginators), Console::Ps3);
+        assert_eq!(on_ps3.iter().map(|offer| offer.character.name.as_str()).collect::<Vec<_>>(), ["Whirlwind"]);
     }
 
     #[test]

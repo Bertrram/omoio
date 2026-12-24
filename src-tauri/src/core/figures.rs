@@ -86,12 +86,24 @@ pub fn characters_file(console: Console) -> String {
 /// (backends/dolphin/portal.rs, `characters`), and Giants' figures only
 /// while Giants runs, so the Wii keeps Giants' list beside the first
 /// game's, and each menu takes the other's too (portal_menu.rs,
-/// `from_the_others`).
+/// `from_the_others`). The later games share the whole list, read once.
 pub fn characters_file_for(console: Console, game: Option<Game>) -> String {
     match (console, game) {
         (Console::Wii, Some(Game::Giants)) => "characters-wii-giants.json".to_string(),
+        (Console::Wii, game) if read_whole_on_wii(game) => WII_WHOLE_LIST.to_string(),
         _ => characters_file(console),
     }
+}
+
+/// The file Dolphin's whole list is kept in.
+pub const WII_WHOLE_LIST: &str = "characters-wii-list.json";
+
+/// Whether the menu reads Dolphin's whole list at once for a game, rather
+/// than asking about its figures one by one: from SWAP Force on, whose 274
+/// figures and more would take over a minute to ask about (fifty took 15.3
+/// seconds in Spyro's Adventure, 23 December 2026).
+pub fn read_whole_on_wii(game: Option<Game>) -> bool {
+    game >= Some(Game::SwapForce)
 }
 
 /// Every Wii U Skylanders release by its title id, from WiiUBrew's title
@@ -178,52 +190,78 @@ pub fn game_from_title(title: &str) -> Option<Game> {
     .map(|(_, game)| game)
 }
 
-/// Whether the portal menu works in this game on this console: the games it
-/// has been played through with on each, which the README names, and
-/// SuperChargers and Imaginators on the Wii U, where each comes first. Their
-/// PS3 versions follow once they have been played there; Imaginators' once
-/// it is known whether the PS3 game checks its figures' signature too, since
-/// RPCS3 has no patch that takes that check away. Spyro's Adventure on the
-/// PS3 has it too, though in one test on 7 October 2026 a figure made new
-/// there, Voodood, left the game on the portal screen. That was never
-/// settled, and the menu is offered so players can say how it goes. On the
-/// Wii, Spyro's Adventure came first, through Dolphin, and Giants follows
-/// (December 2026), offered so players can say how it goes: nobody has
-/// played it with the menu yet. The Wii's other Skylanders games follow
-/// once each has been played there. Spyro's
-/// Adventure on the Wii U, sold in Japan only, has it untested: nobody has
-/// played it with the menu yet, and it is offered so players can say how it
-/// goes (GitHub issue 27, October 2026). Giants came out on the Wii U too, in
-/// America and Europe (`WII_U`; Cemu's list rates it Playable), and is
-/// offered untested the same way (December 2026). The page of each of the
-/// three nobody has played says so (`menu_untried`).
-pub fn has_portal_menu(console: Console, title: &str) -> bool {
-    is_skylanders(title)
-        && matches!(
-            (console, game_from_title(title)),
-            (Console::Ps3, Some(Game::Spyro | Game::Giants | Game::SwapForce | Game::TrapTeam))
-                | (
-                    Console::WiiU,
-                    Some(
-                        Game::Spyro
-                            | Game::Giants
-                            | Game::SwapForce
-                            | Game::TrapTeam
-                            | Game::SuperChargers
-                            | Game::Imaginators
-                    )
-                )
-                | (Console::Wii, Some(Game::Spyro | Game::Giants))
-        )
+/// Where the portal menu stands in one version of a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    /// Played with the menu, and it works.
+    Works,
+    /// Offered so players can say how it goes, and the game's page says that
+    /// nobody has tested it (`portal_menu_note`).
+    Untried,
+    /// Built and not offered, until somebody has the game to try it in.
+    /// Changing the word to `Untried` switches it on.
+    Waiting,
 }
 
-/// Whether the menu is offered in a version nobody has played with it yet,
-/// as `has_portal_menu` says of each.
-fn menu_untried(console: Console, title: &str) -> bool {
-    matches!(
-        (console, game_from_title(title)),
-        (Console::WiiU, Some(Game::Spyro | Game::Giants)) | (Console::Wii, Some(Game::Giants))
-    )
+/// Every version of a Skylanders game Omoio runs, with where the menu stands
+/// in it.
+const MENUS: [(Console, Game, Menu); 17] = [
+    // In one test on 7 October 2026 a figure made new here, Voodood, left the
+    // game on the portal screen. That was never settled, and the menu is
+    // offered so players can say how it goes.
+    (Console::Ps3, Game::Spyro, Menu::Works),
+    (Console::Ps3, Game::Giants, Menu::Works),
+    (Console::Ps3, Game::SwapForce, Menu::Works),
+    (Console::Ps3, Game::TrapTeam, Menu::Works),
+    // RPCS3 answers the game as Cemu does, where the menu works in it. Not
+    // known: whether the game gets past its opening films, where it stopped
+    // on a black screen for some (RPCS3 issue 15088, open on 25 December
+    // 2026), and whether a driver and a vehicle go through a Land gate.
+    (Console::Ps3, Game::SuperChargers, Menu::Waiting),
+    // The same black screen. The Senseis and Creation Crystals an emulator
+    // makes don't work here (`made_figures_note`), so none are offered
+    // (`offers`). Not known: whether the story starts with an older
+    // Skylander and no crystal. If it doesn't, this stays off.
+    (Console::Ps3, Game::Imaginators, Menu::Waiting),
+    // Sold in Japan only, and nobody has played it with the menu yet (GitHub
+    // issue 27, October 2026).
+    (Console::WiiU, Game::Spyro, Menu::Untried),
+    // Sold in America and Europe (`WII_U`); Cemu's list rates it Playable.
+    (Console::WiiU, Game::Giants, Menu::Untried),
+    (Console::WiiU, Game::SwapForce, Menu::Works),
+    (Console::WiiU, Game::TrapTeam, Menu::Works),
+    (Console::WiiU, Game::SuperChargers, Menu::Works),
+    (Console::WiiU, Game::Imaginators, Menu::Works),
+    (Console::Wii, Game::Spyro, Menu::Works),
+    (Console::Wii, Game::Giants, Menu::Untried),
+    // Dolphin 2609a lists every top and bottom half and holds sixteen
+    // figures. Not known: whether the game takes a swapper from it.
+    (Console::Wii, Game::SwapForce, Menu::Waiting),
+    // Dolphin lists the traps and plays the portal's speaker. Not known:
+    // whether a trap goes on, catches a villain and shows it in the menu.
+    (Console::Wii, Game::TrapTeam, Menu::Waiting),
+    // SuperChargers Racing, a game of its own, of races only. Dolphin lists
+    // all twenty vehicles. Not known: anything of how it plays with the menu.
+    (Console::Wii, Game::SuperChargers, Menu::Waiting),
+];
+
+/// Offers the menu in every version in a debug build, to try one that is
+/// still waiting.
+const EVERYWHERE: &str = "OMOIO_PORTAL_EVERYWHERE";
+
+fn menu(console: Console, title: &str) -> Option<Menu> {
+    let game = game_from_title(title).filter(|_| is_skylanders(title))?;
+    let &(.., menu) = MENUS.iter().find(|&&(on, of, _)| (on, of) == (console, game))?;
+    if menu == Menu::Waiting && cfg!(debug_assertions) && std::env::var_os(EVERYWHERE).is_some() {
+        return Some(Menu::Untried);
+    }
+    Some(menu)
+}
+
+/// Whether the portal menu is offered in this game on this console, played
+/// or untried (`MENUS`).
+pub fn has_portal_menu(console: Console, title: &str) -> bool {
+    matches!(menu(console, title), Some(Menu::Works | Menu::Untried))
 }
 
 /// Whether a game in the library shows the portal menu: its emulator fills
@@ -267,7 +305,7 @@ pub fn one_player_note(console: Console, title: &str) -> Option<&'static str> {
 /// in the Wii U version." `None` when the menu works, or there is no portal,
 /// but for a version nobody has tried it in, whose page says so.
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
-    if is_skylanders(title) && menu_untried(console, title) {
+    if menu(console, title) == Some(Menu::Untried) {
         let untried = "Nobody has tested the portal menu in this version yet. Tell us how it goes.";
         return Some(match one_player_note(console, title) {
             Some(alone) => format!("{untried} {alone}"),
@@ -731,7 +769,7 @@ pub fn game_variant(name: &str, id: u16, variant: u16) -> u16 {
 /// 0x0000 in the other two). `None` for a piece, whose variant is put right
 /// (`item_variant`), and for Imaginators' figures, which Omoio makes with
 /// their own (`game_variant`).
-fn plain_variant(id: u16) -> Option<u16> {
+pub fn plain_variant(id: u16) -> Option<u16> {
     match (kind(id), id_game(id)) {
         (Kind::Vehicle, _) => Some(0x4000),
         (Kind::Character, Game::Spyro) => Some(0x0000),
@@ -860,17 +898,21 @@ fn offer(character: Character) -> Offer {
 ///
 /// Imaginators also gets every Creation Crystal, which no emulator's list
 /// has (Cemu 2.6). One a later list has is offered once, under the list's
-/// name, which is the one its slot will show.
+/// name, which is the one its slot will show. On the PS3 it gets neither
+/// those nor the Senseis, since the game takes none that an emulator made
+/// (`made_figures_note`).
 ///
 /// A character is offered once. Dolphin's own list has Tree Rex as 0x1206
 /// where the lists beside it have 0x0000, and an item's variant put right
 /// can be one another list has already, so Giants on the Wii showed them
 /// twice (reported December 2026).
 pub fn offers(characters: Vec<Character>, game: Option<Game>, console: Console) -> Vec<Offer> {
+    let turned_away = (console, game) == (Console::Ps3, Some(Game::Imaginators));
     let mut offered: Vec<Offer> = characters
         .into_iter()
         .filter(|c| game.is_none_or(|game| reads(game, c.id, c.variant)))
         .filter(|c| vehicles::plays_on(console, c.id))
+        .filter(|c| !turned_away || (imaginators::sensei(c.id).is_none() && kind(c.id) != Kind::Crystal))
         .map(|character| {
             let name = named(&character.name);
             let variant = game_variant(&name, character.id, character.variant);
@@ -883,7 +925,7 @@ pub fn offers(characters: Vec<Character>, game: Option<Game>, console: Console) 
         let id = o.character.id;
         o.character.variant != 0x0000 || !plain_variant(id).is_some_and(|plain| plain != 0x0000 && listed.contains(&(id, plain)))
     });
-    if game == Some(Game::Imaginators) {
+    if game == Some(Game::Imaginators) && !turned_away {
         let crystals: Vec<Offer> = imaginators::CRYSTALS
             .iter()
             .filter(|crystal| {
@@ -1287,9 +1329,39 @@ mod tests {
     }
 
     #[test]
+    fn every_version_is_in_the_table_once_and_the_untried_five_wait() {
+        let mut seen = std::collections::HashSet::new();
+        assert!(MENUS.iter().all(|&(console, game, _)| seen.insert((console.short(), game.name()))));
+        let waiting: Vec<_> =
+            MENUS.iter().filter(|&&(.., menu)| menu == Menu::Waiting).map(|&(console, game, _)| (console, game)).collect();
+        assert_eq!(
+            waiting,
+            [
+                (Console::Ps3, Game::SuperChargers),
+                (Console::Ps3, Game::Imaginators),
+                (Console::Wii, Game::SwapForce),
+                (Console::Wii, Game::TrapTeam),
+                (Console::Wii, Game::SuperChargers),
+            ]
+        );
+        for (console, game) in waiting {
+            assert!(!has_portal_menu(console, game.name()), "{console:?} {game:?}");
+        }
+    }
+
+    #[test]
+    fn the_wiis_later_games_share_the_whole_list() {
+        for game in [Game::SwapForce, Game::TrapTeam, Game::SuperChargers] {
+            assert_eq!(characters_file_for(Console::Wii, Some(game)), WII_WHOLE_LIST);
+            assert_eq!(characters_file_for(Console::WiiU, Some(game)), "characters-wiiu.json");
+        }
+        assert_eq!(characters_file_for(Console::Wii, Some(Game::Giants)), "characters-wii-giants.json");
+        assert_eq!(characters_file_for(Console::Wii, Some(Game::Spyro)), "characters-wii.json");
+        assert_eq!(characters_file_for(Console::Wii, None), "characters-wii.json");
+    }
+
+    #[test]
     fn the_other_skylanders_games_have_no_portal_menu_yet() {
-        // SuperChargers and Imaginators have it on the Wii U only so far, and
-        // the Wii's games after Giants wait for a play there.
         assert!(has_portal_menu(Console::Wii, "Skylanders Giants"));
         assert!(!has_portal_menu(Console::Wii, "Skylanders SWAP Force"));
         assert!(!has_portal_menu(Console::Ps3, "Skylanders SuperChargers"));
