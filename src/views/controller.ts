@@ -16,6 +16,7 @@ import {
   type PlayerSetup,
 } from "../api";
 import { icon } from "../components/icons";
+import { asksFirst } from "../components/settingRow";
 import { capFace, partOf } from "../components/padArt";
 import {
   BUTTONS_AS,
@@ -624,15 +625,23 @@ export async function renderController(): Promise<View> {
 
   const choices = document.createElement("div");
   choices.className = "row-actions";
+  const change = async (job: () => Promise<void>, failed: string) => {
+    try {
+      await job();
+    } catch (err) {
+      note.textContent = typeof err === "string" ? err : failed;
+      throw err;
+    }
+    store.redraw();
+  };
   choices.append(shownAsPicker(settings.buttons_shown_as ?? "", (words) => (note.textContent = words)), scopePicker(scope));
   if (scope && view.own) {
     const back = document.createElement("button");
     back.className = "link-btn";
     back.textContent = "Use the layout for every game";
-    back.onclick = async () => {
-      await forgetController(scope);
-      store.redraw();
-    };
+    asksFirst(back, "Delete this game's layout?", "Deleting…", () =>
+      change(() => forgetController(scope), "Couldn't delete this game's layout.")
+    );
     status.append("This game has a layout of its own. ", back);
   }
   const actions = document.createElement("div");
@@ -640,15 +649,12 @@ export async function renderController(): Promise<View> {
   const reset = document.createElement("button");
   reset.className = "small-btn";
   // What Omoio says about a setup made in the emulator names this button.
-  reset.textContent = view.saved || view.made_in ? "Reset all players" : "Save these players";
-  reset.onclick = async () => {
-    try {
-      await setUpController(scope);
-      store.redraw();
-    } catch (err) {
-      note.textContent = typeof err === "string" ? err : "Couldn't set up the controllers.";
-    }
-  };
+  const replaces = view.saved || view.made_in !== null;
+  reset.textContent = replaces ? "Reset all players" : "Save these players";
+  const setUp = () => change(() => setUpController(scope), "Couldn't set up the controllers.");
+  // Saving the players shown takes nothing away.
+  if (replaces) asksFirst(reset, "Replace all four players?", "Resetting…", setUp);
+  else reset.onclick = () => void setUp().catch(() => {});
   actions.append(reset);
   const checked = document.createElement("div");
   checked.className = "pad-status";

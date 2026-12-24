@@ -3,6 +3,9 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
+import { openGameSettings } from "../src/components/gameSettingsSheet";
+import { store } from "../src/state";
+import { renderController } from "../src/views/controller";
 
 const tests: { name: string; run: () => Promise<void> }[] = [];
 
@@ -35,6 +38,90 @@ function onScreen(content: HTMLElement): HTMLElement {
   return content;
 }
 
+const PAD = { device: "XInput Pad #1", name: "Xbox controller 1", handler: "XInput", family: "xbox" };
+const NOBODY = { device: "", name: "No controller", handler: "None", family: "generic" };
+
+function controllers(more: object = {}): object {
+  const player = (pad: object, connected: boolean) => ({ pad, connected, buttons: { South: "South", East: "East" }, mouse: 100 });
+  return {
+    connected: [PAD],
+    players: [player(PAD, true), player(NOBODY, false), player(NOBODY, false), player(NOBODY, false)],
+    pads: [PAD],
+    saved: true,
+    own: false,
+    made_in: null,
+    inputs: ["South", "East"],
+    consoles: [{ console: "ps3", name: "PS3", buttons: { South: "Cross", East: "Circle" } }],
+    keyboard: { pad: { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard", family: "keyboard" }, keys: [], refused: [], defaults: {}, mouse_range: [10, 300] },
+    unread: 0,
+    switch_2: false,
+    ...more,
+  };
+}
+
+async function controllersPage(more: object = {}): Promise<HTMLElement> {
+  answer("controller_view", () => controllers(more));
+  answer("get_settings", () => ({ buttons_shown_as: "" }));
+  answer("steam_running", () => false);
+  answer("pads_connected", () => [PAD]);
+  return onScreen((await renderController()).content);
+}
+
+test("Reset all in a game's settings asks before it wipes them", async () => {
+  let kept: object | null = null;
+  answer("game_settings", () => ({
+    emulator: "RPCS3", options: [], chosen: { Resolution: "1280x720" }, reasons: {}, omoio_defaults: [], common_groups: [], picture: null, smooth: null,
+  }));
+  answer("set_game_settings", ({ chosen }) => void (kept = chosen));
+  await openGameSettings("BLES00001", "A game", () => {});
+  const reset = buttonSaying("Reset all");
+  reset.click();
+  check(kept === null, "one press wiped the settings");
+  reset.click();
+  await until(() => kept, "the reset");
+  check(Object.keys(kept!).length === 0, "the second press resets them");
+});
+
+test("A reset of a game's settings that fails says why", async () => {
+  answer("game_settings", () => ({
+    emulator: "RPCS3", options: [], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: [], picture: null, smooth: null,
+  }));
+  answer("set_game_settings", () => {
+    throw "The drive is full.";
+  });
+  await openGameSettings("BLES00001", "A game", () => {});
+  const reset = buttonSaying("Reset all");
+  reset.click();
+  reset.click();
+  await until(() => document.querySelector('.scrim [role="alert"]')?.textContent === "The drive is full.", "the reason");
+  check(!reset.disabled && reset.textContent !== "Done", "it can be tried again");
+});
+
+test("Resetting every player and dropping a game's layout ask first", async () => {
+  await controllersPage({ own: true });
+  answer("set_up_controller", () => null);
+  answer("forget_controller", () => null);
+  buttonSaying("Reset all players").click();
+  check(!called.includes("set_up_controller"), "one press replaced every player");
+  document.querySelector<HTMLButtonElement>("#app .pad-top .armed")!.click();
+  await until(() => called.includes("set_up_controller"), "the reset");
+
+  store.setControllerScope("BLES00001");
+  await controllersPage({ own: true });
+  buttonSaying("Use the layout for every game").click();
+  check(!called.includes("forget_controller"), "one press deleted the game's layout");
+  document.querySelector<HTMLButtonElement>("#app .pad-status .armed")!.click();
+  await until(() => called.includes("forget_controller"), "the layout going");
+  store.setControllerScope("");
+});
+
+test("Saving the first players needs no question", async () => {
+  await controllersPage({ saved: false });
+  answer("set_up_controller", () => null);
+  buttonSaying("Save these players").click();
+  check(called.includes("set_up_controller"), "one press saves them");
+});
+
 const results: { name: string; failed?: string }[] = [];
 for (const { name, run } of tests) {
   begin();
@@ -44,6 +131,10 @@ for (const { name, run } of tests) {
   } catch (err) {
     results.push({ name, failed: err instanceof Error ? (err.stack ?? err.message) : String(err) });
   }
-  document.querySelectorAll(".scrim").forEach((left) => left.remove());
+  // A sheet still open would keep the page behind it out of reach.
+  for (const left of document.querySelectorAll(".scrim")) {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    left.remove();
+  }
 }
 await fetch("/results", { method: "POST", body: JSON.stringify(results) });

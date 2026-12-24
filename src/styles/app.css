@@ -83,6 +83,7 @@ button {
   width: 100%;
 }
 .btn.danger,
+.btn.armed,
 .small-btn.danger,
 .small-btn.armed,
 .link-btn.armed {

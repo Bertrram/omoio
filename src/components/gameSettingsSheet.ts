@@ -9,7 +9,7 @@ import {
   type Picture,
 } from "../api";
 import { segmented } from "./place";
-import { row, toggle, value } from "./settingRow";
+import { asksFirst, row, toggle, value } from "./settingRow";
 import { openSheet } from "./sheet";
 
 export const GROUP_TITLES: Record<string, string> = {
@@ -371,7 +371,7 @@ export async function openGameSettings(
   const reset = document.createElement("button");
   reset.className = "btn ghost";
   reset.textContent = "Reset all";
-  reset.onclick = () => keep({}, "Couldn't reset these settings.");
+  asksFirst(reset, "Put every setting back?", "Resetting…", () => keep({}, "Couldn't reset these settings."));
   const cancel = document.createElement("button");
   cancel.className = "btn ghost";
   cancel.textContent = "Cancel";
@@ -379,13 +379,14 @@ export async function openGameSettings(
   const save = document.createElement("button");
   save.className = "btn solid";
   save.textContent = "Save";
-  save.onclick = () => keep(chosen, "Couldn't save these settings.");
+  save.onclick = () => void keep(chosen, "Couldn't save these settings.").catch(() => {});
 
   const failed = document.createElement("div");
   failed.className = "note gone";
   failed.setAttribute("role", "alert");
 
-  /// The sheet stays open with what was picked in it when it can't be saved.
+  /// The sheet stays open with what was picked in it when it can't be saved,
+  /// and says why before this fails.
   async function keep(settings: Record<string, string>, otherwise: string) {
     save.disabled = reset.disabled = true;
     failed.classList.add("gone");
@@ -400,7 +401,7 @@ export async function openGameSettings(
       failed.textContent = typeof err === "string" ? err : otherwise;
       failed.classList.remove("gone");
       save.disabled = reset.disabled = false;
-      return;
+      throw err;
     }
     onSaved();
     close();
