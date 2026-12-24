@@ -792,14 +792,19 @@ pub fn fixed_name(id: u16, variant: u16) -> Option<&'static str> {
 
 /// The name of a figure Omoio had made that the emulator's list can't name:
 /// one of those above, a special edition, a Sensei in another form, a
-/// Creation Crystal, which no list has, or one lent for a duel.
+/// Creation Crystal, which no list has, one lent for a duel, or a plain one
+/// made on RPCS3 or Cemu as 0x0000, which Dolphin lists only with the toy's
+/// own variant.
 pub fn unlisted_name(id: u16, variant: u16) -> Option<String> {
     fixed_name(id, variant)
         .or_else(|| editions::name(id, variant))
         .or_else(|| imaginators::sensei_variant(id, variant))
         .map(str::to_string)
         .or_else(|| imaginators::crystal(id, variant).map(Crystal::name))
-        .or_else(|| loan::plain_toy(id, variant))
+        .or_else(|| {
+            let own = plain_variant(id).filter(|_| variant == 0x0000);
+            loan::plain_toy(id, own.unwrap_or(variant))
+        })
 }
 
 /// A character as the menu lists it, with where it belongs.
@@ -1557,6 +1562,10 @@ mod tests {
         assert_eq!(unlisted_name(1013, 0x2000).as_deref(), Some("Rattle Shake (Bottom)"));
         assert_eq!(unlisted_name(112, 0x1206).as_deref(), Some("Tree Rex"));
         assert_eq!(unlisted_name(112, 0x2000), None);
+        // Tree Rex and Pop Fizz as RPCS3 and Cemu make them.
+        assert_eq!(unlisted_name(112, 0x0000).as_deref(), Some("Tree Rex"));
+        assert_eq!(unlisted_name(108, 0x0000).as_deref(), Some("Pop Fizz"));
+        assert_eq!(unlisted_name(999, 0x0000), None);
         assert_eq!(unlisted_name(999, 0x2000), None);
     }
 
