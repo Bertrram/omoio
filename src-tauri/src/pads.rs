@@ -886,19 +886,47 @@ pub fn can_pass(player: &Player) -> bool {
 /// `None` for a pad gilrs does not have plugged in, or one whose ids it does
 /// not know.
 pub fn usb_ids(device: &str) -> Option<(u16, u16, usize)> {
-    usb_ids_counting(device, |a, b| a == b)
+    watch();
+    let seen = seen().lock().unwrap();
+    ids_before(&with_ids(seen.as_ref()?), device, |a, b| a == b)
+}
+
+fn with_ids(seen: &[Seen]) -> Vec<(&str, Option<(u16, u16)>)> {
+    seen.iter().map(|s| (s.pad.device.as_str(), s.vendor.zip(s.product))).collect()
 }
 
 /// `usb_ids`, counting the pads before it that `same` takes, by their
 /// vendor and product ids, for one of a kind with it. For an emulator that
 /// numbers pads by something two models can share, as Dolphin numbers them
-/// by the name SDL gives them.
+/// by the name SDL gives them. Those SDL doesn't have are left out
+/// (`without_idle_adapters`).
 pub fn usb_ids_counting(device: &str, same: impl Fn((u16, u16), (u16, u16)) -> bool) -> Option<(u16, u16, usize)> {
     watch();
     let seen = seen().lock().unwrap();
-    let listed: Vec<(&str, Option<(u16, u16)>)> =
-        seen.as_ref()?.iter().map(|s| (s.pad.device.as_str(), s.vendor.zip(s.product))).collect();
+    let mut listed = with_ids(seen.as_ref()?);
+    without_idle_adapters(&mut listed, device, |nth| {
+        crate::sony_pad::heard(DS4_ADAPTER, nth).is_some_and(|heard| heard.at.elapsed() < FRESH)
+    });
     ids_before(&listed, device, same)
+}
+
+/// Sony's wireless adapter for the DualShock 4 (`USB_PRODUCT_SONY_DS4_DONGLE`,
+/// SDL's src/joystick/usb_ids.h).
+const DS4_ADAPTER: u16 = 0x0BA0;
+
+/// Takes the ids off each of Sony's adapters with no pad on it, but for
+/// `device` itself, so it isn't counted. Windows and gilrs list the adapter all
+/// the same, while SDL has it as a pad only once one is connected through it
+/// (`HIDAPI_DriverPS4_InitDevice`, "Not yet connected", and
+/// `HIDAPI_DriverPS4_UpdateDevice`, src/joystick/hidapi/SDL_hidapi_ps4.c,
+/// release-3.4.0). `has_pad` is asked by how many adapters come before it.
+fn without_idle_adapters(listed: &mut [(&str, Option<(u16, u16)>)], device: &str, has_pad: impl Fn(usize) -> bool) {
+    let adapters = listed.iter_mut().filter(|(_, ids)| *ids == Some((SONY, DS4_ADAPTER)));
+    for (nth, (name, ids)) in adapters.enumerate() {
+        if *name != device && !has_pad(nth) {
+            *ids = None;
+        }
+    }
 }
 
 /// `usb_ids_counting` among the pads `listed`, with their ids, in the order
@@ -983,6 +1011,23 @@ mod tests {
         assert_eq!(ids_before(&listed, "DualSense Wireless Controller 0", maker), Some((SONY, 0x0CE6, 2)));
         assert_eq!(ids_before(&listed, "Mystery Pad 0", model), None, "no ids");
         assert_eq!(ids_before(&listed, "Unplugged 0", model), None);
+    }
+
+    #[test]
+    fn an_adapter_with_no_pad_on_it_isnt_counted() {
+        let before = |device: &str, has_pad: fn(usize) -> bool| {
+            let mut listed = [
+                ("PS4 Controller 0", Some((SONY, DS4_ADAPTER))),
+                ("PS4 Controller 1", Some((SONY, DS4_ADAPTER))),
+                ("PS4 Controller 2", Some((SONY, 0x05C4))),
+            ];
+            without_idle_adapters(&mut listed, device, has_pad);
+            ids_before(&listed, device, |a, b| a.0 == b.0).unwrap().2
+        };
+        assert_eq!(before("PS4 Controller 2", |_| false), 0, "SDL has only the pad on the cable");
+        assert_eq!(before("PS4 Controller 2", |nth| nth == 1), 1);
+        assert_eq!(before("PS4 Controller 2", |_| true), 2);
+        assert_eq!(before("PS4 Controller 1", |_| false), 0, "a player's own adapter keeps its name");
     }
 
     #[test]
