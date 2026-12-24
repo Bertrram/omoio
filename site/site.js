@@ -139,10 +139,15 @@ function startFriendLoop() {
     button.setAttribute("aria-label", paused ? "Play the video" : "Pause the video");
     if (play && !videos.length) load();
     const ready = videos.length > 0 && videos.every((video) => video.isConnected);
-    for (const video of videos) {
-      if (play && ready) video.play().catch(() => {});
-      else video.pause();
+    if (!play || !ready) {
+      for (const video of videos) video.pause();
+      return;
     }
+    // One can be a moment behind the other in starting, so the friend catches up.
+    Promise.all(videos.map((video) => video.play())).then(() => {
+      const [host, friend] = videos;
+      if (Math.abs(host.currentTime - friend.currentTime) > 0.05) friend.currentTime = host.currentTime;
+    }).catch(() => {});
   }
 
   button.hidden = false;

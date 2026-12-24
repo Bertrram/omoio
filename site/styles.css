@@ -9,6 +9,7 @@
   --surface-hover: #e6ecfb;
   --brand: #126bfc;
   --brand-hover: #0b5ce6;
+  --brand-text: #126bfc;
   --on-brand: #ffffff;
   --header: rgba(251, 252, 255, 0.82);
   --glass: rgba(6, 9, 14, 0.62);
@@ -45,6 +46,7 @@
     --surface: #121a2e;
     --surface-hover: #182239;
     --brand-hover: #2a7bff;
+    --brand-text: #4c8fff;
     --header: rgba(11, 15, 28, 0.8);
     --shadow: 0 0 0;
     --tint: rgba(42, 123, 255, 0.16);
@@ -535,7 +537,7 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 .versions tbody tr { border-top: 1px solid var(--line); }
 .versions tbody th { width: 20%; font-weight: 600; color: var(--ink); }
 .versions td:nth-child(2) { width: 34%; }
-.versions td strong { display: block; font-weight: 600; color: var(--brand); }
+.versions td strong { display: block; font-weight: 600; color: var(--brand-text); }
 
 .plan-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 24px; }
 .plan h3, .feature .plan-columns h3 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); font: 600 17px/1.4 var(--sans); color: var(--ink); }
