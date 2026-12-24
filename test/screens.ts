@@ -15,6 +15,7 @@ import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
 import { renderHomebrew } from "../src/views/homebrew";
+import { renderLibrary } from "../src/views/library";
 import { renderUpdates } from "../src/views/updates";
 
 const tests: { name: string; run: () => Promise<void> }[] = [];
@@ -344,6 +345,19 @@ test("A package being installed is still shown after its page was left", async (
   const after = onScreen((await renderHomebrew()).content);
   check(after.textContent!.includes("That package is damaged."), "the reason is lost");
   check(!buttonSaying("Install a package", after).disabled, "it can be tried again");
+});
+
+test("A notice over the library can be closed, but not the one with Stop", async () => {
+  store.setGames([]);
+  store.setNotice("Couldn't finish setting up.");
+  const page = onScreen(renderLibrary().content);
+  check(page.querySelector(".notice")!.getAttribute("role") === "status", "it is read out");
+  buttonSaying("Close", page).click();
+  check(store.get().notice === null && !renderLibrary().content.querySelector(".notice"), "it is gone");
+  store.setStartingNotice("Preparing the game.", "A game");
+  const starting = onScreen(renderLibrary().content);
+  check(![...starting.querySelectorAll("button")].some((each) => each.textContent === "Close"), "Stop can't be closed away");
+  store.setNotice(null);
 });
 
 const results: { name: string; failed?: string }[] = [];
