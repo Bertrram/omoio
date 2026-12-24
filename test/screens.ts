@@ -157,16 +157,28 @@ test("A button that couldn't be saved says why on the page drawn after it", asyn
   check(again.textContent!.includes("The settings file is read-only."), "the reason is on it");
 });
 
-test("Game updates is drawn again once the list is there", async () => {
+test("Game updates follows the list, also when its page was drawn again meanwhile", async () => {
+  let fail = (_: string) => {};
+  let done = (_: number) => {};
+  let have = false;
   store.setView("updates");
-  answer("pending_updates", () => [false, []]);
-  answer("refresh_compatibility", () => 1);
-  const page = onScreen((await renderUpdates()).content);
-  let drawn = -1;
-  const stop = store.subscribe(() => drawn++);
-  buttonSaying("Get the list", page).click();
-  await until(() => drawn > 0, "the page being drawn again");
-  stop();
+  answer("pending_updates", () => [have, []]);
+  answer("refresh_compatibility", () => new Promise((yes, no) => ([done, fail] = [yes, no])));
+  const draw = async () => onScreen((await renderUpdates()).content);
+  buttonSaying("Get the list", await draw()).click();
+  check(buttonSaying("Getting…", await draw()).disabled, "the page drawn meanwhile says it is on its way");
+
+  let before = store.redraws;
+  fail("offline");
+  await until(() => store.redraws > before, "the page being drawn again after a failure");
+  buttonSaying("Couldn't get it. Try again", await draw()).click();
+  await draw();
+
+  before = store.redraws;
+  have = true;
+  done(1);
+  await until(() => store.redraws > before, "the page being drawn again");
+  check((await draw()).textContent!.includes("Everything is up to date"), "the updates are on it");
   store.setView("library");
 });
 
