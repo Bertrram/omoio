@@ -1377,6 +1377,20 @@ fn answers(menu_up: bool, waiting: bool, in_front: bool) -> bool {
 /// the player went to stays there.
 const JUST_IN_FRONT: Duration = Duration::from_millis(300);
 
+/// How long no window at all has had the front before that counts as the
+/// game's, as `session::front_is_ours` has it: Windows gives the front to
+/// nobody for a moment on the way to another program too.
+const STILL_NOBODY: Duration = Duration::from_millis(50);
+
+/// Whose window is in front.
+#[derive(Clone, Copy, PartialEq)]
+enum Front {
+    /// Omoio's or the game's.
+    Ours,
+    Nobody,
+    Other,
+}
+
 /// The menu's button on the pads, from look to look.
 #[derive(Default)]
 struct PadButton {
@@ -1386,37 +1400,58 @@ struct PadButton {
     settled: bool,
     /// When Omoio or the game was last seen in front.
     in_front_at: Option<Instant>,
+    /// Since when no window has had the front.
+    nobody_since: Option<Instant>,
+    /// A press was left alone since the game last had the front. A player in
+    /// another game presses the same button all evening, and one line in the
+    /// log says it.
+    said: bool,
 }
 
 #[derive(Debug, PartialEq)]
 enum Press {
     Nothing,
     Answer,
-    /// Heard, but another program had the front.
+    /// Heard, but the game didn't have the front. Said once until it does.
     LeftAlone,
 }
 
 impl PadButton {
-    /// `menu_up` answers a press from anywhere, as `answers` has it.
-    fn look(&mut self, now: Instant, down: bool, in_front: bool, menu_up: bool) -> Press {
-        if in_front {
+    /// `menu_up` answers a press from anywhere, as `answers` has it. It waits
+    /// for the main thread, so it is asked only when the answer matters.
+    fn look(&mut self, now: Instant, down: bool, front: Front, menu_up: impl FnOnce() -> bool) -> Press {
+        self.nobody_since = (front == Front::Nobody).then(|| self.nobody_since.unwrap_or(now));
+        let still_nobody = self.nobody_since.is_some_and(|since| now.duration_since(since) >= STILL_NOBODY);
+        if front == Front::Ours || still_nobody {
             self.in_front_at = Some(now);
+            self.said = false;
         }
         if !down {
             let missed = self.since.take().is_some() && !self.settled;
             self.settled = false;
-            return if missed { Press::LeftAlone } else { Press::Nothing };
+            return if missed { self.left_alone() } else { Press::Nothing };
         }
         let since = *self.since.get_or_insert(now);
         if self.settled {
             return Press::Nothing;
         }
         let lately = self.in_front_at.is_some_and(|at| now.duration_since(at) <= JUST_IN_FRONT);
-        self.settled = menu_up || lately || now.duration_since(since) >= JUST_IN_FRONT;
-        match (self.settled, menu_up || lately) {
-            (true, true) => Press::Answer,
-            (true, false) => Press::LeftAlone,
-            _ => Press::Nothing,
+        if lately || menu_up() {
+            self.settled = true;
+            return Press::Answer;
+        }
+        if now.duration_since(since) >= JUST_IN_FRONT {
+            self.settled = true;
+            return self.left_alone();
+        }
+        Press::Nothing
+    }
+
+    fn left_alone(&mut self) -> Press {
+        if std::mem::replace(&mut self.said, true) {
+            Press::Nothing
+        } else {
+            Press::LeftAlone
         }
     }
 }
@@ -1436,19 +1471,18 @@ const USES_THE_BUTTON: [&str; 6] = [
 /// Says in Omoio's log that the menu's button was heard and why it did
 /// nothing, as "only works sometimes" was all a player could tell (dodatra,
 /// Discord, 22 December 2026). Off this thread, as looking through every
-/// process takes a moment.
-fn note_left_alone() {
-    use crate::backends::rpcs3::overlay;
-    let front = overlay::process_of(overlay::front());
+/// process takes a moment. `front` is the window in front, 0 for none.
+fn note_left_alone(front: isize) {
+    let owner = crate::backends::rpcs3::overlay::process_of(front);
     std::thread::spawn(move || {
         let running = crate::pads::processes();
-        let named = running.iter().find(|(pid, _)| *pid == front).and_then(|(_, name)| {
+        let named = running.iter().find(|(pid, _)| *pid == owner).and_then(|(_, name)| {
             USES_THE_BUTTON.iter().find(|known| name.eq_ignore_ascii_case(known))
         });
+        let who = if front == 0 { "no window" } else { named.copied().unwrap_or("another program") };
         let steam = if crate::pads::has_steam(&running) { "open" } else { "not open" };
         crate::omoio_log::line(&format!(
-            "portal: the menu button was pressed but {} was in front; Steam is {steam}",
-            named.copied().unwrap_or("another program")
+            "portal: the menu button was pressed but {who} was in front; Steam is {steam}"
         ));
     });
 }
@@ -1463,6 +1497,7 @@ fn note_left_alone() {
 /// is theirs too (`coop::button`), so there it is listened for whatever the
 /// game is.
 pub fn watch(app: AppHandle, pid: u32) {
+    use crate::backends::rpcs3::overlay;
     std::thread::spawn(move || {
         let mut pad_button = PadButton::default();
         let mut wanted = button(&app);
@@ -1502,7 +1537,7 @@ pub fn watch(app: AppHandle, pid: u32) {
             // program or to Big Picture meanwhile meets it once they are back
             // in the game.
             let may_open = || answers(false, session.is_hidden(), crate::session::front_is_ours(pid));
-            if toy && session.window().is_some() && !showing(&app) && crate::runs::asked_for(&playing.title_id) && may_open() {
+            if toy && session.window().is_some() && crate::runs::asked_for(&playing.title_id) && !showing(&app) && may_open() {
                 // A look after the window comes, so it has the front first.
                 std::thread::sleep(Duration::from_secs(1));
                 if !may_open() {
@@ -1524,10 +1559,15 @@ pub fn watch(app: AppHandle, pid: u32) {
             // over Omoio or the game, never over a program the player went
             // to. It closes the menu from anywhere, since the menu stays
             // drawn over the screen.
-            let in_front = crate::backends::rpcs3::overlay::front_belongs_to(&[std::process::id(), pid]);
-            let press = pad_button.look(Instant::now(), pressing.is_some(), in_front, showing(&app));
+            let window = overlay::front();
+            let front = match overlay::process_of(window) {
+                _ if window == 0 => Front::Nobody,
+                owner if owner == pid || owner == std::process::id() => Front::Ours,
+                _ => Front::Other,
+            };
+            let press = pad_button.look(Instant::now(), pressing.is_some(), front, || showing(&app));
             if press == Press::LeftAlone {
-                note_left_alone();
+                note_left_alone(window);
             }
             let by_pad = press == Press::Answer && answers(showing(&app), session.is_hidden(), true);
             let by_key = ((key && omoio_or_game_in_front(session.window()))
@@ -1570,6 +1610,7 @@ pub fn watch(app: AppHandle, pid: u32) {
 
 #[cfg(test)]
 mod tests {
+    use super::Front::{Nobody, Other, Ours};
     use super::*;
 
     /// As Dolphin has a figure on the portal: nobody else opens its file.
@@ -1619,12 +1660,12 @@ mod tests {
     }
 
     /// The presses a run of looks makes, each `(ms, down, in front)`.
-    fn presses(looks: &[(u64, bool, bool)]) -> Vec<Press> {
+    fn presses(looks: &[(u64, bool, Front)]) -> Vec<Press> {
         let start = Instant::now();
         let mut button = PadButton::default();
         looks
             .iter()
-            .map(|&(ms, down, in_front)| button.look(start + Duration::from_millis(ms), down, in_front, false))
+            .map(|&(ms, down, front)| button.look(start + Duration::from_millis(ms), down, front, || false))
             .filter(|press| *press != Press::Nothing)
             .collect()
     }
@@ -1632,27 +1673,51 @@ mod tests {
     #[test]
     fn a_press_counts_though_another_window_took_the_front_with_it() {
         // The front lost just before the press is seen.
-        assert_eq!(presses(&[(0, false, true), (20, false, false), (50, true, false), (70, false, false)]), [Press::Answer]);
+        assert_eq!(presses(&[(0, false, Ours), (20, false, Other), (50, true, Other), (70, false, Other)]), [Press::Answer]);
         // Back in front while it is held.
-        assert_eq!(presses(&[(0, true, false), (100, true, false), (200, true, true)]), [Press::Answer]);
+        assert_eq!(presses(&[(0, true, Other), (100, true, Other), (200, true, Ours)]), [Press::Answer]);
+    }
+
+    #[test]
+    fn a_press_counts_while_no_window_has_the_front() {
+        assert_eq!(presses(&[(0, false, Ours), (20, false, Nobody), (2_000, true, Nobody), (2_020, false, Nobody)]), [Press::Answer]);
+        // Nobody for a moment on the way from one other program to the next.
+        assert_eq!(presses(&[(0, false, Other), (20, true, Nobody), (40, false, Other)]), [Press::LeftAlone]);
     }
 
     #[test]
     fn a_press_in_another_program_is_left_alone_and_said_once() {
-        let held = [(0, false, true), (2_000, true, false), (2_200, true, false), (2_400, true, false), (2_500, true, true)];
+        let held = [(0, false, Ours), (2_000, true, Other), (2_200, true, Other), (2_400, true, Other), (2_500, true, Ours)];
         assert_eq!(presses(&held), [Press::LeftAlone]);
-        assert_eq!(presses(&[(0, false, true), (2_000, true, false), (2_050, false, false)]), [Press::LeftAlone]);
+        let mut away = vec![(0, false, Ours), (2_000, true, Other), (2_050, false, Other)];
+        assert_eq!(presses(&away), [Press::LeftAlone]);
+        // Playing something else with the same button.
+        away.extend([(3_000, true, Other), (3_050, false, Other), (4_000, true, Other), (4_400, true, Other), (4_420, false, Other)]);
+        assert_eq!(presses(&away), [Press::LeftAlone]);
+        // Back in the game and away again.
+        away.extend([(5_000, false, Ours), (7_000, true, Other), (7_050, false, Other)]);
+        assert_eq!(presses(&away), [Press::LeftAlone, Press::LeftAlone]);
     }
 
     #[test]
     fn one_held_press_answers_once_and_the_next_answers_again() {
-        let looks = [(0, true, true), (20, true, true), (900, true, true), (920, false, true), (940, true, true)];
+        let looks = [(0, true, Ours), (20, true, Ours), (900, true, Ours), (920, false, Ours), (940, true, Ours)];
         assert_eq!(presses(&looks), [Press::Answer, Press::Answer]);
     }
 
     #[test]
     fn a_menu_that_is_up_hears_its_button_from_anywhere() {
-        assert_eq!(PadButton::default().look(Instant::now(), true, false, true), Press::Answer);
+        assert_eq!(PadButton::default().look(Instant::now(), true, Other, || true), Press::Answer);
+    }
+
+    #[test]
+    fn the_menu_is_asked_about_only_for_a_press_not_answered_yet() {
+        let mut button = PadButton::default();
+        let now = Instant::now();
+        let unasked = || -> bool { panic!("waits for the main thread") };
+        assert_eq!(button.look(now, false, Other, unasked), Press::Nothing);
+        assert_eq!(button.look(now, true, Ours, unasked), Press::Answer);
+        assert_eq!(button.look(now, true, Other, unasked), Press::Nothing);
     }
 
     #[test]
