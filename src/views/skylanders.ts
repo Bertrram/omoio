@@ -358,7 +358,7 @@ function details(entry: Entry): HTMLElement[] {
     }
     works.append(pill);
   }
-  body.append(node("h3", "", nintendo ? "Works in, on the Wii U only" : "Works in"), works);
+  body.append(node("h3", "", nintendo ? "Works in, on the Wii U and Wii only" : "Works in"), works);
   return [top, body];
 }
 

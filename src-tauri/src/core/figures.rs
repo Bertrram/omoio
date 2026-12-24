@@ -893,7 +893,7 @@ fn offer(character: Character) -> Offer {
 
 /// The characters `game` reads on `console`, each with its element and
 /// kind. Every one when the game isn't known, but for Nintendo's figures
-/// away from the Wii U. A figure made from an offer carries the game's own
+/// away from the Wii U and the Wii. A figure made from an offer carries the game's own
 /// variant, so a trap Cemu lists wrongly is made right.
 ///
 /// Imaginators also gets every Creation Crystal, which no emulator's list
@@ -913,6 +913,7 @@ pub fn offers(characters: Vec<Character>, game: Option<Game>, console: Console) 
         .filter(|c| game.is_none_or(|game| reads(game, c.id, c.variant)))
         .filter(|c| vehicles::plays_on(console, c.id))
         .filter(|c| !turned_away || (imaginators::sensei(c.id).is_none() && kind(c.id) != Kind::Crystal))
+        .filter(|c| console != Console::Wii || !editions::not_in_racing(c.id, c.variant))
         .map(|character| {
             let name = named(&character.name);
             let variant = game_variant(&name, character.id, character.variant);
@@ -1361,6 +1362,21 @@ mod tests {
     }
 
     #[test]
+    fn racing_leaves_out_the_tablets_figures() {
+        let list = vec![
+            Character { name: "Hot Streak".into(), id: 3224, variant: 0x4000 },
+            Character { name: "Hot Streak (Instant)".into(), id: 3224, variant: 0x450F },
+            Character { name: "Hot Streak (Event Exclusive)".into(), id: 3224, variant: 0x4004 },
+            Character { name: "Hot Streak (Golden)".into(), id: 3224, variant: 0x441E },
+        ];
+        let made = |console| -> Vec<u16> {
+            offers(list.clone(), Some(Game::SuperChargers), console).iter().map(|o| o.character.variant).collect()
+        };
+        assert_eq!(made(Console::Wii), [0x4000, 0x441E]);
+        assert_eq!(made(Console::Ps3).len(), 4);
+    }
+
+    #[test]
     fn the_other_skylanders_games_have_no_portal_menu_yet() {
         assert!(has_portal_menu(Console::Wii, "Skylanders Giants"));
         assert!(!has_portal_menu(Console::Wii, "Skylanders SWAP Force"));
@@ -1536,7 +1552,7 @@ mod tests {
     }
 
     #[test]
-    fn nintendos_figures_are_offered_on_the_wii_u_only() {
+    fn nintendos_figures_are_offered_on_nintendos_consoles_only() {
         let list = vec![
             Character { name: "Hammer Slam Bowser (Nintendo Only)".into(), id: 3424, variant: 0 },
             Character { name: "Dark Turbo Charge Donkey Kong (Nintendo Only)".into(), id: 3423, variant: 0x4502 },
@@ -1551,6 +1567,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(names(Console::Ps3), ["Spitfire"]);
+        assert_eq!(names(Console::Wii), names(Console::WiiU), "SuperChargers Racing takes them too");
         assert_eq!(
             names(Console::WiiU),
             [

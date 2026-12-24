@@ -18,6 +18,7 @@ import {
   notePair,
   onCommunityProgress,
   onPortalMenu,
+  playingGame,
   portalClear,
   portalCreate,
   onPortalGuests,
@@ -335,6 +336,9 @@ const root = document.getElementById("portal")!;
 
 /// The game running, which decides the order of the tabs.
 let game: SkylandersGame | null = null;
+/// Whether the game is SuperChargers Racing, the game SuperChargers is on
+/// the Wii.
+let racing = false;
 let shown = false;
 let asking = false;
 let onPortal: string[] = [];
@@ -1229,6 +1233,18 @@ function doesInSuperChargers(entry: Entry): string[] {
   return words ? [words] : [];
 }
 
+/// What a trophy or a trap does in SuperChargers Racing, which has no story,
+/// Academy or Skystones, and where three of the trophies' villains are
+/// others, so none are named. Its Kaos Trophy does what it does in
+/// SuperChargers (the Skylanders wiki's "Trap", revision 170825, and
+/// "Trophies", revision 157833).
+function doesInRacing(entry: Entry): string[] {
+  const kind = entry.offer?.kind ?? entry.figure?.kind;
+  if (kind === "trap") return ["Gives your vehicle a boost"];
+  if (kind !== "trophy") return [];
+  return terrainOf(entry) ? ["Opens a new tour with two more tracks"] : doesInSuperChargers(entry);
+}
+
 /// What a piece from an earlier game does in SuperChargers. A magic item and
 /// an adventure pack's pieces each add a Legendary Treasure to Skylanders
 /// Academy (Activision's "Characters and Magic Items Issues FAQ", question
@@ -1271,7 +1287,7 @@ function doesInImaginators(entry: Entry): string[] {
 /// What an older piece does in the game running, in the games where it does
 /// something else than in its own.
 const NOTES: Partial<Record<SkylandersGame, (entry: Entry) => string[]>> = {
-  superchargers: doesInSuperChargers,
+  superchargers: (entry) => (racing ? doesInRacing(entry) : doesInSuperChargers(entry)),
   imaginators: doesInImaginators,
 };
 
@@ -3584,6 +3600,7 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
+    racing = game === "superchargers" && (await playingGame().catch(() => null))?.console === "wii";
     await modes.load();
     made = await portalMadeFigures().catch(() => null);
     await skipHeld();

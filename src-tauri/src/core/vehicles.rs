@@ -63,8 +63,8 @@ pub const VEHICLES: [Vehicle; 20] = [
 ];
 
 /// Clown Cruiser, Barrel Blaster, Turbo Charge Donkey Kong and Hammer Slam
-/// Bowser, which work on Nintendo's consoles only: in the Wii U version, and
-/// never on a PlayStation (Activision's "Bowser and Donkey Kong FAQ" and its
+/// Bowser, which work on Nintendo's consoles only: in the Wii U version and in
+/// the Wii's SuperChargers Racing, and never on a PlayStation (Activision's "Bowser and Donkey Kong FAQ" and its
 /// toy compatibility table, read through the Wayback Machine 7 October
 /// 2026). Cemu's list ends their names with "(Nintendo Only)"; RPCS3's has
 /// them, so named, commented out (`skylander_dialog.cpp`, c05832b7).
@@ -75,9 +75,9 @@ pub fn nintendo_only(id: u16) -> bool {
 }
 
 /// Whether a figure works in a game on `console`. Every one does but
-/// Nintendo's four, which work on the Wii U only.
+/// Nintendo's four, which work on the Wii U and the Wii.
 pub fn plays_on(console: Console, id: u16) -> bool {
-    console == Console::WiiU || !nintendo_only(id)
+    matches!(console, Console::WiiU | Console::Wii) || !nintendo_only(id)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -251,9 +251,9 @@ mod tests {
     }
 
     #[test]
-    fn nintendos_figures_play_on_the_wii_u_only() {
+    fn nintendos_figures_play_on_nintendos_consoles_only() {
         for id in NINTENDO_ONLY {
-            assert!(plays_on(Console::WiiU, id), "{id}");
+            assert!(plays_on(Console::WiiU, id) && plays_on(Console::Wii, id), "{id}");
             assert!(!plays_on(Console::Ps3, id), "{id}");
             assert!(partner(id).is_some_and(nintendo_only), "{id} and its partner");
         }

@@ -2982,7 +2982,7 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
 /// The user's figure files, the ones used lately first. With `playable`, only
 /// those the running game reads, for the portal menu: a figure from a later
 /// game does nothing in an earlier one, and Nintendo's SuperChargers figures
-/// do nothing away from the Wii U. A file the user brought is kept whatever
+/// do nothing away from the Wii U and the Wii. A file the user brought is kept whatever
 /// it is, so none of their own go missing, except a Creation Crystal, which
 /// only Imaginators has a place for.
 #[tauri::command]
