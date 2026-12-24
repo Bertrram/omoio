@@ -84,8 +84,13 @@ impl InstallState {
     /// What closing Omoio now would cut off part way, if anything, in words
     /// that follow "Omoio is".
     fn busy(&self, copying: Option<&'static str>) -> Option<String> {
+        // Before the installs, since each of its packages is one.
+        if self.updating.load(Ordering::Relaxed) {
+            return Some("updating a game".to_string());
+        }
+        // The emulator itself, or something put into it.
         if let Some(emulator) = self.installing.lock().unwrap().first() {
-            return Some(format!("updating {emulator}"));
+            return Some(format!("busy with an install or update in {emulator}"));
         }
         if copying.is_some() {
             return Some("getting figure pictures".to_string());
@@ -93,10 +98,7 @@ impl InstallState {
         if self.importing.load(Ordering::Relaxed) {
             return Some("importing a game".to_string());
         }
-        if self.is_moving_saves() {
-            return Some("copying saves".to_string());
-        }
-        self.updating.load(Ordering::Relaxed).then(|| "updating a game".to_string())
+        self.is_moving_saves().then(|| "copying saves".to_string())
     }
 
     pub fn is_moving_saves(&self) -> bool {
@@ -3768,7 +3770,10 @@ mod tests {
         assert_eq!(state.busy(None).as_deref(), Some("importing a game"));
         assert_eq!(state.busy(Some("Cemu")).as_deref(), Some("getting figure pictures"));
         let installing = state.begin_install(&rpcs3::Rpcs3).unwrap();
-        assert_eq!(state.busy(None).as_deref(), Some("updating RPCS3"));
+        assert_eq!(state.busy(None).as_deref(), Some("busy with an install or update in RPCS3"));
+        let updating = Marked::begin(&state.updating).unwrap();
+        assert_eq!(state.busy(None).as_deref(), Some("updating a game"));
+        drop(updating);
         assert!(state.free(&rpcs3::Rpcs3).is_err() && state.free(&crate::backends::cemu::Cemu).is_ok());
         drop((importing, installing));
         let moving = Marked::begin(&state.moving_saves).unwrap();
