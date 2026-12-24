@@ -179,20 +179,25 @@ pub fn lacks(console: Console, id: &str) -> bool {
 pub fn note(id: &str) -> Option<String> {
     let language = find(id)?;
     let lacking: Vec<Console> = Console::ALL.into_iter().filter(|&console| lacks(console, id)).collect();
-    let names: Vec<String> = lacking
-        .iter()
-        .enumerate()
-        .map(|(at, console)| format!("{} {}", if at == 0 { "The" } else { "the" }, console.short()))
-        .collect();
-    let consoles = match names.split_last()? {
-        (last, []) => last.clone(),
-        (last, before) => format!("{} and {last}", before.join(", ")),
-    };
-    let (have, their) = if lacking.len() == 1 { ("has", "its") } else { ("have", "their") };
     // A console without Brazil's Portuguese has no Portuguese at all, so the
     // sentence names the language without the bracket.
-    let spoken = language.name.split(" (").next().unwrap_or(language.name);
-    Some(format!("{consoles} {have} no {spoken}, so {their} games start in English."))
+    let spoken = match id {
+        "pt-pt" | "pt-br" => "Portuguese",
+        "zh-hant" | "zh-hans" => "Chinese",
+        _ => language.name,
+    };
+    // Whole sentences, one for each group there is, since other languages
+    // bend more than the names (src/languages).
+    Some(match lacking[..] {
+        [Console::GameCube] => format!("The GameCube has no {spoken}, so its games start in English."),
+        [Console::Wii, Console::GameCube] => {
+            format!("The Wii and the GameCube have no {spoken}, so their games start in English.")
+        }
+        [Console::WiiU, Console::Wii, Console::GameCube] => {
+            format!("The Wii U, the Wii and the GameCube have no {spoken}, so their games start in English.")
+        }
+        _ => return None,
+    })
 }
 
 /// One language as the setting lists it.
@@ -372,6 +377,10 @@ mod tests {
     fn the_list_carries_each_note() {
         let listed = choices();
         assert_eq!(listed.len(), LANGUAGES.len());
+        for language in &listed {
+            let lacking = Console::ALL.into_iter().any(|console| lacks(console, language.id));
+            assert_eq!(language.note.is_some(), lacking, "{}", language.id);
+        }
         assert_eq!(listed[0].name, "English (UK)");
         let danish = listed.iter().find(|choice| choice.id == "da").unwrap();
         assert_eq!(danish.note, note("da"));
