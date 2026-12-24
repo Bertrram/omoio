@@ -1,0 +1,57 @@
+name: Dolphin lab
+
+# Opens the official Dolphin without a game and reads its Skylanders Manager
+# with Omoio's own code. Never part of a release.
+on:
+  push:
+    branches: ["060-wii-portal-lab"]
+
+permissions: {}
+
+jobs:
+  list:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-run
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory lab-dolphin, lab-user/Config | Out-Null
+          curl.exe -fsSL -o lab-dolphin/d.7z https://dl.dolphin-emu.org/releases/2609a/dolphin-2609a-x64.7z
+          $hash = (Get-FileHash lab-dolphin/d.7z).Hash.ToLower()
+          if ($hash -ne "bbfd13bf9e6d2a4164a15c392b1f32a9b18150e5136746b388704608fbb60f76") { throw "wrong file $hash" }
+          7z x lab-dolphin/d.7z -olab-dolphin | Out-Null
+          "[Analytics]`nPermissionAsked = True`n[AutoUpdate]`nUpdateTrack =`n[Interface]`nLanguageCode = en`nUsePanicHandlers = False`n[EmulatedUSBDevices]`nEmulateSkylanderPortal = True" | Set-Content lab-user/Config/Dolphin.ini
+          $env:QT_QPA_PLATFORM = "windows:dialogs=none"
+          $exe = (Get-ChildItem lab-dolphin -Recurse -Filter Dolphin.exe).FullName
+          $dolphin = Start-Process $exe -ArgumentList "--user", (Resolve-Path lab-user).Path -PassThru
+          Start-Sleep 15
+          $dolphin.Refresh()
+          "Dolphin: $($dolphin.HasExited) '$($dolphin.MainWindowTitle)'"
+          $env:OMOIO_DOLPHIN_PID = $dolphin.Id
+          cargo test --manifest-path src-tauri/Cargo.toml whole_list_of_a_running_dolphin -- --ignored --nocapture
+          $code = $LASTEXITCODE
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $shot.Save("$PWD/lab.png")
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lab
+          path: lab.png
