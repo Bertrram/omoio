@@ -175,7 +175,10 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
     if std::fs::read(&path).is_ok_and(|bytes| fingerprint(&bytes) == READER_SHA256) {
         return Ok(path);
     }
-    let offline = |_| "Couldn't download the picture reader. Check the internet connection and try again.".to_string();
+    let offline = |why: reqwest::Error| {
+        crate::omoio_log::line(&format!("The picture reader didn't download: {}", why.without_url()));
+        "Couldn't download the picture reader. Check the internet connection and try again.".to_string()
+    };
     let bytes = crate::net::client()
         .get(READER_URL)
         .header("User-Agent", "Omoio")
@@ -487,6 +490,19 @@ fn why_it_failed(code: Option<i32>, said: &str) -> String {
     }
 }
 
+/// What a read came to, for Omoio's log: how many pictures, and the first of
+/// those the reader left out with its reason, `<name> <why>`. A player whose
+/// menu showed only the element for Snap Shot had a log that said nothing of
+/// it (October 2026).
+fn read_said(title_id: &str, written: usize, skipped: &[String]) -> String {
+    const NAMED: usize = 10;
+    let mut said = format!("Read {written} pictures from {title_id}, {} left out", skipped.len());
+    if !skipped.is_empty() {
+        said += &format!(": {}", skipped[..skipped.len().min(NAMED)].join("; "));
+    }
+    said
+}
+
 fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
@@ -506,6 +522,7 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
     *RUNNING.lock().unwrap() = Some(child);
 
     let mut written = 0;
+    let mut skipped = Vec::new();
     for line in out.map(BufReader::new).into_iter().flat_map(BufRead::lines).map_while(Result::ok) {
         if let Some((done, of)) = line.strip_prefix("progress ").and_then(|rest| rest.split_once(' ')) {
             let progress = Progress {
@@ -517,6 +534,8 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
             let _ = app.emit("figure-pictures", progress);
         } else if let Some(count) = line.strip_prefix("done ") {
             written = count.parse().unwrap_or(0);
+        } else if let Some(picture) = line.strip_prefix("skipped ") {
+            skipped.push(picture.to_string());
         }
     }
     let Some(mut child) = RUNNING.lock().unwrap().take() else {
@@ -531,6 +550,7 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         crate::omoio_log::line(&format!("The picture reader failed: {}", said.trim().replace(['\r', '\n'], " ")));
         return Err(why_it_failed(ended.and_then(|status| status.code()), &said));
     }
+    crate::omoio_log::line(&read_said(&game.title_id, written, &skipped));
     if READS_UPGRADES {
         crate::upgrades::note_none(game, &fresh);
     }
@@ -566,6 +586,15 @@ mod tests {
         assert_eq!(why_it_failed(Some(1), "\n"), plain);
         assert_eq!(why_it_failed(Some(101), "thread 'main' panicked at src\\main.rs:1:1:\nindex out of bounds"), plain);
         assert_eq!(why_it_failed(None, "words"), plain);
+    }
+
+    #[test]
+    fn pictures_left_out_are_named_in_the_log() {
+        assert_eq!(read_said("BLES02055", 90, &[]), "Read 90 pictures from BLES02055, 0 left out");
+        let skipped = vec!["462-3000 A picture in the game doesn't read.".to_string(); 30];
+        let said = read_said("BLES02055", 60, &skipped);
+        assert!(said.starts_with("Read 60 pictures from BLES02055, 30 left out: 462-3000 A picture"), "{said}");
+        assert_eq!(said.matches("462-3000").count(), 10, "only the first few");
     }
 
     #[test]
