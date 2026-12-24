@@ -945,8 +945,8 @@ fn seen(path: &Path) -> Option<String> {
         };
         if let Some(named) = named.filter(|_| !matches!(extension.as_str(), "wud" | "wux")) {
             return Some(format!(
-                "{what} a Wii U disc image under another name. Rename it so it ends in .{named}, then import it \
-                 again. Cemu also needs your own keys for it, which you add in Settings, under Emulators."
+                "{what} a Wii U disc image under another name. Rename the image so it ends in .{named}, then \
+                 import it again. Cemu also needs your own keys for it, which you add in Settings, under Emulators."
             ));
         }
         let console = crate::core::picked::other_console(&name, &head).or_else(|| {
