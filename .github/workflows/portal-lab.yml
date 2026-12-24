@@ -28,13 +28,13 @@ jobs:
       - run: npm run build
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       - run: cargo build --manifest-path src-tauri/Cargo.toml
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib portal
       - name: Keep Omoio and its tests for the stand-in
         run: |
           mkdir built
           copy src-tauri\target\debug\omoio.exe built\
-          copy (Get-ChildItem src-tauri\target\debug\deps\omoio_lib-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1) built\tests.exe
+          $made = cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format json | ConvertFrom-Json
+          copy ($made | Where-Object { $_.executable -and $_.profile.test }).executable built\tests.exe
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: built
