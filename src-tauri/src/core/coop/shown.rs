@@ -166,7 +166,7 @@ mod tests {
             let can: Vec<_> = games.into_iter().filter_map(|game| can_duel(console, game.name(), Way::Two, figures::has_portal_menu(console, game.name()))).collect();
             assert_eq!(can, there, "{console:?}");
         }
-        assert!(DUELS.iter().all(|&(console, game)| can_duel(console, game.name(), Way::Two, true).is_some()));
+        assert!(DUELS.iter().all(|&(console, game)| can_duel(console, game.name(), Way::Two, figures::has_portal_menu(console, game.name())).is_some()));
     }
 
     #[test]
