@@ -52,6 +52,9 @@ pub fn keep_own(covers: &Path, title_id: &str, picture: impl FnOnce() -> Option<
         return None;
     }
     let kept = covers.join(format!("{title_id}.png"));
+    // Two lists read at once would write the same part over each other.
+    static KEEPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = KEEPING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !kept.is_file() {
         let picture = picture()?;
         std::fs::create_dir_all(covers).ok()?;

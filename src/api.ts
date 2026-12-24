@@ -152,8 +152,17 @@ export interface Played {
   reason: string;
 }
 
-export function listGames(): Promise<Game[]> {
-  return invoke("list_games");
+let newestList: Promise<Game[]>;
+
+/// A list asked for before the newest one can be answered after it, so an
+/// older ask gets the newest answer too, and never puts an old list back.
+export async function listGames(): Promise<Game[]> {
+  let asked = (newestList = invoke<Game[]>("list_games"));
+  for (;;) {
+    const games = await asked;
+    if (asked === newestList) return games;
+    asked = newestList;
+  }
 }
 
 /// Set once when reading the library had to keep a copy of it, otherwise null.

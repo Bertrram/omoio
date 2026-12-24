@@ -170,7 +170,11 @@ async function coversPage(): Promise<HTMLElement[]> {
     store.setGames(await listGames());
   };
   field.onchange = async () => {
-    await setRawgKey(field.value.trim());
+    try {
+      await setRawgKey(field.value.trim());
+    } catch (err) {
+      return key.say(typeof err === "string" ? err : "Couldn't save the key.", field);
+    }
     if (settings.covers && field.value.trim()) await lookUp();
   };
   covers.right.append(

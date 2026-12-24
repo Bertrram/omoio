@@ -431,6 +431,7 @@ pub fn view(app: &AppHandle, title_id: &str, revision: Option<u16>) -> Packs {
 /// starts.
 pub fn set(app: &AppHandle, title_id: &str, revision: Option<u16>, change: &PackChange) -> Result<(), String> {
     let id = super::controllers::game_id(title_id).ok_or(GONE)?;
+    let _turn = own_file_turn();
     let files = load(app, id, revision)?;
     let text = match change.id.strip_prefix(mods::ID) {
         Some(path) => {
@@ -445,6 +446,13 @@ pub fn set(app: &AppHandle, title_id: &str, revision: Option<u16>, change: &Pack
         return Ok(());
     }
     save_own_file(app, id, &text)
+}
+
+/// Held from reading that file to writing it back, so a pack and a setting
+/// changed at the same moment never lose one another.
+pub(super) fn own_file_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The user's file for the game's whole id, which this and the game's

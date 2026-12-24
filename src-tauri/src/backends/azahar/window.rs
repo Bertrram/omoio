@@ -226,6 +226,26 @@ mod tests {
         assert!(!is_game_title("Some | program"));
     }
 
+    /// A game that ends while Omoio is minimised was never in Omoio's window,
+    /// so `tidy` has nothing to see it by.
+    #[test]
+    fn azahar_back_on_its_list_of_games_is_asked_to_close() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, PeekMessageW, MSG, PM_REMOVE, WINDOW_EX_STYLE, WS_POPUP,
+        };
+        let title = w!("Azahar 2127.1.1");
+        let list = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), title, WS_POPUP, 0, 0, 9, 9, None, None, None, None) };
+        let list = list.unwrap();
+        let backend = super::super::Azahar;
+        let asked = backend.close_after_game(std::process::id());
+        let mut message = MSG::default();
+        let told = unsafe { PeekMessageW(&mut message, Some(list), WM_CLOSE, WM_CLOSE, PM_REMOVE) }.as_bool();
+        let _ = unsafe { DestroyWindow(list) };
+        *super::told() = Told::default();
+        assert!(asked && told);
+    }
+
     /// Reads `AZAHAR_GAME` as an import does, unpacking a .cia first, starts
     /// it in the copy of Azahar at `AZAHAR_EXE`, pauses it, lets it carry on,
     /// pauses it again and closes it while it stands still. Azahar's log then

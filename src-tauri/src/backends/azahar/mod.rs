@@ -347,6 +347,10 @@ impl super::EmulatorBackend for Azahar {
         window::tidy(pid, game);
     }
 
+    fn close_after_game(&self, pid: u32) -> bool {
+        window::ask_to_close(pid)
+    }
+
     /// Azahar starts its log afresh each time, so one written since the start
     /// is this game's.
     fn refused_start(&self, app: &AppHandle, since: SystemTime) -> Option<String> {
