@@ -804,6 +804,10 @@ impl super::EmulatorBackend for Rpcs3 {
         controllers::unfound(app, title_id)
     }
 
+    fn made_layout_types(&self, app: &AppHandle, title_id: &str) -> Option<bool> {
+        controllers::keyboard_plays_on_rpcs3s_own(app, title_id)
+    }
+
     fn forget_layout(&self, app: &AppHandle, title_id: &str) -> Result<(), String> {
         controllers::forget(app, title_id)
     }

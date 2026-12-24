@@ -614,11 +614,13 @@ export async function renderController(): Promise<View> {
   head.className = "pad-top";
   const status = document.createElement("div");
   status.className = "pad-status";
-  status.textContent = !view.saved
-    ? "Nothing saved yet. Pressing Play sets up these four players."
-    : scope && !view.own
-      ? "This game uses the layout for every game. Changing a button gives it its own."
-      : "";
+  status.textContent = view.made_in
+    ? `This game uses a controller setup made in ${view.made_in}, not these players. Changing a button here gives it a layout of Omoio's.`
+    : !view.saved
+      ? "Nothing saved yet. Pressing Play sets up these four players."
+      : scope && !view.own
+        ? "This game uses the layout for every game. Changing a button gives it its own."
+        : "";
 
   const choices = document.createElement("div");
   choices.className = "row-actions";

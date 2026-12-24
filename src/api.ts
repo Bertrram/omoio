@@ -1170,6 +1170,9 @@ export interface ControllerView {
   /// pressing Play will set up.
   saved: boolean;
   own: boolean;
+  /// The emulator this game plays on a layout made in, in place of these
+  /// players.
+  made_in: string | null;
   /// Every place a layout covers.
   inputs: string[];
   consoles: ConsoleButtons[];

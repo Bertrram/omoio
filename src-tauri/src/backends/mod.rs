@@ -394,6 +394,13 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// Whether someone plays on the keyboard and mouse in a layout made in
+    /// the emulator that a game plays on in place of Omoio's. `None` when it
+    /// plays on Omoio's.
+    fn made_layout_types(&self, _app: &AppHandle, _title_id: &str) -> Option<bool> {
+        None
+    }
+
     /// Takes a game's own layout out of the emulator's files.
     fn forget_layout(&self, _app: &AppHandle, _title_id: &str) -> Result<(), String> {
         Ok(())

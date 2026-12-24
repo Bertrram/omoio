@@ -204,9 +204,12 @@ fn warning(
 }
 
 /// Whether someone on this PC plays this game on the keyboard and mouse,
-/// with the players `before_launch` set up. A player whose place a friend has
-/// sits out.
-pub fn keyboard_plays(app: &AppHandle, title_id: &str) -> bool {
+/// with the players `before_launch` set up, or those of a layout made in the
+/// emulator. A player whose place a friend has sits out.
+pub fn keyboard_plays(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &str) -> bool {
+    if let Some(types) = backend.made_layout_types(app, title_id) {
+        return types;
+    }
     let players = current(app, title_id, &crate::pads::connected()).players;
     types(&players, crate::coop::seating(app).map(|seating| seating.way))
 }

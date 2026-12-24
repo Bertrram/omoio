@@ -786,7 +786,7 @@ pub fn quiet_game(app: &AppHandle) {
             // one, DolphinQt/MainWindow.cpp lines 1472 to 1482, 2609a; read 4
             // November 2026).
             // Never from another program the player went to meanwhile.
-            if front_is_ours(pid) && crate::controllers::keyboard_plays(&app, &playing.title_id) {
+            if front_is_ours(pid) && crate::controllers::keyboard_plays(&app, backend, &playing.title_id) {
                 if let Some(window) = app.get_webview_window("portal") {
                     let _ = window.set_focus();
                 }

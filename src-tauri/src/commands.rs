@@ -1321,7 +1321,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     if starting.go_on().is_err() {
         session.stop();
     }
-    if backend.features().mouse_aims && crate::controllers::keyboard_plays(&app, &game.title_id) {
+    if backend.features().mouse_aims && crate::controllers::keyboard_plays(&app, backend, &game.title_id) {
         crate::cursor::watch(app.clone(), pid);
     }
     // Said over the game, in the bar the interface puts up when the game's
@@ -2432,6 +2432,9 @@ pub struct ControllerView {
     /// Whether this game has a layout of its own. For a game, false means it
     /// is using the layout for every game.
     pub own: bool,
+    /// The emulator this game plays on a layout made in, in place of the
+    /// players here.
+    pub made_in: Option<&'static str>,
     /// Every place a layout covers.
     pub inputs: Vec<&'static str>,
     pub consoles: Vec<ConsoleButtons>,
@@ -2478,6 +2481,11 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
             pads.push(pad.clone());
         }
     }
+    let made_in = library_path(&app).ok().and_then(|path| {
+        let console = Library::load(&path).games().iter().find(|game| game.title_id == title_id)?.console;
+        let backend = crate::backends::for_console(console)?;
+        backend.made_layout_types(&app, &title_id).map(|_| backend.name())
+    });
     ControllerView {
         players: current
             .players
@@ -2493,6 +2501,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         pads,
         saved: current.saved,
         own: current.own,
+        made_in,
         connected,
         unread,
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
