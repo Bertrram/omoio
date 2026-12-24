@@ -717,11 +717,12 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
 }
 
 /// Takes the PS button off the pads in the profile RPCS3 reads for `title_id`
-/// (`cfg_input::load`, pad_config.cpp lines 130 to 158): off Guide, and
-/// Start with Back, before every game, and with `wholly` off any button a player gave it, for a
-/// game with a toy whose menu opens on Guide and for any game with a friend in
-/// it. RPCS3 opens its own Home menu on any press bound to "PS Button" while a
-/// game runs (`pad_thread::operator()`, rpcs3/Input/pad_thread.cpp lines 701
+/// (`cfg_input::load`, pad_config.cpp lines 130 to 158): off Guide, and Start
+/// with Back, before every game, and with `wholly` off any button a player
+/// gave it, for a game with a toy whose menu opens on Guide and for any game
+/// with a friend in it. RPCS3 opens its own Home menu on any press bound to
+/// "PS Button" while a game runs (`pad_thread::operator()`,
+/// rpcs3/Input/pad_thread.cpp lines 701
 /// to 742, RPCS3/rpcs3 10714e5, read 9 December 2026), and opening it tells
 /// the game the system menu is open (`send_open_home_menu_cmds`, line 977), so
 /// the one press opened Omoio's menu and paused the game under RPCS3's
