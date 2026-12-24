@@ -22,6 +22,7 @@ import {
 } from "../api";
 import { store } from "../state";
 import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
+import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
@@ -149,27 +150,8 @@ function sheet(dropped?: string[]): void {
       progress.stage === "identifying"
         ? "Reading the game…"
         : `Unpacking… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
-    sheet.innerHTML = `
-      <div class="sheet-h">Importing${counter ? ` ${counter}` : ""}</div>
-      ${room ? `<div class="sheet-p">${room}</div>` : ""}
-      <div class="progress-row" style="margin-top:14px">
-        <div class="progress-label">
-          <span>${label}</span>
-          ${pct !== null ? `<span class="pct">${pct}%</span>` : ""}
-        </div>
-        <div class="progress">
-          <div class="progress-fill${pct === null ? " indeterminate" : ""}"${
-            pct !== null ? ` style="width:${pct}%"` : ""
-          }></div>
-        </div>
-      </div>
-      <div class="sheet-actions">
-        <button class="btn ghost" id="cancel-import">Cancel</button>
-      </div>
-    `;
-    sheet.querySelector<HTMLButtonElement>("#cancel-import")!.onclick = () => {
-      cancelImport();
-    };
+    const title = counter ? `Importing ${counter}` : "Importing";
+    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : `${pct}%`, percent: pct }, () => void cancelImport());
   }
 
   /// One game's warning, filled in by text so a game's own name never goes
@@ -363,28 +345,8 @@ function sheet(dropped?: string[]): void {
       progress.stage === "reading" && progress.total > 0
         ? Math.min(100, Math.round((progress.done / progress.total) * 100))
         : null;
-    sheet.innerHTML = `
-      <div class="sheet-h">Scanning</div>
-      <div class="progress-row" style="margin-top:14px">
-        <div class="progress-label">
-          <span class="scan-label"></span>
-          ${pct !== null ? `<span class="pct">${progress.done} of ${progress.total}</span>` : ""}
-        </div>
-        <div class="progress">
-          <div class="progress-fill${pct === null ? " indeterminate" : ""}"${
-            pct !== null ? ` style="width:${pct}%"` : ""
-          }></div>
-        </div>
-      </div>
-      <div class="sheet-actions">
-        <button class="btn ghost" id="cancel-scan">Cancel</button>
-      </div>
-    `;
-    // A game's own title, so never through innerHTML.
-    sheet.querySelector<HTMLElement>(".scan-label")!.textContent = label;
-    sheet.querySelector<HTMLButtonElement>("#cancel-scan")!.onclick = () => {
-      cancelImport();
-    };
+    const far = pct === null ? "" : `${progress.done} of ${progress.total}`;
+    showRun(sheet, { title: "Scanning", doing: label, far, percent: pct }, () => void cancelImport());
   }
 
   function showScanResult(result: ScanResult) {

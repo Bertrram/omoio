@@ -8,7 +8,9 @@ import { renderBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { settingsScreen } from "../src/bigpicture/settings";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
+import { importDropped, openImportSheet } from "../src/components/importSheet";
 import { renderTitlebar } from "../src/components/titlebar";
+import { openUpdates } from "../src/components/updatesSheet";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
@@ -241,6 +243,57 @@ test("Big Picture's Home names a controller switched on since it was drawn", asy
   // Big Picture looks every four seconds.
   await until(() => card().includes(PAD.name), "the controller on its card", 9000);
   store.setBigPicture({ on: false, suspended: false });
+});
+
+/// Checks that Cancel is the same button before and after `step`, so a press
+/// that began on it still ends on it.
+async function cancelStays(step: () => void, words: string): Promise<void> {
+  const sheet = document.querySelector(".sheet")!;
+  const cancel = buttonSaying("Cancel", sheet);
+  step();
+  check(sheet.textContent!.includes(words), `the sheet follows: ${words}`);
+  check(buttonSaying("Cancel", sheet) === cancel, "Cancel was drawn anew under the mouse");
+}
+
+test("Cancel stays the same button while a game is unpacked", async () => {
+  let done = (_: object) => {};
+  answer("dropped_kind", () => "other");
+  answer("begin_import", () => null);
+  answer("import_check", () => ({ checked: true, warning: null }));
+  answer("import_game", () => new Promise((resolve) => (done = resolve)));
+  answer("list_games", () => []);
+  importDropped(["C:\\Games\\one.wua"]);
+  await until(() => called.includes("import_game"), "the import");
+  await cancelStays(() => send("import-progress", { stage: "unpacking", bytes: 1024 ** 3, total: 2 * 1024 ** 3 }), "50%");
+  await cancelStays(() => send("import-progress", { stage: "identifying", bytes: 0, total: 0 }), "Reading the game…");
+  done({ title_id: "BLES00001" });
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+});
+
+test("Cancel stays the same button while a folder is scanned", async () => {
+  answer("plugin:dialog|open", () => "D:\\Games");
+  answer("scan_folder", () => new Promise((_, fail) => (stop = fail)));
+  let stop = (_: string) => {};
+  openImportSheet();
+  buttonSaying("Scan a folder for games").click();
+  await until(() => called.includes("scan_folder"), "the scan");
+  await cancelStays(() => send("scan-progress", { stage: "reading", done: 3, total: 12, title: "Tom & <b>Jerry</b>" }), "Reading Tom & <b>Jerry</b>");
+  stop("Couldn't scan that folder.");
+  await until(() => document.querySelector("#pick-scan"), "the choices again");
+});
+
+test("Cancel stays the same button while an update is installed", async () => {
+  let stop = (_: string) => {};
+  answer("game_updates", () => [{ version: "01.02", size: 100, sha1: "", url: "", firmware: "4.00" }]);
+  answer("install_update", () => new Promise((_, fail) => (stop = fail)));
+  answer("list_games", () => []);
+  await openUpdates("BLES00001", "A game", null, () => {});
+  buttonSaying("Install").click();
+  await until(() => called.includes("install_update"), "the update");
+  const step = { version: "01.02", step: 1, steps: 1, bytes: 40, total: 100, installing: false };
+  await cancelStays(() => send("update-progress", step), "40%");
+  stop("cancelled");
+  await until(() => document.querySelector("#updates-done"), "the list again");
 });
 
 const results: { name: string; failed?: string }[] = [];
