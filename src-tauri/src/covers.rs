@@ -17,6 +17,7 @@
 //! The game's own picture is kept in the same folder, by `keep_own`. It needs
 //! no key and nothing from the internet.
 
+use crate::core::catalogue::same_game;
 use crate::core::console::Console;
 use crate::core::library::is_plain_id;
 use std::path::{Path, PathBuf};
@@ -79,6 +80,21 @@ fn miss_path(covers: &Path, title_id: &str) -> PathBuf {
     covers.join(format!("{title_id}.rawg.none"))
 }
 
+/// The name a cover was found by. One without it is from before another
+/// game's could no longer be taken for it, and is asked about once more.
+fn name_path(covers: &Path, title_id: &str) -> PathBuf {
+    covers.join(format!("{title_id}.rawg.name"))
+}
+
+/// What is known of a title already: that it has a cover or that RAWG has
+/// none. `None` when it is still to be asked about.
+fn known(covers: &Path, title_id: &str) -> Option<bool> {
+    if cached(covers, title_id).is_some() {
+        return name_path(covers, title_id).is_file().then_some(true);
+    }
+    miss_path(covers, title_id).is_file().then_some(false)
+}
+
 /// Downloads an image, or nothing if what comes back is not one.
 async fn download_image(client: &reqwest::Client, url: &str) -> Option<Vec<u8>> {
     let response = client.get(url).header("User-Agent", "Omoio").send().await.ok()?;
@@ -116,8 +132,27 @@ fn without_note(name: &str) -> &str {
     }
 }
 
-/// The image of the best match on the right platform, preferring the one
-/// whose name is the same as ours once both are simplified.
+/// Whether a result under another name is still the same game: a different
+/// spelling or edition of it, or one name with a subtitle after it, as
+/// "Uncharted 2" and "Uncharted 2: Among Thieves" are. A number after it
+/// makes it a sequel, and one word is too little to go by.
+fn near(ours: &str, theirs: &str) -> bool {
+    let (ours_key, theirs_key) = (same_game(ours), same_game(theirs));
+    if !ours_key.is_empty() && ours_key == theirs_key {
+        return true;
+    }
+    let is_number = |word: &str| word.contains(|c: char| c.is_ascii_digit()) || word.chars().all(|c| "ivx".contains(c));
+    let (ours, theirs) = (simplify(ours), simplify(theirs));
+    let (short, long) = if ours.len() < theirs.len() { (&ours, &theirs) } else { (&theirs, &ours) };
+    short.contains(' ')
+        && long
+            .strip_prefix(short.as_str())
+            .is_some_and(|rest| rest.starts_with(' ') && !rest.split_whitespace().any(is_number))
+}
+
+/// The image of the best match on the right platform: the one whose name is
+/// the same as ours once both are simplified, or else one `near` it. RAWG
+/// always answers with something, so any other result is another game.
 fn pick(results: &[serde_json::Value], name: &str, platform: &str) -> Option<String> {
     let wanted = simplify(name);
     let on_ps3 = |game: &&serde_json::Value| {
@@ -137,14 +172,11 @@ fn pick(results: &[serde_json::Value], name: &str, platform: &str) -> Option<Str
     };
 
     let candidates: Vec<&serde_json::Value> = results.iter().filter(on_ps3).collect();
+    let called = |game: &serde_json::Value, is: &dyn Fn(&str) -> bool| game.get("name").and_then(|n| n.as_str()).is_some_and(is);
     candidates
         .iter()
-        .find(|game| {
-            game.get("name")
-                .and_then(|n| n.as_str())
-                .is_some_and(|n| simplify(n) == wanted)
-        })
-        .or(candidates.first())
+        .find(|game| called(game, &|theirs| simplify(theirs) == wanted))
+        .or_else(|| candidates.iter().find(|game| called(game, &|theirs| near(name, theirs))))
         .and_then(|game| image(game))
 }
 
@@ -191,11 +223,8 @@ pub async fn fetch(
         return Err("Couldn't look up that cover.".to_string());
     }
     let dest = cached_path(covers, title_id);
-    if cached(covers, title_id).is_some() {
-        return Ok(true);
-    }
-    if miss_path(covers, title_id).is_file() {
-        return Ok(false);
+    if let Some(there) = known(covers, title_id) {
+        return Ok(there);
     }
 
     // Searched by the folded name, so a note like "(EU)" or a trademark sign
@@ -231,6 +260,7 @@ pub async fn fetch(
     std::fs::create_dir_all(covers).map_err(|e| e.to_string())?;
     let Some(url) = pick(&results, name, platform(console)) else {
         let _ = std::fs::write(miss_path(covers, title_id), b"");
+        let _ = std::fs::remove_file(&dest);
         return Ok(false);
     };
 
@@ -246,6 +276,7 @@ pub async fn fetch(
             .ok_or("Couldn't download the cover.")?,
     };
     crate::core::files::replace(&dest, &bytes).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(name_path(covers, title_id), search);
     Ok(true)
 }
 
@@ -332,6 +363,42 @@ mod tests {
             game("LittleBigPlanet 2", "PlayStation 3", "https://a/lbp2.jpg"),
         ];
         assert_eq!(pick(&results, "LittleBigPlanet 2", "PlayStation 3").as_deref(), Some("https://a/lbp2.jpg"));
+    }
+
+    #[test]
+    fn another_games_cover_is_never_taken() {
+        let picked = |ours: &str, theirs: &str| pick(&[game(theirs, "PlayStation 3", "https://a/x.jpg")], ours, "PlayStation 3").is_some();
+        for (ours, theirs) in [
+            ("game", "Uncharted 2: Among Thieves"),
+            ("LittleBigPlanet", "LittleBigPlanet 2"),
+            ("LittleBigPlanet", "LittleBigPlanet Karting"),
+            ("Final Fantasy", "Final Fantasy XIII"),
+            ("Dead Space 2", "Dead Space"),
+            ("Dead Space 2", "Dead Space 3"),
+        ] {
+            assert!(!picked(ours, theirs), "{ours} got the cover of {theirs}");
+        }
+        for (ours, theirs) in [
+            ("Uncharted 2", "Uncharted 2: Among Thieves"),
+            ("Ratchet & Clank: Into the Nexus", "Ratchet and Clank: Into the Nexus"),
+            ("Skylanders SuperChargers", "Skylanders: Super Chargers"),
+        ] {
+            assert!(picked(ours, theirs), "{ours} lost the cover of {theirs}");
+        }
+    }
+
+    #[test]
+    fn a_cover_from_before_names_were_checked_is_asked_about_once_more() {
+        let covers = std::env::temp_dir().join(format!("omoio-named-cover-{}", std::process::id()));
+        std::fs::create_dir_all(&covers).unwrap();
+        assert_eq!(known(&covers, "BLES01689"), None);
+        std::fs::write(cached_path(&covers, "BLES01689"), b"jpg").unwrap();
+        assert_eq!(known(&covers, "BLES01689"), None);
+        std::fs::write(name_path(&covers, "BLES01689"), b"skylanders giants").unwrap();
+        assert_eq!(known(&covers, "BLES01689"), Some(true));
+        std::fs::write(miss_path(&covers, "BLES00002"), b"").unwrap();
+        assert_eq!(known(&covers, "BLES00002"), Some(false));
+        let _ = std::fs::remove_dir_all(&covers);
     }
 
     #[test]
