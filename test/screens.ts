@@ -3,10 +3,11 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Listing } from "../src/api";
+import type { Game, Listing } from "../src/api";
 import { renderBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { settingsScreen } from "../src/bigpicture/settings";
+import { renderDetail } from "../src/components/detail";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { importDropped, openImportSheet } from "../src/components/importSheet";
 import { renderTitlebar } from "../src/components/titlebar";
@@ -373,6 +374,20 @@ test("Copying a log that is gone says so", async () => {
   const page = onScreen((await renderLogs()).content);
   buttonSaying("Copy full log", page).click();
   await until(() => page.querySelector('[data-act="log"]')!.textContent === "That log isn't there any more.", "the reason");
+});
+
+test("The catalogue's panel follows a game added from its tile", async () => {
+  store.setGames([]);
+  store.setView("catalogue");
+  const panel = onScreen(renderDetail());
+  store.setCatalogueSelected({ listing: LISTING });
+  check(!panel.querySelector<HTMLButtonElement>("#listing-add")!.disabled, "it can be added");
+  store.setGames([{ title_id: "BLES00001", title: "A game" } as Game]);
+  const add = panel.querySelector<HTMLButtonElement>("#listing-add")!;
+  check(add.disabled && add.textContent === "In your library", "the panel still offers it");
+  store.setCatalogueSelected(null);
+  store.setView("library");
+  store.setGames([]);
 });
 
 const results: { name: string; failed?: string }[] = [];
