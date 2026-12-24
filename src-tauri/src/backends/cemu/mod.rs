@@ -515,7 +515,7 @@ fn identify_disc(image: &Path) -> Game {
 fn title_id_in_log(log: &str) -> Option<String> {
     log.lines()
         .find_map(|line| line.split_once("TitleId: ").map(|(_, id)| id.trim().replace('-', "").to_ascii_lowercase()))
-        .filter(|id| id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()))
+        .filter(|id| is_cemus_id(id))
 }
 
 const NOT_PLAYED_YET: &str = "Play this game once, and its settings can be changed here.";
@@ -589,14 +589,12 @@ fn mouse_aim(app: &AppHandle, game: &Game) -> Option<String> {
 /// only once Cemu has run it: it is read from the log Omoio keeps of that
 /// play, and remembered, since old logs are cleared away.
 fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
-    let own = game.title_id.to_ascii_lowercase();
-    if own.len() == 16 && own.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Some(own);
+    if is_cemus_id(&game.title_id) {
+        return Some(game.title_id.to_ascii_lowercase());
     }
     let data = app.path().data_dir().ok()?.join("Omoio");
-    let known_file = data.join("cemu-title-ids.json");
-    type Known = std::collections::BTreeMap<String, String>;
-    let known: Known = read_list(&known_file).unwrap_or_default();
+    let known_file = data.join(TITLE_IDS);
+    let known: TitleIds = read_list(&known_file).unwrap_or_default();
     if let Some(id) = known.get(&game.title_id) {
         return Some(id.clone());
     }
@@ -612,13 +610,24 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
         })
         .collect();
     logs.sort();
-    let id = logs
-        .iter()
+    logs.iter()
         .rev()
-        .find_map(|log| std::fs::read_to_string(log).ok().and_then(|text| title_id_in_log(&text)))?;
-    let _ = change_list(&known_file, |known: &mut Known| {
-        known.insert(game.title_id.clone(), id.clone());
-        true
+        .find_map(|log| std::fs::read_to_string(log).ok().and_then(|text| learn_title_id(&known_file, &game.title_id, &text)))
+}
+
+/// Cemu's ids for the disc images it has run, by the ids they have in Omoio.
+const TITLE_IDS: &str = "cemu-title-ids.json";
+type TitleIds = std::collections::BTreeMap<String, String>;
+
+fn is_cemus_id(title_id: &str) -> bool {
+    title_id.len() == 16 && title_id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Remembers the title id a disc image's log names.
+fn learn_title_id(known_file: &Path, title_id: &str, log: &str) -> Option<String> {
+    let id = title_id_in_log(log)?;
+    let _ = change_list(known_file, |known: &mut TitleIds| {
+        known.insert(title_id.to_string(), id.clone()).as_ref() != Some(&id)
     });
     Some(id)
 }
@@ -1624,6 +1633,14 @@ impl super::EmulatorBackend for Cemu {
         notes
     }
 
+    /// The first session of a disc image is what says where it saves.
+    fn learn_from_log(&self, app: &AppHandle, title_id: &str, log: &str) {
+        let Ok(data) = app.path().data_dir() else { return };
+        if !is_cemus_id(title_id) && learn_title_id(&data.join("Omoio").join(TITLE_IDS), title_id, log).is_none() {
+            crate::omoio_log::line(&format!("Cemu: its log didn't say which game {title_id} is"));
+        }
+    }
+
     fn hush(&self, pid: u32, hushed: bool) -> Result<(), String> {
         portal::hush(pid, hushed)
     }
@@ -2072,6 +2089,14 @@ mod tests {
         assert_eq!(title_version(log).as_deref(), Some("16"));
         assert_eq!(title_id_in_log(log).as_deref(), Some("0005000010101e00"));
         assert_eq!(title_version("[10:41:02.118] Mounting title 0005000010101e00"), None);
+
+        // A disc image's first session, remembered before its log is kept.
+        let known = std::env::temp_dir().join(format!("omoio-title-ids-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&known);
+        assert_eq!(learn_title_id(&known, "WUD0000000000001", "no game was loaded"), None);
+        learn_title_id(&known, "WUD0000000000001", log).unwrap();
+        assert_eq!(read_list::<TitleIds>(&known).unwrap()["WUD0000000000001"], "0005000010101e00");
+        let _ = std::fs::remove_file(&known);
     }
 
     const META: &str = r#"<?xml version="1.0" encoding="utf-8"?>

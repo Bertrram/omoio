@@ -537,6 +537,10 @@ pub trait EmulatorBackend: Sync {
         Vec::new()
     }
 
+    /// Keeps what the `log` of a game's session, just over, says that can't
+    /// be known without it. Done before its saves are copied.
+    fn learn_from_log(&self, _app: &AppHandle, _title_id: &str, _log: &str) {}
+
     /// Stops the running game hearing the pad while one of Omoio's menus is
     /// over it, or lets it hear again. An emulator that needs nothing done,
     /// or can't be told, leaves this alone.
