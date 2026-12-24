@@ -109,6 +109,13 @@ pub fn exists(game: isize) -> bool {
     unsafe { IsWindow(Some(HWND(game as *mut _))) }.as_bool()
 }
 
+/// Puts one of Omoio's windows right behind `front`, another program's, where
+/// it stays the size it is. On the window's own thread.
+pub fn put_behind(window: isize, front: isize) {
+    let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let _ = unsafe { SetWindowPos(HWND(window as *mut _), Some(HWND(front as *mut _)), 0, 0, 0, 0, how) };
+}
+
 /// Whether the game or Omoio is the window being used.
 ///
 /// The key is read globally, because the game holds the keyboard and Omoio
