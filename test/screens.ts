@@ -14,6 +14,7 @@ import { openUpdates } from "../src/components/updatesSheet";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
+import { renderHomebrew } from "../src/views/homebrew";
 import { renderUpdates } from "../src/views/updates";
 
 const tests: { name: string; run: () => Promise<void> }[] = [];
@@ -325,6 +326,24 @@ test("Importing several games and stopping says how many went in", async () => {
   await until(() => document.querySelector(done), "what came of it");
   const said = document.querySelector(".sheet")!.textContent!;
   check(said.includes("2 games added. Stopped early.") && !said.includes("Not imported"), said);
+});
+
+test("A package being installed is still shown after its page was left", async () => {
+  let fail = (_: string) => {};
+  answer("installed_packages", () => []);
+  answer("plugin:dialog|open", () => "C:\\Downloads\\one.pkg");
+  answer("install_package", () => new Promise((_, no) => (fail = no)));
+  store.setView("homebrew");
+  buttonSaying("Install a package", onScreen((await renderHomebrew()).content)).click();
+  await until(() => called.includes("install_package"), "the install");
+  const back = onScreen((await renderHomebrew()).content);
+  check(buttonSaying("Installing…", back).disabled, "a second install could be started");
+  store.setView("library");
+  fail("That package is damaged.");
+  await new Promise((resolve) => setTimeout(resolve));
+  const after = onScreen((await renderHomebrew()).content);
+  check(after.textContent!.includes("That package is damaged."), "the reason is lost");
+  check(!buttonSaying("Install a package", after).disabled, "it can be tried again");
 });
 
 const results: { name: string; failed?: string }[] = [];
