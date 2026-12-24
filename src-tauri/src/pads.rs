@@ -250,6 +250,12 @@ struct Seen {
     held: Vec<&'static str>,
 }
 
+impl Seen {
+    fn is_switch_2(&self) -> bool {
+        self.vendor.zip(self.product).is_some_and(|(vendor, product)| crate::switch_pro::is_switch_2(vendor, product))
+    }
+}
+
 /// The name gilrs gives each pad sony_pad.rs and switch_pro.rs read, which a
 /// saved layout keeps: its entry in the SDL_GameControllerDB gilrs 0.11.2
 /// carries (`SDL_GameControllerDB/gamecontrollerdb.txt`, the Windows lines
@@ -386,9 +392,16 @@ pub fn seatable(connected: &[Pad]) -> Vec<Pad> {
     connected.iter().filter(|pad| !left_out(pad)).cloned().collect()
 }
 
+/// The pads among `connected` made for the Switch 2, whose player is waiting
+/// for one that works, as Omoio 0.5.0 gave them out.
+pub fn switch_2s(connected: &[Pad]) -> Vec<Pad> {
+    let seen = seen().lock().unwrap();
+    let is_one = |pad: &&Pad| seen.iter().flatten().any(|s| s.pad.device == pad.device && s.is_switch_2());
+    connected.iter().filter(is_one).cloned().collect()
+}
+
 fn may_seat(pad: &Seen, xinput: bool) -> bool {
-    let switch_2 = pad.vendor.zip(pad.product).is_some_and(|(vendor, product)| crate::switch_pro::is_switch_2(vendor, product));
-    !(switch_2 || is_virtual_joystick(pad.vendor, pad.product) || (xinput && pad.hid_only))
+    !(pad.is_switch_2() || is_virtual_joystick(pad.vendor, pad.product) || (xinput && pad.hid_only))
 }
 
 /// Whether a controller made for the Switch 2 is plugged in, so the
