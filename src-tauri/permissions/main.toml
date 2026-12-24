@@ -223,4 +223,8 @@ commands.allow = [
     "driver_state",
     "driver_install",
     "driver_cancel",
+    "real_portal",
+    "get_portal_ready",
+    "put_portal_back",
+    "portal_not_now",
 ]
