@@ -153,6 +153,8 @@ commands.allow = [
     "pads_connected",
     "set_picture",
     "set_smooth",
+    "slow_steps",
+    "slow_change",
     "game_trophies",
     "keep_backup",
     "prepared_graphics",

@@ -938,7 +938,7 @@ pub fn catalogue(
 /// it. A drive that is asleep can take many seconds to answer, and one on the
 /// network that is gone longer, so it is never done on the window's thread,
 /// nor on the few threads the running game's watcher shares with the rest.
-async fn off_the_window<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+pub(crate) async fn off_the_window<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(job).await.map_err(|e| e.to_string())
 }
 
@@ -982,7 +982,7 @@ pub fn library_notice() -> Option<String> {
 
 /// Every console's compatibility list, from the copies Omoio keeps. A list
 /// never downloaded is empty, so nothing here waits on the network.
-fn compat_lists(app: &AppHandle) -> Vec<List> {
+pub(crate) fn compat_lists(app: &AppHandle) -> Vec<List> {
     crate::backends::all()
         .iter()
         .filter(|backend| backend.catalogue_source().is_some())

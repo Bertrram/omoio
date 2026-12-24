@@ -1982,6 +1982,10 @@ impl super::EmulatorBackend for Cemu {
         packs::set_smooth(app, &title_id_for(app, game).ok_or(NOT_PLAYED_YET)?, on)
     }
 
+    fn faster_pack(&self, app: &AppHandle, game: &Game) -> Option<(String, crate::core::community::PackChange)> {
+        packs::faster(app, &title_id_for(app, game)?)
+    }
+
     fn refresh_community<'a>(
         &'a self,
         app: &'a AppHandle,

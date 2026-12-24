@@ -37,6 +37,7 @@ mod runs;
 mod saves;
 pub mod session;
 mod signed;
+mod slow;
 mod sony_pad;
 mod start_game;
 mod switch_pro;
@@ -209,6 +210,8 @@ pub fn run() {
             commands::set_game_settings,
             commands::set_picture,
             commands::set_smooth,
+            slow::slow_steps,
+            slow::slow_change,
             coop::commands::coop_state,
             coop::commands::coop_waits,
             coop::commands::coop_check,

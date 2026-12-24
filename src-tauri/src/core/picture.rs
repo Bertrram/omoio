@@ -37,6 +37,8 @@ pub struct PictureChoice {
     /// original, fits or best.
     pub id: &'static str,
     pub value: String,
+    /// "1280 x 720".
+    pub size: String,
     pub hint: String,
     /// The emulator's own words for what is set.
     pub what: String,
@@ -118,6 +120,7 @@ impl Sizes {
                 .enumerate()
                 .map(|(at, (id, size, about))| PictureChoice {
                     id,
+                    size: size.words(),
                     hint: format!("{}{about}{}", size.words(), held(at, &size)),
                     value: size.value,
                     what: size.what,

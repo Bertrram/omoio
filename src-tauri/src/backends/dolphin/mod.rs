@@ -35,7 +35,7 @@ use crate::core::community::{PackChange, Packs};
 use crate::core::console::{Console, Features};
 use crate::core::coop::turns::Way;
 use crate::core::figures::{self, Character};
-use crate::core::game_settings::{Chosen, GameSettings, Setting};
+use crate::core::game_settings::{Chosen, GameSettings, Lighter, Setting};
 use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
 use crate::core::picture::{Picture, Screen};
@@ -620,6 +620,10 @@ impl super::EmulatorBackend for Dolphin {
 
     fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
         game_config::picture(app, &game.title_id, screen)
+    }
+
+    fn lighter(&self, app: &AppHandle, settings: &GameSettings) -> Vec<Lighter> {
+        game_config::lighter(app, settings)
     }
 
     fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {

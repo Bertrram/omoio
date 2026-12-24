@@ -53,6 +53,16 @@ pub struct Packs {
     pub packs: Vec<Pack>,
 }
 
+/// Whether a pack's name says it runs the game at more frames a second than
+/// it was made for. RPCS3's list has hundreds of "Unlock FPS" and "60 FPS",
+/// and also "30 FPS" and "High FPS Fixes", which leave the game as fast as it
+/// was or put something right (patch.yml, read 25 December 2026).
+pub fn is_more_frames(name: &str) -> bool {
+    let name: String = name.to_lowercase().split_whitespace().collect();
+    ["60fps", "120fps", "unlockfps"].iter().any(|more| name.contains(more))
+        && !["30fps", "fix"].iter().any(|other| name.contains(other))
+}
+
 /// A pack switched on or off, with the choices made within it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PackChange {
@@ -90,4 +100,19 @@ pub enum Check {
     NotDownloaded,
     /// The packs are downloaded, but this one isn't among them.
     Missing,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_more_frames;
+
+    #[test]
+    fn a_pack_for_more_frames_is_told_by_its_name() {
+        for name in ["60 FPS", "Unlock FPS", "Full 60FPS", "120 fps"] {
+            assert!(is_more_frames(name), "{name}");
+        }
+        for name in ["30 FPS", "High FPS Fixes", "60FPS Fix", "Lock to 30 FPS instead of 60 FPS", "Disable SPU MLAA", ""] {
+            assert!(!is_more_frames(name), "{name}");
+        }
+    }
 }

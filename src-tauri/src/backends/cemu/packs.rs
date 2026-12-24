@@ -23,7 +23,7 @@
 //! Every other pack waits for the user, and one of Omoio's own that the user
 //! switches off in Omoio stays off.
 
-use crate::core::community::{Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
+use crate::core::community::{is_more_frames, Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
 use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes, Smooth, SmoothNow};
 use crate::core::types::Progress;
 use crate::net::{answer, or_cancelled, stopped};
@@ -1200,6 +1200,29 @@ pub fn set_smooth(app: &AppHandle, title: &str, on: bool) -> Result<(), String> 
     set(app, Some(title), &PackChange { id, on, choices: sixty(&rules).unwrap_or_default() })
 }
 
+/// Whether a pack that is on runs the game faster than the pack's own
+/// default does, which is as the game was made. One that says nothing of a
+/// frame rate, or has only the one, goes by its name.
+fn is_faster(rules: &Rules, asked: &BTreeMap<String, String>) -> bool {
+    let frames = |chosen: &BTreeMap<String, String>| {
+        let picked = rules.presets.iter().filter(|preset| chosen.get(&preset.category) == Some(&preset.name));
+        let mut vars = picked.flat_map(|preset| &preset.vars).chain(&rules.defaults);
+        vars.find(|(var, _)| var == FRAMES).map(|(_, value)| *value)
+    };
+    match (frames(&settle(rules, asked).0), frames(&settle(rules, &BTreeMap::new()).0)) {
+        (Some(now), Some(made)) if now != made => now > made,
+        _ => is_more_frames(&rules.name),
+    }
+}
+
+/// The first such pack that is on for this title, by its name, and as it is.
+pub fn faster(app: &AppHandle, title: &str) -> Option<(String, PackChange)> {
+    packs_for(app, title).into_iter().find_map(|pack| {
+        let (id, rules, on, choices) = as_it_is(app, pack)?;
+        (on && is_faster(&rules, &choices)).then(|| (rules.name, PackChange { id, on, choices }))
+    })
+}
+
 /// Switches a pack on or off with the choices made in it, keeps that, and
 /// writes it into Cemu's settings.
 pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<(), String> {
@@ -1400,6 +1423,21 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
             ("$height:int".to_string(), "$width * 9 / 16".to_string()),
         ]);
         assert_eq!(found, [("$width".to_string(), 1280.0), ("$height".to_string(), 720.0)]);
+    }
+
+    #[test]
+    fn a_pack_is_faster_only_above_its_own_default() {
+        let rules = parse_rules(FPS).unwrap();
+        assert!(is_faster(&rules, &picks(&[("FPS Limit", "60 FPS")])));
+        assert!(!is_faster(&rules, &picks(&[("FPS Limit", "30 FPS (Default)")])));
+        assert!(!is_faster(&rules, &BTreeMap::new()), "as its makers set it");
+        // One whose default is 60 changes nothing at 60.
+        let sixty = FPS.replace("default = 1\n", "");
+        assert!(!is_faster(&parse_rules(&sixty).unwrap(), &picks(&[("FPS Limit", "60 FPS")])));
+        // One without a frame rate of its own goes by its name.
+        let named = |name: &str| parse_rules(&SIZES.replacen("name = ", &format!("name = {name} "), 1)).unwrap();
+        assert!(is_faster(&named("60FPS"), &BTreeMap::new()));
+        assert!(!is_faster(&named("High FPS Fixes"), &BTreeMap::new()));
     }
 
     #[test]

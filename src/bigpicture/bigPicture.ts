@@ -60,6 +60,7 @@ import { showButtonsAs } from "../components/padNames";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
 import { skylandersScreen } from "./skylanders";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, trophiesScreen, type Category } from "./settings";
+import { slowScreen } from "./slow";
 
 /// Big Picture: Omoio for the sofa. The whole screen, big type, and every
 /// part of it reachable with the d-pad or left stick: the bottom face button
@@ -1341,6 +1342,7 @@ function gamePage(titleId: string, section: Section): Screen {
       const extras = h("div", "bp-page-actions bp-page-extras");
       const offers: [boolean, string, string, () => Screen][] = [
         [game.features.settings, "settings", "Settings", () => gameOptionsScreen(kit, game, section)],
+        [game.features.settings, "slow", "Runs slowly?", () => slowScreen(kit, game, section, openGame)],
         [game.features.packs, "packs", "Community packs", () => packsScreen(kit, game, section)],
         [game.features.saves, "saves", "Saved games", () => savesScreen(kit, game, section)],
       ];

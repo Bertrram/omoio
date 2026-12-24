@@ -202,6 +202,19 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
     })
 }
 
+/// The version of a game to try where this one runs slowly, in the words a
+/// warning has for it: a known problem's, or else the lists' and the tested
+/// games'. `None` when none of them names a version.
+pub fn better_version(game: &Imported, lists: &[List]) -> Option<(String, Console)> {
+    let problem = problems::known(game.console, &game.title).map(|known| known.says.to_string());
+    let better = rated(game, lists).map(|(_, better)| better);
+    problem.into_iter().chain(better).find_map(|says| {
+        let named = |console: &Console| *console != game.console && says.contains(&format!("The {} version", console.short()));
+        let console = Console::ALL.into_iter().find(named)?;
+        Some((says, console))
+    })
+}
+
 /// Why a Skylanders game can't be played in Omoio on this console, and
 /// where it can.
 fn portal_warning(game: &Imported) -> Option<(String, String)> {
@@ -398,6 +411,22 @@ mod tests {
         let imaginators = warning(&ps3_game("BLES02240", "Skylanders Imaginators"), &[]).unwrap();
         assert_eq!(imaginators.rating, "", "no lists yet");
         assert_eq!(imaginators.better, "The portal menu works in the Wii U version.");
+    }
+
+    #[test]
+    fn a_better_version_is_named_with_its_console() {
+        let better = |id, title| better_version(&ps3_game(id, title), &lists());
+        let (says, console) = better("BLES02055", "Skylanders Trap Team").unwrap();
+        assert_eq!(says, "The Wii U version is rated Playable in Cemu, and the portal menu works in it.");
+        assert_eq!(console, Console::WiiU);
+        // The known problem's own words come before the lists'.
+        let (says, console) = better("BLES01272", "Skylanders Spyro's Adventure").unwrap();
+        assert!(says.ends_with("The Wii version runs better."), "{says}");
+        assert_eq!(console, Console::Wii);
+        // Rated well, played in Omoio, and rated by nobody.
+        assert_eq!(better("BLES01784", "Batman: Arkham Origins"), None);
+        assert_eq!(better("BLES01860", "Skylanders SWAP Force"), None);
+        assert_eq!(better("BLES00001", "Unrated Game"), None);
     }
 
     #[test]

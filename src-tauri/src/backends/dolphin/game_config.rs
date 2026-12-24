@@ -14,7 +14,7 @@
 //! Dolphin 2609a, read 22 and 24 December 2026.
 
 use super::{ini, packs};
-use crate::core::game_settings::{Chosen, Setting};
+use crate::core::game_settings::{Chosen, GameSettings, Lighter, Setting};
 use crate::core::picture::{card_limit, Picture, Screen};
 use crate::core::types::GpuInfo;
 use std::collections::BTreeMap;
@@ -282,6 +282,58 @@ fn picture_of(own: &str, every: &str, screen: &Screen) -> Option<Picture> {
     })
 }
 
+/// The settings that can make this game lighter as it is set now.
+pub fn lighter(app: &AppHandle, settings: &GameSettings) -> Vec<Lighter> {
+    let every = super::install::user_dir(app).ok().and_then(|dir| ini::read(&dir.join("Config").join("GFX.ini")).ok());
+    let by_omoio = |key: &str| settings.reasons.contains_key(key);
+    lighter_of(&settings.chosen, by_omoio, &every.unwrap_or_default())
+}
+
+/// Manual texture sampling has "potentially worse performance, especially at
+/// higher internal resolution" (DolphinQt/Config/Graphics/AdvancedWidget.cpp
+/// line 390). Specialized shaders, Dolphin's default, stutter as they are
+/// made, and Hybrid "in the best case" takes that away "while having minimal
+/// performance impact, but results depend on video driver behavior"
+/// (GeneralWidget.cpp lines 287 on, 2609a, read 25 December 2026).
+fn lighter_of(chosen: &Chosen, by_omoio: impl Fn(&str) -> bool, every: &str) -> Vec<Lighter> {
+    // The game's own, then what Omoio starts it with, then every game's.
+    let now = |offered: &Offered, section: &str, standard: &'static str| -> String {
+        let of_every = || {
+            let value = ini::get(every, section, offered.keys[0])?;
+            Some(offered.choices[offered.values.iter().position(|values| same(&value, values[0]))?])
+        };
+        let own = chosen.get(&offered.id()).map(String::as_str);
+        own.or_else(|| by_omoio(&offered.id()).then_some("On")).or_else(of_every).unwrap_or(standard).to_string()
+    };
+    let mut found = Vec::new();
+    for offered in &OFFERED {
+        match offered.keys[0] {
+            "FastTextureSampling" if now(offered, "Hacks", "Off") == "On" => found.push(Lighter {
+                id: "cutscenes",
+                key: offered.id(),
+                to: "Off",
+                name: "Fix for lines in cutscenes",
+                now: "On",
+                text: "It can slow the game down. Without it, some graphics cards draw lines across the cutscenes.",
+                button: "Switch it off",
+                done: "The fix is off.",
+            }),
+            "ShaderCompilationMode" if now(offered, "Settings", "Specialized") == "Specialized" => found.push(Lighter {
+                id: "shaders",
+                key: offered.id(),
+                to: "Hybrid ubershaders",
+                name: "Stutter when something new appears",
+                now: "Specialized",
+                text: "Hybrid ubershaders can take it away. How well it works depends on the graphics card's driver.",
+                button: "Try it",
+                done: "Hybrid ubershaders are on.",
+            }),
+            _ => {}
+        }
+    }
+    found
+}
+
 pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
     let id = super::controllers::game_id(title_id).ok_or(NOT_SAVED)?;
     let _turn = packs::own_file_turn();
@@ -307,6 +359,28 @@ mod tests {
             assert_eq!(offered.choices.len(), offered.values.len(), "{}", offered.label);
             assert!(offered.values.iter().all(|values| values.len() == offered.keys.len()), "{}", offered.label);
         }
+    }
+
+    #[test]
+    fn only_a_setting_that_would_change_something_is_offered_as_lighter() {
+        const SHADERS: &str = "Video_Settings\nShaderCompilationMode";
+        const SAMPLING: &str = "Video_Hacks\nFastTextureSampling";
+        let ids = |own: &[(&str, &str)], by_omoio: bool, every: &str| {
+            let found = lighter_of(&chosen(own), |key| by_omoio && key == SAMPLING, every);
+            for each in &found {
+                let offered = OFFERED.iter().find(|offered| offered.id() == each.key).unwrap();
+                assert!(offered.choices.contains(&each.to), "{}", each.to);
+            }
+            found.into_iter().map(|each| each.id).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(ids(&[], false, ""), "shaders");
+        assert_eq!(ids(&[], true, ""), "shaders cutscenes");
+        assert_eq!(ids(&[(SAMPLING, "On")], false, ""), "shaders cutscenes");
+        assert_eq!(ids(&[(SAMPLING, "Off")], true, ""), "shaders", "the player's Off wins over Omoio's choice");
+        assert_eq!(ids(&[(SHADERS, "Hybrid ubershaders")], false, ""), "");
+        assert_eq!(ids(&[(SHADERS, "Specialized")], false, ""), "shaders");
+        // Set for every game in Dolphin's own window.
+        assert_eq!(ids(&[], false, "[Settings]\nShaderCompilationMode = 2\n[Hacks]\nFastTextureSampling = False\n"), "cutscenes");
     }
 
     #[test]

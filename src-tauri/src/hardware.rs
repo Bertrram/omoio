@@ -31,6 +31,30 @@ pub fn screen(app: &tauri::AppHandle) -> Option<Screen> {
     Some(Screen { width, height, graphics_memory })
 }
 
+/// What Windows says of the power it runs on. `false` for both where it
+/// doesn't know.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Power {
+    pub on_battery: bool,
+    pub saving: bool,
+}
+
+pub fn power() -> Power {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut status = SYSTEM_POWER_STATUS::default();
+    match unsafe { GetSystemPowerStatus(&mut status) } {
+        Ok(()) => power_of(status.ACLineStatus, status.SystemStatusFlag),
+        Err(_) => Power::default(),
+    }
+}
+
+/// `ACLineStatus` is 0 on battery, 1 plugged in and 255 when unknown.
+/// `SystemStatusFlag` is 1 while Windows saves power (SYSTEM_POWER_STATUS,
+/// Microsoft Learn).
+fn power_of(line: u8, saver: u8) -> Power {
+    Power { on_battery: line == 0, saving: saver == 1 }
+}
+
 fn detect_cpu_and_memory() -> (CpuInfo, MemoryInfo) {
     let mut sys = System::new_all();
     sys.refresh_cpu_all();
@@ -107,5 +131,18 @@ fn detect_display() -> Option<DisplayInfo> {
         })
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_pc_known_to_be_on_battery_is_said_to_be() {
+        assert_eq!(power_of(0, 0), Power { on_battery: true, saving: false });
+        assert_eq!(power_of(0, 1), Power { on_battery: true, saving: true });
+        assert_eq!(power_of(1, 0), Power::default());
+        assert_eq!(power_of(255, 0), Power::default(), "Windows doesn't know");
     }
 }
