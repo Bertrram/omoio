@@ -12,7 +12,7 @@ import {
 } from "../api";
 import { store } from "../state";
 import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstalls } from "./emulatorInstall";
-import { chooseFirmware, FIRMWARE_BAR, firmwareFailed, openSonyPage } from "./firmware";
+import { chooseFirmware, firmwareBar, firmwareFailed, openSonyPage } from "./firmware";
 import { icon } from "./icons";
 import { openImportSheet } from "./importSheet";
 import { row, select } from "./settingRow";
@@ -205,7 +205,7 @@ async function firmware(body: HTMLElement): Promise<Ended> {
     choose.onclick = async () => {
       const added = await chooseFirmware(() => {
         choose.disabled = true;
-        doing.innerHTML = FIRMWARE_BAR;
+        doing.replaceChildren(firmwareBar());
       });
       if (added) return done("done");
       choose.disabled = false;

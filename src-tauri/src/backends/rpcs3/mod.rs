@@ -405,7 +405,7 @@ fn remove_old_archives(dir: &Path) {
     }
 }
 
-fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
+pub fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
     let _ = app.emit(
         "rpcs3-install-progress",
         Progress {
