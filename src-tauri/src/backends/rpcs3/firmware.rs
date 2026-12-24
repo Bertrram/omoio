@@ -113,7 +113,8 @@ const DAMAGED: &str = "Couldn't install that firmware. The file may be damaged. 
 /// rpcs3qt/main_window.cpp, RPCS3/rpcs3 127867b, read 24 December 2026). A
 /// version on disk proves nothing by itself: it may be from before, or from
 /// an install that stopped part way. Nor does a crash on the way out, which
-/// follows good installs too (`launch::install_package`).
+/// follows good installs too (`launch::install_package`), so the log's word
+/// comes before how it ended.
 fn outcome(log: &str, ended_well: bool, version: Option<String>) -> Result<String, (&'static str, String)> {
     const FAILED: &str = "Error while installing firmware: ";
     if log.contains("Successfully installed PS3 firmware version") {
@@ -135,8 +136,11 @@ fn outcome(log: &str, ended_well: bool, version: Option<String>) -> Result<Strin
     if log.is_empty() && !ended_well {
         return Err((NOT_STARTED, "RPCS3 wrote no log".to_string()));
     }
-    if let Some(crash) = crate::core::ending::log_crash(crate::core::console::Console::Ps3, log) {
-        return Err((STOPPED, crash));
+    // One that was ended from outside, by antivirus or for want of memory,
+    // leaves no line about it.
+    let crash = crate::core::ending::log_crash(crate::core::console::Console::Ps3, log);
+    if !ended_well || crash.is_some() {
+        return Err((STOPPED, crash.unwrap_or_else(|| "its log says neither how nor why".to_string())));
     }
     // RPCS3 may word its lines another way one day.
     crate::omoio_log::line("Firmware: RPCS3's log says neither that it was installed nor why not");
@@ -207,6 +211,7 @@ mod tests {
         assert_eq!(said("·E GUI: Error opening PUP file x (y)\n", true), Err(UNREADABLE));
         assert_eq!(said("", false), Err(NOT_STARTED));
         assert_eq!(said("RPCS3 v0.0.43\n·F 0:00:04.0 Thread terminated\n", false), Err(STOPPED));
+        assert_eq!(said("RPCS3 v0.0.43\n", false), Err(STOPPED), "ended from outside");
 
         // RPCS3 crashes on the way out of good installs too.
         let good = "RPCS3 v0.0.43\n·S 0:00:09.0 GUI: Successfully installed PS3 firmware version 4.90.\n·F 0:00:09.9 x\n";
