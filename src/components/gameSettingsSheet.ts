@@ -28,6 +28,12 @@ const DEFAULT = "";
 /// "RPCS3 default", "Cemu default": named for the emulator of the open sheet.
 let defaultLabel = "Default";
 
+/// The settings of the open sheet whose default is Omoio's (`omoio_defaults`).
+let omoioDefaults: string[] = [];
+
+/// What such a setting stands on while nothing is chosen for it.
+export const OMOIOS_CHOICE = "Omoio's choice";
+
 /// Said where a game's prepared graphics are cleared.
 export const GRAPHICS_COME_BACK = "The game makes them again. It may stutter the first time you play each part.";
 
@@ -57,10 +63,11 @@ function control(
   if (option.kind === "switch" || option.kind === "choice") {
     const select = document.createElement("select");
     select.className = "select";
+    const untouched = omoioDefaults.includes(option.key) ? OMOIOS_CHOICE : defaultLabel;
     const values: [string, string][] =
       option.kind === "switch"
-        ? [[DEFAULT, defaultLabel], ["true", "On"], ["false", "Off"]]
-        : [[DEFAULT, defaultLabel], ...option.choices.map((c): [string, string] => [c, c])];
+        ? [[DEFAULT, untouched], ["true", "On"], ["false", "Off"]]
+        : [[DEFAULT, untouched], ...option.choices.map((c): [string, string] => [c, c])];
     for (const [value, label] of values) {
       const opt = document.createElement("option");
       opt.value = value;
@@ -204,6 +211,7 @@ export async function openGameSettings(
   const settings = await gameSettings(titleId);
   const { emulator, options, chosen: saved, reasons, common_groups, picture, smooth } = settings;
   defaultLabel = `${emulator} default`;
+  omoioDefaults = settings.omoio_defaults;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
 

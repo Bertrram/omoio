@@ -521,6 +521,11 @@ pub fn watch(app: AppHandle, pid: u32) {
         // about.
         let mut pads_unasked: Option<std::time::Instant> = None;
         let mut counted_at = std::time::Instant::now();
+        let (mut menu_over, mut behind) = (false, Behind::default());
+        std::thread::spawn({
+            let app = app.clone();
+            move || note_sound_output(&app, pid)
+        });
         // The key state is remembered until read, so clear anything left over
         // from before the game started. Otherwise an F11 pressed elsewhere
         // minutes ago throws the game to fullscreen the moment it appears.
@@ -636,6 +641,19 @@ pub fn watch(app: AppHandle, pid: u32) {
                     backend.tidy_window(pid, game);
                 }
                 tell_phase(&app, pid);
+
+                // For a report of sound or a pad that stopped "after a menu"
+                // (Discord, October and December 2026), whose log said
+                // nothing of either.
+                let over = crate::portal_menu::showing(&app) || session.is_hidden();
+                if over != menu_over {
+                    menu_over = over;
+                    session.note(if over { "a menu of Omoio's opened over the game" } else { "back in the game from Omoio's menu" });
+                }
+                let front = session.shown().filter(|_| !over).map(|(game, _)| front_now(game, pid, host));
+                if let Some(front) = behind.look(front, std::time::Instant::now()) {
+                    session.note(&format!("the game isn't in front, {} is", front.who()));
+                }
             }
 
             if pads_unasked.is_some_and(|since| since.elapsed() >= PADS_SET_UP) {
@@ -679,6 +697,92 @@ fn phase_of(menu: bool, hidden: bool, away: bool) -> Phase {
         (_, true, _) => Phase::Hidden,
         (.., true) => Phase::Away,
         _ => Phase::Playing,
+    }
+}
+
+/// Since when a game with no menu over it has been without the front, where
+/// Dolphin's and RPCS3's don't hear the pad, and whether that is written down.
+#[derive(Default)]
+struct Behind(Option<std::time::Instant>, bool);
+
+impl Behind {
+    /// Who has the front instead, once each time the game loses it for longer
+    /// than a second. `None` as `front` is a game nothing is to be said of.
+    fn look(&mut self, front: Option<Front>, now: std::time::Instant) -> Option<Front> {
+        let Some(front) = front.filter(|&front| front != Front::Game) else {
+            *self = Self::default();
+            return None;
+        };
+        let since = *self.0.get_or_insert(now);
+        if self.1 || now.duration_since(since) <= std::time::Duration::from_secs(1) {
+            return None;
+        }
+        self.1 = true;
+        Some(front)
+    }
+}
+
+/// Writes down each time Windows moves its sound to another device, for as
+/// long as this game runs. Dolphin's sound moves along with it and may not
+/// start again, and at the level Omoio keeps its log it says nothing of that
+/// (`wasapi_stream_render_loop`, src/cubeb_wasapi.cpp in the cubeb Dolphin
+/// 2609a is built with). The device's name may be the player's own, so it is
+/// left out.
+fn note_sound_output(app: &AppHandle, pid: u32) {
+    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+    };
+    let all: IMMDeviceEnumerator = unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
+            Ok(all) => all,
+            Err(_) => return,
+        }
+    };
+    // None while no device is there to play sound.
+    let output = || unsafe {
+        let id = all.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.GetId().ok()?;
+        let text = id.to_string().ok();
+        CoTaskMemFree(Some(id.0 as *const _));
+        text
+    };
+    let mut heard = SoundOutput::at_first(output());
+    let session = app.state::<Session>();
+    while session.pid() == Some(pid) {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if let Some(said) = heard.look(output()) {
+            session.note(said);
+        }
+    }
+}
+
+/// The sound device Windows has now, by its id, and the last one it had.
+struct SoundOutput {
+    now: Option<String>,
+    last: Option<String>,
+}
+
+impl SoundOutput {
+    fn at_first(now: Option<String>) -> Self {
+        Self { last: now.clone(), now }
+    }
+
+    /// What to write down of the device there now, when it changed. A TV or a
+    /// headset that slept and woke is the same device back, not another.
+    fn look(&mut self, found: Option<String>) -> Option<&'static str> {
+        if found == self.now {
+            return None;
+        }
+        self.now = found.clone();
+        let Some(found) = found else {
+            return Some("Windows has no sound device");
+        };
+        Some(match self.last.replace(found.clone()) {
+            None => "Windows has a sound device now",
+            Some(last) if last == found => "Windows has its sound device back",
+            Some(_) => "Windows moved its sound to another device",
+        })
     }
 }
 
@@ -1491,6 +1595,37 @@ mod tests {
         assert_eq!(left(), ["omoio.log", "omoio.old.log"]);
         std::fs::remove_dir_all(&logs).unwrap();
         assert_eq!(forget_kept(&logs), Ok(()), "nothing was ever kept");
+    }
+
+    #[test]
+    fn a_game_left_behind_is_written_down_once_each_time() {
+        let start = std::time::Instant::now();
+        let at = |millis| start + std::time::Duration::from_millis(millis);
+        let mut behind = Behind::default();
+        assert_eq!(behind.look(Some(Front::Game), at(0)), None);
+        assert_eq!(behind.look(Some(Front::Other), at(400)), None, "on the way past");
+        assert_eq!(behind.look(Some(Front::Emulator), at(1600)), Some(Front::Emulator));
+        assert_eq!(behind.look(Some(Front::Emulator), at(2000)), None, "said already");
+        assert_eq!(behind.look(Some(Front::Game), at(2400)), None);
+        assert_eq!(behind.look(Some(Front::Other), at(2800)), None);
+        assert_eq!(behind.look(None, at(9000)), None, "a menu is over it");
+        assert_eq!(behind.look(Some(Front::Other), at(9400)), None, "counted afresh");
+        assert_eq!(behind.look(Some(Front::Other), at(10_500)), Some(Front::Other));
+    }
+
+    #[test]
+    fn a_sound_device_that_slept_and_woke_is_not_another_one() {
+        let id = |name: &str| Some(name.to_string());
+        let mut sound = SoundOutput::at_first(id("tv"));
+        assert_eq!(sound.look(id("tv")), None);
+        assert_eq!(sound.look(None), Some("Windows has no sound device"));
+        assert_eq!(sound.look(None), None);
+        assert_eq!(sound.look(id("tv")), Some("Windows has its sound device back"));
+        assert_eq!(sound.look(id("headset")), Some("Windows moved its sound to another device"));
+        assert_eq!(sound.look(None), Some("Windows has no sound device"));
+        assert_eq!(sound.look(id("tv")), Some("Windows moved its sound to another device"));
+        let mut none = SoundOutput::at_first(None);
+        assert_eq!(none.look(id("tv")), Some("Windows has a sound device now"));
     }
 
     #[test]

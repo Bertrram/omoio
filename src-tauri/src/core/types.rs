@@ -23,6 +23,8 @@ pub struct MemoryInfo {
 #[derive(Serialize)]
 pub struct GpuInfo {
     pub name: String,
+    /// Its maker's PCI vendor id.
+    pub vendor_id: u32,
     pub dedicated_memory_bytes: u64,
 }
 

@@ -10,12 +10,14 @@
 //! window for one game writes these same settings there (DolphinQt/Config/
 //! Graphics/GeneralWidget.cpp and EnhancementsWidget.cpp, `m_game_layer`).
 //! The keys and values are in Core/Config/GraphicsSettings.cpp lines 16, 89
-//! to 91 and 110, and Core/Config/MainSettings.cpp line 250. All in Dolphin
-//! 2609a, read 22 December 2026.
+//! to 91, 110 and 213, and Core/Config/MainSettings.cpp line 250. All in
+//! Dolphin 2609a, read 22 and 24 December 2026.
 
 use super::{ini, packs};
 use crate::core::game_settings::{Chosen, Setting};
-use crate::core::picture::{Picture, Screen};
+use crate::core::picture::{card_limit, Picture, Screen};
+use crate::core::types::GpuInfo;
+use std::collections::BTreeMap;
 use tauri::AppHandle;
 
 /// A setting on offer. Each choice is the word the sheet shows and what is
@@ -29,13 +31,14 @@ struct Offered {
     values: &'static [&'static [&'static str]],
 }
 
-const OFFERED: [Offered; 5] = [
+const OFFERED: [Offered; 6] = [
     Offered {
         section: "Video_Settings",
         keys: &["InternalResolution"],
         label: "Resolution",
         hint: "How many times the console's own resolution the game is drawn at. Left on default, it is the one \
-               Omoio picked for your screen. If the picture has lines or seams in it, try 1x.",
+               Omoio picked for your screen. If the picture has seams in it, try 1x. For lines in cutscenes, try \
+               Manual texture sampling.",
         choices: &["1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x"],
         values: &[&["1"], &["2"], &["3"], &["4"], &["5"], &["6"], &["7"], &["8"]],
     },
@@ -79,6 +82,20 @@ const OFFERED: [Offered; 5] = [
             &["8", "True"],
         ],
     },
+    // Dolphin's window has this the other way round from its file: Manual
+    // Texture Sampling ticked is `FastTextureSampling = False`, and "can fix
+    // graphical issues in some games on certain GPUs, most commonly vertical
+    // lines on FMVs" (DolphinQt/Config/Graphics/AdvancedWidget.cpp lines 226
+    // and 383).
+    Offered {
+        section: "Video_Hacks",
+        keys: &["FastTextureSampling"],
+        label: "Manual texture sampling",
+        hint: "For lines across a game's cutscenes, which some graphics cards draw. On can slow a game down, most \
+               of all at a high resolution.",
+        choices: &["Off", "On"],
+        values: &[&["True"], &["False"]],
+    },
     // By each backend's `CONFIG_NAME` (VideoBackends/*/VideoBackend.h).
     // Direct3D 11 is Dolphin's default on Windows (`GetDefaultVideoBackend`,
     // VideoCommon/VideoBackendBase.cpp).
@@ -95,6 +112,52 @@ const OFFERED: [Offered; 5] = [
 
 /// The sheet's one group for them.
 pub const GROUP: &str = "Graphics";
+
+/// The Wii games Omoio starts with manual texture sampling on, on a card that
+/// needs it and can carry it (`draws_lines`), by the first three characters of
+/// their ids, which every region's disc shares: Spyro's Adventure, Giants and
+/// Trap Team. Dolphin's wiki asks for it for each of them ("Required to remove artifacts from FMVs on some GPUs"), and pull
+/// request 12059 to Dolphin shows the lines in Trap Team's cutscenes going
+/// away with it. It was closed since the setting costs speed on every card,
+/// so Dolphin leaves it to the player, in a window Omoio doesn't show. Not
+/// SWAP Force, whose wiki page doesn't ask for it.
+const LINES_IN_CUTSCENES: [&str; 3] = ["SSP", "SKY", "SK8"];
+
+/// Whether the game is one of those, and the PC's best card one that draws the
+/// lines and has speed to spare. Dolphin asks laptops for that card
+/// (`NvOptimusEnablement`, DolphinQt/Main.cpp). The lines were seen on
+/// NVIDIA's and Intel's, while a developer of Dolphin's recalled AMD's drawing
+/// these videos right (pull request 12059). A built-in or small card, by
+/// Omoio's lowest step for a picture's size, is left as Dolphin has it: how
+/// much speed the setting costs there is unknown, and the sheet has it.
+fn draws_lines(title_id: &str, card: Option<&GpuInfo>) -> bool {
+    const NVIDIA: u32 = 0x10DE;
+    const INTEL: u32 = 0x8086;
+    LINES_IN_CUTSCENES.iter().any(|start| title_id.starts_with(start))
+        && card.is_some_and(|card| {
+            [NVIDIA, INTEL].contains(&card.vendor_id) && card_limit(card.dedicated_memory_bytes, [0, 1, 1, 1]) > 0
+        })
+}
+
+/// Dolphin's arguments that start such a game with manual texture sampling
+/// on. For that run alone and below the game's own file, as `language_args`
+/// (mod.rs) says, so nothing is written and Off in the sheet wins.
+pub fn sampling_args(title_id: &str, card: Option<&GpuInfo>) -> Vec<String> {
+    if !draws_lines(title_id, card) {
+        return Vec::new();
+    }
+    vec!["--config".to_string(), "Graphics.Hacks.FastTextureSampling=False".to_string()]
+}
+
+/// Why Omoio sets any of these for this game, by the setting's key.
+pub fn reasons(title_id: &str, card: Option<&GpuInfo>) -> BTreeMap<String, String> {
+    let why = "Omoio's choice is on, because a graphics card like yours can draw lines across this game's \
+               cutscenes without it. If the game runs slowly, try Off.";
+    draws_lines(title_id, card)
+        .then(|| ("Video_Hacks\nFastTextureSampling".to_string(), why.to_string()))
+        .into_iter()
+        .collect()
+}
 
 const NOT_SAVED: &str = "Couldn't save this game's settings.";
 
@@ -253,6 +316,46 @@ mod tests {
                 assert_eq!(chosen_in(&with("", &picked)), picked);
             }
         }
+    }
+
+    #[test]
+    fn games_with_lines_in_their_cutscenes_start_without_them() {
+        let nvidia = Some(card(0x10DE, 8));
+        let nvidia = nvidia.as_ref();
+        for id in ["SSPE52", "SSPP52", "SKYE52", "SK8E52"] {
+            assert_eq!(sampling_args(id, nvidia), ["--config", "Graphics.Hacks.FastTextureSampling=False"], "{id}");
+            // The sheet says so beside the setting itself.
+            let said = reasons(id, nvidia);
+            assert!(options().iter().any(|option| said.contains_key(&option.key)), "{id}");
+        }
+        for id in ["SVXE52", "SK7E52", "GALE01", "RMCP01"] {
+            assert!(sampling_args(id, nvidia).is_empty() && reasons(id, nvidia).is_empty(), "{id}");
+        }
+    }
+
+    fn card(vendor_id: u32, gib: u64) -> GpuInfo {
+        GpuInfo { name: String::new(), vendor_id, dedicated_memory_bytes: gib << 30 }
+    }
+
+    #[test]
+    fn a_card_without_the_lines_or_the_speed_is_left_as_dolphin_has_it() {
+        let on = |card: Option<GpuInfo>| {
+            let on = !sampling_args("SK8E52", card.as_ref()).is_empty();
+            assert_eq!(on, !reasons("SK8E52", card.as_ref()).is_empty(), "the sheet says so exactly then");
+            on
+        };
+        assert!(on(Some(card(0x8086, 8))), "an Intel card of its own");
+        assert!(!on(Some(card(0x1002, 16))), "AMD");
+        assert!(!on(Some(card(0x8086, 0))), "built in");
+        assert!(!on(Some(card(0x10DE, 2))), "a small one");
+        assert!(!on(None));
+    }
+
+    #[test]
+    fn manual_sampling_is_dolphins_fast_sampling_the_other_way_round() {
+        let with_it = |choice: &str| with("", &chosen(&[("Video_Hacks\nFastTextureSampling", choice)]));
+        assert_eq!(ini::get(&with_it("On"), "Video_Hacks", "FastTextureSampling").as_deref(), Some("False"));
+        assert_eq!(ini::get(&with_it("Off"), "Video_Hacks", "FastTextureSampling").as_deref(), Some("True"));
     }
 
     #[test]

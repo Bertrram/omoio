@@ -260,6 +260,7 @@ pub(super) fn put_away(pid: u32, leftovers: &[&str]) {
 fn manager(automation: &Automation, pid: u32) -> Result<HWND, String> {
     if let Some(window) = showing(pid).into_iter().find(|&w| title(w) == MANAGER) {
         out_of_sight(window);
+        qt::out_of_the_switcher(window);
         return Ok(window);
     }
     let main = main_window(pid).ok_or(NOT_READY)?;
@@ -272,7 +273,9 @@ fn manager(automation: &Automation, pid: u32) -> Result<HWND, String> {
         }
     }
     opened?;
-    arrives(pid, MANAGER).ok_or_else(|| "Dolphin's portal didn't open. Try again.".to_string())
+    let window = arrives(pid, MANAGER).ok_or_else(|| "Dolphin's portal didn't open. Try again.".to_string())?;
+    qt::out_of_the_switcher(window);
+    Ok(window)
 }
 
 /// Tools, then Emulated USB Devices, then Skylanders Portal. Each menu goes

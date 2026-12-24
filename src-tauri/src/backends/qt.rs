@@ -27,10 +27,11 @@ use windows::Win32::UI::Accessibility::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, MAPVK_VK_TO_VSC_EX, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_SPACE, VK_UP,
 };
+use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
-    SendMessageTimeoutW, SetWindowPos, ShowWindow, GW_OWNER, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SW_HIDE, WM_KEYDOWN, WM_KEYUP,
+    EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    PostMessageW, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER, SMTO_NORMAL,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, WM_KEYDOWN, WM_KEYUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 /// How long a window or a widget may take to show.
@@ -280,6 +281,28 @@ pub fn out_of_sight(window: HWND) {
     let _ = unsafe { SetWindowPos(window, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
 }
 
+/// Keeps a window that stays open out of sight for the whole game, such as
+/// Dolphin's figure manager, out of Alt+Tab and the taskbar too. Picked there,
+/// it took the front, nothing seemed to happen, and the game heard no pad until the next
+/// Alt+Tab. A tool window "does not appear in the taskbar or in the dialog
+/// that appears when the user presses ALT+TAB" ("Extended Window Styles",
+/// Microsoft Learn). The taskbar keeps the button of a window that was showing
+/// already until it is asked to take it off, or the window is hidden and shown
+/// again ("The Taskbar", Microsoft Learn). Asked, since hiding a window that
+/// has the front hands the front to whatever program is behind it.
+pub fn out_of_the_switcher(window: HWND) {
+    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) };
+    let wanted = (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+    if wanted != style {
+        unsafe {
+            SetWindowLongPtrW(window, GWL_EXSTYLE, wanted);
+            if let Ok(taskbar) = CoCreateInstance::<_, ITaskbarList>(&TaskbarList, None, CLSCTX_INPROC_SERVER) {
+                let _ = taskbar.HrInit().and_then(|()| taskbar.DeleteTab(window));
+            }
+        }
+    }
+}
+
 pub fn hide(window: HWND) {
     let _ = unsafe { ShowWindow(window, SW_HIDE) };
 }
@@ -468,4 +491,25 @@ pub fn process_of(window: HWND) -> u32 {
 /// then owns it.
 pub fn owned_by(pid: u32, window: HWND) -> bool {
     unsafe { GetWindow(window, GW_OWNER) }.is_ok_and(|owner| process_of(owner) == pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
+
+    #[test]
+    fn a_window_kept_open_leaves_the_switcher_and_one_only_moved_stays() {
+        // SAFETY: a plain window of Windows' own class, gone at the end.
+        let window =
+            unsafe { CreateWindowExW(WS_EX_APPWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None) }
+                .unwrap();
+        let style = || unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+        out_of_sight(window);
+        assert_eq!(style() & (WS_EX_TOOLWINDOW.0 | WS_EX_APPWINDOW.0), WS_EX_APPWINDOW.0);
+        out_of_the_switcher(window);
+        assert_eq!(style() & (WS_EX_TOOLWINDOW.0 | WS_EX_APPWINDOW.0), WS_EX_TOOLWINDOW.0);
+        unsafe { DestroyWindow(window) }.unwrap();
+    }
 }
