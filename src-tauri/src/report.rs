@@ -70,10 +70,7 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
 }
 
 fn read(log: &Path) -> String {
-    match std::fs::read(log) {
-        Ok(bytes) => ends(&String::from_utf8_lossy(&bytes), HALF),
-        Err(_) => "This log isn't there any more.".into(),
-    }
+    crate::core::files::read_ends(log, HALF as u64).unwrap_or_else(|_| "This log isn't there any more.".into())
 }
 
 /// The first and last `half` bytes of a log, in whole lines.

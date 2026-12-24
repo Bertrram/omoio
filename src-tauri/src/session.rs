@@ -1306,9 +1306,8 @@ fn say_refused(app: &AppHandle, playing: &Playing, message: &str, vulkan: bool) 
 /// so a Cemu ended while loading would otherwise hand on the last session's
 /// crashlog. A log is this session's when it was written after the
 /// emulator's process was made, or, where Omoio holds no handle to it, after
-/// the session began, with a few seconds for the launch. Read as bytes: a
-/// log carries text from games, drivers and Windows, and one byte that isn't
-/// UTF-8 would otherwise lose the whole of it.
+/// the session began, with a few seconds for the launch. Only its two ends
+/// are read, and so kept: a long session's log can fill a drive.
 fn read_emulator_log(
     app: &AppHandle,
     ended: &Ended,
@@ -1322,9 +1321,7 @@ fn read_emulator_log(
     let Some(path) = crate::backends::for_console(ended.playing.console).and_then(|backend| backend.log_file(app)) else {
         return (String::new(), false);
     };
-    let text = std::fs::read(&path)
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default();
+    let text = crate::core::files::read_ends(&path, crate::core::files::LOG_END).unwrap_or_default();
     let since = match &ended.process {
         Some(process) => process.started(),
         None => ended.began - std::time::Duration::from_secs(5),

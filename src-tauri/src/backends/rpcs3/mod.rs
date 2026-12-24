@@ -159,8 +159,8 @@ pub fn detect_version(app: &AppHandle) -> Option<String> {
         return None;
     }
     let version = if running(&exe) {
-        let log = std::fs::read_to_string(install_dir(app).ok()?.join("log").join("RPCS3.log")).ok()?;
-        log_version(&log)?
+        let log = super::first_bytes(&install_dir(app).ok()?.join("log").join("RPCS3.log"), 1024)?;
+        log_version(&String::from_utf8_lossy(&log))?
     } else {
         read_version(&exe)?
     };
