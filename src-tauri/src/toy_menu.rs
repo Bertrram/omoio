@@ -138,7 +138,7 @@ fn is_bin(path: &Path) -> bool {
 }
 
 /// The toy a figure file the player adds in Settings is for, told by its
-/// size alone, since what it holds is encrypted: a .bin of exactly a Disney
+/// size alone, since what it holds is encrypted: a file of exactly a Disney
 /// Infinity figure's 320 bytes (`INF_FIGURE_SIZE`, Cemu's
 /// nsyshid/Infinity.h lines 44 to 46, v2.6-2) or a LEGO Dimensions tag's 180
 /// (the 0x2D pages of 4 bytes in nsyshid/Dimensions.h line 50). `None` for
@@ -147,14 +147,25 @@ fn is_bin(path: &Path) -> bool {
 /// bytes: Cemu's window turns a shorter file away
 /// (EmulatedUSBDeviceFrame.cpp lines 293 to 296). Read 4 November 2026.
 pub fn toy_of_file(path: &Path) -> Option<Toy> {
-    sorted_into(path, path.metadata().ok()?.len())
+    sorted_into(path.metadata().ok()?.len())
 }
 
-fn sorted_into(path: &Path, size: u64) -> Option<Toy> {
-    if !is_bin(path) {
-        return None;
-    }
+fn sorted_into(size: u64) -> Option<Toy> {
     TOYS.into_iter().find(|toy| toy.file_size() == Some(size))
+}
+
+/// What a figure file the player adds is called in its toy's folder: as it
+/// was, but ending in .bin (`EXTENSION`). One that ended in something else
+/// takes the next free name where another figure has that one already.
+pub fn name_in(folder: &Path, from: &Path) -> String {
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+    let name = format!("{stem}.{EXTENSION}");
+    let there = folder.join(&name);
+    let is_another = || std::fs::read(from).ok() != std::fs::read(&there).ok();
+    if !is_bin(from) && there.exists() && is_another() {
+        return free_name(&stem, |file| folder.join(file).exists());
+    }
+    name
 }
 
 /// A file name for a new figure that isn't taken yet, as a Skylander's is
@@ -1118,17 +1129,30 @@ mod tests {
 
     #[test]
     fn a_figure_file_goes_in_its_toys_folder_by_its_size() {
-        assert_eq!(sorted_into(Path::new("Jack Sparrow.bin"), 320), Some(Toy::Infinity));
-        assert_eq!(sorted_into(Path::new("JACK SPARROW.BIN"), 320), Some(Toy::Infinity));
-        assert_eq!(sorted_into(Path::new("Batman.bin"), 180), Some(Toy::ToyPad));
-        // A Skylander, whatever its extension, and anything else, stays
-        // where it went before.
-        assert_eq!(sorted_into(Path::new("Spyro.bin"), 1024), None);
-        assert_eq!(sorted_into(Path::new("Spyro.sky"), 1024), None);
-        assert_eq!(sorted_into(Path::new("Odd.sky"), 320), None);
-        assert_eq!(sorted_into(Path::new("Odd.dump"), 180), None);
-        assert_eq!(sorted_into(Path::new("Short.bin"), 319), None);
-        assert_eq!(sorted_into(Path::new("no extension"), 320), None);
+        assert_eq!(sorted_into(320), Some(Toy::Infinity));
+        assert_eq!(sorted_into(180), Some(Toy::ToyPad));
+        // A Skylander, and anything else, stays where it went before.
+        assert_eq!(sorted_into(1024), None);
+        assert_eq!(sorted_into(319), None);
+    }
+
+    #[test]
+    fn a_figure_added_is_a_bin_whatever_its_file_ended_in() {
+        let root = scratch("added");
+        let toys = root.join("toys");
+        std::fs::create_dir_all(&toys).unwrap();
+        let from = |name: &str, byte: u8| {
+            let file = root.join(name);
+            std::fs::write(&file, [byte; 180]).unwrap();
+            file
+        };
+        assert_eq!(toy_of_file(&from("Batman.dump", 1)), Some(Toy::ToyPad));
+        assert_eq!(name_in(&toys, &from("Batman.dump", 1)), "Batman.bin");
+        std::fs::write(toys.join("Batman.bin"), [1; 180]).unwrap();
+        assert_eq!(name_in(&toys, &from("Batman.dump", 1)), "Batman.bin", "added before, so it is there already");
+        assert_eq!(name_in(&toys, &from("Batman.dmp", 2)), "Batman 2.bin", "another figure isn't lost");
+        assert_eq!(name_in(&toys, &from("Batman.bin", 2)), "Batman.bin", "one of the same name is kept as before");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

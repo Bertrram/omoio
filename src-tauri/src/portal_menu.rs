@@ -645,8 +645,9 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
 /// Disney Infinity figure or a LEGO Dimensions tag into its toy's own folder
 /// inside it, told by its size (`toy_menu::toy_of_file`), so the Skylanders
 /// menu never lists it. A file of the same name already where it goes is
-/// kept. A figure Omoio lent for a duel is turned away, and nothing is added
-/// then. Returns how many were added.
+/// kept, and a toy's file is called as `toy_menu::name_in` says. A figure
+/// Omoio lent for a duel is turned away, and nothing is added then. Returns
+/// how many were added.
 pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
     paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
     let dir = folder(app)?;
@@ -660,22 +661,21 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
         if !is_figure(from) {
             continue;
         }
-        let into = match crate::toy_menu::toy_of_file(from) {
+        let to = match crate::toy_menu::toy_of_file(from) {
             Some(toy) => {
                 let toys = crate::toy_menu::folder(app, toy)?;
                 std::fs::create_dir_all(&toys).map_err(|_| "Couldn't make the figures folder.".to_string())?;
-                toys
+                toys.join(crate::toy_menu::name_in(&toys, from))
             }
-            None => dir.clone(),
+            None => dir.join(name),
         };
-        let to = into.join(name);
         if to.exists() {
             continue;
         }
         std::fs::copy(from, &to).map_err(|_| "Couldn't copy that figure file.".to_string())?;
         // What was noted of a file of this name that is gone isn't this one's.
-        if let (Some(name), true) = (to.file_name().map(|name| name.to_string_lossy()), into == dir) {
-            let _ = change_list(&made_file(app)?, |made: &mut Numbers| made.remove(name.as_ref()).is_some());
+        if to.parent() == Some(dir.as_path()) {
+            let _ = change_list(&made_file(app)?, |made: &mut Numbers| made.remove(name.to_string_lossy().as_ref()).is_some());
         }
         added += 1;
     }
