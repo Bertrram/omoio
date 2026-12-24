@@ -9,15 +9,17 @@ if (!process.env.GITHUB_ACTIONS) throw new Error("This replaces Omoio's settings
 
 // The same window as always, with a way in for this script.
 const root = path.join(import.meta.dirname, "..");
-const { app } = JSON.parse(fs.readFileSync(path.join(root, "src-tauri/tauri.conf.json"), "utf8"));
+const { app, version } = JSON.parse(fs.readFileSync(path.join(root, "src-tauri/tauri.conf.json"), "utf8"));
 const windows = app.windows.map((window) => ({ ...window, additionalBrowserArgs: "--remote-debugging-port=9333" }));
 const config = path.join(process.env.RUNNER_TEMP, "open-in-german.json");
 fs.writeFileSync(config, JSON.stringify({ app: { windows } }));
 execSync(`npx tauri build --debug --no-bundle --config "${config}"`, { cwd: root, stdio: "inherit" });
 
+// Nothing to answer or read first, as a sheet takes the keys.
+const given = { omoio_language: "de", set_up: true, seen_version: version, auto_update: false, auto_update_emulators: false };
 const settings = path.join(process.env.APPDATA, "Omoio");
 fs.mkdirSync(settings, { recursive: true });
-fs.writeFileSync(path.join(settings, "settings.json"), JSON.stringify({ omoio_language: "de", set_up: true, auto_update: false }));
+fs.writeFileSync(path.join(settings, "settings.json"), JSON.stringify(given));
 
 const omoio = spawn(path.join(root, "src-tauri/target/debug/omoio.exe"), { stdio: "inherit" });
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -58,7 +60,11 @@ try {
       line.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
     });
   const shows = (text, open = "") =>
-    until(`"${text}"`, () => run(`${open}; document.documentElement.lang + " " + document.body.textContent`).then((all) => all.includes(text)));
+    until(`"${text}"`, async () => {
+      const all = await run(`${open}; document.documentElement.lang + " " + document.body.innerText`);
+      if (!all.includes(text)) throw new Error(`the page says ${all}`);
+      return true;
+    });
 
   await shows("Spiele im Vollbild starten", `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true }))`);
   // A refusal made in Rust.
