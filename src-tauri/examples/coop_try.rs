@@ -746,7 +746,7 @@ impl Play {
         let (window, pid, sets, out) = (game.window, game.child.id(), setting.clone(), sent.clone());
         std::thread::spawn(move || {
             let picture = picture_by(encoders(soft), window, pid, sets, out.clone());
-            let _ = tell.send(Told::Started(session, picture, sound(pid, out)));
+            let _ = tell.send(Told::Started(session, picture, sound(pid, out, || ())));
         });
         let name = reply.name.as_str().to_string();
         let why = NoWay::why(invite.place, (invite.router, &invite.at), (reply.router, &reply.at));
