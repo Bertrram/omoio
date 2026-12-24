@@ -40,23 +40,47 @@ pub fn detect_kind(path: &Path) -> Option<Kind> {
 /// Total unpacked size, read from the archive's index before extracting, so
 /// progress is a real percentage and we can check the disk first.
 pub fn unpacked_size(path: &Path, kind: Kind) -> Result<u64, String> {
-    match kind {
+    Ok(files(path, kind)?.iter().map(|(_, size)| size).sum())
+}
+
+/// Every file that comes out of the archive, by its path inside, with its
+/// size.
+fn files(path: &Path, kind: Kind) -> Result<Vec<(String, u64)>, String> {
+    let mut found: Vec<(String, u64)> = match kind {
         Kind::SevenZip => {
             let reader = open_7z(path)?;
-            Ok(reader.archive().files.iter().filter(|f| !is_mac_leftover(&f.name)).map(|f| f.size).sum())
+            reader.archive().files.iter().filter(|f| !f.is_directory()).map(|f| (f.name.clone(), f.size)).collect()
         }
         Kind::Zip => {
             let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
             let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
-            let mut total = 0;
+            let mut found = Vec::new();
             for i in 0..archive.len() {
                 let entry = archive.by_index(i).map_err(|e| e.to_string())?;
-                total += if is_mac_leftover(entry.name()) { 0 } else { entry.size() };
+                if !entry.is_dir() {
+                    found.push((entry.name().to_string(), entry.size()));
+                }
             }
-            Ok(total)
+            found
         }
-        Kind::Package => Ok(program(path)?.1.size),
-    }
+        Kind::Package => vec![(program_name(path), program(path)?.1.size)],
+    };
+    found.retain(|(name, _)| !is_mac_leftover(name));
+    Ok(found)
+}
+
+/// The folder in `parent` this archive was unpacked into before, under
+/// `name` or a number after it, when every file is still there at its size.
+/// Removing a game from the library leaves its files, so importing its
+/// archive again put a second copy of it all on the drive.
+pub fn unpacked_before(path: &Path, kind: Kind, parent: &Path, name: &str) -> Option<PathBuf> {
+    let files = files(path, kind).ok().filter(|files| !files.is_empty())?;
+    folders_for(parent, name).take_while(|folder| folder.is_dir()).find(|folder| {
+        let root = extended_length(folder);
+        files.iter().all(|(name, size)| {
+            safe_join(&root, name).is_some_and(|file| std::fs::metadata(file).is_ok_and(|held| held.is_file() && held.len() == *size))
+        })
+    })
 }
 
 /// Whether a file or folder is what a Mac leaves beside the player's own: a
@@ -547,15 +571,18 @@ pub fn extended_length(path: &Path) -> PathBuf {
 /// game's versions for two consoles often come in archives named alike.
 fn free_folder(parent: &Path, name: &str) -> PathBuf {
     let free = |folder: &PathBuf| !folder.exists() && !partial(folder).exists();
-    let name = windows_name(name);
-    let first = parent.join(&name);
-    if free(&first) {
-        return first;
-    }
-    (2..)
-        .map(|n| parent.join(format!("{name} ({n})")))
-        .find(free)
-        .unwrap_or(first)
+    folders_for(parent, name).find(free).unwrap_or_else(|| parent.join(windows_name(name)))
+}
+
+/// The folders an archive called `name` unpacks into, the first choice first.
+fn folders_for(parent: &Path, name: &str) -> impl Iterator<Item = PathBuf> {
+    let first = parent.join(windows_name(name));
+    let named = first.clone();
+    std::iter::once(first).chain((2..).map(move |n| {
+        let mut numbered = named.clone().into_os_string();
+        numbered.push(format!(" ({n})"));
+        PathBuf::from(numbered)
+    }))
 }
 
 /// The .zip and .7z files a folder is mostly made of, by their size, for an
@@ -1066,6 +1093,27 @@ mod tests {
             assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1, "{packed}");
             std::fs::remove_dir_all(&out).unwrap();
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_game_still_unpacked_from_before_is_found_only_when_it_is_whole() {
+        let dir = scratch("before");
+        let games = dir.join("games");
+        std::fs::create_dir_all(&games).unwrap();
+        let path = dir.join("game.7z");
+        seven_zip(&path, &[("Game: One/a.bin", b"first"), ("Game: One/b.bin", b"second")], true);
+        let before = || unpacked_before(&path, Kind::SevenZip, &games, "game");
+        assert_eq!(before(), None, "never unpacked");
+        out_of(&path, &games.join("game (2)")).unwrap().unwrap();
+        // Another game's folder has the archive's own name.
+        std::fs::create_dir_all(games.join("game")).unwrap();
+        assert_eq!(before(), Some(games.join("game (2)")));
+        let file = games.join("game (2)").join("Game_ One").join("b.bin");
+        std::fs::write(&file, b"cut").unwrap();
+        assert_eq!(before(), None, "one of its files is shorter");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(before(), None, "one of its files is gone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

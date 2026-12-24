@@ -493,32 +493,39 @@ pub async fn import_archive(
         if crate::backends::processes::only_omoio() {
             archive::clear_partial(&games_folder);
         }
-        let mut dest = unpack_archive(&app, Path::new(&path), &games_folder, &cancel)?;
+        // `ours` once it was unpacked just now. A folder from before is the
+        // player's by now, and is never taken away.
+        let (mut dest, mut ours) = unpack_archive(&app, Path::new(&path), &games_folder, &cancel)?;
         let mut found = crate::backends::identify(&dest);
         // An archive made of an archive, as sharing a folder twice leaves.
         // One level is opened; the copy in between goes as soon as it is
         // done, or at a later start should Omoio be closed meanwhile.
-        if found.is_err() && archive::archives_inside(&dest).len() == 1 {
+        if ours && found.is_err() && archive::archives_inside(&dest).len() == 1 {
             let outer = on_its_way_out(&note, &dest);
             let unpacked = match archive::archives_inside(&outer).as_slice() {
                 [inner] => unpack_archive(&app, inner, &games_folder, &cancel),
                 _ => Err(ARCHIVES_INSIDE.to_string()),
             };
             crate::leftovers::remove(&note, &outer);
-            dest = unpacked?;
+            (dest, ours) = unpacked?;
             found = crate::backends::identify(&dest);
         }
+        let take_away = |folder: &Path| {
+            if ours {
+                crate::leftovers::remove(&note, &on_its_way_out(&note, folder));
+            }
+        };
         let mut game = match found {
             Ok(game) => game,
             Err(e) => {
                 let e = if archive::archives_inside(&dest).is_empty() { e } else { ARCHIVES_INSIDE.to_string() };
                 // Nothing importable came out, so don't leave it behind.
-                crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
+                take_away(&dest);
                 return Err(for_an_archive(&e));
             }
         };
         if cancelled() {
-            crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
+            take_away(&dest);
             return Err("cancelled".to_string());
         }
         // A disc image in an archive can't be named before it is unpacked
@@ -529,9 +536,9 @@ pub async fn import_archive(
         if library
             .games()
             .iter()
-            .any(|had| had.title_id == game.title_id && had.path.exists() && !had.path.starts_with(&dest))
+            .any(|had| had.title_id == game.title_id && had.path.exists() && !(ours && had.path.starts_with(&dest)))
         {
-            crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
+            take_away(&dest);
             return Err("That game is already in your library.".to_string());
         }
 
@@ -571,13 +578,14 @@ const ARCHIVES_INSIDE: &str =
 const FILES_IN_USE: &str = "Another program, most likely a virus scanner, kept using the files Omoio unpacked, so the import couldn't finish. Import the game again when it is done.";
 
 /// Unpacks one archive into a folder of its own in the games folder, once
-/// nothing says it can't be imported, and gives that folder.
+/// nothing says it can't be imported, and gives that folder, or the one it
+/// was unpacked into before, and whether it was unpacked now.
 fn unpack_archive(
     app: &AppHandle,
     source: &Path,
     games_folder: &Path,
     cancel: &std::sync::Arc<AtomicBool>,
-) -> Result<PathBuf, String> {
+) -> Result<(PathBuf, bool), String> {
     // A .zipx starts as a zip does, but holds methods Omoio's zip reader may
     // not know, and a .rar given a .zip's name is still a .rar
     // (core/picked.rs).
@@ -623,17 +631,22 @@ fn unpack_archive(
         there(&id)?;
     }
 
+    let name = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .ok_or("That file has no name.")?;
+    if let Some(before) = archive::unpacked_before(source, kind, games_folder, &name)
+        .filter(|before| crate::backends::identify(before).is_ok())
+    {
+        return Ok((before, false));
+    }
+
     // For an archive inside another, the outer one's files are on the drive
     // already, so what is free is what is left for the game.
     let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
     if let Some(free) = crate::core::files::free_space(games_folder).filter(|free| *free < needed) {
         return Err(no_room(needed, free));
     }
-
-    let name = source
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .ok_or("That file has no name.")?;
 
     let mut last_sent = 0u64;
     let outcome = archive::unpack(source, kind, games_folder, &name, &unpacking_note(app)?, cancel, &mut |done| {
@@ -650,7 +663,7 @@ fn unpack_archive(
     match outcome {
         Ok(Ok(dest)) => {
             emit_import_progress(app, "identifying", needed, needed);
-            Ok(dest)
+            Ok((dest, true))
         }
         Ok(Err(archive::Cancelled)) => Err("cancelled".to_string()),
         Err(archive::Failure::Archive(why)) => Err(unreadable_archive(why)),
