@@ -113,12 +113,8 @@ your friend's controller. Omoio downloads its makers' own installer when you
 press the button for it, and Windows asks for your permission. The makers stopped
 updating it in 2023. Your friend doesn't need it, and no other console does.
 
-This is new, so expect rough edges. The connection has been tested over
-the internet, not between two homes. Three games have been played this way, both
-as two players and taking turns, with two copies of Omoio on one PC: Skylanders
-SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3. Some home
-networks can't connect to each other, and Omoio says so when that happens. Tell
-us how it goes.
+This is new, so expect rough edges. Some home networks can't connect to each
+other, and Omoio says so when that happens. Tell us how it goes.
 
 What your friend and our server get to see is on the
 [privacy page](https://omoio.app/privacy#friend).
@@ -617,6 +613,7 @@ date.
 
 **Next**
 
+- Duels in more of the Skylanders games
 - The portal menu in the Skylanders versions that don't have it yet
 - The Disney Infinity and LEGO Dimensions menus on Wii U
 - A signed installer

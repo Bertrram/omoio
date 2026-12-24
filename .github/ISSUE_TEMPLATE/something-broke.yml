@@ -31,10 +31,10 @@ body:
     id: version
     attributes:
       label: Omoio version
-      description: The number in the installer's name, such as 0.1.0.
+      description: Under Settings, About and updates, such as 0.5.0.
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: From the Logs screen, the play session where it went wrong. Paste it here, or attach the file.
+      description: In Settings, Logs, press Save a report on the time you played when it went wrong. Paste it here, or attach the file.
       render: text
