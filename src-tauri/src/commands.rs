@@ -106,6 +106,27 @@ impl InstallState {
     pub(crate) fn is_installing(&self, emulator: &dyn crate::backends::EmulatorBackend) -> bool {
         self.installing.lock().unwrap().contains(&emulator.name())
     }
+
+    /// Whether a game can start on the emulator, or why not: an install
+    /// holds its files, or has RPCS3 itself at work without a window.
+    fn free(&self, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
+        if self.is_installing(emulator) {
+            return Err(format!("{} is busy with an install or update. Try again when that is done.", emulator.name()));
+        }
+        Ok(())
+    }
+
+    /// Runs `work`, which has RPCS3 install something, marked as an install:
+    /// a game starting ends every RPCS3 there is, and one in the middle of a
+    /// package leaves half of it. Marked in a start's turn, so a game that
+    /// was starting is running by the time `work` looks for one.
+    fn in_rpcs3<T>(&self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.free(&rpcs3::Rpcs3)?;
+        let _installing = self.begin_install(&rpcs3::Rpcs3)?;
+        drop(turn);
+        work()
+    }
 }
 
 /// Whether the emulator is running a game now, for whichever of its
@@ -1252,9 +1273,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 
     let backend = crate::backends::for_console(game.console)
         .ok_or("Omoio can't start games for this console yet.")?;
-    if app.state::<InstallState>().is_installing(backend) {
-        return Err(format!("{} is being updated. Try again in a minute.", backend.name()));
-    }
+    app.state::<InstallState>().free(backend)?;
 
     // The emulator may be busy making a copy of a game to read figure
     // pictures from.
@@ -1682,7 +1701,7 @@ pub async fn install_firmware(app: AppHandle, path: String, state: State<'_, Ins
     // Unpacking firmware takes long enough to block the UI thread, so it runs
     // on the blocking pool.
     tauri::async_runtime::spawn_blocking(move || {
-        rpcs3::firmware::install(&app, std::path::Path::new(&path))
+        app.state::<InstallState>().in_rpcs3(|| rpcs3::firmware::install(&app, std::path::Path::new(&path)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2118,7 +2137,7 @@ pub async fn install_update(
         let emitter = app.clone();
         let version = step.version.clone();
         let mut last = 0u64;
-        rpcs3::updates::install(&app, step, &cancel, move |done, total| {
+        let package = rpcs3::updates::download(&app, step, &cancel, move |done, total| {
             // One event per percent of this package, not per chunk.
             let every = (total / 100).max(1);
             if done - last >= every || done >= total {
@@ -2137,6 +2156,8 @@ pub async fn install_update(
             }
         })
         .await?;
+        let with = app.clone();
+        off_the_window(move || with.state::<InstallState>().in_rpcs3(|| rpcs3::launch::install_package(&with, &package.0))).await??;
         before += step.size;
         note_update(&file, &title_id, step.version.clone())?;
     }
@@ -2377,7 +2398,7 @@ pub fn installed_packages(app: AppHandle) -> Result<Vec<rpcs3::packages::Install
 #[tauri::command]
 pub async fn install_package(app: AppHandle, path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        rpcs3::packages::install(&app, std::path::Path::new(&path))
+        app.state::<InstallState>().in_rpcs3(|| rpcs3::packages::install(&app, std::path::Path::new(&path)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3706,11 +3727,24 @@ mod tests {
         assert_eq!(state.busy(Some("Cemu")).as_deref(), Some("getting figure pictures"));
         let installing = state.begin_install(&rpcs3::Rpcs3).unwrap();
         assert_eq!(state.busy(None).as_deref(), Some("updating RPCS3"));
+        assert!(state.free(&rpcs3::Rpcs3).is_err() && state.free(&crate::backends::cemu::Cemu).is_ok());
         drop((importing, installing));
         let moving = Marked::begin(&state.moving_saves).unwrap();
         assert_eq!(state.busy(None).as_deref(), Some("copying saves"));
         drop(moving);
         assert_eq!(state.busy(None), None);
+    }
+
+    #[test]
+    fn no_game_starts_while_rpcs3_installs_something() {
+        let state = InstallState::default();
+        let during = state.in_rpcs3(|| {
+            assert!(state.in_rpcs3(|| Ok(())).is_err(), "one at a time");
+            Ok(state.free(&rpcs3::Rpcs3))
+        });
+        assert!(during.unwrap().unwrap_err().starts_with("RPCS3 is busy with an install"));
+        assert!(state.in_rpcs3(|| Err::<(), _>("No room.".to_string())).is_err());
+        assert_eq!(state.free(&rpcs3::Rpcs3), Ok(()), "and again once it is over, however it went");
     }
 
     #[test]
