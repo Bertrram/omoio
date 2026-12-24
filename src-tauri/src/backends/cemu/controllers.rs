@@ -847,6 +847,15 @@ pub fn taken_in_cemu(app: &AppHandle, title_id: &str, way: Way) -> Result<(), St
     Ok(())
 }
 
+/// The players Cemu's own profile for the game names a controller for, for
+/// the log: it wins over the files Omoio wrote (`taken_in_cemu`).
+pub fn named_in_cemu(install: &Path, title_id: &str) -> String {
+    (0..PLAYERS)
+        .filter(|&player| names_a_controller(install, title_id, player))
+        .map(|player| format!(", but player {} on a profile picked in Cemu", player + 1))
+        .collect()
+}
+
 fn names_a_controller(install: &Path, title_id: &str, player: usize) -> bool {
     let profiles = install.join("portable").join("controllerProfiles");
     super::game_profile::controller(install, title_id, player)
@@ -1768,9 +1777,11 @@ mod tests {
         assert!(!taken(1), "no profile at all");
         std::fs::write(shipped.join(format!("{id}.ini")), "[Controller]\ncontroller2 = mine\n").unwrap();
         assert!(!taken(1), "it isn't there, so Cemu keeps Omoio's");
+        assert_eq!(named_in_cemu(&install, id), "");
         std::fs::write(pads.join("mine.xml"), "").unwrap();
         assert!(taken(1));
         assert!(!taken(0), "another player's");
+        assert_eq!(named_in_cemu(&install, id), ", but player 2 on a profile picked in Cemu");
         // The game's own takes the shipped one's place whole.
         std::fs::write(own.join(format!("{id}.ini")), "[Controller]\ncontroller1 = mine\ncontroller2 =\n").unwrap();
         assert!(taken(0) && !taken(1));

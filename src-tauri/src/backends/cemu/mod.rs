@@ -93,10 +93,12 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
         Ok(connected) => controllers::seats_told(gamepad, connected),
         Err(why) => format!("the players as Cemu had them, since they couldn't be seated: {why}"),
     };
+    let in_cemu = install_dir(app).ok().zip(title_id_for(app, game)).map(|(install, id)| controllers::named_in_cemu(&install, &id));
     crate::omoio_log::line(&format!(
-        "Cemu: {} starts with {seated}{}",
+        "Cemu: {} starts with {seated}{}{}",
         game.title,
-        if chosen.is_some() && !alone { ", as chosen for this game" } else { "" }
+        if chosen.is_some() && !alone { ", as chosen for this game" } else { "" },
+        in_cemu.unwrap_or_default()
     ));
     // The game's own folder or .wua, so Cemu reads its meta and starts it
     // as a proper title rather than in the standalone mode it keeps for
