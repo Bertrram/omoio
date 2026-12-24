@@ -115,7 +115,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       list.appendChild(
         message(
           !hasSaves
-            ? "This game hasn't saved anything yet, so there is nothing to copy."
+            ? "Omoio found no saves of this game yet, so there is nothing to copy."
             : afterPlay
               ? "No copies kept yet. Omoio makes one the next time you play, or back up now."
               : beforeUpdates
@@ -244,7 +244,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     try {
       const made = await backUpSaves(titleId);
       onChanged();
-      await show(made ? "Copy taken." : "This game hasn't saved anything yet.");
+      await show(made ? "Copy taken." : "Omoio found no saves of this game yet.");
     } catch (err) {
       await show(typeof err === "string" ? err : "Couldn't copy the saves.");
     } finally {

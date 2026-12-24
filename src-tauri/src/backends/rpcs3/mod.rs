@@ -461,6 +461,10 @@ impl super::EmulatorBackend for Rpcs3 {
         exe_path(app).is_ok_and(|exe| running(&exe))
     }
 
+    fn learn_saves(&self, app: &AppHandle, title_id: &str, _log: &str, began: std::time::SystemTime) {
+        saves::note_others(app, title_id, began);
+    }
+
     fn features(&self) -> crate::core::console::Features {
         crate::core::console::Features {
             updates: true,

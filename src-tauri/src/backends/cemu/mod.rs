@@ -1634,7 +1634,7 @@ impl super::EmulatorBackend for Cemu {
     }
 
     /// The first session of a disc image is what says where it saves.
-    fn learn_from_log(&self, app: &AppHandle, title_id: &str, log: &str) {
+    fn learn_saves(&self, app: &AppHandle, title_id: &str, log: &str, _began: std::time::SystemTime) {
         let Ok(data) = app.path().data_dir() else { return };
         if !is_cemus_id(title_id) && learn_title_id(&data.join("Omoio").join(TITLE_IDS), title_id, log).is_none() {
             crate::omoio_log::line(&format!("Cemu: its log didn't say which game {title_id} is"));

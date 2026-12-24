@@ -471,7 +471,7 @@ fn close_off(app: &AppHandle, pid: u32) {
     }
     let _ = app.emit("game-stopped", ended.playing.clone());
     if let (Some(backend), (text, true)) = (crate::backends::for_console(ended.playing.console), &log) {
-        backend.learn_from_log(app, &ended.playing.title_id, text);
+        backend.learn_saves(app, &ended.playing.title_id, text, ended.began);
     }
     // After a crash or a stop too: what the game had saved by then is worth
     // keeping, and an older copy is there should the newest be half written.

@@ -956,7 +956,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
           working = false;
           kit.redraw(screen);
         }
-      }, hasSaves ? undefined : "The game hasn't saved anything yet.");
+      }, hasSaves ? undefined : "Omoio found no saves of this game yet.");
       if (!hasSaves) now.setAttribute("aria-disabled", "true");
       list.append(now);
 
