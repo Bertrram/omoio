@@ -883,7 +883,7 @@ fn figures_for_a_duel_that_is_over_dont_start_the_next_ones_fight() {
         press_duel(&mut one, DuelPress::Leave).unwrap();
         begin_duel(&mut one, &mut mia);
         assert_eq!(one.did(), ["lend 2 of Mia", "take back, over true"]);
-        assert_eq!(put_on(&mut one).unwrap_err(), "The last Skylanders are still coming off. Try again in a moment.");
+        assert_eq!(put_on(&mut one).unwrap_err(), "The last figures are still coming off. Try again in a moment.");
         one.tell(Told::Lent(how));
         assert!(!one.host.duel.is_fighting() && one.state().duel.unwrap().said.is_none());
         assert!(one.did().is_empty());
