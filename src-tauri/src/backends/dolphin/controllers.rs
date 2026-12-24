@@ -549,12 +549,15 @@ fn pointer(key: &str) -> Option<&'static str> {
 }
 
 /// SDL's name for a pad by its USB vendor and product ids, for the pads its
-/// own drivers name (SDL 3, as Dolphin 2609a builds it).
+/// own drivers name (SDL 3, as Dolphin 2609a builds it). A DualShock 4 on
+/// Sony's wireless adapter, 0BA0, is named as one on a cable: SDL calls every
+/// pad with Sony's own vendor id that (`HIDAPI_DriverPS4_InitDevice`,
+/// src/joystick/hidapi/SDL_hidapi_ps4.c).
 fn sdl_name(vendor: u16, product: u16) -> Option<&'static str> {
     Some(match (vendor, product) {
         (0x054C, 0x0CE6) => "DualSense Wireless Controller",
         (0x054C, 0x0DF2) => "DualSense Edge Wireless Controller",
-        (0x054C, 0x05C4 | 0x09CC) => "PS4 Controller",
+        (0x054C, 0x05C4 | 0x09CC | 0x0BA0) => "PS4 Controller",
         (0x057E, 0x2009) => "Nintendo Switch Pro Controller",
         _ => return None,
     })
@@ -1663,6 +1666,16 @@ mod tests {
         assert_eq!(name("Nintendo Switch Pro Controller 0").as_deref(), Some("SDL/0/Nintendo Switch Pro Controller"));
         assert_eq!(name("8BitDo Something 0"), None, "a name SDL would give some other way");
         assert_eq!(super::device(&pad("XInput Pad #4", "XInput"), &ids).as_deref(), Some("XInput/3/Gamepad"));
+    }
+
+    #[test]
+    fn every_sony_pad_omoio_reads_has_a_name_in_dolphin() {
+        for product in 0..=u16::MAX {
+            if crate::sony_pad::reads(Some(0x054C), Some(product)).is_some() {
+                assert!(sdl_name(0x054C, product).is_some(), "{product:04X}");
+            }
+        }
+        assert_eq!(sdl_name(0x054C, 0x0BA0), Some("PS4 Controller"), "a DualShock 4 on Sony's adapter");
     }
 
     #[test]
