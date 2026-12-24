@@ -1072,6 +1072,9 @@ export interface Listing {
   /// For a game played in Omoio, what its card and page say beside `status`,
   /// which stays the list's own. Null for any other game.
   tested: Played | null;
+  /// What this version is known to do wrong, and in a few words the version
+  /// that does better.
+  problem: { says: string; badge: string } | null;
 }
 
 export interface CatalogueFilter {

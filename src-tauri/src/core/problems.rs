@@ -9,15 +9,20 @@
 use crate::core::catalogue::same_game;
 use crate::core::console::Console;
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct Problem {
+    #[serde(skip)]
     pub console: Console,
     /// Matched the way names are matched across consoles, as the tested
     /// list's are.
+    #[serde(skip)]
     pub title: &'static str,
     /// What the player meets, and the version that does better.
     pub says: &'static str,
+    /// The version that does better, in the few words a catalogue tile has.
+    pub badge: &'static str,
     /// The public report, and what was seen.
+    #[serde(skip)]
     pub source: &'static str,
 }
 
@@ -25,6 +30,7 @@ pub const PROBLEMS: &[Problem] = &[Problem {
     console: Console::Ps3,
     title: "Skylanders Spyro's Adventure",
     says: "In RPCS3 the picture can freeze at random while the sound plays on. The Wii version runs better.",
+    badge: "Runs better on Wii",
     source: "RPCS3 issue 13844, github.com/RPCS3/rpcs3/issues/13844, \"Freezing in Skylanders: \
              Spyro's Adventure\", open since 12 May 2023 and still open on 27 October 2026: the \
              game freezes at random while the music plays on, and none of the settings tried \
