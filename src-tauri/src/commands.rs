@@ -1653,6 +1653,8 @@ pub fn remove_game(app: AppHandle, title_id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn install_firmware(app: AppHandle, path: String) -> Result<String, String> {
+    // RPCS3 unpacks it, and can't start without the runtime.
+    crate::vc_runtime::ensure(&Default::default(), |_, _| {}).await?;
     // Unpacking firmware takes long enough to block the UI thread, so it runs
     // on the blocking pool.
     tauri::async_runtime::spawn_blocking(move || {
