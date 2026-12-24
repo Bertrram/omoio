@@ -116,6 +116,16 @@ impl InstallState {
         Ok(())
     }
 
+    /// `free`, for a game about to start. A run of official updates holds
+    /// RPCS3 between its packages too: one that has come down while a game
+    /// runs can't go in, and is thrown away.
+    fn can_start(&self, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
+        if emulator.console() == Console::Ps3 && self.updating.load(Ordering::Relaxed) {
+            return Err("Omoio is installing an official game update. Try again when that is done, or stop it in Official updates.".to_string());
+        }
+        self.free(emulator)
+    }
+
     /// Runs `work`, which has RPCS3 install something, marked as an install:
     /// a game starting ends every RPCS3 there is, and one in the middle of a
     /// package leaves half of it. Marked in a start's turn, so a game that
@@ -1301,7 +1311,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 
     let backend = crate::backends::for_console(game.console)
         .ok_or("Omoio can't start games for this console yet.")?;
-    app.state::<InstallState>().free(backend)?;
+    app.state::<InstallState>().can_start(backend)?;
 
     // The emulator may be busy making a copy of a game to read figure
     // pictures from.
@@ -1338,7 +1348,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // its play time and its log kept before this one takes its place.
     crate::session::end_game(&app);
     // An install may have begun while this start waited, and this would end it.
-    app.state::<InstallState>().free(backend)?;
+    app.state::<InstallState>().can_start(backend)?;
     crate::backends::end_left_open(&app, backend)?;
     // Its saves are copied now, before this game can write to them: the
     // thread that would is waiting for this turn to end.
@@ -3786,7 +3796,12 @@ mod tests {
         });
         assert!(during.unwrap().unwrap_err().starts_with("RPCS3 is busy with an install"));
         assert!(state.in_rpcs3(|| Err::<(), _>("No room.".to_string())).is_err());
-        assert_eq!(state.free(&rpcs3::Rpcs3), Ok(()), "and again once it is over, however it went");
+        assert_eq!(state.can_start(&rpcs3::Rpcs3), Ok(()), "and again once it is over, however it went");
+        // Between two packages of an official update RPCS3 is at rest.
+        let _updating = Marked::begin(&state.updating).unwrap();
+        assert!(state.can_start(&rpcs3::Rpcs3).unwrap_err().contains("official game update"));
+        assert_eq!(state.can_start(&crate::backends::cemu::Cemu), Ok(()));
+        assert_eq!(state.in_rpcs3(|| Ok(())), Ok(()), "the update's own package goes in");
     }
 
     #[test]
