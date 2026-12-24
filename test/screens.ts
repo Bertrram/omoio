@@ -55,8 +55,14 @@ function onScreen(content: HTMLElement): HTMLElement {
 const PAD = { device: "XInput Pad #1", name: "Xbox controller 1", handler: "XInput", family: "xbox" };
 const NOBODY = { device: "", name: "No controller", handler: "None", family: "generic" };
 
+const PLACES = "South East West North Back Start LB RB LT RT LS RS Up Down Left Right".split(" ").concat(
+  ["LS", "RS"].flatMap((stick) => ["Y+", "Y-", "X-", "X+"].map((way) => `${stick} ${way}`))
+);
+/// Every place with its own button on it, as a pad has them before a change.
+const PLAIN = Object.fromEntries(PLACES.map((place) => [place, place]));
+
 function controllers(more: object = {}): object {
-  const player = (pad: object, connected: boolean) => ({ pad, connected, buttons: { South: "South", East: "East" }, mouse: 100 });
+  const player = (pad: object, connected: boolean) => ({ pad, connected, buttons: PLAIN, mouse: 100 });
   return {
     connected: [PAD],
     players: [player(PAD, true), player(NOBODY, false), player(NOBODY, false), player(NOBODY, false)],
@@ -64,7 +70,7 @@ function controllers(more: object = {}): object {
     saved: true,
     own: false,
     made_in: null,
-    inputs: ["South", "East"],
+    inputs: PLACES,
     consoles: [{ console: "ps3", name: "PS3", buttons: { South: "Cross", East: "Circle" } }],
     keyboard: { pad: { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard", family: "keyboard" }, keys: [], refused: [], defaults: {}, mouse_range: [10, 300] },
     unread: 0,
@@ -137,7 +143,7 @@ test("Saving the first players needs no question", async () => {
 });
 
 test("A button that couldn't be saved says why on the page drawn after it", async () => {
-  const page = await controllersPage({ players: [{ pad: PAD, connected: false, buttons: { South: "South", East: "East" }, mouse: 100 }] });
+  const page = await controllersPage({ players: [{ pad: PAD, connected: false, buttons: PLAIN, mouse: 100 }] });
   answer("save_controller", () => {
     throw "The settings file is read-only.";
   });
@@ -312,17 +318,17 @@ function severalDropped(refused: Record<string, string>): string {
     if (refused[name]) throw refused[name];
     return { title_id: name };
   });
-  importDropped(["one", "two", "three", "four <b>4</b>", "five"].map((name) => `C:\\Games\\${name}`));
+  importDropped(["one", "two", "three", "four & <i>more", "five"].map((name) => `C:\\Games\\${name}`));
   return ".scrim #warn-done";
 }
 
 test("Importing several games says how many went in and which didn't", async () => {
-  const done = severalDropped({ two: "This one is encrypted.", "four <b>4</b>": "This one isn't a game." });
+  const done = severalDropped({ two: "This one is encrypted.", "four & <i>more": "This one isn't a game." });
   await until(() => document.querySelector(done), "what came of it");
   const said = document.querySelector(".sheet")!.textContent!;
   check(said.includes("3 games added."), said);
   const missed = [...document.querySelectorAll(".warn-item")].map((item) => [...item.children].map((part) => part.textContent).join(": "));
-  check(missed.join("|") === "two: This one is encrypted.|four <b>4</b>: This one isn't a game.", missed.join("|"));
+  check(missed.join("|") === "two: This one is encrypted.|four & <i>more: This one isn't a game.", missed.join("|"));
 });
 
 test("Importing several games and stopping says how many went in", async () => {
