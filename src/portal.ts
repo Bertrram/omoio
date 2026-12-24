@@ -53,6 +53,7 @@ import {
 } from "./api";
 import { centreHalf, image, node, svg } from "./menu/dom";
 import { icon, lines } from "./components/icons";
+import { couldMakeWay, pairHalves } from "./halves";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
@@ -348,6 +349,8 @@ let slotFiles: ({ path: string; name: string } | null)[] = [];
 /// taken for a figure of the player's own, and only the row takes them off.
 let guests = new Map<number, { id: number; variant: number }>();
 let mine: Figure[] = [];
+/// The files of the swapper halves put on as one, the newest pair first.
+let mates: string[][] = [];
 /// The swappers the user has put together of two, the last one first.
 let pairs: SwapperPair[] = [];
 /// The Skylanders to offer to bring back, the best first: each by its file
@@ -2870,6 +2873,7 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     const words = gone.length > 0 ? `${gone.join(" and ")} came off.` : "";
     return notify(why && words ? { ...why, detail: why.detail ? `${why.detail} ${words}` : words } : why);
   }
+  noteMates(filled().map(({ slot }) => slot).filter((slot) => stands.includes(slot) || !before.has(slot)));
   await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
   if (!same) {
@@ -2919,42 +2923,46 @@ function halfIn(slot: number) {
   return offers.find((offer) => offer.name === onPortal[slot])?.half ?? null;
 }
 
+/// Remembers that the halves in `slots` were put on as one.
+function noteMates(slots: number[]) {
+  const files = slots.flatMap((slot) => slotFiles[slot]?.path ?? []);
+  if (files.length !== 2) return;
+  mates = [files, ...mates.filter((known) => !files.every((file) => known.includes(file)))].slice(0, 20);
+}
+
 /// The Skylanders playing now, each by its slots: one, or a swapper's two.
 function playing(): { slots: number[]; name: string }[] {
-  const found: { slots: number[]; name: string }[] = [];
-  const on = filled().filter(({ slot }) => playsIn(slot));
-  const bottoms = on.filter(({ slot }) => halfIn(slot) === "bottom");
-  for (const { slot } of on) {
-    if (halfIn(slot) === "bottom") continue;
-    const under = halfIn(slot) === "top" ? bottoms.shift() : undefined;
-    const slots = under ? [slot, under.slot] : [slot];
+  const on = filled()
+    .filter(({ slot }) => playsIn(slot))
+    .map(({ slot }) => ({ slot, half: halfIn(slot), file: slotFiles[slot]?.path }));
+  return pairHalves(on, mates).map((slots) => {
     const [top, bottom] = slots.map((each) => offers.find((offer) => offer.name === onPortal[each]));
     const both = top && bottom && (top.id === bottom.id + 1000 ? baseName(top.name) : mixedName(top, bottom));
-    found.push({ slots, name: both || calledIn(slot) });
-  }
-  return [...found, ...bottoms.map(({ slot }) => ({ slots: [slot], name: calledIn(slot) }))];
+    return { slots, name: both || calledIn(slots[0]) };
+  });
 }
 
 /// Swaps the Skylander on the portal for the one that was on last. That one
-/// is the last then, so once more swaps them back. When the one on now stood
-/// beside it, as another player's does, it stays, and so does the other half
-/// of a swapper that only one half came off.
+/// is the last then, so once more swaps them back. One it stood beside, such as
+/// another player's, stays (`couldMakeWay`), and so does the other half of a
+/// swapper that only one half came off.
 async function bringBack() {
   if (!(await portalKnown())) return;
   const figures = toBringBack();
   if (!figures) return;
   const name = nameOf(figures);
   const picked = zone === "portal";
-  const on = playing();
+  const half = figures.length === 1 ? (offerOf(figures[0])?.half ?? null) : null;
   const beside = lately.find(({ files }) => files.includes(figures[0].path))?.beside ?? [];
-  let leaving: number[] = on[0]?.slots ?? [];
-  if (on.length === 1 && leaving.some((slot) => beside.includes(slotFiles[slot]?.path ?? ""))) leaving = [];
+  const all = playing();
+  const could = couldMakeWay(all.map(({ slots }) => slots), half, halfIn, (slot) => beside.includes(slotFiles[slot]?.path ?? ""));
+  const on = all.filter(({ slots }) => could.includes(slots));
+  let leaving = on[0]?.slots ?? [];
   if (on.length > 1) {
     const answer = await ask(`Which one makes way for ${name}?`, null, on.map((each) => each.name), "Choose");
     if (answer === null) return;
     leaving = on[answer].slots;
   }
-  const half = figures.length === 1 ? offerOf(figures[0])?.half : null;
   if (half && leaving.some(halfIn)) leaving = leaving.filter((slot) => halfIn(slot) === half);
   const free = onPortal.filter((held) => !held).length + leaving.length;
   if (onPortal.length > 0 && free < figures.length) {
@@ -2966,6 +2974,7 @@ async function bringBack() {
   for (const figure of figures) {
     if (!(await putOn(figure.name, figure, offerOf(figure)))) return;
   }
+  noteMates(figures.map(({ path }) => slotOfFile(path)));
   if (picked) {
     // Still on the place it was asked from, which has the other one now.
     zone = "portal";
