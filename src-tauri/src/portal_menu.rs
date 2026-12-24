@@ -628,7 +628,7 @@ pub(crate) fn throw_out(figure: &Path, backups: &Path, bin: impl FnOnce(&Path) -
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
     back_up_into(figure, backups, taken)
-        .map_err(|_| "Couldn't keep a copy of that figure, so it wasn't deleted. Try again.".to_string())?;
+        .map_err(|_| "Couldn't keep a copy of that figure, so it wasn't deleted. Check that the drive has free space, then try again.".to_string())?;
     bin(figure)
 }
 
