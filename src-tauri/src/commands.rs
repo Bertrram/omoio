@@ -154,8 +154,8 @@ pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option
 }
 
 #[tauri::command]
-pub fn get_rpcs3_version(app: AppHandle) -> Option<String> {
-    rpcs3::detect_version(&app)
+pub async fn get_rpcs3_version(app: AppHandle) -> Result<Option<String>, String> {
+    off_the_window(move || rpcs3::detect_version(&app)).await
 }
 
 #[tauri::command]
@@ -180,8 +180,8 @@ fn hold_rpcs3(app: &AppHandle, hold: bool) -> Result<(), String> {
 
 /// The RPCS3 builds Omoio can go back to, the newest first.
 #[tauri::command]
-pub fn previous_rpcs3(app: AppHandle) -> Vec<String> {
-    rpcs3::previous_versions(&app)
+pub async fn previous_rpcs3(app: AppHandle) -> Result<Vec<String>, String> {
+    off_the_window(move || rpcs3::previous_versions(&app)).await
 }
 
 /// Goes back to one of them, and leaves RPCS3 there until the player asks for
@@ -2743,16 +2743,19 @@ pub struct EmulatorVersion {
 
 /// What each emulator Omoio runs has installed, for the Emulators screen.
 #[tauri::command]
-pub fn emulator_versions(app: AppHandle) -> Vec<EmulatorVersion> {
-    crate::backends::all()
-        .iter()
-        .map(|backend| EmulatorVersion {
-            console: backend.console(),
-            version: backend.detect_version(&app),
-            chosen: backend.stays_as_it_is(&app),
-            official: backend.on_official(&app),
-        })
-        .collect()
+pub async fn emulator_versions(app: AppHandle) -> Result<Vec<EmulatorVersion>, String> {
+    off_the_window(move || {
+        crate::backends::all()
+            .iter()
+            .map(|backend| EmulatorVersion {
+                console: backend.console(),
+                version: backend.detect_version(&app),
+                chosen: backend.stays_as_it_is(&app),
+                official: backend.on_official(&app),
+            })
+            .collect()
+    })
+    .await
 }
 
 #[derive(serde::Serialize)]
@@ -3552,6 +3555,10 @@ mod tests {
             "game_saves",
             "pending_updates",
             "figure_pictures",
+            // These start RPCS3 to ask its version.
+            "get_rpcs3_version",
+            "previous_rpcs3",
+            "emulator_versions",
         ] {
             assert!(source.contains(&format!("#[tauri::command]\npub async fn {name}(")), "{name}");
         }
