@@ -1149,8 +1149,8 @@ pub struct LaunchWarning {
     pub text: String,
 }
 
-/// Why the game would start with part of it gone, or else with nobody
-/// answering player 1, asked before Play so the person can put it right, or
+/// Why the game would end another one left open, start with part of it gone,
+/// or with nobody answering player 1, asked before Play so the person can put it right, or
 /// start it anyway. `None` when all is well. Off the window's thread, since
 /// the game may be on a drive that has to wake up.
 #[tauri::command(async)]
@@ -1161,14 +1161,42 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning>
         .find(|g| g.title_id == title_id)
         .cloned()?;
     let backend = crate::backends::for_console(game.console)?;
-    if let Some(text) = backend.missing_file(&game) {
+    with_left_open(left_open(&app, backend).then(|| backend.name()), other_warning(&app, backend, &game))
+}
+
+/// How long an emulator has to have been open to count as left behind.
+/// Asking RPCS3 for its version takes less.
+const LEFT_OPEN: u64 = 10;
+
+/// Whether a copy of the emulator runs that this Omoio didn't start a game
+/// in: one an Omoio that crashed left behind, or one opened by itself.
+fn left_open(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend) -> bool {
+    // At work for Omoio, which `launch` says.
+    let busy = app.state::<InstallState>().is_installing(backend) || crate::figure_pictures::copying() == Some(backend.name());
+    let ours = app.state::<Session>().pid();
+    !busy && backend.exe(app).is_ok_and(|exe| crate::backends::processes::left_open(&exe, ours, LEFT_OPEN))
+}
+
+/// The start ends that copy, so what is lost with it is said before anything
+/// else.
+fn with_left_open(emulator: Option<&str>, other: Option<LaunchWarning>) -> Option<LaunchWarning> {
+    let Some(emulator) = emulator else { return other };
+    let text = format!(
+        "{emulator} is still open, and a game may be running in it. Starting this game closes it, and anything not saved there is lost."
+    );
+    let text = other.map_or_else(|| text.clone(), |other| format!("{text} {}", other.text));
+    Some(LaunchWarning { title: "An emulator is still open", text })
+}
+
+fn other_warning(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> Option<LaunchWarning> {
+    if let Some(text) = backend.missing_file(game) {
         return Some(LaunchWarning { title: "Part of the game is missing", text });
     }
     // Player 1 is then the one controller Omoio plays for both.
-    if crate::coop::takes_turns(&app, &game.title_id) {
+    if crate::coop::takes_turns(app, &game.title_id) {
         return None;
     }
-    crate::controllers::launch_warning(&app, backend, &game.title_id)
+    crate::controllers::launch_warning(app, backend, &game.title_id)
         .map(|text| LaunchWarning { title: "No controller for player 1", text })
 }
 
@@ -1309,6 +1337,9 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // One game at a time: starting another ends the one already running, with
     // its play time and its log kept before this one takes its place.
     crate::session::end_game(&app);
+    // An install may have begun while this start waited, and this would end it.
+    app.state::<InstallState>().free(backend)?;
+    crate::backends::end_left_open(&app, backend)?;
     // Its saves are copied now, before this game can write to them: the
     // thread that would is waiting for this turn to end.
     if crate::auto_saves::owed() {
@@ -3734,6 +3765,16 @@ mod tests {
         assert_eq!(state.busy(None).as_deref(), Some("copying saves"));
         drop(moving);
         assert_eq!(state.busy(None), None);
+    }
+
+    #[test]
+    fn a_game_left_open_is_warned_of_with_whatever_else_there_is() {
+        let missing = || Some(LaunchWarning { title: "Part of the game is missing", text: "A file is gone.".to_string() });
+        assert!(with_left_open(None, None).is_none());
+        assert_eq!(with_left_open(None, missing()).unwrap().text, "A file is gone.");
+        let alone = with_left_open(Some("Cemu"), None).unwrap().text;
+        assert!(alone.starts_with("Cemu is still open") && alone.contains("not saved there is lost"));
+        assert_eq!(with_left_open(Some("Cemu"), missing()).unwrap().text, format!("{alone} A file is gone."));
     }
 
     #[test]

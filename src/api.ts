@@ -237,8 +237,8 @@ export function launchGame(titleId: string): Promise<void> {
   return invoke("launch_game", { titleId });
 }
 
-/// Why the game would start with part of it gone, or with nobody answering
-/// player 1, asked before Play. The text says it all on its own. Null when
+/// Why the game would end another one left open, start with part of it gone,
+/// or with nobody answering player 1, asked before Play. The text says it all on its own. Null when
 /// all is well.
 export function launchWarning(titleId: string): Promise<{ title: string; text: string } | null> {
   return invoke("launch_warning", { titleId });

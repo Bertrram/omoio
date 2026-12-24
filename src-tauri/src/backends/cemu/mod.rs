@@ -1430,8 +1430,8 @@ impl super::EmulatorBackend for Cemu {
         on_official(app)
     }
 
-    fn is_running(&self, app: &AppHandle) -> bool {
-        exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        exe_path(app)
     }
 
     fn features(&self) -> Features {

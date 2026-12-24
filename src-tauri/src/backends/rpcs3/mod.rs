@@ -185,23 +185,6 @@ pub fn refuse_while_running(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Ends every copy of RPCS3 still running before a game starts: the game
-/// before, still on its way out, or one whose window Omoio lost, hidden with
-/// nothing to close it by. The new game would otherwise meet RPCS3's "Fatal
-/// Error" window. Starting a game ends the one before it anyway.
-fn end_running(exe: &Path) {
-    let (system, ours) = super::processes::copies(exe);
-    for pid in &ours {
-        if let Some(process) = system.process(*pid) {
-            process.kill();
-        }
-    }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ours.is_empty() && running(exe) && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-}
-
 /// The version a running RPCS3 gives on its log's first line, "RPCS3
 /// v0.0.43-20240-5f8dd1de Alpha | master", in the form `--version` gives it.
 /// The log is rewritten at every start, so it is the running copy's.
@@ -457,8 +440,8 @@ impl super::EmulatorBackend for Rpcs3 {
         Box::pin(newest_version())
     }
 
-    fn is_running(&self, app: &AppHandle) -> bool {
-        exe_path(app).is_ok_and(|exe| running(&exe))
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        exe_path(app)
     }
 
     fn learn_saves(&self, app: &AppHandle, title_id: &str, _log: &str, began: std::time::SystemTime) {
