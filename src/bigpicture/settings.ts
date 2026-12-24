@@ -203,6 +203,19 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       el.parentElement?.querySelectorAll(".bp-cat").forEach((each) => each.classList.toggle("on", each === el));
       fill();
     },
+    /// The players are read again under what is on show, which stays until
+    /// they have been.
+    padsChanged() {
+      const known = controllers;
+      if (!known) return;
+      void controllerView("").then(
+        (view) => {
+          known.view = view;
+          kit.redraw(screen);
+        },
+        () => {}
+      );
+    },
   };
 
   function fill(): void {

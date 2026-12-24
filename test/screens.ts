@@ -4,6 +4,9 @@ import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
 import type { Listing } from "../src/api";
+import { renderBigPicture } from "../src/bigpicture/bigPicture";
+import type { Kit, Screen } from "../src/bigpicture/kit";
+import { settingsScreen } from "../src/bigpicture/settings";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { renderTitlebar } from "../src/components/titlebar";
 import { store } from "../src/state";
@@ -185,6 +188,59 @@ test("The desktop's bar is gone in Big Picture", async () => {
   const shown = getComputedStyle(bar).display;
   document.body.classList.remove("bp-on");
   check(shown === "none", "Tab still reaches the bar behind Big Picture");
+});
+
+/// Big Picture around one screen of it, keeping what the screen says.
+function bigPictureKit(): { kit: Kit; said: string[]; show(screen: Screen): HTMLElement } {
+  const host = document.createElement("div");
+  const said: string[] = [];
+  const draw = (screen: Screen) => host.replaceChildren(screen.draw());
+  const kit: Kit = {
+    open: () => {},
+    redraw: draw,
+    ask: () => {},
+    pick: async () => null,
+    record: async () => null,
+    say: (text) => void said.push(text),
+    resize: () => {},
+  };
+  return {
+    kit,
+    said,
+    show(screen) {
+      draw(screen);
+      return onScreen(host);
+    },
+  };
+}
+
+test("Big Picture's list of players follows the pads", async () => {
+  answer("portal_button", () => "Guide");
+  answer("get_settings", () => ({ buttons_shown_as: "" }));
+  answer("controller_view", () => controllers({ players: [{ pad: PAD, connected: false, buttons: {}, mouse: 100 }] }));
+  const { kit, show } = bigPictureKit();
+  const screen = settingsScreen(kit, () => "", "controllers");
+  const page = show(screen);
+  await until(() => page.textContent!.includes("Not plugged in"), "the players");
+  answer("controller_view", () => controllers());
+  screen.padsChanged!();
+  await until(() => !page.textContent!.includes("Not plugged in"), "the pad plugged in since");
+});
+
+test("Big Picture's Home names a controller switched on since it was drawn", async () => {
+  let pads: object[] = [];
+  answer("pads_connected", () => pads);
+  answer("get_settings", () => ({}));
+  answer("portal_button", () => "Guide");
+  const page = onScreen(renderBigPicture());
+  store.setGames([]);
+  store.setBigPicture({ on: true, suspended: false });
+  const card = () => page.querySelector('[data-key="more:controllers"]')?.textContent ?? "";
+  await until(() => card().includes("None plugged in"), "Home");
+  pads = [PAD];
+  // Big Picture looks every four seconds.
+  await until(() => card().includes(PAD.name), "the controller on its card", 9000);
+  store.setBigPicture({ on: false, suspended: false });
 });
 
 const results: { name: string; failed?: string }[] = [];
