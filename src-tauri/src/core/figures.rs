@@ -141,11 +141,18 @@ const WII_U_DISCS: [(&str, Game); 11] = [
 /// Omoio, most likely for want of its portal). A translation that renames it
 /// most likely keeps its title id. `None` for any other game, and for one
 /// whose name already says it.
+///
+/// The Japanese PS3 disc of the same game is known by its serial, in case its
+/// PARAM.SFO has the Japanese name alone: nobody has read one here. RPCS3's
+/// compatibility list has the serial as this game. The western discs' names
+/// all say Skylanders.
 pub fn english_name(console: Console, title_id: &str, title: &str) -> Option<&'static str> {
-    if console != Console::WiiU {
-        return None;
-    }
-    let (_, game) = WII_U.iter().find(|(id, _)| id.eq_ignore_ascii_case(title_id))?;
+    let releases: &[(&str, Game)] = match console {
+        Console::WiiU => &WII_U,
+        Console::Ps3 => &[("BLJM61044", Game::Spyro)],
+        _ => return None,
+    };
+    let (_, game) = releases.iter().find(|(id, _)| id.eq_ignore_ascii_case(title_id))?;
     named_unless_said(*game, title)
 }
 
@@ -1364,6 +1371,16 @@ mod tests {
         assert_eq!(english_name(Console::WiiU, "0005000010145D00", japanese), None, "not Skylanders");
         assert_eq!(english_name(Console::Wii, "0005000010142D00", japanese), None, "a Wii U id only");
         assert!(has_portal_menu(Console::WiiU, english_name(Console::WiiU, "0005000010142D00", japanese).unwrap()));
+    }
+
+    #[test]
+    fn the_japanese_ps3_disc_has_its_portal_whatever_its_name() {
+        let name = english_name(Console::Ps3, "BLJM61044", "スカイランダーズ スパイロの大冒険").unwrap();
+        assert_eq!(name, "Skylanders Spyro's Adventure");
+        assert!(has_portal_menu(Console::Ps3, name));
+        assert_eq!(english_name(Console::Ps3, "BLJM61044", "Skylanders: Spyro's Adventure"), None);
+        assert_eq!(english_name(Console::Ps3, "BLES02055", "Skylanders Trap Team"), None);
+        assert_eq!(english_name(Console::Ps3, "BCES00850", "LittleBigPlanet 2"), None);
     }
 
     #[test]
