@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
@@ -1370,18 +1370,101 @@ fn answers(menu_up: bool, waiting: bool, in_front: bool) -> bool {
     menu_up || (!waiting && in_front)
 }
 
+/// How lately Omoio or the game must have been in front for the menu's button
+/// to open the menu, and how long a press still down waits for that. Steam
+/// and Windows' Game Bar use the same button, so another window can be in
+/// front for a moment around the press. Short, so a press meant for a program
+/// the player went to stays there.
+const JUST_IN_FRONT: Duration = Duration::from_millis(300);
+
+/// The menu's button on the pads, from look to look.
+#[derive(Default)]
+struct PadButton {
+    /// When the press now down was first seen.
+    since: Option<Instant>,
+    /// That press has been answered or left alone. One press counts once.
+    settled: bool,
+    /// When Omoio or the game was last seen in front.
+    in_front_at: Option<Instant>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Press {
+    Nothing,
+    Answer,
+    /// Heard, but another program had the front.
+    LeftAlone,
+}
+
+impl PadButton {
+    /// `menu_up` answers a press from anywhere, as `answers` has it.
+    fn look(&mut self, now: Instant, down: bool, in_front: bool, menu_up: bool) -> Press {
+        if in_front {
+            self.in_front_at = Some(now);
+        }
+        if !down {
+            let missed = self.since.take().is_some() && !self.settled;
+            self.settled = false;
+            return if missed { Press::LeftAlone } else { Press::Nothing };
+        }
+        let since = *self.since.get_or_insert(now);
+        if self.settled {
+            return Press::Nothing;
+        }
+        let lately = self.in_front_at.is_some_and(|at| now.duration_since(at) <= JUST_IN_FRONT);
+        self.settled = menu_up || lately || now.duration_since(since) >= JUST_IN_FRONT;
+        match (self.settled, menu_up || lately) {
+            (true, true) => Press::Answer,
+            (true, false) => Press::LeftAlone,
+            _ => Press::Nothing,
+        }
+    }
+}
+
+/// The programs known to use the same button, or to hold Game Bar's window.
+/// Any other in front is the player's own business and isn't named in the
+/// log.
+const USES_THE_BUTTON: [&str; 6] = [
+    "steam.exe",
+    "steamwebhelper.exe",
+    "gameoverlayui.exe",
+    "gameoverlayui64.exe",
+    "GameBar.exe",
+    "ApplicationFrameHost.exe",
+];
+
+/// Says in Omoio's log that the menu's button was heard and why it did
+/// nothing, as "only works sometimes" was all a player could tell (dodatra,
+/// Discord, 22 December 2026). Off this thread, as looking through every
+/// process takes a moment.
+fn note_left_alone() {
+    use crate::backends::rpcs3::overlay;
+    let front = overlay::process_of(overlay::front());
+    std::thread::spawn(move || {
+        let running = crate::pads::processes();
+        let named = running.iter().find(|(pid, _)| *pid == front).and_then(|(_, name)| {
+            USES_THE_BUTTON.iter().find(|known| name.eq_ignore_ascii_case(known))
+        });
+        let steam = if crate::pads::has_steam(&running) { "open" } else { "not open" };
+        crate::omoio_log::line(&format!(
+            "portal: the menu button was pressed but {} was in front; Steam is {steam}",
+            named.copied().unwrap_or("another program")
+        ));
+    });
+}
+
 /// While a game played with a toy runs, a Skylanders game or another, the
 /// chosen button on any pad opens or closes its menu, and so does the menu
 /// key while Omoio or the game is in front. In one the menu isn't offered
-/// in, the same window shows only why (`note`). Read twenty times a second,
-/// since a press lasts about a tenth of one, and the choice is read again
-/// every two seconds so one made while playing counts. It ends with the game
-/// and takes the menu with it. In a game played with a friend the same button
+/// in, the same window shows only why (`note`). Read fifty times a second,
+/// as a quick press can last less than a tenth of one, and the choice is read
+/// again every two seconds so one made while playing counts. It ends with the
+/// game and takes the menu with it. In a game played with a friend the same button
 /// is theirs too (`coop::button`), so there it is listened for whatever the
 /// game is.
 pub fn watch(app: AppHandle, pid: u32) {
     std::thread::spawn(move || {
-        let mut was = false;
+        let mut pad_button = PadButton::default();
         let mut wanted = button(&app);
         let mut ticks = 0u32;
         // Windows keeps its note of a press until asked, so one from before
@@ -1389,9 +1472,9 @@ pub fn watch(app: AppHandle, pid: u32) {
         let mut keys = MenuKeys::default();
         keys.look();
         loop {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(20));
             ticks = ticks.wrapping_add(1);
-            if ticks % 40 == 0 {
+            if ticks % 100 == 0 {
                 wanted = button(&app);
             }
             let (key, second) = keys.look();
@@ -1434,15 +1517,19 @@ pub fn watch(app: AppHandle, pid: u32) {
                 });
                 continue;
             }
-            let pressing = crate::pads::connected()
+            let pressing = crate::pads::connected_lately()
                 .into_iter()
                 .find(|pad| crate::pads::held(&pad.device).is_some_and(|held| held.iter().any(|h| *h == wanted)));
-            let now = pressing.is_some();
             // A pad is read wherever the player is, so it opens the menu only
             // over Omoio or the game, never over a program the player went
             // to. It closes the menu from anywhere, since the menu stays
             // drawn over the screen.
-            let by_pad = now && !was && answers(showing(&app), session.is_hidden(), crate::session::front_is_ours(pid));
+            let in_front = crate::backends::rpcs3::overlay::front_belongs_to(&[std::process::id(), pid]);
+            let press = pad_button.look(Instant::now(), pressing.is_some(), in_front, showing(&app));
+            if press == Press::LeftAlone {
+                note_left_alone();
+            }
+            let by_pad = press == Press::Answer && answers(showing(&app), session.is_hidden(), true);
             let by_key = ((key && omoio_or_game_in_front(session.window()))
                 || (second && game_or_menu_in_front(&app, session.window())))
                 && answers(showing(&app), session.is_hidden(), true);
@@ -1477,7 +1564,6 @@ pub fn watch(app: AppHandle, pid: u32) {
                     }
                 });
             }
-            was = now;
         }
     });
 }
@@ -1530,6 +1616,43 @@ mod tests {
             assert_ne!(hears(LABEL, up), hears("main", up));
         }
         assert!(hears(LABEL, true));
+    }
+
+    /// The presses a run of looks makes, each `(ms, down, in front)`.
+    fn presses(looks: &[(u64, bool, bool)]) -> Vec<Press> {
+        let start = Instant::now();
+        let mut button = PadButton::default();
+        looks
+            .iter()
+            .map(|&(ms, down, in_front)| button.look(start + Duration::from_millis(ms), down, in_front, false))
+            .filter(|press| *press != Press::Nothing)
+            .collect()
+    }
+
+    #[test]
+    fn a_press_counts_though_another_window_took_the_front_with_it() {
+        // The front lost just before the press is seen.
+        assert_eq!(presses(&[(0, false, true), (20, false, false), (50, true, false), (70, false, false)]), [Press::Answer]);
+        // Back in front while it is held.
+        assert_eq!(presses(&[(0, true, false), (100, true, false), (200, true, true)]), [Press::Answer]);
+    }
+
+    #[test]
+    fn a_press_in_another_program_is_left_alone_and_said_once() {
+        let held = [(0, false, true), (2_000, true, false), (2_200, true, false), (2_400, true, false), (2_500, true, true)];
+        assert_eq!(presses(&held), [Press::LeftAlone]);
+        assert_eq!(presses(&[(0, false, true), (2_000, true, false), (2_050, false, false)]), [Press::LeftAlone]);
+    }
+
+    #[test]
+    fn one_held_press_answers_once_and_the_next_answers_again() {
+        let looks = [(0, true, true), (20, true, true), (900, true, true), (920, false, true), (940, true, true)];
+        assert_eq!(presses(&looks), [Press::Answer, Press::Answer]);
+    }
+
+    #[test]
+    fn a_menu_that_is_up_hears_its_button_from_anywhere() {
+        assert_eq!(PadButton::default().look(Instant::now(), true, false, true), Press::Answer);
     }
 
     #[test]

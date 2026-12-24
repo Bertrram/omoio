@@ -546,7 +546,6 @@ fn watch() {
             let mut hearings: HashMap<String, Hearing> = HashMap::new();
             let mut logged = String::new();
             let mut looks: u32 = 0;
-            let mut slots = xinput_in_use();
             loop {
                 let asked = LOOK_AGAIN.load(Ordering::SeqCst);
                 let mut left = false;
@@ -618,11 +617,14 @@ fn watch() {
                 let found = crate::sony_pad::found();
                 with_unlisted_sonys(&mut now, &found, reported);
                 hearings.retain(|device, _| now.iter().any(|s| s.pad.device == *device));
-                // XInput is asked about every two seconds or so here, only
-                // for the log: asking about an empty slot takes a while.
+                // XInput is asked about every two seconds or so here, for the
+                // log and `connected_lately`: asking about an empty slot
+                // takes a while.
                 if looks % 128 == 0 {
-                    slots = xinput_in_use();
+                    let answering = xinput_in_use();
+                    *SLOTS.lock().unwrap() = answering;
                 }
+                let slots = SLOTS.lock().unwrap().clone();
                 looks = looks.wrapping_add(1);
                 let status = gilrs.as_ref().map(|_| ()).map_err(Clone::clone);
                 let described = describe(&status, &now, &found, &shown(&slots, &now, apart()), apart());
@@ -712,6 +714,19 @@ pub fn plugged_since_start() -> bool {
 /// (`keep_apart`): `shown` leaves it out.
 pub fn xinput_in_use() -> Vec<usize> {
     (0..4).filter(|&slot| xinput_state(slot as u32).is_some()).collect()
+}
+
+/// The XInput slots that answered at the last look `watch` took at them.
+static SLOTS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// `connected`, for a caller that looks many times a second: a pad new in an
+/// XInput slot shows within two seconds or so, as asking about an empty slot
+/// takes Windows a while and would hold up every look.
+pub fn connected_lately() -> Vec<Pad> {
+    watch();
+    let slots = SLOTS.lock().unwrap().clone();
+    let seen = seen().lock().unwrap();
+    shown(&slots, seen.as_deref().unwrap_or_default(), apart())
 }
 
 /// The pads plugged in right now, XInput ones first since that is what most

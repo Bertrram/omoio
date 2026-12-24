@@ -143,7 +143,7 @@ fn watch(app: AppHandle) {
             let mut ours = vec![std::process::id()];
             ours.extend(app.state::<Session>().pid());
             let chord = || {
-                crate::pads::connected()
+                crate::pads::connected_lately()
                     .iter()
                     .any(|pad| crate::pads::held(&pad.device).is_some_and(|held| is_chord(&held)))
             };
