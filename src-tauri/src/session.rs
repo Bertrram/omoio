@@ -415,6 +415,7 @@ fn close_off(app: &AppHandle, pid: u32) {
     // One that crashed or was closed by itself still has the friend in it.
     crate::coop::wind_down(app, Why::GameEnded);
     crate::coop::put_away(app);
+    crate::controllers::give_back(app);
     crate::duel_loans::tidy(app);
     // Cemu says why it won't start a game only in a message, which Omoio read
     // and closed (backends::cemu::start_errors).

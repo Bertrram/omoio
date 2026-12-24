@@ -399,6 +399,17 @@ pub trait EmulatorBackend: Sync {
         Ok(())
     }
 
+    /// Keeps a copy of a layout made in the emulator for one game, before
+    /// Omoio's first for that game is written in its place.
+    fn keep_layout(&self, _app: &AppHandle, _title_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Puts layouts made in the emulator back as they were, where Omoio
+    /// changed one for a game. Asked when a game has ended and as Omoio
+    /// starts.
+    fn give_back_layouts(&self, _app: &AppHandle) {}
+
     /// Layouts the emulator had before Omoio kept its own, by title id, empty
     /// for every game.
     fn existing_layouts(&self, _app: &AppHandle) -> Vec<(String, Vec<Player>)> {

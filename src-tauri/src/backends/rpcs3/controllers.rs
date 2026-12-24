@@ -38,7 +38,8 @@ use crate::core::files::replace;
 use crate::core::keys;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 const SONY: u16 = 0x054C;
@@ -357,27 +358,150 @@ fn display_name(handler: &str, device: &str) -> String {
     }
 }
 
-fn profile_dir(app: &AppHandle, title_id: &str) -> Result<PathBuf, String> {
-    let root = super::install_dir(app)?.join("config").join("input_configs");
-    Ok(if title_id.is_empty() {
-        root.join("global")
-    } else {
-        root.join(title_id)
-    })
+/// Where RPCS3 keeps its controller setups, in a folder for every game and
+/// one for each game with its own.
+fn setups(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(super::install_dir(app)?.join("config").join("input_configs"))
 }
 
-/// Where RPCS3 reads the profile from. An empty `title_id` is the profile that
+/// The file Omoio writes among them. An empty `title_id` is the profile that
 /// applies to every game; a title id is that game's own.
-fn profile_path(app: &AppHandle, title_id: &str) -> Result<PathBuf, String> {
-    Ok(profile_dir(app, title_id)?.join("Default.yml"))
+fn profile_path(setups: &Path, title_id: &str) -> PathBuf {
+    setups.join(if title_id.is_empty() { "global" } else { title_id }).join("Default.yml")
 }
 
 /// An empty file is what RPCS3 itself writes for an untouched profile, so it
 /// counts as no profile.
-fn read_profile(app: &AppHandle, title_id: &str) -> Option<String> {
-    std::fs::read_to_string(profile_path(app, title_id).ok()?)
-        .ok()
-        .filter(|text| !text.trim().is_empty())
+fn is_blank(profile: &Path) -> bool {
+    std::fs::read(profile).is_ok_and(|bytes| bytes.trim_ascii().is_empty())
+}
+
+fn read_profile(profile: &Path) -> Option<String> {
+    std::fs::read_to_string(profile).ok().filter(|text| !text.trim().is_empty())
+}
+
+/// The file RPCS3 reads the controllers of `title_id` from: the game's own,
+/// else the setup picked in RPCS3 for the game, else the one picked for every
+/// game, else `Default` (`pad_thread::Init`, pad_thread.cpp lines 135 to 145,
+/// `cfg_input::load`, pad_config.cpp lines 302 to 349, and
+/// `cfg_input_configurations`, pad_config.h lines 239 to 250, RPCS3/rpcs3
+/// master, read 24 December 2026). An empty one of the game's own would leave
+/// it on RPCS3's keyboard player alone, so it goes before a game starts
+/// (`free_ps_button`) and is passed over here.
+fn played_from(setups: &Path, title_id: &str) -> PathBuf {
+    let own = profile_path(setups, title_id);
+    if !title_id.is_empty() && own.is_file() && !is_blank(&own) {
+        return own;
+    }
+    let picks = std::fs::read_to_string(setups.join("active_input_configurations.yml")).unwrap_or_default();
+    let pick = |scope: &str| read_value(&picks, scope).filter(|name| !name.is_empty());
+    pick(title_id)
+        .or_else(|| pick("global"))
+        .map(|name| setups.join("global").join(format!("{name}.yml")))
+        .filter(|picked| picked.is_file())
+        .unwrap_or_else(|| profile_path(setups, ""))
+}
+
+/// Whether RPCS3 plays this game on a setup made in RPCS3, which Omoio
+/// doesn't write. `kept` is whether Omoio keeps a layout of the game's own,
+/// which is in the game's own file by the time it starts.
+fn made_in_rpcs3(setups: &Path, title_id: &str, kept: bool) -> bool {
+    !kept && played_from(setups, title_id) != profile_path(setups, "")
+}
+
+/// `made_in_rpcs3` as things are now.
+pub fn plays_on_rpcs3s_own(app: &AppHandle, title_id: &str) -> bool {
+    setups(app).is_ok_and(|setups| made_in_rpcs3(&setups, title_id, crate::controllers::keeps(app, title_id)))
+}
+
+/// What a copy of a setup made in RPCS3 is called after its own name: the one
+/// as it was before the game now on, and the ones Omoio's layout took the
+/// place of, which are numbered. RPCS3 lists only names ending in ".yml"
+/// (`pad_settings_dialog`, pad_settings_dialog.cpp line 305).
+const BEFORE_PLAY: &str = ".before-play";
+const BEFORE_OMOIO: &str = ".before-omoio-";
+
+fn beside(profile: &Path, ending: &str) -> PathBuf {
+    let mut name = profile.file_name().unwrap_or_default().to_os_string();
+    name.push(ending);
+    profile.with_file_name(name)
+}
+
+/// A setup as the player has it: with the PS button Omoio took off for a game
+/// back on, unless the setup was changed since.
+fn as_made(profile: &Path) -> std::io::Result<String> {
+    let now = std::fs::read_to_string(profile)?;
+    let before = std::fs::read_to_string(beside(profile, BEFORE_PLAY)).ok();
+    Ok(before
+        .filter(|before| [false, true].iter().any(|&wholly| without_ps_button(before, wholly) == now))
+        .unwrap_or(now))
+}
+
+/// Every setup a game has without its PS button, each with its copy.
+fn left_changed(setups: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let folders = std::fs::read_dir(setups).into_iter().flatten().flatten();
+    folders
+        .filter_map(|folder| std::fs::read_dir(folder.path()).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|file| {
+            let name = file.file_name();
+            let name = name.to_str()?.strip_suffix(BEFORE_PLAY)?;
+            Some((file.path().with_file_name(name), file.path()))
+        })
+        .collect()
+}
+
+/// Puts the PS button back on every setup made in RPCS3 that a game had
+/// without it. One that can't be written now is left for the next time.
+fn give_back(setups: &Path) {
+    for (profile, copy) in left_changed(setups) {
+        let done = match as_made(&profile) {
+            Ok(text) => replace(&profile, text),
+            // Removed in RPCS3 meanwhile.
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        };
+        if done.is_ok() {
+            let _ = std::fs::remove_file(copy);
+        }
+    }
+}
+
+/// `give_back` once a game has ended, and as Omoio starts, for one it was
+/// ended with. Not under an RPCS3 still running; the next game's start does
+/// it then.
+pub fn give_back_setups(app: &AppHandle) {
+    if let (Ok(setups), Ok(exe)) = (setups(app), super::exe_path(app)) {
+        if !left_changed(&setups).is_empty() && !super::running(&exe) {
+            give_back(&setups);
+        }
+    }
+}
+
+/// Keeps a copy of a setup beside it, before Omoio's layout takes its place.
+fn keep_copy(profile: &Path) -> std::io::Result<()> {
+    let text = match as_made(profile) {
+        Ok(text) if !text.trim().is_empty() => text,
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => return Ok(()),
+    };
+    let mut number = 1;
+    loop {
+        let copy = beside(profile, &format!("{BEFORE_OMOIO}{number}"));
+        match std::fs::read_to_string(&copy) {
+            Ok(held) if held == text => return Ok(()),
+            Ok(_) => number += 1,
+            Err(e) if e.kind() == ErrorKind::NotFound => return replace(&copy, text),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// `keep_copy` of the game's own setup, before a first layout of Omoio's for
+/// the game is written there.
+pub fn keep_setup(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    keep_copy(&profile_path(&setups(app)?, title_id)).map_err(|_| "Couldn't save the controller settings.".to_string())
 }
 
 /// Reads one `Key: value` out of the profile.
@@ -437,6 +561,9 @@ fn parse_players(text: &str, plugged: &[Plugged]) -> Vec<Option<Player>> {
     sections(text)
         .iter()
         .map(|section| {
+            if read_value(section, "Handler").as_deref() == Some("Null") {
+                return Some(Player::on(Pad::none()));
+            }
             let (handler, device) = handler_and_device(section)?;
             if handler != "XInput" && handler != "SDL" && !is_sony(&handler) {
                 return None;
@@ -574,7 +701,7 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
     if !players.iter().all(usable) {
         return Err("Couldn't save the controller settings.".to_string());
     }
-    replace(&profile_path(app, title_id)?, profile_text(players, &plugged(), &keyboard::layout_now()))
+    replace(&profile_path(&setups(app)?, title_id), profile_text(players, &plugged(), &keyboard::layout_now()))
         .map_err(|_| "Couldn't save the controller settings.".to_string())
 }
 
@@ -602,41 +729,44 @@ pub fn write(app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), 
 /// has no use of its own for the PS button: on a PS3 it opens the system's
 /// menu. Shift+F10 still opens RPCS3's, and so does another button the player
 /// gave it. A keyboard player's keys are left as they are, as Omoio's menu
-/// opens on its own key. Before every game the layout is written afresh
+/// opens on its own key. Before every game Omoio's layout is written afresh
 /// (controllers.rs, `before_launch`), so what a player chose is back for the
-/// next one.
+/// next one. A setup made in RPCS3 gets its button back after the game
+/// (`give_back`).
 pub fn leave_ps_button_to_omoio(app: &AppHandle, title_id: &str, wholly: bool) {
-    let scope = if read_profile(app, title_id).is_some() { title_id } else { "" };
-    let (Some(text), Ok(path)) = (read_profile(app, scope), profile_path(app, scope)) else {
+    let Ok(setups) = setups(app) else {
+        return;
+    };
+    let kept = crate::controllers::keeps(app, title_id);
+    if made_in_rpcs3(&setups, title_id, kept) {
+        crate::omoio_log::line(&format!("RPCS3: {title_id} plays on a controller setup made in RPCS3, not on Omoio's"));
+    }
+    free_ps_button(&setups, title_id, kept, wholly);
+}
+
+fn free_ps_button(setups: &Path, title_id: &str, kept: bool, wholly: bool) {
+    let own = profile_path(setups, title_id);
+    if !title_id.is_empty() && is_blank(&own) {
+        let _ = std::fs::remove_file(own);
+    }
+    give_back(setups);
+    let played = played_from(setups, title_id);
+    let Some(text) = read_profile(&played) else {
         return;
     };
     let updated = without_ps_button(&text, wholly);
-    if updated != text {
-        let _ = replace(&path, updated);
+    if updated == text {
+        return;
     }
-}
-
-/// Whether RPCS3 plays this game with a controller setup picked in RPCS3
-/// itself, which Omoio doesn't write, so no friend would be heard in it. It
-/// reads a game's own profile first, then the one picked for the game, then
-/// the one picked for every game, and `Default`, Omoio's, when none is
-/// (`pad_thread::Init`, pad_thread.cpp lines 135 to 145, `cfg_input::load`,
-/// pad_config.cpp lines 302 to 330, and `cfg_input_configurations`,
-/// pad_config.h lines 239 to 250, RPCS3/rpcs3 master, read 23 December
-/// 2026).
-pub fn plays_on_another_setup(app: &AppHandle, title_id: &str) -> bool {
-    let picked = super::install_dir(app)
-        .and_then(|dir| {
-            let picks = dir.join("config").join("input_configs").join("active_input_configurations.yml");
-            std::fs::read_to_string(picks).map_err(|e| e.to_string())
-        })
-        .is_ok_and(|text| picks_another(&text, title_id));
-    picked && !profile_path(app, title_id).is_ok_and(|own| own.is_file())
-}
-
-fn picks_another(picks: &str, title_id: &str) -> bool {
-    let pick = |scope: &str| read_value(picks, scope).filter(|name| !name.is_empty());
-    pick(title_id).or_else(|| pick("global")).is_some_and(|name| name != "Default")
+    // Omoio writes its own afresh before every game. One made in RPCS3 is
+    // changed only with a copy there to put back.
+    if played != profile_path(setups, if kept { title_id } else { "" }) {
+        let copy = beside(&played, BEFORE_PLAY);
+        if copy.exists() || replace(&copy, &text).is_err() {
+            return;
+        }
+    }
+    let _ = replace(&played, updated);
 }
 
 fn without_ps_button(profile: &str, wholly: bool) -> String {
@@ -662,11 +792,11 @@ fn without_ps_button(profile: &str, wholly: bool) -> String {
 }
 
 /// Whether the profile RPCS3 reads for `title_id` has a keyboard-and-mouse
-/// player: the game's own, else the one for every game (`cfg_input::load`,
-/// pad_config.cpp lines 130 to 158).
+/// player.
 pub fn keyboard_plays(app: &AppHandle, title_id: &str) -> bool {
-    read_profile(app, title_id)
-        .or_else(|| read_profile(app, ""))
+    setups(app)
+        .ok()
+        .and_then(|setups| read_profile(&played_from(&setups, title_id)))
         .is_some_and(|text| has_keyboard_player(&text))
 }
 
@@ -681,21 +811,28 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
     if title_id.is_empty() || title_id.contains(['/', '\\', ':', '.']) {
         return Err("Couldn't remove that.".to_string());
     }
-    let dir = profile_dir(app, title_id)?;
-    if dir.is_dir() {
-        std::fs::remove_dir_all(&dir).map_err(|_| "Couldn't remove that.".to_string())?;
+    let profile = profile_path(&setups(app)?, title_id);
+    match std::fs::remove_file(&profile) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err("Couldn't remove that.".to_string()),
+        _ => {}
+    }
+    // Only an empty folder goes: copies of the player's own setup stay.
+    if let Some(folder) = profile.parent() {
+        let _ = std::fs::remove_dir(folder);
     }
     Ok(())
 }
 
 /// The profiles RPCS3 already has, the one for every game and each game's
-/// own, read in the first time Omoio keeps a layout of its own.
+/// own, read in the first time Omoio keeps a layout of its own. Omoio writes
+/// over them from then on, so a copy of each is kept. A game's own with a
+/// player Omoio can't read whole stays RPCS3's, and the game plays on it.
 pub fn existing(app: &AppHandle) -> Vec<(String, Vec<Player>)> {
+    let Ok(setups) = setups(app) else {
+        return Vec::new();
+    };
     let mut scopes = vec![String::new()];
-    if let Ok(entries) = super::install_dir(app)
-        .map(|dir| dir.join("config").join("input_configs"))
-        .and_then(|root| std::fs::read_dir(root).map_err(|e| e.to_string()))
-    {
+    if let Ok(entries) = std::fs::read_dir(&setups) {
         scopes.extend(
             entries
                 .flatten()
@@ -709,10 +846,28 @@ pub fn existing(app: &AppHandle) -> Vec<(String, Vec<Player>)> {
     scopes
         .into_iter()
         .filter_map(|scope| {
-            let text = read_profile(app, &scope)?;
-            Some((scope, pad_layout::fill(parse_players(&text, &plugged), &spare)))
+            let profile = profile_path(&setups, &scope);
+            let players = taken_over(&read_profile(&profile)?, scope.is_empty(), &plugged)?;
+            if keep_copy(&profile).is_err() && !scope.is_empty() {
+                return None;
+            }
+            Some((scope, pad_layout::fill(players, &spare)))
         })
         .collect()
+}
+
+/// The players of a profile Omoio takes over, or `None` for a game's own with
+/// one it can't read, whose setup would be lost. In the profile for every
+/// game a place with no controller waits for a pad, as RPCS3 writes every
+/// place nobody set up that way.
+fn taken_over(text: &str, every_game: bool, plugged: &[Plugged]) -> Option<Vec<Option<Player>>> {
+    let players = parse_players(text, plugged);
+    if every_game {
+        return Some(players.into_iter().map(|player| player.filter(|player| !player.pad.is_none())).collect());
+    }
+    let read = |(section, player): (&String, &Option<Player>)| player.is_some() || read_value(section, "Handler").is_none();
+    let whole = sections(text).iter().zip(&players).all(read);
+    whole.then_some(players)
 }
 
 /// Why RPCS3 could not use a player's pad, as its log says it.
@@ -790,14 +945,23 @@ fn notice(player: usize, pad_name: &str, why: Unbound) -> String {
 }
 
 /// Why a player's pad, plugged in, isn't reaching the game started for
-/// `title_id`, from what RPCS3 logged as it set its pads up. RPCS3 reads a
-/// game's own profile when it has one, else the one for every game
-/// (`cfg_input::load`). `None` when RPCS3 found every pad plugged in, or
-/// there is no log to read.
+/// `title_id`, from what RPCS3 logged as it set its pads up, or else that the
+/// game plays on a setup made in RPCS3, where Omoio's controls do nothing.
+/// `None` when RPCS3 found every pad plugged in, or there is no log to read.
 pub fn unfound(app: &AppHandle, title_id: &str) -> Option<String> {
+    not_found(app, title_id).or_else(|| {
+        plays_on_rpcs3s_own(app, title_id).then(|| {
+            "This game uses a controller setup made in RPCS3, not the one in Omoio. \
+             To use Omoio's, open Controls on the game's page and press Reset all players."
+                .to_string()
+        })
+    })
+}
+
+fn not_found(app: &AppHandle, title_id: &str) -> Option<String> {
     let log = std::fs::read(super::install_dir(app).ok()?.join("log").join("RPCS3.log")).ok()?;
     let log = String::from_utf8_lossy(&log);
-    let profile = read_profile(app, title_id).or_else(|| read_profile(app, ""))?;
+    let profile = read_profile(&played_from(&setups(app).ok()?, title_id))?;
     let plugged = plugged();
     let players = parse_players(&profile, &plugged);
     unbound_players(&log, &profile).into_iter().find_map(|(at, why)| {
@@ -883,14 +1047,124 @@ mod tests {
         assert!(text.contains("    Cross: \"A\"\n"));
     }
 
+    /// RPCS3's folder of setups, new for each test, with these files in it.
+    fn setups_with(test: &str, files: &[(&str, &str)]) -> PathBuf {
+        let setups = std::env::temp_dir().join(format!("omoio-setups-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&setups);
+        for (file, text) in files {
+            replace(&setups.join(file), text).unwrap();
+        }
+        setups
+    }
+
+    const MADE: &str = "Player 1 Input:\r\n  Handler: XInput\r\n  Device: XInput Pad #1\r\n  Config:\r\n    PS Button: Guide\r\n    Left Stick Deadzone: 1234\r\n";
+
     #[test]
-    fn a_setup_picked_in_rpcs3_is_noticed() {
-        let picks = "Active Configurations:\n  global: Sofa\n  BLES01689: Default\n  BLES00001: \"\"\n";
-        assert!(!picks_another(picks, "BLES01689"));
-        assert!(picks_another(picks, "BLES00001"), "with none for the game, the one for every game");
-        assert!(picks_another(picks, "BLES99999"));
-        assert!(!picks_another("Active Configurations:\n  global: Default\n", "BLES01689"));
-        assert!(!picks_another("", "BLES01689"));
+    fn a_setup_made_in_rpcs3_is_noticed() {
+        let picks = "Active Configurations:\n  global: Sofa\n  BLES01689: Default\n  BLES00001: \"\"\n  BLES00002: Gone\n";
+        let setups = setups_with(
+            "noticed",
+            &[
+                ("active_input_configurations.yml", picks),
+                ("global/Default.yml", "Omoio's"),
+                ("global/Sofa.yml", MADE),
+                ("BLES00003/Default.yml", MADE),
+                ("BLES01689/Default.yml", "\n"),
+            ],
+        );
+        let made = |title_id| made_in_rpcs3(&setups, title_id, false);
+        assert!(!made("BLES01689"), "RPCS3's empty file for the game is no setup");
+        assert!(made("BLES00001"), "with none for the game, the one for every game");
+        assert!(made("BLES99999"));
+        assert!(!made("BLES00002"), "one picked and since removed");
+        assert!(made("BLES00003"), "the game's own");
+        assert!(!made_in_rpcs3(&setups, "BLES00003", true), "the game's own, which Omoio writes");
+        assert!(!made_in_rpcs3(&setups, "BLES99999", true));
+        std::fs::remove_file(setups.join("active_input_configurations.yml")).unwrap();
+        assert!(!made("BLES99999"));
+        assert!(made("BLES00003"));
+        let _ = std::fs::remove_dir_all(setups);
+    }
+
+    #[test]
+    fn a_setup_made_in_rpcs3_is_the_same_after_the_game() {
+        let game = "BLES00003";
+        for file in ["BLES00003/Default.yml", "global/Sofa.yml"] {
+            let picks = "Active Configurations:\n  global: Sofa\n";
+            let setups = setups_with("after", &[("active_input_configurations.yml", picks), (file, MADE)]);
+            let profile = setups.join(file);
+            let text = || std::fs::read_to_string(&profile).unwrap();
+            free_ps_button(&setups, game, false, false);
+            assert_eq!(text(), without_ps_button(MADE, false));
+            assert_ne!(text(), MADE);
+            // Omoio was ended in the middle, and the game started again.
+            free_ps_button(&setups, game, false, true);
+            assert_eq!(text(), without_ps_button(MADE, true));
+            give_back(&setups);
+            assert_eq!(text(), MADE, "{file}");
+            assert!(!beside(&profile, BEFORE_PLAY).exists());
+
+            // Changed in RPCS3 while the game ran.
+            free_ps_button(&setups, game, false, false);
+            let changed = text().replace("1234", "4321");
+            replace(&profile, &changed).unwrap();
+            give_back(&setups);
+            assert_eq!(text(), changed);
+            assert!(!beside(&profile, BEFORE_PLAY).exists());
+            let _ = std::fs::remove_dir_all(setups);
+        }
+    }
+
+    #[test]
+    fn omoios_own_layout_leaves_no_copy_and_an_empty_one_goes() {
+        let setups = setups_with(
+            "own",
+            &[("global/Default.yml", MADE), ("BLES00001/Default.yml", MADE), ("BLES00002/Default.yml", "")],
+        );
+        free_ps_button(&setups, "BLES00001", true, false);
+        free_ps_button(&setups, "BLES00002", false, false);
+        assert!(!setups.join("BLES00002/Default.yml").exists(), "RPCS3 would play it on the keyboard alone");
+        for folder in ["global", "BLES00001"] {
+            let profile = profile_path(&setups, if folder == "global" { "" } else { folder });
+            assert_eq!(std::fs::read_to_string(&profile).unwrap(), without_ps_button(MADE, false), "{folder}");
+            assert!(!beside(&profile, BEFORE_PLAY).exists(), "{folder}");
+        }
+        let _ = std::fs::remove_dir_all(setups);
+    }
+
+    #[test]
+    fn a_setup_omoio_takes_the_place_of_is_kept_as_it_was_made() {
+        let setups = setups_with("kept", &[("BLES00003/Default.yml", MADE)]);
+        let profile = profile_path(&setups, "BLES00003");
+        let copy = |number: u32| std::fs::read_to_string(beside(&profile, &format!("{BEFORE_OMOIO}{number}")));
+        // Taken over while the game runs, with the PS button off.
+        free_ps_button(&setups, "BLES00003", false, false);
+        keep_copy(&profile).unwrap();
+        keep_copy(&profile).unwrap();
+        assert_eq!(copy(1).unwrap(), MADE);
+        assert!(copy(2).is_err(), "the same one is kept once");
+        // Omoio's layout is there by the time the game ends.
+        replace(&profile, "Omoio's").unwrap();
+        give_back(&setups);
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), "Omoio's");
+        keep_copy(&profile).unwrap();
+        assert_eq!((copy(1).unwrap().as_str(), copy(2).unwrap().as_str()), (MADE, "Omoio's"));
+        keep_copy(&profile_path(&setups, "BLES00004")).unwrap();
+        let _ = std::fs::remove_dir_all(setups);
+    }
+
+    #[test]
+    fn a_games_own_setup_is_taken_over_only_when_every_player_is_understood() {
+        let nobody = "Player 2 Input:\n  Handler: \"Null\"\n  Device: \"\"\n";
+        let understood = format!("{MADE}{nobody}");
+        let players = taken_over(&understood, false, &[]).unwrap();
+        assert_eq!(players[0].as_ref().unwrap().pad.device, "XInput Pad #1");
+        assert!(players[1].as_ref().unwrap().pad.is_none(), "no controller stays no controller");
+        assert!(players[2].is_none(), "one the file leaves out");
+        let another = "Player 2 Input:\n  Handler: MMJoystick\n  Device: \"Joystick #1\"\n";
+        assert_eq!(taken_over(&format!("{MADE}{another}"), false, &[]), None);
+        assert_eq!(taken_over(another, true, &[]).unwrap().len(), PLAYERS);
+        assert!(taken_over(&understood, true, &[]).unwrap()[1].is_none(), "waits for a pad");
     }
 
     #[test]

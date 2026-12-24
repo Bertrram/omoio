@@ -788,9 +788,9 @@ impl super::EmulatorBackend for Rpcs3 {
         if self.detect_version(app).is_none() {
             return Err("Install RPCS3 first, in Settings, under Emulators.".to_string());
         }
-        if controllers::plays_on_another_setup(app, &game.title_id) {
+        if controllers::plays_on_rpcs3s_own(app, &game.title_id) {
             return Err("This game uses a controller setup made in RPCS3, so Omoio can't add your friend to it. \
-                        In RPCS3, open Pads and choose the setup called Default, then try again."
+                        Open Controls on the game's page, press Reset all players, then try again."
                 .to_string());
         }
         let plays_with = match way {
@@ -806,6 +806,14 @@ impl super::EmulatorBackend for Rpcs3 {
 
     fn forget_layout(&self, app: &AppHandle, title_id: &str) -> Result<(), String> {
         controllers::forget(app, title_id)
+    }
+
+    fn keep_layout(&self, app: &AppHandle, title_id: &str) -> Result<(), String> {
+        controllers::keep_setup(app, title_id)
+    }
+
+    fn give_back_layouts(&self, app: &AppHandle) {
+        controllers::give_back_setups(app);
     }
 
     fn existing_layouts(&self, app: &AppHandle) -> Vec<(String, Vec<crate::core::pad_layout::Player>)> {
