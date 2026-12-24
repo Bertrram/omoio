@@ -1,18 +1,19 @@
 ; An install whose uninstaller was deleted by hand, alone or with the rest,
-; still has its keys in the registry. The generated script then offers
+; still has its entry in the registry. The generated script then offers
 ; "Uninstall before installing", which runs an uninstaller that isn't there
 ; and ends in "Unable to uninstall" (PageReinstall and PageLeaveReinstall,
 ; installer.nsi lines 188 to 381 at tauri-cli-v2.11.4, read 6 November
-; 2026). So before that page, such an install is forgotten: when its
-; uninstaller isn't where its keys say, the keys an install writes (lines
-; 682 to 718) are removed as the uninstaller removes them (lines 853 to
-; 879). An install on a drive that isn't there now, such as an external one
+; 2026). So before that page, when the uninstaller isn't where the entry
+; says, the entry is removed as the uninstaller removes it (line 853). An
+; install on a drive that isn't there now, such as an external one
 ; unplugged, is left alone. The page then finds nothing (lines 217 to 220),
 ; the installer goes on as a fresh install, over what is left in the same
-; folder, which .onInit has read by then, and Windows' list of installed
-; apps loses the dead entry. No file or folder is touched. An install with
-; its uninstaller, Omoio's own updates (/UPDATE) and a silent install go as
-; before.
+; folder, and Windows' list of installed apps loses the dead entry. The key
+; that remembers the folder (line 682) stays: an installer closed part way
+; and run again would otherwise suggest the default folder, and put a second
+; Omoio beside one that still works. No file or folder is touched. An
+; install with its uninstaller, Omoio's own updates (/UPDATE) and a silent
+; install go as before.
 ;
 ; Modern UI 2 runs MUI_CUSTOMFUNCTION_GUIINIT from its own .onGUIInit, just
 ; before the first page shows, and the define has to come before the
@@ -22,16 +23,14 @@
 ; by then, so SHCTX is this user's part of the registry (line 497).
 ;
 ; This file is included before the template defines its key names (lines 40
-; to 68), so they are spelled out here, from productName and publisher in
-; tauri.conf.json, and NSIS_HOOK_PREINSTALL stops the build if they ever
-; differ from the template's.
+; to 68), so the one used is spelled out here, from productName in
+; tauri.conf.json, and NSIS_HOOK_PREINSTALL stops the build if it ever
+; differs from the template's.
 
 !define MUI_CUSTOMFUNCTION_GUIINIT ForgetGoneInstall
-; A test script names keys of its own first, so it never touches Omoio's.
+; A test script names a key of its own first, so it never touches Omoio's.
 !ifndef OMOIO_UNINSTKEY
   !define OMOIO_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Omoio"
-  !define OMOIO_MANUKEY "Software\Omoio"
-  !define OMOIO_MANUPRODUCTKEY "Software\Omoio\Omoio"
 !endif
 
 Function ForgetGoneInstall
@@ -55,8 +54,6 @@ Function ForgetGoneInstall
     ${AndIf} ${FileExists} "$2\*.*"
     ${AndIfNot} ${FileExists} "$0"
       DeleteRegKey SHCTX "${OMOIO_UNINSTKEY}"
-      DeleteRegKey SHCTX "${OMOIO_MANUPRODUCTKEY}"
-      DeleteRegKey /ifempty SHCTX "${OMOIO_MANUKEY}"
     ${EndIf}
   ${EndIf}
   Pop $2
@@ -65,8 +62,8 @@ Function ForgetGoneInstall
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
-  !if "${OMOIO_UNINSTKEY}${OMOIO_MANUKEY}${OMOIO_MANUPRODUCTKEY}" != "${UNINSTKEY}${MANUKEY}${MANUPRODUCTKEY}"
-    !error "installer-hooks.nsh names other registry keys than the installer writes"
+  !if "${OMOIO_UNINSTKEY}" != "${UNINSTKEY}"
+    !error "installer-hooks.nsh names another registry key than the installer writes"
   !endif
 !macroend
 
