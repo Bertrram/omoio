@@ -101,6 +101,18 @@ impl Automation {
         unsafe { within.FindFirst(TreeScope_Children, &condition) }.ok()
     }
 
+    /// The names of `within`'s own children of one kind, such as a list's
+    /// rows, all in one ask: a list of hundreds would take one each through
+    /// `name`.
+    pub fn child_names(&self, within: &IUIAutomationElement, kind: UIA_CONTROLTYPE_ID) -> Vec<String> {
+        let names = || unsafe {
+            let wanted = self.0.CreateCacheRequest()?;
+            wanted.AddProperty(UIA_NamePropertyId)?;
+            within.FindAllBuildCache(TreeScope_Children, &self.number_is(UIA_ControlTypePropertyId, kind.0)?, &wanted)
+        };
+        listed(names()).iter().map(|row| unsafe { row.CachedName() }.map(|name| name.to_string()).unwrap_or_default()).collect()
+    }
+
     pub fn menu_item(&self, within: &IUIAutomationElement, label: &str) -> Option<IUIAutomationElement> {
         let by_name = self.text_is(UIA_NamePropertyId, label).ok()?;
         let by_kind = self.number_is(UIA_ControlTypePropertyId, UIA_MenuItemControlTypeId.0).ok()?;
