@@ -66,6 +66,16 @@ jobs:
           exit 0
       - name: Switch without the class write
         run: python lab\switch.py list; exit 0
+      - name: Try it with an inherited list
+        continue-on-error: true
+        run: |
+          python lab\switch.py inherit
+          if ($LASTEXITCODE) { exit 1 }
+          .\lab\state.ps1 WINUSB
+          python lab\read.py libusb\libusb-1.0.dll
+          "read.py exit $LASTEXITCODE"
+          python lab\switch.py usual
+          .\lab\state.ps1 HidUsb
       - name: Switch to WinUSB
         run: python lab\switch.py winusb
       - name: It runs on WinUSB

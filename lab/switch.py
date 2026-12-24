@@ -44,6 +44,8 @@ for name, args, back in (
         ("SetupDiEnumDriverInfoW", [P, P, w.DWORD, w.DWORD, P], w.BOOL),
         ("SetupDiSetSelectedDriverW", [P, P, P], w.BOOL),
         ("SetupDiSetDeviceRegistryPropertyW", [P, P, w.DWORD, c.c_wchar_p, w.DWORD], w.BOOL),
+        ("SetupDiCreateDeviceInfoList", [P, P], P),
+        ("SetupDiOpenDeviceInfoW", [P, c.c_wchar_p, P, w.DWORD, P], w.BOOL),
         ("SetupDiOpenDevRegKey", [P, P, w.DWORD, w.DWORD, w.DWORD, w.DWORD], P)):
     getattr(setup, name).argtypes, getattr(setup, name).restype = args, back
 newdev.DiInstallDevice.argtypes = [P, P, P, P, w.DWORD, P]
@@ -115,6 +117,29 @@ if what == "list":
     # Can the list be had without writing the device's class to the registry?
     info.cls = Guid((c.c_ubyte * 16)(*uuid.UUID("88BAE032-5A81-49f0-BC3D-A4FF138216D6").bytes_le))
     winusb()
+elif what == "inherit":
+    # The list is built for a set with no class, and the portal opened into it
+    # with that list, so nothing of the portal's is written before the install.
+    # No DeviceInterfaceGUIDs either.
+    portal, me = name.value, None
+    devices = setup.SetupDiCreateDeviceInfoList(None, None)
+    driver = winusb()
+    if not driver:
+        sys.exit(1)
+    info = DevInfo(size=c.sizeof(DevInfo))
+    me = c.byref(info)
+    ok("open", setup.SetupDiOpenDeviceInfoW(devices, portal, None, 2, me))  # DIOD_INHERIT_CLASSDRVS
+    print("class", uuid.UUID(bytes_le=bytes(info.cls.raw)))
+    driver, i = None, 0
+    while True:
+        each = Driver(size=c.sizeof(Driver))
+        if not setup.SetupDiEnumDriverInfoW(devices, me, 1, i, c.byref(each)):
+            break
+        print("inherited:", each.description)
+        driver = each if each.description == "WinUsb Device" else driver
+        i += 1
+    ok("an inherited driver", driver)
+    ok("DiInstallDevice", newdev.DiInstallDevice(None, devices, me, c.byref(driver), 0, c.byref(restart)))
 elif what == "winusb":
     driver = winusb()
     if not driver:
