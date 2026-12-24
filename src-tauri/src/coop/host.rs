@@ -581,7 +581,7 @@ impl<P: Parts> Host<P> {
                 self.state.problem = Some(Problem { text: trouble.says().into(), can: Vec::new() });
             }
             Said::View(View::Slow) => {
-                let text = "This PC's graphics card can't make video, so your friend sees 30 pictures a second.".into();
+                let text = "Your friend sees 30 pictures a second, since this PC's graphics card isn't making the video.".into();
                 self.state.problem = Some(Problem { text, can: Vec::new() });
             }
             Said::View(_) => {}
