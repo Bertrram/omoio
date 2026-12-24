@@ -419,8 +419,9 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 }
 
 .feature figure { margin: 0; }
+.feature .beside { margin-top: 40px; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
-.pair figcaption {
+.feature .shot + figcaption {
   max-width: 38em;
   margin-top: 14px;
   font-size: 16px;
@@ -428,7 +429,19 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
   color: var(--text);
   text-wrap: pretty;
 }
-.pair figcaption strong { color: var(--ink); font-weight: 600; }
+.feature .shot + figcaption strong { color: var(--ink); font-weight: 600; }
+
+.feature > figure + .plan-columns, .feature > .pair + .plan-columns { margin-top: 40px; }
+.feature > .caption { margin-top: 20px; }
+/* A wide picture that is shown whole. */
+.shot.wide { aspect-ratio: auto; padding: 3% 3% 0; }
+.beside {
+  display: grid;
+  grid-template-columns: minmax(0, 59fr) minmax(0, 41fr);
+  gap: 32px;
+  align-items: center;
+}
+.feature .beside figcaption { margin-top: 0; font-size: 18px; line-height: 1.42; }
 
 /* One game, seen on two PCs. The videos lie over their first pictures. */
 .windows {
@@ -484,10 +497,11 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 .modes > div { padding: 12px 0; border-top: 1px solid var(--line); }
 .modes dt { font-size: 16px; font-weight: 600; }
 .modes dd { margin: 2px 0 0; font-size: 16px; line-height: 1.45; color: var(--text); }
-/* Two pictures in one frame, the second over the corner of the first. */
-.shot.two { aspect-ratio: 16 / 11; padding: 5.5%; }
-.shot.two img { width: 74%; border-radius: 8px; }
-.shot.two picture + picture img { position: absolute; right: 5.5%; bottom: 7%; }
+/* Two pictures in one frame: the wheel, then the Skylanders it drew. */
+.shot.two { aspect-ratio: auto; padding: 5.5%; }
+.shot.two img { border-radius: 8px; }
+.shot.two picture:first-child img { width: 80%; }
+.shot.two picture + picture img { width: 88%; margin: -8% 0 0 12%; position: relative; }
 
 /* Which version of each game to play, and the plan. */
 .versions, .plan { margin-top: 32px; margin-bottom: 96px; }
@@ -744,6 +758,12 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .video-frame:hover .play { transform: none; }
 }
 
+@media (pointer: coarse) {
+  .round { width: 44px; height: 44px; }
+  .tour-dots { height: 44px; }
+  .tour-dot { width: 32px; height: 44px; }
+}
+
 @media (max-width: 960px) {
   .top-nav .top-link:nth-child(n + 4) { display: none; }
 }
@@ -758,11 +778,15 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .lede { font-size: 18px; }
   .hero .pill { align-self: stretch; width: 100%; }
   .tour, .media, .film, .versions, .plan, .feature { margin-bottom: 72px; }
-  .feature-head, .pair, .windows, .duel { grid-template-columns: minmax(0, 1fr); }
+  .feature-head, .pair, .windows, .duel, .beside { grid-template-columns: minmax(0, 1fr); }
   .feature-head { margin-bottom: 20px; }
   .feature-head h2 { font-size: 27px; }
   .feature-head p { font-size: 17px; }
   .pair { gap: 28px; }
+  .beside { gap: 14px; }
+  .feature .beside figcaption { font-size: 16px; line-height: 1.5; }
+  /* Phones get a closer cut of each screen, and the frame follows its shape. */
+  .shot, .shot.wide { aspect-ratio: auto; padding: 5.5% 5.5% 0; }
   .windows { gap: 12px; padding: 12px; border-radius: 12px; }
   .window-label { left: 8px; top: 8px; font-size: 13px; }
   .duel { gap: 18px; }

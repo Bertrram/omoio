@@ -94,7 +94,7 @@ function startTour() {
 }
 
 // One game seen on two PCs, as two silent videos over their first pictures.
-// They load when the section comes near and play only while it is on screen.
+// They load when the section is on screen and play only while it is.
 // With reduced motion or data saving on, nothing loads until play is pressed.
 function startFriendLoop() {
   const loop = document.querySelector(".friend-loop");
@@ -157,7 +157,7 @@ function startFriendLoop() {
   new IntersectionObserver(([entry]) => {
     onScreen = entry.isIntersecting;
     update();
-  }, { rootMargin: "100px" }).observe(windows);
+  }, { threshold: 0.2 }).observe(windows);
   update();
 }
 
