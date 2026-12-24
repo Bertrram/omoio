@@ -319,7 +319,10 @@ test("Cancel stays the same button while an update is installed", async () => {
   await until(() => document.querySelector("#updates-done"), "the list again");
 });
 
-function severalDropped(refused: Record<string, string>): string {
+function severalDropped(
+  refused: Record<string, string>,
+  names = ["one", "two", "three", "four & <i>more", "five"]
+): string {
   answer("dropped_kind", () => "other");
   answer("begin_import", () => null);
   answer("import_room", () => null);
@@ -330,7 +333,7 @@ function severalDropped(refused: Record<string, string>): string {
     if (refused[name]) throw refused[name];
     return { title_id: name };
   });
-  importDropped(["one", "two", "three", "four & <i>more", "five"].map((name) => `C:\\Games\\${name}`));
+  importDropped(names.map((name) => (name.includes(":") ? name : `C:\\Games\\${name}`)));
   return ".scrim #warn-done";
 }
 
@@ -341,6 +344,19 @@ test("Importing several games says how many went in and which didn't", async () 
   check(said.includes("3 games added."), said);
   const missed = [...document.querySelectorAll(".warn-item")].map((item) => [...item.children].map((part) => part.textContent).join(": "));
   check(missed.join("|") === "two: This one is encrypted.|four & <i>more: This one isn't a game.", missed.join("|"));
+});
+
+test("Done stays on the screen under two long lists", async () => {
+  const names = Array.from({ length: 40 }, (_, at) => `game ${at}`);
+  const done = severalDropped(Object.fromEntries(names.filter((_, at) => at % 2).map((name) => [name, "This one isn't a game."])), names);
+  answer("game_warning", ({ titleId }) => ({
+    title: titleId, console: "ps3", console_name: "PS3", portal: "", rating: "It doesn't start yet.", problem: "", figures: "", better: "",
+  }));
+  await until(() => document.querySelector(done), "what came of it");
+  check(document.querySelectorAll(".warn-list").length === 2, "both lists are there");
+  const { top } = document.querySelector(".sheet")!.getBoundingClientRect();
+  const { bottom } = document.querySelector(done)!.getBoundingClientRect();
+  check(top >= 0 && bottom <= innerHeight, `the sheet runs from ${top} to ${bottom} of ${innerHeight}`);
 });
 
 test("Importing several games and stopping says how many went in", async () => {

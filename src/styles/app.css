@@ -945,10 +945,26 @@ body.bp-on .scrim {
   border: 1px solid var(--line);
   border-radius: var(--r);
 }
-.warn-list::-webkit-scrollbar {
+/* Two lists can be longer than the window, and Done has to stay on it, so
+   they scroll as one. */
+.sheet:has(> .warn-lists) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+}
+.warn-lists {
+  max-height: 420px;
+  overflow-y: auto;
+}
+.warn-lists .warn-list {
+  max-height: none;
+}
+.warn-list::-webkit-scrollbar,
+.warn-lists::-webkit-scrollbar {
   width: 8px;
 }
-.warn-list::-webkit-scrollbar-thumb {
+.warn-list::-webkit-scrollbar-thumb,
+.warn-lists::-webkit-scrollbar-thumb {
   background: var(--line2);
   border-radius: 4px;
   border: 2px solid var(--raise);

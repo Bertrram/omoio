@@ -270,6 +270,7 @@ function sheet(dropped?: string[]): void {
     sheet.innerHTML = `
       <div class="sheet-h"></div>
       ${lines.length > 0 ? `<div class="sheet-p"></div>` : ""}
+      <div class="warn-lists"></div>
       <div class="sheet-actions">
         <button class="btn solid" id="warn-done">Done</button>
       </div>
@@ -285,7 +286,7 @@ function sheet(dropped?: string[]): void {
       const all = document.createElement("ul");
       all.className = "warn-list";
       all.append(...items);
-      sheet.querySelector(".sheet-actions")!.before(head, all);
+      sheet.querySelector(".warn-lists")!.append(head, all);
     };
     list("Not imported", missed.map(missedItem));
     list(kicker(warnings), warnings.map(warningItem));
