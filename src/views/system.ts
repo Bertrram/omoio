@@ -18,7 +18,7 @@ function hardware({ cpu, gpu, memory, display }: HardwareInfo): HTMLElement {
     fact(
       "Processor",
       cpu.brand,
-      cpu.physical_cores ? `${cpu.physical_cores} cores / ${cpu.logical_cores} threads` : `${cpu.logical_cores} threads`
+      cpu.physical_cores ? `${cpu.physical_cores} ${cpu.physical_cores === 1 ? "core" : "cores"} / ${cpu.logical_cores} threads` : `${cpu.logical_cores} threads`
     ),
     fact(
       "Graphics card",
