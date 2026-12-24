@@ -134,9 +134,7 @@ pub fn other_archive(name: &str, head: &[u8]) -> bool {
 /// make it certain. A .iso, .bin or .cue is never told by its name, since
 /// many consoles' discs are kept so, a PS3's, a Wii's and a GameCube's
 /// among them; `console_in_image` reads a .iso's file system instead. A
-/// package that starts "\x7FPKG" is the PS3's, or a PSP's or PS Vita's,
-/// which its header gives one type for (psdevwiki, PS3, PKG files), so it
-/// is left unnamed.
+/// PS3's package is left to `is_ps3_package`.
 pub fn other_console(name: &str, head: &[u8]) -> Option<&'static str> {
     by_marker(head).or_else(|| by_extension(&extension(name), head))
 }
@@ -170,6 +168,21 @@ fn at(head: &[u8], offset: usize, marker: &[u8]) -> bool {
     head.get(offset..offset + marker.len()) == Some(marker)
 }
 
+/// The platform in a package's header, a big-endian number at byte 6 after
+/// the magic and the release type: 1 for the PS3, 2 for the PSP and PS Vita
+/// (`PKGHeader`, rpcs3/Crypto/unpkg.h, RPCS3/rpcs3 127867b, read 24
+/// December 2026).
+fn package_platform(head: &[u8]) -> Option<u16> {
+    let platform = head.strip_prefix(b"\x7FPKG")?.get(2..4)?;
+    Some(u16::from_be_bytes([platform[0], platform[1]]))
+}
+
+/// Whether a file is a PS3 package (.pkg), which Omoio installs from
+/// Settings rather than imports.
+pub fn is_ps3_package(head: &[u8]) -> bool {
+    package_platform(head) == Some(1)
+}
+
 fn is_bzip2(head: &[u8]) -> bool {
     match head {
         [b'B', b'Z', b'h', b'1'..=b'9', rest @ ..] => rest.starts_with(BZIP2_BLOCK) || rest.starts_with(BZIP2_END),
@@ -184,6 +197,7 @@ fn by_marker(head: &[u8]) -> Option<&'static str> {
         .map(|(_, _, console)| *console)
         .or_else(|| is_xci(head).then_some("Switch"))
         .or_else(|| is_ps4(head).then_some("PS4"))
+        .or_else(|| (package_platform(head) == Some(2)).then_some("PSP or PS Vita"))
         .or_else(|| is_gba(head).then_some("Game Boy Advance"))
         .or_else(|| ds(head))
 }
@@ -602,7 +616,10 @@ mod tests {
     #[test]
     fn a_ps3_package_is_left_unnamed() {
         assert_eq!(other_console("game.pkg", b"\x7FPKG\x80\x00\x00\x01"), None);
-        assert_eq!(other_console("game.pkg", b"\x7FPKG\x80\x00\x00\x02"), None, "a PSP's or PS Vita's");
+        assert_eq!(other_console("game.pkg", b"\x7FPKG\x80\x00\x00\x02"), Some("PSP or PS Vita"));
+        assert!(is_ps3_package(b"\x7FPKG\x80\x00\x00\x01"));
+        assert!(!is_ps3_package(b"\x7FPKG\x80\x00\x00\x02"));
+        assert!(!is_ps3_package(b"\x7FPKG\x80\x00"), "cut short");
     }
 
     #[test]

@@ -840,7 +840,7 @@ fn target_version(log: &str) -> Option<String> {
 /// straight past a shorter new log and reported a package that went in
 /// perfectly as refused. A log older than `started` is from before: RPCS3
 /// never got as far as writing one, and it says nothing about this run.
-fn this_run(log: &std::path::Path, started: std::time::SystemTime) -> String {
+pub(super) fn this_run(log: &std::path::Path, started: std::time::SystemTime) -> String {
     let fresh = std::fs::metadata(log)
         .and_then(|meta| meta.modified())
         .is_ok_and(|modified| modified >= started);

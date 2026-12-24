@@ -414,7 +414,7 @@ fn remove_old_archives(dir: &Path) {
     }
 }
 
-fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
+pub fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
     let _ = app.emit(
         "rpcs3-install-progress",
         Progress {
@@ -681,7 +681,7 @@ impl super::EmulatorBackend for Rpcs3 {
         if !crate::import::is_image(&game.path) {
             return None;
         }
-        image_copy::size(&game.path, crate::core::figures::game_from_title(&game.title)?)
+        image_copy::size(game)
     }
 
     fn make_copy(
@@ -692,8 +692,7 @@ impl super::EmulatorBackend for Rpcs3 {
         progress: &dyn Fn(u32),
         cancel: &AtomicBool,
     ) -> Result<PathBuf, String> {
-        let which = crate::core::figures::game_from_title(&game.title).ok_or("Omoio can't read this game's pictures yet.")?;
-        image_copy::make(&game.path, which, into, progress, cancel)
+        image_copy::make(game, into, progress, cancel)
     }
 
     fn game_settings(

@@ -795,6 +795,7 @@ export interface ScanResult {
   /// Games the library had without their files, which play again now.
   found_again: number;
   already_there: number;
+  /// What was left out for a reason not counted below.
   not_games: number;
   /// PS3 disc images left out because their key file isn't beside them.
   encrypted: number;

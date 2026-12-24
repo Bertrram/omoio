@@ -1,7 +1,8 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { installFirmware } from "../api";
+import { cancelRpcs3Install, installFirmware, onRpcs3InstallProgress, type InstallProgress } from "../api";
 import { store } from "../state";
+import { percentOf } from "./emulatorInstall";
 
 /// Sony publishes the firmware free but we never fetch it: the user downloads
 /// the PUP from here themselves and points us at it, as RPCS3 has them do.
@@ -14,6 +15,8 @@ export function openSonyPage(): void {
 // offer to start a second one.
 let installing = false;
 let failed: string | undefined;
+/// How far Microsoft's runtime is, while RPCS3 waits for it.
+let runtime: InstallProgress | undefined;
 
 /// Asks for the file and installs it, with `started` called once a file is
 /// picked. The store hears about the new version, so anything drawn from it
@@ -29,7 +32,12 @@ export async function chooseFirmware(started: () => void): Promise<boolean> {
   if (typeof picked !== "string" || installing) return false;
   installing = true;
   failed = undefined;
+  runtime = undefined;
   started();
+  const unlisten = await onRpcs3InstallProgress((progress) => {
+    runtime = progress.stage === "runtime" ? progress : undefined;
+    document.querySelectorAll<HTMLElement>(".firmware-bar").forEach(drawBar);
+  });
   try {
     const version = await installFirmware(picked);
     installing = false;
@@ -38,10 +46,17 @@ export async function chooseFirmware(started: () => void): Promise<boolean> {
   } catch (err) {
     console.error("Firmware install failed:", err);
     installing = false;
-    failed = typeof err === "string" ? err : "Couldn't install that firmware.";
+    failed =
+      err === "cancelled"
+        ? "Stopped. The firmware wasn't installed."
+        : typeof err === "string"
+          ? err
+          : "Couldn't install that firmware.";
     // A prompt drawn while this one was installing shows the reason too.
     store.redraw();
     return false;
+  } finally {
+    unlisten();
   }
 }
 
@@ -50,12 +65,34 @@ export function firmwareFailed(): string {
 }
 
 /// The bar while RPCS3 unpacks it, which it doesn't say how far it is with.
-export const FIRMWARE_BAR = `
-  <div class="progress-row firmware-bar">
-    <div class="progress-label"><span>Installing firmware…</span></div>
-    <div class="progress"><div class="progress-fill indeterminate"></div></div>
-  </div>
-`;
+/// Where Microsoft's runtime has to go in first, it shows that and can be
+/// stopped.
+export function firmwareBar(): HTMLElement {
+  const bar = document.createElement("div");
+  bar.className = "progress-row firmware-bar";
+  bar.innerHTML = `
+    <div class="progress-label"><span class="stage"></span><span class="pct"></span></div>
+    <div class="progress"><div class="progress-fill"></div></div>
+    <button class="link-btn">Stop</button>
+  `;
+  const stop = bar.querySelector("button")!;
+  stop.setAttribute("aria-label", "Stop installing the firmware");
+  stop.onclick = () => void cancelRpcs3Install();
+  drawBar(bar);
+  return bar;
+}
+
+function drawBar(bar: HTMLElement): void {
+  const percent = runtime ? percentOf(runtime) : null;
+  bar.querySelector(".stage")!.textContent = runtime
+    ? "Installing Microsoft's Visual C++ runtime first. Windows asks for permission."
+    : "Installing firmware…";
+  bar.querySelector(".pct")!.textContent = percent === null ? "" : `${percent}%`;
+  const fill = bar.querySelector<HTMLElement>(".progress-fill")!;
+  fill.classList.toggle("indeterminate", percent === null);
+  fill.style.width = percent === null ? "" : `${percent}%`;
+  bar.querySelector("button")!.classList.toggle("gone", !runtime);
+}
 
 /// The way to add the firmware from wherever it turned out to be missing, in
 /// two steps: Sony's page, then the file.
@@ -65,7 +102,7 @@ export function firmwareActions(): HTMLElement {
 
   const show = () => {
     if (installing) {
-      actions.innerHTML = FIRMWARE_BAR;
+      actions.replaceChildren(firmwareBar());
       return;
     }
     actions.innerHTML = `

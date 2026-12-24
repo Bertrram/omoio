@@ -44,6 +44,7 @@ fn parse_version(contents: &str) -> Option<String> {
 
 const NOT_FIRMWARE: &str = "That file isn't PS3 firmware. Look for one named PS3UPDAT.PUP.";
 const EMPTY: &str = "That file is empty. Download it again.";
+const UNREADABLE: &str = "Couldn't open that file. Check that it's still there and no other program is using it.";
 const CUT_SHORT: &str = "That file is cut short, so its download didn't finish. Download it again.";
 
 /// Why this file can't be installed, if it can't. A PUP's header gives its
@@ -53,7 +54,7 @@ const CUT_SHORT: &str = "That file is cut short, so its download didn't finish. 
 fn problem(path: &Path) -> Option<&'static str> {
     use std::io::Read;
     let Ok(file) = std::fs::File::open(path) else {
-        return Some(NOT_FIRMWARE);
+        return Some(UNREADABLE);
     };
     let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
     if size == 0 {
@@ -84,29 +85,74 @@ pub fn install(app: &AppHandle, pup: &Path) -> Result<String, String> {
     }
     super::refuse_while_running(app)?;
 
-    let before = detect_version(app);
+    let log = super::install_dir(app)?.join("log").join("RPCS3.log");
+    let started = std::time::SystemTime::now();
+    let ended = super::command(&exe).arg("--headless").arg("--installfw").arg(pup).status();
+    let ended = ended.map_err(|e| {
+        crate::omoio_log::line(&format!("Firmware: couldn't run RPCS3: {e}"));
+        NOT_STARTED.to_string()
+    })?;
+    let installed = outcome(&super::launch::this_run(&log, started), ended.success(), detect_version(app));
+    installed.map_err(|(said, why)| {
+        crate::omoio_log::line(&format!("Firmware: not installed ({ended}): {why}"));
+        said.to_string()
+    })
+}
 
-    super::command(&exe)
-        .arg("--headless")
-        .arg("--installfw")
-        .arg(pup)
-        .output()
-        .map_err(|e| e.to_string())?;
+const NOT_STARTED: &str = "RPCS3 couldn't start, so the firmware wasn't installed. Reinstall RPCS3 in Settings, \
+                           under Emulators, then try again.";
+const STOPPED: &str = "RPCS3 stopped before the firmware was installed. Try again.";
+const NO_ROOM: &str = "There isn't enough room for the firmware on the drive RPCS3 is on. Free some room and try again.";
+const BLOCKED: &str = "RPCS3 couldn't unpack the firmware. Antivirus software may have stopped it: allow RPCS3 \
+                       there, then try again.";
+const DAMAGED: &str = "Couldn't install that firmware. The file may be damaged. Download it again.";
 
-    // A headless install reports success even when it failed, so the installed
-    // version on disk is the only thing worth believing.
-    match detect_version(app) {
-        Some(version) => Ok(version),
-        None if before.is_some() => {
-            Err("Couldn't install that firmware. Your existing firmware is untouched.".to_string())
-        }
-        None => Err("Couldn't install that firmware. The file may be damaged.".to_string()),
+/// What a headless install came to: the version now there, or what to tell
+/// the player and what to log. RPCS3 ends the same way whether or not it
+/// worked, and says which only in its log (`main_window::InstallPup`,
+/// rpcs3qt/main_window.cpp, RPCS3/rpcs3 127867b, read 24 December 2026). A
+/// version on disk proves nothing by itself: it may be from before, or from
+/// an install that stopped part way. Nor does a crash on the way out, which
+/// follows good installs too (`launch::install_package`), so the log's word
+/// comes before how it ended.
+fn outcome(log: &str, ended_well: bool, version: Option<String>) -> Result<String, (&'static str, String)> {
+    const FAILED: &str = "Error while installing firmware: ";
+    if log.contains("Successfully installed PS3 firmware version") {
+        return version.ok_or((DAMAGED, "RPCS3 said it was, and left no version".to_string()));
     }
+    if let Some((_, why)) = log.lines().filter_map(|line| line.split_once(FAILED)).last() {
+        // What follows is a folder of the player's.
+        let why = why.split(" ('").next().unwrap_or_default().trim();
+        let said = match why {
+            _ if why.starts_with("Out of disk space") => NO_ROOM,
+            _ if why.starts_with("TAR contents are invalid") => BLOCKED,
+            _ => DAMAGED,
+        };
+        return Err((said, why.to_string()));
+    }
+    if log.contains("Error opening PUP file") {
+        return Err((UNREADABLE, "RPCS3 couldn't open the file".to_string()));
+    }
+    if log.is_empty() && !ended_well {
+        return Err((NOT_STARTED, "RPCS3 wrote no log".to_string()));
+    }
+    // One that was ended from outside, by antivirus or for want of memory,
+    // leaves no line about it.
+    let crash = crate::core::ending::log_crash(crate::core::console::Console::Ps3, log);
+    if !ended_well || crash.is_some() {
+        return Err((STOPPED, crash.unwrap_or_else(|| "its log says neither how nor why".to_string())));
+    }
+    // RPCS3 may word its lines another way one day.
+    crate::omoio_log::line("Firmware: RPCS3's log says neither that it was installed nor why not");
+    version.ok_or((DAMAGED, "no version is there".to_string()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_version, problem, CUT_SHORT, EMPTY, NOT_FIRMWARE};
+    use super::{
+        outcome, parse_version, problem, BLOCKED, CUT_SHORT, DAMAGED, EMPTY, NOT_FIRMWARE, NOT_STARTED, NO_ROOM, STOPPED,
+        UNREADABLE,
+    };
 
     struct TempFile(std::path::PathBuf);
 
@@ -150,7 +196,29 @@ mod tests {
         assert_eq!(problem(&TempFile::with("odd.pup", &pup(u64::MAX)).0), Some(CUT_SHORT));
         assert_eq!(problem(&TempFile::with("wrong.pup", b"PK\x03\x04not a pup").0), Some(NOT_FIRMWARE));
         assert_eq!(problem(&TempFile::with("short.pup", b"SCEUF").0), Some(NOT_FIRMWARE));
-        assert_eq!(problem(std::path::Path::new("no-such-file.pup")), Some(NOT_FIRMWARE));
+        assert_eq!(problem(std::path::Path::new("no-such-file.pup")), Some(UNREADABLE));
+    }
+
+    #[test]
+    fn a_failed_install_is_not_taken_for_done_because_a_version_is_there() {
+        let had = || Some("4.90".to_string());
+        let said = |log: &str, ended_well| outcome(log, ended_well, had()).map_err(|(said, _)| said);
+        let error = |why: &str| format!("RPCS3 v0.0.43\n·E 0:00:03.1 GUI: Error while installing firmware: {why}\n");
+        assert_eq!(said(&error("Hash check failed."), true), Err(DAMAGED));
+        assert_eq!(said(&error("TAR contents are invalid. (package=dev_flash_010.tar)"), true), Err(BLOCKED));
+        let full = error("Out of disk space. ('C:/Users/someone/dev_flash/', needed: 5 bytes)");
+        assert_eq!(outcome(&full, true, had()), Err((NO_ROOM, "Out of disk space.".to_string())), "no folder is logged");
+        assert_eq!(said("·E GUI: Error opening PUP file x (y)\n", true), Err(UNREADABLE));
+        assert_eq!(said("", false), Err(NOT_STARTED));
+        assert_eq!(said("RPCS3 v0.0.43\n·F 0:00:04.0 Thread terminated\n", false), Err(STOPPED));
+        assert_eq!(said("RPCS3 v0.0.43\n", false), Err(STOPPED), "ended from outside");
+
+        // RPCS3 crashes on the way out of good installs too.
+        let good = "RPCS3 v0.0.43\n·S 0:00:09.0 GUI: Successfully installed PS3 firmware version 4.90.\n·F 0:00:09.9 x\n";
+        assert_eq!(said(good, false), Ok("4.90".to_string()));
+        // Neither line: the version is all there is to go by.
+        assert_eq!(said("RPCS3 v0.0.43\n", true), Ok("4.90".to_string()));
+        assert_eq!(outcome("RPCS3 v0.0.43\n", true, None).map_err(|(said, _)| said), Err(DAMAGED));
     }
 
     #[test]

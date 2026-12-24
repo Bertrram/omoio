@@ -6,8 +6,10 @@
 //! Only an image whose files are plain is copied from: in an encrypted one
 //! the game's files need the disc's key, which Omoio never uses.
 
-use crate::core::figures::Game;
-use crate::core::{iso9660, ps3_image};
+use crate::core::figures::{self, Game};
+use crate::core::infinity::InfinityGame;
+use crate::core::toys::{self, Toy};
+use crate::core::{iso9660, library, ps3_image};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// game. Giants' badge for a Giant is read from the hub's level; the reader
 /// would look through every level for it when the hub has none, and an
 /// image's copy gives it the hub only.
-fn files_for(game: Game) -> Option<&'static [&'static str]> {
+fn skylanders_files(game: Game) -> Option<&'static [&'static str]> {
     Some(match game {
         Game::Spyro => &["PARAM.SFO", "USRDIR/uigameimage.str"],
         Game::Giants => &[
@@ -37,6 +39,42 @@ fn files_for(game: Game) -> Option<&'static [&'static str]> {
         ],
         _ => return None,
     })
+}
+
+/// The files the reader reads for Disney Infinity 1.0 (its infinity.rs,
+/// `HALL_OF_HEROES` and `ICONS`, v0.5.0, read 24 December 2026).
+const INFINITY_FILES: [&str; 3] = [
+    "PARAM.SFO",
+    "USRDIR/ASSETS/UI/HALLOFHEROES/HALLOFHEROES.ZIP",
+    "USRDIR/ASSETS/UI/ICONS/ICONS.ZIP",
+];
+
+/// The files the reader reads for `game`, below PS3_GAME, a game known as
+/// figure_pictures.rs knows it. LEGO Dimensions keeps everything in a few
+/// large archives, GAME.DAT, GAME0.DAT and on, each listed by a .HDR of the
+/// same name, and the reader looks through them all (its dimensions.rs,
+/// `archives`, v0.5.0, read 24 December 2026).
+fn files_for(image: &mut (impl Read + Seek), game: &library::Game) -> Option<Vec<String>> {
+    let owned = |files: &[&str]| -> Vec<String> { files.iter().map(|file| file.to_string()).collect() };
+    if let Some(which) = figures::game_from_title(&game.title) {
+        return skylanders_files(which).map(owned);
+    }
+    match toys::toy_of(game.console, &game.title_id, &game.title)? {
+        Toy::Infinity if InfinityGame::of(game.console, &game.title_id, &game.title) == Some(InfinityGame::One) => {
+            Some(owned(&INFINITY_FILES))
+        }
+        Toy::ToyPad => {
+            let mut files = owned(&["PARAM.SFO"]);
+            for list in iso9660::names(image, &["PS3_GAME", "USRDIR"]) {
+                let name = list.to_ascii_uppercase();
+                if let Some(archive) = name.strip_suffix(".HDR").filter(|archive| archive.starts_with("GAME")) {
+                    files.extend([format!("USRDIR/{archive}.HDR"), format!("USRDIR/{archive}.DAT")]);
+                }
+            }
+            Some(files)
+        }
+        _ => None,
+    }
 }
 
 /// Where the games whose upgrades the reader knows keep the characters: what
@@ -85,17 +123,19 @@ pub fn encrypted(image: &Path) -> bool {
 }
 
 /// The files of `game` that are in the image, each with where it lies.
-fn found(image: &mut (impl Read + Seek), game: Game) -> Option<Vec<(String, iso9660::Entry)>> {
-    let mut find = |path: String| {
+fn found(image: &mut (impl Read + Seek), game: &library::Game) -> Option<Vec<(String, iso9660::Entry)>> {
+    let wanted = files_for(image, game)?;
+    let find = |path: String| {
         let names: Vec<&str> = std::iter::once("PS3_GAME").chain(path.split('/')).collect();
         iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry))
     };
-    let mut found: Vec<_> = files_for(game)?.iter().filter_map(|&path| find(path.to_string())).collect();
+    let mut found: Vec<_> = wanted.into_iter().filter_map(find).collect();
     // PARAM.SFO and at least one file with pictures.
     if found.len() < 2 {
         return None;
     }
-    for name in characters(image, game) {
+    let characters = figures::game_from_title(&game.title).map(|which| characters(image, which));
+    for name in characters.unwrap_or_default() {
         let path = format!("USRDIR/character/{name}");
         let names: Vec<&str> = CHARACTERS.into_iter().chain([name.as_str()]).collect();
         found.extend(iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry)));
@@ -104,8 +144,8 @@ fn found(image: &mut (impl Read + Seek), game: Game) -> Option<Vec<(String, iso9
 }
 
 /// The room the copy takes, `None` when the image isn't one to copy from.
-pub fn size(image: &Path, game: Game) -> Option<u64> {
-    let mut file = std::fs::File::open(image).ok()?;
+pub fn size(game: &library::Game) -> Option<u64> {
+    let mut file = std::fs::File::open(&game.path).ok()?;
     if ps3_image::encrypted(&mut file) || ps3_image::encrypted_by_3k3y(&mut file) {
         return None;
     }
@@ -114,9 +154,9 @@ pub fn size(image: &Path, game: Game) -> Option<u64> {
 
 /// Copies the files into `into`, laid out as a game's folder, and returns
 /// that folder.
-pub fn make(image: &Path, game: Game, into: &Path, progress: &dyn Fn(u32), cancel: &AtomicBool) -> Result<PathBuf, String> {
+pub fn make(game: &library::Game, into: &Path, progress: &dyn Fn(u32), cancel: &AtomicBool) -> Result<PathBuf, String> {
     const CANT: &str = "Couldn't copy the pictures' files out of the disc image.";
-    let mut file = std::fs::File::open(image).map_err(|_| CANT.to_string())?;
+    let mut file = std::fs::File::open(&game.path).map_err(|_| CANT.to_string())?;
     let files = found(&mut file, game).ok_or(CANT)?;
     let total: u64 = files.iter().map(|(_, entry)| entry.size).sum::<u64>().max(1);
     let folder = into.join("game");
@@ -149,14 +189,55 @@ pub fn make(image: &Path, game: Game, into: &Path, progress: &dyn Fn(u32), cance
 mod tests {
     use super::*;
 
+    fn game(title_id: &str, title: &str, path: &Path) -> library::Game {
+        let game = library::Game::not_set_up(crate::core::console::Console::Ps3, title_id.to_string(), title.to_string());
+        library::Game { path: path.to_path_buf(), ..game }
+    }
+
+    #[test]
+    fn an_image_of_a_toy_game_gives_the_files_its_pictures_are_in() {
+        let root = std::env::temp_dir().join(format!("omoio-toy-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let image = root.join("Game.iso");
+        std::fs::write(&image, crate::core::ps3_image::tests::disc(&[
+            ("PS3_GAME/PARAM.SFO", b"sfo"),
+            ("PS3_GAME/USRDIR/ASSETS/UI/HALLOFHEROES/HALLOFHEROES.ZIP", b"heroes"),
+            ("PS3_GAME/USRDIR/ASSETS/UI/ICONS/ICONS.ZIP", b"icons"),
+            ("PS3_GAME/USRDIR/ASSETS/UI/ICONS/OTHER.ZIP", b"others"),
+        ]))
+        .unwrap();
+        let infinity = game("BLES01842", "Disney Infinity", &image);
+        assert_eq!(size(&infinity), Some(3 + 6 + 5));
+        let folder = make(&infinity, &root.join("copy"), &|_| {}, &AtomicBool::new(false)).unwrap();
+        let heroes = folder.join("PS3_GAME/USRDIR/ASSETS/UI/HALLOFHEROES/HALLOFHEROES.ZIP");
+        assert_eq!(std::fs::read(heroes).unwrap(), b"heroes");
+        assert_eq!(size(&game("BLUS31418", "Disney Infinity: Marvel Super Heroes", &image)), None, "the reader doesn't know 2.0");
+
+        std::fs::write(&image, crate::core::ps3_image::tests::disc(&[
+            ("PS3_GAME/PARAM.SFO", b"sfo"),
+            ("PS3_GAME/USRDIR/GAME.HDR", b"list"),
+            ("PS3_GAME/USRDIR/GAME.DAT", b"all of it"),
+            ("PS3_GAME/USRDIR/GAME0.HDR", b"more"),
+            ("PS3_GAME/USRDIR/GAME0.DAT", b"the rest"),
+            ("PS3_GAME/USRDIR/EBOOT.BIN", b"SCE program"),
+        ]))
+        .unwrap();
+        let dimensions = game("BLES02105", "LEGO Dimensions", &image);
+        assert_eq!(size(&dimensions), Some(3 + 4 + 9 + 4 + 8));
+        let folder = make(&dimensions, &root.join("lego"), &|_| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!(std::fs::read(folder.join("PS3_GAME/USRDIR/GAME0.DAT")).unwrap(), b"the rest");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn only_skylanders_games_the_reader_knows_have_files_to_copy() {
-        assert!(files_for(Game::Spyro).is_some_and(|files| files.contains(&"USRDIR/uigameimage.str")));
-        assert!(files_for(Game::TrapTeam).is_some_and(|files| files.len() == 4));
-        assert_eq!(files_for(Game::SuperChargers), None);
+        assert!(skylanders_files(Game::Spyro).is_some_and(|files| files.contains(&"USRDIR/uigameimage.str")));
+        assert!(skylanders_files(Game::TrapTeam).is_some_and(|files| files.len() == 4));
+        assert_eq!(skylanders_files(Game::SuperChargers), None);
         assert!([Game::Spyro, Game::Giants, Game::SwapForce, Game::TrapTeam]
             .iter()
-            .all(|&game| files_for(game).is_some_and(|files| files[0] == "PARAM.SFO")));
+            .all(|&game| skylanders_files(game).is_some_and(|files| files[0] == "PARAM.SFO")));
     }
 
     #[test]
@@ -175,7 +256,7 @@ mod tests {
             ("PS3_GAME/USRDIR/character/3099_another.bld", b"script"),
             ("PS3_GAME/USRDIR/character/init_setup.bld", b"prices"),
         ]));
-        let mut names: Vec<String> = found(&mut disc, Game::Giants).unwrap().into_iter().map(|(path, _)| path).collect();
+        let mut names: Vec<String> = found(&mut disc, &game("BLUS30968", "Skylanders Giants", Path::new(""))).unwrap().into_iter().map(|(path, _)| path).collect();
         names.sort();
         assert_eq!(
             names,
@@ -205,9 +286,10 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let image = root.join("Spyro.iso");
         std::fs::write(&image, &bytes).unwrap();
-        assert_eq!(size(&image, Game::Spyro), Some(3 + 13));
-        assert_eq!(size(&image, Game::SwapForce), None, "none of SWAP Force's files");
-        let folder = make(&image, Game::Spyro, &root.join("copy"), &|_| {}, &AtomicBool::new(false)).unwrap();
+        let spyro = game("BLUS30779", "Skylanders Spyro's Adventure", &image);
+        assert_eq!(size(&spyro), Some(3 + 13));
+        assert_eq!(size(&game("BLES01804", "Skylanders SWAP Force", &image)), None, "none of SWAP Force's files");
+        let folder = make(&spyro, &root.join("copy"), &|_| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(std::fs::read(folder.join("PS3_GAME/USRDIR/uigameimage.str")).unwrap(), b"strm pictures");
         assert_eq!(std::fs::read(folder.join("PS3_GAME/PARAM.SFO")).unwrap(), b"sfo");
         assert!(!folder.join("PS3_GAME/USRDIR/EBOOT.BIN").exists(), "only what the reader needs");

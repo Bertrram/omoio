@@ -343,21 +343,13 @@ function sheet(dropped?: string[]): void {
       multiple: false,
       directory: false,
       title: "Choose a game file",
-      filters: [{ name: "Game archive, disc image or 3DS game", extensions: ["7z", "zip", "cia", ...PLAYED_IN_PLACE] }],
+      filters: [
+        { name: "Game archive, disc image or 3DS game", extensions: ["7z", "zip", "cia", ...PLAYED_IN_PLACE] },
+        // A file Omoio can't take gets its reason only once it is picked.
+        { name: "All files", extensions: ["*"] },
+      ],
     });
-    if (typeof picked !== "string") return;
-    // A .wua, disc image or 3DS game is played where it is, as an unpacked folder is.
-    if (new RegExp(`\\.(${PLAYED_IN_PLACE.join("|")})$`, "i").test(picked)) {
-      await importOne(picked, "other");
-      return;
-    }
-    const why = await noGamesFolder();
-    if (why !== null) {
-      if (why) showChoices(why);
-      return;
-    }
-
-    await importOne(picked, "archive");
+    if (typeof picked === "string") await runDropped([picked]);
   }
 
   function showScanProgress(progress: ScanProgress) {
@@ -429,6 +421,11 @@ function sheet(dropped?: string[]): void {
       result.compressed_3ds === 0
         ? ""
         : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
+      result.not_games === 0
+        ? ""
+        : result.not_games === 1
+          ? "1 file or folder was left out. Import it by itself to see why."
+          : `${result.not_games} files or folders were left out. Import one by itself to see why.`,
       result.cancelled ? "Stopped early." : "",
       result.added > 0 ? "Your games stay where they are." : "",
     ].filter(Boolean);

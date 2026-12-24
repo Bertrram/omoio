@@ -594,8 +594,12 @@ fn unpack_archive(
 
     // Unpacking the same archive again would leave a second copy of the
     // whole game behind the replaced library entry.
-    if let Some(game) = crate::backends::identify_packed(&names, &|name| archive::read_small(source, kind, name)) {
+    let read = |name: &str| archive::read_small(source, kind, name);
+    if let Some(game) = crate::backends::identify_packed(&names, &read) {
         there(&game.title_id)?;
+    }
+    if let Some(why) = crate::import::packed_problem(&names, &read) {
+        return Err(why.to_string());
     }
     // The same for a 3DS game, which says it in the start of its one large
     // file.
@@ -1647,7 +1651,18 @@ pub fn remove_game(app: AppHandle, title_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn install_firmware(app: AppHandle, path: String) -> Result<String, String> {
+pub async fn install_firmware(app: AppHandle, path: String, state: State<'_, InstallState>) -> Result<String, String> {
+    // RPCS3 unpacks it, and can't start without the runtime.
+    if !crate::vc_runtime::present() {
+        // Its progress and its Stop are those of an RPCS3 install.
+        let _installing = state
+            .begin_install(&rpcs3::Rpcs3)
+            .map_err(|_| "RPCS3 is being installed. Add the firmware when that is done.")?;
+        state.cancel.store(false, Ordering::Relaxed);
+        rpcs3::emit(&app, "runtime", 0, 0);
+        crate::vc_runtime::ensure(&state.cancel, |done, total| rpcs3::emit(&app, "runtime", done, total)).await?;
+        rpcs3::emit(&app, "extracting", 0, 0);
+    }
     // Unpacking firmware takes long enough to block the UI thread, so it runs
     // on the blocking pool.
     tauri::async_runtime::spawn_blocking(move || {
@@ -1789,13 +1804,16 @@ pub struct ScanProgress {
     pub title: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Default)]
 pub struct ScanResult {
     pub added: usize,
     /// Games the library had with their files gone, or only noted from the
     /// catalogue, which play from where the scan found them now.
     pub found_again: usize,
     pub already_there: usize,
+    /// What was left out for a reason not counted below, which importing it
+    /// by itself says. Not a game's update or add-on, which a drive of games
+    /// is full of.
     pub not_games: usize,
     /// PS3 disc images left out because they are encrypted and their key
     /// file isn't beside them, which the player can put right.
@@ -1841,6 +1859,24 @@ fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known
     }
 }
 
+/// How many of the files a scan left out are written to Omoio's log, so a
+/// drive full of another console's games doesn't push out the rest of it.
+const LEFT_OUT_LOGGED: usize = 20;
+
+/// Counts a file or folder a scan left out, and logs why by its name alone.
+fn left_out(result: &mut ScanResult, dump: &Path, why: &str) {
+    // As the emulators word them (import.rs, cemu/mod.rs, core/ctr.rs).
+    let not_the_game = ["This is a game update,", "This is add-on content,", " holds a game update,", " holds add-on content,", " for a 3DS game, which"];
+    if not_the_game.iter().any(|said| why.contains(said)) {
+        return;
+    }
+    result.not_games += 1;
+    if result.not_games <= LEFT_OUT_LOGGED {
+        let name = dump.file_name().unwrap_or_default().to_string_lossy();
+        crate::omoio_log::line(&format!("Scan: left out {name}: {why}"));
+    }
+}
+
 /// Imports every dump under a folder in one pass.
 ///
 /// A game in the library that is where it was is left alone rather than
@@ -1879,19 +1915,9 @@ pub async fn scan_folder(
         let library_file = library_path(&app)?;
         let library = Library::load(&library_file);
         let mut result = ScanResult {
-            added: 0,
-            found_again: 0,
-            already_there: 0,
-            not_games: 0,
-            encrypted: 0,
-            without_keys: 0,
-            same_name: 0,
-            encrypted_3ds: 0,
-            packages: 0,
-            compressed_3ds: 0,
             // Stopped while still looking, perhaps before anything was found.
             cancelled: cancel.load(Ordering::Relaxed),
-            warnings: Vec::new(),
+            ..Default::default()
         };
         let mut added = Vec::new();
         let mut found = Vec::new();
@@ -1907,7 +1933,7 @@ pub async fn scan_folder(
                 if why == crate::backends::cemu::NEEDS_KEYS {
                     result.without_keys += 1;
                 } else {
-                    result.not_games += 1;
+                    left_out(&mut result, dump, &why);
                 }
                 continue;
             }
@@ -1948,7 +1974,7 @@ pub async fn scan_folder(
                 Err(why) if why == crate::core::ctr::COMPRESSED => result.compressed_3ds += 1,
                 // A folder that is not a game, or is an update rather than a
                 // title, is not a failure worth stopping a whole drive for.
-                Err(_) => result.not_games += 1,
+                Err(why) => left_out(&mut result, dump, &why),
             }
         }
         // A package whose game is there already has nothing left to import.
@@ -3407,6 +3433,22 @@ pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scan_counts_what_it_left_out_but_not_updates() {
+        use crate::import::Error;
+        let mut result = ScanResult::default();
+        let mut leave = |why: &str| {
+            left_out(&mut result, Path::new("D:\\Games\\Giants"), why);
+            result.not_games
+        };
+        assert_eq!(leave(&Error::NoProgram.to_string()), 1);
+        assert_eq!(leave(&Error::EncryptedBy3k3y.to_string()), 2);
+        assert_eq!(leave(&Error::IsAnUpdate.to_string()), 2);
+        assert_eq!(leave("This is add-on content, not a game. Import the game itself first."), 2);
+        assert_eq!(leave("This .wua holds a game update, not the game. Import the game itself first."), 2);
+        assert_eq!(leave("This is an add-on for a 3DS game, which Omoio doesn't install yet. Import the game itself."), 2);
+    }
 
     #[test]
     fn a_game_that_does_not_fit_is_told_both_sizes() {

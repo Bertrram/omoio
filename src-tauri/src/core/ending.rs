@@ -664,6 +664,7 @@ const RPCS3_BOOT_ERRORS: [(&[&str], &str); 4] = [
     (
         &[
             "Invalid disc directory",
+            "Failed to mount disc directory",
             "Failed to open executable",
             "Invalid or unsupported file format",
             "Invalid or unsupported PPU executable format",
@@ -1027,6 +1028,8 @@ mod tests {
         let ps3 = |log: &str| early_end(Console::Ps3, log, false, false);
         assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
         assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")
+            .is_some_and(|line| line.contains("missing or damaged")));
+        assert!(ps3("·E 0:00:00.9 SYS: Failed to mount disc directory for the disc game BLES01272")
             .is_some_and(|line| line.contains("missing or damaged")));
         assert!(ps3("·E SYS: The game's required firmware version is higher than the installed firmware's version")
             .is_some_and(|line| line.contains("system software")));
