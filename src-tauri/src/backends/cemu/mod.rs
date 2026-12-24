@@ -1927,7 +1927,7 @@ impl super::EmulatorBackend for Cemu {
     fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
         checks_pads(detect_version(app).as_deref())?;
         if way == Way::Two && gamepad_only(app, game) {
-            return Err("Skylanders Giants closes on the Wii U when a second controller is connected. \
+            return Err("Only player 1 can play Skylanders Giants on the Wii U for now. \
                         Choose Take turns, or play the PS3 version together."
                 .to_string());
         }
