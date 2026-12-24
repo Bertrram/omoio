@@ -887,7 +887,7 @@ export async function renderController(): Promise<View> {
     dirs.classList.remove("gone");
     dirsToggle.setAttribute("aria-expanded", "true");
     const first = dirs.querySelector<HTMLElement>(`[data-group="${group}"] button`);
-    first?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    first?.scrollIntoView({ block: "nearest" });
     first?.focus({ preventScroll: true });
   };
 
