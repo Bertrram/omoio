@@ -2154,18 +2154,19 @@ fn note_update(file: &Path, title_id: &str, version: String) -> Result<(), Strin
 }
 
 /// Whether the game has saved anything, the copies kept of its saves, and
-/// why Omoio didn't take one after it was last played, if it couldn't.
+/// why Omoio didn't take one after it was last played, if it couldn't. Fails
+/// rather than say there is nothing when that couldn't be found out.
 #[tauri::command]
 pub async fn game_saves(
     app: AppHandle,
     title_id: String,
 ) -> Result<(bool, Vec<crate::saves::Backup>, Option<&'static str>), String> {
     off_the_window(move || {
-        let has_saves = game_and_emulator(&app, &title_id)
-            .is_ok_and(|(backend, game)| crate::saves::has_saves(&app, backend, &game));
-        (has_saves, crate::saves::list(&app, &title_id), crate::auto_saves::why_not(&title_id))
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        let copies = crate::saves::list(&app, &title_id)?;
+        Ok((crate::saves::has_saves(&app, backend, &game), copies, crate::auto_saves::why_not(&title_id)))
     })
-    .await
+    .await?
 }
 
 /// The game's trophies, for its page. Off the window's thread, since a disc

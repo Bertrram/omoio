@@ -68,9 +68,22 @@ pub fn back_up(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game) -> R
     take(&backend.save_folders(app, game), &backups_dir(app, &game.title_id)?)
 }
 
-/// What we have kept for this game, newest first.
-pub fn list(app: &AppHandle, title_id: &str) -> Vec<Backup> {
-    backups_dir(app, title_id).map(|dir| list_in(&dir)).unwrap_or_default()
+/// What we have kept for this game, newest first. Fails when the copies are
+/// there and can't be read, which must never be taken for having none.
+pub fn list(app: &AppHandle, title_id: &str) -> Result<Vec<Backup>, String> {
+    readable(&backups_dir(app, title_id)?)
+}
+
+fn readable(backups: &Path) -> Result<Vec<Backup>, String> {
+    match std::fs::read_dir(backups) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            crate::omoio_log::line(&format!("couldn't read the copies of saves in {}: {e}", backups.display()));
+            Err("Omoio couldn't read the copies it keeps of this game's saves. They haven't been deleted. Close other \
+                 programs that may be using them, then try again."
+                .to_string())
+        }
+        _ => Ok(list_in(backups)),
+    }
 }
 
 /// Puts a backup back, replacing what the game has saved under the same
@@ -813,6 +826,17 @@ mod tests {
 
     fn any(_: &str, _: &Path) -> bool {
         true
+    }
+
+    #[test]
+    fn copies_that_cant_be_read_are_not_taken_for_none() {
+        let tree = Tree::new("unread");
+        assert_eq!(readable(&tree.0.join("never")), Ok(vec![]), "none were ever kept");
+        tree.file("kept/100/00000001/SAVE/DATA.BIN", &[0; 8]);
+        assert_eq!(readable(&tree.0.join("kept")).unwrap().len(), 1);
+        // A file where the folder should be is one Windows won't list either.
+        tree.file("broken", b"");
+        assert!(readable(&tree.0.join("broken")).is_err());
     }
 
     #[test]

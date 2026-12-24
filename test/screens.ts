@@ -6,10 +6,11 @@ import "../src/styles/bigpicture.css";
 import type { Game, Listing } from "../src/api";
 import { renderBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
-import { settingsScreen } from "../src/bigpicture/settings";
+import { savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail } from "../src/components/detail";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { importDropped, openImportSheet } from "../src/components/importSheet";
+import { openSaves } from "../src/components/savesSheet";
 import { renderTitlebar } from "../src/components/titlebar";
 import { openUpdates } from "../src/components/updatesSheet";
 import { store } from "../src/state";
@@ -388,6 +389,37 @@ test("The catalogue's panel follows a game added from its tile", async () => {
   store.setCatalogueSelected(null);
   store.setView("library");
   store.setGames([]);
+});
+
+const OWNED = { title_id: "BLES00001", title: "A game", console: "ps3", features: { updates: false } } as Game;
+const UNREAD = "Omoio couldn't read the copies.";
+
+test("Big Picture never says a game has no saves when they couldn't be read", async () => {
+  answer("get_settings", () => ({ copy_saves_after_play: true }));
+  answer("game_saves", () => {
+    throw UNREAD;
+  });
+  const { kit, show } = bigPictureKit();
+  const page = show(savesScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes(UNREAD), "the reason");
+  check(!/hasn't saved anything|0 copies/.test(page.textContent!), "it says there are none");
+  answer("game_saves", () => [true, [{ made: 1_700_000_000, bytes: 8, saves: 1, automatic: false, replaced: false }], null]);
+  page.querySelector<HTMLElement>('[data-key="save:again"]')!.click();
+  await until(() => page.textContent!.includes("1 copy kept"), "the copies once they can be read");
+});
+
+test("Saved games never says there are none when they couldn't be read", async () => {
+  answer("get_settings", () => ({ copy_saves_after_play: true }));
+  answer("game_saves", () => {
+    throw UNREAD;
+  });
+  await openSaves(OWNED, () => {});
+  const sheet = document.querySelector(".sheet")!;
+  check(sheet.textContent!.includes(UNREAD) && !sheet.textContent!.includes("hasn't saved anything"), sheet.textContent!);
+  check(buttonSaying("Back up now", sheet).disabled, "there is nothing known to back up");
+  answer("game_saves", () => [true, [], null]);
+  buttonSaying("Try again", sheet).click();
+  await until(() => !buttonSaying("Back up now", sheet).disabled, "the saves once they can be read");
 });
 
 const results: { name: string; failed?: string }[] = [];
