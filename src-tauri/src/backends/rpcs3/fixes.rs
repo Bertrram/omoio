@@ -244,7 +244,9 @@ pub fn apply(app: &AppHandle, title_id: &str, app_version: &str, applied: &[Stri
                 .into_iter()
                 .find(|patch| patch.hash == hash && patch.name == name && patch.applies)
                 .is_some_and(|patch| {
-                    super::patches::set_enabled(app, &patch, title_id, app_version, true).is_ok()
+                    // One the player has on stays on: Omoio never takes
+                    // the place of a choice of theirs.
+                    super::patches::set_enabled(app, &[], &patch, title_id, app_version, true).is_ok()
                 }),
             Change::Setting { key, value } => {
                 let mut chosen = super::game_config::read(app, title_id);

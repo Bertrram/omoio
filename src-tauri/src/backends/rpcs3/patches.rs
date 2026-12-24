@@ -35,6 +35,7 @@ fn patch_url() -> String {
 const K_GAMES: &str = "Games";
 const K_AUTHOR: &str = "Author";
 const K_NOTES: &str = "Notes";
+const K_GROUP: &str = "Group";
 const K_PATCH_VERSION: &str = "Patch Version";
 const K_ENABLED: &str = "Enabled";
 const K_ALL: &str = "All";
@@ -59,6 +60,11 @@ pub struct Patch {
     /// Whether it covers the copy of the game actually installed.
     pub applies: bool,
     pub enabled: bool,
+    /// RPCS3 applies only one patch of a group and passes over the rest
+    /// (Utilities/bin_patch.cpp, `patch_engine::apply`, read 24 December
+    /// 2026). Empty when no other patch here can be on beside it.
+    #[serde(default)]
+    pub group: String,
     /// Why Omoio switches it on, when it is one of Omoio's own fixes, or
     /// what that waits for while the patch doesn't apply.
     #[serde(default)]
@@ -81,10 +87,11 @@ pub fn as_pack(patch: Patch) -> Pack {
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
+    let one_of = (!patch.group.is_empty()).then_some("RPCS3 runs only one of these patches at a time. Switching this on switches the other off.");
     Pack {
         id: pack_id(&patch),
         kind: "Patches".to_string(),
-        about: patch.notes.clone(),
+        about: [patch.notes.trim(), one_of.unwrap_or_default()].join(" ").trim().to_string(),
         by,
         on: patch.enabled,
         applies: patch.applies,
@@ -292,6 +299,7 @@ fn match_title(
                 let mut patch = Patch {
                     applies,
                     enabled: false,
+                    group: text(info, K_GROUP),
                     hash: hash.clone(),
                     name: name.clone(),
                     game: game.clone(),
@@ -308,9 +316,28 @@ fn match_title(
         }
     }
 
+    let alone: Vec<bool> =
+        found.iter().map(|patch| !patch.applies || ruled_out(&found, patch, title_id, app_version).is_empty()).collect();
+    for (patch, _) in found.iter_mut().zip(alone).filter(|(_, alone)| *alone) {
+        patch.group.clear();
+    }
+
     // Ones that fit first, then by name, so the list does not reshuffle.
     found.sort_by(|a, b| b.applies.cmp(&a.applies).then_with(|| a.name.cmp(&b.name)));
     found
+}
+
+/// Where the switches sit of the patches that can't be on beside `patch`:
+/// the same group for the same serial and version, whatever executable they
+/// are for, as RPCS3's own patch window unticks them. A patch for every game
+/// is left out for one of this game's, since its switch is every game's.
+fn ruled_out(all: &[Patch], patch: &Patch, title_id: &str, app_version: &str) -> Vec<[String; 5]> {
+    let own = entry_keys(patch, title_id, app_version);
+    all.iter()
+        .filter(|other| other.applies && !patch.group.is_empty() && other.group == patch.group)
+        .map(|other| entry_keys(other, title_id, app_version))
+        .filter(|keys| *keys != own && keys[3..] == own[3..])
+        .collect()
 }
 
 /// The top-level entries that actually hold patches, keyed by hash with the
@@ -423,20 +450,22 @@ fn entry_keys(patch: &Patch, title_id: &str, app_version: &str) -> [String; 5] {
 }
 
 /// Switches one patch on or off for one game, leaving every other entry in
-/// RPCS3's file alone.
+/// RPCS3's file alone, but for the ones among `all` it can't be on beside.
 pub fn set_enabled(
     app: &AppHandle,
+    all: &[Patch],
     patch: &Patch,
     title_id: &str,
     app_version: &str,
     on: bool,
 ) -> Result<(), String> {
-    set_in_file(&config_path(app)?, &entry_keys(patch, title_id, app_version), on)
+    let off = if on { ruled_out(all, patch, title_id, app_version) } else { Vec::new() };
+    set_in_file(&config_path(app)?, &entry_keys(patch, title_id, app_version), on, &off)
 }
 
 /// A file that is there but can't be read is an error rather than no
 /// switches, or the one new switch would be written over all the others.
-fn set_in_file(path: &Path, keys: &[String; 5], on: bool) -> Result<(), String> {
+fn set_in_file(path: &Path, keys: &[String; 5], on: bool, off: &[[String; 5]]) -> Result<(), String> {
     let cant_read = || {
         "Couldn't read which patches are on in RPCS3, so nothing was changed. Close RPCS3 and try again.".to_string()
     };
@@ -451,6 +480,9 @@ fn set_in_file(path: &Path, keys: &[String; 5], on: bool) -> Result<(), String> 
         }
     };
 
+    for other in off {
+        switch(&mut root, other, false);
+    }
     switch(&mut root, keys, on);
 
     if root.is_empty() {
@@ -853,14 +885,16 @@ PPU-e4996b3dde924372f97b4f928771a2896aadf3b4:
         let file = folder.join("patch_config.yml");
         let keys = |name: &str| ["PPU-abc", name, "A game", "BLES00001", "01.00"].map(str::to_string);
         let on = |file: &Path| switched_on(load(&file.to_path_buf()).unwrap().as_hash().unwrap()).len();
-        set_in_file(&file, &keys("First"), true).unwrap();
-        set_in_file(&file, &keys("Second"), true).unwrap();
+        set_in_file(&file, &keys("First"), true, &[]).unwrap();
+        set_in_file(&file, &keys("Second"), true, &[]).unwrap();
         assert_eq!(on(&file), 2);
+        set_in_file(&file, &keys("Third"), true, &[keys("First")]).unwrap();
+        assert_eq!(on(&file), 2, "one on and one off");
         // A file RPCS3 was still writing, or one edited by hand.
         let damaged = "PPU-abc:\n  \"First\": {\n";
         std::fs::write(&file, damaged).unwrap();
         for switched in [true, false] {
-            assert!(set_in_file(&file, &keys("Third"), switched).is_err());
+            assert!(set_in_file(&file, &keys("Third"), switched, &[]).is_err());
             assert_eq!(std::fs::read_to_string(&file).unwrap(), damaged);
         }
         let _ = std::fs::remove_dir_all(&folder);
@@ -899,6 +933,52 @@ PPU-old:
                 keys(["PPU-old", "From before values", "LittleBigPlanet 2", "BCES00850", "01.33"]),
             ]
         );
+    }
+
+    #[test]
+    fn only_one_patch_of_a_group_is_on() {
+        let list = "\
+PPU-abc:
+  \"50 FPS\":
+    Group: FPS
+    Games:
+      \"A game\":
+        BLUS30847: [ 01.00, 01.01 ]
+  \"No blur\":
+    Games:
+      \"A game\":
+        BLUS30847: [ 01.00 ]
+  \"No fog\":
+    Group: Fog
+    Games:
+      \"A game\":
+        BLUS30847: [ 01.00 ]
+PPU-def:
+  \"30 FPS\":
+    Group: FPS
+    Games:
+      \"A game\":
+        BLUS30847: [ 01.00 ]
+";
+        let list = parse(list).unwrap();
+        let patches = |version: &str| match_title(list.as_hash().unwrap(), "BLUS30847", version, &[]);
+        let out = |version: &str, name: &str| {
+            let all = patches(version);
+            let patch = all.iter().find(|patch| patch.name == name).unwrap();
+            ruled_out(&all, patch, "BLUS30847", version).into_iter().map(|keys| keys[1].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(out("01.00", "50 FPS"), ["30 FPS"]);
+        assert_eq!(out("01.00", "30 FPS"), ["50 FPS"]);
+        for alone in ["No blur", "No fog"] {
+            assert!(out("01.00", alone).is_empty());
+        }
+        assert!(out("01.01", "50 FPS").is_empty(), "30 FPS isn't for this version");
+        let says = |version: &str| {
+            let packs = patches(version).into_iter().map(as_pack);
+            packs.filter(|pack| pack.about.contains("only one")).map(|pack| pack.name).collect::<Vec<_>>()
+        };
+        assert_eq!(says("01.00"), ["30 FPS", "50 FPS"]);
+        assert!(says("01.01").is_empty());
     }
 
     #[test]

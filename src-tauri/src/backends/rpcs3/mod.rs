@@ -927,11 +927,12 @@ impl super::EmulatorBackend for Rpcs3 {
         change: &crate::core::community::PackChange,
     ) -> Result<(), String> {
         let version = updates::running_version(app, game).unwrap_or_default();
-        let patch = patches::for_title(app, &game.title_id, &version)
-            .into_iter()
+        let all = patches::for_title(app, &game.title_id, &version);
+        let patch = all
+            .iter()
             .find(|patch| patches::pack_id(patch) == change.id)
             .ok_or("That patch isn't in the list any more. Download the latest patches.")?;
-        patches::set_enabled(app, &patch, &game.title_id, &version, change.on)
+        patches::set_enabled(app, &all, patch, &game.title_id, &version, change.on)
     }
 
     fn refresh_community<'a>(
