@@ -1,0 +1,145 @@
+// Checks the language files against the texts in the code.
+//   node scripts/texts.mjs            what CI does
+//   node scripts/texts.mjs --new de   the English that has no German yet
+// Reads only.
+import fs from "node:fs";
+import path from "node:path";
+import { parseSync } from "vite";
+import { ownLetters, sayer } from "../src/sentences.ts";
+
+const ROOT = path.join(import.meta.dirname, "..");
+const LANGUAGES = path.join(ROOT, "src/languages");
+const problems = [];
+
+const under = (dir, ending) =>
+  fs.readdirSync(path.join(ROOT, dir), { recursive: true })
+    .filter((name) => name.endsWith(ending))
+    .map((name) => path.join(ROOT, dir, name));
+
+function readJson(file) {
+  const text = fs.readFileSync(path.join(LANGUAGES, file), "utf8");
+  const read = JSON.parse(text);
+  // JSON.parse takes the last of two alike without a word.
+  const keys = [...text.matchAll(/^  "((?:[^"\\]|\\.)*)":/gm)].map((found) => JSON.parse(`"${found[1]}"`));
+  keys.filter((key, at) => keys.indexOf(key) !== at).forEach((key) => problems.push(`${file} has this twice: ${key}`));
+  return read;
+}
+
+/** Every text given to language.ts in src/, and where. */
+function texts() {
+  const found = new Map();
+  for (const file of under("src", ".ts")) {
+    const source = fs.readFileSync(file, "utf8");
+    const { program, errors } = parseSync(file, source);
+    if (errors.length) throw new Error(`${file}: ${errors[0].message}`);
+    const where = (node) => `${path.relative(ROOT, file)}:${source.slice(0, node.start).split("\n").length}`;
+    const names = new Set();
+    const walk = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (node.type === "ImportDeclaration" && /(^|\/)language$/.test(node.source.value)) {
+        node.specifiers.forEach((one) => names.add(one.local.name));
+      }
+      const call = node.type === "CallExpression" && names.has(node.callee.name) && node.callee.name;
+      if (call === "t" || call === "plural" || call === "searchWords") {
+        const text = node.arguments[call === "plural" ? 2 : 0];
+        if (typeof text?.value === "string") found.set(text.value, { where: where(node), call });
+        else problems.push(`${where(node)}: ${call} takes the text itself, or it can't be looked up`);
+      }
+      Object.values(node).forEach(walk);
+    };
+    walk(program);
+  }
+  return found;
+}
+
+/** The string literals in the Rust code, as rust.json writes them. */
+function rustLiterals() {
+  const token = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\br(#*)"([\s\S]*?)"\1|'(?:\\[^']+|[^\\'])'|"((?:[^"\\]|\\[\s\S])*)"/g;
+  const found = new Set();
+  for (const file of under("src-tauri/src", ".rs")) {
+    for (const [, , raw, plain] of fs.readFileSync(file, "utf8").matchAll(token)) {
+      const text = raw ?? plain?.replace(/\\\r?\n\s*/g, "").replace(/\\n/g, "\n").replace(/\\(["\\])/g, "$1");
+      let unnamed = 0;
+      if (text) found.add(text.replace(/\{(\w*)(:[^{}]*)?\}/g, (_, name) => `{${name || ++unnamed}}`));
+    }
+  }
+  return found;
+}
+
+const marks = (text) => [...text.matchAll(/\{\w+\}|\[button\]|<[^>]*>/g)].map(([mark]) => mark).sort().join(" ");
+const ending = (text) => /[.:…?]$/.exec(text)?.[0] ?? "";
+
+/** What is wrong with one translation, if anything. */
+function wrongWith(english, translated) {
+  const from = english.split(" ## ")[0];
+  if (!translated.trim()) return "is empty";
+  if (marks(from) !== marks(translated)) return `should have the same marks: ${marks(from) || "none"}`;
+  if (ending(from) !== ending(translated)) return `should end as the English does: ${ending(from) || "without a stop"}`;
+  if (/[—–!]/.test(translated)) return "has a dash or an exclamation mark, which Omoio doesn't use";
+  for (const sign of ["<", ">", "&", '"']) {
+    if (translated.includes(sign) && !from.includes(sign)) return `has a ${sign} the English hasn't`;
+  }
+}
+
+const inCode = texts();
+const rust = readJson("rust.json");
+const literals = rustLiterals();
+for (const english of Object.keys(rust)) {
+  if (!literals.has(english)) problems.push(`rust.json: no Rust code says this any more: ${english}`);
+  if (/\{\w+\}/.test(english) && ownLetters(english) < 8) problems.push(`rust.json: too short to be told from other texts: ${english}`);
+}
+
+// Each Rust text, filled in, has to be found by its own English.
+const marked = Object.fromEntries(Object.keys(rust).map((key) => [key, key.replace(/\{(\w+)\}/g, "<$1={$1}>")]));
+const unmarked = Object.fromEntries(Object.keys(rust).map((key) => [key, {}]));
+const find = sayer(marked, unmarked);
+for (const english of Object.keys(rust)) {
+  const sample = english.replace(/\{(\w+)\}/g, "Dr. Ω $1");
+  if (find(sample) !== marked[english].replace(/\{(\w+)\}/g, "Dr. Ω $1")) {
+    problems.push(`rust.json: another text is found in place of this one: ${english}`);
+  }
+}
+
+// Sentences Rust put together are told from a title with a stop in it.
+const two = sayer({ "Try again.": "[again]", "Couldn't copy {name}.": "[copy {name}]" }, { "Couldn't copy {name}.": {} });
+for (const [english, translated] of [
+  ["Couldn't copy Dr. Mario 64.", "[copy Dr. Mario 64]"],
+  ["Couldn't copy Dr. Mario 64. Try again.", "[copy Dr. Mario 64] [again]"],
+  ["Try again. Words of an emulator's own.", "[again] Words of an emulator's own."],
+  ["Couldn't copy {name}.", "[copy {name}]"],
+  ["Nothing Omoio knows", "Nothing Omoio knows"],
+]) {
+  if (two(english) !== translated) problems.push(`src/sentences.ts: "${english}" became "${two(english)}"`);
+}
+
+const wanted = new Map([...Object.keys(rust).map((english) => [english, { where: "rust.json" }]), ...inCode]);
+const asked = process.argv[2] === "--new" ? process.argv[3] : null;
+for (const file of fs.readdirSync(LANGUAGES).filter((name) => /^..\.json$/.test(name))) {
+  const id = file.slice(0, 2);
+  const words = readJson(file);
+  const missing = [...wanted.keys()].filter((english) => !(english in words));
+  if (asked === id) console.log(JSON.stringify(Object.fromEntries(missing.map((english) => [english, ""])), null, 2));
+  missing.forEach((english) => problems.push(`${file} hasn't got this, from ${wanted.get(english).where}: ${english}`));
+  for (const [english, translated] of Object.entries(words)) {
+    const { call } = wanted.get(english) ?? {};
+    if (!wanted.has(english)) {
+      problems.push(`${file}: nothing in Omoio says this any more: ${english}`);
+    } else if ((call === "plural") !== (typeof translated === "object")) {
+      problems.push(`${file}: ${call === "plural" ? "wants one and other" : "wants one text"}: ${english}`);
+    } else if (typeof translated === "object") {
+      const forms = new Intl.PluralRules(id).resolvedOptions().pluralCategories.filter((form) => form !== "many");
+      forms.filter((form) => !translated[form]).forEach((form) => problems.push(`${file}: wants "${form}" too: ${english}`));
+    }
+    for (const text of typeof translated === "object" ? Object.values(translated) : [translated]) {
+      const wrong = wrongWith(english, text);
+      if (wrong) problems.push(`${file}: the text for "${english}" ${wrong}`);
+    }
+  }
+}
+
+if (!asked) {
+  problems.forEach((problem) => console.error(problem));
+  console.log(problems.length ? `${problems.length} to put right.` : `${wanted.size} texts, all in order.`);
+  process.exitCode = problems.length ? 1 : 0;
+}

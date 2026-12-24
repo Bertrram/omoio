@@ -4,7 +4,7 @@ name: Tests
 # a fault shows before the installer is built. No signing key comes near this.
 on:
   push:
-    branches: ["051", "051-*"]
+    branches: ["051", "051-*", "060*"]
 
 permissions: {}
 
@@ -28,6 +28,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
+      - run: node scripts/texts.mjs
 
   rust:
     runs-on: windows-latest
@@ -48,3 +49,6 @@ jobs:
       - run: npm run build
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       - run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
+      # Omoio itself, in a window of its own, in German.
+      - run: npx tauri build --debug --no-bundle
+      - run: node scripts/open-in-german.mjs
