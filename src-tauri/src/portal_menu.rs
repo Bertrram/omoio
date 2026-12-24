@@ -292,11 +292,13 @@ pub(crate) fn made_list(app: &AppHandle) -> Numbers {
 /// Which character Omoio had `figure` made as, by the list of them. `None`
 /// when the file itself says it is another: the player has put a figure of
 /// their own there under the name. One that can't be read, as while Dolphin
-/// has it on the portal, is what the list says.
+/// has it on the portal, is what the list says. So is one Omoio made with a
+/// wrong variant, put back from a copy taken before `correct`.
 pub(crate) fn made_as(made: &Numbers, figure: &Path) -> Option<[u16; 2]> {
     let noted = *made.get(figure.file_name()?.to_string_lossy().as_ref())?;
     let own = std::fs::read(figure).ok().and_then(|bytes| figure_in(&bytes));
-    own.is_none_or(|own| own == noted).then_some(noted)
+    own.is_none_or(|[id, variant]| noted == [id, variant] || noted == [id, figures::right_variant(id, variant).unwrap_or(variant)])
+        .then_some(noted)
 }
 
 /// Which character a saved figure is, as `list` tells it.
@@ -1888,6 +1890,13 @@ mod tests {
         std::fs::write(&figure, [7u8; figure_data::SIZE]).unwrap();
         assert_eq!(made_as(&made, &figure), Some([16, 0x0000]));
         assert_eq!(made_as(&made, &root.join("Eruptor.sky")), None);
+        // A trap put back from the copy taken before its variant was put right.
+        let made = Numbers::from([("Tech Totem.sky".to_string(), [214, 0x3001])]);
+        let trap = root.join("Tech Totem.sky");
+        std::fs::write(&trap, made_figure(214, 0x3000)).unwrap();
+        assert_eq!(made_as(&made, &trap), Some([214, 0x3001]));
+        std::fs::write(&trap, made_figure(214, 0x3002)).unwrap();
+        assert_eq!(made_as(&made, &trap), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 
