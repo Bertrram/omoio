@@ -27,6 +27,19 @@ async function copy(text: string, button: HTMLButtonElement, done: string): Prom
   setTimeout(() => (button.textContent = was), 1600);
 }
 
+/// Copies what `read` finds, and says on the button why it couldn't.
+function copies(button: HTMLButtonElement, read: () => Promise<string>): void {
+  const label = button.textContent;
+  button.onclick = async () => {
+    button.textContent = label;
+    try {
+      await copy(await read(), button, "Copied");
+    } catch (err) {
+      button.textContent = typeof err === "string" ? err : "Couldn't copy it. Try again.";
+    }
+  };
+}
+
 /// Asks where the report goes and writes it, saying on the button how it went.
 async function report(session: PlaySession | undefined, button: HTMLButtonElement): Promise<void> {
   const to = await save({
@@ -131,15 +144,11 @@ function sessionCard(session: PlaySession): HTMLElement {
   // The prompt describes how Omoio drives RPCS3, so it is offered for a PS3
   // session only. Another emulator's session would get advice for the wrong one.
   if (session.console && session.console !== "ps3") promptButton.classList.add("gone");
-  promptButton.onclick = async () => {
-    // Built in the backend from the log itself, so it says only what was recorded.
-    await copy(await sessionPrompt(session.log_file), promptButton, "Copied");
-  };
+  // Built in the backend from the log itself, so it says only what was recorded.
+  copies(promptButton, () => sessionPrompt(session.log_file));
 
   const logButton = card.querySelector<HTMLButtonElement>('[data-act="log"]')!;
-  logButton.onclick = async () => {
-    await copy(await readSessionLog(session.log_file), logButton, "Copied");
-  };
+  copies(logButton, () => readSessionLog(session.log_file));
 
   const reportButton = card.querySelector<HTMLButtonElement>('[data-act="report"]')!;
   reportButton.onclick = () => report(session, reportButton);

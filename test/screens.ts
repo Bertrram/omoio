@@ -16,6 +16,7 @@ import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
 import { renderHomebrew } from "../src/views/homebrew";
 import { renderLibrary } from "../src/views/library";
+import { renderLogs } from "../src/views/logs";
 import { renderUpdates } from "../src/views/updates";
 
 const tests: { name: string; run: () => Promise<void> }[] = [];
@@ -358,6 +359,20 @@ test("A notice over the library can be closed, but not the one with Stop", async
   const starting = onScreen(renderLibrary().content);
   check(![...starting.querySelectorAll("button")].some((each) => each.textContent === "Close"), "Stop can't be closed away");
   store.setNotice(null);
+});
+
+test("Copying a log that is gone says so", async () => {
+  answer("get_settings", () => ({}));
+  answer("get_places", () => ({ logs: "C:\\Logs" }));
+  answer("list_sessions", () => [
+    { title_id: "BLES00001", title: "A game", started: "1700000000", seconds: 60, ending: "closed", machine: {}, problems: [], log_file: "one.log" },
+  ]);
+  answer("read_session_log", () => {
+    throw "That log isn't there any more.";
+  });
+  const page = onScreen((await renderLogs()).content);
+  buttonSaying("Copy full log", page).click();
+  await until(() => page.querySelector('[data-act="log"]')!.textContent === "That log isn't there any more.", "the reason");
 });
 
 const results: { name: string; failed?: string }[] = [];
