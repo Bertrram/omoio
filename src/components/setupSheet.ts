@@ -8,7 +8,9 @@ import {
   needsSetup,
   setRegion,
   setUsername,
+  toyVersions,
   type Console,
+  type ToyVersion,
 } from "../api";
 import { store } from "../state";
 import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstalls } from "./emulatorInstall";
@@ -112,30 +114,71 @@ function action(label: string, look: "solid" | "ghost", run: () => void): HTMLBu
 
 /// Which consoles to play, and so which emulators to get. Only what is
 /// already installed is chosen beforehand, and without an emulator Omoio
-/// could start nothing, so at least one it has to be.
-function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
+/// could start nothing, so at least one it has to be. Somebody here for a toy
+/// game can tick the games instead, and get the consoles that play them best.
+async function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
+  const toys = await toyVersions();
+  for (const { console: kind } of EMULATORS) if (installed(kind)) chosen.add(kind);
+
   return new Promise((done) => {
-    const next = action("Continue", "solid", () => done("done"));
-    const picks = EMULATORS.map(({ console: kind, games }) => {
-      const pick = document.createElement("label");
-      pick.className = "pick";
-      pick.innerHTML = `<input type="checkbox"><span><span class="setting-k"></span><span class="setting-hint"></span></span>`;
-      pick.querySelector(".setting-k")!.textContent = games;
-      pick.querySelector(".setting-hint")!.textContent =
-        kind === "ps3" ? "Played with RPCS3. Also needs Sony's firmware, two steps on." : `Played with ${EMULATOR_OF[kind]}.`;
-      const box = pick.querySelector("input")!;
-      box.checked = installed(kind);
-      if (box.checked) chosen.add(kind);
-      box.onchange = () => {
-        if (box.checked) chosen.add(kind);
-        else chosen.delete(kind);
-        next.disabled = chosen.size === 0;
-      };
-      return pick;
-    });
-    next.disabled = chosen.size === 0;
-    show(body, "What do you want to play?", "Choose at least one. Omoio gets the emulator for each, and you can add more later.", picks, [next]);
+    const byConsole = () => {
+      const next = action("Continue", "solid", () => done("done"));
+      const picks = EMULATORS.map(({ console: kind, games }) =>
+        tick(
+          games,
+          kind === "ps3" ? "Played with RPCS3. Also needs Sony's firmware, two steps on." : `Played with ${EMULATOR_OF[kind]}.`,
+          chosen.has(kind),
+          (on) => {
+            if (on) chosen.add(kind);
+            else chosen.delete(kind);
+            next.disabled = chosen.size === 0;
+          }
+        )
+      );
+      next.disabled = chosen.size === 0;
+      const toyRow = row("Here for Skylanders, Disney Infinity or LEGO Dimensions?", "See which version of each game to play.");
+      toyRow.right.append(action("Choose by game", "ghost", byGame));
+      show(body, "What do you want to play?", "Choose at least one. Omoio gets the emulator for each, and you can add more later.", [toyRow.row, ...picks], [next]);
+    };
+
+    const byGame = () => {
+      const games = new Set<ToyVersion>();
+      const next = action("Continue", "solid", () => {
+        for (const game of games) chosen.add(game.console);
+        done("done");
+      });
+      next.disabled = true;
+      const picks = toys.map((game) =>
+        tick(`${game.name} · ${game.console_name}`, game.why, false, (on) => {
+          if (on) games.add(game);
+          else games.delete(game);
+          next.disabled = games.size === 0;
+        })
+      );
+      show(
+        body,
+        "Which games do you want to play?",
+        "Each is listed with the version Omoio recommends. Your figures go in from a menu in Omoio, which doesn't work in every version.",
+        picks,
+        [action("Back", "ghost", byConsole), next]
+      );
+      body.scrollTop = 0;
+    };
+
+    byConsole();
   });
+}
+
+function tick(name: string, about: string, on: boolean, changed: (on: boolean) => void): HTMLElement {
+  const pick = document.createElement("label");
+  pick.className = "pick";
+  pick.innerHTML = `<input type="checkbox"><span><span class="setting-k"></span><span class="setting-hint"></span></span>`;
+  pick.querySelector(".setting-k")!.textContent = name;
+  pick.querySelector(".setting-hint")!.textContent = about;
+  const box = pick.querySelector("input")!;
+  box.checked = on;
+  box.onchange = () => changed(box.checked);
+  return pick;
 }
 
 /// The chosen emulators, all at once. They are Omoio's own downloads of

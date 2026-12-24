@@ -229,6 +229,9 @@ better than the others.
 | SuperChargers | **Wii U.** Rated Perfect in Cemu, and the portal menu works. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
 | Imaginators | **Wii U.** Tested in Omoio with the portal menu, Senseis and Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
 
+Omoio names the same versions when you set it up, in the catalogue and on a
+game's page.
+
 <sub>Tested means that version was played in Omoio. The other ratings come from the emulators' own compatibility lists.</sub>
 
 <details>
