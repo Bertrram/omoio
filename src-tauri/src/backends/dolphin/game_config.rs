@@ -221,6 +221,7 @@ fn picture_of(own: &str, every: &str, screen: &Screen) -> Option<Picture> {
 
 pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
     let id = super::controllers::game_id(title_id).ok_or(NOT_SAVED)?;
+    let _turn = packs::own_file_turn();
     let before = packs::own_file(app, id)?;
     let after = with(&before, chosen);
     if after == before {
