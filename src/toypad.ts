@@ -1015,7 +1015,7 @@ async function choose() {
   if (!entry || lifted) return;
   if (entry.vehicles) {
     if (pieceOn(CENTRE) === "blank_tag") {
-      return notify({ kind: "info", title: "A Blank Tag is already on the centre pad", detail: "Build a vehicle or gadget in the game, and the game writes it to the tag." });
+      return notify({ kind: "info", title: "A Blank Tag is already on the centre pad", detail: "Build a vehicle or gadget in the game. Built on it already? Take it off or move it, then make a new one." });
     }
     showPlace(CENTRE);
   }
