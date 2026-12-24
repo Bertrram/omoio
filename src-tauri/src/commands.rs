@@ -2098,6 +2098,9 @@ pub async fn install_update(
     let _updating = Marked::begin(&state.updating).ok_or("Omoio is already updating a game. Wait for it to finish.")?;
     state.cancel_update.store(false, Ordering::Relaxed);
     let cancel = state.cancel_update.clone();
+    // Before anything is fetched: a package that can't be installed goes.
+    state.free(&rpcs3::Rpcs3)?;
+    rpcs3::refuse_while_running(&app)?;
     rpcs3::updates::clear_downloads(&app);
 
     let file = library_path(&app)?;
@@ -2131,6 +2134,7 @@ pub async fn install_update(
     let count = steps.len();
     let mut before = 0u64;
     for (at, step) in steps.iter().enumerate() {
+        rpcs3::refuse_while_running(&app)?;
         let emitter = app.clone();
         let version = step.version.clone();
         let mut last = 0u64;
