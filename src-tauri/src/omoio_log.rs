@@ -7,15 +7,21 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LIMIT: u64 = 1024 * 1024;
 
-/// Whether Omoio's window has opened, for `say_if_start_fails`.
-static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// How far Omoio's start has come, for `say_if_start_fails`.
+static CAME_TO: AtomicU8 = AtomicU8::new(NO_WINDOW);
+const NO_WINDOW: u8 = 0;
+/// The window is there, still white: the rest is made ready and the page
+/// loads.
+const WINDOW: u8 = 1;
+const PAGE: u8 = 2;
 
-/// Has a failure before the window opens say so in a Windows message box. A player's
+/// Has a failure before the page shows say so in a Windows message box. A player's
 /// Omoio showed a white window that was gone a moment later, even after a
 /// reinstall, and left nothing to go on (Discord, December 2026). Tauri
 /// makes the window and its WebView2 inside its event loop and turns a
@@ -26,11 +32,8 @@ pub fn say_if_start_fails() {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         line(&format!("Omoio failed: {info}"));
-        // Only the main thread's: Tauri builds the window there, and a
-        // helper thread failing doesn't keep the window from opening.
-        if std::thread::current().name() == Some("main") {
-            couldnt_open();
-        }
+        // Any thread's: a release build ends with it, helper or not.
+        couldnt_open();
         before(info);
     }));
 }
@@ -47,26 +50,44 @@ pub fn starting<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
-/// Omoio's window is up.
-pub fn opened() {
-    OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
-    line("Omoio's window opened");
+/// Omoio's window is there, with nothing in it yet.
+pub fn window_made() {
+    CAME_TO.fetch_max(WINDOW, Ordering::Relaxed);
+    line("Omoio's window is made");
 }
 
-/// Says that the window couldn't open, in a box Windows draws itself, as
-/// Omoio's own window is what failed. Nothing once the window has opened.
-pub fn couldnt_open() {
-    if OPENED.load(std::sync::atomic::Ordering::Relaxed) {
-        return;
+/// The page is in Omoio's window, so the player has something to see.
+pub fn opened() {
+    if CAME_TO.swap(PAGE, Ordering::Relaxed) != PAGE {
+        line("Omoio's window opened");
     }
+}
+
+/// What the box says of a start that failed there. Nothing once the page is
+/// in the window.
+fn failed_at(came_to: u8) -> Option<&'static str> {
+    match came_to {
+        NO_WINDOW => Some(
+            "Omoio couldn't open its window. Omoio draws it with Microsoft Edge WebView2, which may be missing \
+             or damaged: reinstalling Omoio sets it up again.",
+        ),
+        WINDOW => Some("Omoio couldn't start. Start it again. If that doesn't help, restart the computer."),
+        _ => None,
+    }
+}
+
+/// Says that Omoio couldn't start, in a box Windows draws itself, as Omoio's
+/// own window is what failed.
+pub fn couldnt_open() {
+    let Some(what) = failed_at(CAME_TO.load(Ordering::Relaxed)) else {
+        return;
+    };
     use windows::core::PCWSTR;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let text = wide(
-        "Omoio couldn't open its window. Omoio draws it with Microsoft Edge WebView2, which may be missing \
-         or damaged: reinstalling Omoio sets it up again.\n\nWhat went wrong is in Omoio's log, in the \
-         logs folder beside Omoio's settings.",
-    );
+    let text = wide(&format!(
+        "{what}\n\nWhat went wrong is in Omoio's log, in the logs folder beside Omoio's settings."
+    ));
     let title = wide("Omoio");
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
 }
@@ -136,7 +157,7 @@ pub fn stamp(millis: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{line, path, stamp};
+    use super::{failed_at, line, path, stamp, NO_WINDOW, PAGE, WINDOW};
 
     #[test]
     fn a_test_never_writes_to_the_players_own_log() {
@@ -144,6 +165,15 @@ mod tests {
         assert!(!written.starts_with(std::env::var_os("APPDATA").unwrap()));
         line("written by a test");
         assert!(std::fs::read_to_string(&written).unwrap().contains("written by a test"));
+    }
+
+    #[test]
+    fn a_start_that_fails_says_so_until_the_page_is_there() {
+        assert!(failed_at(NO_WINDOW).unwrap().contains("WebView2"));
+        // A white window that would close without a word.
+        let half_way = failed_at(WINDOW).unwrap();
+        assert!(half_way.starts_with("Omoio couldn't start.") && !half_way.contains("WebView2"));
+        assert_eq!(failed_at(PAGE), None);
     }
 
     #[test]
