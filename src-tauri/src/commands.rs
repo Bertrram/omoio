@@ -1859,6 +1859,8 @@ pub struct ScanResult {
     pub encrypted_3ds: usize,
     pub packages: usize,
     pub compressed_3ds: usize,
+    /// .zip, .7z and .rar files met on the way, which a scan doesn't open.
+    pub archives: usize,
     pub cancelled: bool,
     /// The games added that may not run well, said once at the end rather
     /// than asked about one at a time across a whole drive.
@@ -1927,7 +1929,7 @@ pub async fn scan_folder(
         }
 
         let mut seen = 0usize;
-        let dumps = import::find_dumps(&root, &cancel, &mut |_| {
+        let (dumps, archives) = import::find_dumps(&root, &cancel, &mut |_| {
             seen += 1;
             let _ = app.emit(
                 "scan-progress",
@@ -1947,6 +1949,7 @@ pub async fn scan_folder(
         let mut result = ScanResult {
             // Stopped while still looking, perhaps before anything was found.
             cancelled: cancel.load(Ordering::Relaxed),
+            archives,
             ..Default::default()
         };
         let mut added = Vec::new();

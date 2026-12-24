@@ -897,12 +897,16 @@ const NOT_SCANNED: [&str; 2] = ["$RECYCLE.BIN", "System Volume Information"];
 ///
 /// A folder that is itself a dump is not descended into: a game contains no
 /// other game, and `PS3_GAME` sitting inside would otherwise be offered twice.
+///
+/// Counts the archives it met outside a game as well. A scan opens none, and
+/// one of a folder full of zipped games said there were no games in it.
 pub fn find_dumps(
     root: &Path,
     cancel: &std::sync::atomic::AtomicBool,
     found: &mut dyn FnMut(&Path),
-) -> Vec<PathBuf> {
+) -> (Vec<PathBuf>, usize) {
     let mut dumps = Vec::new();
+    let mut archives = 0;
     let walked = crate::archive::extended_length(root);
     // Depth alongside each folder, so the walk stays iterative.
     let mut stack = vec![(walked.clone(), 0usize)];
@@ -937,6 +941,7 @@ pub fn find_dumps(
                     found(&entry.path());
                     dumps.push(entry.path());
                 }
+                Ok(kind) if kind.is_file() && !mac_leftover && is_archive_name(&name) => archives += 1,
                 _ => {}
             }
         }
@@ -945,7 +950,12 @@ pub fn find_dumps(
     // read_dir gives no order worth relying on, and a list that reshuffles
     // between scans reads as though something changed.
     dumps.sort();
-    dumps.into_iter().map(|dump| as_picked(root, &walked, dump)).collect()
+    (dumps.into_iter().map(|dump| as_picked(root, &walked, dump)).collect(), archives)
+}
+
+fn is_archive_name(name: &str) -> bool {
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    ["zip", "7z", "rar"].iter().any(|archive| extension.eq_ignore_ascii_case(archive))
 }
 
 /// A path found under `walked`, put back under the folder as it was picked.
@@ -1001,7 +1011,20 @@ mod scan_tests {
     }
 
     fn scan(root: &Path) -> Vec<PathBuf> {
-        find_dumps(root, &AtomicBool::new(false), &mut |_| {})
+        find_dumps(root, &AtomicBool::new(false), &mut |_| {}).0
+    }
+
+    #[test]
+    fn counts_the_archives_it_doesnt_open() {
+        let tree = Tree::new("archives");
+        let dump = tree.disc_dump("Game A");
+        std::fs::write(dump.join("PS3_GAME").join("data.zip"), b"x").unwrap();
+        tree.folder("Wii");
+        for name in ["Game B.7z", "Wii/Game C.ZIP", "Wii/Game D.rar", "Wii/._Game C.ZIP", "Wii/notes.txt"] {
+            std::fs::write(tree.0.join(name), b"x").unwrap();
+        }
+        let (dumps, archives) = find_dumps(&tree.0, &AtomicBool::new(false), &mut |_| {});
+        assert_eq!((dumps, archives), (vec![dump], 3), "a game's own file isn't one");
     }
 
     #[test]
@@ -1112,7 +1135,7 @@ mod scan_tests {
         tree.disc_dump("Game B");
 
         let cancel = AtomicBool::new(true);
-        assert!(find_dumps(&tree.0, &cancel, &mut |_| {}).is_empty());
+        assert!(find_dumps(&tree.0, &cancel, &mut |_| {}).0.is_empty());
     }
 
     #[test]

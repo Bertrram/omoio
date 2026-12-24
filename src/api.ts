@@ -822,6 +822,8 @@ export interface ScanResult {
   encrypted_3ds: number;
   packages: number;
   compressed_3ds: number;
+  /// .zip, .7z and .rar files a scan met and didn't open.
+  archives: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];

@@ -421,6 +421,9 @@ function sheet(dropped?: string[]): void {
       result.compressed_3ds === 0
         ? ""
         : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
+      result.archives === 0
+        ? ""
+        : `${result.archives === 1 ? "1 .zip, .7z or .rar file wasn't" : `${result.archives} .zip, .7z or .rar files weren't`} opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.`,
       result.not_games === 0
         ? ""
         : result.not_games === 1
