@@ -1531,6 +1531,7 @@ pub fn watch(app: AppHandle, pid: u32) {
         // What the log was last told, so it isn't told the same fifty times
         // a second.
         let mut told = String::new();
+        let mut told_waiting = false;
         // Windows keeps its note of a press until asked, so one from before
         // the game started is cleared rather than taken for a press now.
         let mut keys = MenuKeys::default();
@@ -1608,6 +1609,12 @@ pub fn watch(app: AppHandle, pid: u32) {
             let by_key = ((key && omoio_or_game_in_front(session.window()))
                 || (second && game_or_menu_in_front(&app, session.window())))
                 && answers(showing(&app), session.is_hidden(), true);
+            // Said once until the game is shown again.
+            let waiting = press == Press::Answer && !by_pad;
+            if waiting && !told_waiting {
+                crate::omoio_log::line(&format!("{wanted} on a controller opened nothing: the game waits behind Big Picture"));
+            }
+            told_waiting = session.is_hidden() && (told_waiting || waiting);
             // A menu that is up closes. Otherwise a friend in the game comes
             // first, and taking the controller back waits for no window.
             let opens = if !(by_pad || by_key) {
