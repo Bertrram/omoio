@@ -36,6 +36,8 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   const open = () => store.setCatalogueSelected({ listing });
   card.onclick = open;
   card.onkeydown = (event) => {
+    // The button on it takes its own keys.
+    if (event.target !== card) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       open();

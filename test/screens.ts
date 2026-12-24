@@ -3,8 +3,10 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
+import type { Listing } from "../src/api";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { store } from "../src/state";
+import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
 import { renderUpdates } from "../src/views/updates";
 
@@ -149,6 +151,30 @@ test("Game updates is drawn again once the list is there", async () => {
   await until(() => drawn > 0, "the page being drawn again");
   stop();
   store.setView("library");
+});
+
+const LISTING = {
+  console: "ps3", console_name: "PS3", key: "ps3:a game", name: "A game", named: true,
+  status: { label: "Playable", tone: "go", explanation: "" }, kind: "", regions: ["EU"],
+  releases: [{ title_id: "BLES00001", region: "EU" }], demo: false, owned: false,
+  features: { updates: false, packs: false, compatibility: false }, portal_menu: null, portal_note: null, figures_note: null,
+  toy: null, toy_menu: null, toy_note: null, tested: null,
+} as unknown as Listing;
+
+test("The button on a catalogue tile is pressed with the keyboard", async () => {
+  answer("get_settings", () => ({ covers: false }));
+  answer("catalogue", () => ({ have_list: true, consoles: [], missing: [], total: 1, shown: [LISTING], sources: [] }));
+  const page = onScreen((await renderCatalogue()).content);
+  const press = (on: Element) => {
+    const key = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    on.dispatchEvent(key);
+    return key.defaultPrevented;
+  };
+  check(!press(buttonSaying("Add to library", page)), "the button's own press was taken from it");
+  check(store.get().catalogueSelected === null, "the panel opened instead");
+  check(press(page.querySelector(".card")!), "the tile still answers");
+  check(store.get().catalogueSelected !== null, "the tile still opens the panel");
+  store.setCatalogueSelected(null);
 });
 
 const results: { name: string; failed?: string }[] = [];
