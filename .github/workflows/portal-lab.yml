@@ -175,6 +175,12 @@ jobs:
           .\lab\omoio.ps1 needs-getting-ready --portal-usual-driver
           if ($LASTEXITCODE) { exit 1 }
           .\lab\state.ps1 HidUsb
+      - name: Through Windows' question for permission, both ways
+        run: |
+          $env:OMOIO_EXE = "$PWD\omoio.exe"
+          .\tests.exe --ignored --nocapture with_permission_the_driver_goes_on_and_off
+          if ($LASTEXITCODE) { exit 1 }
+          .\lab\state.ps1 HidUsb
       - name: What happened
         if: always()
         run: |
