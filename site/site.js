@@ -22,7 +22,7 @@ async function findInstaller() {
     notes.href = release.html_url;
     notes.textContent = "What's new";
     const released = new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-    meta.replaceChildren(`Version ${version} · ${released} · ${size} MB · 64-bit Windows · `, notes);
+    meta?.replaceChildren(`Version ${version} · ${released} · ${size} MB · 64-bit Windows · `, notes);
   } catch {
     // The page already names a version, and the buttons open the releases page.
   } finally {
@@ -53,7 +53,7 @@ function playVideoInPlace(event) {
 function thankForDownload(event) {
   if (!event.currentTarget.href.endsWith(".exe")) return;
   const thanks = document.getElementById("thanks");
-  if (typeof thanks.showModal === "function" && !thanks.open) thanks.showModal();
+  if (typeof thanks?.showModal === "function" && !thanks.open) thanks.showModal();
 }
 
 // The screens under the hero take turns. The current dot fills while its
@@ -174,16 +174,16 @@ function watchScroll() {
   update();
 }
 
+// The Skylanders and comparison pages use this file too, and don't have every part.
 const thanks = document.getElementById("thanks");
-thanks.querySelector(".thanks-close").addEventListener("click", () => thanks.close());
-thanks.addEventListener("click", (event) => { if (event.target === thanks) thanks.close(); });
+thanks?.querySelector(".thanks-close").addEventListener("click", () => thanks.close());
+thanks?.addEventListener("click", (event) => { if (event.target === thanks) thanks.close(); });
 for (const button of document.querySelectorAll("[data-download]")) {
   button.addEventListener("click", thankForDownload);
 }
 
-if (!/Windows/.test(navigator.userAgent)) {
-  document.getElementById("elsewhere").hidden = false;
-}
+const elsewhere = document.getElementById("elsewhere");
+if (elsewhere && !/Windows/.test(navigator.userAgent)) elsewhere.hidden = false;
 
 for (const frame of document.querySelectorAll("a[data-video]")) {
   frame.addEventListener("click", playVideoInPlace);

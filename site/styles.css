@@ -3,7 +3,7 @@
   --bg: #fbfcff;
   --ink: #0c1a46;
   --text: #46557a;
-  --soft: #66728f;
+  --soft: #586480;
   --line: #e1e7f3;
   --surface: #eff3fd;
   --surface-hover: #e6ecfb;
@@ -41,7 +41,7 @@
     --bg: #0b0f1c;
     --ink: #e6eaf2;
     --text: #929dbd;
-    --soft: #7882a0;
+    --soft: #8892b0;
     --line: #1e2640;
     --surface: #121a2e;
     --surface-hover: #182239;
@@ -219,7 +219,7 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 }
 .meta a { color: var(--text); }
 .note {
-  max-width: 34em;
+  max-width: 37em;
   margin: 2px 0 0;
   font-size: 14px;
   line-height: 1.5;
@@ -367,7 +367,7 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
   height: 28px;
   border-radius: 50%;
   background: var(--surface);
-  color: var(--brand);
+  color: var(--ink);
   font: 600 14px/1 var(--sans);
 }
 .steps strong { color: var(--ink); font-weight: 600; }
@@ -539,6 +539,7 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 .versions td:nth-child(2) { width: 34%; }
 .versions td strong { display: block; font-weight: 600; color: var(--brand-text); }
 
+.feature-head p + p { grid-column: 2; }
 .plan-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 24px; }
 .plan h3, .feature .plan-columns h3 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); font: 600 17px/1.4 var(--sans); color: var(--ink); }
 .plan ul { margin: 0; padding: 0; list-style: none; }
@@ -681,6 +682,8 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   color: var(--text);
   text-wrap: pretty;
 }
+/* A link to an answer opens its question, and leaves the question in view. */
+.question-list details p[id] { scroll-margin-top: 80px; }
 
 /* Footer */
 .foot {
@@ -805,6 +808,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .versions tbody tr { padding: 14px 0 16px; }
   .versions tbody th, .versions td, .versions td:nth-child(2) { width: auto; padding: 0; }
   .versions td { margin-top: 6px; }
+  .feature-head p + p { grid-column: 1; }
   .plan-columns { grid-template-columns: minmax(0, 1fr); }
   .shot, .video-frame { border-radius: 12px; }
   .ready { padding: 72px 20px; }

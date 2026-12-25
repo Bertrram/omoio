@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Omoio, a PS3, Wii U, Wii, GameCube and 3DS game library for Windows</title>
-  <meta name="description" content="Omoio is a free, open source game library for Windows. It sets up RPCS3, Cemu, Dolphin and Azahar for the games you own, puts Skylanders on the portal without a real one, and lets a friend play along online.">
+  <meta name="description" content="Omoio is a free, open source game library for Windows. It sets up RPCS3, Cemu, Dolphin and Azahar for the games you own, puts Skylanders on the portal without a real one, and lets a friend play along online, in beta.">
   <link rel="canonical" href="https://omoio.app/">
   <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1">
   <meta name="google-site-verification" content="vd4eQMuJyU7vQHpTL636yFZLnwXrCZ_J63c_Kb-SmrY">
@@ -30,8 +30,8 @@
   <link rel="manifest" href="/site.webmanifest">
   <!-- Cloudflare tells browsers to keep files for hours, so a changed stylesheet
        or script gets a new ?v= here or visitors see the old one. -->
-  <link rel="stylesheet" href="styles.css?v=6">
-  <script src="site.js?v=4" defer></script>
+  <link rel="stylesheet" href="styles.css?v=7">
+  <script src="site.js?v=5" defer></script>
   <!-- What search engines read about the app. It says only what the page says: the questions mirror the Questions section, and the version is the one under the Download button. Change them together. -->
   <script type="application/ld+json">
   {
@@ -72,7 +72,7 @@
           "A portal menu for Skylanders games, so no real portal is needed",
           "An Infinity Base menu for Disney Infinity and a Toy Pad menu for LEGO Dimensions on PS3",
           "Playing with a friend over the internet, in beta, for PS3, Wii U and Wii games",
-          "One controller layout for every emulator, for up to four players, or keyboard and mouse",
+          "One controller layout for PS3, Wii U, Wii and 3DS games, for up to four players (one on 3DS), or keyboard and mouse",
           "A copy of a game's saves after you play it",
           "Each Skylander's level, gold, time played and upgrades",
           "Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One element and Daily three",
@@ -149,7 +149,7 @@
             "name": "Can I use my controller?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable."
+              "text": "Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A GameCube game keeps Dolphin's own layout, and a 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable."
             }
           },
           {
@@ -157,7 +157,7 @@
             "name": "How do two people play?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. Player 2 may not work in Trap Team on Wii U. What to try."
+              "text": "On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. Player 2 may not work in Trap Team on Wii U. In the game's settings, try Player 1 and then Player 2 under Who has the GamePad."
             }
           },
           {
@@ -165,7 +165,7 @@
             "name": "Can I play online with a friend?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play."
+              "text": "Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller, or keyboard and mouse. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play."
             }
           },
           {
@@ -205,7 +205,7 @@
             "name": "What do 3DS games need?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it. 3DS is new in Omoio, so tell us how your games run."
+              "text": "Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it. 3DS is new in Omoio. When 0.5.0 came out, only a small test program had been run in it, not a real game, so tell us how yours run."
             }
           },
           {
@@ -245,7 +245,7 @@
             "name": "Is Omoio safe to install, and why does Windows warn me?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Omoio's source code is on GitHub, it installs without admin rights, and the release page there shows the installer's SHA-256, so you can check the file you got. If your PC lacks Microsoft's Visual C++ runtime, which the emulators need, Omoio installs it, and Windows asks for permission for that one step. The installer isn't code signed yet, because a certificate costs money every year, so Windows may warn you. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway. Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord."
+              "text": "Omoio's source code is on GitHub, it installs without admin rights, and the release page there shows the installer's SHA-256, so you can check the file you got. It has no accounts, no telemetry and no tracking, and the privacy page lists everything it connects to. Windows asks for permission in two cases: for Microsoft's Visual C++ runtime, if your PC lacks it, and for the ViGEmBus driver, only if you press the button for it to play a PS3 game with a friend. The installer isn't code signed yet, because a certificate costs money every year, so Windows may warn you. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway. Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord."
             }
           },
           {
@@ -290,54 +290,23 @@
     <section class="hero">
       <div class="wrap">
         <h1>Your PS3, Wii U, Wii, GameCube and 3DS games in one library</h1>
-        <p class="lede">Omoio is a free app for Windows. Import the games you own and press Play, and it installs RPCS3, Cemu, Dolphin and Azahar and sets them up for you. In Skylanders games it puts the figures on the portal, so you don't need the toys or a portal.</p>
+        <p class="lede">Omoio is a free app for Windows. It installs RPCS3, Cemu, Dolphin and Azahar and sets them up, and you import the games you own and press Play. In Skylanders games it puts the figures on the portal, so you don't need the toys or a portal. <a href="/skylanders">Which Skylanders version to play</a>.</p>
         <a id="download" class="pill" href="https://github.com/Bertrram/omoio/releases/latest" data-download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
           Download for Windows
         </a>
         <!-- The newest version, written here at each release. site.js asks GitHub and brings it up to date in between. -->
         <p id="download-meta" class="meta">Version 0.5.0 · 24 December 2026 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.5.0">What's new</a></p>
-        <p class="note">Downloaded from GitHub more than 15,000 times, updates included (25 December 2026).</p>
+        <p class="note">Downloaded more than 15,000 times by 25&nbsp;December&nbsp;2026, updates included.</p>
         <p class="note">The installer isn't signed yet, so Windows may warn you. Click More info, then Run anyway. If Edge holds the file back, <a href="#windows-warning">the steps are here</a>.</p>
         <p id="elsewhere" class="note" hidden>Omoio runs on Windows only, so download it on a Windows PC.</p>
-      </div>
-    </section>
-
-    <section class="wrap plan" id="why" aria-labelledby="why-title">
-      <h2 id="why-title">What Omoio adds if RPCS3 or Cemu already works for you</h2>
-      <p>The emulators do the emulation, so Omoio doesn't make a game run faster. This is what you get on top.</p>
-      <div class="plan-columns">
-        <div>
-          <h3>Skylanders without a portal</h3>
-          <p>A menu over the game puts figures on from your controller. On PS3, Disney Infinity and LEGO Dimensions have one too.</p>
-        </div>
-        <div>
-          <h3>A friend online</h3>
-          <p>A friend plays along from their own PC, in beta. They need Omoio, but not the game.</p>
-        </div>
-        <div>
-          <h3>One controller set-up</h3>
-          <p>Set your buttons once, for up to four players, and they work in every emulator.</p>
-        </div>
-        <div>
-          <h3>Saves copied after you play</h3>
-          <p>On every console, and kept apart from the emulator. Put an older copy back when you need it.</p>
-        </div>
-        <div>
-          <h3>One library</h3>
-          <p>Games for five consoles in one place, with how long you've played each and when you last did.</p>
-        </div>
-        <div>
-          <h3>Your own emulators stay as they are</h3>
-          <p>Omoio keeps its emulators in folders of its own. It can copy the keys and saves over from a Cemu you already have.</p>
-        </div>
       </div>
     </section>
 
     <section class="wrap feature" id="friend" aria-labelledby="friend-title">
       <div class="feature-head">
         <h2 id="friend-title">Play with a friend online <span class="beta">Beta</span></h2>
-        <p>Your friend sees and hears the game on their own PC and plays with their own controller. Only you need the game. It works in PS3, Wii U and Wii games.</p>
+        <p>Your friend sees and hears the game on their own PC and plays with their own controller, or keyboard and mouse. Only you need the game. It works in PS3, Wii U and Wii games.</p>
       </div>
       <figure class="friend-loop">
         <div class="windows" data-loop="shots/friend-host.mp4 shots/friend-guest.mp4">
@@ -378,7 +347,7 @@
           <p>You both need Omoio on a Windows PC. For PS3 games you need a driver, which Omoio gets when you press the button for it.</p>
         </div>
       </div>
-      <p class="caption">Played so far in SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3. It's a beta, so tell us how it goes. <a href="/skylanders#friend">The steps, and what to expect</a>.</p>
+      <p class="caption">It's a beta. We've played it with two copies of Omoio on one PC, not between two homes, so tell us how it goes on yours. <a href="/skylanders#friend">The steps, and what was tried</a>.</p>
       <p class="caption">You and your friend see each other's internet address. <a href="/privacy#friend">What is shared, and with whom</a>.</p>
       <div class="duel">
         <picture>
@@ -388,7 +357,7 @@
         <div>
           <h3>Skylanders duels</h3>
           <p>Best of three, with fully upgraded Skylanders that Omoio lends you both. Start one in SWAP Force on Wii U.</p>
-          <p>In Skylanders games on Wii U, your friend can also bring their own Skylanders, and what they earn goes home with them.</p>
+          <p>In Skylanders games on Wii U, when you play as two players, your friend can also bring their own Skylanders, and what they earn goes home with them.</p>
         </div>
       </div>
     </section>
@@ -486,7 +455,7 @@
 
     <section class="wrap feature" id="look" aria-labelledby="look-title">
       <div class="feature-head">
-        <h2 id="look-title">A new look, with a page for every game</h2>
+        <h2 id="look-title">Your library, with a page for every game</h2>
         <p>PS3, Wii U, Wii, GameCube and 3DS games sit side by side. Import a folder, a zip or 7z file or a disc image, or scan a whole drive.</p>
       </div>
       <div class="pair">
@@ -542,8 +511,8 @@
         </article>
         <article class="tour-slide" id="tour-controller" aria-roledescription="slide" aria-label="2 of 3">
           <div class="tour-text">
-            <h2>One layout for every emulator</h2>
-            <p>Set your buttons once, for up to four players, and they work in RPCS3, Cemu, Dolphin and Azahar. In a Wii game your pad is a Wii Remote with a Nunchuk.</p>
+            <h2>One controller layout</h2>
+            <p>Set your buttons once, for up to four players, for PS3, Wii U, Wii and 3DS games. In a Wii game your pad is a Wii Remote with a Nunchuk. GameCube games keep Dolphin's own layout, and a 3DS game has one player.</p>
             <p>Xbox, PS5 and PS4 controllers and the Switch Pro Controller all work, without DS4Windows. Or play on keyboard and mouse, with the mouse to aim.</p>
           </div>
           <div class="shot"><picture>
@@ -588,6 +557,37 @@
               <source type="image/avif" srcset="shots/packs-800.avif 800w, shots/packs-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
               <img src="shots/packs-1600.webp" srcset="shots/packs-800.webp 800w, shots/packs-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="Community packs for Skylanders SWAP Force, with Cemu's Portal Stability Fix on">
             </picture></div>
+    </section>
+
+    <section class="wrap plan" id="why" aria-labelledby="why-title">
+      <h2 id="why-title">What Omoio adds if you already use RPCS3, Cemu or Dolphin</h2>
+      <p>The emulators do the emulation, so Omoio doesn't make a game run faster. This is what you get on top.</p>
+      <div class="plan-columns">
+        <div>
+          <h3>Skylanders without a portal</h3>
+          <p>A menu over the game puts figures on from your controller. On PS3, Disney Infinity and LEGO Dimensions have one too.</p>
+        </div>
+        <div>
+          <h3>A friend online</h3>
+          <p>A friend plays along from their own PC, in beta. They need Omoio, but not the game.</p>
+        </div>
+        <div>
+          <h3>One controller layout</h3>
+          <p>You don't map your buttons again in each emulator, and any player can use keyboard and mouse.</p>
+        </div>
+        <div>
+          <h3>Saves copied after you play</h3>
+          <p>On every console, and kept apart from the emulator. Put an older copy back when you need it.</p>
+        </div>
+        <div>
+          <h3>One library</h3>
+          <p>Games for five consoles in one place, with how long you've played each and when you last did.</p>
+        </div>
+        <div>
+          <h3>Your own emulators stay as they are</h3>
+          <p>Omoio keeps its emulators in folders of its own. It can copy the keys and saves over from a Cemu you already have.</p>
+        </div>
+      </div>
     </section>
 
     <section class="wrap media flip" id="guide" aria-labelledby="guide-title">
@@ -693,16 +693,16 @@
         </details>
         <details>
           <summary>Can I use my controller?</summary>
-          <p>Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable.</p>
+          <p>Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A GameCube game keeps Dolphin's own layout, and a 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable.</p>
         </details>
         <details>
           <summary>How do two people play?</summary>
           <p>On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings.</p>
-          <p>In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. Player 2 may not work in Trap Team on Wii U. <a href="/skylanders#problems">What to try</a>.</p>
+          <p>In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. Player 2 may not work in Trap Team on Wii U. In the game's settings, try Player 1 and then Player 2 under <a href="/skylanders#trap-team">Who has the GamePad</a>.</p>
         </details>
         <details>
           <summary>Can I play online with a friend?</summary>
-          <p>Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play.</p>
+          <p>Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller, or keyboard and mouse. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play.</p>
         </details>
         <details>
           <summary>Is it safe to play with a friend?</summary>
@@ -711,20 +711,20 @@
         </details>
         <details>
           <summary>What do PS3 games need?</summary>
-          <p>A disc game's folder with PS3_GAME inside, or an installed game's folder. A .zip or .7z of one works too, and so does a disc image (.iso), which plays where it is. An encrypted image needs the .dkey file that came with the dump, named like the image and in the same folder.</p>
+          <p id="ps3-files">A disc game's folder with PS3_GAME inside, or an installed game's folder. A .zip or .7z of one works too, and so does a disc image (.iso), which plays where it is. An encrypted image needs the .dkey file that came with the dump, named like the image and in the same folder.</p>
           <p>Omoio also gets the official updates for a PS3 game, and backs up the saves before each one.</p>
         </details>
         <details>
           <summary>What do Wii U games need?</summary>
-          <p>Unpacked game folders and .wua files (Cemu's own archive) work as they are. Disc images (.wud and .wux) need your own keys file, added under Emulators in Settings. Downloads in NUS form aren't supported.</p>
+          <p id="wii-u-files">Unpacked game folders and .wua files (Cemu's own archive) work as they are. Disc images (.wud and .wux) need your own keys file, added under Emulators in Settings. Downloads in NUS form aren't supported.</p>
         </details>
         <details>
           <summary>What do Wii and GameCube games need?</summary>
-          <p>Dolphin, which Omoio installs. Disc images (.iso, .gcm, .wbfs, .rvz, .wia, .gcz, .ciso and .tgc) play where they are, and so do a disc's files unpacked into a folder. Wii channels (.wad) aren't supported, since a channel is installed into the console rather than played from a disc.</p>
+          <p id="wii-files">Dolphin, which Omoio installs. Disc images (.iso, .gcm, .wbfs, .rvz, .wia, .gcz, .ciso and .tgc) play where they are, and so do a disc's files unpacked into a folder. Wii channels (.wad) aren't supported, since a channel is installed into the console rather than played from a disc.</p>
         </details>
         <details>
           <summary>What do 3DS games need?</summary>
-          <p>Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it. 3DS is new in Omoio, so tell us how your games run.</p>
+          <p>Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it. 3DS is new in Omoio. When 0.5.0 came out, only a small test program had been run in it, not a real game, so tell us how yours run.</p>
         </details>
         <details>
           <summary>Which Skylanders games work?</summary>
@@ -742,10 +742,10 @@
           <summary>Can I switch off automatic updates?</summary>
           <p>Yes, in Settings, for Omoio and for the emulators separately. They are on until you switch them off. With them off, nothing updates until you press the button there.</p>
         </details>
-        <details id="windows-warning">
+        <details>
           <summary>Is Omoio safe to install, and why does Windows warn me?</summary>
-          <p>Omoio's source code is on <a href="https://github.com/Bertrram/omoio">GitHub</a>, it installs without admin rights, and the release page there shows the installer's SHA-256, so you can check the file you got. If your PC lacks Microsoft's Visual C++ runtime, which the emulators need, Omoio installs it, and Windows asks for permission for that one step.</p>
-          <p>The installer isn't code signed yet, because a certificate costs money every year, so Windows may warn you. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway.</p>
+          <p>Omoio's source code is on <a href="https://github.com/Bertrram/omoio">GitHub</a>, it installs without admin rights, and the release page there shows the installer's SHA-256, so you can check the file you got. It has no accounts, no telemetry and no tracking, and <a href="/privacy">the privacy page</a> lists everything it connects to. Windows asks for permission in two cases: for Microsoft's Visual C++ runtime, if your PC lacks it, and for the ViGEmBus driver, only if you press the button for it to play a PS3 game with a friend.</p>
+          <p id="windows-warning">The installer isn't code signed yet, because a certificate costs money every year, so Windows may warn you. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway.</p>
           <p>Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord.</p>
         </details>
         <details>

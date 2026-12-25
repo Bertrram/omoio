@@ -15,8 +15,7 @@ the portal for you, so you don't need the toys or the portal.
 > what to do, are [on the site](https://omoio.app/skylanders#problems). Tell us about
 > others on [Discord](https://discord.gg/ghnAm5CbdP) or [open an issue](../../issues).
 
-The installer has been downloaded more than 15,000 times, updates included
-(25 December 2026).
+Downloaded more than 15,000 times by 25 December 2026, updates included.
 
 | [![Watch the Omoio trailer on YouTube](design/screenshots/readme/trailer.webp)](https://youtu.be/UqSZeP9NxYU) | [![Watch the setup guide on YouTube](design/screenshots/readme/guide.webp)](https://youtu.be/hGOlxon-QVM) |
 |---|---|
@@ -52,8 +51,8 @@ The installer has been downloaded more than 15,000 times, updates included
   and Dolphin and Azahar are updated to the newest version Omoio has been tested
   with. Cemu is Omoio's own build of Cemu 2.6, which adds a portal server for the
   Skylanders portal menu and plays Trap Team's portal speaker.
-- One controller layout for every emulator, set by pressing the buttons, for up
-  to four players.
+- One controller layout for PS3, Wii U, Wii and 3DS games, set by pressing the
+  buttons, for up to four players (one on 3DS).
 - Big Picture for a TV and a controller, with each game's settings, community
   packs and saves inside it. The game keeps running while you're there.
 - Keyboard and mouse for any player, on every system. W A S D move, the mouse
@@ -76,7 +75,7 @@ The installer has been downloaded more than 15,000 times, updates included
   sorted by either.
 - Play with a friend over the internet, in beta, in PS3, Wii U and Wii games. The
   game runs on your PC, and your friend sees and hears it on theirs and plays with
-  their own controller.
+  their own controller, or keyboard and mouse.
 - One game language for PS3, Wii U, Wii and GameCube. Games start in it when
   they have it. 3DS games keep the language set in Azahar.
 - When a game ends unexpectedly, Logs in Settings says so, with what
@@ -177,13 +176,14 @@ the emulators separately.
 ![Skylanders Spyro's Adventure on your PC and on your friend's PC](design/screenshots/readme/friend.webp)
 
 Your friend sees and hears the game on their own PC and plays with their own
-controller. It works in PS3, Wii U and Wii games, and only you need the game.
+controller, or keyboard and mouse. It works in PS3, Wii U and Wii games, and only you need the game.
 
 1. Open a game's page and choose **Play with a friend**. You get a code.
 2. Your friend chooses **Join a friend** in their Omoio and types it.
 3. You say yes, and start the game.
 
-There are no accounts. You both need Omoio 0.5.0 or newer. This is new, and some
+There are no accounts. You both need Omoio 0.5.0 or newer. This is new. We've
+played it with two copies of Omoio on one PC, not between two homes, and some
 home networks can't connect to each other, so tell us how it goes.
 
 <details>
@@ -226,9 +226,9 @@ better than the others.
 
 | Game | Play this one | The others |
 |---|---|---|
-| Spyro's Adventure | **Wii.** Played with the portal menu, also with a friend online. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
-| Giants | **PS3.** Played with the portal menu, also with a friend online. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. |
-| SWAP Force | **Wii U or PS3.** Both played with the portal menu, and on Wii U also with a friend online and in duels. | Wii: no menu yet. |
+| Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
+| Giants | **PS3.** Played with the portal menu, and as both host and friend on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. |
+| SWAP Force | **Wii U or PS3.** Both played with the portal menu, and on Wii U also as both host and friend, and in duels, on one PC. | Wii: no menu yet. |
 | Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 may not work. [What to try](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet. |
 | SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
 | Imaginators | **Wii U.** Played with the portal menu, a Sensei and new Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
@@ -405,8 +405,8 @@ aren't on Wii U or Wii yet. They are new, so tell us how they go.
 
 The emulators do the emulation, so a game doesn't run faster. Omoio adds a portal
 menu over the game for Skylanders, and on PS3 for Disney Infinity and LEGO
-Dimensions too, playing with a friend online, one controller layout for every
-emulator, copies of your saves after you play, and one library. It keeps its
+Dimensions too, playing with a friend online, one controller layout for PS3, Wii U,
+Wii and 3DS games, copies of your saves after you play, and one library. It keeps its
 emulators in folders of its own, so yours stay as they are. Bring over keys and
 saves, under Emulators in Settings, copies them from a Cemu you already have.
 
@@ -416,7 +416,7 @@ saves, under Emulators in Settings, copies them from a Cemu you already have.
 <summary>Can I use my own Skylanders portal?</summary>
 <br>
 
-There is a setting for it, but nobody has tried it with a real portal yet. In the
+There is a setting for it, but we haven't tested it with a real portal yet. In the
 game's settings, set Portal to My own portal. It has to be a portal for
 PlayStation, Wii or Wii U, since an Xbox portal won't work, and it needs the
 WinUSB driver, which you install yourself. The portal menu is off while you use
@@ -520,7 +520,8 @@ storage rather than played from a disc, and Omoio doesn't do that.
 
 Decrypted dumps named .3ds, .cci or .cxi, which Omoio plays where they are, and
 .cia files, which it unpacks into your games folder first. Homebrew in .3dsx
-form works too. An encrypted dump won't import: Omoio doesn't decrypt 3DS games.
+form works too. When 0.5.0 came out, only a small test program had been run in it,
+not a real game, so tell us how yours run. An encrypted dump won't import: Omoio doesn't decrypt 3DS games.
 Neither will a game's update, its add-on content or a compressed file (.zcci and
 the like).
 
