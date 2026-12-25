@@ -11,6 +11,7 @@
 //! and never decrypts anything itself.
 
 pub mod achievements;
+pub(crate) mod card;
 pub mod compat;
 pub mod controllers;
 pub mod copy;
@@ -662,8 +663,8 @@ impl super::EmulatorBackend for Dolphin {
         if self.console == Console::Wii { old::picked(picked, &old::Pc::this(app)) } else { None }
     }
 
-    fn look_through(&self, _app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
-        old::look(old, cancel)
+    fn look_through(&self, app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
+        old::look(old, &crate::bring_over::read_out(app)?, cancel)
     }
 
     /// A GameCube save is known by what it holds, and a file of the same

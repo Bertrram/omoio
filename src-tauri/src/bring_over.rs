@@ -9,7 +9,7 @@
 
 use crate::backends::cemu::NEEDS_KEYS;
 use crate::backends::old_places::{counted, drive};
-use crate::backends::{all, for_console, processes, EmulatorBackend, Holds, OldCopy, OldKeys, OldSaves, OldSet, SaveFolder};
+use crate::backends::{all, for_console, processes, EmulatorBackend, Holds, OldCopy, OldKeys, OldSaves, OldSet, SaveFolder, Stamp};
 use crate::commands::{self, is_inside, Known};
 use crate::core::console::Console;
 use crate::core::files::{change_list, free_space, read_list};
@@ -118,6 +118,14 @@ struct Old {
 fn old() -> MutexGuard<'static, Old> {
     static OLD: Mutex<Old> = Mutex::new(Old { copies: Vec::new(), items: Vec::new(), read: BTreeMap::new() });
     OLD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Where the saves on an old memory card kept as one file are written out,
+/// while they are listed and copied. Omoio's own folder has it.
+pub(crate) const READ_OUT: &str = "old-cards";
+
+pub(crate) fn read_out(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(saves::notes_dir(app)?.join(READ_OUT))
 }
 
 const COULDNT_READ: &str = "Omoio couldn't read this one. Another program may be using it.";
@@ -273,6 +281,8 @@ pub struct Row {
     /// saves in two old copies have the same.
     key: String,
     name: String,
+    /// Where in the old copy a save is, when that has to be told.
+    place: Option<&'static str>,
     bytes: u64,
     /// When a save was last changed, and Omoio's own for the same game.
     changed: u64,
@@ -415,7 +425,8 @@ fn look(
             _ => (None, false),
         };
         let (bytes, changed) = (theirs.iter().map(|file| file.bytes).sum(), newest(&theirs));
-        offer(items, &mut card.saves, Row { id: 0, key, name, bytes, changed, ours, before }, changed, Thing::Saves(saves));
+        let row = Row { id: 0, key, name, place: saves.place, bytes, changed, ours, before };
+        offer(items, &mut card.saves, row, changed, Thing::Saves(saves));
     }
 
     let (mut stay, mut unread) = (0, 0);
@@ -584,7 +595,7 @@ fn bring_saves(omoio: &dyn Omoio, library: &Library, item: &Item, saves: &OldSav
     let before = files(&theirs).map_err(logged)?;
     let print = fingerprint(&before).map_err(logged)?;
     let same_still = || match files(&theirs) {
-        Ok(now) if now == before => Ok(()),
+        Ok(now) if now == before && saves.read_from.iter().all(|was| Stamp::of(&was.path).is_ok_and(|now| now == *was)) => Ok(()),
         _ => Err(CHANGED.to_string()),
     };
     // Whatever went wrong, a save that changed meanwhile is the reason to give.
@@ -787,7 +798,7 @@ fn bring(
         let mut from = PathBuf::new();
         let done = match &item.thing {
             Thing::Saves(saves) => {
-                from.clone_from(&saves.theirs[0].path);
+                from.clone_from(saves.read_from.first().map_or(&saves.theirs[0].path, |card| &card.path));
                 bring_saves(omoio, &library, &item, saves, use_theirs.contains(&id), &mut memory).map(|saved| match saved {
                     Saved::Copied => {
                         brought.saves += 1;
@@ -969,6 +980,7 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
         if let Some((_, copy)) = copies.iter().find(|(_, copy)| is_open(&processes::named(copy.exe), &own)) {
             return Ok(Look { open: Some(emulator_name(copy)), ..Look::default() });
         }
+        let _ = std::fs::remove_dir_all(read_out(&app)?);
         let library = Library::load(&commands::library_path(&app)?);
         let mut say = teller(&app);
         let mut items = Vec::new();
@@ -1065,6 +1077,7 @@ pub async fn bring_over(app: AppHandle, picked: HashSet<usize>, use_theirs: Hash
         };
         let mut brought =
             bring(&App(app.clone()), &copies, items, &use_theirs, &mut may_go, &mut teller(&app), &cancel)?;
+        let _ = std::fs::remove_dir_all(read_out(&app)?);
         crate::own_folders::mark(&app);
         brought.inside = games_inside(&used, &Library::load(&commands::library_path(&app)?));
         Ok(brought)
@@ -1140,8 +1153,7 @@ mod tests {
         }
 
         fn restore(&self, game: &Game, made: u64) -> Result<(), String> {
-            let saves =
-                OldSaves { console: game.console, id: game.title_id.clone(), name: None, theirs: Vec::new(), adapt: None };
+            let saves = OldSaves { console: game.console, id: game.title_id.clone(), ..OldSaves::default() };
             let (place, now) = (self.place(&saves), self.saved(&saves));
             let folder = |kept_as: &str| Some(place.join(kept_as));
             let note = self.0.join("moving-saves.json");
@@ -1186,7 +1198,7 @@ mod tests {
         match old.console {
             Console::Ps3 => rpcs3::old::look(old, &omoio.join("home"), true),
             Console::WiiU => cemu::old::look(old, &omoio.join("cemu"), &cancel),
-            _ => dolphin::old::look(old, &cancel),
+            _ => dolphin::old::look(old, &omoio.join(READ_OUT), &cancel),
         }
         .unwrap()
     }
@@ -1438,6 +1450,43 @@ mod tests {
         }).collect();
         assert_eq!(held.len(), 2);
         assert!(held.contains(&"omoio's".to_string()) && held.contains(&"theirs".to_string()));
+    }
+
+    #[test]
+    fn a_card_in_each_slot_is_brought_like_two_old_copies() {
+        let at = Folder::new("bring-slots");
+        let here = Here::new(&at);
+        here.has(Game::not_set_up(Console::GameCube, "GZLP".to_string(), "Zelda".to_string()));
+        at.file("Dolphin/User/Config/Dolphin.ini", b"[Core]\nSlotA = 1\nSlotB = 1\n");
+        let card = |held: u8, saved: u8| {
+            let mut save = dolphin::old::tests::whole_gci("GZLP", "zelda", "Zelda");
+            (save[0x2B], save[0x1000]) = (saved, held);
+            dolphin::card::tests::raw(&[save])
+        };
+        at.file("Dolphin/User/GC/MemoryCardA.EUR.raw", &card(1, 100));
+        let second = at.file("Dolphin/User/GC/MemoryCardB.EUR.raw", &card(2, 200));
+        let old = [dolphin::old::picked(&at.0.join("Dolphin/User"), &Default::default()).unwrap().unwrap()];
+        let (cards, items) = look_at(&here, &old);
+        let (one, two) = (&cards[0].saves[0], &cards[0].saves[1]);
+        assert_eq!((&one.key, one.place, two.place), (&two.key, None, Some("slot B")));
+        assert_eq!(two.changed - one.changed, 100);
+
+        let was = std::fs::read(&second).unwrap();
+        at.file("Dolphin/User/GC/MemoryCardB.EUR.raw", &card(3, 200)[1..]);
+        let run = |items: Vec<Item>| {
+            let items = items.into_iter().enumerate().collect();
+            bring(&here, &old, items, &HashSet::new(), &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap()
+        };
+        let why = run(items).failed;
+        assert!(why.len() == 2 && why[0].1.starts_with("Dolphin changed this save"), "saved to since the look");
+
+        std::fs::write(&second, was).unwrap();
+        let brought = bring_all(&at, &here, &old, false);
+        assert_eq!((brought.saves, brought.kept, brought.failed.len()), (1, 1, 0));
+        let saved = here.0.join("emulators/GameCube/GZLP/EUR/01-GZLP-zelda.gci");
+        assert_eq!(std::fs::read(saved).unwrap()[0x1000], 2, "the one saved last is played on with");
+        assert_eq!(here.copies("GZLP").len(), 1);
+        assert!(look_at(&here, &old).1.iter().all(|item| item.both), "nothing is new the second time");
     }
 
     /// Cemu's needs its account put right on the way into the list too.

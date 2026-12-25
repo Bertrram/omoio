@@ -409,6 +409,7 @@ pub fn tidy(app: &AppHandle) {
     let Ok(data) = app.path().data_dir() else {
         return;
     };
+    let _ = std::fs::remove_dir_all(data.join("Omoio").join(crate::bring_over::READ_OUT));
     for backups in std::fs::read_dir(data.join("Omoio").join("saves")).into_iter().flatten().flatten() {
         sweep(&backups.path());
         let _ = std::fs::remove_dir_all(backups.path().join(COMING));

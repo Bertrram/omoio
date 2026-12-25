@@ -817,6 +817,7 @@ pub struct Holds {
 }
 
 /// One game's saves in an old copy.
+#[derive(Default)]
 pub struct OldSaves {
     pub console: Console,
     /// What `save_id` starts with for the game.
@@ -825,9 +826,30 @@ pub struct OldSaves {
     pub name: Option<String>,
     /// `kept_as` is what Omoio's own emulator keeps them under.
     pub theirs: Vec<SaveFolder>,
+    /// Where in the old copy they are, when a game can have saves in two
+    /// places of it.
+    pub place: Option<&'static str>,
+    /// The files `theirs` were read out of, as they were then. Empty when
+    /// they are the old copy's own.
+    pub read_from: Vec<Stamp>,
     /// Changes a copy of them, laid out as a backup in the folder given, so
     /// Omoio's emulator finds them.
     pub adapt: Option<Adapt>,
+}
+
+/// A file as it was when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub changed: Option<std::time::SystemTime>,
+}
+
+impl Stamp {
+    pub fn of(path: &Path) -> std::io::Result<Self> {
+        let about = path.metadata()?;
+        Ok(Self { path: path.to_path_buf(), bytes: about.len(), changed: about.modified().ok() })
+    }
 }
 
 pub type Adapt = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;

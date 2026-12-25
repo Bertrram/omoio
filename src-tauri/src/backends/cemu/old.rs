@@ -160,7 +160,7 @@ fn saves(mlc: &Path, id: String, from: &str, to: &str) -> Option<(OldSaves, bool
         let (from, to) = (source, to.to_string());
         Box::new(move |copy: &Path| renumbered(copy, &from, &to)) as Adapt
     });
-    Some((OldSaves { console: Console::WiiU, id, name: save_name(&folder), theirs, adapt }, others))
+    Some((OldSaves { console: Console::WiiU, id, name: save_name(&folder), theirs, adapt, ..OldSaves::default() }, others))
 }
 
 /// Gives a copy of a save another account's number, as Cemu's own "transfer

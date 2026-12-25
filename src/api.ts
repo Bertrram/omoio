@@ -856,6 +856,9 @@ export interface OldRow {
   id: number;
   key: string;
   name: string;
+  /// Where in the old copy a save is, such as "slot B", when that has to be
+  /// told.
+  place: string | null;
   bytes: number;
   /// When a save was last changed, and Omoio's own for the same game.
   changed: number;

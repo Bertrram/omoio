@@ -104,11 +104,13 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
     const figures = new Map<number, string[]>();
     /// What was ticked or unticked by hand, and which save to play on with
     /// for a game with several: Omoio's (`KEEP`) or an old copy's, by its
-    /// number. By key, so both are kept when the list is looked through again.
+    /// place. By key, so both are kept when the list is looked through again.
     const ticks = new Map<string, boolean>();
     const use = new Map<string, string>();
     const KEEP = "keep";
-    const tag = (card: OldCard, one: OldRow) => `${card.copy}/${one.key}`;
+    const from = (card: OldCard, one: OldRow) => (one.place === null ? String(card.copy) : `${card.copy}, ${one.place}`);
+    const nameOf = (card: OldCard, one: OldRow) => (one.place === null ? card.name : `${card.name}, ${one.place}`);
+    const tag = (card: OldCard, one: OldRow) => `${from(card, one)}/${one.key}`;
     const isOn = (card: OldCard, one: OldRow) => ticks.get(tag(card, one)) ?? !one.before;
     /// The cards on screen, for the summary.
     let cards: OldCard[] = [];
@@ -224,12 +226,12 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
     type Choice = ReturnType<typeof choices>[number];
     const newestOf = ({ ours, old }: Choice): string => {
       const last = old.reduce((a, b) => (b.one.changed > a.one.changed ? b : a));
-      return ours !== null && ours >= last.one.changed ? KEEP : String(last.card.copy);
+      return ours !== null && ours >= last.one.changed ? KEEP : from(last.card, last.one);
     };
     /// Omoio's until the player says otherwise, and without one the newest.
     const chosen = (game: Choice): string => {
       const said = use.get(game.key);
-      const there = said === KEEP ? game.ours !== null : game.old.some(({ card }) => String(card.copy) === said);
+      const there = said === KEEP ? game.ours !== null : game.old.some(({ card, one }) => from(card, one) === said);
       return said !== undefined && there ? said : game.ours !== null ? KEEP : newestOf(game);
     };
 
@@ -305,7 +307,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         field.onchange = () => {
           users.set(card.copy, field.value);
           // Those were about the other user's saves.
-          for (const [key, from] of use) if (from === String(card.copy)) use.delete(key);
+          for (const [key, place] of use) if (place === String(card.copy)) use.delete(key);
           void look();
         };
         who.right.append(field);
@@ -383,7 +385,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
     /// Each of these with a tick of its own.
     function ticksOf(card: OldCard, rows: OldRow[], shows: (() => void)[], refresh: () => void): HTMLElement[] {
       return rows.map((one) => {
-        const own = tick(one.name, one.changed > 0 ? `${fileSize(one.bytes)} · ${momentText(one.changed)}` : fileSize(one.bytes));
+        const own = tick(one.place === null ? one.name : `${one.name}, ${one.place}`, one.changed > 0 ? `${fileSize(one.bytes)} · ${momentText(one.changed)}` : fileSize(one.bytes));
         own.box.onchange = () => {
           ticks.set(tag(card, one), own.box.checked);
           refresh();
@@ -419,8 +421,8 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
       const head = row("In more than one place", "The ones you don't use are kept under Saved games on the game's page.");
       const fields = games.map((game) => {
         const { key, ours, old } = game;
-        const same = new Set(old.map(({ card }) => card.name)).size < old.length;
-        const dates = old.map(({ card, one }) => `${card.name} ${momentText(one.changed)}`);
+        const same = new Set(old.map(({ card, one }) => nameOf(card, one))).size < old.length;
+        const dates = old.map(({ card, one }) => `${nameOf(card, one)} ${momentText(one.changed)}`);
         const line = row(old[0].one.name, [...(ours === null ? [] : [`Omoio ${momentText(ours)}`]), ...dates].join(" · "));
         if (same) {
           const folders = old.map(({ card, one }) => el("setting-path", `${momentText(one.changed)} · ${card.folder}`));
@@ -430,8 +432,8 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
           [
             ...(ours === null ? [] : [{ value: KEEP, label: "Keep Omoio's in use" }]),
             ...old.map(({ card, one }) => ({
-              value: String(card.copy),
-              label: `Use the one from ${same ? `${card.name}, ${momentText(one.changed)}` : card.name}`,
+              value: from(card, one),
+              label: `Use the one from ${same ? `${nameOf(card, one)}, ${momentText(one.changed)}` : nameOf(card, one)}`,
             })),
           ],
           chosen(game)
@@ -454,7 +456,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
 
     async function bring(picked: number[]): Promise<void> {
       const useTheirs = choices().flatMap((game) =>
-        game.old.filter(({ card }) => String(card.copy) === chosen(game)).map(({ one }) => one.id)
+        game.old.filter(({ card, one }) => from(card, one) === chosen(game)).map(({ one }) => one.id)
       );
       const says = {
         reading: "Getting ready…",

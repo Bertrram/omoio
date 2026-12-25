@@ -160,7 +160,7 @@ fn saves(savedata: &Path) -> (Vec<OldSaves>, usize) {
     }
     let games = games.into_iter().map(|(id, (name, saves))| {
         let theirs = vec![SaveFolder { kept_as: USER.to_string(), path: savedata.to_path_buf(), saves }];
-        OldSaves { console: Console::Ps3, id, name, theirs, adapt: None }
+        OldSaves { console: Console::Ps3, id, name, theirs, ..OldSaves::default() }
     });
     (games.collect(), unknown)
 }
