@@ -557,7 +557,7 @@ pub(crate) mod tests {
         assert_eq!(current(&decrypted(&wrong), head_ok), None);
     }
 
-    fn trap(id: u16, variant: u16, villain: u8, variant_form: bool, evolved: bool) -> [u8; SIZE] {
+    pub(crate) fn trap(id: u16, variant: u16, villain: u8, variant_form: bool, evolved: bool) -> [u8; SIZE] {
         let mut area = [0u8; AREA];
         area[0] = u8::from(variant_form);
         area[1] = 1;

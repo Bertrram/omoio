@@ -1518,8 +1518,16 @@ function trapFigure(villain: Villain): Figure | undefined {
   return mine.find((figure) => figure.path === villain.trap?.path);
 }
 
+/// The offer a game mode's trap was made from.
+function runTrap(villain: Villain): Offer | undefined {
+  const trap = villain.trap;
+  return trap?.of_run ? offers.find((offer) => offer.id === trap.id && offer.variant === trap.variant) : undefined;
+}
+
 /// The name the portal gives the trap holding a villain.
 function trapName(villain: Villain): string {
+  const own = runTrap(villain);
+  if (own) return own.name;
   const figure = trapFigure(villain);
   return figure ? portalName({ name: figure.name, element: null, kind: null, figure }) : (villain.trap?.name ?? "");
 }
@@ -1531,6 +1539,7 @@ function trapSlot(villain: Villain): number {
   const byFile = slotOfFile(villain.trap.path);
   if (byFile >= 0) return byFile;
   const name = trapName(villain);
+  if (villain.trap.of_run) return onPortal.findIndex((held, slot) => held === name && modes.holds(slot));
   return onPortal.findIndex((held, slot) => held === name && !slotFiles[slot] && !modes.holds(slot));
 }
 
@@ -1544,8 +1553,8 @@ function trapOn(villain: Villain): boolean {
 function heldIn(slot: number): Villain | undefined {
   const file = slotFiles[slot];
   if (file) return villainList.find((villain) => villain.trap?.path === file.path);
-  if (modes.holds(slot)) return undefined;
-  const holding = villainList.filter((villain) => villain.trap && trapName(villain) === onPortal[slot]);
+  if (modes.holds(slot)) return villainList.find((villain) => villain.trap?.of_run && trapName(villain) === onPortal[slot]);
+  const holding = villainList.filter((villain) => villain.trap && !villain.trap.of_run && trapName(villain) === onPortal[slot]);
   return holding.length === 1 ? holding[0] : undefined;
 }
 
@@ -3004,6 +3013,12 @@ async function chooseVillain() {
   }
   const slot = trapSlot(villain);
   if (slot >= 0) return already(slot);
+  if (villain.trap.of_run) {
+    // Once the game mode is over, its trap would be made as a saved one.
+    const own = modes.bringsOwn(villain.trap.id) ? runTrap(villain) : undefined;
+    if (own) return void (await putOn(own.name, undefined, own));
+    return notify({ kind: "info", title: `${villain.name} is in the game mode's own trap`, picture: [villainPicture(villain)] });
+  }
   if (modes.bringsOwn(trapFigure(villain)?.id)) {
     return notify({ kind: "info", title: `${villain.name} is in your own trap`, detail: "This game mode has traps of its own. Put one on from Traps.", picture: [villainPicture(villain)] });
   }
