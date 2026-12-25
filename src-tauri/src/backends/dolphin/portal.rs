@@ -630,9 +630,13 @@ fn make(automation: &Automation, pid: u32, maker: HWND, character: &Character, f
 /// carry a variant for each release, which nothing in Dolphin's windows
 /// shows without making the figure, so for Giants Omoio asks about the
 /// numbers in Dolphin's own list (figure_list.rs), and the rest come from
-/// the other emulators' makers (portal_menu.rs, `characters`). The games
-/// after Giants have too many to ask about, so for them the list itself is
-/// read (`whole_list`).
+/// the other emulators' makers (portal_menu.rs, `characters`).
+///
+/// All of that is the way round: the list itself is read first
+/// (`whole_list`), with its numbers from figure_list.rs, and takes a quarter
+/// of a second where asking about fifty figures took fifteen (25 December
+/// 2026). Asking is left for a list Omoio doesn't know, and never for the
+/// games after Giants, which have too many figures to ask about.
 ///
 /// The menu waits for this while it says it is getting the characters, so
 /// it is done once for each Dolphin version (portal_menu.rs keeps the list).
@@ -646,9 +650,22 @@ fn make(automation: &Automation, pid: u32, maker: HWND, character: &Character, f
 /// figures going wrong in a row means Dolphin's windows aren't as expected,
 /// and asking on would only add waits.
 pub fn characters(pid: u32, game: Option<figures::Game>) -> Result<Listed<Character>, String> {
-    let read = if figures::read_whole_on_wii(game) { whole_list(pid) } else { asked_about(pid, game) }?;
+    let read = match whole_list(pid) {
+        Err(_) if !figures::read_whole_on_wii(game) => asked_about(pid, game),
+        Ok(list) if !figures::read_whole_on_wii(game) => Ok(those_read_by(game.unwrap_or(figures::Game::Spyro), list)),
+        list => list,
+    }?;
     know_names(&read);
     Ok(read)
+}
+
+/// The first two games' lists hold their own figures alone, as when they were
+/// asked about: Omoio puts them together with the other emulators' lists
+/// (`portal_menu::characters`), which have the later games' under names of
+/// their own.
+fn those_read_by(game: figures::Game, mut list: Listed<Character>) -> Listed<Character> {
+    list.items.retain(|figure| figures::reads(game, figure.id, figure.variant));
+    list
 }
 
 /// Every figure in the manager's list, which shows all of them until one of
@@ -683,11 +700,12 @@ fn whole_list(pid: u32) -> Result<Listed<Character>, String> {
 /// Dolphin 2609a, 25 December 2026).
 const BEFORE_THE_LIST: &str = "Other";
 
-/// The names in the list, which has the keyboard, from its first row to its last, each once: no two
-/// figures there have the same. Stops where a page doesn't come, and the
-/// names are then too few to be taken for the list (figure_list.rs,
-/// `paired`). A page moves the picked row down by at most the height of the
-/// list and brings it into sight, so no row is passed over.
+/// The names in the list, which has the keyboard, from its first row to its
+/// last, each once: no two figures there have the same. Stops where a page
+/// doesn't come, and the names are then too few to be taken for the list
+/// (figure_list.rs, `paired`). A page moves the picked row down by at most
+/// the height of the list and brings it into sight, so no row is passed
+/// over.
 fn page_through(automation: &Automation, window: HWND, list: &IUIAutomationElement) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     key(window, VK_HOME);
@@ -885,6 +903,20 @@ mod tests {
     }
 
     #[test]
+    fn the_first_games_get_the_figures_they_were_asked_about() {
+        let all = |game| {
+            let named = |(id, variant)| Character { name: format!("{id} {variant}"), id, variant };
+            let list = Listed::whole(figure_list::offered().map(named).collect());
+            let own = those_read_by(game, list);
+            assert!(own.whole);
+            own.items.iter().map(|c| (c.id, c.variant)).collect::<std::collections::BTreeSet<_>>()
+        };
+        let first: std::collections::BTreeSet<_> = first_game_figures().into_iter().collect();
+        assert_eq!(all(figures::Game::Spyro), first);
+        assert_eq!(all(figures::Game::Giants), first.into_iter().chain(figure_list::of_giants()).collect());
+    }
+
+    #[test]
     fn a_plain_figure_another_emulator_made_has_dolphins_name() {
         let named = |name: &str, id, variant| Character { name: name.into(), id, variant };
         let names = [named("Jet-Vac", 100, 0x1000), named("Boom Jet (Top)", 2000, 0x2000), named("Whirlwind", 0, 0)];
@@ -1026,6 +1058,7 @@ mod tests {
             let read = characters(pid, Some(figures::Game::TrapTeam)).unwrap();
             println!("{} figures in {:?}", read.items.len(), started.elapsed());
         }
+        assert_eq!(characters(pid, Some(figures::Game::Spyro)).unwrap().items.len(), first_game_figures().len());
         let list = characters(pid, Some(figures::Game::SwapForce)).unwrap().items;
         let folder = std::env::temp_dir().join(format!("omoio-dolphin-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
