@@ -487,6 +487,25 @@ fn deafen(server: &Server) -> Deaf {
     }
 }
 
+/// Whether the Cemu running as `pid` can connect a controller for `player`,
+/// counted from 0, who has none. A build from before it could answers
+/// "unknown command" (`HandleController`, the build's SkylanderPortalIPC.cpp,
+/// branch 060-player-two), and one with no server for this game nothing.
+pub fn lacks_a_controller(pid: u32, player: usize) -> bool {
+    answered(pid).is_some_and(|server| is_empty(&server, player))
+}
+
+fn is_empty(server: &Server, player: usize) -> bool {
+    server.ask("controller status").is_ok_and(|lines| lines.contains(&format!("player{player} empty")))
+}
+
+/// Has Cemu read `controller<player>.xml` and connect it, which the game
+/// hears of as of a controller that is turned on.
+pub fn connect_controller(pid: u32, player: usize) -> Result<(), String> {
+    let server = answered(pid).ok_or("Cemu doesn't answer")?;
+    server.ask(&format!("controller add {player}")).map(drop).map_err(|why| format!("Cemu couldn't connect the controller: {why:?}"))
+}
+
 /// Counts up each time the game is to be deaf or to hear, so what still asks
 /// for the time before stops. Held while the server is asked, so a last
 /// asking to be deaf never arrives after the one to hear.
@@ -1730,6 +1749,33 @@ mod tests {
             }
         });
         (Server::new(port, SLOTS), heard)
+    }
+
+    /// A Cemu with nobody but player 1, which connects controllers while it
+    /// runs when `connects`.
+    fn seating_two(connects: bool) -> Server {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let stream = stream.unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let answer = match line.trim_end() {
+                    "controller status" if connects => "player0 connected\nplayer1 empty\nok\n",
+                    _ => "error unknown command\n",
+                };
+                let _ = (&stream).write_all(answer.as_bytes());
+            }
+        });
+        Server::new(port, SLOTS)
+    }
+
+    #[test]
+    fn a_friend_comes_in_to_a_running_game_only_where_cemu_says_the_place_is_empty() {
+        assert!(is_empty(&seating_two(true), 1));
+        assert!(!is_empty(&seating_two(true), 0), "the host's own");
+        assert!(!is_empty(&seating_two(false), 1), "a Cemu from before it could");
     }
 
     // One test, since what is asked for is counted for the whole program.

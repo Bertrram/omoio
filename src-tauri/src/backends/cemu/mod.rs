@@ -2059,6 +2059,25 @@ impl super::EmulatorBackend for Cemu {
         detect_version(app)
     }
 
+    /// Only a Cemu that can connect a controller while it runs, and only as a
+    /// Pro Controller: the GamePad is there from the start or not at all. A
+    /// pad served already plays for the host, and would stop for a moment.
+    fn way_in(&self, app: &AppHandle, game: &Game, pid: u32) -> Option<super::friend::WayIn> {
+        let two = crate::core::pad_layout::friends_place(Way::Two);
+        let free = !gamepad_only(app, game) && gamepad_in(app, game) != Some(two) && !crate::dsu::is_serving();
+        (free && portal::lacks_a_controller(pid, two)).then_some(super::friend::WayIn::Served)
+    }
+
+    fn connect_player_two(&self, app: &AppHandle, pid: u32) -> Result<(), String> {
+        let two = crate::core::pad_layout::friends_place(Way::Two);
+        let file = controllers::write_friend(app, two)?;
+        let connected = portal::connect_controller(pid, two);
+        // Cemu has read it. Left there, it would be an idle player 2 for
+        // someone who starts Cemu without Omoio.
+        let _ = std::fs::remove_file(file);
+        connected
+    }
+
     fn takes_a_friend(&self, app: &AppHandle, game: &Game, way: Way) -> Result<Seat, String> {
         checks_pads(detect_version(app).as_deref())?;
         if way == Way::Two && gamepad_only(app, game) {

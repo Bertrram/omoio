@@ -890,8 +890,9 @@ impl super::EmulatorBackend for Rpcs3 {
 
     /// RPCS3 looks for the pads its players wait for all the time
     /// (controllers.rs).
-    fn hears_a_friend_later(&self) -> bool {
-        true
+    fn way_in(&self, _app: &AppHandle, _game: &Game, _pid: u32) -> Option<crate::backends::friend::WayIn> {
+        let slot = crate::controllers::player_two_waits_on()?;
+        crate::coop::pad_would_land_in(slot).then_some(crate::backends::friend::WayIn::PluggedIn(slot))
     }
 
     /// The driver a friend's pad needs isn't asked about here: the host is

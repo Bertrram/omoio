@@ -810,6 +810,21 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
         .map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())
 }
 
+/// Writes the friend's Pro Controller where Cemu reads the one for `player`,
+/// counted from 0, for a Cemu that is about to be told to (`portal.rs`,
+/// `connect_controller`). The host's own players keep their files.
+pub fn write_friend(app: &AppHandle, player: usize) -> Result<PathBuf, String> {
+    let friend = Player::on(crate::core::pad_layout::Pad::omoio(crate::dsu::FRIEND_SLOT));
+    let players = [friend];
+    friend::is_served(&players)?;
+    let served = friend::served(&players);
+    let reader = reader_for(&players[0], &[], &|_| None, &served);
+    let file = profile_dir(app)?.join(format!("controller{player}.xml"));
+    std::fs::write(&file, profile(Kind::Pro, &players[0], reader.as_ref(), false))
+        .map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())?;
+    Ok(file)
+}
+
 /// What the friend's place in a game plays with, in words for the host, with
 /// `gamepad` the player who has the GamePad there (`gamepad_player`).
 pub fn friend_plays_with(way: Way, gamepad: Option<usize>) -> String {
