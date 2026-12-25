@@ -1663,6 +1663,9 @@ pub async fn game_settings(app: AppHandle, title_id: String) -> Result<crate::co
         let mut settings = backend.game_settings(&app, &game)?;
         let picture = hardware::screen(&app).and_then(|screen| backend.picture(&app, &game, &screen));
         settings.picture = picture.filter(|picture| picture.choices.len() > 1);
+        if let Some(smooth) = &mut settings.smooth {
+            smooth.screen = hardware::refresh_rate(&app);
+        }
         crate::own_portal::add(&app, backend.features(), &game, &mut settings);
         Ok(settings)
     })
@@ -1691,11 +1694,11 @@ pub fn set_picture(app: AppHandle, title_id: String, value: String) -> Result<()
     backend.set_picture(&app, &game, &value)
 }
 
-/// Switches a game's pack for 60 frames a second on or off.
+/// Runs a game at one of the rates offered, or at its own.
 #[tauri::command]
-pub fn set_smooth(app: AppHandle, title_id: String, on: bool) -> Result<(), String> {
+pub fn set_smooth(app: AppHandle, title_id: String, rate: Option<u32>) -> Result<(), String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
-    backend.set_smooth(&app, &game, on)
+    backend.set_smooth(&app, &game, rate)
 }
 
 /// How many texture files of the player's own a game has.

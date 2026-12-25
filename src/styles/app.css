@@ -3726,12 +3726,6 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   mask: center / contain no-repeat;
 }
 
-/* ---------- a game's settings ---------- */
-
-.setting.frames .cfg-v {
-  white-space: nowrap;
-}
-
 /* ---------- the import sheet ---------- */
 
 .sheet-p .short {
