@@ -888,7 +888,6 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   badge.textContent = listing.status.label || "No result";
   badge.className = `status ${listing.status.tone || "mute"}`;
   compatNote.textContent = listing.status.explanation || "Nobody has reported on this game yet.";
-  if (listing.advice) compatNote.after(...adviceNotes(listing.advice));
   if (listing.tested) compatNote.after(playedNote(listing.tested));
   const menuNote = listing.portal_note ?? listing.toy_note;
   if (menuNote) {
@@ -896,6 +895,8 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
     noPortal.textContent = menuNote;
     noPortal.classList.remove("gone");
   }
+  // After the menu's line, which is the reason to play another version.
+  if (listing.advice) body.querySelector("#listing-no-portal")!.after(...adviceNotes(listing.advice));
   if (listing.figures_note) {
     const figures = body.querySelector<HTMLElement>("#listing-figures")!;
     figures.textContent = listing.figures_note;
