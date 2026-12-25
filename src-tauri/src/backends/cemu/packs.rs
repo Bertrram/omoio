@@ -1081,14 +1081,25 @@ fn picture_of(rules: &Rules, on: bool, asked: &BTreeMap<String, String>, screen:
         best: sized(best),
         held: up_to(screen.height * 2) != best,
     }
-    .choices()?;
+    .choices();
     Some(Picture {
         key: None,
         standard: made.1.to_string(),
         now: now.1.to_string(),
         now_size: format!("{} x {}", now.0, now.1),
         choices,
+        to_original: None,
     })
+}
+
+/// The size pack as it is, and as it is at the game's own size. The whole
+/// pack rather than its height, since several presets can share one: ZombiU's
+/// has "3840x2160" and "3840x2160 Experimental (Format, Res, Shaders)".
+/// `None` when the pack is off, which is that size already.
+fn to_original(id: &str, rules: &Rules, on: bool, asked: &BTreeMap<String, String>, made: u32) -> Option<(PackChange, PackChange)> {
+    let choices = resized(rules, on, asked, made).ok()??;
+    let pack = |choices| PackChange { id: id.to_string(), on: true, choices: settle(rules, choices).0 };
+    Some((pack(asked), pack(&choices)))
 }
 
 /// What switching to this size changes in the pack: only its size, with
@@ -1128,8 +1139,10 @@ fn as_it_is(app: &AppHandle, (key, rules): (String, Rules)) -> Option<(String, R
 
 /// How large this title is drawn. `None` without a pack for it.
 pub fn picture(app: &AppHandle, title: &str, screen: &Screen) -> Option<Picture> {
-    let (_, rules, on, asked) = size_pack_now(app, title)?;
-    picture_of(&rules, on, &asked, screen)
+    let (id, rules, on, asked) = size_pack_now(app, title)?;
+    let picture = picture_of(&rules, on, &asked, screen)?;
+    let to_original = to_original(&id, &rules, on, &asked, picture.standard.parse().ok()?);
+    Some(Picture { to_original, ..picture })
 }
 
 /// Draws this title at one of the sizes `picture` offers, by its value.
@@ -1203,13 +1216,26 @@ pub fn set_smooth(app: &AppHandle, title: &str, on: bool) -> Result<(), String> 
 /// Whether a pack that is on runs the game faster than the pack's own
 /// default does, which is as the game was made. One that says nothing of a
 /// frame rate, or has only the one, goes by its name.
+///
+/// The FPS++ packs, for Breath of the Wild and Xenoblade Chronicles X, are at
+/// 60 by default and put it in place of "the normal static 30.0 float" those
+/// games use (Breath of the Wild's patch_GameSpeed.asm, v991, read 25
+/// December 2026), so theirs is measured from 30.
 fn is_faster(rules: &Rules, asked: &BTreeMap<String, String>) -> bool {
-    let frames = |chosen: &BTreeMap<String, String>| {
-        let picked = rules.presets.iter().filter(|preset| chosen.get(&preset.category) == Some(&preset.name));
-        let mut vars = picked.flat_map(|preset| &preset.vars).chain(&rules.defaults);
-        vars.find(|(var, _)| var == FRAMES).map(|(_, value)| *value)
+    let frames = |asked: &BTreeMap<String, String>| {
+        let chosen = settle(rules, asked).0;
+        let var = |name: &str| {
+            let picked = rules.presets.iter().filter(|preset| chosen.get(&preset.category) == Some(&preset.name));
+            let mut vars = picked.flat_map(|preset| &preset.vars).chain(&rules.defaults);
+            vars.find(|(var, _)| var == name).map(|(_, value)| *value)
+        };
+        match var("$advancedMode") {
+            Some(1.0) => var("$fpsLimitAdvanced"),
+            _ => [FRAMES, "$fpsLimitNormal", "$fpsLimit"].into_iter().find_map(var),
+        }
     };
-    match (frames(&settle(rules, asked).0), frames(&settle(rules, &BTreeMap::new()).0)) {
+    let made = if rules.name.starts_with("FPS++") { Some(30.0) } else { frames(&BTreeMap::new()) };
+    match (frames(asked), made) {
         (Some(now), Some(made)) if now != made => now > made,
         _ => is_more_frames(&rules.name),
     }
@@ -1441,6 +1467,47 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
     }
 
     #[test]
+    fn a_pack_with_a_frame_limit_is_faster_above_what_the_game_was_made_for() {
+        // Sonic Boom's, shortened.
+        let uncapped = "[Definition]\ntitleIds = 1\nname = Uncapped Framerate\npath = a/Mods\nversion = 6\n\
+            [Default]\n$fpsLimit = 60\n\
+            [Preset]\nname = 120FPS Limit\ncategory = FPS Limit\n$fpsLimit = 120\n\
+            [Preset]\nname = 60FPS Limit (Default)\ncategory = FPS Limit\ndefault = 1\n\
+            [Preset]\nname = 30FPS Limit\ncategory = FPS Limit\n$fpsLimit = 30\n";
+        let limit = |name: &str| picks(&[("FPS Limit", name)]);
+        let rules = parse_rules(uncapped).unwrap();
+        assert!(is_faster(&rules, &limit("120FPS Limit")));
+        assert!(!is_faster(&rules, &limit("30FPS Limit")));
+        // Breath of the Wild's, shortened, with the limit of its other mode.
+        let zelda = "[Definition]\ntitleIds = 1\nname = FPS++\npath = a/Mods\nversion = 6\n\
+            [Default]\n$advancedMode:int = 0\n$fpsLimitNormal = 60\n$fpsLimitAdvanced = 60\n\
+            [Preset]\nname = Normal Settings\ncategory = Mode\ndefault = 1\n$advancedMode:int = 0\n\
+            [Preset]\nname = Advanced Settings\ncategory = Mode\n$advancedMode:int = 1\n\
+            [Preset]\nname = 60FPS Limit (Default)\ncategory = FPS Limit\ncondition = $advancedMode == 0\ndefault = 1\n$fpsLimitNormal = 60\n\
+            [Preset]\nname = 30FPS Limit\ncategory = FPS Limit\ncondition = $advancedMode == 0\n$fpsLimitNormal = 30\n\
+            [Preset]\nname = 120FPS\ncategory = Framerate Limit\ncondition = $advancedMode == 1\n$fpsLimitAdvanced = 120\n\
+            [Preset]\nname = 30FPS\ncategory = Framerate Limit\ncondition = $advancedMode == 1\n$fpsLimitAdvanced = 30\n";
+        let rules = parse_rules(zelda).unwrap();
+        assert!(is_faster(&rules, &BTreeMap::new()), "its default is twice the game's own");
+        assert!(!is_faster(&rules, &limit("30FPS Limit")));
+        let advanced = |name: &str| picks(&[("Mode", "Advanced Settings"), ("Framerate Limit", name), ("FPS Limit", "30FPS Limit")]);
+        assert!(is_faster(&rules, &advanced("120FPS")));
+        assert!(!is_faster(&rules, &advanced("30FPS")));
+    }
+
+    #[test]
+    fn the_size_pack_goes_to_original_and_back_to_the_very_preset_it_was_on() {
+        // Two of the same height, as ZombiU's has.
+        let second = "\n[Preset]\nname = 3840x2160 Experimental\ncategory = TV Resolution\n$width = 3840\n$height = 2160\n";
+        let rules = parse_rules(&format!("{SIZES}{second}")).unwrap();
+        let asked = picks(&[("TV Resolution", "3840x2160 Experimental"), ("Shadows", "High")]);
+        let (had, put) = to_original("A", &rules, true, &asked, 720).unwrap();
+        assert_eq!((had.on, &had.choices), (true, &asked));
+        assert_eq!(put.choices, picks(&[("TV Resolution", "1280x720 (Default)"), ("Shadows", "High")]));
+        assert_eq!(to_original("A", &rules, false, &asked, 720), None, "off is that size already");
+    }
+
+    #[test]
     fn sixty_frames_is_one_switch_only_where_the_pack_leaves_the_game_slower() {
         let rules = parse_rules(FPS).unwrap();
         let sixty = picks(&[("FPS Limit", "60 FPS")]);
@@ -1540,8 +1607,7 @@ $shadows = 2
         let rules = parse_rules(SIZES).unwrap();
         let at = |height, gib| {
             let picture = picture_of(&rules, false, &BTreeMap::new(), &screen(height, gib));
-            let choices = picture.map(|picture| picture.choices).unwrap_or_default();
-            choices.into_iter().map(|choice| choice.value).collect::<Vec<_>>().join(" ")
+            picture.unwrap().choices.into_iter().map(|choice| choice.value).collect::<Vec<_>>().join(" ")
         };
         assert_eq!(at(720, 16), "720 1440");
         assert_eq!(at(1080, 16), "720 1080 2160");
@@ -1549,7 +1615,10 @@ $shadows = 2
         assert_eq!(at(2160, 16), "720 2160");
         assert_eq!(at(1080, 4), "720 1080");
         assert_eq!(at(1440, 8), "720 1440");
-        assert_eq!(at(1440, 2), "", "nothing larger for this card");
+        assert_eq!(at(1440, 2), "720", "nothing larger for this card");
+        // Set larger all the same, it is still said how large.
+        let large = picture_of(&rules, true, &picks(&[("TV Resolution", "1920x1080")]), &screen(1440, 0)).unwrap();
+        assert_eq!((large.now_size.as_str(), large.standard.as_str()), ("1920 x 1080", "720"));
         let choices = picture_of(&rules, false, &BTreeMap::new(), &screen(1440, 20)).unwrap().choices;
         assert_eq!(choices[2].what, "Graphics pack, 3840 x 2160");
     }

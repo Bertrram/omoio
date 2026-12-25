@@ -202,17 +202,23 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
     })
 }
 
-/// The version of a game to try where this one runs slowly, in the words a
-/// warning has for it: a known problem's, or else the lists' and the tested
-/// games'. `None` when none of them names a version.
+/// The version of a game to try where this one runs slowly, in the lists' or
+/// the tested games' words. `None` when none of them names a version.
+///
+/// Not a known problem's: Spyro's Adventure on the PS3 is there for freezing,
+/// and three players found its Wii version slow (Discord, November and
+/// December 2026). Never the PS3 version either: its rating says how far the
+/// game gets, and nothing says it is the lighter one.
 pub fn better_version(game: &Imported, lists: &[List]) -> Option<(String, Console)> {
-    let problem = problems::known(game.console, &game.title).map(|known| known.says.to_string());
-    let better = rated(game, lists).map(|(_, better)| better);
-    problem.into_iter().chain(better).find_map(|says| {
-        let named = |console: &Console| *console != game.console && says.contains(&format!("The {} version", console.short()));
-        let console = Console::ALL.into_iter().find(named)?;
-        Some((says, console))
-    })
+    if problems::known(game.console, &game.title).is_some() {
+        return None;
+    }
+    let (_, says) = rated(game, lists)?;
+    let named = |console: &Console| {
+        ![game.console, Console::Ps3].contains(console) && says.contains(&format!("The {} version", console.short()))
+    };
+    let console = Console::ALL.into_iter().find(named)?;
+    Some((says, console))
 }
 
 /// Why a Skylanders game can't be played in Omoio on this console, and
@@ -419,10 +425,12 @@ mod tests {
         let (says, console) = better("BLES02055", "Skylanders Trap Team").unwrap();
         assert_eq!(says, "The Wii U version is rated Playable in Cemu, and the portal menu works in it.");
         assert_eq!(console, Console::WiiU);
-        // The known problem's own words come before the lists'.
-        let (says, console) = better("BLES01272", "Skylanders Spyro's Adventure").unwrap();
-        assert!(says.ends_with("The Wii version runs better."), "{says}");
-        assert_eq!(console, Console::Wii);
+        // Known for freezing, which says nothing of speed.
+        assert_eq!(better("BLES01272", "Skylanders Spyro's Adventure"), None);
+        // The PS3 version is rated Playable, which doesn't make it lighter.
+        let batman = wii_u_game("Batman: Arkham Origins");
+        assert!(warning(&batman, &lists()).unwrap().better.starts_with("The PS3 version"));
+        assert_eq!(better_version(&batman, &lists()), None);
         // Rated well, played in Omoio, and rated by nobody.
         assert_eq!(better("BLES01784", "Batman: Arkham Origins"), None);
         assert_eq!(better("BLES01860", "Skylanders SWAP Force"), None);

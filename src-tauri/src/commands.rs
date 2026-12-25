@@ -1414,7 +1414,8 @@ pub async fn game_settings(app: AppHandle, title_id: String) -> Result<crate::co
     off_the_window(move || {
         let (backend, game) = game_and_emulator(&app, &title_id)?;
         let mut settings = backend.game_settings(&app, &game)?;
-        settings.picture = hardware::screen(&app).and_then(|screen| backend.picture(&app, &game, &screen));
+        let picture = hardware::screen(&app).and_then(|screen| backend.picture(&app, &game, &screen));
+        settings.picture = picture.filter(|picture| picture.choices.len() > 1);
         crate::own_portal::add(&app, backend.features(), &game, &mut settings);
         Ok(settings)
     })

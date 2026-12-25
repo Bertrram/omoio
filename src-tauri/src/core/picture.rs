@@ -6,6 +6,7 @@
 //! are called, which are left out and what is said of them is the same for
 //! all.
 
+use super::community::PackChange;
 use serde::Serialize;
 
 /// The screen Omoio is on, which is the one a game opens on, and the
@@ -29,7 +30,13 @@ pub struct Picture {
     pub now: String,
     /// How large that is.
     pub now_size: String,
+    /// The game's own size first. That one alone where the screen and the
+    /// card leave nothing larger, and then there is nothing to choose.
     pub choices: Vec<PictureChoice>,
+    /// Where a community pack sets it and draws larger than the game's own
+    /// size: the pack as it is now, and as it is at that size.
+    #[serde(skip)]
+    pub to_original: Option<(PackChange, PackChange)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -94,9 +101,9 @@ pub struct Sizes {
 
 impl Sizes {
     /// The choices, each size once: a card or a screen too small for a
-    /// larger picture leaves out the choice that would change nothing.
-    /// `None` when only one is left.
-    pub fn choices(self) -> Option<Vec<PictureChoice>> {
+    /// larger picture leaves out the choice that would change nothing. The
+    /// original is always there.
+    pub fn choices(self) -> Vec<PictureChoice> {
         let mut choices: Vec<(&'static str, Size, String)> = Vec::new();
         for (id, size, about) in [
             ("original", self.original, format!(", {}. Lightest on the PC.", self.original_is)),
@@ -107,26 +114,21 @@ impl Sizes {
                 choices.push((id, size, about));
             }
         }
-        if choices.len() < 2 {
-            return None;
-        }
         let last = choices.len() - 1;
         let held = |at: usize, size: &Size| {
             if self.held && at == last { format!(" Held at {} for this graphics card.", size.words()) } else { String::new() }
         };
-        Some(
-            choices
-                .into_iter()
-                .enumerate()
-                .map(|(at, (id, size, about))| PictureChoice {
-                    id,
-                    size: size.words(),
-                    hint: format!("{}{about}{}", size.words(), held(at, &size)),
-                    value: size.value,
-                    what: size.what,
-                })
-                .collect(),
-        )
+        choices
+            .into_iter()
+            .enumerate()
+            .map(|(at, (id, size, about))| PictureChoice {
+                id,
+                size: size.words(),
+                hint: format!("{}{about}{}", size.words(), held(at, &size)),
+                value: size.value,
+                what: size.what,
+            })
+            .collect()
     }
 }
 
@@ -151,7 +153,7 @@ mod tests {
         Size { value: value.to_string(), width: value * 16, height: value * 9, what: format!("Lines {value}") }
     }
 
-    fn ids(original: u32, fits: u32, best: u32) -> Option<Vec<(&'static str, String)>> {
+    fn ids(original: u32, fits: u32, best: u32) -> Vec<&'static str> {
         let sizes = Sizes {
             original: size(original),
             original_is: "as on the console",
@@ -159,18 +161,15 @@ mod tests {
             best: size(best),
             held: false,
         };
-        Some(sizes.choices()?.into_iter().map(|choice| (choice.id, choice.value)).collect())
+        sizes.choices().into_iter().map(|choice| choice.id).collect()
     }
 
     #[test]
     fn a_size_is_offered_once() {
-        let ids = |original, fits, best| {
-            ids(original, fits, best).map(|all| all.into_iter().map(|(id, _)| id).collect::<Vec<_>>())
-        };
-        assert_eq!(ids(1, 2, 3).unwrap(), ["original", "fits", "best"]);
-        assert_eq!(ids(1, 2, 2).unwrap(), ["original", "fits"]);
-        assert_eq!(ids(1, 1, 2).unwrap(), ["original", "best"]);
-        assert_eq!(ids(1, 1, 1), None, "nothing to choose");
+        assert_eq!(ids(1, 2, 3), ["original", "fits", "best"]);
+        assert_eq!(ids(1, 2, 2), ["original", "fits"]);
+        assert_eq!(ids(1, 1, 2), ["original", "best"]);
+        assert_eq!(ids(1, 1, 1), ["original"], "nothing to choose");
     }
 
     #[test]
@@ -182,8 +181,7 @@ mod tests {
             best: size(120),
             held: true,
         }
-        .choices()
-        .unwrap();
+        .choices();
         assert_eq!(choices[0].hint, "1280 x 720, as on the console. Lightest on the PC.");
         assert_eq!(choices[1].hint, "1920 x 1080, sharp on this screen. Held at 1920 x 1080 for this graphics card.");
     }

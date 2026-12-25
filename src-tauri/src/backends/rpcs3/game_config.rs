@@ -180,8 +180,8 @@ pub fn catalogue(app: &AppHandle) -> Vec<Setting> {
 }
 
 /// How large this game is drawn, as one choice over the scale. `None` before
-/// RPCS3 has written its settings, for a game whose scale Omoio sets to fix
-/// it, and where the screen and the card leave nothing to choose.
+/// RPCS3 has written its settings, and for a game whose scale Omoio sets to
+/// fix it.
 pub fn picture(app: &AppHandle, title_id: &str, screen: &Screen) -> Option<Picture> {
     if super::fixes::setting_reasons(title_id).iter().any(|(key, _)| *key == RESOLUTION) {
         return None;
@@ -201,7 +201,8 @@ fn picture_of(standard: String, own: Option<String>, screen: &Screen) -> Option<
         standard,
         now,
         now_size: format!("{} x {}", size.width, size.height),
-        choices: super::graphics::sizes(screen).choices()?,
+        choices: super::graphics::sizes(screen).choices(),
+        to_original: None,
     })
 }
 
@@ -561,6 +562,11 @@ mod tests {
         assert_eq!(picture(Some("50")).now_size, "640 x 360");
         assert_eq!(is(&picture(Some("300"))), Some("best"));
         assert_eq!(picture_of("not a number".to_string(), None, &screen), None);
+        // A card with nothing larger to choose still says what is set, for
+        // "Runs slowly?" to make lighter.
+        let small = Screen { graphics_memory: 2 << 30, ..screen };
+        let large = picture_of("100".to_string(), Some("200".to_string()), &small).unwrap();
+        assert_eq!((large.now_size.as_str(), large.choices.len()), ("2560 x 1440", 1));
     }
 
     #[test]

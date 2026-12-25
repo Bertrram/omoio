@@ -24,10 +24,10 @@
 use crate::backends::EmulatorBackend;
 use crate::commands::{compat_lists, game_and_emulator, library_path, off_the_window, settings_path};
 use crate::core::catalogue::same_game;
-use crate::core::community::PackChange;
+use crate::core::community::{Pack, PackChange};
 use crate::core::console::Console;
 use crate::core::files::{change_list, read_list};
-use crate::core::game_settings::{Chosen, GameSettings, Lighter};
+use crate::core::game_settings::{Chosen, GameSettings, Lighter, Setting};
 use crate::core::import_warning::{better_version, Imported};
 use crate::core::library::{Game, Library};
 use crate::core::picture::Picture;
@@ -39,6 +39,9 @@ use std::sync::{Mutex, PoisonError};
 use tauri::AppHandle;
 
 const BACK: &str = "back";
+const PUT_BACK: &str = "Put it back";
+/// Cemu's own words for the same (backends/cemu).
+const NOT_PLAYED_YET: &str = "Play this game once, and its settings can be changed here.";
 /// What `Row::opens` holds for the game's settings.
 const SETTINGS: &str = "settings";
 
@@ -63,7 +66,7 @@ pub struct Slow {
     /// Said above the rows for every game.
     pub about: String,
     pub rows: Vec<Row>,
-    /// Said below them: why there is so little, or that nothing is left.
+    /// Said below them: why there is so little, or what to do if it all fails.
     pub note: String,
     /// How the change just made went.
     pub said: String,
@@ -72,7 +75,11 @@ pub struct Slow {
 /// One thing changed here, with what it was and what Omoio made it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Eased {
+    /// The id of the row that changed it, which puts it back too.
+    id: String,
     name: String,
+    /// What it is set to since.
+    now: String,
     what: What,
 }
 
@@ -81,21 +88,41 @@ struct Eased {
 enum What {
     /// One of the game's settings. `None` is left on default.
     Setting { key: String, had: Option<String>, put: Option<String> },
-    /// The picture, where it isn't one of them.
-    Picture { had: String, put: String },
-    /// A pack that was on with these choices, and is off.
-    Pack { id: String, choices: BTreeMap<String, String> },
+    /// A pack, switched off or with other choices made in it.
+    Pack { had: PackChange, put: PackChange },
 }
 
-impl Eased {
-    fn is_same_thing(&self, other: &Eased) -> bool {
-        match (&self.what, &other.what) {
-            (What::Setting { key, .. }, What::Setting { key: other, .. }) => key == other,
-            (What::Picture { .. }, What::Picture { .. }) => true,
-            (What::Pack { id, .. }, What::Pack { id: other, .. }) => id == other,
-            _ => false,
+impl What {
+    /// Whether it is still as Omoio put it. What can't be looked up now,
+    /// such as a pack missing from the download, counts as it: nobody is
+    /// known to have changed it, and putting it back says what is wrong.
+    fn stands(&self, settings: Option<&GameSettings>, packs: &[Pack]) -> bool {
+        match self {
+            What::Setting { key, put, .. } => settings.is_none_or(|settings| settings.chosen.get(key) == put.as_ref()),
+            What::Pack { had, put } => packs.iter().find(|pack| pack.id == put.id).is_none_or(|pack| {
+                let ours = |(name, was): (&String, &String)| {
+                    let to = put.choices.get(name);
+                    to == Some(was) || choices_of(pack).get(name) == to
+                };
+                pack.on == put.on && (!put.on || had.choices.iter().all(ours))
+            }),
         }
     }
+}
+
+fn choices_of(pack: &Pack) -> BTreeMap<String, String> {
+    pack.choices.iter().map(|choice| (choice.name.clone(), choice.chosen.clone())).collect()
+}
+
+/// The pack as it was before Omoio changed it. In one that is still on, what
+/// the player chose in it since, other than what Omoio changed, stays.
+fn before(pack: Option<&Pack>, had: &PackChange, put: &PackChange) -> PackChange {
+    let Some(pack) = pack.filter(|_| put.on) else {
+        return had.clone();
+    };
+    let mut choices = choices_of(pack);
+    choices.extend(had.choices.clone().into_iter().filter(|(name, was)| put.choices.get(name) != Some(was)));
+    PackChange { choices, ..had.clone() }
 }
 
 /// What was changed in each game, by its title id. In a file of its own, as
@@ -123,6 +150,8 @@ struct Now {
     /// The words, the version's console, and that version's title id where it
     /// is in the library.
     better: Option<(String, Console, Option<String>)>,
+    /// What was changed here and still stands. One the player has changed
+    /// since is theirs.
     eased: Vec<Eased>,
 }
 
@@ -137,6 +166,13 @@ fn look(app: &AppHandle, backend: &'static dyn EmulatorBackend, game: &Game) -> 
         let owned = library.iter().flat_map(|library| library.games()).find(is_it).map(|other| other.title_id.clone());
         (says, console, owned)
     });
+    let mut eased =
+        kept_path(app).ok().and_then(|file| read_list::<Kept>(&file).ok()?.remove(&game.title_id)).unwrap_or_default();
+    let packs = match eased.iter().any(|eased| matches!(eased.what, What::Pack { .. })) {
+        true => backend.community_packs(app, &game.title_id, Some(game)).packs,
+        false => Vec::new(),
+    };
+    eased.retain(|eased| eased.what.stands(settings.as_ref(), &packs));
     Now {
         emulator: backend.name(),
         power: hardware::power(),
@@ -146,7 +182,7 @@ fn look(app: &AppHandle, backend: &'static dyn EmulatorBackend, game: &Game) -> 
         unread,
         pack: backend.faster_pack(app, game),
         better,
-        eased: kept_path(app).ok().and_then(|file| read_list::<Kept>(&file).ok()?.remove(&game.title_id)).unwrap_or_default(),
+        eased,
     }
 }
 
@@ -177,7 +213,10 @@ fn picture_row(picture: &Picture, settings: Option<&GameSettings>) -> Option<(Ro
     }
     row.text = format!("At {} the graphics card has less to draw. The picture gets softer.", original.size);
     let what = match &picture.key {
-        None => What::Picture { had: picture.now.clone(), put: original.value.clone() },
+        None => {
+            let (had, put) = picture.to_original.clone()?;
+            What::Pack { had, put }
+        }
         Some(key) => {
             let settings = settings?;
             let had = settings.chosen.get(key).cloned();
@@ -195,21 +234,25 @@ fn picture_row(picture: &Picture, settings: Option<&GameSettings>) -> Option<(Ro
         }
     };
     row.button = "Use Original".to_string();
-    let done = format!("The picture is now Original, {}.", original.size);
-    Some((row.clone(), Some(Move { eased: Eased { name: row.name.clone(), what }, row, done })))
+    let size = format!("Original, {}", original.size);
+    let done = format!("The picture is now {size}.");
+    let eased = Eased { id: row.id.clone(), name: row.name.clone(), now: size, what };
+    Some((row.clone(), Some(Move { row, eased, done })))
 }
 
 fn pack_move(name: &str, pack: &PackChange) -> Move {
+    let id = format!("pack:{}", pack.id);
+    let put = PackChange { id: pack.id.clone(), ..PackChange::default() };
     Move {
+        eased: Eased { id: id.clone(), name: name.to_string(), now: "Off".to_string(), what: What::Pack { had: pack.clone(), put } },
         row: Row {
-            id: format!("pack:{}", pack.id),
+            id,
             name: "More frames a second".to_string(),
             now: name.to_string(),
             text: "More frames are more work for the PC. Without this pack the game runs as it was made.".to_string(),
             button: "Switch it off".to_string(),
             ..Row::default()
         },
-        eased: Eased { name: name.to_string(), what: What::Pack { id: pack.id.clone(), choices: pack.choices.clone() } },
         done: "The pack is off.".to_string(),
     }
 }
@@ -225,7 +268,9 @@ fn setting_move(lighter: &Lighter, chosen: &Chosen) -> Move {
             ..Row::default()
         },
         eased: Eased {
+            id: lighter.id.to_string(),
             name: lighter.name.to_string(),
+            now: lighter.to.to_string(),
             what: What::Setting {
                 key: lighter.key.clone(),
                 had: chosen.get(&lighter.key).cloned(),
@@ -248,10 +293,10 @@ impl Now {
         picture.into_iter().chain(pack).chain(self.lighter.iter().map(|lighter| setting_move(lighter, &chosen))).collect()
     }
 
-    /// The names of the picture and processor settings the player changed
-    /// for this game, less those with a row of their own and those changed
+    /// The picture and processor settings the player changed for this game,
+    /// less those with a row of their own and those changed
     /// here. One set to what every game has isn't a change.
-    fn own_settings(&self) -> Vec<&str> {
+    fn own_settings(&self) -> Vec<&Setting> {
         let Some(settings) = &self.settings else {
             return Vec::new();
         };
@@ -266,7 +311,6 @@ impl Now {
             .iter()
             .filter(|option| counts(&option.group) && !has_row(&option.key) && !settings.reasons.contains_key(&option.key))
             .filter(|option| settings.chosen.get(&option.key).is_some_and(|value| *value != option.default))
-            .map(|option| option.label.as_str())
             .collect()
     }
 
@@ -283,30 +327,56 @@ impl Now {
         let picture = self.picture.as_ref().and_then(|picture| picture_row(picture, self.settings.as_ref()));
         rows.extend(picture.map(|(row, _)| row));
         rows.extend(moves.iter().map(|each| &each.row).filter(|row| row.id != "picture").cloned());
+        for eased in &self.eased {
+            match rows.iter_mut().find(|row| row.id == eased.id) {
+                Some(row) if row.button.is_empty() => row.button = PUT_BACK.to_string(),
+                Some(_) => {}
+                None => rows.push(Row {
+                    now: eased.now.clone(),
+                    button: PUT_BACK.to_string(),
+                    ..tells(&eased.id, &eased.name, "You changed this here.")
+                }),
+            }
+        }
         if let Some((says, console, owned)) = &self.better {
             let button = owned.as_ref().map(|_| format!("Open the {} version", console.short())).unwrap_or_default();
             rows.push(Row { button, opens: owned.clone().unwrap_or_default(), ..tells("version", "Another version", says) });
         }
         let own = self.own_settings();
         if !own.is_empty() {
+            let names = own.iter().map(|option| option.label.as_str()).collect::<Vec<_>>().join(", ");
+            // Big Picture's settings leave those out.
+            let text = if own.iter().any(|option| !option.common) {
+                format!("{names}. If the game ran better before you changed these, change them back. Some are under Advanced in Game settings on the desktop.")
+            } else {
+                format!("{names}. If the game ran better before you changed these, change them back.")
+            };
             rows.push(Row {
                 now: format!("{} changed", own.len()),
                 button: "Open game settings".to_string(),
                 opens: SETTINGS.to_string(),
-                ..tells("own", "Settings you changed", &own.join(", "))
+                ..tells("own", "Settings you changed", &text)
             });
         }
-        if !self.eased.is_empty() {
-            let names: Vec<&str> = self.eased.iter().map(|eased| eased.name.as_str()).collect();
-            rows.push(Row { button: "Put everything back".to_string(), ..tells(BACK, "Changed here", &names.join(", ")) });
+        if self.eased.len() > 1 {
+            rows.push(Row {
+                button: "Put everything back".to_string(),
+                ..tells(BACK, "Everything changed here", "Each goes back to what it was before.")
+            });
         }
         let note = if !self.unread.is_empty() {
-            self.unread.clone()
-        } else if moves.is_empty() {
-            "There is nothing more to make lighter here. If it still runs slowly, save a report under Logs in Settings and send it to us.".to_string()
+            self.unread.as_str()
+        } else if self.settings.as_ref().is_some_and(|settings| settings.options.is_empty()) {
+            // RPCS3 has none before its first start.
+            NOT_PLAYED_YET
+        } else if !moves.is_empty() {
+            ""
+        } else if rows.iter().any(|row| row.id != "picture" || !row.button.is_empty()) {
+            "If none of this helps, save a report under Logs in Omoio's settings on the desktop, and share it on Omoio's Discord."
         } else {
-            String::new()
+            "Omoio has nothing more to offer here. If the game still runs slowly, save a report under Logs in Omoio's settings on the desktop, and share it on Omoio's Discord."
         };
+        let note = note.to_string();
         let emulator = self.emulator;
         Slow {
             about: format!("A game can stutter the first time it shows something new, while {emulator} prepares the graphics for it. That gets better as you play."),
@@ -317,15 +387,6 @@ impl Now {
     }
 }
 
-/// Keeps what something was before it is changed. Pressed again after the
-/// player changed it elsewhere, what they made it is what comes back.
-fn remember(list: &mut Vec<Eased>, eased: Eased) {
-    match list.iter_mut().find(|had| had.is_same_thing(&eased)) {
-        Some(had) => *had = eased,
-        None => list.push(eased),
-    }
-}
-
 fn put(chosen: &mut Chosen, key: &str, value: Option<&String>) {
     match value {
         Some(value) => chosen.insert(key.to_string(), value.clone()),
@@ -333,26 +394,16 @@ fn put(chosen: &mut Chosen, key: &str, value: Option<&String>) {
     };
 }
 
-/// Puts one setting back, unless the player changed it since.
-fn put_back(chosen: &mut Chosen, key: &str, had: Option<&String>, ours: Option<&String>) -> bool {
-    let stands = chosen.get(key) == ours;
-    if stands {
-        put(chosen, key, had);
-    }
-    stands
-}
-
 fn kept_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(settings_path(app)?.with_file_name("eased.json"))
 }
 
-fn keep(app: &AppHandle, title_id: &str, change: impl FnOnce(&mut Vec<Eased>)) -> Result<(), String> {
+fn keep(app: &AppHandle, title_id: &str, list: Vec<Eased>) -> Result<(), String> {
     change_list(&kept_path(app)?, |kept: &mut Kept| {
-        let list = kept.entry(title_id.to_string()).or_default();
-        change(list);
-        if list.is_empty() {
-            kept.remove(title_id);
-        }
+        match list.is_empty() {
+            true => kept.remove(title_id),
+            false => kept.insert(title_id.to_string(), list),
+        };
         true
     })
     .map_err(|_| "Omoio couldn't keep what this was set to, so nothing was changed. Try again in a moment.".to_string())
@@ -365,38 +416,21 @@ fn ease(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, now: &Now, 
             put(&mut chosen, key, value.as_ref());
             backend.set_game_settings(app, game, &chosen)
         }
-        What::Picture { put, .. } => backend.set_picture(app, game, put),
-        What::Pack { id, .. } => backend.set_community_pack(app, game, &PackChange { id: id.clone(), ..PackChange::default() }),
+        What::Pack { put, .. } => backend.set_community_pack(app, game, put),
     }
 }
 
-/// Whether it was put back. `false` when the player changed it since, or the
-/// pack is gone.
-fn undo(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, what: &What) -> Result<bool, String> {
+fn undo(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, what: &What) -> Result<(), String> {
     match what {
-        What::Setting { key, had, put } => {
+        What::Setting { key, had, .. } => {
             let mut chosen = backend.game_settings(app, game)?.chosen;
-            let stands = put_back(&mut chosen, key, had.as_ref(), put.as_ref());
-            if stands {
-                backend.set_game_settings(app, game, &chosen)?;
-            }
-            Ok(stands)
+            put(&mut chosen, key, had.as_ref());
+            backend.set_game_settings(app, game, &chosen)
         }
-        What::Picture { had, put } => {
-            let screen = hardware::screen(app).ok_or("Couldn't change that. Try again.")?;
-            let stands = backend.picture(app, game, &screen).is_some_and(|picture| picture.now == *put);
-            if stands {
-                backend.set_picture(app, game, had)?;
-            }
-            Ok(stands)
-        }
-        What::Pack { id, choices } => {
+        What::Pack { had, put } => {
             let packs = backend.community_packs(app, &game.title_id, Some(game)).packs;
-            let stands = packs.iter().any(|pack| pack.id == *id && !pack.on);
-            if stands {
-                backend.set_community_pack(app, game, &PackChange { id: id.clone(), on: true, choices: choices.clone() })?;
-            }
-            Ok(stands)
+            let pack = packs.iter().find(|pack| pack.id == had.id);
+            backend.set_community_pack(app, game, &before(pack, had, put))
         }
     }
 }
@@ -406,27 +440,34 @@ fn change(app: &AppHandle, title_id: &str, id: &str) -> Result<Slow, String> {
     let _turn = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
     let (backend, game) = game_and_emulator(app, title_id)?;
     let now = look(app, backend, &game);
+    let mut list = now.eased.clone();
+    // What is put back is forgotten. Where that fails it no longer stands,
+    // so it isn't offered again.
+    let mut put_back = |eased: &Eased| {
+        undo(app, backend, &game, &eased.what)?;
+        list.retain(|had| had.id != eased.id);
+        let _ = keep(app, title_id, list.clone());
+        Ok::<(), String>(())
+    };
     let said = if id == BACK {
-        let mut all = true;
-        for eased in &now.eased {
-            all &= undo(app, backend, &game, &eased.what)?;
-            // One at a time, so one that fails leaves the rest to try again.
-            keep(app, title_id, |list| list.retain(|had| had != eased))?;
+        // One that fails keeps its row, and the rest are put back.
+        let failed = now.eased.iter().filter_map(|eased| put_back(eased).err()).last();
+        failed.unwrap_or_else(|| "Everything changed here is back as it was.".to_string())
+    } else if let Some(Move { eased, done, .. }) = now.moves().into_iter().find(|each| each.row.id == id) {
+        list.retain(|had| had.id != eased.id);
+        list.push(eased.clone());
+        keep(app, title_id, list)?;
+        if let Err(why) = ease(app, backend, &game, &now, &eased.what) {
+            let _ = keep(app, title_id, now.eased);
+            return Err(why);
         }
-        if all { "Everything changed here is back as it was." } else { "Everything changed here is back, except what you changed yourself since." }.to_string()
+        done
+    } else if let Some(eased) = now.eased.iter().find(|eased| eased.id == id) {
+        put_back(eased)?;
+        "That is back as it was.".to_string()
     } else {
         // Gone when it was changed meanwhile, which the new rows show.
-        match now.moves().into_iter().find(|each| each.row.id == id) {
-            Some(Move { eased, done, .. }) => {
-                keep(app, title_id, |list| remember(list, eased.clone()))?;
-                if let Err(why) = ease(app, backend, &game, &now, &eased.what) {
-                    let _ = keep(app, title_id, |list| *list = now.eased.clone());
-                    return Err(why);
-                }
-                done
-            }
-            None => String::new(),
-        }
+        String::new()
     };
     Ok(look(app, backend, &game).answer(said))
 }
@@ -450,7 +491,7 @@ pub async fn slow_change(app: AppHandle, title_id: String, id: String) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::game_settings::Setting;
+    use crate::core::community::PackChoice;
     use crate::core::picture::PictureChoice;
 
     const SCALE: &str = "Video\nResolution Scale";
@@ -491,6 +532,27 @@ mod tests {
             now: now.into(),
             now_size: format!("{} x {lines}", lines * 16 / 9),
             choices: vec![choice("original", "100", "1280 x 720"), choice("fits", "200", "2560 x 1440")],
+            to_original: None,
+        }
+    }
+
+    fn change_of(id: &str, on: bool, choices: &[(&str, &str)]) -> PackChange {
+        PackChange { id: id.into(), on, choices: chosen(choices) }
+    }
+
+    fn pack_as(change: &PackChange) -> Pack {
+        let choice = |(name, chosen): (&String, &String)| PackChoice { name: name.clone(), options: Vec::new(), chosen: chosen.clone() };
+        Pack {
+            id: change.id.clone(),
+            name: "A pack".into(),
+            kind: "Mods".into(),
+            about: String::new(),
+            by: String::new(),
+            on: change.on,
+            applies: true,
+            needs: None,
+            on_because: None,
+            choices: change.choices.iter().map(choice).collect(),
         }
     }
 
@@ -538,9 +600,16 @@ mod tests {
         (after, eased)
     }
 
-    fn back(after: &mut Chosen, eased: &Eased) -> bool {
-        let What::Setting { key, had, put } = &eased.what else { panic!("not a setting") };
-        put_back(after, key, had.as_ref(), put.as_ref())
+    /// The settings as they are after putting that back.
+    fn back(mut after: Chosen, eased: &Eased) -> Chosen {
+        let What::Setting { key, had, .. } = &eased.what else { panic!("not a setting") };
+        put(&mut after, key, had.as_ref());
+        after
+    }
+
+    fn stands(after: &Chosen, eased: &Eased) -> bool {
+        let settings = GameSettings { chosen: after.clone(), ..now(&[], None).settings.unwrap() };
+        eased.what.stands(Some(&settings), &[])
     }
 
     #[test]
@@ -548,27 +617,40 @@ mod tests {
         for own in [&[][..], &[(SCALE, "150")], &[(SCALE, "150"), ("Video\nVSync Mode", "Full")], &[("Audio\nMaster Volume", "50")]] {
             let scale = chosen(own).get(SCALE).cloned().unwrap_or("200".into());
             let before = now(own, Some(picture(Some(SCALE), "200", &scale)));
-            let (mut after, eased) = press(&before, "picture");
+            let (after, eased) = press(&before, "picture");
             assert_eq!(after.get(SCALE).map(String::as_str), Some("100"));
-            assert!(back(&mut after, &eased));
-            assert_eq!(after, chosen(own));
+            assert!(stands(&after, &eased));
+            assert_eq!(back(after, &eased), chosen(own));
         }
     }
 
     #[test]
     fn original_is_no_setting_where_it_is_what_the_game_has_without_one() {
-        let (mut after, eased) = press(&now(&[(SCALE, "300")], Some(picture(Some(SCALE), "100", "300"))), "picture");
+        let (after, eased) = press(&now(&[(SCALE, "300")], Some(picture(Some(SCALE), "100", "300"))), "picture");
         assert_eq!(after, Chosen::new());
-        assert!(back(&mut after, &eased));
-        assert_eq!(after, chosen(&[(SCALE, "300")]));
+        assert!(stands(&after, &eased));
+        assert_eq!(back(after, &eased), chosen(&[(SCALE, "300")]));
     }
 
     #[test]
-    fn what_the_player_changed_since_is_left() {
+    fn what_the_player_changed_since_is_theirs() {
         let (mut after, eased) = press(&now(&[], Some(picture(Some(SCALE), "200", "200"))), "picture");
         after.insert(SCALE.to_string(), "150".to_string());
-        assert!(!back(&mut after, &eased));
-        assert_eq!(after, chosen(&[(SCALE, "150")]));
+        assert!(!stands(&after, &eased));
+
+        let (had, put) = (change_of("size", true, &[("Size", "4K"), ("Shadows", "Low")]), change_of("size", true, &[("Size", "720p"), ("Shadows", "Low")]));
+        let sized = What::Pack { had: had.clone(), put: put.clone() };
+        let stands = |pack: &PackChange| sized.stands(None, &[pack_as(pack)]);
+        assert!(stands(&put));
+        assert!(!stands(&change_of("size", true, &[("Size", "1080p"), ("Shadows", "Low")])));
+        assert!(!stands(&change_of("size", false, &[("Size", "720p"), ("Shadows", "Low")])));
+        // A choice Omoio didn't touch stays as the player made it since.
+        let since = change_of("size", true, &[("Size", "720p"), ("Shadows", "High")]);
+        assert!(stands(&since));
+        assert_eq!(before(Some(&pack_as(&since)), &had, &put), change_of("size", true, &[("Size", "4K"), ("Shadows", "High")]));
+        // Missing from the download, it is kept until it is there again.
+        assert!(sized.stands(None, &[]));
+        assert_eq!(before(None, &had, &put), had);
     }
 
     #[test]
@@ -578,7 +660,7 @@ mod tests {
         let answer = done.answer(String::new());
         let row = row(&answer, "picture");
         assert_eq!((row.now.as_str(), row.text.as_str(), row.button.as_str()), ("Original, 1280 x 720", "This is the lightest one.", ""));
-        assert!(answer.note.starts_with("There is nothing more to make lighter here."));
+        assert!(answer.note.starts_with("Omoio has nothing more to offer here."));
         // Half the size, which only the player can have set.
         let half = now(&[(SCALE, "50")], Some(picture(Some(SCALE), "200", "50")));
         assert!(half.moves().is_empty());
@@ -594,19 +676,29 @@ mod tests {
 
     #[test]
     fn a_game_without_a_picture_to_choose_gets_no_row_for_it() {
-        // LittleBigPlanet 3, whose scale Omoio holds, and a game RPCS3 has
-        // no settings for yet.
+        // LittleBigPlanet 3, whose scale Omoio holds.
         let answer = now(&[], None).answer(String::new());
         assert!(answer.rows.is_empty(), "{:?}", answer.rows);
         assert!(!answer.note.is_empty());
     }
 
     #[test]
-    fn a_picture_that_isnt_a_setting_is_kept_as_its_size() {
-        let mut wii_u = now(&[], Some(picture(None, "100", "200")));
+    fn a_picture_too_large_for_a_small_card_can_be_made_original() {
+        let mut large = picture(Some(SCALE), "100", "200");
+        large.choices.truncate(1);
+        let small = now(&[(SCALE, "200")], Some(large));
+        let row = row(&small.answer(String::new()), "picture");
+        assert_eq!((row.now.as_str(), row.button.as_str()), ("Your own, 2560 x 1440", "Use Original"));
+    }
+
+    #[test]
+    fn a_picture_that_isnt_a_setting_is_kept_as_its_pack() {
+        let (had, put) = (change_of("size", true, &[("", "4K")]), change_of("size", true, &[("", "720p")]));
+        let to_original = Some((had.clone(), put.clone()));
+        let mut wii_u = now(&[], Some(Picture { to_original, ..picture(None, "100", "200") }));
         wii_u.settings = None;
         let step = wii_u.moves().remove(0);
-        assert_eq!(step.eased.what, What::Picture { had: "200".into(), put: "100".into() });
+        assert_eq!(step.eased.what, What::Pack { had, put });
         assert_eq!(step.done, "The picture is now Original, 1280 x 720.");
         assert_eq!(step.row.now, "Fits your screen, 2560 x 1440");
     }
@@ -617,24 +709,33 @@ mod tests {
         let mut game = now(&[], None);
         game.pack = Some(("Unlock FPS".into(), PackChange { id: "fps".into(), on: true, choices: choices.clone() }));
         let step = game.moves().remove(0);
-        assert_eq!(step.eased.what, What::Pack { id: "fps".into(), choices });
+        let had = PackChange { id: "fps".into(), on: true, choices };
+        assert_eq!(step.eased.what, What::Pack { had: had.clone(), put: change_of("fps", false, &[]) });
         assert_eq!(row(&game.answer(String::new()), "pack:fps").now, "Unlock FPS");
+        // Off, whatever its choices then are, and back on with its own.
+        let off = pack_as(&change_of("fps", false, &[("FPS", "60 FPS")]));
+        assert!(step.eased.what.stands(None, std::slice::from_ref(&off)));
+        assert_eq!(before(Some(&off), &had, &change_of("fps", false, &[])), had);
     }
 
     #[test]
-    fn each_thing_changed_is_remembered_once() {
-        let pack = |id: &str| Eased { name: id.into(), what: What::Pack { id: id.into(), choices: BTreeMap::new() } };
-        let scale = |had: &str| Eased {
-            name: "Picture".into(),
-            what: What::Setting { key: SCALE.into(), had: Some(had.into()), put: Some("100".into()) },
-        };
-        let mut list = Vec::new();
-        for eased in [scale("200"), pack("a"), pack("b"), pack("a"), scale("150")] {
-            remember(&mut list, eased);
-        }
-        assert_eq!(list, [scale("150"), pack("a"), pack("b")]);
+    fn each_thing_changed_here_has_its_own_way_back() {
+        let mut game = now(&[(SCALE, "100")], Some(picture(Some(SCALE), "200", "100")));
+        let scale = What::Setting { key: SCALE.into(), had: None, put: Some("100".into()) };
+        game.eased.push(Eased { id: "picture".into(), name: "Picture".into(), now: "Original, 1280 x 720".into(), what: scale });
+        let answer = game.answer(String::new());
+        assert_eq!(row(&answer, "picture").button, PUT_BACK, "on the row it has already");
+        assert_eq!(answer.rows.len(), 1);
+        assert!(answer.note.starts_with("If none of this helps"), "{}", answer.note);
+
+        let fps = What::Pack { had: change_of("fps", true, &[]), put: change_of("fps", false, &[]) };
+        game.eased.push(Eased { id: "pack:fps".into(), name: "Unlock FPS".into(), now: "Off".into(), what: fps });
+        let answer = game.answer(String::new());
+        let off = row(&answer, "pack:fps");
+        assert_eq!((off.name.as_str(), off.now.as_str(), off.button.as_str()), ("Unlock FPS", "Off", PUT_BACK));
+        assert_eq!(row(&answer, BACK).button, "Put everything back");
         // As it is kept in the file.
-        let kept: Kept = [("BLES00001".to_string(), list)].into();
+        let kept: Kept = [("BLES00001".to_string(), game.eased)].into();
         assert_eq!(serde_json::from_slice::<Kept>(&serde_json::to_vec(&kept).unwrap()).unwrap(), kept);
     }
 
@@ -651,15 +752,21 @@ mod tests {
         let mut game = now(&own, Some(picture(Some(SCALE), "200", "150")));
         let answer = game.answer(String::new());
         let named = row(&answer, "own");
-        assert_eq!((named.now.as_str(), named.text.as_str()), ("2 changed", "VSync, Adapter"));
+        assert_eq!((named.now.as_str(), named.text.as_str()), ("2 changed", "VSync, Adapter. If the game ran better before you changed these, change them back."));
         assert_eq!(named.opens, SETTINGS);
+        // One that Big Picture doesn't show is said to be on the desktop.
+        game.settings.as_mut().unwrap().options[2].common = false;
+        assert!(row(&game.answer(String::new()), "own").text.ends_with("under Advanced in Game settings on the desktop."));
         // Not one Omoio changed here, nor one set to what every game has.
         game.eased = vec![Eased {
+            id: "vsync".into(),
             name: "VSync".into(),
+            now: "Full".into(),
             what: What::Setting { key: "Video\nVSync Mode".into(), had: None, put: Some("Full".into()) },
         }];
-        assert_eq!(game.own_settings(), ["Adapter"]);
-        assert_eq!(row(&game.answer(String::new()), BACK).text, "VSync");
+        let named: Vec<&str> = game.own_settings().iter().map(|option| option.label.as_str()).collect();
+        assert_eq!(named, ["Adapter"]);
+        assert_eq!(row(&game.answer(String::new()), "vsync").now, "Full");
         assert!(now(&[("Video\nVSync Mode", "Disabled")], None).own_settings().is_empty());
     }
 
@@ -679,6 +786,9 @@ mod tests {
         game.power = Power { on_battery: true, saving: true };
         let ids: Vec<String> = game.answer(String::new()).rows.into_iter().map(|row| row.id).collect();
         assert_eq!(ids, ["battery", "saver", "picture"]);
+        // Told to plug it in, nobody is told there is nothing to do.
+        game.picture = None;
+        assert!(game.answer(String::new()).note.starts_with("If none of this helps"));
     }
 
     #[test]
@@ -687,5 +797,9 @@ mod tests {
         game.settings = None;
         game.unread = "Play this game once, and its settings can be changed here.".into();
         assert_eq!(game.answer(String::new()).note, game.unread);
+        // RPCS3 answers with none instead.
+        let mut game = now(&[], None);
+        game.settings.as_mut().unwrap().options.clear();
+        assert_eq!(game.answer(String::new()).note, NOT_PLAYED_YET);
     }
 }

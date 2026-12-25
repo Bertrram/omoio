@@ -4,7 +4,7 @@ import { button, row } from "./settingRow";
 import { openSheet } from "./sheet";
 
 /// "Runs slowly?" on a game's page: what is set now, one button for each
-/// thing that can be lighter, and one that puts it all back. What there is
+/// thing that can be lighter, and one that puts it back. What there is
 /// to say is worked out in Rust (src-tauri/src/slow.rs), for Big Picture too.
 export function openSlow(titleId: string, openSettings: () => void, onChanged: () => void): void {
   const { sheet, close } = openSheet("Runs slowly?", () => close(), "wide");
@@ -12,6 +12,7 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
     <div class="sheet-h">Runs slowly?</div>
     <div class="sheet-p">Try one thing, play for a while, and come back if it didn't help.</div>
     <div class="sheet-p" data-part="about"></div>
+    <div class="sheet-p" data-part="running" hidden>Changes take effect the next time the game starts.</div>
     <div class="settings-scroll" data-part="rows"></div>
     <div class="sheet-foot">
       <span class="setting-said" role="status"></span>
@@ -20,24 +21,33 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
   `;
   const part = (name: string) => sheet.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
   const said = sheet.querySelector<HTMLElement>(".setting-said")!;
-  sheet.querySelector<HTMLButtonElement>(".btn")!.onclick = close;
+  const done = sheet.querySelector<HTMLButtonElement>(".btn")!;
+  done.onclick = close;
 
   function say(text: string, bad = false): void {
     said.textContent = text;
     said.classList.toggle("bad", bad);
   }
 
-  function draw({ about, rows, note }: Slow): void {
+  /// `pressed` is the row whose button had the focus before it was drawn anew.
+  function draw({ about, rows, note }: Slow, pressed?: string): void {
     part("about").textContent = about;
+    part("running").hidden = store.get().playing?.title_id !== titleId;
+    let next = done;
     const lines = rows.map((each) => {
       const line = row(each.now ? `${each.name} · ${each.now}` : each.name, each.text);
-      if (each.button) line.right.append(button(each.button, () => press(each.id, each.opens)));
+      if (each.button) {
+        const does = button(each.button, () => press(each.id, each.opens));
+        if (each.id === pressed) next = does;
+        line.right.append(does);
+      }
       return line.row;
     });
     const last = document.createElement("div");
     last.className = "sheet-p";
     last.textContent = note;
     part("rows").replaceChildren(...lines, ...(note ? [last] : []));
+    if (pressed) next.focus();
   }
 
   async function press(id: string, opens: string): Promise<void> {
@@ -51,7 +61,7 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
     for (const each of buttons) each.disabled = true;
     try {
       const slow = await slowChange(titleId, id);
-      draw(slow);
+      draw(slow, id);
       say(slow.said);
       onChanged();
     } catch (err) {

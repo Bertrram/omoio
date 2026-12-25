@@ -254,8 +254,7 @@ pub fn read(app: &AppHandle, title_id: &str) -> Result<Chosen, String> {
     Ok(chosen_in(&packs::own_file(app, id)?))
 }
 
-/// How large this game is drawn, as one choice over its Resolution. `None`
-/// where the screen and the card leave nothing to choose.
+/// How large this game is drawn, as one choice over its Resolution.
 pub fn picture(app: &AppHandle, title_id: &str, screen: &Screen) -> Option<Picture> {
     let own = packs::own_file(app, super::controllers::game_id(title_id)?).ok()?;
     let every = ini::read(&super::install::user_dir(app).ok()?.join("Config").join("GFX.ini")).ok()?;
@@ -278,7 +277,8 @@ fn picture_of(own: &str, every: &str, screen: &Screen) -> Option<Picture> {
         standard: super::settings::size(kept.unwrap_or(every)).value,
         now_size: format!("{} x {}", size.width, size.height),
         now: size.value,
-        choices: super::settings::sizes(screen).choices()?,
+        choices: super::settings::sizes(screen).choices(),
+        to_original: None,
     })
 }
 
@@ -322,9 +322,9 @@ fn lighter_of(chosen: &Chosen, by_omoio: impl Fn(&str) -> bool, every: &str) -> 
                 id: "shaders",
                 key: offered.id(),
                 to: "Hybrid ubershaders",
-                name: "Stutter when something new appears",
-                now: "Specialized",
-                text: "Hybrid ubershaders can take it away. How well it works depends on the graphics card's driver.",
+                name: "Shader compilation",
+                now: "Specialized (Dolphin's default)",
+                text: "If the game stutters when something new appears, Hybrid ubershaders can take that away. How well it works depends on the graphics card's driver.",
                 button: "Try it",
                 done: "Hybrid ubershaders are on.",
             }),
