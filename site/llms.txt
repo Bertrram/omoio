@@ -14,7 +14,7 @@
 
 ## When it doesn't fit
 
-- Xbox 360 games, the Xbox 360 versions of Skylanders included. Omoio doesn't run them.
+- Xbox 360 games, the Xbox 360 versions of Skylanders included. Omoio doesn't run them yet. They are on the plan, after the Linux version.
 - Mac, Linux and the Steam Deck's own system. Omoio runs on Windows only for now. A Linux version is being worked on, and Mac comes after it.
 - A real Portal of Power. There is a setting for one, but we haven't tested it with a real portal yet.
 - Better speed. The emulators do the emulation, so Omoio doesn't make a game run faster.
@@ -83,7 +83,7 @@
 
 ## Plan
 
-- Next, without dates: duels in more Skylanders games, the portal menu in the versions without it, the Disney Infinity and LEGO Dimensions menus on Wii U, a signed installer, and PS2, PSP, PS1, Game Boy Advance, PS Vita and DS.
+- Next, without dates: duels in more Skylanders games, the portal menu in the versions without it, the Disney Infinity and LEGO Dimensions menus on Wii U, a signed installer, Xbox 360 games once the Linux version runs, and PS2, PSP, PS1, Game Boy Advance, PS Vita and DS.
 - Not planned: PS4, because its games are locked to Sony's keys.
 
 ## Links

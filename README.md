@@ -235,7 +235,7 @@ better than the others.
 | SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
 | Imaginators | **Wii U.** Played with the portal menu, a Sensei and new Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
 
-<sub>Played means that version was played in Omoio, not that its whole story was finished. Ratings come from the emulators' own compatibility lists. Omoio doesn't run the Xbox 360 versions.</sub>
+<sub>Played means that version was played in Omoio, not that its whole story was finished. Ratings come from the emulators' own compatibility lists. Omoio doesn't run the Xbox 360 versions yet.</sub>
 
 <details>
 <summary>Using the portal menu</summary>
@@ -445,7 +445,7 @@ PS3 through RPCS3, Wii U through Cemu, Wii and GameCube through Dolphin, and
 3DS through Azahar.
 Emulators in Settings lists what comes next: PS2, PSP, PS1, Game Boy Advance,
 PS Vita and DS. Each one is added once its download and its licence have been
-checked. PS4 isn't among them: its emulator runs only games that are already
+checked. Xbox 360 is on the plan too, after the Linux version. PS4 isn't among them: its emulator runs only games that are already
 decrypted, and a PS4 game you bought is locked to Sony's keys.
 
 ![Emulators in Settings, with RPCS3, Dolphin and Cemu installed](design/screenshots/emulators.png)
@@ -735,6 +735,7 @@ date.
 - The Disney Infinity and LEGO Dimensions menus on Wii U
 - A signed installer
 - A Mac version, after Linux
+- Xbox 360 games, once the Linux version runs
 - More emulators: PS2, PSP, PS1, Game Boy Advance, PS Vita and DS
 
 **Not planned**
