@@ -1,5 +1,6 @@
 import type { FromHost, Phase, Turn, Way, Why } from "./types";
 import { t } from "../language";
+import { clock } from "./words";
 
 /// What the friend's window knows of the game on the host's PC, and every
 /// sentence it says about it. Nothing in here touches the page.
@@ -85,7 +86,7 @@ export interface Over {
 
 export function over(visit: Visit): Over | null {
   if (visit.ended) return { title: endedWords(visit.ended, visit.host), button: t("Close") };
-  if (visit.back !== null) return { title: t("Lost the connection. Trying again, {back} s", { back: visit.back }), button: t("Leave") };
+  if (visit.back !== null) return { title: visit.back > 60 ? t("Lost the connection. Trying again, {time}", { time: clock(visit.back) }) : t("Lost the connection. Trying again, {back} s", { back: visit.back }), button: t("Leave") };
   if (!visit.met) return { title: t("Connecting") };
   const host = visit.host ?? t("Your friend");
   if (visit.phase === "ending") return { title: t("{host} is stopping the game", { host }) };

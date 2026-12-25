@@ -417,7 +417,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     const joining = s.side() === "friend";
     const game = store.get().games?.find((each) => each.title_id === s.hostingNow()?.titleId);
     const head = h("div", "bp-listpage-head");
-    const over = joining ? (now.title ? w.invitedTo(now) : t("No account needed.")) : (game?.title ?? "");
+    const over = joining ? (s.friendStep() === "away" ? (now.title ?? "") : now.title ? w.invitedTo(now) : t("No account needed.")) : (game?.title ?? "");
     const title = h("h1", "bp-page-title", joining ? w.JOIN : w.PLAY_WITH);
     title.append(h("span", "fr-beta", t("Beta")));
     head.append(h("div", "bp-listpage-over", over), title);

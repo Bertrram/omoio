@@ -1247,6 +1247,7 @@
   "Lost the connection. Ask your friend for a new code, or for a long code.": "Connessione persa. Chiedi al tuo amico un nuovo codice, o un codice lungo.",
   "Lost the connection. Try a new code, or use a long code.": "Connessione persa. Prova un nuovo codice, o usa un codice lungo.",
   "Lost the connection. Trying again, {back} s": "Connessione persa. Riprovo, {back} s",
+  "Lost the connection. Trying again, {time}": "Connessione persa. Riprovo, {time}",
   "Lost your friend for now. You have the controller.": "Connessione con il tuo amico persa per ora. Il controller ce l'hai tu.",
   "Lost {name} for now. You have the controller.": "Connessione con {name} persa per ora. Il controller ce l'hai tu.",
   "Low battery": "Batteria quasi scarica",

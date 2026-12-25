@@ -236,8 +236,12 @@ async function lookAtSeat(): Promise<void> {
 }
 
 let played: string | undefined;
-store.subscribe(({ playing }) => {
-  if (playing?.title_id === played) return;
+let known: Game[] | null | undefined;
+store.subscribe(({ playing, games }) => {
+  // Which games are for two may come in after one was started.
+  const listed = games !== known && playing !== null;
+  known = games;
+  if (playing?.title_id === played) return void (listed && tell());
   played = playing?.title_id;
   void lookAtSeat();
   if (playing) return void tell();
@@ -310,7 +314,7 @@ export function host(game: Game): void {
   joinOpen = false;
   said = "";
   if (hosting?.titleId !== game.title_id) {
-    putAway = now.problem?.text ?? "";
+    if (!isAway()) putAway = now.problem?.text ?? "";
     hosting = { titleId: game.title_id, way: null, seat: null, refused: "", driver: null, place: "elsewhere", restarts: false, inviting: false };
   } else {
     // Whether it has to restart is another matter once it runs.

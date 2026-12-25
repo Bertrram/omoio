@@ -1247,6 +1247,7 @@
   "Lost the connection. Ask your friend for a new code, or for a long code.": "Forbindelsen røg. Bed din ven om en ny kode eller en lang kode.",
   "Lost the connection. Try a new code, or use a long code.": "Forbindelsen røg. Prøv en ny kode, eller brug en lang kode.",
   "Lost the connection. Trying again, {back} s": "Mistede forbindelsen. Prøver igen, {back} s",
+  "Lost the connection. Trying again, {time}": "Mistede forbindelsen. Prøver igen, {time}",
   "Lost your friend for now. You have the controller.": "Din ven er væk lige nu. Du har controlleren.",
   "Lost {name} for now. You have the controller.": "{name} er væk lige nu. Du har controlleren.",
   "Low battery": "Lavt batteri",

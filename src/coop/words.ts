@@ -120,7 +120,7 @@ export const ELSEWHERE = t("Play over the internet");
 
 /// "7:42 left to join".
 export function joinLeft(seconds: number): string {
-  return t("{time} left to join", { time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` });
+  return t("{time} left to join", { time: clock(seconds) });
 }
 
 // ---- letting in ----
@@ -211,7 +211,10 @@ export function removeAsk(state: CoopState): { title: string; text: string; conf
   };
 }
 
-const secondsLeft = (left?: number): string => (left === undefined ? "" : t(", {n} s", { n: left }));
+/// "4:38".
+export const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+const secondsLeft = (left?: number): string => (left === undefined ? "" : left > 60 ? `, ${clock(left)}` : t(", {n} s", { n: left }));
 
 /// What Omoio says over the game for a moment. `stays` while it still holds.
 export interface Strip {

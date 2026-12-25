@@ -1045,7 +1045,10 @@ fn nobody_comes_back_into_a_session_at_rest_without_the_hosts_yes() {
     one.greets();
     assert!(one.state().step == Step::Playing && one.state().problem.is_none());
     assert_eq!(one.did(), ["capture 9 of 7"]);
-    assert!(one.presses(70));
+    // What was held all along is let go first, as after a menu.
+    one.pad.hear(&pad::write(&PadState::rest(), false, 70), one.now);
+    one.pad.state(one.now);
+    assert!(one.presses(71));
 }
 
 #[test]
