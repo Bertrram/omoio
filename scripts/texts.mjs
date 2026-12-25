@@ -44,6 +44,8 @@ function texts() {
         else node.specifiers.forEach((one) => names.add(one.local.name));
       }
       const call = node.type === "CallExpression" && names.has(node.callee.name) && node.callee.name;
+      // A helper of the page's own would only ever say it in English.
+      if (["t", "plural", "parts"].includes(node.callee?.name) && !call) problems.push(`${where(node)}: take ${node.callee.name} from language.ts`);
       if (call === "t" || call === "plural" || call === "searchWords" || call === "parts") {
         const text = node.arguments[call === "plural" ? 2 : 0];
         if (typeof text?.value === "string") {

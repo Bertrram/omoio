@@ -812,7 +812,7 @@ function ask(next: Question): void {
     actions.append(never);
   }
   actions.append(yes);
-  card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
+  card.append(h("div", "bp-dialog-title", next.title), dialogText(next.text), actions);
   // On Cancel, so a press meant for the screen before answers nothing.
   const cancel = () => {
     closeModal();
@@ -883,6 +883,13 @@ function pick(title: string, choices: Choice[], chosen: string, note?: string): 
       ticked
     );
   });
+}
+
+/// Each line of `text` as a paragraph of its own.
+function dialogText(text: string): HTMLElement {
+  const box = h("div", "bp-dialog-text");
+  box.append(...text.split("\n").filter((line) => line).map((line) => h("p", "", line)));
+  return box;
 }
 
 /// Waits a few seconds for a press on `device`, or on any pad. A stick
@@ -1538,9 +1545,9 @@ function gamePage(titleId: string, section: Section): Screen {
       }
       const menuNote = said(game.portal_note ?? game.toy_note ?? "");
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
-      if (game.advice?.problem) notes.append(h("p", "bp-page-note", game.advice.problem));
-      if (game.advice?.says) notes.append(h("p", "bp-page-note", game.advice.says));
-      if (game.figures_note) notes.append(h("p", "bp-page-note", game.figures_note));
+      if (game.advice?.problem) notes.append(h("p", "bp-page-note", said(game.advice.problem)));
+      if (game.advice?.says) notes.append(h("p", "bp-page-note", said(game.advice.says)));
+      if (game.figures_note) notes.append(h("p", "bp-page-note", said(game.figures_note)));
       if (game.toy_menu && game.figure_pictures && playable(game)) {
         const button = navButton("bp-btn gone", "game:pictures", () =>
           void (figureRead(titleId).running ? stopFigurePictures() : readPictures(game))

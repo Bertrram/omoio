@@ -123,7 +123,7 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
 
   const draw = () => {
     const waiting =
-      plugged.length === 1 ? t("{pad} is plugged in. Press any button on it.", { pad: nameOf(plugged[0]) }) : t("Waiting for a button");
+      plugged.length === 1 ? t("{pad} is plugged in", { pad: nameOf(plugged[0]) }) : t("Waiting for a button");
     write(cards[0].pad, seats[0] ? nameOf(seats[0]) : waiting);
     if (cards[1]) write(cards[1].pad, seats[1] ? nameOf(seats[1]) : t("Waiting for a second controller"));
     cards.forEach(({ cap }, at) => {

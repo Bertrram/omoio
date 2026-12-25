@@ -76,7 +76,7 @@ fn option(console: Console, title: &str) -> Setting {
     let which = if console == Console::Wii {
         ""
     } else {
-        " While your own is plugged in, the game uses it whatever is chosen here, so unplug it to use Omoio's."
+        " While yours is plugged in, the game always uses it. Unplug it to use Omoio's."
     };
     Setting {
         key: KEY.to_string(),
@@ -84,9 +84,8 @@ fn option(console: Console, title: &str) -> Setting {
         name: "Portal".to_string(),
         label: "Portal".to_string(),
         hint: format!(
-            "Left on default, it is Omoio's, which the portal menu fills. Your own has to be a portal for \
-             PlayStation, Wii or Wii U, made ready below and plugged in before the game starts. An Xbox portal won't \
-             work.{takes}{which}"
+            "Default is Omoio's, which the portal menu fills. To use your own, make it ready below and plug it in \
+             before the game starts. An Xbox portal won't work.{takes}{which}"
         ),
         kind: "choice".to_string(),
         choices: &CHOICES,
