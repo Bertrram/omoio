@@ -85,6 +85,7 @@
 ## Links
 
 - [Play Skylanders on PC](https://omoio.app/skylanders)
+- [Ways to play Skylanders on PC, with Core of Light and the emulators compared](https://omoio.app/compare)
 - [Source code (MIT licence)](https://github.com/Bertrram/omoio)
 - [Problems and bug reports](https://github.com/Bertrram/omoio/issues)
 - [Setup guide video for Omoio 0.5, 4 minutes](https://www.youtube.com/watch?v=hGOlxon-QVM)

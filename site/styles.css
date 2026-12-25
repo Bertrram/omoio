@@ -541,6 +541,7 @@ h1, h2 { font-family: var(--display); font-weight: 570; letter-spacing: -0.02em;
 
 .feature-head p + p { grid-column: 2; }
 .plan-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 24px; }
+.plan-columns.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .plan h3, .feature .plan-columns h3 { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); font: 600 17px/1.4 var(--sans); color: var(--ink); }
 .plan ul { margin: 0; padding: 0; list-style: none; }
 .plan li, .plan-columns p { margin: 12px 0 0; font-size: 16px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
@@ -809,7 +810,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .versions tbody th, .versions td, .versions td:nth-child(2) { width: auto; padding: 0; }
   .versions td { margin-top: 6px; }
   .feature-head p + p { grid-column: 1; }
-  .plan-columns { grid-template-columns: minmax(0, 1fr); }
+  .plan-columns, .plan-columns.two { grid-template-columns: minmax(0, 1fr); }
   .shot, .video-frame { border-radius: 12px; }
   .ready { padding: 72px 20px; }
   .ready h2 { font-size: 24px; }
