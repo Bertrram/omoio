@@ -62,7 +62,7 @@ pub fn run() {
     tauri::Builder::default()
         // Before everything else, so a second Omoio ends before it touches
         // anything the first one is using.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _| start_game::again(app, &args)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, from| start_game::again(app, &args, &from)))
         .plugin(omoio_log::starting())
         .manage(commands::InstallState::default())
         .manage(session::Session::default())
@@ -287,6 +287,7 @@ pub fn run() {
             commands::game_trophies,
             commands::back_up_saves,
             commands::restore_saves,
+            commands::start_saves_over,
             commands::forget_backup,
             commands::keep_backup,
             commands::prepared_graphics,

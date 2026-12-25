@@ -119,7 +119,45 @@ pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made
     )
 }
 
-/// Where saves on their way in are noted (`Moving`).
+/// Takes a copy of what the game has saved, then clears it, so the game begins
+/// as new. The copy is the player's own, and putting it back is the way back.
+/// `None` when there is nothing saved.
+///
+/// What goes is all of `save_folders`, which leaves a game as it was before
+/// its first start, and every emulator makes the rest again by itself:
+/// - RPCS3 makes a save's folder as the game saves (`savedata_op`,
+///   Emu/Cell/Modules/cellSaveData.cpp).
+/// - Cemu makes `user`, the accounts' folders and `meta` as the game asks for
+///   its saves (`SAVEInit`, nn_save.cpp, and `_ACPCreateSaveDir`,
+///   iosu_acp.cpp).
+/// - Dolphin makes a Wii title's `data` at every start (`ESDevice::DIVerify`,
+///   Core/IOS/ES/ES.cpp), and reads a GameCube card anew from the files in
+///   its folder (GCMemcardDirectory.cpp).
+/// - Azahar tells the game that its save isn't formatted or its extra data
+///   isn't there, as on a first start, and makes them as the game asks
+///   (archive_source_sd_savedata.cpp and archive_extsavedata.cpp).
+///
+/// All read on 25 December 2026, in the releases Omoio installs, or RPCS3's
+/// newest.
+pub fn start_over(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game) -> Result<Option<Backup>, String> {
+    start_over_in(&free_note(&notes_dir(app)?), &backups_dir(app, &game.title_id)?, &backend.save_folders(app, game))
+}
+
+fn start_over_in(note: &Path, backups: &Path, now: &[SaveFolder]) -> Result<Option<Backup>, String> {
+    let Some(kept) = take(now, backups)? else {
+        return Ok(None);
+    };
+    let out = now.iter().flat_map(|folder| folder.saves.clone()).collect();
+    match move_all(note, Moving { copied: false, swaps: Vec::new(), out }) {
+        Ok(()) => Ok(Some(kept)),
+        Err(true) => {
+            Err("Couldn't clear this game's saves, so they were left as they were. Close the game, then try again.".into())
+        }
+        Err(false) => Err("Couldn't clear all of this game's saves. The saves you had are in the newest copy of this game.".into()),
+    }
+}
+
+/// Where saves on their way in or out are noted (`Moving`).
 pub(crate) fn notes_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio"))
 }
@@ -144,15 +182,15 @@ fn finish_all(dir: &Path) -> Result<(), String> {
     notes.iter().map(|note| finish_in(note)).fold(Ok(()), Result::and)
 }
 
-/// Finishes putting saves in their place when Omoio ended in the middle of
-/// it. Asked before a game starts or a save is moved, so neither meets a
+/// Finishes putting saves in their place, or clearing them, when Omoio ended
+/// in the middle of it. Asked before a game starts or a save is moved, so neither meets a
 /// save that is half in its place. Saves on a drive that is away wait for
 /// it, and hold no other game back meanwhile.
 pub fn finish(app: &AppHandle) -> Result<(), String> {
     finish_all(&notes_dir(app)?).map_err(|why| {
         crate::omoio_log::line(&format!("couldn't finish putting saves back: {why}"));
-        "Omoio was closed while it put saves back, and another program keeps it from finishing. Close that program, \
-         then try again."
+        "Omoio was closed while it changed a game's saves, and another program keeps it from finishing. Close that \
+         program, then try again."
             .to_string()
     })
 }
@@ -573,7 +611,8 @@ fn beside(save: &Path, ending: &str) -> PathBuf {
 }
 
 /// A backup on its way back, noted on disk until it is there, so one that
-/// Omoio ended in the middle of is finished later (`finish`).
+/// Omoio ended in the middle of is finished later (`finish`). Saves on their
+/// way out as a game starts over go the same way.
 #[derive(Serialize, Deserialize)]
 struct Moving {
     /// Whether every save is copied in beside its place. Until then nothing
@@ -581,6 +620,9 @@ struct Moving {
     /// of them to go in.
     copied: bool,
     swaps: Vec<Swap>,
+    /// What goes with nothing in its place. All of it is in a copy.
+    #[serde(default)]
+    out: Vec<PathBuf>,
 }
 
 impl Moving {
@@ -607,7 +649,13 @@ impl Moving {
         self.swaps.iter().any(|swap| {
             let folder = swap.target.parent().is_some_and(Path::exists);
             !folder || (self.copied && !swap.fresh.exists() && !swap.target.exists())
-        })
+        }) || self.out.iter().any(|old| !old.parent().is_some_and(Path::exists))
+    }
+
+    /// Takes away what an earlier time left aside, so from here on a save set
+    /// aside is one of these and was moved already.
+    fn clear_aside(&self) -> Result<(), String> {
+        self.out.iter().map(|old| beside(old, ASIDE)).filter(|aside| aside.exists()).try_for_each(|aside| remove(&aside))
     }
 
     /// Moves the old saves out and the new ones in, giving each move to
@@ -627,11 +675,18 @@ impl Moving {
             }
             step(&swap.fresh, &swap.target)?;
         }
+        for old in &self.out {
+            let aside = beside(old, ASIDE);
+            // One there again beside the one set aside was made since.
+            if old.exists() && !aside.exists() {
+                step(old, &aside)?;
+            }
+        }
         Ok(())
     }
 
     fn drop_old(&self) {
-        for old in self.swaps.iter().flat_map(|swap| &swap.replaced) {
+        for old in self.swaps.iter().flat_map(|swap| &swap.replaced).chain(&self.out) {
             let _ = remove(&beside(old, ASIDE));
         }
     }
@@ -657,13 +712,16 @@ pub(crate) fn put_in(notes: &Path, kept: &Path, target: &Path) -> Result<(), boo
 /// touched, then moves the old ones out and the new ones in. When something
 /// fails, all of it is moved back; the error says whether that went well.
 fn swap_in(note: &Path, swaps: Vec<Swap>) -> Result<(), bool> {
-    let mut moving = Moving { copied: false, swaps };
+    move_all(note, Moving { copied: false, swaps, out: Vec::new() })
+}
+
+fn move_all(note: &Path, mut moving: Moving) -> Result<(), bool> {
     if moving.note(note, false).is_err() {
         return Err(true);
     }
     moving.drop_copies();
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let copied = moving.copy_in().and_then(|()| moving.note(note, true));
+    let copied = moving.copy_in().and_then(|()| moving.clear_aside()).and_then(|()| moving.note(note, true));
     let swapped = copied.and_then(|()| {
         moving.swap(|from, to| moved.push((from.to_path_buf(), to.to_path_buf()))).map_err(|e| e.to_string())
     });
@@ -1227,7 +1285,7 @@ mod tests {
                     target,
                 }
             });
-            let mut moving = Moving { copied: false, swaps: swaps.into() };
+            let mut moving = Moving { copied: false, swaps: swaps.into(), out: Vec::new() };
             moving.note(&note, false).unwrap();
             moving.copy_in().unwrap();
             if steps > 0 {
@@ -1268,7 +1326,7 @@ mod tests {
                 replaced: vec![target.clone()],
                 target: target.clone(),
             };
-            let mut moving = Moving { copied, swaps: vec![swap] };
+            let mut moving = Moving { copied, swaps: vec![swap], out: Vec::new() };
             moving.note(&free_note(&notes), copied).unwrap();
             moving.copy_in().unwrap();
             if moved_out {
@@ -1305,7 +1363,7 @@ mod tests {
             replaced: vec![target.clone()],
             target,
         };
-        Moving { copied: true, swaps: vec![swap] }.note(&note, true).unwrap();
+        Moving { copied: true, swaps: vec![swap], out: Vec::new() }.note(&note, true).unwrap();
         finish_in(&note).unwrap();
         assert!(note.exists());
     }
@@ -1323,7 +1381,7 @@ mod tests {
             replaced: vec![target.clone()],
             target,
         };
-        Moving { copied: false, swaps: vec![swap] }.note(&note, true).unwrap();
+        Moving { copied: false, swaps: vec![swap], out: Vec::new() }.note(&note, true).unwrap();
 
         let held = hold(tree.0.join("savedata/ONE/DATA.BIN"));
         assert!(finish_in(&note).is_err());
@@ -1331,6 +1389,84 @@ mod tests {
         drop(held);
         finish_in(&note).unwrap();
         assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"old one");
+    }
+
+    #[test]
+    fn starting_over_clears_the_games_saves_and_the_copy_brings_them_back() {
+        let tree = Tree::new("over");
+        let (note, backups, home) = (tree.0.join("note.json"), tree.0.join("backups"), tree.0.join("savedata"));
+        assert_eq!(start_over_in(&note, &backups, &[]), Ok(None), "nothing saved yet");
+        tree.file("savedata/ONE/DATA.BIN", b"level 20");
+        tree.file("savedata/ONE-AUTO/deep/DATA.BIN", b"auto");
+        tree.file("savedata/OTHER/DATA.BIN", b"another game's");
+        // From a time that couldn't be tidied up after.
+        tree.file("savedata/ONE.omoio-old/DATA.BIN", b"stale");
+        let now = [tree.folder("00000001", "savedata", &["ONE", "ONE-AUTO"])];
+
+        let kept = start_over_in(&note, &backups, &now).unwrap().unwrap();
+
+        assert_eq!((kept.saves, kept.automatic), (2, false), "Omoio never removes it by itself");
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1);
+        assert_eq!(tree.read("savedata/OTHER/DATA.BIN"), b"another game's");
+        assert!(!note.exists());
+        restore_in(&note, &backups, kept.made, &[], &|_| Some(home.clone()), &by_name, &any).unwrap();
+        assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"level 20");
+        assert_eq!(tree.read("savedata/ONE-AUTO/deep/DATA.BIN"), b"auto");
+    }
+
+    #[test]
+    fn starting_over_changes_nothing_when_a_save_cant_be_copied_or_moved() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARED_FOR_READING: u32 = 1;
+        // Held closed it can't be copied. Held open for reading it can, and
+        // still not moved.
+        for (share, copies) in [(0, 0), (SHARED_FOR_READING, 1)] {
+            let tree = Tree::new(&format!("over-held-{share}"));
+            tree.file("savedata/ONE/DATA.BIN", b"now one");
+            tree.file("savedata/TWO/DATA.BIN", b"now two");
+            let now = [tree.folder("00000001", "savedata", &["ONE", "TWO"])];
+            let two = tree.0.join("savedata/TWO/DATA.BIN");
+            let held = std::fs::OpenOptions::new().read(true).share_mode(share).open(two).unwrap();
+
+            assert!(start_over_in(&tree.0.join("note.json"), &tree.0.join("backups"), &now).is_err());
+            drop(held);
+
+            assert_eq!(list_in(&tree.0.join("backups")).len(), copies);
+            assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"now one");
+            assert_eq!(tree.read("savedata/TWO/DATA.BIN"), b"now two");
+            assert_eq!(std::fs::read_dir(tree.0.join("savedata")).unwrap().count(), 2);
+            assert!(!tree.has("note.json"));
+        }
+    }
+
+    /// Omoio ended before the note was whole, after it, and after each move.
+    #[test]
+    fn starting_over_that_omoio_ended_in_the_middle_of_is_finished_later() {
+        for steps in 0..=3 {
+            let tree = Tree::new(&format!("over-ended-{steps}"));
+            let (note, home) = (tree.0.join("note.json"), tree.0.join("savedata"));
+            tree.file("savedata/ONE/DATA.BIN", b"now one");
+            tree.file("savedata/TWO/DATA.BIN", b"now two");
+            let out = vec![home.join("ONE"), home.join("TWO")];
+            Moving { copied: false, swaps: Vec::new(), out: out.clone() }.note(&note, steps > 0).unwrap();
+            for old in out.iter().take(steps.max(1) - 1) {
+                std::fs::rename(old, beside(old, ASIDE)).unwrap();
+            }
+
+            finish_in(&note).unwrap();
+
+            assert_eq!(std::fs::read_dir(&home).unwrap().count(), if steps > 0 { 0 } else { 2 }, "{steps}");
+            assert!(!note.exists());
+        }
+        // The game saved anew before Omoio could finish.
+        let tree = Tree::new("over-ended-anew");
+        let (note, save) = (tree.0.join("note.json"), tree.0.join("savedata").join("ONE"));
+        tree.file("savedata/ONE.omoio-old/DATA.BIN", b"old");
+        tree.file("savedata/ONE/DATA.BIN", b"new");
+        Moving { copied: false, swaps: Vec::new(), out: vec![save.clone()] }.note(&note, true).unwrap();
+        finish_in(&note).unwrap();
+        assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"new");
+        assert!(!beside(&save, ASIDE).exists());
     }
 
     #[test]

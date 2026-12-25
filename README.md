@@ -609,8 +609,26 @@ In Omoio's own copy of the emulator: PS3 saves in RPCS3, Wii U saves in Cemu,
 Wii and GameCube saves in Dolphin, and 3DS saves in Azahar. Omoio copies
 them after you play and keeps the newest ten of those. Saved games on the game's
 page makes a copy at any time and puts an older one back, and reinstalling the
-emulator leaves the copies alone. For PS3 games, Omoio also backs up the saves before every game
-update.
+emulator leaves the copies alone. **Start over** there copies the saves and then
+clears them, so the game begins as new. For PS3 games, Omoio also backs up the
+saves before every game update.
+
+</details>
+
+<details>
+<summary>Can I start a game from the command line or another launcher?</summary>
+<br>
+
+Yes, any game in your library. Run Omoio with `--play` and the game's path or its
+title ID:
+
+```
+"%LOCALAPPDATA%\Omoio\omoio.exe" --play "D:\Games\My game"
+"%LOCALAPPDATA%\Omoio\omoio.exe" --play BLES01234
+```
+
+If Omoio is open already, the game starts in it. **Make a desktop shortcut** on a
+game's page does the same with one press.
 
 </details>
 
@@ -636,7 +654,7 @@ Dolphin's manual texture sampling on an NVIDIA or Intel graphics card with more 
 it. You can switch it off. Everything else stays at the emulator's defaults, and for PS3
 and Wii U games you can change any setting for each game. A Wii or GameCube game
 has its own resolution, VSync, shader compilation, anti-aliasing, manual texture
-sampling and graphics backend.
+sampling, graphics backend and CPU speed.
 
 </details>
 

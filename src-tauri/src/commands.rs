@@ -2439,6 +2439,17 @@ pub async fn restore_saves(app: AppHandle, title_id: String, made: u64) -> Resul
     .await
 }
 
+/// Clears what the game has saved, once it is copied, so it begins as new.
+#[tauri::command]
+pub async fn start_saves_over(app: AppHandle, title_id: String) -> Result<Option<crate::saves::Backup>, String> {
+    move_saves(app.clone(), move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        refuse_while_open(&app, backend)?;
+        crate::saves::start_over(&app, backend, &game)
+    })
+    .await
+}
+
 /// How much of the graphics a game's emulator prepared for it can be
 /// cleared, 0 for none.
 #[tauri::command(async)]

@@ -1,5 +1,6 @@
-//! `omoio.exe --play <title id>`, what a game's desktop shortcut runs, and a
-//! second start of Omoio, which is handed to the one already open.
+//! `omoio.exe --play <title id or path>`, what a game's desktop shortcut and
+//! other launchers run, and a second start of Omoio, which is handed to the one
+//! already open.
 //!
 //! And the order in which any game is started (`in_order`).
 //!
@@ -44,34 +45,39 @@ pub fn in_order<S: Steps>(steps: &mut S) -> Result<S::Started, String> {
 /// tauri-cli-v2.11.4).
 pub const UPDATED: &str = "--updated";
 
-static ASKED: Mutex<Option<String>> = Mutex::new(None);
+/// What the command line named, and the folder a path in it is read from: a
+/// second start hands both to the Omoio already open, in a folder of its own.
+static ASKED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
 
 /// Set while Omoio's window has been closed and it waits for a game to end
 /// before it goes: whether Omoio was started again meanwhile.
 static CLOSING: Mutex<Option<bool>> = Mutex::new(None);
 
-fn title_id_in(args: &[String]) -> Option<String> {
+fn asked_in(args: &[String]) -> Option<String> {
     if args.iter().any(|arg| arg == UPDATED) {
         return None;
     }
     let at = args.iter().position(|arg| arg == PLAY)?;
-    args.get(at + 1).filter(|id| !id.is_empty()).cloned()
+    // `"D:\Games\A game\"` comes with the quote in it: Windows takes the
+    // backslash before it for an escape. No name has one.
+    args.get(at + 1).map(|asked| asked.trim_end_matches('"').to_string()).filter(|asked| !asked.is_empty())
 }
 
 /// Reads this run's own command line. The interface asks for the game once
 /// the library is there.
 pub fn first() {
     let args: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
-    *ASKED.lock().unwrap() = title_id_in(&args);
+    let from = std::env::current_dir().unwrap_or_default();
+    *ASKED.lock().unwrap() = asked_in(&args).map(|asked| (asked, from));
 }
 
 /// Omoio was started a second time: this window comes to the front, and the
 /// game asked for is passed on. While a closed Omoio waits for its game to
 /// end, both are left for `back`: asked now, the interface would find that
 /// game still running and refuse.
-pub fn again(app: &AppHandle, args: &[String]) {
-    if let Some(title_id) = title_id_in(args) {
-        *ASKED.lock().unwrap() = Some(title_id);
+pub fn again(app: &AppHandle, args: &[String], from: &str) {
+    if let Some(asked) = asked_in(args) {
+        *ASKED.lock().unwrap() = Some((asked, from.into()));
     }
     if kept_for_later() {
         return;
@@ -110,16 +116,31 @@ pub fn back(app: &AppHandle) {
 /// The game the command line asked for, once, or `None` when it asked for
 /// none. Only a game in the library is ever named.
 pub fn asked(library: &Library) -> Result<Option<String>, String> {
-    let Some(title_id) = ASKED.lock().unwrap().take() else {
+    let Some((asked, from)) = ASKED.lock().unwrap().take() else {
         return Ok(None);
     };
-    known(library, &title_id)
-        .map(|game| Some(game.title_id.clone()))
-        .ok_or_else(|| "That shortcut's game isn't in your library any more. Import it again, or delete the shortcut.".into())
+    known(library, &asked, &from).map(|game| Some(game.title_id.clone())).ok_or_else(|| {
+        "The game Omoio was asked to start isn't in your library. Import it, then try again.".into()
+    })
 }
 
-fn known<'a>(library: &'a Library, title_id: &str) -> Option<&'a Game> {
-    library.games().iter().find(|game| game.title_id == title_id)
+/// The game with that title id, or the one at that path. A path to a file in
+/// a game's folder is that game too, since that file is what other launchers
+/// give an emulator.
+fn known<'a>(library: &'a Library, asked: &str, from: &Path) -> Option<&'a Game> {
+    let games = library.games();
+    games.iter().find(|game| game.title_id == asked).or_else(|| {
+        let asked = place(&from.join(asked))?;
+        let holds = |game: &&Game| place(&game.path).is_some_and(|game| asked.starts_with(game));
+        // The closest, when one game's folder lies in another's.
+        games.iter().filter(holds).max_by_key(|game| game.path.components().count())
+    })
+}
+
+/// A path as Windows would tell two apart: whole, and in one case. Nothing is
+/// looked up, so a drive that is away or asleep holds nothing up.
+fn place(path: &Path) -> Option<PathBuf> {
+    std::path::absolute(path).ok().map(|whole| whole.to_string_lossy().to_lowercase().into())
 }
 
 /// Puts a shortcut to a game on the desktop.
@@ -267,15 +288,16 @@ mod tests {
 
     #[test]
     fn the_command_line_names_a_game_after_play() {
-        assert_eq!(title_id_in(&args(&["omoio.exe", "--play", "BLES01234"])).as_deref(), Some("BLES01234"));
-        assert_eq!(title_id_in(&args(&["omoio.exe"])), None);
-        assert_eq!(title_id_in(&args(&["omoio.exe", "--play"])), None);
-        assert_eq!(title_id_in(&args(&["omoio.exe", "--play", ""])), None);
+        assert_eq!(asked_in(&args(&["omoio.exe", "--play", "BLES01234"])).as_deref(), Some("BLES01234"));
+        assert_eq!(asked_in(&args(&["omoio.exe", "--play", "D:\\Games\\One\""])).as_deref(), Some("D:\\Games\\One"));
+        assert_eq!(asked_in(&args(&["omoio.exe"])), None);
+        assert_eq!(asked_in(&args(&["omoio.exe", "--play"])), None);
+        assert_eq!(asked_in(&args(&["omoio.exe", "--play", ""])), None);
     }
 
     #[test]
     fn a_restart_after_an_update_doesnt_play_the_game_again() {
-        assert_eq!(title_id_in(&args(&["omoio.exe", "--play", "BLES01234", UPDATED])), None);
+        assert_eq!(asked_in(&args(&["omoio.exe", "--play", "BLES01234", UPDATED])), None);
     }
 
     #[test]
@@ -300,16 +322,34 @@ mod tests {
         let file = dir.join("library.json");
         Library::edit(&file, |library| {
             library.upsert(game("BLES01234", "A game"));
+            for (title_id, path) in [("RMCP01", "E:\\Wii\\Kart.rvz"), ("BLES00002", "D:\\game\\Inside"), ("BLES00003", "")] {
+                library.upsert(Game { path: path.into(), ..game(title_id, title_id) });
+            }
             Ok(())
         })
         .unwrap();
         let library = Library::load(&file);
 
-        *ASKED.lock().unwrap() = Some("BLES01234".into());
+        let ask = |asked: &str| *ASKED.lock().unwrap() = Some((asked.into(), "E:\\Wii".into()));
+        ask("BLES01234");
         assert_eq!(asked(&library), Ok(Some("BLES01234".into())));
         assert_eq!(asked(&library), Ok(None));
-        for unknown in ["BLES99999", "..\\..\\evil.exe", "bles01234", "BLES01234 --no-gui"] {
-            *ASKED.lock().unwrap() = Some(unknown.into());
+        for (path, title_id) in [
+            ("D:\\game", "BLES01234"),
+            ("d:/GAME/", "BLES01234"),
+            ("D:\\game\\PS3_GAME\\USRDIR\\EBOOT.BIN", "BLES01234"),
+            ("D:\\game\\Inside\\PS3_GAME", "BLES00002"),
+            ("E:\\Wii\\Kart.rvz", "RMCP01"),
+            ("Kart.rvz", "RMCP01"),
+            ("..\\Wii\\Kart.rvz", "RMCP01"),
+        ] {
+            ask(path);
+            assert_eq!(asked(&library), Ok(Some(title_id.into())), "{path}");
+        }
+        for unknown in
+            ["BLES99999", "..\\..\\evil.exe", "bles01234", "BLES01234 --no-gui", "D:\\", "D:\\games", "E:\\Wii", "E:\\Wii\\Kart.rvz2"]
+        {
+            ask(unknown);
             assert!(asked(&library).is_err(), "{unknown}");
         }
         let _ = std::fs::remove_dir_all(&dir);

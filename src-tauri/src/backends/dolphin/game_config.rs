@@ -10,8 +10,8 @@
 //! window for one game writes these same settings there (DolphinQt/Config/
 //! Graphics/GeneralWidget.cpp and EnhancementsWidget.cpp, `m_game_layer`).
 //! The keys and values are in Core/Config/GraphicsSettings.cpp lines 16, 89
-//! to 91, 110 and 213, and Core/Config/MainSettings.cpp line 250. All in
-//! Dolphin 2609a, read 22 and 24 December 2026.
+//! to 91, 110 and 213, and Core/Config/MainSettings.cpp lines 243, 244 and
+//! 250. All in Dolphin 2609a, read 22, 24 and 25 December 2026.
 
 use super::{ini, packs};
 use crate::core::game_settings::{Chosen, GameSettings, Lighter, Setting};
@@ -23,6 +23,7 @@ use tauri::AppHandle;
 /// A setting on offer. Each choice is the word the sheet shows and what is
 /// written for it, a value for each of `keys` in order.
 struct Offered {
+    group: &'static str,
     section: &'static str,
     keys: &'static [&'static str],
     label: &'static str,
@@ -31,8 +32,9 @@ struct Offered {
     values: &'static [&'static [&'static str]],
 }
 
-const OFFERED: [Offered; 6] = [
+const OFFERED: [Offered; 7] = [
     Offered {
+        group: GROUP,
         section: "Video_Settings",
         keys: &["InternalResolution"],
         label: "Resolution",
@@ -43,6 +45,7 @@ const OFFERED: [Offered; 6] = [
         values: &[&["1"], &["2"], &["3"], &["4"], &["5"], &["6"], &["7"], &["8"]],
     },
     Offered {
+        group: GROUP,
         section: "Video_Hardware",
         keys: &["VSync"],
         label: "VSync",
@@ -54,6 +57,7 @@ const OFFERED: [Offered; 6] = [
     // As `ShaderCompilationMode` numbers them (VideoCommon/VideoConfig.h
     // lines 43 to 49), named as Dolphin's window names them.
     Offered {
+        group: GROUP,
         section: "Video_Settings",
         keys: &["ShaderCompilationMode"],
         label: "Shader compilation",
@@ -67,6 +71,7 @@ const OFFERED: [Offered; 6] = [
     // graphics card can't do is played without
     // (`VideoConfig::VerifyValidity`, VideoCommon/VideoConfig.cpp line 213).
     Offered {
+        group: GROUP,
         section: "Video_Settings",
         keys: &["MSAA", "SSAA"],
         label: "Anti-aliasing",
@@ -88,6 +93,7 @@ const OFFERED: [Offered; 6] = [
     // lines on FMVs" (DolphinQt/Config/Graphics/AdvancedWidget.cpp lines 226
     // and 383).
     Offered {
+        group: GROUP,
         section: "Video_Hacks",
         keys: &["FastTextureSampling"],
         label: "Manual texture sampling",
@@ -100,6 +106,7 @@ const OFFERED: [Offered; 6] = [
     // Direct3D 11 is Dolphin's default on Windows (`GetDefaultVideoBackend`,
     // VideoCommon/VideoBackendBase.cpp).
     Offered {
+        group: GROUP,
         section: "Core",
         keys: &["GFXBackend"],
         label: "Graphics backend",
@@ -108,10 +115,25 @@ const OFFERED: [Offered; 6] = [
         choices: &["Direct3D 11", "Direct3D 12", "Vulkan", "OpenGL"],
         values: &[&["D3D"], &["D3D12"], &["Vulkan"], &["OGL"]],
     },
+    // Dolphin's "Emulated CPU Clock Override", whose slider goes from 1% to
+    // 500% (DolphinQt/Settings/AdvancedPane.cpp line 159, its words from line
+    // 179 on). Only for a faster one: a slower one makes the console itself
+    // slow, and Dolphin's warning is the same for both.
+    Offered {
+        group: PROCESSOR,
+        section: "Core",
+        keys: &["OverclockEnable", "Overclock"],
+        label: "Console's CPU speed",
+        hint: "A faster one can help a game that drops frames while Dolphin runs at full speed, but it asks more of \
+               your PC, and it can break the game or make it glitch.",
+        choices: &["125%", "150%", "200%"],
+        values: &[&["True", "1.25"], &["True", "1.5"], &["True", "2.0"]],
+    },
 ];
 
-/// The sheet's one group for them.
+/// The sheet's groups for them.
 pub const GROUP: &str = "Graphics";
+pub const PROCESSOR: &str = "CPU";
 
 /// The Wii games Omoio starts with manual texture sampling on, on a card that
 /// needs it and can carry it (`draws_lines`), by the first three characters of
@@ -203,7 +225,7 @@ pub fn options() -> Vec<Setting> {
         .iter()
         .map(|offered| Setting {
             key: offered.id(),
-            group: GROUP.to_string(),
+            group: offered.group.to_string(),
             name: offered.keys[0].to_string(),
             label: offered.label.to_string(),
             hint: offered.hint.to_string(),
@@ -452,6 +474,22 @@ mod tests {
         // Every choice is one the setting has.
         for choice in &odd.choices {
             assert!(OFFERED[0].choices.contains(&choice.value.as_str()), "{}", choice.value);
+        }
+    }
+
+    #[test]
+    fn the_cpu_runs_as_the_console_did_until_a_speed_is_picked() {
+        const SPEED: &str = "Core\nOverclockEnable";
+        let before = "[Core]\nEnableCheats = True\n";
+        assert!(chosen_in(before).is_empty());
+        let after = with(before, &chosen(&[(SPEED, "150%")]));
+        assert_eq!(ini::get(&after, "Core", "OverclockEnable").as_deref(), Some("True"));
+        assert_eq!(ini::get(&after, "Core", "Overclock").as_deref(), Some("1.5"));
+        assert_eq!(with(&after, &Chosen::new()), before, "both are gone again");
+        // One the player wrote that isn't on offer, or switched off, is theirs.
+        for own in ["[Core]\nOverclockEnable = True\nOverclock = 0.75\n", "[Core]\nOverclockEnable = False\nOverclock = 1.5\n"] {
+            assert!(chosen_in(own).is_empty());
+            assert_eq!(with(own, &Chosen::new()), own);
         }
     }
 
