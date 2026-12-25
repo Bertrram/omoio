@@ -16,6 +16,29 @@ function updateRow(update: PendingUpdate): HTMLElement {
   return line;
 }
 
+/// The page can be left or drawn again while the list is fetched, so what it
+/// says of that is kept here.
+let getting = false;
+let failed = false;
+
+async function getList(): Promise<void> {
+  getting = true;
+  failed = false;
+  redraw();
+  try {
+    await refreshCompatibility();
+  } catch {
+    failed = true;
+  }
+  getting = false;
+  redraw();
+}
+
+/// Left alone when another page is up, which it tells nothing.
+function redraw(): void {
+  if (store.get().view === "updates") store.redraw();
+}
+
 export async function renderUpdates(): Promise<View> {
   const [haveList, waiting] = await pendingUpdates();
 
@@ -26,18 +49,9 @@ export async function renderUpdates(): Promise<View> {
     );
     const get = document.createElement("button");
     get.className = "small-btn";
-    get.textContent = "Get the list";
-    get.onclick = async () => {
-      get.disabled = true;
-      get.textContent = "Getting…";
-      try {
-        await refreshCompatibility();
-        store.setView("updates");
-      } catch {
-        get.textContent = "Couldn't get it";
-        get.disabled = false;
-      }
-    };
+    get.textContent = getting ? "Getting…" : failed ? "Couldn't get it. Try again" : "Get the list";
+    get.disabled = getting;
+    get.onclick = () => void getList();
     content.appendChild(get);
     return { title: "Game updates", subtitle: "No list yet", content };
   }

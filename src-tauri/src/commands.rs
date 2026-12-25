@@ -1565,12 +1565,7 @@ pub(crate) fn game_and_emulator(
     app: &AppHandle,
     title_id: &str,
 ) -> Result<(&'static dyn crate::backends::EmulatorBackend, Game), String> {
-    let game = Library::load(&library_path(app)?)
-        .games()
-        .iter()
-        .find(|game| game.title_id == title_id)
-        .cloned()
-        .ok_or("That game isn't in the library any more.")?;
+    let game = Library::load(&library_path(app)?).find(title_id)?;
     let backend = crate::backends::for_console(game.console).ok_or("No emulator runs this game.")?;
     Ok((backend, game))
 }
@@ -2275,18 +2270,20 @@ fn note_update(file: &Path, title_id: &str, version: String) -> Result<(), Strin
 }
 
 /// Whether the game has saved anything, the copies kept of its saves, and
-/// why Omoio didn't take one after it was last played, if it couldn't.
+/// why Omoio didn't take one after it was last played, if it couldn't. Fails
+/// rather than say there is nothing when that couldn't be found out.
 #[tauri::command]
 pub async fn game_saves(
     app: AppHandle,
     title_id: String,
-) -> Result<(bool, Vec<crate::saves::Backup>, Option<&'static str>), String> {
+) -> Result<crate::saves::Told, String> {
     off_the_window(move || {
+        let copies = crate::saves::list(&app, &title_id)?;
         let has_saves = game_and_emulator(&app, &title_id)
-            .is_ok_and(|(backend, game)| crate::saves::has_saves(&app, backend, &game));
-        (has_saves, crate::saves::list(&app, &title_id), crate::auto_saves::why_not(&title_id))
+            .map(|(backend, game)| crate::saves::has_saves(&app, backend, &game));
+        crate::saves::told(has_saves, copies, crate::auto_saves::why_not(&title_id))
     })
-    .await
+    .await?
 }
 
 /// The game's trophies, for its page. Off the window's thread, since a disc

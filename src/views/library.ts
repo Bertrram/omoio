@@ -37,6 +37,14 @@ function openGlButton(titleId: string): HTMLButtonElement {
   return button;
 }
 
+function closeButton(): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.className = "link-btn";
+  button.textContent = "Close";
+  button.onclick = () => store.setNotice(null);
+  return button;
+}
+
 /// Stops a game that is starting. The notice goes once it has stopped.
 function stopButton(title: string): HTMLButtonElement {
   const button = document.createElement("button");
@@ -239,9 +247,12 @@ function draw(): View {
   if (notice) {
     const banner = document.createElement("div");
     banner.className = "notice";
+    banner.setAttribute("role", "status");
     banner.textContent = notice;
     if (noticeOpenGl) banner.append(" ", openGlButton(noticeOpenGl));
+    // That one goes by itself once the game has started or stopped.
     if (noticeStop) banner.append(" ", stopButton(noticeStop));
+    else banner.append(" ", closeButton());
     content.appendChild(banner);
   }
 

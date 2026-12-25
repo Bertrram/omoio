@@ -203,6 +203,19 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       el.parentElement?.querySelectorAll(".bp-cat").forEach((each) => each.classList.toggle("on", each === el));
       fill();
     },
+    /// The players are read again under what is on show, which stays until
+    /// they have been.
+    padsChanged() {
+      const known = controllers;
+      if (!known) return;
+      void controllerView("").then(
+        (view) => {
+          known.view = view;
+          kit.redraw(screen);
+        },
+        () => {}
+      );
+    },
   };
 
   function fill(): void {
@@ -915,6 +928,8 @@ void onSavesCopied((titleId) => {
 
 export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
   let saves: [boolean, SaveBackup[], string | null] | null = null;
+  /// Why they couldn't be read, which is not the same as having none.
+  let unread = "";
   let afterPlay = false;
   let asked = false;
   let working = false;
@@ -925,6 +940,10 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
     first: () => "save:now",
     draw() {
       const { page, list } = listPage(game.title, "Saved games");
+      if (unread) {
+        list.append(row("save:again", "Try again", "", again, unread));
+        return page;
+      }
       if (!saves) {
         if (!asked) {
           asked = true;
@@ -1011,15 +1030,24 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
     },
   };
 
+  /// Goes back to "Reading…", or a second failure would look like a press
+  /// that did nothing.
+  function again(): void {
+    unread = "";
+    saves = null;
+    kit.redraw(screen);
+    void read();
+  }
+
   copiesShown = { titleId: game.title_id, read };
   async function read(): Promise<void> {
     try {
       const [found, settings] = await Promise.all([gameSaves(game.title_id), getSettings()]);
       saves = found;
       afterPlay = settings.copy_saves_after_play;
+      unread = "";
     } catch (err) {
-      kit.say(problem(err, "Couldn't read the saved games."));
-      saves = [false, [], null];
+      unread = problem(err, "Couldn't read the saved games.");
     }
     kit.redraw(screen);
   }

@@ -160,6 +160,19 @@ impl Library {
         &self.games
     }
 
+    /// The game with this id. A list that couldn't be opened says so, rather
+    /// than that the game is gone from it.
+    pub fn find(&self, title_id: &str) -> Result<Game, String> {
+        self.games.iter().find(|game| game.title_id == title_id).cloned().ok_or_else(|| {
+            if self.unopened {
+                "Omoio couldn't open your game list. Another program may be using it. Try again in a moment."
+            } else {
+                "That game isn't in the library any more."
+            }
+            .to_string()
+        })
+    }
+
     /// Re-importing a game the user already has replaces the entry instead of
     /// adding a second copy of it.
     pub fn upsert(&mut self, game: Game) {
@@ -782,6 +795,8 @@ mod tests {
 
         let (mut library, kept) = Library::load_keeping(&path);
         assert_eq!(kept, Some(Kept::Unopened));
+        assert!(library.find("BCES00141").unwrap_err().contains("couldn't open your game list"));
+        assert!(Library::default().find("BCES00141").unwrap_err().contains("isn't in the library"));
         library.upsert(game("BCES00141", "LittleBigPlanet"));
         assert!(library.save(&path).is_err());
         let edited = Library::edit(&path, |library| {

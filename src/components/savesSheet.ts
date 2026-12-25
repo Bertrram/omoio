@@ -107,7 +107,20 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       list.appendChild(said);
     }
 
-    const [hasSaves, backups, notTaken] = await gameSaves(titleId);
+    let found: Awaited<ReturnType<typeof gameSaves>>;
+    try {
+      found = await gameSaves(titleId);
+    } catch (err) {
+      backUp.disabled = true;
+      note.textContent = "Couldn't be read";
+      const again = document.createElement("button");
+      again.className = "btn";
+      again.textContent = "Try again";
+      again.onclick = () => void show();
+      list.append(message(typeof err === "string" ? err : "Couldn't read the saved games."), again);
+      return;
+    }
+    const [hasSaves, backups, notTaken] = found;
     backUp.disabled = !hasSaves;
     if (notTaken) list.append(message(notTaken));
 
