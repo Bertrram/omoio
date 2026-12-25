@@ -38,6 +38,12 @@ export function portalWords(): string {
   return working || went || (now?.text ?? "");
 }
 
+/// The same for a page, which has room for what else to know.
+export function portalWordsInFull(): string {
+  const words = portalWords();
+  return now?.more && words === now.text ? `${words} ${now.more}` : words;
+}
+
 /// What its button does now, or nothing where there is none.
 export function portalButtonLabel(): string {
   return now?.can && !working ? DOES[now.can] : "";
@@ -98,8 +104,8 @@ export function realPortalRow(): HTMLElement {
   made.right.append(press);
   const draw = () => {
     // The state first, unless something went wrong or is under way.
-    const words = portalWords();
-    hint.textContent = now && words === now.text ? `${now.short}. ${words}` : words;
+    const words = portalWordsInFull();
+    hint.textContent = now && portalWords() === now.text ? `${now.short}. ${words}` : words;
     const label = portalButtonLabel();
     press.hidden = !label;
     press.textContent = label;

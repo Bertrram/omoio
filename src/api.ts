@@ -213,8 +213,9 @@ export interface ImportWarning {
   console: Console;
   console_name: string;
   /// "Omoio's portal menu doesn't work in Skylanders SuperChargers on the
-  /// PS3, so you can't put figures on the portal." Said first. Empty when
-  /// the menu works or the game has no portal.
+  /// PS3, so you can only play it with a portal of your own, which hasn't
+  /// been tried yet." Said first. Empty when the menu works or the game has
+  /// no portal.
   portal: string;
   /// "RPCS3 rates it Ingame: it starts, but you may hit problems before the
   /// end." Empty when only the portal is warned about.
@@ -487,6 +488,8 @@ export interface RealPortal {
   /// The state in a few words, and what to know about it.
   short: string;
   text: string;
+  /// What else to know, for the pages. The card leaves it out.
+  more: string;
   /// What the button beside it does.
   can: "get-ready" | "put-back" | null;
 }

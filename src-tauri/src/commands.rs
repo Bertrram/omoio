@@ -957,7 +957,7 @@ fn has_own_portal(settings: &Settings, game: &Game) -> bool {
 
 /// Whether Omoio's own portal menu works in this game.
 pub(crate) fn has_portal_menu(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> bool {
-    !has_own_portal(&crate::own_portal::kept(app), game)
+    !crate::own_portal::in_use(app, backend.features(), game)
         && crate::core::figures::offers_portal_menu(backend.features(), game.console, &game.title)
 }
 
@@ -1332,18 +1332,23 @@ fn other_warning(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend
     if let Some(text) = backend.missing_file(game) {
         return Some(LaunchWarning { title: "Part of the game is missing", text });
     }
-    if backend.features().portal && crate::core::figures::is_skylanders(&game.title) {
-        let own = crate::own_portal::picked(app, &game.title_id);
-        if let Some((title, text)) = crate::real_portal::start_warning(game.console, own) {
-            return Some(LaunchWarning { title, text });
-        }
-    }
     // Player 1 is then the one controller Omoio plays for both.
-    if crate::coop::takes_turns(app, &game.title_id) {
-        return None;
+    let pad = if crate::coop::takes_turns(app, &game.title_id) {
+        None
+    } else {
+        crate::controllers::launch_warning(app, backend, &game.title_id)
+    };
+    both_asked(crate::own_portal::start_warning(app, backend, game), pad)
+}
+
+/// One question for the portal and player 1, since Start anyway starts the
+/// game without another.
+fn both_asked(portal: Option<(&'static str, String)>, pad: Option<String>) -> Option<LaunchWarning> {
+    match (portal, pad) {
+        (Some((title, text)), Some(pad)) => Some(LaunchWarning { title, text: format!("{text} {pad}") }),
+        (Some((title, text)), None) => Some(LaunchWarning { title, text }),
+        (None, pad) => pad.map(|text| LaunchWarning { title: "No controller for player 1", text }),
     }
-    crate::controllers::launch_warning(app, backend, &game.title_id)
-        .map(|text| LaunchWarning { title: "No controller for player 1", text })
 }
 
 /// The game Omoio was started for, by a shortcut or the command line, handed
@@ -1591,7 +1596,7 @@ impl crate::start_game::Steps for ToStart<'_> {
     type Started = crate::process_watch::Launched;
 
     fn prepare(&mut self) -> Result<(), String> {
-        crate::own_portal::starting(self.app, &self.game.title_id);
+        crate::own_portal::starting(self.app, self.backend.features(), self.game);
         self.backend.prepare(self.app, self.game)
     }
 
@@ -4023,6 +4028,17 @@ mod tests {
         let alone = with_left_open(Some("Cemu"), None).unwrap().text;
         assert!(alone.starts_with("Cemu is still open") && alone.contains("not saved there is lost") && alone.contains("an install stops"));
         assert_eq!(with_left_open(Some("Cemu"), missing()).unwrap().text, format!("{alone} A file is gone."));
+    }
+
+    #[test]
+    fn a_missing_controller_is_said_beside_the_portal() {
+        let portal = || Some(("Your own portal is plugged in", "Unplug it.".to_string()));
+        let pad = || Some("Nobody answers.".to_string());
+        let both = both_asked(portal(), pad()).unwrap();
+        assert_eq!((both.title, both.text.as_str()), ("Your own portal is plugged in", "Unplug it. Nobody answers."));
+        assert_eq!(both_asked(None, pad()).unwrap().title, "No controller for player 1");
+        assert_eq!(both_asked(portal(), None).unwrap().text, "Unplug it.");
+        assert!(both_asked(None, None).is_none());
     }
 
     #[test]

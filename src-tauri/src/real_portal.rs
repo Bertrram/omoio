@@ -34,7 +34,6 @@ use windows::Win32::Devices::Properties::{
 };
 use windows::Win32::Foundation::{DEVPROPKEY, ERROR_DEVICE_INSTALL_BLOCKED, HWND};
 
-use crate::core::console::Console;
 use crate::omoio_log;
 use crate::signed::{self, NotStarted};
 
@@ -516,6 +515,8 @@ pub struct RealPortal {
     /// The state in a few words, and what to know about it.
     pub short: &'static str,
     pub text: String,
+    /// What else to know, for the pages. The card leaves it out.
+    pub more: String,
     pub can: Option<Can>,
 }
 
@@ -554,15 +555,8 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
         State::Ready => (
             "Ready",
             format!(
-                "A game that takes this portal plays with it when Portal is set to My own portal in its settings. \
-                 Switch a wireless one on first. In another USB port it has to be made ready again.{} {UNTRIED}",
-                // Another program's driver is that program's to take away.
-                if can == Some(Can::PutBack) {
-                    " Other programs may not find it until you put Windows' driver back, so do that before you remove \
-                     Omoio."
-                } else {
-                    ""
-                }
+                "Choose My own portal under Portal in the settings of each game you want to play with it. Unplug it to \
+                 use Omoio's portal menu. {UNTRIED}"
             ),
         ),
         State::NotAllReady => (
@@ -582,7 +576,16 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
         ),
         State::GameRuns => ("Not checked", "Omoio looks for your portal when no game is running.".to_string()),
     };
-    RealPortal { state, short, text, can }
+    let more = match (state, can) {
+        (State::Ready, Some(Can::PutBack)) => {
+            "Switch a wireless portal on first. In another USB port it has to be made ready again. Other programs may \
+             not find it until you put Windows' driver back, so do that before you remove Omoio."
+        }
+        // Another program's driver is that program's to take away.
+        (State::Ready, _) => "Switch a wireless portal on first. In another USB port it has to be made ready again.",
+        _ => "",
+    };
+    RealPortal { state, short, text, more: more.to_string(), can }
 }
 
 fn look() -> (State, Option<Can>) {
@@ -595,41 +598,75 @@ pub fn real_portal(app: AppHandle) -> RealPortal {
     told(if app.state::<crate::session::Session>().playing().is_some() { (State::GameRuns, None) } else { look() })
 }
 
-/// What to ask before a Skylanders game starts, title and words: its portal
-/// isn't there, or another one is that the game would take in place of
-/// Omoio's. A game's page shows the words alone. `own` is a game set to the player's own portal.
-pub fn start_warning(console: Console, own: bool) -> Option<(&'static str, String)> {
-    warning(console, own, look().0)
+/// Whether a portal is plugged in that an emulator would take, on whatever
+/// driver.
+pub fn is_plugged_in() -> bool {
+    !portals(&usb_devices(Which::PluggedIn)).is_empty()
 }
 
-fn warning(console: Console, own: bool, state: State) -> Option<(&'static str, String)> {
-    let (title, text) = match (own, state) {
-        (true, State::NotPluggedIn) => (
+/// What a start has to do with a portal of the player's (own_portal.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// The game is set to it.
+    SetToIt,
+    /// The game takes it in place of Omoio's, if it is plugged in.
+    TakesIt,
+    /// The game takes it, and has no portal menu to lose.
+    NeedsIt,
+    /// Dolphin keeps it from the game until it is chosen, and the player
+    /// seems to want it.
+    LeavesIt,
+}
+
+/// What to ask before a Skylanders game starts, title and words: its portal
+/// isn't there, or another one is than the game would use. A game's page
+/// shows the words alone.
+pub fn start_warning(start: Start) -> Option<(&'static str, String)> {
+    warning(start, look().0)
+}
+
+fn warning(start: Start, state: State) -> Option<(&'static str, String)> {
+    use Start::*;
+    let (title, text) = match (start, state) {
+        (SetToIt, State::NotPluggedIn) => (
             "Your portal isn't plugged in",
             "This game is set to your own portal. Plug it in first, or change Portal in this game's settings.",
         ),
-        (true, State::NeedsGettingReady) => (
+        (SetToIt, State::NeedsGettingReady) => (
             "Your portal needs getting ready",
             "This game is set to your own portal, and it can't use it yet. Get it ready under Portal in this game's \
              settings first.",
         ),
-        (true, State::NotAllReady) => (
+        (SetToIt, State::NotAllReady) => (
             "More than one portal is plugged in",
             "This game is set to your own portal, and one of those plugged in isn't ready. Leave in only the one you \
              play with.",
         ),
-        (true, State::Replug) => (
+        (SetToIt, State::Replug) => (
             "Your portal isn't ready",
             "This game is set to your own portal. Unplug it and plug it in again first. If that doesn't help, restart \
              the PC.",
         ),
-        (true, State::WrongKind) => (
+        (SetToIt, State::WrongKind) => (
             "This portal won't work",
             "This game is set to your own portal, and the one plugged in is a kind it can't use. Plug in one for \
              PlayStation, Wii or Wii U, or change Portal in this game's settings.",
         ),
-        // Dolphin takes only a portal it is told to (own_portal.rs).
-        (false, State::NeedsGettingReady | State::Ready | State::NotAllReady | State::Replug) if console != Console::Wii => (
+        (NeedsIt, State::NeedsGettingReady) => (
+            "Your portal needs getting ready",
+            "This game can't use your own portal yet. Get it ready under Portal in this game's settings first.",
+        ),
+        (TakesIt, State::NeedsGettingReady) => (
+            "Your own portal is plugged in",
+            "Your own portal is plugged in, so the portal menu won't work. Unplug it to use the menu. To play with \
+             your own, get it ready and choose My own portal, both in this game's settings.",
+        ),
+        (LeavesIt, State::NeedsGettingReady | State::Ready | State::NotAllReady | State::Replug) => (
+            "Your own portal is plugged in",
+            "Your own portal is plugged in, but this game is set to Omoio's. To play with your own, choose My own \
+             portal under Portal in this game's settings.",
+        ),
+        (TakesIt, State::Ready | State::NotAllReady | State::Replug) => (
             "Your own portal is plugged in",
             "Your own portal is plugged in, and this game takes it in place of Omoio's, so the portal menu won't work. \
              Unplug it, or choose My own portal under Portal in this game's settings.",
@@ -890,21 +927,28 @@ mod tests {
     #[test]
     fn a_start_is_only_held_up_when_the_game_would_get_the_wrong_portal() {
         use State::*;
-        let title = |console, own, state| warning(console, own, state).map(|(title, _)| title);
+        use Start::*;
+        let title = |start, state| warning(start, state).map(|(title, _)| title);
         for state in [NotPluggedIn, NeedsGettingReady, NotAllReady, Replug, WrongKind] {
-            assert!(title(Console::Wii, true, state).is_some(), "{state:?}");
+            assert!(title(SetToIt, state).is_some(), "{state:?}");
         }
-        assert_eq!(title(Console::Ps3, true, Ready), None);
+        assert_eq!(title(SetToIt, Ready), None);
         for state in [NeedsGettingReady, Ready, NotAllReady, Replug] {
-            assert_eq!(title(Console::WiiU, false, state), Some("Your own portal is plugged in"));
-            assert_eq!(title(Console::Wii, false, state), None, "Dolphin leaves it alone");
+            assert_eq!(title(TakesIt, state), Some("Your own portal is plugged in"));
+            assert_eq!(title(LeavesIt, state), Some("Your own portal is plugged in"));
         }
-        assert_eq!(title(Console::Ps3, false, NotPluggedIn), None);
-        assert_eq!(title(Console::Ps3, false, WrongKind), None);
+        assert_eq!(title(NeedsIt, Ready), None, "the right one, with no menu to lose");
+        assert_eq!(title(NeedsIt, NeedsGettingReady), Some("Your portal needs getting ready"));
+        for start in [TakesIt, NeedsIt, LeavesIt] {
+            assert_eq!(title(start, NotPluggedIn), None);
+            assert_eq!(title(start, WrongKind), None);
+        }
+        // Else choosing it leads to a second question.
+        assert!(warning(TakesIt, NeedsGettingReady).unwrap().1.contains("get it ready"));
         // The game's page leaves the title out.
         for state in [NotPluggedIn, NeedsGettingReady, Ready, NotAllReady, Replug, WrongKind] {
-            let own = state != Ready;
-            assert!(warning(Console::Ps3, own, state).unwrap().1.contains("our own portal"), "{state:?}");
+            let start = if state == Ready { TakesIt } else { SetToIt };
+            assert!(warning(start, state).unwrap().1.contains("our own portal"), "{state:?}");
         }
     }
 
@@ -913,8 +957,9 @@ mod tests {
         use State::*;
         for state in [NotPluggedIn, NeedsGettingReady, Ready, NotAllReady, Replug, WrongKind, GameRuns] {
             let said = told((state, None));
-            for words in [said.short, &said.text] {
-                assert!(!words.is_empty() && !words.contains(['\u{2014}', '!', '\n']) && !words.contains("  "), "{words}");
+            assert!(!said.short.is_empty() && !said.text.is_empty());
+            for words in [said.short, &said.text, &said.more] {
+                assert!(!words.contains(['\u{2014}', '!', '\n']) && !words.contains("  "), "{words}");
                 assert!(!words.contains("Zadig") && !words.contains("WinUSB"), "{words}");
             }
         }
@@ -925,8 +970,8 @@ mod tests {
         for words in ["Windows asks for permission", "publisher is unknown", "Other programs may not find it"] {
             assert!(asks.contains(words), "{words}");
         }
-        assert!(told((Ready, Some(Can::PutBack))).text.contains("before you remove Omoio"));
-        assert!(!told((Ready, None)).text.contains("driver"), "not Omoio's to put back");
+        assert!(told((Ready, Some(Can::PutBack))).more.contains("before you remove Omoio"));
+        assert!(!told((Ready, None)).more.contains("driver"), "not Omoio's to put back");
         assert!(told((WrongKind, None)).text.contains("Xbox"));
     }
 

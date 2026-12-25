@@ -66,7 +66,7 @@ import {
   PORTAL_NAME,
   portalButtonLabel,
   portalNow,
-  portalWords,
+  portalWordsInFull,
 } from "../components/realPortal";
 import { aboutCopies, aboutStartingOver, copiedWhen } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
@@ -530,7 +530,7 @@ function portalRow(kit: Kit, screen: Screen): HTMLElement {
             run: () => void changePortal(),
           })
       : undefined,
-    portalWords()
+    portalWordsInFull()
   );
   if (label) line.dataset.hint = label;
   onPortalChange(line, () => kit.redraw(screen));

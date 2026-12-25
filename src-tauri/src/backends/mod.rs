@@ -258,6 +258,12 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// Whether the player told the emulator itself to hand games a real
+    /// Skylanders portal. False where it needs no telling.
+    fn lists_real_portal(&self, _app: &AppHandle) -> bool {
+        false
+    }
+
     /// The graphics it prepared for `game`, which it makes again when they
     /// are gone. Never what it takes minutes to make again, what every game
     /// shares, or a save.

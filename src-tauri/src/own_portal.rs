@@ -27,8 +27,10 @@ use crate::core::figures::{self, game_from_title, is_skylanders, one_player_note
 use crate::core::game_settings::{Chosen, GameSettings, Setting};
 use crate::core::library::Game;
 use crate::core::settings::Settings;
-use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::AppHandle;
+use crate::real_portal::{self, Start};
+use crate::session::Session;
+use std::sync::{Mutex, PoisonError};
+use tauri::{AppHandle, Manager};
 
 /// `OWN_PORTAL` in api.ts is the same key.
 const KEY: &str = "Controls\nPortal";
@@ -39,15 +41,19 @@ const CHOICES: [&str; 2] = ["Omoio's portal", OWN];
 pub const NOTE: &str =
     "This game uses your own portal, so the portal menu is off. Put your figures on the portal, or change Portal in this game's settings.";
 
+/// The same for a game set to Omoio's portal that took the player's own.
+const TOOK_IT: &str =
+    "Your own portal was plugged in when this game started, so the game uses that one and the portal menu is off. To use the menu, quit the game, unplug the portal and start the game again.";
+
 /// `NOTE` on the game's page, with who can play it where that isn't everyone.
 pub fn page_note(console: Console, title: &str) -> String {
     one_player_note(console, title).map_or(NOTE.to_string(), |alone| format!("{NOTE} {alone}"))
 }
 
-/// Whether the running game was started on the player's own portal. The
-/// choice can change while a game runs, and the emulator read it as it
-/// started.
-static IN_THIS_GAME: AtomicBool = AtomicBool::new(false);
+/// What the menu's key says when the running game was started on the player's
+/// own portal, and `None` when it wasn't. The choice can change while a game
+/// runs, and the emulator read it as it started.
+static IN_THIS_GAME: Mutex<Option<&str>> = Mutex::new(None);
 
 fn offered(features: Features, game: &Game) -> bool {
     features.portal && is_skylanders(&game.title)
@@ -105,13 +111,74 @@ pub fn picks(settings: &Settings, title_id: &str) -> bool {
     settings.portals.get(title_id).is_some_and(|choice| choice == OWN)
 }
 
-/// Notes down, as a game starts, which portal it is on.
-pub fn starting(app: &AppHandle, title_id: &str) {
-    IN_THIS_GAME.store(picked(app, title_id), Ordering::Relaxed);
+/// Whether the portal menu opens in this game. It does in a disc image known
+/// only as Skylanders too (`figures::menu_note`).
+fn has_menu(features: Features, game: &Game) -> bool {
+    offered(features, game) && figures::menu_note(features, game.console, &game.title).is_none()
 }
 
-pub fn in_this_game() -> bool {
-    IN_THIS_GAME.load(Ordering::Relaxed)
+/// RPCS3 and Cemu take a real portal that is plugged in, whatever is chosen.
+fn takes_what_is_there(console: Console) -> bool {
+    matches!(console, Console::Ps3 | Console::WiiU)
+}
+
+/// What a start has to do with the player's own portal, for the question
+/// before it. `listed` is whether the emulator's own settings have it. A
+/// player who chose Omoio's portal in Dolphin isn't asked again.
+fn start(console: Console, own: bool, chose: bool, menu: bool, listed: bool) -> Option<Start> {
+    match (own, takes_what_is_there(console), menu) {
+        (true, ..) => Some(Start::SetToIt),
+        (false, true, true) => Some(Start::TakesIt),
+        (false, true, false) => Some(Start::NeedsIt),
+        (false, false, _) => (!chose && (!menu || listed)).then_some(Start::LeavesIt),
+    }
+}
+
+/// What to ask before this game starts, title and words.
+pub fn start_warning(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> Option<(&'static str, String)> {
+    let features = backend.features();
+    if !offered(features, game) {
+        return None;
+    }
+    let settings = kept(app);
+    let chose = settings.portals.contains_key(&game.title_id);
+    let own = picks(&settings, &game.title_id);
+    let start = start(game.console, own, chose, has_menu(features, game), backend.lists_real_portal(app))?;
+    real_portal::start_warning(start)
+}
+
+/// Whether the emulator would give this game the player's own portal where
+/// Omoio's was meant.
+fn takes_over(features: Features, game: &Game) -> bool {
+    takes_what_is_there(game.console) && has_menu(features, game) && real_portal::is_plugged_in()
+}
+
+/// Notes down, as a game starts, which portal it is on.
+pub fn starting(app: &AppHandle, features: Features, game: &Game) {
+    let note = if picked(app, &game.title_id) {
+        Some(NOTE)
+    } else {
+        takes_over(features, game).then_some(TOOK_IT)
+    };
+    *IN_THIS_GAME.lock().unwrap_or_else(PoisonError::into_inner) = note;
+}
+
+/// What to say in place of the menu, in a game on the player's own portal.
+pub fn note_in_this_game() -> Option<&'static str> {
+    *IN_THIS_GAME.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the game runs on the player's own portal. `None` while it doesn't
+/// run.
+pub fn runs_on_it(app: &AppHandle, title_id: &str) -> Option<bool> {
+    let runs = app.state::<Session>().playing().is_some_and(|playing| playing.title_id == title_id);
+    runs.then(|| note_in_this_game().is_some())
+}
+
+/// Whether the game is on the player's own portal, or would be if it was
+/// started now.
+pub fn in_use(app: &AppHandle, features: Features, game: &Game) -> bool {
+    runs_on_it(app, &game.title_id).unwrap_or_else(|| picked(app, &game.title_id) || takes_over(features, game))
 }
 
 /// Adds the choice to what the game's emulator offers.
@@ -164,6 +231,22 @@ mod tests {
         settings.portals.insert("BLES05678".to_string(), CHOICES[0].to_string());
         assert!(picks(&settings, "BLES01234"));
         assert!(!picks(&settings, "BLES05678") && !picks(&settings, "BLES09999"));
+    }
+
+    #[test]
+    fn a_start_has_to_do_with_the_players_portal_where_the_game_would_meet_it() {
+        for console in [Console::Ps3, Console::WiiU, Console::Wii] {
+            assert_eq!(start(console, true, true, true, false), Some(Start::SetToIt));
+        }
+        // Chosen or not, RPCS3 and Cemu take it.
+        for chose in [true, false] {
+            assert_eq!(start(Console::WiiU, false, chose, true, false), Some(Start::TakesIt));
+            assert_eq!(start(Console::Ps3, false, chose, false, false), Some(Start::NeedsIt));
+        }
+        assert_eq!(start(Console::Wii, false, false, true, false), None, "Dolphin leaves it alone");
+        assert_eq!(start(Console::Wii, false, false, true, true), Some(Start::LeavesIt), "set up in Dolphin before");
+        assert_eq!(start(Console::Wii, false, false, false, false), Some(Start::LeavesIt), "no menu to play with");
+        assert_eq!(start(Console::Wii, false, true, true, true), None, "Omoio's was chosen");
     }
 
     #[test]

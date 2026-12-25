@@ -242,6 +242,12 @@ fn language_args(console: Console, game_language: Option<&str>) -> Vec<String> {
 /// The real portal's USB id as Dolphin lists a device to pass through.
 const REAL_PORTAL: &str = "1430:0150";
 
+/// The devices the player lists in Dolphin to pass through.
+fn passed_through(dolphin_ini: &str) -> Vec<String> {
+    let listed = ini::get(dolphin_ini, "USBPassthrough", "Devices").unwrap_or_default();
+    listed.split(',').map(str::trim).filter(|device| !device.is_empty()).map(str::to_string).collect()
+}
+
 /// Dolphin's arguments that let a Skylanders game have the real portal, or
 /// keep it out where Omoio's is used, since Dolphin would hand it both. Any
 /// other device the user passes through stays: `[USBPassthrough] Devices`,
@@ -251,15 +257,14 @@ const REAL_PORTAL: &str = "1430:0150";
 /// 2026). For this run alone, as `controllers::gamecube_ports_off` says, so
 /// the user's own list never changes.
 fn own_portal_args(dolphin_ini: &str, own: bool) -> Vec<String> {
-    let listed = ini::get(dolphin_ini, "USBPassthrough", "Devices").unwrap_or_default();
-    let mut devices: Vec<&str> = listed.split(',').map(str::trim).filter(|device| !device.is_empty()).collect();
-    if devices.contains(&REAL_PORTAL) == own {
+    let mut devices = passed_through(dolphin_ini);
+    if devices.iter().any(|device| device == REAL_PORTAL) == own {
         return Vec::new();
     }
     if own {
-        devices.push(REAL_PORTAL);
+        devices.push(REAL_PORTAL.to_string());
     } else {
-        devices.retain(|device| *device != REAL_PORTAL);
+        devices.retain(|device| device != REAL_PORTAL);
     }
     vec!["--config".to_string(), format!("Dolphin.USBPassthrough.Devices={}", devices.join(","))]
 }
@@ -454,6 +459,13 @@ impl super::EmulatorBackend for Dolphin {
 
     fn missing_file(&self, game: &Game) -> Option<String> {
         disc::missing_file(&game.path)
+    }
+
+    fn lists_real_portal(&self, app: &AppHandle) -> bool {
+        install::user_dir(app)
+            .ok()
+            .and_then(|user| ini::read(&user.join("Config").join("Dolphin.ini")).ok())
+            .is_some_and(|text| passed_through(&text).iter().any(|device| device == REAL_PORTAL))
     }
 
     fn prepared_graphics(&self, app: &AppHandle, game: &Game) -> Prepared {

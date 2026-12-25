@@ -17,6 +17,7 @@ use crate::core::figure_data;
 use crate::core::figures::{self, half, Character, Element, Game, Half};
 use crate::core::roster;
 use crate::core::runs::{self, Action, Member, Mode, Picks, PlayedIn, Run, RunView, Setup, State};
+use crate::own_portal;
 use crate::portal_lock;
 use crate::portal_menu;
 use crate::session::Session;
@@ -227,6 +228,11 @@ pub async fn game_modes(app: AppHandle, title_id: String) -> Result<Modes, Strin
         let (backend, game) = game_and_emulator(&app, &title_id)?;
         let offered = figures::offers_portal_menu(backend.features(), game.console, &game.title)
             && figures::has_game_modes(game.console, &game.title);
+        // A mode needs the portal menu. One that is on waits, untouched,
+        // until the game is on Omoio's portal again.
+        if own_portal::runs_on_it(&app, &title_id).unwrap_or_else(|| own_portal::picked(&app, &title_id)) {
+            return Ok(Modes { offered: false, on: None, paused: None });
+        }
         let _held = hold(&FILES);
         let runs = dir(&app)?;
         let all = all(&runs);
@@ -976,8 +982,13 @@ const TRY_AGAIN: Duration = Duration::from_secs(3 * 60);
 /// While a Skylanders game runs, counts the time of the run that is on in it
 /// and brings someone new when a Surprise with a timer says so. The portal
 /// starts and ends empty, which the run is told without anybody counting as
-/// taken off.
+/// taken off. On the player's own portal nothing of the run is in the game,
+/// so it waits, and a mode picked before the start is forgotten.
 pub fn watch(app: AppHandle, pid: u32) {
+    if own_portal::note_in_this_game().is_some() {
+        *hold(&ASKED) = None;
+        return;
+    }
     let Ok((playing, _)) = playing(&app) else { return };
     let Ok(runs) = dir(&app) else { return };
     let title_id = playing.title_id;
