@@ -140,8 +140,8 @@ let pressPlay: () => Promise<void> = async () => {};
 /// shortcut, so it goes through the same questions. With a game mode on, the
 /// player says first which way to play, since a shortcut can't.
 export async function playSelected(): Promise<void> {
-  const { selected } = store.get();
-  const on = selected && (await gameModes(selected).catch(() => null))?.on;
+  const game = gameOnPage(store.get());
+  const on = game?.set_up && game.available && (await gameModes(game.title_id).catch(() => null))?.on;
   if (!on) return pressPlay();
   const asks = document.createElement("span");
   asks.dataset.startWaits = "";

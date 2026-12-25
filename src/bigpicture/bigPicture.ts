@@ -50,7 +50,7 @@ import { rawgCredit } from "../components/rawgCredit";
 import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
 import { friendScreen, type FriendAround } from "./friend";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
-import { whileStarting } from "../starts";
+import { isStarting, whileStarting } from "../starts";
 import { PAUSES_THE_OTHER } from "../components/modesSheet";
 import { MODE_KEEPS, MODES } from "../modes/names";
 import { store } from "../state";
@@ -393,7 +393,8 @@ export function sayOverBigPicture(text: string): void {
   void Promise.resolve(arriving).then(() => say(text));
 }
 
-async function play(game: Game): Promise<void> {
+/// `launch` starts it another way than Play does.
+async function play(game: Game, launch?: () => Promise<void>): Promise<void> {
   const { playing } = store.get();
   if (playing?.title_id === game.title_id) return resume();
   if (!playable(game)) return;
@@ -402,11 +403,11 @@ async function play(game: Game): Promise<void> {
       title: `Quit ${playing.title}?`,
       text: `${game.title} starts in its place. Anything not saved in ${playing.title} is lost.`,
       confirm: "Quit and play",
-      run: () => void start(game),
+      run: () => void start(game, launch),
     });
     return;
   }
-  await start(game);
+  await start(game, launch);
 }
 
 /// How a toy game is played without its toys: before the first one of each
@@ -510,6 +511,8 @@ async function begin(game: Game, launch = () => launchGame(game.title_id)): Prom
     starting = null;
     stopping = false;
     drawStarting();
+    // Its game mode can have been left or gone back to on the way.
+    render(false);
     if (err === "cancelled") return;
     say(typeof err === "string" ? err : "Couldn't start this game.");
   }
@@ -564,7 +567,7 @@ async function readMenuFace(): Promise<void> {
 
 const aroundFriend: FriendAround = {
   menuFace: () => menuFace,
-  start: (game) => void askWhichWay(game, () => void start(game, coopStartGame)),
+  start: (game) => void askWhichWay(game, coopStartGame, (launch) => void start(game, launch)),
   resume: () => void resume(),
 };
 
@@ -610,31 +613,36 @@ async function openModes(game: Game): Promise<void> {
   }
 }
 
-/// Leaves the game mode that is on, or goes back to the one left last, and
-/// then does `run`.
-async function switchMode(game: Game, on: boolean, run: () => void): Promise<void> {
-  try {
-    await setModeOn(game.title_id, on);
-  } catch (err) {
-    return say(typeof err === "string" ? err : "Couldn't change the game mode. Try again.");
-  }
-  render(false);
-  run();
+/// Goes back to the game over the portal menu, which asks how to leave the
+/// mode and takes its figures off.
+async function leaveMode(game: Game): Promise<void> {
+  await resume();
+  await startModes(game.title_id, null, true).catch((err: unknown) => say(typeof err === "string" ? err : "Couldn't open the portal menu."));
 }
 
-/// Does `run`, which starts the game from somewhere its page doesn't show,
-/// once the player has said whether the game mode that is on goes with it.
-async function askWhichWay(game: Game, run: () => void): Promise<void> {
-  const { on } = await gameModes(game.title_id).catch(() => ({ on: null }));
-  if (!on || store.get().playing?.title_id === game.title_id) return run();
+/// `launch` without the game mode that is on, or with the one left last. It
+/// is switched only as the game starts, so a question answered with Cancel
+/// changes nothing.
+function switching(game: Game, on: boolean, launch = () => launchGame(game.title_id)): () => Promise<void> {
+  return async () => {
+    await setModeOn(game.title_id, on);
+    await launch();
+  };
+}
+
+/// Begins a start from somewhere the game's page doesn't show, once the
+/// player has said whether the game mode that is on goes with it.
+async function askWhichWay(game: Game, launch: (() => Promise<void>) | undefined, run: (launch?: () => Promise<void>) => void): Promise<void> {
+  const { on } = playable(game) ? await gameModes(game.title_id).catch(() => ({ on: null })) : { on: null };
+  if (!on || store.get().playing?.title_id === game.title_id) return run(launch);
   ask({
     title: `Go on with ${on.title}?`,
     text: `${game.title} starts in the game mode ${on.title}. ${MODE_KEEPS}`,
     confirm: `Play ${on.title}`,
-    other: { label: "Play normally", run: () => void switchMode(game, false, run) },
+    other: { label: "Play normally", run: () => run(switching(game, false, launch)) },
     starts: true,
     goesOn: true,
-    run,
+    run: () => run(launch),
   });
 }
 
@@ -1334,9 +1342,9 @@ function gamePage(titleId: string, section: Section): Screen {
       if (game.set_up && game.size_bytes > 0) meta.append(h("span", "bp-mono", sizeText(game.size_bytes)));
 
       const actions = h("div", "bp-page-actions");
-      const primary = navButton("bp-btn primary big", "game:primary", () =>
-        running ? void resume() : void play(game)
-      );
+      // Another press while the first one gets the game going is nothing.
+      const starts = (launch?: () => Promise<void>) => void (isStarting() || play(game, launch));
+      const primary = navButton("bp-btn primary big", "game:primary", () => (running ? void resume() : starts()));
       primary.dataset.game = titleId;
       const { on } = modes;
       const goes = running ? "Resume" : on ? `Play ${on.title}` : "Play";
@@ -1353,6 +1361,12 @@ function gamePage(titleId: string, section: Section): Screen {
           primary.setAttribute("aria-disabled", "true");
         }
         actions.append(quit);
+        if (on) {
+          const leave = navButton("bp-btn big", "game:leave", () => void leaveMode(game));
+          leave.dataset.game = titleId;
+          leave.textContent = `Leave ${on.title}`;
+          actions.append(leave);
+        }
       }
 
       // The game mode it starts in, and the way round it. Read again each time
@@ -1368,7 +1382,7 @@ function gamePage(titleId: string, section: Section): Screen {
       }
       const mode = on ?? (running ? null : modes.paused);
       if (mode && !running) {
-        const other = navButton("bp-btn big", "game:mode", () => void switchMode(game, !on, () => void play(game)));
+        const other = navButton("bp-btn big", on ? "game:normally" : "game:mode", () => starts(switching(game, !on)));
         other.dataset.game = titleId;
         other.textContent = on ? "Play normally" : `Play ${mode.title}`;
         actions.append(other);
@@ -1504,10 +1518,10 @@ function gamePage(titleId: string, section: Section): Screen {
             "p",
             "bp-page-note bp-page-mode",
             running
-              ? `${mode.title} is on. Leave it in the portal menu, under Game modes.`
+              ? `${mode.title} is on. To leave it, the portal menu opens over the game and takes its Skylanders off.`
               : on
-                ? `Starts in the game mode ${mode.title}, ${mode.count}. ${MODE_KEEPS}`
-                : `${mode.title} is paused, ${mode.count}. Play starts the game normally.`,
+                ? `Starts in the game mode ${mode.title}. ${MODE_KEEPS}`
+                : `${mode.title} is paused. Play starts the game normally.`,
           ),
         );
       }
@@ -1600,7 +1614,7 @@ export async function playAsked(titleId: string | null, problem: string): Promis
   if (modal) modal.cancel();
   if (menuOpen) closeMenu();
   openGame(titleId);
-  await askWhichWay(game, () => void play(game));
+  await askWhichWay(game, undefined, (launch) => void play(game, launch));
 }
 
 /// Set while Big Picture is coming up.

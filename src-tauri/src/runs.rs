@@ -209,14 +209,16 @@ pub struct Modes {
 
 /// Which run the game `title_id` starts in, or else the one left last in it.
 fn on_or_paused(runs: &Path, title_id: &str) -> (Option<Run>, Option<Run>) {
-    let going = || all(runs).into_iter().filter(|run| runs::view(run).ended.is_none());
-    if let Some(on) = going().find(|run| run.on_in.as_deref() == Some(title_id)) {
-        return (Some(on), None);
+    let goes_on = |run: &Run| runs::view(run).ended.is_none();
+    let all = all(runs);
+    if let Some(on) = all.iter().find(|&run| run.on_in.as_deref() == Some(title_id) && goes_on(run)) {
+        return (Some(on.clone()), None);
     }
     // Leaving one writes its file, so the newest file is the one left last.
+    // When that one is over, an older one isn't brought up in its place.
     let left_at = |run: &Run| std::fs::metadata(runs.join(&run.id).join(FILE)).and_then(|file| file.modified()).ok();
-    let here = going().filter(|run| run.on_in.is_none() && run.games.last().is_some_and(|played| played.title_id == title_id));
-    (None, here.max_by_key(left_at))
+    let here = all.into_iter().filter(|run| run.games.last().is_some_and(|played| played.title_id == title_id));
+    (None, here.max_by_key(left_at).filter(goes_on))
 }
 
 #[tauri::command]
@@ -270,6 +272,8 @@ fn switch(runs: &Path, title_id: &str, on: bool) -> Result<(), String> {
 struct Asked {
     title_id: String,
     mode: Option<Mode>,
+    /// Asked about leaving the run that is on.
+    leave: bool,
     at: Instant,
     opened: bool,
 }
@@ -281,14 +285,15 @@ static ASKED: Mutex<Option<Asked>> = Mutex::new(None);
 /// the menu mustn't open by itself another day.
 const ASKED_FOR: Duration = Duration::from_secs(10 * 60);
 
-/// Opens the menu at `mode`, or at the run that is on, when the game runs.
+/// Opens the menu at `mode`, or at the run that is on, when the game runs, and
+/// with `leave` at the question about leaving that run.
 /// `false` when it doesn't: the page starts it, and the menu opens by itself
 /// once the game's window is up.
 #[tauri::command]
-pub async fn start_modes(app: AppHandle, title_id: String, mode: Option<Mode>) -> Result<bool, String> {
+pub async fn start_modes(app: AppHandle, title_id: String, mode: Option<Mode>, leave: bool) -> Result<bool, String> {
     aside(move || {
         let runs_now = app.state::<Session>().playing().is_some_and(|playing| playing.title_id == title_id);
-        *hold(&ASKED) = Some(Asked { title_id, mode, at: Instant::now(), opened: runs_now });
+        *hold(&ASKED) = Some(Asked { title_id, mode, leave, at: Instant::now(), opened: runs_now });
         if runs_now {
             portal_menu::open_by_button(&app)?;
         }
@@ -313,13 +318,14 @@ pub fn opened_for() {
 #[derive(Serialize)]
 pub struct Opening {
     mode: Option<Mode>,
+    leave: bool,
 }
 
 #[tauri::command]
 pub fn modes_opening(app: AppHandle) -> Option<Opening> {
     let playing = app.state::<Session>().playing()?;
     let asked = hold(&ASKED).take()?;
-    (asked.title_id == playing.title_id && asked.at.elapsed() < ASKED_FOR).then_some(Opening { mode: asked.mode })
+    (asked.title_id == playing.title_id && asked.at.elapsed() < ASKED_FOR).then_some(Opening { mode: asked.mode, leave: asked.leave })
 }
 
 /// The game whose Skylanders a new run in the running game can draw: its
@@ -1104,7 +1110,7 @@ mod tests {
 
     #[test]
     fn a_mode_picked_on_a_page_waits_until_the_menu_opens_for_it() {
-        *hold(&ASKED) = Some(Asked { title_id: "BLES01689".into(), mode: None, at: Instant::now(), opened: false });
+        *hold(&ASKED) = Some(Asked { title_id: "BLES01689".into(), mode: None, leave: false, at: Instant::now(), opened: false });
         assert!(!asked_for("BLES01272"), "another game");
         assert!(asked_for("BLES01689"));
         assert!(asked_for("BLES01689"), "still waiting, as the player may be in another program");
@@ -1266,12 +1272,14 @@ mod tests {
         switch(&folder.0, "BLES01689", true).unwrap();
         assert_eq!(now("BLES01689"), (id("3000"), None));
         assert_eq!(all(&folder.0)[0].steps, before, "nothing in it is lost or changed");
-        // One that has ended starts nothing and is nothing to go back to.
+        // One that has ended starts nothing and is nothing to go back to, and
+        // the one before it isn't offered in its place.
         change(&folder.0, "3000", |run| Ok(runs::act(run, Action::End(runs::How::Stopped), 0)?)).unwrap();
-        assert_eq!(now("BLES01689"), (None, id("2000")));
+        assert_eq!(now("BLES01689"), (None, None));
+        switch(&folder.0, "BLES01689", false).unwrap();
         switch(&folder.0, "BLES01689", true).unwrap();
-        assert_eq!(now("BLES01689"), (id("2000"), None));
-        assert_eq!(all(&folder.0).iter().filter(|run| run.on_in.is_some()).count(), 1, "a game plays one");
+        assert_eq!(now("BLES01689"), (None, None));
+        assert!(all(&folder.0).iter().all(|run| run.on_in.is_none()));
     }
 
     /// As Dolphin has it on the portal, which must not read as a figure nobody

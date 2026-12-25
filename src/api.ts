@@ -2138,13 +2138,14 @@ export function setModeOn(titleId: string, on: boolean): Promise<void> {
 }
 
 /// Opens the menu at `mode`, or at the run that is on. Resolves to false
-/// when the game isn't running: it opens by itself once the game is up.
-export function startModes(titleId: string, mode: Mode | null): Promise<boolean> {
-  return invoke("start_modes", { titleId, mode });
+/// when the game isn't running: it opens by itself once the game is up. With
+/// `leave` it opens on the question about leaving that run.
+export function startModes(titleId: string, mode: Mode | null, leave = false): Promise<boolean> {
+  return invoke("start_modes", { titleId, mode, leave });
 }
 
 /// What the menu was opened for from a game's page, told once.
-export function modesOpening(): Promise<{ mode: Mode | null } | null> {
+export function modesOpening(): Promise<{ mode: Mode | null; leave: boolean } | null> {
   return invoke("modes_opening");
 }
 

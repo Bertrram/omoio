@@ -44,7 +44,7 @@ export function modeLine(game: Game, play: HTMLButtonElement, press: () => Promi
     if (!mode) return line.replaceChildren();
     line.innerHTML = `${icon("dices", "d-ico")}<span class="d-words"><b class="d-row-k"></b><span class="d-row-h"></span></span><button class="btn"></button>`;
     line.querySelector(".d-row-k")!.textContent = on ? `Starts in the game mode ${mode.title}` : `${mode.title} is paused`;
-    line.querySelector(".d-row-h")!.textContent = on ? `${mode.count}. ${MODE_KEEPS}` : `${mode.count}. Play starts the game normally.`;
+    line.querySelector(".d-row-h")!.textContent = on ? MODE_KEEPS : "Play starts the game normally.";
     const other = line.querySelector<HTMLButtonElement>(".btn")!;
     other.textContent = on ? "Play normally" : `Play ${mode.title}`;
     other.onclick = async () => {
