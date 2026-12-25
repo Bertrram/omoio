@@ -85,6 +85,27 @@ pub struct Seat {
     pub plays_with: String,
 }
 
+/// An update or add-ons for a game, which the player has themselves and
+/// which go in the emulator's storage beside the game (game_extras.rs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Extra {
+    /// Its folder, empty for one still in an archive.
+    pub root: PathBuf,
+    pub kind: ExtraKind,
+    /// The id its game goes by in the emulator, and the name it gives it.
+    pub game_id: String,
+    pub title: String,
+    /// `None` when part of it is missing, so the emulator can't use it, or
+    /// when it can't be read before it is unpacked.
+    pub version: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtraKind {
+    Update,
+    AddOns,
+}
+
 pub trait EmulatorBackend: Sync {
     fn console(&self) -> Console;
 
@@ -163,6 +184,43 @@ pub trait EmulatorBackend: Sync {
     fn identify_packed(&self, _names: &[String], _read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Imported> {
         None
     }
+
+    /// The update or add-ons in this folder, for an emulator Omoio can put
+    /// them in.
+    fn extra(&self, _path: &Path) -> Option<Extra> {
+        None
+    }
+
+    /// The same for an archive, read as `identify_packed` reads one.
+    fn extra_packed(&self, _names: &[String], _read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Extra> {
+        None
+    }
+
+    /// Whether an archive holds an update or add-ons beside a game, or several
+    /// titles, where `identify` would answer `SEVERAL_GAMES` once it is out.
+    fn several_packed(&self, _names: &[String], _read: &dyn Fn(&str) -> Option<Vec<u8>>) -> bool {
+        false
+    }
+
+    /// Which game in the library an extra is for and the folder it goes in,
+    /// or why it can't go in.
+    fn extra_target(&self, _app: &AppHandle, _extra: &Extra, _library: &[Game]) -> Result<(Game, PathBuf), String> {
+        Err("This emulator takes no updates from Omoio.".to_string())
+    }
+
+    /// What is in the emulator's storage for a game now.
+    fn extras(&self, _app: &AppHandle, _game: &Game) -> Vec<Extra> {
+        Vec::new()
+    }
+
+    /// Why Omoio doesn't take them out itself, when the storage isn't only its
+    /// own emulator's.
+    fn extras_elsewhere(&self, _app: &AppHandle) -> Option<&'static str> {
+        None
+    }
+
+    /// Clears what the emulator remembers of an extra Omoio took out.
+    fn extra_removed(&self, _app: &AppHandle, _extra: &Extra) {}
 
     /// The id of the one game of this console's an archive holds, or why it
     /// can't be taken, from the start of its one large file. `read` gives
@@ -943,14 +1001,60 @@ pub fn identify(path: &Path) -> Result<Game, String> {
         None if games_inside(path) > 1 => Err(SEVERAL_GAMES.to_string()),
         // Players picked a folder inside a PS3 game and got only "doesn't
         // look like a game" (Discord, December 2026).
-        None if path.is_dir()
-            && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("USRDIR"))
-            && path.parent().and_then(Path::file_name).is_some_and(|name| name.eq_ignore_ascii_case("PS3_GAME")) =>
-        {
-            Err(INSIDE_A_PS3_GAME.to_string())
-        }
-        None => Err(seen(path).unwrap_or_else(|| unknown_dump(all().iter().map(|backend| backend.console().short())))),
+        None if is_usrdir(path) => Err(INSIDE_A_PS3_GAME.to_string()),
+        None => match (seen(path), game_around(path)) {
+            (Some(why), _) => Err(why),
+            (None, Some(folder)) => identify(&folder),
+            (None, None) => Err(unknown_dump(all().iter().map(|backend| backend.console().short()))),
+        },
     }
+}
+
+fn is_usrdir(path: &Path) -> bool {
+    path.is_dir()
+        && path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("USRDIR"))
+        && path.parent().and_then(Path::file_name).is_some_and(|name| name.eq_ignore_ascii_case("PS3_GAME"))
+}
+
+/// The console something that was refused is for, so the help beside the
+/// reason is that console's. `None` when nothing says.
+pub fn console_of(app: &AppHandle, path: &Path) -> Option<Console> {
+    let kind = crate::archive::detect_kind(path);
+    let names = match kind {
+        Some(kind) => crate::archive::names(path, kind).unwrap_or_default(),
+        None => names_in(path),
+    };
+    if let Some(backend) = all().iter().find(|backend| backend.refuses(app, &names).is_some()) {
+        return Some(backend.console());
+    }
+    match kind {
+        Some(kind) => console_packed(&names, &|name| crate::archive::read_small(path, kind, name)),
+        None => console_here(path),
+    }
+}
+
+fn console_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Console> {
+    let several = || all().iter().find(|backend| backend.several_packed(names, read)).map(|backend| backend.console());
+    identify_packed(names, read)
+        .map(|game| game.console)
+        .or_else(|| extra_packed(names, read).map(|(backend, _)| backend.console()))
+        .or_else(several)
+}
+
+fn console_here(path: &Path) -> Option<Console> {
+    let path = &unwrapped(path);
+    if several_consoles(path) {
+        return None;
+    }
+    if let Some(backend) = all().iter().find(|backend| backend.recognises(path)) {
+        return Some(backend.console());
+    }
+    let image = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("iso"));
+    let ps3_image = || std::fs::File::open(path).is_ok_and(|mut file| crate::core::ps3_image::has_ps3_files(&mut file));
+    if is_usrdir(path) || image && ps3_image() {
+        return Some(Console::Ps3);
+    }
+    console_here(&game_around(path)?)
 }
 
 /// `archive::is_mac_leftover`, by a path's own name alone.
@@ -976,6 +1080,37 @@ fn unwrapped(path: &Path) -> std::path::PathBuf {
         }
     }
     at
+}
+
+/// The unpacked game a file is part of, for a player who picked a file inside
+/// it in a window that takes only files: the outermost game folder up to
+/// three above it, as PS3_GAME\USRDIR\EBOOT.BIN is in a PS3 game.
+fn game_around(file: &Path) -> Option<PathBuf> {
+    if !file.is_file() || all().iter().any(|backend| backend.recognises(file)) {
+        return None;
+    }
+    file.ancestors().skip(1).take(3).filter(|folder| is_game_folder(folder)).last().map(Path::to_path_buf)
+}
+
+/// The update or add-ons picked, by whichever emulator takes them, found the
+/// way a game is.
+pub fn extra(path: &Path) -> Option<(&'static dyn EmulatorBackend, Extra)> {
+    let path = &game_around(path).unwrap_or_else(|| unwrapped(path));
+    if several_consoles(path) {
+        return None;
+    }
+    all().iter().find_map(|backend| Some((*backend, backend.extra(path)?)))
+}
+
+pub fn extra_packed(
+    names: &[String],
+    read: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Option<(&'static dyn EmulatorBackend, Extra)> {
+    all().iter().find_map(|backend| Some((*backend, backend.extra_packed(names, read)?)))
+}
+
+pub fn several_packed(names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> bool {
+    all().iter().any(|backend| backend.several_packed(names, read))
 }
 
 pub fn older_id(game: &Game) -> Option<String> {
@@ -1089,10 +1224,11 @@ pub(crate) fn first_bytes(file: &Path, count: usize) -> Option<Vec<u8>> {
 }
 
 /// What a folder of several games is told, for it to be imported game by game.
-/// An update's or add-on's folder counts too, as its emulator takes it far
-/// enough to refuse it, so a game beside its update is named as well.
+/// An update's or add-ons' folder counts as one too, since which game it is
+/// for is known only once that game is in the library.
 pub const SEVERAL_GAMES: &str = "This folder holds more than one game, or a game with its update or add-ons. \
-                                 Import the game's own folder, or use Scan a folder for games.";
+                                 Import the game by itself first, then the folder with its update or add-ons. \
+                                 For several games, use Scan a folder for games.";
 
 /// How many games a folder holds at its top, each a folder or a file some
 /// emulator takes, as a drive's folder of games does. A file isn't a folder
@@ -1214,6 +1350,38 @@ mod tests {
         for said in [not_written("Cemu", &windows(5)), not_unpacked("Cemu", &windows(225))] {
             assert!(said.ends_with('.') && !said.contains("os error"), "{said}");
         }
+    }
+
+    #[test]
+    fn a_file_inside_an_unpacked_game_stands_for_the_game() {
+        let root = std::env::temp_dir().join(format!("omoio-around-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |name: &str, bytes: &[u8]| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let (wiiu, ps3) = (root.join("Wii U game"), root.join("PS3 game"));
+        let rpx = write("Wii U game/code/game.rpx", b"\x7fELF");
+        write("Wii U game/content/data.bin", b"x");
+        let meta = write("Wii U game/meta/meta.xml", b"<menu><title_id>0005000010abcd00</title_id></menu>");
+        write("PS3 game/PS3_GAME/PARAM.SFO", b"x");
+        let disc = write("PS3 game/PS3_DISC.SFB", b".SFB");
+        let program = write("PS3 game/PS3_GAME/USRDIR/EBOOT.BIN", b"SCE\0");
+        let beside = write("notes.txt", b"x");
+        assert_eq!(game_around(&rpx), Some(wiiu.clone()));
+        assert_eq!(game_around(&disc), Some(ps3.clone()));
+        assert_eq!(game_around(&program), Some(ps3), "not the PS3_GAME folder in it");
+        assert_eq!(game_around(&beside), None);
+        assert_eq!(game_around(&wiiu), None, "a folder is itself");
+        assert_eq!(identify(&rpx).unwrap().path, wiiu);
+
+        // In an update it stands for the update.
+        assert!(extra(&rpx).is_none());
+        std::fs::write(&meta, b"<menu><title_id>0005000e10abcd00</title_id></menu>").unwrap();
+        assert_eq!(extra(&rpx).unwrap().1.root, wiiu);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1371,6 +1539,30 @@ mod tests {
         assert!(identify(&root).is_err_and(|why| why != SEVERAL_GAMES), "the one dump's own PARAM.SFO is fake");
         std::fs::remove_dir_all(root.join("Spyro")).unwrap();
         assert!(identify(&root).unwrap_err().starts_with("This doesn't look like a game Omoio can play."));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_was_refused_says_its_console() {
+        let root = std::env::temp_dir().join(format!("omoio-console-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |name: &str, bytes: &[u8]| {
+            let at = root.join(name);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, bytes).unwrap();
+            at
+        };
+        let program = write("Spyro/PS3_GAME/USRDIR/EBOOT.BIN", b"");
+        assert_eq!(console_here(program.parent().unwrap()), Some(Console::Ps3), "inside the game");
+        write("Spyro/PS3_GAME/PARAM.SFO", b"\0PSF");
+        assert_eq!(console_here(&root.join("Spyro")), Some(Console::Ps3));
+        for part in ["code/app.xml", "content/a", "meta/meta.xml"] {
+            write(&format!("Update/{part}"), b"");
+        }
+        assert_eq!(console_here(&root.join("Update")), Some(Console::WiiU));
+        assert_eq!(console_here(&root.join("Update/code/app.xml")), Some(Console::WiiU), "a file in it");
+        assert_eq!(console_here(&root), None, "two consoles");
+        assert_eq!(console_here(&write("Other/notes.iso", b"mine")), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 

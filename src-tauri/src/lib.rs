@@ -22,6 +22,7 @@ mod own_portal;
 mod prepared_graphics;
 pub mod import;
 mod import_room;
+mod game_extras;
 mod net;
 mod pad_battery;
 mod pad_driver;
@@ -205,6 +206,7 @@ pub fn run() {
             commands::import_game,
             commands::find_game,
             commands::import_check,
+            commands::import_console,
             commands::game_warning,
             commands::launch_game,
             commands::launch_warning,
@@ -410,6 +412,9 @@ pub fn run() {
             commands::cancel_import,
             commands::begin_import,
             import_room::import_room,
+            game_extras::extras_last,
+            game_extras::extras_there,
+            game_extras::remove_extras,
             commands::restart_blocked,
             commands::big_picture,
             commands::set_big_picture,

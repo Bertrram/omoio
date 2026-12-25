@@ -3,10 +3,12 @@ import {
   beginImport,
   cancelImport,
   droppedKind,
+  extrasLast,
   gameWarning,
   getGamesFolder,
   importArchive,
   importCheck,
+  importConsole,
   importGame,
   importRoom,
   listGames,
@@ -14,7 +16,9 @@ import {
   onScanProgress,
   scanFolder,
   setGamesFolder,
+  type Console,
   type ImportCheck,
+  type Imported,
   type ImportProgress,
   type ImportWarning,
   type ScanProgress,
@@ -22,8 +26,10 @@ import {
 } from "../api";
 import { store } from "../state";
 import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
+import { helpFor, importHelp, onlyConsole } from "./importHelp";
 import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
+import { fileSize } from "../sizeText";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
@@ -32,6 +38,9 @@ import { openSheet } from "./sheet";
 const DISC_IMAGES = ["wud", "wux", "iso", "gcm", "wbfs", "rvz", "wia", "gcz", "ciso", "tgc", "bin"];
 /// 3DS games Azahar plays where they are. A .cia is unpacked like an archive.
 const CARD_IMAGES = ["3ds", "cci", "cxi", "3dsx"];
+/// A file that stands for the unpacked game it is in (backends/mod.rs,
+/// `game_around`), for a player who can't pick a folder in the same window.
+const INSIDE_A_GAME = ["sfb", "rpx"];
 const PLAYED_IN_PLACE = ["wua", ...DISC_IMAGES, ...CARD_IMAGES];
 
 /// Whether a game is one file rather than a folder, by its path. A folder may
@@ -78,7 +87,7 @@ export function importDropped(paths: string[]): void {
 }
 
 function sheet(dropped?: string[]): void {
-  const { sheet, close: takeAway } = openSheet("Import a game", close);
+  const { sheet, close: takeAway } = openSheet("Import a game", close, "import");
 
   /// What was in the library before, which tells what came in.
   const before = new Set((store.get().games ?? []).map((game) => game.title_id));
@@ -126,20 +135,32 @@ function sheet(dropped?: string[]): void {
     get.focus();
   }
 
+  /// The console whose help is open: the one what was last refused is for, or
+  /// none when nothing says which, or else the one the player opened.
+  let helping: Console | undefined = onlyConsole();
+
   function showChoices(note?: string) {
     busy = false;
     sheet.innerHTML = `
       <div class="sheet-h">Import a game</div>
-      <div class="sheet-p">Point Omoio at a folder you've already unpacked, a .7z or .zip archive, a Wii&nbsp;U .wua, a PS3, Wii&nbsp;U, Wii or GameCube disc image, or a decrypted 3DS game.</div>
-      ${note ? `<div class="notice" style="margin-top:16px">${note}</div>` : ""}
+      ${note ? `<div class="notice" id="import-note"></div>` : `<div class="sheet-p">Pick a console to see what it takes, or choose right away. Omoio finds the console by itself.</div>`}
+      <div class="sheet-p" id="import-zip">A .zip or .7z with the game in it works for every console.</div>
       <div class="sheet-actions">
-        <button class="btn ghost" id="pick-folder">Choose a folder</button>
-        <button class="btn solid" id="pick-archive">Choose a file</button>
+        <button class="btn solid" id="pick-archive"${note ? ` aria-describedby="import-note"` : ""}>Choose</button>
       </div>
       <div class="sheet-alt">
+        <button class="link-btn" id="pick-folder">Choose a folder</button>
         <button class="link-btn" id="pick-scan">Scan a folder for games</button>
       </div>
     `;
+    // It can hold a name out of the player's own files.
+    if (note) sheet.querySelector<HTMLElement>("#import-note")!.textContent = note;
+    const help = importHelp(helping, (kind) => (helping = kind));
+    sheet.querySelector("#import-zip")!.before(help);
+    help.querySelector(".pick:has(:checked)")?.scrollIntoView({ block: "nearest" });
+    // In a low window the reason must not be scrolled away for the button.
+    sheet.querySelector<HTMLButtonElement>("#pick-archive")!.focus({ preventScroll: true });
+    sheet.scrollTop = 0;
     sheet.querySelector<HTMLButtonElement>("#pick-folder")!.onclick = pickFolder;
     sheet.querySelector<HTMLButtonElement>("#pick-archive")!.onclick = pickArchive;
     sheet.querySelector<HTMLButtonElement>("#pick-scan")!.onclick = pickScan;
@@ -155,7 +176,11 @@ function sheet(dropped?: string[]): void {
     const label =
       progress.stage === "identifying"
         ? "Reading the game…"
-        : `${progress.stage === "checking" ? "Checking the files already unpacked" : "Unpacking"}… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
+        : progress.stage === "copying"
+          ? progress.bytes > 0
+            ? `Copying… ${fileSize(progress.bytes)} of ${fileSize(progress.total)}`
+            : "Copying…"
+          : `${progress.stage === "checking" ? "Checking the files already unpacked" : "Unpacking"}… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
     const title = counter ? `Importing ${counter}` : "Importing";
     showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : `${pct}%`, percent: pct }, () => void cancelImport());
   }
@@ -265,7 +290,7 @@ function sheet(dropped?: string[]): void {
 
   /// What came of the import, once it is done: the games that went in and may
   /// not run well, and the files that didn't go in, with why.
-  function showWarnings(heading: string, lines: string[], warnings: ImportWarning[], missed: Missed[] = []) {
+  function showDone(heading: string, lines: string[], warnings: ImportWarning[], missed: Missed[] = []) {
     busy = false;
     sheet.innerHTML = `
       <div class="sheet-h"></div>
@@ -313,9 +338,12 @@ function sheet(dropped?: string[]): void {
 
     await run(kind === "archive" ? "unpacking" : "identifying", async () => {
       const game = await (kind === "archive" ? importArchive(path) : importGame(path));
-      if (check.checked) return [];
+      if (check.checked || game.added) return { added: game.added, warnings: [] };
       const later = await gameWarning(game.title_id).catch(() => null);
-      return later ? [later] : [];
+      return { added: null, warnings: later ? [later] : [] };
+    }, async () => {
+      const kind = helpFor(path) ?? (await importConsole(path).catch(() => null)) ?? undefined;
+      helping = kind === "gamecube" ? "wii" : kind;
     });
   }
 
@@ -350,7 +378,7 @@ function sheet(dropped?: string[]): void {
       directory: false,
       title: "Choose a game file",
       filters: [
-        { name: "Game archive, disc image or 3DS game", extensions: ["7z", "zip", "cia", ...PLAYED_IN_PLACE] },
+        { name: "Games", extensions: ["7z", "zip", "cia", ...INSIDE_A_GAME, ...PLAYED_IN_PLACE] },
         // A file Omoio can't take gets its reason only once it is picked.
         { name: "All files", extensions: ["*"] },
       ],
@@ -413,13 +441,13 @@ function sheet(dropped?: string[]): void {
       result.not_games === 0
         ? ""
         : result.not_games === 1
-          ? "1 file or folder was left out. Import it by itself to see why."
-          : `${result.not_games} files or folders were left out. Import one by itself to see why.`,
+          ? "1 file or folder was left out. Import it by itself to add it or to see why it can't go in."
+          : `${result.not_games} files or folders were left out. Import them one at a time to add them or to see why they can't go in.`,
       result.cancelled ? "Stopped early." : "",
       result.added > 0 ? "Your games stay where they are." : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {
-      showWarnings("Games added", lines, result.warnings);
+      showDone("Games added", lines, result.warnings);
       return;
     }
     sheet.innerHTML = `
@@ -457,22 +485,30 @@ function sheet(dropped?: string[]): void {
     }
   }
 
-  /// Runs an import with its progress on screen. `job` hands back anything
-  /// to warn about that could only be known once the game was in.
-  async function run(stage: ImportProgress["stage"], job: () => Promise<ImportWarning[]>) {
+  /// Runs an import with its progress on screen. `job` hands back the update
+  /// or add-ons that went in, and anything to warn about that could only be
+  /// known once the game was in. `refused` comes before a reason is shown.
+  async function run(
+    stage: ImportProgress["stage"],
+    job: () => Promise<{ added: Imported["added"]; warnings: ImportWarning[] }>,
+    refused: () => Promise<void>
+  ) {
     busy = true;
     showProgress({ stage, bytes: 0, total: 0 });
     const unlisten = await onImportProgress(showProgress);
     try {
-      const warnings = await job();
+      const { added, warnings } = await job();
       store.setGames(await listGames());
       busy = false;
-      if (warnings.length > 0) {
-        showWarnings("Game added", [], warnings);
+      if (added) {
+        showDone(added.heading, added.said, []);
+      } else if (warnings.length > 0) {
+        showDone("Game added", [], warnings);
       } else {
         await offerPictures();
       }
     } catch (err) {
+      if (err !== "cancelled") await refused();
       busy = false;
       if (err === "cancelled") {
         showChoices();
@@ -524,7 +560,7 @@ function sheet(dropped?: string[]): void {
     // A PS3 disc image's key file dropped with it is no game of its own: it
     // only has to sit beside the image, which RPCS3 reads it from.
     const keyFile = /\.(dkey|key)$/i;
-    const paths = dropped.length > 1 && dropped.some((path) => !keyFile.test(path))
+    let paths = dropped.length > 1 && dropped.some((path) => !keyFile.test(path))
       ? dropped.filter((path) => !keyFile.test(path))
       : dropped;
 
@@ -542,6 +578,7 @@ function sheet(dropped?: string[]): void {
     busy = true;
     showProgress({ stage: "identifying", bytes: 0, total: 0 });
     await beginImport();
+    paths = await extrasLast(paths).catch(() => paths);
     const kinds = await Promise.all(paths.map(kindOf));
     if (kinds.includes("archive")) {
       const why = await noGamesFolder();
@@ -554,6 +591,7 @@ function sheet(dropped?: string[]): void {
     const needs = !room || room.needed === 0 ? "" : `${gigabytes(room.needed)} needed${free === null ? "" : `, ${wholeGB(free)} free`}`;
     const counter = (at: number) => `${at + 1} of ${paths.length}`;
     let added = 0;
+    const extras: NonNullable<Imported["added"]>[] = [];
     let stopped = false;
     const missed: Missed[] = [];
     const warnings: ImportWarning[] = [];
@@ -564,6 +602,10 @@ function sheet(dropped?: string[]): void {
       const unlisten = await onImportProgress((progress) => showProgress(progress, counter(at), needs));
       try {
         const game = await (kind === "archive" ? importArchive(path) : importGame(path));
+        if (game.added) {
+          extras.push(game.added);
+          continue;
+        }
         added += 1;
         const warning = await gameWarning(game.title_id).catch(() => null);
         if (warning) warnings.push(warning);
@@ -584,11 +626,12 @@ function sheet(dropped?: string[]): void {
 
     store.setGames(await listGames());
     busy = false;
-    if (added === 0 && missed.length === 0) return showChoices("Nothing was imported.");
-    if (warnings.length === 0 && missed.length === 0 && !stopped) return offerPictures();
+    if (added === 0 && extras.length === 0 && missed.length === 0) return showChoices("Nothing was imported.");
+    if (warnings.length === 0 && extras.length === 0 && missed.length === 0 && !stopped) return offerPictures();
     const count = added === 0 ? "" : added === 1 ? "1 game added." : `${added} games added.`;
-    const heading = added === 0 ? "Nothing was imported" : added === 1 ? "Game added" : "Games added";
-    showWarnings(heading, [count, stopped ? "Stopped early." : ""].filter(Boolean), warnings, missed);
+    const heading = added === 0 ? (extras[0]?.heading ?? "Nothing was imported") : added === 1 ? "Game added" : "Games added";
+    const said = new Set(extras.flatMap((extra) => extra.said));
+    showDone(heading, [count, ...said, stopped ? "Stopped early." : ""].filter(Boolean), warnings, missed);
   }
 
   if (dropped && dropped.length > 0) {

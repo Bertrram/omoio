@@ -192,7 +192,11 @@ export function onLibraryChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("library-changed", () => handler());
 }
 
-export function importGame(path: string): Promise<Game> {
+/// The game that came in, or the one that got the update or add-ons picked,
+/// which `added` then says.
+export type Imported = Game & { added: { heading: string; said: string[] } | null };
+
+export function importGame(path: string): Promise<Imported> {
   return invoke("import_game", { path });
 }
 
@@ -239,6 +243,12 @@ export interface ImportCheck {
 /// waits on the network.
 export function importCheck(path: string): Promise<ImportCheck> {
   return invoke("import_check", { path });
+}
+
+/// The console something that couldn't be imported is for. Null when nothing
+/// says.
+export function importConsole(path: string): Promise<Console | null> {
+  return invoke("import_console", { path });
 }
 
 /// The same warning for a game already in the library.
@@ -698,7 +708,7 @@ export function setGamesFolder(path: string): Promise<void> {
   return invoke("set_games_folder", { path });
 }
 
-export function importArchive(path: string): Promise<Game> {
+export function importArchive(path: string): Promise<Imported> {
   return invoke("import_archive", { path });
 }
 
@@ -714,6 +724,27 @@ export function importRoom(paths: string[]): Promise<ImportRoom | null> {
   return invoke("import_room", { paths });
 }
 
+/// The same paths with updates and add-ons last, so each comes after its game.
+export function extrasLast(paths: string[]): Promise<string[]> {
+  return invoke("extras_last", { paths });
+}
+
+/// The updates and add-ons in a game's emulator, in bytes. `elsewhere` says
+/// why they can't be removed from here, when they can't.
+export interface ExtrasThere {
+  bytes: number;
+  elsewhere: string | null;
+}
+
+/// Null with none.
+export function extrasThere(titleId: string): Promise<ExtrasThere | null> {
+  return invoke("extras_there", { titleId });
+}
+
+export function removeExtras(titleId: string): Promise<void> {
+  return invoke("remove_extras", { titleId });
+}
+
 /// Before the first of a new import's calls: a Cancel from then on counts.
 export function beginImport(): Promise<void> {
   return invoke("begin_import");
@@ -725,7 +756,7 @@ export function cancelImport(): Promise<void> {
 
 export interface ImportProgress {
   /// "checking" reads a copy unpacked before, to see that it is the same.
-  stage: "checking" | "unpacking" | "identifying";
+  stage: "checking" | "unpacking" | "identifying" | "copying";
   bytes: number;
   total: number;
 }

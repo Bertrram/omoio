@@ -306,7 +306,7 @@ pub fn is_partial(folder: &Path) -> bool {
     folder.file_name().is_some_and(|name| name.to_string_lossy().ends_with(PARTIAL))
 }
 
-fn partial(folder: &Path) -> PathBuf {
+pub(crate) fn partial(folder: &Path) -> PathBuf {
     let mut name = folder.file_name().unwrap_or_default().to_os_string();
     name.push(PARTIAL);
     folder.with_file_name(name)
@@ -620,14 +620,14 @@ fn extract_program(
     }
 }
 
-enum Completed {
+pub(crate) enum Completed {
     Whole,
     Stopped,
 }
 
 /// Copies in chunks so a single huge file inside the archive still reports
 /// progress and can still be stopped partway through it.
-fn copy_watching_cancel(
+pub(crate) fn copy_watching_cancel(
     from: &mut dyn Read,
     to: &mut dyn std::io::Write,
     cancel: &Arc<AtomicBool>,
