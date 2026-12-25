@@ -36,7 +36,8 @@ sysinfo = "0.39"
 # with the device functions and DeviceIoControl, find, ask and install the
 # driver a friend's controller needs in a PS3 game. See pad_driver.rs. The
 # device functions and properties also say which driver a real portal has and
-# change it. See real_portal.rs. Raw
+# change it, and with the USB piece that one was plugged in. See
+# real_portal.rs. Raw
 # Input reads the keyboard and mouse while Cemu is in
 # front, for the pad Omoio plays it through. See raw_input.rs. The event log
 # says what Windows wrote down about an emulator that ended on its own. See
@@ -54,6 +55,7 @@ windows = { version = "0.62", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Devices_Properties",
+    "Win32_Devices_Usb",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",

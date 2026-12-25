@@ -36,6 +36,11 @@ export interface Question {
   /// What the other button says and does, in place of Cancel. Going back
   /// still only closes the question.
   other?: { label: string; run: () => void };
+  /// A third button, for a question with two ways to say no.
+  third?: { label: string; run: () => void };
+  /// What going back does as well, and the one button of a question without
+  /// `run`.
+  back?: () => void;
   /// Whether a game starts from it, so the emulators aren't updated meanwhile.
   starts?: boolean;
   /// Whether the highlight starts on `confirm` rather than on Cancel: for

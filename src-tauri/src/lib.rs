@@ -185,6 +185,7 @@ pub fn run() {
             // ended without a word.
             omoio_log::line("Starting: the window is placed");
             big_picture::start(app.handle());
+            real_portal::watch(app.handle());
             omoio_log::line("Starting: the controllers are listened to");
             figure_pictures::tidy(app.handle());
             commands::tidy_unpacking(app.handle());
@@ -266,7 +267,9 @@ pub fn run() {
             real_portal::real_portal,
             real_portal::get_portal_ready,
             real_portal::put_portal_back,
-            real_portal::portal_not_now,
+            real_portal::ask_about_portal,
+            own_portal::own_portal_games,
+            own_portal::set_own_portal_games,
             commands::stop_game,
             commands::playing_game,
             commands::first_start,

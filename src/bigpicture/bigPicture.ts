@@ -466,8 +466,8 @@ async function askThenBegin(game: Game, launch?: () => Promise<void>): Promise<v
   const warning = await launchWarning(game.title_id).catch(() => null);
   if (!warning) return begin(game, launch);
   ask({
-    title: warning.title,
-    text: warning.text,
+    title: said(warning.title),
+    text: said(warning.text),
     confirm: t("Start anyway"),
     starts: true,
     run: () => void begin(game, launch),
@@ -787,7 +787,7 @@ function ask(next: Question): void {
   const actions = h("div", "bp-dialog-actions");
   const yes = navButton("bp-btn primary", "question:yes", () => {
     closeModal();
-    next.run?.();
+    (next.run ?? next.back)?.();
   });
   yes.textContent = next.confirm;
   onePressAtATime(yes);
@@ -801,10 +801,49 @@ function ask(next: Question): void {
     onePressAtATime(no);
     actions.append(no);
   }
+  const { third } = next;
+  if (third) {
+    const never = navButton("bp-btn", "question:third", () => {
+      closeModal();
+      third.run();
+    });
+    never.textContent = third.label;
+    onePressAtATime(never);
+    actions.append(never);
+  }
   actions.append(yes);
   card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
   // On Cancel, so a press meant for the screen before answers nothing.
-  openModal(card, { cancel: closeModal, about: next.about }, next.goesOn ? yes : (no ?? yes));
+  const cancel = () => {
+    closeModal();
+    next.back?.();
+  };
+  openModal(card, { cancel, about: next.about }, next.goesOn ? yes : (no ?? yes));
+}
+
+/// A question that didn't come from a press here, until there is room for it.
+let waiting: Question | null = null;
+/// The one of those on the screen.
+let outside: HTMLElement | null = null;
+
+/// Asks this over whatever Big Picture shows, once nothing else is up and no
+/// game runs. It takes the place of the one asked before, and null takes that
+/// one back.
+export function askOverBigPicture(next: Question | null): void {
+  waiting = next;
+  if (outside?.isConnected && modal) closeModal();
+  outside = null;
+  askWaiting();
+}
+
+function askWaiting(): void {
+  if (!waiting || !showing || starting || modal || menuOpen || store.get().playing || !store.get().bigPicture) return;
+  const next = waiting;
+  waiting = null;
+  // What was said on the way here is over.
+  toast.classList.remove("on");
+  ask(next);
+  outside = dialogLayer.firstElementChild as HTMLElement;
 }
 
 function pick(title: string, choices: Choice[], chosen: string, note?: string): Promise<string | null> {
@@ -1683,6 +1722,7 @@ async function arrive(): Promise<void> {
   if (playing && suspended) stack.push(gamePage(playing.title_id, "home"));
   showing = true;
   render(true);
+  askWaiting();
 }
 
 export function renderBigPicture(): HTMLElement {
@@ -1710,7 +1750,9 @@ export function renderBigPicture(): HTMLElement {
     if (showing) tick();
   }, 10_000);
   window.setInterval(() => {
-    if (showing) void readPads();
+    if (!showing) return;
+    void readPads();
+    askWaiting();
   }, 4000);
 
   friend.follow(() => {

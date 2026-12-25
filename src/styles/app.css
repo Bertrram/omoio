@@ -2363,6 +2363,12 @@ body:has(.omoio-update:not(.real-portal, [hidden])) .real-portal {
 .real-portal .omoio-update-p {
   display: block;
 }
+.real-portal .omoio-update-p > p {
+  margin: 0;
+}
+.real-portal .omoio-update-p > p + p {
+  margin-top: 6px;
+}
 /* Beside the update card, as the offer is made only once. */
 body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   right: 330px;
