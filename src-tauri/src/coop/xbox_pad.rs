@@ -274,6 +274,24 @@ impl XboxPad {
         XboxPad::plug_in(source)
     }
 
+    /// Plugs the pad in for a game that runs, where its player 2 waits on
+    /// `slot`. In any other it would be somebody else, so it is out again.
+    pub fn for_running(seating: &Seating, slot: usize) -> Result<XboxPad, String> {
+        let seat = dsu::seats(&[], Some(seating), None).pop();
+        let (_, source) = seat.ok_or_else(|| failed("has no seat", "nobody plays on it"))?;
+        let pad = XboxPad::plug_in(source)?;
+        match pads::apart() {
+            Some(got) if got == slot => Ok(pad),
+            got => Err(failed("isn't where player 2 waits", number(got))),
+        }
+    }
+
+    /// Whether a pad plugged in now lands in `slot`. Windows seems to choose
+    /// from the lowest up.
+    pub fn would_land_in(slot: usize) -> bool {
+        in_use().iter().position(|&taken| !taken) == Some(slot)
+    }
+
     fn plug_in(source: Source) -> Result<XboxPad, String> {
         if pads::apart().is_some() {
             return Err(failed("couldn't be plugged in", "the last one is still in"));

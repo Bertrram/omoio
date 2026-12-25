@@ -888,6 +888,12 @@ impl super::EmulatorBackend for Rpcs3 {
         controllers::write(app, title_id, players)
     }
 
+    /// RPCS3 looks for the pads its players wait for all the time
+    /// (controllers.rs).
+    fn hears_a_friend_later(&self) -> bool {
+        true
+    }
+
     /// The driver a friend's pad needs isn't asked about here: the host is
     /// offered it on the way in (pad_driver.rs).
     fn takes_a_friend(

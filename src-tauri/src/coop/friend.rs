@@ -254,7 +254,10 @@ impl<P: Parts> Friend<P> {
                     self.parts.call(Some(What::Again));
                 }
             }
-            Told::NotNow => self.ask_no_more(None),
+            Told::NotNow if self.away.is_some() => self.ask_no_more(None),
+            // Let in a moment ago, and not in the game yet.
+            Told::NotNow if self.keeps && !self.watching => self.go(true, true, None),
+            Told::NotNow => {}
             Told::End(done) => {
                 // One that was to rest ends for good instead.
                 if let Some(leaving) = &mut self.leaving {

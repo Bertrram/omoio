@@ -549,6 +549,12 @@ pub trait EmulatorBackend: Sync {
     /// The installed version, or `None` when it is not installed.
     fn detect_version(&self, app: &AppHandle) -> Option<String>;
 
+    /// Whether this emulator, in a game it already runs, hears a pad that is
+    /// plugged in later as the player who waits for it.
+    fn hears_a_friend_later(&self) -> bool {
+        false
+    }
+
     /// What a friend's place in this game plays with, as the host has it set
     /// up, or why no friend can play along in it. Refused unless an emulator
     /// says it is ready for what comes from another PC.

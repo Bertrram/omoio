@@ -16,7 +16,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 use tauri::async_runtime::spawn_blocking;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// The session's thread answers in a moment, unless it is ending.
 const ANSWERS_IN: Duration = Duration::from_secs(3);
@@ -61,6 +61,30 @@ pub async fn coop_check(app: AppHandle, title_id: String, way: Way) -> Result<Se
     aside(move || {
         let (backend, game) = crate::commands::game_and_emulator(&app, &title_id)?;
         backend.takes_a_friend(&app, &game, way)
+    })
+    .await
+}
+
+/// Whether the running game has to start again before a friend can join it.
+/// False for a game that doesn't run.
+#[tauri::command]
+pub async fn coop_restarts(app: AppHandle, title_id: String, way: Way) -> Result<bool, String> {
+    aside(move || super::has_to_restart(&app, &title_id, way)).await
+}
+
+/// Keeps a place for a friend in the next start of this game.
+#[tauri::command]
+pub async fn coop_make_room(app: AppHandle, title_id: String, way: Way) -> Result<(), String> {
+    aside(move || super::make_room(&app, &title_id, way)).await
+}
+
+/// From a menu over the game: closes it, and has Omoio's window open what
+/// invites a friend to the running game.
+#[tauri::command]
+pub async fn coop_open_invite(app: AppHandle) -> Result<(), String> {
+    aside(move || {
+        crate::portal_menu::close_any(&app);
+        app.emit_to("main", "coop-open-invite", ()).map_err(|err| err.to_string())
     })
     .await
 }

@@ -1287,6 +1287,27 @@ pub fn open_card(app: &AppHandle) -> Result<(), String> {
     opened.recv_timeout(Duration::from_secs(10)).map_err(|_| FAILED)?.map_err(|_| FAILED.to_string())
 }
 
+/// Closes whichever menu is up.
+pub fn close_any(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if showing(&handle) {
+            close(&handle);
+        }
+    });
+}
+
+/// Listens for the menu button in a game that has only now got a friend's
+/// place. One with a menu of its own is listened to from its start.
+pub fn listen_for_friend(app: &AppHandle, pid: u32) {
+    let toy = app.state::<Session>().playing().is_some_and(|playing| {
+        toys::toy_of(playing.console, &playing.title_id, &playing.title).is_some()
+    });
+    if !toy {
+        watch(app.clone(), pid);
+    }
+}
+
 /// Closes the card, and leaves any other menu up.
 pub fn close_card(app: &AppHandle) {
     let handle = app.clone();

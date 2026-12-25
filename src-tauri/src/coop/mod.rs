@@ -302,6 +302,8 @@ struct On {
     /// Kept until the game's emulator has ended, whether or not the friend is
     /// still there, since it was wired up as the game started.
     seat: Option<Seated>,
+    /// The game that is started again to have a place for a friend.
+    next: Option<(String, Way)>,
 }
 
 struct Hosting {
@@ -327,12 +329,15 @@ struct Seated {
     /// The friend's pad, for an emulator that reads only what is plugged in,
     /// and what was last said of it not being in the game.
     plugged: Option<xbox_pad::XboxPad>,
+    /// The XInput slot that pad goes in once someone is let in, in a game that
+    /// was started alone. Until then nobody has a controller lying idle.
+    waits_on: Option<usize>,
     said_out: Option<xbox_pad::Out>,
 }
 
 impl Seated {
     fn new(title_id: &str, place: Sitting) -> Seated {
-        Seated { title_id: title_id.to_string(), place, game: Now::NotOn, taken_at: None, plugged: None, said_out: None }
+        Seated { title_id: title_id.to_string(), place, game: Now::NotOn, taken_at: None, plugged: None, waits_on: None, said_out: None }
     }
 }
 
@@ -485,7 +490,12 @@ fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::Abou
         .filter(|seat| seat.title_id == title_id && seat.place.way == way)
         .map(|seat| (seat.place.clone(), seat.game));
     if let (Some(running), None) = (running, &kept) {
-        return Err(format!("Stop {} first. A friend joins as a game starts.", running.title));
+        if running.title_id != title_id {
+            return Err(format!("Stop {} first.", running.title));
+        }
+        if free_place(app, backend, way).is_none() {
+            return Err(format!("{} has to start again before a friend can join.", running.title));
+        }
     }
     let seat = backend.takes_a_friend(app, &game, way)?;
     if encode::makers().is_empty() {
@@ -508,13 +518,90 @@ fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::Abou
     Ok((about, kept))
 }
 
+/// The XInput slot a friend's pad would be player 2's in, in a running game
+/// that was started without a place for them, if there is one.
+fn free_place(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, way: Way) -> Option<usize> {
+    if way != Way::Two || !backend.hears_a_friend_later() || is_seated(app) {
+        return None;
+    }
+    crate::controllers::player_two_waits_on().filter(|&slot| xbox_pad::would_land_in(slot))
+}
+
+/// Whether this game has to start again before a friend can play in it.
+fn has_to_restart(app: &AppHandle, title_id: &str, way: Way) -> Result<bool, String> {
+    if app.state::<Session>().playing().is_none_or(|running| running.title_id != title_id) {
+        return Ok(false);
+    }
+    let has_a_place = hold(&app.state::<Coop>().on).seat.as_ref().is_some_and(|seat| seat.place.way == way);
+    let (backend, _) = crate::commands::game_and_emulator(app, title_id)?;
+    Ok(!has_a_place && free_place(app, backend, way).is_none())
+}
+
+/// Keeps a place for a friend in this game's next start, which comes next.
+fn make_room(app: &AppHandle, title_id: &str, way: Way) -> Result<(), String> {
+    let (backend, game) = crate::commands::game_and_emulator(app, title_id)?;
+    backend.takes_a_friend(app, &game, way)?;
+    hold(&app.state::<Coop>().on).next = Some((title_id.to_string(), way));
+    Ok(())
+}
+
+/// Makes a place for a friend in the running game, which was started without
+/// one, for a pad that goes in `slot` once they are let in.
+fn sit_down(app: &AppHandle, title_id: &str, slot: usize) -> Result<(Sitting, Now), String> {
+    let session = app.state::<Session>();
+    let (Some(pid), Some(window)) = (session.pid(), session.window()) else {
+        return Err("The game's window isn't there yet. Try again in a moment.".into());
+    };
+    let place = Sitting { way: Way::Two, pad: Arc::default(), turns: Arc::default() };
+    let game = Now::On { window, pid, phase: Phase::Playing };
+    hold(&app.state::<Coop>().on).seat =
+        Some(Seated { game, waits_on: Some(slot), ..Seated::new(title_id, place.clone()) });
+    strip::open(app);
+    crate::portal_menu::listen_for_friend(app, pid);
+    // A picture over the whole screen leaves room for the strip.
+    if let Some(main) = app.get_webview_window("main") {
+        crate::session::place(&main, &session);
+    }
+    Ok((place, game))
+}
+
+/// Plugs the friend's pad in to the running game, off every other thread:
+/// Windows can take seconds to make it.
+fn plug_in_now(app: &AppHandle, title_id: String, seating: Seating, slot: usize) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let plugged = xbox_pad::XboxPad::for_running(&seating, slot);
+        let coop = app.state::<Coop>();
+        let mut on = hold(&coop.on);
+        match (plugged, on.seat.as_mut()) {
+            (Ok(pad), Some(seat)) if seat.title_id == title_id && Arc::ptr_eq(&seat.place.pad, &seating.friend) => {
+                seat.plugged = Some(pad);
+            }
+            (Err(_), Some(_)) => {
+                let _ = on.tell_host(host::Told::PadOut(Some(xbox_pad::Out::Gone)));
+            }
+            // The game has stopped meanwhile. Taking the pad out waits, so not
+            // with the lock.
+            (plugged, _) => {
+                drop(on);
+                drop(plugged);
+            }
+        }
+    });
+}
+
 /// Invites a friend to a game. Not on the window's thread.
 fn invite(app: &AppHandle, title_id: &str, way: Way, place: Place, kind: Kind) -> Result<(), String> {
     if kind == Kind::Short && meeting::server().is_none() {
         return Err("Short codes aren't working right now. Use a long code.".into());
     }
-    let (about, kept) = look_at_game(app, title_id, way)?;
+    let (about, mut kept) = look_at_game(app, title_id, way)?;
     end(app, Why::Removed);
+    if kept.is_none() && app.state::<Session>().playing().is_some() {
+        let (backend, _) = crate::commands::game_and_emulator(app, title_id)?;
+        let slot = free_place(app, backend, way).ok_or("The game has to start again before a friend can join.")?;
+        kept = Some(sit_down(app, title_id, slot)?);
+    }
     let (sitting, game) = kept.unwrap_or_else(|| (Sitting { way, pad: Arc::default(), turns: Arc::default() }, Now::NotOn));
     let coop = app.state::<Coop>();
     let number = coop.count.fetch_add(1, Ordering::Relaxed) + 1;
@@ -567,6 +654,16 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
         }
     }
     end(app, Why::GameEnded);
+    {
+        let mut on = hold(&coop.on);
+        if let Some((_, way)) = on.next.take().filter(|(title_id, _)| *title_id == game.title_id) {
+            on.seat = Some(Seated::new(&game.title_id, Sitting { way, pad: Arc::default(), turns: Arc::default() }));
+            on.game(Now::Starting);
+            drop(on);
+            strip::open(app);
+            return Ok(());
+        }
+    }
     #[cfg(debug_assertions)]
     scripted::sit(app, game)?;
     Ok(())
@@ -628,7 +725,7 @@ pub fn button(app: &AppHandle) -> Pressed {
     let now = state(app);
     let here = match now.step {
         _ if now.side != Some(Who::Host) => Here::Nobody,
-        Step::Idle => Here::Nobody,
+        Step::Idle | Step::Away => Here::Nobody,
         Step::Asked => Here::Asks,
         _ => Here::Friend,
     };
@@ -685,6 +782,7 @@ pub fn window_taken(app: &AppHandle, window: isize, pid: u32) {
 
 /// What the game is doing now, for the friend to see.
 pub fn phase(app: &AppHandle, phase: Phase) {
+    let let_in = matches!(state(app).step, Step::Connecting | Step::Ready | Step::Playing);
     let coop = app.state::<Coop>();
     let mut on = hold(&coop.on);
     let now = on.seat.as_ref().map(|seat| seat.game);
@@ -692,6 +790,10 @@ pub fn phase(app: &AppHandle, phase: Phase) {
         on.game(Now::On { window, pid, phase });
     }
     let Some(seat) = on.seat.as_mut() else { return };
+    if let Some(slot) = seat.waits_on.take_if(|_| let_in) {
+        let Sitting { way, pad, turns } = seat.place.clone();
+        plug_in_now(app, seat.title_id.clone(), Seating { way, friend: pad, turns }, slot);
+    }
     let out = seat.plugged.as_ref().and_then(xbox_pad::XboxPad::out);
     let before = std::mem::replace(&mut seat.said_out, out);
     let way = seat.place.way;
