@@ -41,7 +41,7 @@ import {
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures } from "../components/figureRead";
-import { firmwareIs, firmwareSays, followFirmware, getFirmware, OPEN_SONY, stopLooking } from "../components/firmware";
+import { firmwareIs, firmwareSays, followFirmware, getFirmware, getFirmwareSays, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
@@ -108,7 +108,7 @@ function playable(game: Game): boolean {
 }
 
 const FIRMWARE_FIRST =
-  t("Add PS3 firmware first, then you can play. It's free from Sony. Omoio installs it from your Downloads folder, and opens Sony's page if it isn't there yet. You need a mouse there.");
+  t("Add PS3 firmware first, then you can play. It's free from Sony. Omoio installs it from your Downloads folder, and opens Sony's page if it isn't there yet. You need a mouse on Sony's page.");
 
 /// A PS3 game won't start without the firmware. Not asked for before RPCS3
 /// is there, and not while the version is still being read.
@@ -466,8 +466,8 @@ async function askThenBegin(game: Game, launch?: () => Promise<void>): Promise<v
   const warning = await launchWarning(game.title_id).catch(() => null);
   if (!warning) return begin(game, launch);
   ask({
-    title: warning.title,
-    text: warning.text,
+    title: said(warning.title),
+    text: said(warning.text),
     confirm: t("Start anyway"),
     starts: true,
     run: () => void begin(game, launch),
@@ -787,7 +787,7 @@ function ask(next: Question): void {
   const actions = h("div", "bp-dialog-actions");
   const yes = navButton("bp-btn primary", "question:yes", () => {
     closeModal();
-    next.run?.();
+    (next.run ?? next.back)?.();
   });
   yes.textContent = next.confirm;
   onePressAtATime(yes);
@@ -801,10 +801,49 @@ function ask(next: Question): void {
     onePressAtATime(no);
     actions.append(no);
   }
+  const { third } = next;
+  if (third) {
+    const never = navButton("bp-btn", "question:third", () => {
+      closeModal();
+      third.run();
+    });
+    never.textContent = third.label;
+    onePressAtATime(never);
+    actions.append(never);
+  }
   actions.append(yes);
-  card.append(h("div", "bp-dialog-title", next.title), h("div", "bp-dialog-text", next.text), actions);
+  card.append(h("div", "bp-dialog-title", next.title), dialogText(next.text), actions);
   // On Cancel, so a press meant for the screen before answers nothing.
-  openModal(card, { cancel: closeModal, about: next.about }, next.goesOn ? yes : (no ?? yes));
+  const cancel = () => {
+    closeModal();
+    next.back?.();
+  };
+  openModal(card, { cancel, about: next.about }, next.goesOn ? yes : (no ?? yes));
+}
+
+/// A question that didn't come from a press here, until there is room for it.
+let waiting: Question | null = null;
+/// The one of those on the screen.
+let outside: HTMLElement | null = null;
+
+/// Asks this over whatever Big Picture shows, once nothing else is up and no
+/// game runs. It takes the place of the one asked before, and null takes that
+/// one back.
+export function askOverBigPicture(next: Question | null): void {
+  waiting = next;
+  if (outside?.isConnected && modal) closeModal();
+  outside = null;
+  askWaiting();
+}
+
+function askWaiting(): void {
+  if (!waiting || !showing || starting || modal || menuOpen || store.get().playing || !store.get().bigPicture) return;
+  const next = waiting;
+  waiting = null;
+  // What was said on the way here is over.
+  toast.classList.remove("on");
+  ask(next);
+  outside = dialogLayer.firstElementChild as HTMLElement;
 }
 
 function pick(title: string, choices: Choice[], chosen: string, note?: string): Promise<string | null> {
@@ -844,6 +883,13 @@ function pick(title: string, choices: Choice[], chosen: string, note?: string): 
       ticked
     );
   });
+}
+
+/// Each line of `text` as a paragraph of its own.
+function dialogText(text: string): HTMLElement {
+  const box = h("div", "bp-dialog-text");
+  box.append(...text.split("\n").filter((line) => line).map((line) => h("p", "", line)));
+  return box;
 }
 
 /// Waits a few seconds for a press on `device`, or on any pad. A stick
@@ -1477,7 +1523,6 @@ function gamePage(titleId: string, section: Section): Screen {
       // Choosing the file takes a file picker, which belongs on the desktop.
       if (needsFirmware(game) && playable(game)) {
         const sony = navButton("bp-btn", "game:firmware", getFirmware);
-        sony.textContent = OPEN_SONY;
         const stop = navButton("bp-btn", "game:firmware-stop", stopLooking);
         stop.textContent = t("Stop looking");
         for (const button of [sony, stop]) button.dataset.game = titleId;
@@ -1487,6 +1532,7 @@ function gamePage(titleId: string, section: Section): Screen {
         notes.append(says);
         followFirmware(says, () => {
           const now = firmwareIs();
+          sony.textContent = getFirmwareSays();
           sony.classList.toggle("gone", now === "installing");
           stop.classList.toggle("gone", now !== "looking");
           const { text } = firmwareSays();
@@ -1499,9 +1545,9 @@ function gamePage(titleId: string, section: Section): Screen {
       }
       const menuNote = said(game.portal_note ?? game.toy_note ?? "");
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
-      if (game.advice?.problem) notes.append(h("p", "bp-page-note", game.advice.problem));
-      if (game.advice?.says) notes.append(h("p", "bp-page-note", game.advice.says));
-      if (game.figures_note) notes.append(h("p", "bp-page-note", game.figures_note));
+      if (game.advice?.problem) notes.append(h("p", "bp-page-note", said(game.advice.problem)));
+      if (game.advice?.says) notes.append(h("p", "bp-page-note", said(game.advice.says)));
+      if (game.figures_note) notes.append(h("p", "bp-page-note", said(game.figures_note)));
       if (game.toy_menu && game.figure_pictures && playable(game)) {
         const button = navButton("bp-btn gone", "game:pictures", () =>
           void (figureRead(titleId).running ? stopFigurePictures() : readPictures(game))
@@ -1683,6 +1729,7 @@ async function arrive(): Promise<void> {
   if (playing && suspended) stack.push(gamePage(playing.title_id, "home"));
   showing = true;
   render(true);
+  askWaiting();
 }
 
 export function renderBigPicture(): HTMLElement {
@@ -1710,7 +1757,9 @@ export function renderBigPicture(): HTMLElement {
     if (showing) tick();
   }, 10_000);
   window.setInterval(() => {
-    if (showing) void readPads();
+    if (!showing) return;
+    void readPads();
+    askWaiting();
   }, 4000);
 
   friend.follow(() => {
@@ -1800,7 +1849,7 @@ export function renderBigPicture(): HTMLElement {
     const missed = missedUpdate();
     if (missed && !toldMissed && showing && !store.get().playing) {
       toldMissed = true;
-      say(t("Omoio {version} wasn't installed. Try again from the menu, or download it from omoio.app.", { version: missed }));
+      say(t("Omoio {version} wasn't installed. Try again in Settings on the desktop, or download it from omoio.app.", { version: missed }));
     }
     const update = readyUpdate();
     if (!update || update.version === toldOf || !showing || store.get().playing) return;

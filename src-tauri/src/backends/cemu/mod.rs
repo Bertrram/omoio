@@ -558,8 +558,9 @@ fn gamepad_option() -> crate::core::game_settings::Setting {
         label: "Who has the GamePad".to_string(),
         hint: "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, \
                except in Skylanders Trap Team, where nobody does because its language screen doesn't \
-               answer the GamePad's buttons. Leave it so there: player 2 joins with the right-hand button \
-               when the game shows Join Game. If another game doesn't answer a player, try another."
+               answer the GamePad's buttons. Leave it so there: when the game shows Join Game, player 2 \
+               presses B on an Xbox controller, or Circle on a PlayStation one. If another \
+               game doesn't answer a player, try another."
             .to_string(),
         kind: "choice".to_string(),
         choices: &controllers::GAMEPAD_CHOICES,
@@ -1282,8 +1283,9 @@ fn vsync_option() -> crate::core::game_settings::Setting {
         group: "Graphics".to_string(),
         name: "VSync".to_string(),
         label: "VSync".to_string(),
-        hint: "Waits for the screen before showing each picture, which stops the picture tearing. Left on \
-               default, Cemu's own setting stays as it is."
+        hint: "Waits for the screen before showing each picture, which stops the picture tearing. On, the game \
+               can't run faster than the screen. Left on default, it is Cemu's own setting, or off for a frame \
+               rate that needs it off."
             .to_string(),
         kind: "choice".to_string(),
         choices: &VSYNC_CHOICES,
@@ -1304,6 +1306,40 @@ fn tune_vsync(settings: &Path, chosen: Option<&str>, kept: &mut Option<String>) 
         crate::core::files::replace(settings, text)?;
     }
     Ok(())
+}
+
+/// Whether Cemu's own VSync would hold a game below the frame rate picked for
+/// it, on a screen that shows `screen` a second. On OpenGL the number is how
+/// many of the screen's pictures each of the game's takes (OpenGLCanvas.cpp,
+/// `UpdateVSyncState`). On Vulkan 1 waits for the screen and 2, mailbox,
+/// doesn't. 3 has the screen drive the console's own signal, which these
+/// packs ask up to twice the rate of (`vsyncFrequency` in their rules.txt), and a
+/// screen gives at most its own (SwapchainInfoVk.cpp `ChoosePresentMode`,
+/// LatteTiming.cpp `LatteTiming_NotifyHostVSync`, read 25 December 2026).
+fn vsync_holds(vsync: &str, vulkan: bool, rate: u32, screen: u32) -> bool {
+    match (vsync.trim().parse::<u32>().unwrap_or(0), vulkan) {
+        (2, true) => false,
+        (3, true) => true,
+        (each, _) => rate * each > screen,
+    }
+}
+
+/// The VSync a game starts with: the player's choice for it, else off where
+/// the frame rate picked for it needs that, else Cemu's own.
+fn vsync_for(app: &AppHandle, game: &Game, settings: &Path, omoio: &Settings, screen: u32) -> Option<String> {
+    if let Some(chosen) = omoio.vsyncs.get(&game.title_id) {
+        return Some(chosen.clone());
+    }
+    let title_id = title_id_for(app, game)?;
+    let rate = packs::smooth(app, &title_id)?.now?;
+    let text = std::fs::read_to_string(settings).ok()?;
+    // Off for the last game, Cemu's own is the one kept.
+    let own = omoio.vsync_kept.clone().or_else(|| setting(&text, &["Graphic"], "VSync"))?;
+    let vulkan = match game_profile::read(&install_dir(app).ok()?, &title_id).get(game_profile::GRAPHICS_API) {
+        Some(api) => api == "Vulkan",
+        None => setting(&text, &["Graphic"], "api").is_some_and(|api| api.trim() == "1"),
+    };
+    vsync_holds(&own, vulkan, rate, screen).then(|| "Off".to_string())
 }
 
 fn vsync_in(text: &str, chosen: Option<&str>, kept: &mut Option<String>) -> String {
@@ -1624,7 +1660,7 @@ impl super::EmulatorBackend for Cemu {
         }
     }
 
-    fn prepare(&self, app: &AppHandle, game: &Game) -> Result<(), String> {
+    fn prepare(&self, app: &AppHandle, game: &Game, screen_rate: Option<u32>) -> Result<(), String> {
         let Ok(dir) = install_dir(app) else {
             return Ok(());
         };
@@ -1639,7 +1675,7 @@ impl super::EmulatorBackend for Cemu {
         let kept = (omoio.language_kept.clone(), omoio.vsync_kept.clone());
         let tuned = tune_settings(&portable.join("settings.xml"), toy, portal::server_port(toy.is_some()), &mut omoio)
             .and_then(|()| {
-                let chosen = omoio.vsyncs.get(&game.title_id).cloned();
+                let chosen = vsync_for(app, game, &portable.join("settings.xml"), &omoio, screen_rate.unwrap_or(60));
                 tune_vsync(&portable.join("settings.xml"), chosen.as_deref(), &mut omoio.vsync_kept)
             });
         // Only once Cemu's file holds the change, so a value is never
@@ -2081,8 +2117,8 @@ impl super::EmulatorBackend for Cemu {
         packs::set_picture(app, &title_id, value)
     }
 
-    fn set_smooth(&self, app: &AppHandle, game: &Game, on: bool) -> Result<(), String> {
-        packs::set_smooth(app, &title_id_for(app, game).ok_or(NOT_PLAYED_YET)?, on)
+    fn set_smooth(&self, app: &AppHandle, game: &Game, rate: Option<u32>) -> Result<(), String> {
+        packs::set_smooth(app, &title_id_for(app, game).ok_or(NOT_PLAYED_YET)?, rate)
     }
 
     fn faster_pack(&self, app: &AppHandle, game: &Game) -> Option<(String, crate::core::community::PackChange)> {
@@ -2139,6 +2175,28 @@ mod tests {
             "shaderCache/driver/nvidia/GLCache/a/b/c.bin",
             "shaderCache/transferable/0005000010181f00_shaders.bin",
         ]);
+    }
+
+    #[test]
+    fn cemus_vsync_goes_off_only_for_a_rate_it_would_hold_down() {
+        for vulkan in [true, false] {
+            assert!(!vsync_holds("0", vulkan, 244, 60), "off already");
+            assert!(!vsync_holds("1", vulkan, 60, 60));
+            assert!(!vsync_holds("1", vulkan, 144, 144));
+            assert!(vsync_holds("1", vulkan, 120, 100));
+        }
+        assert!(!vsync_holds("2", true, 244, 60), "mailbox waits for nothing");
+        assert!(vsync_holds("2", false, 60, 60), "every second picture");
+        assert!(vsync_holds("3", true, 60, 60), "the packs ask for 120 signals");
+    }
+
+    #[test]
+    fn a_vsync_switched_off_for_a_rate_is_put_back_for_the_next_game() {
+        let cemu = "<content><Graphic><VSync>3</VSync></Graphic></content>";
+        let mut kept = None;
+        let off = vsync_in(cemu, Some("Off"), &mut kept);
+        assert_eq!(setting(&off, &["Graphic"], "VSync").as_deref(), Some("0"));
+        assert_eq!(vsync_in(&off, None, &mut kept), cemu);
     }
 
     #[test]

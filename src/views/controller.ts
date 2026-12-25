@@ -42,7 +42,7 @@ import {
   padStage,
   type Callout,
 } from "../components/padStage";
-import { onPortalChange, portalNow, realPortalRow } from "../components/realPortal";
+import { asksAboutPortal, onPortalChange, portalNow, realPortalRows } from "../components/realPortal";
 import { section } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
@@ -252,12 +252,13 @@ function playerTab(view: ControllerView, index: number): HTMLButtonElement {
   return tab;
 }
 
-/// The player's own Skylanders portal, for one who plays those games or has a
-/// portal plugged in.
+/// The player's own Skylanders portal, for one who plays those games, has a
+/// portal plugged in or said not to be asked about it.
 function portalSection(): HTMLElement {
-  const made = section(null, realPortalRow());
+  const made = section(null, ...realPortalRows());
   const show = () =>
-    (made.hidden = !store.get().showsSkylanders && ["not-plugged-in", undefined].includes(portalNow()?.state));
+    (made.hidden =
+      !store.get().showsSkylanders && asksAboutPortal() && ["not-plugged-in", undefined].includes(portalNow()?.state));
   onPortalChange(made, show);
   show();
   return made;

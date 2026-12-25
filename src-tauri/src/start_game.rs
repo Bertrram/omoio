@@ -16,11 +16,15 @@ use tauri::{AppHandle, Emitter, Manager};
 const PLAY: &str = "--play";
 
 /// What has to be ready before an emulator starts, each step for the next:
-/// the game's settings and the fixes in them, then every player's pad and
-/// buttons, the friend's with them, and the size of the picture. An emulator
-/// looks for all of it only as it starts.
+/// the size of the picture, then the fixes, some of which a game needs only
+/// above its own size, then the friend's place, the game's settings, and
+/// every player's pad and buttons, the friend's with them. An emulator looks
+/// for all of it only as it starts.
 pub trait Steps {
     type Started;
+    fn size(&mut self);
+    fn fix(&mut self);
+    fn welcome(&mut self) -> Result<(), String>;
     fn prepare(&mut self) -> Result<(), String>;
     fn seat(&mut self) -> Result<(), String>;
     fn launch(&mut self) -> Result<Self::Started, String>;
@@ -29,6 +33,10 @@ pub trait Steps {
 }
 
 pub fn in_order<S: Steps>(steps: &mut S) -> Result<S::Started, String> {
+    steps.size();
+    steps.fix();
+    // A friend who isn't given a place has nothing to take back.
+    steps.welcome()?;
     let started = steps.prepare().and_then(|()| steps.seat()).and_then(|()| steps.launch());
     if started.is_err() {
         steps.undo();
@@ -252,6 +260,15 @@ mod tests {
 
     impl Steps for Fake {
         type Started = u32;
+        fn size(&mut self) {
+            self.done.push("size");
+        }
+        fn fix(&mut self) {
+            self.done.push("fix");
+        }
+        fn welcome(&mut self) -> Result<(), String> {
+            self.step("welcome")
+        }
         fn prepare(&mut self) -> Result<(), String> {
             self.step("prepare")
         }
@@ -270,13 +287,16 @@ mod tests {
     fn a_start_that_fails_at_any_step_gives_everything_back() {
         for (fails, done) in [
             ("nothing", vec!["prepare", "seat", "launch"]),
+            ("welcome", vec![]),
             ("prepare", vec!["prepare", "undo"]),
             ("seat", vec!["prepare", "seat", "undo"]),
             ("launch", vec!["prepare", "seat", "launch", "undo"]),
         ] {
             let mut steps = Fake { fails, done: Vec::new() };
             assert_eq!(in_order(&mut steps), if fails == "nothing" { Ok(7) } else { Err(fails.to_string()) });
-            assert_eq!(steps.done, done);
+            // The picture first: which fixes are due depends on its size.
+            assert_eq!(steps.done[..3], ["size", "fix", "welcome"]);
+            assert_eq!(steps.done[3..], done);
         }
     }
 

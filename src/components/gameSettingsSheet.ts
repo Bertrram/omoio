@@ -1,6 +1,9 @@
 import {
   OWN_PORTAL,
+  OWN_TEXTURES,
   gameSettings,
+  openOwnTextures,
+  ownTextures,
   setGameSettings,
   setPicture,
   setSmooth,
@@ -8,12 +11,13 @@ import {
   type ChosenSettings,
   type GameOption,
   type Picture,
+  type Smooth,
 } from "../api";
 import { segmented } from "./place";
 import { realPortalRow } from "./realPortal";
-import { asksFirst, row, toggle, value } from "./settingRow";
+import { asksFirst, button, row, toggle } from "./settingRow";
 import { openSheet } from "./sheet";
-import { said, t } from "../language";
+import { plural, said, t } from "../language";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: t("Picture"),
@@ -41,6 +45,23 @@ export const OMOIOS_CHOICE = t("Omoio's choice");
 export const GRAPHICS_COME_BACK = t("The game makes them again. It may stutter the first time you play each part.");
 
 export const SIXTY = t("60 frames a second");
+export const FRAMES = t("Frames a second");
+
+/// Whether 60 is all there is to choose, and a switch says it.
+export function onlySixty(smooth: Smooth): boolean {
+  return smooth.rates.join() === "60";
+}
+
+export function pastScreen(smooth: Smooth, rate: number | null): boolean {
+  return rate !== null && smooth.screen !== null && rate > smooth.screen;
+}
+
+/// What the screen and the PC make of that rate.
+export function rateWords(smooth: Smooth, rate: number | null): string {
+  if (smooth.screen === null) return t("Higher rates need a faster PC.");
+  if (!pastScreen(smooth, rate)) return t("This screen shows at most {most}. Higher rates need a faster PC.", { most: smooth.screen });
+  return t("This screen shows at most {most}, so {rate} won't look smoother. It also needs a faster PC.", { most: smooth.screen, rate: rate! });
+}
 
 export const PICTURE_NAMES = { original: t("Original"), fits: t("Fits your screen"), best: t("Best") };
 
@@ -73,6 +94,8 @@ function control(
       option.kind === "switch"
         ? [[DEFAULT, untouched], ["true", t("On")], ["false", t("Off")]]
         : [[DEFAULT, untouched], ...option.choices.map((c): [string, string] => [c, said(c)])];
+    // One set elsewhere that isn't on offer is still what the game has.
+    if (!values.some(([value]) => value === current)) values.push([current, current]);
     for (const [value, label] of values) {
       const opt = document.createElement("option");
       opt.value = value;
@@ -170,7 +193,35 @@ function settingRow(
   return row;
 }
 
+/// The folder the player's own texture files go in, and how many are there.
+function texturesRow(titleId: string): HTMLElement {
+  const folder = row(t("Textures folder"), " ");
+  const hint = folder.row.querySelector<HTMLElement>(".setting-hint")!;
+  const count = async () => {
+    try {
+      const n = await ownTextures(titleId);
+      hint.textContent = n === 0 ? t("No textures in it yet.") : plural(n, "{n} texture in it.", "{n} textures in it.");
+    } catch (err) {
+      console.warn("Couldn't count a game's textures:", err);
+    }
+  };
+  const open = button(t("Open folder"), async () => {
+    try {
+      await openOwnTextures(titleId);
+    } catch (err) {
+      hint.textContent = typeof err === "string" ? said(err) : t("Couldn't open the folder.");
+    }
+  });
+  folder.right.append(open);
+  // Back from Explorer, where files may have gone in.
+  const back = () => (folder.row.isConnected ? void count() : removeEventListener("focus", back));
+  addEventListener("focus", back);
+  void count();
+  return folder.row;
+}
+
 function groupInto(
+  titleId: string,
   pane: HTMLElement,
   options: GameOption[],
   chosen: ChosenSettings,
@@ -207,6 +258,11 @@ function groupInto(
       section.appendChild(portal);
       rows.push({ row: portal, text });
     }
+    if (option.key === OWN_TEXTURES) {
+      const folder = texturesRow(titleId);
+      section.appendChild(folder);
+      rows.push({ row: folder, text });
+    }
   }
   return built;
 }
@@ -237,7 +293,7 @@ export async function openGameSettings(
   const changedCount = document.createElement("span");
   changedCount.className = "cfg-v";
   function refreshCount() {
-    const picked = [sizePicked !== null && sizePicked !== picture?.now, smoothPicked !== null && smoothPicked !== (smooth?.now === "on")];
+    const picked = [sizePicked !== null && sizePicked !== picture?.now, smoothPicked !== undefined && smoothPicked !== smooth?.now];
     const n = Object.keys(chosen).length + picked.filter(Boolean).length;
     changedCount.textContent = n === 0 ? t("Nothing changed") : t("{n} changed", { n });
     showSize();
@@ -279,18 +335,26 @@ export async function openGameSettings(
   }
   if (picture) sheet.appendChild(sizeRow);
 
-  let smoothPicked: boolean | null = null;
+  /// Null is the game's own rate.
+  let smoothPicked: number | null | undefined;
   if (smooth) {
-    const frames = row(SIXTY, smooth.about);
-    frames.right.append(
-      smooth.now === "own"
-        ? value(t("Set in Community packs"))
-        : toggle(smooth.now === "on", async (on) => {
-            smoothPicked = on;
-            refreshCount();
-          })
-    );
-    frames.right.querySelector(".switch")?.setAttribute("aria-label", SIXTY);
+    const pick = (rate: number | null) => {
+      smoothPicked = rate;
+      frames.say(rateWords(smooth, rate));
+      refreshCount();
+    };
+    const frames = row(onlySixty(smooth) ? SIXTY : FRAMES, said(smooth.about));
+    if (onlySixty(smooth)) {
+      const on = toggle(smooth.now !== null, async (on) => pick(on ? 60 : null));
+      on.setAttribute("aria-label", SIXTY);
+      frames.right.append(on);
+    } else {
+      const rates = smooth.rates.map((rate): [string, string] => [String(rate), String(rate)]);
+      // On one line, as the picture's is.
+      frames.row.classList.add("picture");
+      frames.right.replaceWith(segmented(FRAMES, [["", PICTURE_NAMES.original], ...rates], String(smooth.now ?? ""), (rate) => pick(rate === "" ? null : Number(rate))));
+    }
+    frames.say(rateWords(smooth, smooth.now));
     frames.row.classList.add("frames");
     sheet.appendChild(frames.row);
   }
@@ -339,8 +403,8 @@ export async function openGameSettings(
       empty.textContent = t("Start a game once and the full list of settings appears here.");
       commonPane.appendChild(empty);
     }
-    groupInto(commonPane, common, chosen, refreshCount, false, reasons);
-    advanced = groupInto(advancedPane, options, chosen, refreshCount, true, reasons);
+    groupInto(titleId, commonPane, common, chosen, refreshCount, false, reasons);
+    advanced = groupInto(titleId, advancedPane, options, chosen, refreshCount, true, reasons);
     advancedPane.appendChild(noMatch);
     filter();
   }
@@ -403,7 +467,7 @@ export async function openGameSettings(
       // Neither is one of the settings, so putting those back leaves them.
       if (settings === chosen) {
         if (sizePicked !== null) await setPicture(titleId, sizePicked);
-        if (smoothPicked !== null) await setSmooth(titleId, smoothPicked);
+        if (smoothPicked !== undefined) await setSmooth(titleId, smoothPicked);
       }
     } catch (err) {
       failed.textContent = typeof err === "string" ? err : otherwise;

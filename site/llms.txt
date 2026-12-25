@@ -27,6 +27,7 @@
 - A copy of a game's saves after it is played, on every console, with the newest ten kept.
 - Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games.
 - PS3 trophies, play time for every game, and Big Picture for a TV and a controller.
+- Omoio is in English, German, Spanish, French, Italian or Danish, chosen in Settings.
 - Omoio keeps its emulators in folders of its own, so the ones you have stay as they are. It can bring games, saves, trophies and figures over from them.
 
 ## Which Skylanders version to play

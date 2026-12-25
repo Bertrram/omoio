@@ -16,13 +16,19 @@
 //!
 //! Which driver a portal has is asked of Windows each time and never noted
 //! down: a portal has no serial number, so in another USB port it is a new
-//! device on Windows' usual driver.
+//! device on Windows' usual driver. The driver is all that changes, and it is
+//! this PC's: nothing is written to the portal, which goes on working on a
+//! console as it is.
+//!
+//! Windows says when one is plugged in or pulled out (`watch`), and the page
+//! asks the player about one that needs getting ready (realPortal.ts).
 //!
 //! Tried on 25 December 2026 with a stand-in for the portal on Windows Server
 //! 2025 and 2022, both ways, and not yet with a real one.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -32,6 +38,7 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::Win32::Devices::Properties::{
     DEVPKEY_Device_DriverInfPath, DEVPKEY_Device_InstallState, DEVPKEY_Device_Service, DEVPROPTYPE,
 };
+use windows::Win32::Devices::Usb::GUID_DEVINTERFACE_USB_DEVICE;
 use windows::Win32::Foundation::{DEVPROPKEY, ERROR_DEVICE_INSTALL_BLOCKED, HWND};
 
 use crate::omoio_log;
@@ -42,7 +49,10 @@ use crate::signed::{self, NotStarted};
 /// it, so no other device and no part of one starts the same.
 const PORTAL: &str = r"USB\VID_1430&PID_0150\";
 /// Portals no emulator knows: the Xbox 360's, which is also the one sold for
-/// PC and Mac with the first game, and an Xbox One's.
+/// PC and Mac with the first game ("The Skylanders Portal Demystified",
+/// gist.github.com/skylandersNFC/5c9fb3debc11c1ea194ed6ddc9fb8faf), and an
+/// Xbox One's that a player reported
+/// (github.com/tsapZ/SkylandersCoreOfLight/issues/84).
 const OTHERS: [&str; 2] = [r"USB\VID_1430&PID_1F17\", r"USB\VID_1430&PID_09AB\"];
 
 /// The drivers libusb works through, by the name of their service
@@ -55,8 +65,6 @@ const USUAL_INF: &str = "input.inf";
 /// What winusb.inf calls the one of its drivers for any device. Its name on
 /// the screen is translated, so this is what it is found by.
 const ANY_DEVICE: &str = r"USB\MS_COMP_WINUSB";
-
-const UNTRIED: &str = "This hasn't been tried with a real portal yet.";
 
 /// The two things the copy with permission can be asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,6 +257,125 @@ fn text(bytes: &[u8]) -> String {
 
 fn until_zero(units: &[u16]) -> String {
     String::from_utf16_lossy(units.split(|&unit| unit == 0).next().unwrap_or_default())
+}
+
+// ---- plugging in and pulling out ----
+
+/// What Windows said about a portal.
+struct Heard {
+    id: String,
+    plugged_in: bool,
+}
+
+/// Windows' word on the portals, for as long as this is kept.
+struct Listening {
+    // Let go of first, which waits for a call under way to end.
+    _registration: Owned<HCMNOTIFICATION>,
+    _tells: Box<Sender<Heard>>,
+}
+
+/// Has Windows say when a portal is plugged in or pulled out. It calls `heard`
+/// for every USB device, on a thread of its own.
+fn listen() -> Result<(Listening, Receiver<Heard>), CONFIGRET> {
+    let (tells, hears) = channel();
+    // Boxed, so it stays where Windows was told it is.
+    let tells = Box::new(tells);
+    let filter = CM_NOTIFY_FILTER {
+        cbSize: std::mem::size_of::<CM_NOTIFY_FILTER>() as u32,
+        FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
+        u: CM_NOTIFY_FILTER_0 { DeviceInterface: CM_NOTIFY_FILTER_0_0 { ClassGuid: GUID_DEVINTERFACE_USB_DEVICE } },
+        ..Default::default()
+    };
+    let mut registration = HCMNOTIFICATION(std::ptr::null_mut());
+    // The sender outlives the registration, as `Listening` lets go of them in
+    // that order.
+    let listening = unsafe {
+        match CM_Register_Notification(&filter, Some((&raw const *tells).cast()), Some(heard), &mut registration) {
+            CR_SUCCESS => Listening { _registration: Owned::new(registration), _tells: tells },
+            why => return Err(why),
+        }
+    };
+    Ok((listening, hears))
+}
+
+unsafe extern "system" fn heard(
+    _: HCMNOTIFICATION,
+    tells: *const core::ffi::c_void,
+    what: CM_NOTIFY_ACTION,
+    about: *const CM_NOTIFY_EVENT_DATA,
+    size: u32,
+) -> u32 {
+    /// The device's link is written on from the last field, past the
+    /// struct's end.
+    const LINK: usize =
+        std::mem::offset_of!(CM_NOTIFY_EVENT_DATA, u) + std::mem::offset_of!(CM_NOTIFY_EVENT_DATA_0_0, SymbolicLink);
+    let arrived = what == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL;
+    if arrived || what == CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL {
+        let link = std::slice::from_raw_parts(about.cast::<u8>().add(LINK).cast::<u16>(), (size as usize).saturating_sub(LINK) / 2);
+        if let Some(id) = portal_in(&until_zero(link)) {
+            // A change of driver takes the portal away and brings it back, and
+            // that is not the player plugging it in.
+            let plugged_in = arrived && !is_changing();
+            let _ = (*tells.cast::<Sender<Heard>>()).send(Heard { id, plugged_in });
+        }
+    }
+    // ERROR_SUCCESS, which these two are to be answered with.
+    0
+}
+
+/// The portal a link such as `\\?\USB#VID_1430&PID_0150#5&2d5a6e&0&3#{guid}`
+/// leads to, whatever kind it is.
+fn portal_in(link: &str) -> Option<String> {
+    let (device, _) = link.strip_prefix(r"\\?\")?.rsplit_once('#')?;
+    let id = device.replace('#', r"\");
+    (starts_with(&id, PORTAL) || OTHERS.iter().any(|start| starts_with(&id, start))).then_some(id)
+}
+
+/// Tells the page of every portal plugged in (true) or pulled out (false), for
+/// as long as Omoio runs. It sleeps until Windows says something.
+pub fn watch(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || match listen() {
+        Ok((_listening, hears)) => pass_on(&hears, has_settled, |plugged_in| {
+            let _ = app.emit("portal-plugged", plugged_in);
+        }),
+        // One that is there as Omoio starts is found without this.
+        Err(why) => omoio_log::line(&format!("Portal: Windows won't say when one is plugged in, {why:?}")),
+    });
+}
+
+/// How long a portal is waited for: Windows takes a while over one it hasn't
+/// met before.
+const SETTLES_EVERY: Duration = Duration::from_millis(250);
+const SETTLES_IN: u32 = 60;
+
+/// Tells of what was heard once Windows is done with it, and of all that came
+/// meanwhile as one.
+fn pass_on(hears: &Receiver<Heard>, settled: impl Fn(&Heard) -> bool, tell: impl Fn(bool)) {
+    while let Ok(mut last) = hears.recv() {
+        let mut plugged_in = last.plugged_in;
+        for _ in 0..SETTLES_IN {
+            for next in hears.try_iter() {
+                plugged_in |= next.plugged_in;
+                last = next;
+            }
+            if settled(&last) {
+                break;
+            }
+            std::thread::sleep(SETTLES_EVERY);
+        }
+        tell(plugged_in);
+    }
+}
+
+/// Whether a portal that came runs on its driver, or one that went is gone.
+fn has_settled(heard: &Heard) -> bool {
+    let here = usb_devices(Which::PluggedIn).iter().any(|id| id.eq_ignore_ascii_case(&heard.id));
+    if heard.plugged_in {
+        !here || driver_of(&heard.id).runs
+    } else {
+        !here || is_changing()
+    }
 }
 
 // ---- the change, in the copy with permission ----
@@ -546,18 +673,17 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
         ),
         State::NeedsGettingReady => (
             "Needs getting ready",
-            format!(
-                "Omoio can switch it to a driver that comes with Windows, so your games can use it. Other programs \
-                 may not find it until you put Windows' driver back. Windows asks for permission first, and says the \
-                 publisher is unknown, because Omoio isn't code signed yet. {UNTRIED}"
-            ),
+            "Omoio can switch it to a driver that comes with Windows, so your games can use it. Only the driver \
+                 on this PC changes. The portal itself doesn't, so it goes on working on your console. Other programs \
+                 on this PC may not find it until you put Windows' driver back. Windows asks for permission first, and \
+                 says the publisher is unknown, because Omoio isn't code signed yet."
+                .to_string(),
         ),
         State::Ready => (
             "Ready",
-            format!(
-                "Choose My own portal under Portal in the settings of each game you want to play with it. Unplug it to \
-                 use Omoio's portal menu. {UNTRIED}"
-            ),
+            "Choose My own portal under Portal in the settings of each game you want to play with it. Unplug it to \
+                 use Omoio's portal menu."
+                .to_string(),
         ),
         State::NotAllReady => (
             "More than one portal is plugged in",
@@ -570,16 +696,17 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
         ),
         State::WrongKind => (
             "This portal won't work",
-            "It is one for Xbox, or the one sold for PC and Mac with the first game. Games need a portal for \
-             PlayStation, Wii or Wii U."
+            "It is one for Xbox, or the one sold for PC and Mac with the first game, and Omoio can't make it ready. \
+             Games need a portal for PlayStation, Wii or Wii U."
                 .to_string(),
         ),
         State::GameRuns => ("Not checked", "Omoio looks for your portal when no game is running.".to_string()),
     };
     let more = match (state, can) {
         (State::Ready, Some(Can::PutBack)) => {
-            "Switch a wireless portal on first. In another USB port it has to be made ready again. Other programs may \
-             not find it until you put Windows' driver back, so do that before you remove Omoio."
+            "Switch a wireless portal on first. In another USB port it has to be made ready again. It goes on working \
+             on your console as it is. Other programs on this PC may not find it until you put Windows' driver back, \
+             so do that before you remove Omoio."
         }
         // Another program's driver is that program's to take away.
         (State::Ready, _) => "Switch a wireless portal on first. In another USB port it has to be made ready again.",
@@ -595,7 +722,9 @@ fn look() -> (State, Option<Can>) {
 /// Off the window's thread, as Windows may be busy with the device.
 #[tauri::command(async)]
 pub fn real_portal(app: AppHandle) -> RealPortal {
-    told(if app.state::<crate::session::Session>().playing().is_some() { (State::GameRuns, None) } else { look() })
+    // A friend's game too.
+    let game = app.state::<crate::session::Session>().playing().is_some() || crate::coop::visiting(&app).is_some();
+    told(if game { (State::GameRuns, None) } else { look() })
 }
 
 /// Whether a portal is plugged in that an emulator would take, on whatever
@@ -723,9 +852,11 @@ async fn change(app: AppHandle, to: To) -> Result<RealPortal, String> {
         let now = look();
         omoio_log::line(&format!("Portal: it ended with {ending:x?}, and the portal is now {:?}", now.0));
         let answer = outcome(to, ending, now)?;
-        // A player who put it back isn't asked again, and one who got it
-        // ready is, in another USB port.
-        let _ = keep_quiet(&app, to == To::Usual);
+        // Another program needs it so, and it would be asked about at every
+        // start.
+        if to == To::Usual {
+            let _ = ask_about_portal(app, false);
+        }
         Ok(answer)
     })
     .await
@@ -789,14 +920,10 @@ fn outcome(to: To, ending: Ending, now: (State, Option<Can>)) -> Result<RealPort
     }
 }
 
-/// Not now was pressed on the card.
+/// Whether Omoio asks to get a portal ready when it finds one that isn't.
 #[tauri::command]
-pub fn portal_not_now(app: AppHandle) -> Result<(), String> {
-    keep_quiet(&app, true)
-}
-
-fn keep_quiet(app: &AppHandle, quiet: bool) -> Result<(), String> {
-    crate::core::settings::Settings::edit(&crate::commands::settings_path(app)?, |settings| settings.portal_not_now = quiet)
+pub fn ask_about_portal(app: AppHandle, ask: bool) -> Result<(), String> {
+    crate::core::settings::Settings::edit(&crate::commands::settings_path(&app)?, |settings| settings.ask_about_portal = ask)
 }
 
 #[cfg(test)]
@@ -833,6 +960,52 @@ mod tests {
         ]);
         assert_eq!(portals(&devices), [&devices[1], &devices[9]]);
         assert!(!starts_with("USB\\VID_1430&PID_015å\\1", PORTAL), "cut in the middle of a letter");
+    }
+
+    #[test]
+    fn a_portal_is_told_from_the_link_windows_gives() {
+        let usb = |ids: &str| format!(r"\\?\USB#{ids}#5&2d5a6e&0&3#{{a5dcbf10-6530-11d2-901f-00c04fb951ed}}");
+        assert!(portal_in(&usb("VID_1430&PID_0150")).unwrap().eq_ignore_ascii_case(HERE));
+        assert!(portal_in(&usb("vid_1430&pid_1f17")).is_some(), "an Xbox 360's");
+        for other in [&usb("VID_1430&PID_4734"), &usb("VID_054C&PID_0150"), "", r"\\?\USB", r"USB#VID_1430&PID_0150#5#{a}"] {
+            assert_eq!(portal_in(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn one_plugging_in_is_told_once_and_after_windows_is_done() {
+        let told_of = |heard: &[bool], looks: usize| {
+            let (tells, hears) = channel();
+            for &plugged_in in heard {
+                tells.send(Heard { id: HERE.to_string(), plugged_in }).unwrap();
+            }
+            drop(tells);
+            let (left, told) = (std::cell::Cell::new(looks), std::cell::RefCell::new(Vec::new()));
+            pass_on(
+                &hears,
+                |_| {
+                    let done = left.get() == 0;
+                    left.set(left.get().saturating_sub(1));
+                    done
+                },
+                |plugged_in| told.borrow_mut().push((plugged_in, left.get())),
+            );
+            told.into_inner()
+        };
+        assert_eq!(told_of(&[true], 2), [(true, 0)]);
+        assert_eq!(told_of(&[false], 0), [(false, 0)]);
+        assert_eq!(told_of(&[false, true], 0), [(true, 0)], "out and in again at once is one plugging in");
+        assert_eq!(told_of(&[true, false], 0), [(true, 0)]);
+        // As a change of driver has it.
+        assert_eq!(told_of(&[false, false], 0), [(false, 0)]);
+        assert!(told_of(&[], 0).is_empty());
+    }
+
+    #[test]
+    fn windows_takes_the_request_to_say_so() {
+        let (listening, hears) = listen().unwrap();
+        drop(listening);
+        assert!(hears.recv().is_err(), "nothing calls once it is let go of");
     }
 
     #[test]
@@ -963,14 +1136,17 @@ mod tests {
                 assert!(!words.contains("Zadig") && !words.contains("WinUSB"), "{words}");
             }
         }
-        // Until someone has tried it.
-        assert!(told((NeedsGettingReady, None)).text.contains(UNTRIED) && told((Ready, None)).text.contains(UNTRIED));
         // Before the yes: what Windows will ask, and what it costs.
         let asks = told((NeedsGettingReady, Some(Can::GetReady))).text;
-        for words in ["Windows asks for permission", "publisher is unknown", "Other programs may not find it"] {
+        for words in ["Windows asks for permission", "publisher is unknown", "Other programs on this PC may not find it"] {
             assert!(asks.contains(words), "{words}");
         }
         assert!(told((Ready, Some(Can::PutBack))).more.contains("before you remove Omoio"));
+        // The switch is this PC's, and nobody has to undo it for a console.
+        for state in [(NeedsGettingReady, Some(Can::GetReady)), (Ready, Some(Can::PutBack))] {
+            let said = told(state);
+            assert!((said.text + &said.more).contains("goes on working on your console"), "{state:?}");
+        }
         assert!(!told((Ready, None)).more.contains("driver"), "not Omoio's to put back");
         assert!(told((WrongKind, None)).text.contains("Xbox"));
     }
@@ -1010,6 +1186,37 @@ mod tests {
         let this = std::env::current_exe().unwrap();
         let _held = signed::hold(&this).unwrap();
         assert!(std::process::Command::new(&this).arg("--list").output().unwrap().status.success());
+    }
+
+    /// Waits for what the lab does with the stand-in, and says each time what
+    /// the page would be told and find. OMOIO_TOLD is how that should go, such
+    /// as "true needs-getting-ready, false not-plugged-in".
+    #[test]
+    #[ignore = "needs the stand-in to be plugged in and pulled out"]
+    fn plugging_in_and_pulling_out_is_told() {
+        let wanted = std::env::var("OMOIO_TOLD").unwrap();
+        let (_listening, hears) = listen().unwrap();
+        println!("listening");
+        let (tells, told_of) = channel();
+        let started = std::time::Instant::now();
+        std::thread::spawn(move || {
+            pass_on(&hears, has_settled, |plugged_in| {
+                let state = serde_json::to_value(look().0).unwrap();
+                let line = format!("{plugged_in} {}", state.as_str().unwrap());
+                println!("{:>6.1} s  {line}", started.elapsed().as_secs_f32());
+                let _ = tells.send(line);
+            })
+        });
+        let mut all = Vec::new();
+        while let Ok(line) = told_of.recv_timeout(Duration::from_secs(45)) {
+            all.push(line);
+            if all.len() == wanted.split(", ").count() {
+                // One too many would come right after.
+                all.extend(told_of.recv_timeout(Duration::from_secs(8)));
+                break;
+            }
+        }
+        assert_eq!(all.join(", "), wanted);
     }
 
     /// OMOIO_PORTAL is the state it should be in, as the page reads it.

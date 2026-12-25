@@ -53,6 +53,18 @@ jobs:
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       - run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
 
+  # The installer's own steps, on a small drive that is nearly full.
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./test/installer.ps1
+
   # Omoio itself, in a window of its own, in German.
   window:
     runs-on: windows-latest

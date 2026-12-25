@@ -4,21 +4,24 @@ import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
 import type { Console, Figure, Game, Listing, Offer } from "../src/api";
-import { renderBigPicture } from "../src/bigpicture/bigPicture";
+import { askOverBigPicture, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
-import { savesScreen, settingsScreen } from "../src/bigpicture/settings";
+import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail } from "../src/components/detail";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
 import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
+import { watchForRealPortal } from "../src/components/realPortal";
 import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
+import { openPacks } from "../src/components/packsSheet";
 import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
+import { whileStarting } from "../src/starts";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
@@ -244,6 +247,99 @@ function bigPictureKit(): { kit: Kit; said: string[]; show(screen: Screen): HTML
     },
   };
 }
+
+const STOPS = "Three parts can't be finished with it on.";
+const FILTERING = { group: "Video", key: "Video\nAnisotropic Filter Override", name: "Anisotropic Filter Override", label: "Anisotropic filtering", hint: "", kind: "choice", choices: ["0", "2", "16"], default: "", min: 0, max: 0, common: true };
+
+test("The row for 60 frames says what it stops, and a value no longer on offer is still shown", async () => {
+  answer("game_settings", () => ({
+    emulator: "Cemu", options: [FILTERING], chosen: { [FILTERING.key]: "3" }, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null,
+    smooth: { now: null, rates: [60], screen: 60, about: STOPS },
+  }));
+  await openGameSettings("00050000101F4D00", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  await until(() => sheet.textContent!.includes(STOPS), "what it stops");
+  const lists = [...sheet.querySelectorAll("select")].map((list) => list.value);
+  check(lists.includes("3"), `the value the game has: ${lists}`);
+  check(sheet.querySelector("[role=switch][aria-label='60 frames a second']") !== null, "a pack with only 60 has a switch");
+
+  const { kit, show } = bigPictureKit();
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  const page = show(gameOptionsScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes(STOPS), "the same in Big Picture");
+});
+
+test("The rates a pack has are one choice, and one above the screen's says it won't look smoother", async () => {
+  const smooth = { now: 75, rates: [60, 75, 120, 144], screen: 100, about: "Jumps are lower." };
+  answer("game_settings", () => ({
+    emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: { ...smooth },
+  }));
+  const set: unknown[] = [];
+  answer("set_smooth", (given) => void set.push(given.rate));
+  answer("set_game_settings", () => null);
+  await openGameSettings("00050000101F4D00", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  const choice = sheet.querySelector('[role=group][aria-label="Frames a second"]')!;
+  check(choice.textContent === "Original6075120144", `the choices: ${choice.textContent}`);
+  check(choice.querySelector('[aria-pressed="true"]')!.textContent === "75", "the one picked in Community packs");
+  check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "what the screen shows");
+  buttonSaying("144", choice).click();
+  check(sheet.textContent!.includes("so 144 won't look smoother"), "above the screen's");
+  buttonSaying("Original", choice).click();
+  check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "and back");
+  buttonSaying("Save", sheet).click();
+  await until(() => set.length === 1, "saving it");
+  check(set[0] === null, `Original is no rate: ${set}`);
+
+  const { kit, show } = bigPictureKit();
+  let offered: string[] = [];
+  kit.pick = async (_title, choices) => {
+    offered = choices.map(({ label, about }) => (about ? `${label}: ${about}` : label));
+    return "120";
+  };
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  const page = show(gameOptionsScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes("Frames a second"), "the row in Big Picture");
+  [...page.querySelectorAll<HTMLElement>("button, [tabindex]")].find((each) => each.textContent!.includes("Frames a second"))!.click();
+  await until(() => set.length === 2, "picking it there");
+  check(set[1] === 120, `the rate picked: ${set}`);
+  check(offered.join() === "Original,60,75,120: Won't look smoother on this screen.,144: Won't look smoother on this screen.", offered.join());
+  await until(() => page.textContent!.includes("so 120 won't look smoother"), "the row after");
+});
+
+test("A game that takes textures of the player's own has a button for their folder", async () => {
+  let there = 0;
+  answer("game_settings", () => ({
+    emulator: "Dolphin", options: [{ ...FILTERING, key: "Video_Settings\nHiresTextures", label: "Your own textures", choices: ["Off", "On"] }],
+    chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: null,
+  }));
+  answer("own_textures", () => there);
+  answer("open_own_textures", () => null);
+  await openGameSettings("SSPP52", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  await until(() => sheet.textContent!.includes("No textures in it yet."), "an empty folder");
+  buttonSaying("Open folder", sheet).click();
+  await until(() => called.includes("open_own_textures"), "the folder");
+  there = 12;
+  dispatchEvent(new Event("focus"));
+  await until(() => sheet.textContent!.includes("12 textures in it."), "the files put there meanwhile");
+});
+
+test("A pack that can change a figure for good says so before it is on", async () => {
+  const WARNING = "That can stay on the figure for good.";
+  const pack = { id: "a", name: "Enable Debug Menu", kind: "Cheats", about: "Opens a menu.", by: "", on: false, applies: true, needs: null, on_because: null, warning: WARNING, choices: [] };
+  answer("community_packs", () => ({ have_list: true, source: "the Cemu community", waiting: null, with_emulator: false, packs: [pack, { ...pack, id: "b", name: "Another", warning: null }] }));
+  await openPacks("0005000010139200", "A game", "wiiu", () => {});
+  await until(() => document.querySelector(".scrim .pack"), "the packs");
+  const said = [...document.querySelectorAll(".scrim .pack .warn")].map((line) => line.textContent);
+  check(said.join() === WARNING, `on the one pack: ${said}`);
+
+  const { kit, show } = bigPictureKit();
+  const page = show(packsScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes(WARNING), "the same in Big Picture");
+});
 
 test("Big Picture's list of players follows the pads", async () => {
   answer("portal_button", () => "Guide");
@@ -476,6 +572,14 @@ test("An update that didn't go in is told, and one Windows refuses says so with 
   check(card.textContent!.includes("wasn't installed"), "the button under the pointer changed");
   buttonSaying("Close", card).click();
   check(!card.hidden && card.textContent!.includes("9.9.9 is ready"), "the same update is offered again");
+
+  let started = () => {};
+  const start = whileStarting(() => new Promise<void>((done) => (started = done)));
+  buttonSaying("Restart to update", card).click();
+  await until(() => card.textContent!.includes("A game is starting."), "that a game is on its way");
+  check(kept.length === 0 && !called.includes("plugin:updater|install"), "the installer started over a game");
+  started();
+  await start;
 
   buttonSaying("Restart to update", card).click();
   await until(() => card.textContent!.includes("may have stopped it"), "why it didn't start");
@@ -849,6 +953,9 @@ const MADE: Partial<Offer>[] = [
   { name: "Blast Zone (Bottom)", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
   { name: "Blast Zone (Top)", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
   { name: "Wash Buckler (Top)", id: 2015, variant: 0x2000, kind: "character", element: "water", half: "top" },
+  { name: "Wash Buckler (Bottom)", id: 1015, variant: 0x2000, kind: "character", element: "water", half: "bottom" },
+  { name: "Snap Shot", id: 455, variant: 0x3000, kind: "character", element: "water" },
+  { name: "Wildfire", id: 460, variant: 0x3000, kind: "character", element: "fire" },
 ];
 
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
@@ -908,13 +1015,102 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
   }
 });
 
-test("One half put on beside a whole swapper takes that half's place", async () => {
+test("An item put on beside two Skylanders says nothing about player 2", async () => {
+  const figures = [saved("Snap Shot", 455), saved("Wildfire", 460), { ...saved("Anvil Rain", 200), kind: "item" } as Partial<Figure>];
+  const menu = await portalMenu("trapteam", "wiiu", "none", figures, MADE);
+  const on = workingPortal(["", "", "", ""]);
+  for (const name of ["Snap Shot", "Wildfire"]) {
+    await pressSaved(menu, name);
+    await until(() => notice().includes(`${name} is on the portal`), name);
+  }
+  await until(() => notice().includes("Join Game"), "the word about player 2");
+  // An empty portal has it said again, and then both are back.
+  await portalMenu("trapteam", "wiiu", "none", figures, MADE);
+  await new Promise((done) => setTimeout(done, 50));
+  workingPortal(on);
+  send("portal-menu", { open: false, family: "keyboard" });
+  send("portal-menu", { open: true, family: "keyboard" });
+  await new Promise((done) => setTimeout(done, 50));
+  await pressSaved(menu, "Anvil Rain");
+  await until(() => notice().includes("Anvil Rain is on the portal"), "the item on the portal");
+  await new Promise((done) => setTimeout(done, 50));
+  check(!notice().includes("Join Game"), notice());
+});
+
+test("A game mode for two on the Wii U says how player 2 joins too", async () => {
+  const member = (name: string, id: number) => ({ name, id, bottom: null, seat: null, versions: [id], element: "fire", class: null, state: "ready", words: null, on: false });
+  const run = {
+    id: "one", title: "One element", count: "", setup: { mode: "one_element", game: "trapteam", element: "fire", team: 2, falls: "out", minutes: null, players: "one_team", seed: 1 },
+    code: null, day: null, rule: null, picks: "luck", own: true, guests_allowed: false, on_in: null, games: [], kept: false,
+    members: [member("Snap Shot", 455), member("Wildfire", 460)], chapters: 0, seconds: 0, guests: 0, pack: null, last: null, undo: null, can_fall: false, can_redraw: false, ended: null, practice: false,
+  };
+  let slots: [number, number, string][] = [];
+  const now = () => ({ run, slots, others: [], unread: 0 });
+  answer("run_here", now);
+  answer("run_pictures", ({ members }) => members.map(() => []));
+  answer("run_went_on", ({ id, slots: put, names }) => {
+    slots = [...slots, [put[0], id, names[put[0]]]];
+    return now();
+  });
+  const menu = await portalMenu("trapteam", "wiiu", "none", [saved("Snap Shot", 455), saved("Wildfire", 460)], MADE);
+  workingPortal(["", "", "", ""]);
+  await pressSaved(menu, "Snap Shot");
+  await until(() => slots.length === 1, "the first one on");
+  await pressSaved(menu, "Wildfire");
+  await until(() => slots.length === 2 && notice().includes("Join Game"), "the word about player 2");
+  answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
+  send("portal-menu", { open: false, family: "keyboard" });
+  send("portal-menu", { open: true, family: "keyboard" });
+  await until(() => !menu.textContent!.includes("One element is on"), "the menu without the mode");
+});
+
+/// Picks one of the answers to the portal menu's question.
+async function answers(words: string): Promise<void> {
+  const row = () => [...document.querySelectorAll<HTMLButtonElement>(".portal-copy")].find((each) => each.textContent === words);
+  await until(row, `the answer "${words}"`);
+  row()!.click();
+}
+
+test("One half put on beside a whole swapper takes that half's place when the player says so", async () => {
   const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015)], MADE, ["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
   const on = workingPortal(["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
   await pressSaved(menu, "Wash Buckler");
+  await answers("Blast Zone");
   await until(() => on.includes("Wash Buckler (Top)"), "the half on the portal");
   check(on.filter(Boolean).sort().join() === "Blast Zone (Bottom),Spyro,Wash Buckler (Top)", `what stands there: ${on}`);
   await until(() => notice().includes("Blast Zone (Top) came off."), "what made way");
+});
+
+test("Two saved halves become a second swapper beside another player's", async () => {
+  const theirs = ["Blast Zone (Top)", "Blast Zone (Bottom)", "", ""];
+  const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015), saved("Wash Buckler (Bottom)", 1015)], MADE, theirs);
+  const on = workingPortal([...theirs]);
+  await pressSaved(menu, "Wash Buckler (Top)");
+  await answers("Keep them all on");
+  await until(() => on.includes("Wash Buckler (Top)"), "the first half");
+  await until(() => notice().includes("Wash Buckler (Top) is on the portal"), "the end of it");
+  await pressSaved(menu, "Wash Buckler (Bottom)");
+  await until(() => on.includes("Wash Buckler (Bottom)"), "the second half, without a question");
+  check(theirs.slice(0, 2).every((name) => on.includes(name)), `what stands there: ${on}`);
+});
+
+test("A half whose old one couldn't be saved leaves the swapper whole", async () => {
+  const pair = ["Blast Zone (Top)", "Blast Zone (Bottom)"];
+  const menu = await portalMenu("swapforce", "wiiu", "none", [saved(pair[0], 2004), saved(pair[1], 1004), saved("Wash Buckler (Top)", 2015)], MADE);
+  const on = workingPortal(["", "", "", ""]);
+  for (const name of pair) {
+    await pressSaved(menu, name);
+    await until(() => notice().includes(`${name} is on the portal`), name);
+  }
+  // Off, but its file couldn't be written.
+  answer("portal_clear", ({ slot }) => {
+    on[slot] = "";
+    throw "Couldn't save this figure. Check the drive it's on.";
+  });
+  await pressSaved(menu, "Wash Buckler");
+  await answers("Blast Zone");
+  await until(() => notice().includes("Couldn't save this figure") && on.filter(Boolean).length === 2, "the old half back");
+  check(pair.every((name) => on.includes(name)) && !notice().includes("came off"), `${on}: ${notice()}`);
 });
 
 test("A game's saves are cleared only on the second press, and only when there are any", async () => {
@@ -994,13 +1190,14 @@ test("One press gets the firmware from Sony's page into the game's emulator", as
   onScreen(page);
   await looksNoMore("before it is asked to");
   check(looks() === 0, "it looked before the button was pressed");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => called.includes("plugin:opener|open_url"), "Sony's page");
   await until(() => page.textContent!.includes("Press Download PS3 Update"), "what to press");
+  check(Boolean(buttonSaying("Open Sony's page")), "the button says what it does now");
   await until(() => page.textContent!.includes("The file is coming in."), "that it is on its way");
   await until(() => page.textContent!.includes("Found firmware 4.93 in your Downloads folder. Installing it…"), "what it does");
   await until(() => installed.length > 0, "the install");
-  check(buttonSaying("Open Sony's page").classList.contains("gone"), "a second install could be started");
+  check(buttonSaying("Add firmware").classList.contains("gone"), "a second install could be started");
   check(page.querySelector(".stage")!.clientWidth > 250, "the words are squeezed once the buttons are gone");
   finish("4.93");
   await until(() => store.get().firmwareVersion === "4.93", "the version");
@@ -1014,7 +1211,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
   answer("install_firmware", () => "4.93");
   store.setFirmwareVersion(null);
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   check(page.textContent!.includes("Looking in your Downloads folder…"), "it says what it does first");
   await until(() => store.get().firmwareVersion === "4.93", "the version");
   check(!called.includes("plugin:opener|open_url"), "Sony's page opened for nothing");
@@ -1023,7 +1220,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
   for (const finds of [[COMING, HALF], [COMING, COMING, HALF]]) {
     begin();
     looksFind(...finds);
-    buttonSaying("Open Sony's page").click();
+    buttonSaying("Add firmware").click();
     await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
     check(called.filter((each) => each === "plugin:opener|open_url").length === 1, "the page opens once");
     buttonSaying("Stop").click();
@@ -1034,7 +1231,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
 test("A half firmware file is named, and looking goes on until Stop", async () => {
   const now = looksFind(HALF);
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
   const before = looks();
   await until(() => looks() > before + 1, "another look");
@@ -1047,7 +1244,7 @@ test("A half firmware file is named, and looking goes on until Stop", async () =
 test("Looking for the firmware ends when the page is left, and a file found then stays", async () => {
   looksFind(NOTHING);
   onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => looks() > 1, "the looks");
   // Drawn again, it goes on.
   onScreen(firmwareActions());
@@ -1065,13 +1262,13 @@ test("Looking for the firmware says why it can't, or why an install failed", asy
     throw "Close the game first.";
   });
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent === "Close the game first.", "why it wasn't installed");
   await looksNoMore("after a failed install");
   answer("look_for_firmware", () => {
     throw "Omoio can't open your Downloads folder.";
   });
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent!.includes("can't open"), "that there is no folder");
   check(!buttonSaying("Choose the file").classList.contains("gone"), "the file can still be chosen");
 });
@@ -1092,7 +1289,7 @@ test("Set-up goes on by itself once the firmware is in", async () => {
   await says("What do you want to play?");
   buttonSaying("Continue").click();
   await says("PS3 firmware");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await says("Name and region");
   const step = [...document.querySelectorAll(".setup-steps li")].find((each) => each.textContent!.includes("PS3 firmware"));
   check(step?.className === "done", "the step is done");
@@ -1112,7 +1309,7 @@ test("Skipping the firmware in set-up ends the looking", async () => {
   await says("What do you want to play?");
   buttonSaying("Continue").click();
   await says("PS3 firmware");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => looks() > 1, "the looks");
   buttonSaying("Skip for now").click();
   await says("Name and region");
@@ -1140,6 +1337,196 @@ test("Big Picture gets the firmware from a game's page", async () => {
   await until(() => !page.querySelector('[data-key="game:firmware"]'), "the page without the question");
   store.setBigPicture({ on: false, suspended: false });
   document.body.classList.remove("bp-on");
+});
+
+/// The player's own portal, as real_portal.rs says it is.
+const GONE = { state: "not-plugged-in", short: "Not plugged in", text: "", more: "", can: null };
+const NEEDS = { state: "needs-getting-ready", short: "Needs getting ready", text: "Omoio can switch it.", more: "", can: "get-ready" };
+const PORTAL_READY = { state: "ready", short: "Ready", text: "Choose My own portal.", more: "", can: "put-back" };
+const XBOX = { state: "wrong-kind", short: "This portal won't work", text: "It is one for Xbox.", more: "", can: null };
+let portalHere: object = GONE;
+let watched = false;
+
+const portalCard = () => {
+  const card = document.querySelector<HTMLElement>(".real-portal");
+  return card && !card.hidden ? card : null;
+};
+/// Long enough for a question to come that shouldn't.
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 80));
+
+/// Plugs a portal in, or another one in its place, as Windows tells of it.
+async function plugIn(portal: object): Promise<void> {
+  portalHere = portal;
+  send("portal-plugged", true);
+  await aMoment();
+}
+
+async function pullOut(): Promise<void> {
+  portalHere = GONE;
+  send("portal-plugged", false);
+  await aMoment();
+}
+
+/// Omoio with no portal plugged in, and with `own` of two Skylanders games on
+/// the player's own.
+async function portalWatched(own = 0): Promise<void> {
+  const counted = { all: 2, own, takes: "" };
+  answer("get_settings", () => ({ ask_about_portal: true }));
+  answer("real_portal", () => portalHere);
+  answer("own_portal_games", () => ({ ...counted }));
+  answer("set_own_portal_games", ({ own: on }) => ({ ...counted, own: (counted.own = on ? 2 : 0) }));
+  answer("ask_about_portal", () => null);
+  answer("list_games", () => []);
+  if (!watched) watchForRealPortal({ say: sayOverBigPicture, ask: askOverBigPicture });
+  watched = true;
+  await pullOut();
+}
+
+test("A portal that needs getting ready is asked about once each time it is plugged in", async () => {
+  portalHere = NEEDS;
+  await portalWatched();
+  check(!portalCard(), "a question with no portal");
+  await plugIn(NEEDS);
+  const words = portalCard()?.textContent ?? "";
+  for (const each of ["Windows asks for permission first", "goes on working on your console", "Other programs on this PC may not find it"]) {
+    check(words.includes(each), `not said: ${each}`);
+  }
+  check(!called.includes("get_portal_ready"), "nothing is switched before the press");
+  buttonSaying("Not now", portalCard()!).click();
+  check(!portalCard(), "Not now leaves it there");
+  // Looked at again by a page, with nothing plugged in anew.
+  send("portal-plugged", false);
+  await aMoment();
+  check(!portalCard(), "asked again for the same plugging in");
+  // Out and in so fast that it was never seen to be gone.
+  await plugIn(NEEDS);
+  check(portalCard() !== null, "not asked when it was plugged in again");
+  await pullOut();
+  check(!portalCard(), "a question about a portal that is gone");
+});
+
+test("A portal that is ready, or that Omoio can't make ready, gets no question", async () => {
+  await portalWatched();
+  for (const portal of [PORTAL_READY, XBOX]) {
+    await plugIn(portal);
+    check(!portalCard(), "it is asked about");
+    await pullOut();
+  }
+});
+
+test("The question about a portal waits until the game has ended", async () => {
+  await portalWatched();
+  store.setPlaying({ title_id: "BLES00001", title: "A game", console: "ps3" } as never);
+  called.length = 0;
+  await plugIn(NEEDS);
+  check(!portalCard() && !called.includes("real_portal"), "asked or looked for during a game");
+  store.setPlaying(null);
+  await until(portalCard, "the question after the game");
+  // One that was pulled out during a game isn't asked about after it.
+  store.setPlaying({ title_id: "BLES00001", title: "A game", console: "ps3" } as never);
+  check(!portalCard(), "over a game");
+  await pullOut();
+  store.setPlaying(null);
+  await aMoment();
+  check(!portalCard(), "about a portal that is gone");
+});
+
+test("Don't ask again is for good, and Settings turns the question on again", async () => {
+  await portalWatched();
+  let kept: boolean | null = null;
+  answer("ask_about_portal", ({ ask }) => void (kept = ask));
+  await plugIn(NEEDS);
+  buttonSaying("Don't ask again", portalCard()!).click();
+  await until(() => kept === false, "that it is kept");
+  await pullOut();
+  await plugIn(NEEDS);
+  check(!portalCard(), "asked again");
+  const page = await controllersPage();
+  const rowOf = (name: string) => [...page.querySelectorAll(".setting")].find((each) => each.querySelector(".setting-k")!.textContent === name)!;
+  check(buttonSaying("Get it ready", rowOf("Your own Skylanders portal")) !== null, "it can still be got ready there");
+  const ask = () => rowOf("Ask when a portal is plugged in").querySelector<HTMLButtonElement>(".switch")!;
+  check(ask().getAttribute("aria-checked") === "false", "the switch is off");
+  ask().click();
+  await until(() => kept === true && ask().getAttribute("aria-checked") === "true", "the switch on again");
+  await pullOut();
+  await plugIn(NEEDS);
+  check(portalCard() !== null, "not asked once it is on again");
+});
+
+test("A portal made ready offers the games to it, and one press sets them", async () => {
+  await portalWatched();
+  await plugIn(NEEDS);
+  answer("get_portal_ready", () => {
+    throw "Windows didn't get a yes, so nothing was changed.";
+  });
+  buttonSaying("Get it ready", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("didn't get a yes"), "that nothing was changed");
+  answer("get_portal_ready", () => (portalHere = PORTAL_READY));
+  buttonSaying("Get it ready", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("Your portal is ready"), "that it is ready");
+  check(!called.includes("set_own_portal_games"), "the games are set before the press");
+  buttonSaying("Play them on it", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("use it now"), "that the games use it");
+  buttonSaying("Close", portalCard()!).click();
+  check(!portalCard(), "Close leaves it there");
+});
+
+test("A portal unplugged while its driver is switched is asked about when it is back", async () => {
+  await portalWatched();
+  await plugIn(NEEDS);
+  answer("get_portal_ready", () => (portalHere = { ...GONE, text: "The portal was unplugged. Plug it in and try again." }));
+  buttonSaying("Get it ready", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("was unplugged"), "what happened");
+  await plugIn(NEEDS);
+  check(buttonSaying("Get it ready", portalCard()!) !== null, "not offered again");
+});
+
+test("Putting Windows' driver back ends the questions", async () => {
+  await portalWatched();
+  await plugIn(PORTAL_READY);
+  const page = await controllersPage();
+  answer("put_portal_back", () => (portalHere = NEEDS));
+  buttonSaying("Put Windows' driver back", page).click();
+  await until(() => page.textContent!.includes("Omoio can switch it."), "the usual driver");
+  check(!portalCard(), "asked at once to get it ready again");
+  await pullOut();
+  await plugIn(NEEDS);
+  check(!portalCard(), "asked at the next plugging in");
+  [...page.querySelectorAll<HTMLButtonElement>(".switch")].pop()!.click();
+  await aMoment();
+});
+
+test("Big Picture asks about the portal, and Back is Not now", async () => {
+  await portalWatched();
+  answer("pads_connected", () => [PAD]);
+  answer("portal_button", () => "Guide");
+  const page = onScreen(renderBigPicture());
+  store.setGames([]);
+  store.setBigPicture({ on: true, suspended: false });
+  await until(() => page.querySelector(".nav"), "Big Picture");
+  const dialog = () => page.querySelector<HTMLElement>(".bp-dialog.open");
+  await plugIn(NEEDS);
+  await until(dialog, "the question");
+  check(!portalCard(), "the card is there too");
+  check(dialog()!.textContent!.includes("You need a mouse or keyboard for that"), "what Windows' question needs");
+  for (const label of ["Get it ready", "Not now", "Don't ask again"]) buttonSaying(label, dialog()!);
+  await pullOut();
+  check(!dialog(), "a question about a portal that is gone");
+  await plugIn(NEEDS);
+  await until(dialog, "the question again");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await until(() => !dialog(), "Back closes it");
+  store.setBigPicture({ on: false, suspended: false });
+  await aMoment();
+  check(!portalCard(), "asked again in the window");
+  // Asked in Big Picture and not answered, it is there in the window.
+  store.setBigPicture({ on: true, suspended: false });
+  await aMoment();
+  await plugIn(NEEDS);
+  await until(dialog, "the question once more");
+  store.setBigPicture({ on: false, suspended: false });
+  check(portalCard() !== null, "lost on the way to the window");
+  await pullOut();
 });
 
 const results: { name: string; failed?: string }[] = [];

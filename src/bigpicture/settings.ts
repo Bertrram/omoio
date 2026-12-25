@@ -54,15 +54,24 @@ import {
   type RegionChoice,
   type SaveBackup,
   type Settings,
+  type Smooth,
   type Toy,
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
+import { GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
 import {
+  ASK_HINT,
+  ASK_LABEL,
+  askAboutPortal,
+  asksAboutPortal,
   changePortal,
+  GAMES_HINT,
+  GAMES_LABEL,
+  gamesForPortal,
   lookForPortal,
   onPortalChange,
+  playOnOwnPortal,
   PORTAL_NAME,
   portalButtonLabel,
   portalNow,
@@ -479,8 +488,11 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         }, t("The button that opens it while playing. Insert or Tab on the keyboard does too."))
       );
     }
-    if (store.get().showsSkylanders || !["not-plugged-in", undefined].includes(portalNow()?.state)) {
+    if (store.get().showsSkylanders || !asksAboutPortal() || !["not-plugged-in", undefined].includes(portalNow()?.state)) {
       rows.push(portalRow(kit, screen));
+      const counted = gamesForPortal();
+      if (counted) rows.push(switchRow("portal:games", GAMES_LABEL, counted.own === counted.all, playOnOwnPortal, GAMES_HINT));
+      rows.push(switchRow("portal:ask", ASK_LABEL, asksAboutPortal(), askAboutPortal, ASK_HINT));
     }
     rows.push(row("pad:games", t("A game's own layout"), t("On the desktop"), undefined, t("Set in Settings, under Controllers, with Layout for.")));
     return rows;
@@ -575,8 +587,6 @@ function newsScreen(): Screen {
 }
 
 // ---- a game's own settings ----
-
-type Smooth = NonNullable<GameSettings["smooth"]>;
 
 /// The values a number can be set to from a list. The step is the smallest
 /// of a few round ones that keeps the list short enough to scroll.
@@ -675,17 +685,20 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         );
       }
       const smooth = known.smooth;
-      if (smooth?.now === "own") {
-        list.append(row("opt:smooth", SIXTY, t("Set in Community packs"), () => kit.open(packsScreen(kit, game, section))));
-      } else if (smooth) {
-        const on = smooth.now === "on";
-        list.append(row("opt:smooth", SIXTY, on ? t("On") : t("Off"), () => (on ? runAt(smooth, false) : askSixty(smooth))));
+      if (smooth) {
+        const words = `${said(smooth.about)} ${rateWords(smooth, smooth.now)}`;
+        if (onlySixty(smooth)) {
+          const on = smooth.now !== null;
+          list.append(row("opt:smooth", SIXTY, on ? t("On") : t("Off"), () => (on ? runAt(smooth, null) : askSixty(smooth)), words));
+        } else {
+          list.append(row("opt:smooth", FRAMES, smooth.now === null ? PICTURE_NAMES.original : String(smooth.now), () => pickRate(smooth), words));
+        }
       }
       let group = "";
       for (const option of options) {
         if (option.group !== group) {
           group = option.group;
-          list.append(heading(GROUP_TITLES[group] ?? group));
+          list.append(heading(GROUP_TITLES[group] ?? said(group)));
         }
         const value = known.chosen[option.key];
         const why = known.reasons[option.key];
@@ -782,13 +795,21 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
 
   /// What its makers say goes wrong with it comes first.
   function askSixty(smooth: Smooth): void {
-    kit.ask({ title: t("Run it at 60 frames a second?"), text: smooth.about, confirm: t("Switch on"), run: () => runAt(smooth, true) });
+    kit.ask({ title: t("Run it at 60 frames a second?"), text: said(smooth.about), confirm: t("Switch on"), run: () => runAt(smooth, 60) });
   }
 
-  async function runAt(smooth: Smooth, on: boolean): Promise<void> {
+  async function pickRate(smooth: Smooth): Promise<void> {
+    const rates = smooth.rates.map((rate) => ({ value: String(rate), label: String(rate), about: pastScreen(smooth, rate) ? t("Won't look smoother on this screen.") : undefined }));
+    const now = String(smooth.now ?? "");
+    const picked = await kit.pick(FRAMES, [{ value: "", label: PICTURE_NAMES.original }, ...rates], now);
+    if (picked === null || picked === now) return;
+    await runAt(smooth, picked === "" ? null : Number(picked));
+  }
+
+  async function runAt(smooth: Smooth, rate: number | null): Promise<void> {
     try {
-      await setSmooth(game.title_id, on);
-      smooth.now = on ? "on" : "off";
+      await setSmooth(game.title_id, rate);
+      smooth.now = rate;
     } catch (err) {
       kit.say(problem(err, t("Couldn't switch that pack.")));
     }
@@ -868,7 +889,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       }
       const kinds = [...new Set(packs.map((pack) => pack.kind))];
       for (const kind of kinds) {
-        if (kinds.length > 1) list.append(heading(kind));
+        if (kinds.length > 1) list.append(heading(said(kind)));
         for (const pack of packs.filter((each) => each.kind === kind)) {
           if (!pack.applies) {
             const line = row(`pack:${pack.id}`, pack.name, t("Other version"), undefined, pack.needs ? said(pack.needs) : undefined);
@@ -891,7 +912,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
                 }
                 await read();
               },
-              (pack.on_because && said(pack.on_because)) ?? (pack.about || pack.by || undefined)
+              (pack.warning && said(pack.warning)) ?? (pack.on_because && said(pack.on_because)) ?? (pack.about || pack.by || undefined)
             )
           );
           // A pack's own choices, such as its frame rate, while it is on.

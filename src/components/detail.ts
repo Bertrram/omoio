@@ -109,7 +109,8 @@ function markedNote(label: string, tone: string, says: string): HTMLElement {
 }
 
 /// What a toy game's version is known to do wrong, and whether it is the one
-/// to play. The same on a library game's page and a catalogue listing's.
+/// to play. In the ink of the page, as in Big Picture, since it is what to act
+/// on among the lines that only tell. The same on a library game's page and a catalogue listing's.
 function adviceNotes({ pick, badge, tone, problem, says }: Advice): HTMLElement[] {
   const plain = (text: string): HTMLElement => {
     const note = document.createElement("div");
@@ -117,8 +118,9 @@ function adviceNotes({ pick, badge, tone, problem, says }: Advice): HTMLElement[
     note.textContent = text;
     return note;
   };
-  const notes = problem ? [plain(problem)] : [];
-  if (says) notes.push(pick ? markedNote(badge, tone || "mute", says) : plain(says));
+  const notes = problem ? [plain(said(problem))] : [];
+  if (says) notes.push(pick ? markedNote(said(badge), tone || "mute", said(says)) : plain(said(says)));
+  for (const note of notes) note.classList.add("advice");
   return notes;
 }
 
@@ -794,7 +796,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     // so the one to play stands right under it.
     const notes = adviceNotes(menuNote ? { ...game.advice, says: "" } : game.advice);
     if (menuNote) body.querySelector("#detail-no-portal")!.after(...adviceNotes({ ...game.advice, problem: "" }));
-    compat.after(...notes);
+    compat.before(...notes);
     if (notes.length > 0) runs.classList.remove("gone");
   }
   if (game.tested) {

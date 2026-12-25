@@ -488,10 +488,19 @@ export interface GameSettings {
   common_groups: string[];
   /// How large the game is drawn, as one choice above the settings.
   picture: Picture | null;
-  /// The switch for 60 frames a second, where a community pack offers it.
-  /// "own" is on with choices only Community packs changes. `about` is its
-  /// makers' own words, which say what goes wrong with it.
-  smooth: { now: "off" | "on" | "own"; about: string } | null;
+  /// How many frames a second it runs at, where a community pack offers more.
+  smooth: Smooth | null;
+}
+
+export interface Smooth {
+  /// Null at the game's own rate.
+  now: number | null;
+  /// Those to choose from above that, lowest first.
+  rates: number[];
+  /// The most this screen shows. Null when Windows doesn't say.
+  screen: number | null;
+  /// What goes wrong in the game with it.
+  about: string;
 }
 
 export interface Picture {
@@ -544,8 +553,32 @@ export function onPortalSwitching(handler: () => void): Promise<UnlistenFn> {
   return listen("portal-switching", () => handler());
 }
 
-export function portalNotNow(): Promise<void> {
-  return invoke("portal_not_now");
+/// A portal was plugged in (true) or pulled out (false).
+export function onPortalPlugged(handler: (pluggedIn: boolean) => void): Promise<UnlistenFn> {
+  return listen<boolean>("portal-plugged", ({ payload }) => handler(payload));
+}
+
+export function setAskAboutPortal(ask: boolean): Promise<void> {
+  return invoke("ask_about_portal", { ask });
+}
+
+/// The Skylanders games in the library, and how many of them are set to the
+/// player's own portal (own_portal.rs).
+export interface OwnPortalGames {
+  all: number;
+  own: number;
+  /// Which of them turn older portals away, or empty.
+  takes: string;
+}
+
+const gamesSaid = (games: OwnPortalGames): OwnPortalGames => ({ ...games, takes: said(games.takes) });
+
+export async function ownPortalGames(): Promise<OwnPortalGames> {
+  return gamesSaid(await invoke("own_portal_games"));
+}
+
+export async function setOwnPortalGames(own: boolean): Promise<OwnPortalGames> {
+  return gamesSaid(await invoke("set_own_portal_games", { own }));
 }
 
 /// Whether the emulator's own settings are still to come. RPCS3 has none to
@@ -563,8 +596,21 @@ export function setPicture(titleId: string, value: string): Promise<void> {
   return invoke("set_picture", { titleId, value });
 }
 
-export function setSmooth(titleId: string, on: boolean): Promise<void> {
-  return invoke("set_smooth", { titleId, on });
+/// Null puts it back to the game's own rate.
+export function setSmooth(titleId: string, rate: number | null): Promise<void> {
+  return invoke("set_smooth", { titleId, rate });
+}
+
+/// The setting for texture files of the player's own, where a game has one.
+export const OWN_TEXTURES = "Video_Settings\nHiresTextures";
+
+/// How many of them a game has.
+export function ownTextures(titleId: string): Promise<number> {
+  return invoke("own_textures", { titleId });
+}
+
+export function openOwnTextures(titleId: string): Promise<void> {
+  return invoke("open_own_textures", { titleId });
 }
 
 /// One row of "Runs slowly?" (src-tauri/src/slow.rs).
@@ -639,8 +685,8 @@ export interface Settings {
   hide_menu_from_capture: boolean;
   /// The toys whose first-time guide has been shown.
   toy_guides_seen: Toy[];
-  /// Whether Omoio stays quiet about a real portal that needs getting ready.
-  portal_not_now: boolean;
+  /// Whether Omoio asks to get a real portal ready when it finds one.
+  ask_about_portal: boolean;
   /// Skylanders among the places at the top, once one has been played.
   show_skylanders: boolean;
   keep_sessions: number;
@@ -928,6 +974,8 @@ export interface Pack {
   needs: string | null;
   /// Why it is on without being asked, when it is.
   on_because: string | null;
+  /// What it can do that switching it off doesn't undo.
+  warning: string | null;
   choices: PackChoice[];
 }
 

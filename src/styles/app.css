@@ -89,6 +89,15 @@ button {
 .link-btn.armed {
   color: var(--bad-text);
 }
+/* Easier to hit than its words are tall. */
+.link-btn {
+  position: relative;
+}
+.link-btn::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
 @media (hover: hover) and (pointer: fine) {
   .btn:hover,
   .small-btn:hover {
@@ -862,7 +871,11 @@ body.bp-on .scrim {
   padding: 2px 0;
 }
 .settings-scroll > .pad-step {
-  margin-top: var(--s3);
+  margin: var(--s3) 0;
+}
+/* The dot stays by the first line of a long name. */
+.pad-seat .player-tab-pad {
+  align-items: baseline;
 }
 .pad-help li {
   margin: 0 0 var(--s1) 18px;
@@ -1262,7 +1275,28 @@ body.bp-on .scrim {
 /* An old emulator's card, in the sheet that brings its things over. */
 .old-card {
   flex: none;
-  margin: var(--s3) 0;
+  margin-bottom: var(--s3);
+}
+/* The space is outside the list, so what scrolls stops short of the line
+   above it. */
+.sheet-p + .settings-scroll:has(> .old-card) {
+  margin-top: var(--s3);
+}
+.sheet-h + .settings-scroll:has(> .sheet-p) {
+  margin-top: var(--s2);
+}
+/* What it is set to stands beside the button that changes it. */
+.slow-rows .row-actions {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  padding: 0;
+}
+.slow-rows .cfg-v {
+  max-width: 160px;
+  color: var(--mute);
+  font-family: inherit;
+  text-align: right;
+  text-wrap: balance;
 }
 /* A kind of thing with its tick, and beside it what opens the list. */
 .old-card > * {
@@ -1337,11 +1371,19 @@ body.bp-on .scrim {
 .setting-said:empty {
   display: none;
 }
+/* A line that follows the rows, not one of them. */
+.settings-scroll > .setting + .sheet-p {
+  margin: var(--s3) 0;
+}
 /* How a change went. */
 .setting-said {
   margin-top: 3px;
   color: var(--ink);
   font-size: var(--fs-small);
+}
+/* What the screen shows, there from the start, so as quiet as the hint. */
+.setting.frames .setting-said {
+  color: var(--mute);
 }
 .setting-said.bad {
   color: var(--bad-text);
@@ -1562,6 +1604,13 @@ body.bp-on .scrim {
   margin-top: 0;
   margin-left: auto;
   flex: 0 0 auto;
+}
+.sheet-foot .cfg-v {
+  text-wrap: balance;
+}
+.sheet-foot .note {
+  margin: 0;
+  text-align: left;
 }
 .sheet-foot .btn {
   flex: 0 0 auto;
@@ -1915,6 +1964,18 @@ body.bp-on .scrim {
 }
 .game-cols .note + .note {
   margin-top: var(--s3);
+}
+/* Which of its lines show depends on the game, so the space is between those
+   that do. */
+#detail-runs .card-b {
+  display: grid;
+  gap: var(--s3);
+}
+#detail-runs .note {
+  margin: 0;
+}
+.game-cols .note.advice {
+  color: var(--ink);
 }
 /* Right in the card, below its rows or its heading. */
 .set-card > .note,
@@ -2362,6 +2423,12 @@ body:has(.omoio-update:not(.real-portal, [hidden])) .real-portal {
 .omoio-update.missed .omoio-update-p,
 .real-portal .omoio-update-p {
   display: block;
+}
+.real-portal .omoio-update-p > p {
+  margin: 0;
+}
+.real-portal .omoio-update-p > p + p {
+  margin-top: 6px;
 }
 /* Beside the update card, as the offer is made only once. */
 body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
@@ -3718,12 +3785,6 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
 .sky-symbol {
   background: var(--tint);
   mask: center / contain no-repeat;
-}
-
-/* ---------- a game's settings ---------- */
-
-.setting.frames .cfg-v {
-  white-space: nowrap;
 }
 
 /* ---------- the import sheet ---------- */

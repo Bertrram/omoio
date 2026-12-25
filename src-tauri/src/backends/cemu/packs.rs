@@ -26,7 +26,7 @@
 use crate::backends::old_places::counted;
 use crate::backends::{Holds, OldPack};
 use crate::core::community::{is_more_frames, Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
-use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes, Smooth, SmoothNow};
+use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes, Smooth};
 use crate::core::types::Progress;
 use crate::net::{answer, or_cancelled, stopped};
 use futures_util::StreamExt;
@@ -289,6 +289,10 @@ fn parse_rules(text: &str) -> Option<Rules> {
         .split(',')
         .map(|id| id.trim().to_ascii_lowercase())
         .filter(|id| !id.is_empty())
+        // Cemu reads each as a number (`ParseTitleIds`), so one written
+        // without its leading zeros, as LEGO Dimensions' size pack has, is
+        // the same title.
+        .map(|id| format!("{id:0>16}"))
         .collect();
     if title_ids.is_empty() {
         return None;
@@ -936,6 +940,15 @@ fn state(rules: &Rules, kept: Option<&Kept>, entry: Option<&Entry>) -> (bool, BT
     }
 }
 
+/// The packs that open the game's own debug menu, by their `path`, which "lets
+/// you access a bunch of features like [...] upgrade the Skylanders for free"
+/// (their maker, cemu_graphic_packs pull request 711). Cemu keeps whatever
+/// the game writes on a figure. Not Trap Team's: its discs lack the menu's
+/// files, so "most of the debug features are missing" there.
+const DEBUG_MENUS: [&str; 2] =
+    ["Skylanders: Spyro's Adventure/Cheats/Enable Debug Menu", "Skylanders: Giants/Cheats/Enable Debug Menu"];
+const DEBUG_MENU_WARNING: &str = "The debug menu can upgrade a Skylander for free, and that can stay on the figure for good.";
+
 /// Why a pack is on without being asked. One of Omoio's own says why while
 /// it is on, and what that costs once the user has switched it off.
 fn on_because(rules: &Rules, on: bool, changed: bool) -> Option<String> {
@@ -984,6 +997,7 @@ pub fn view(app: &AppHandle, title: Option<&str>) -> Packs {
             applies: true,
             needs: None,
             on_because: on_because(&rules, on, changed),
+            warning: DEBUG_MENUS.contains(&rules.path.as_str()).then(|| DEBUG_MENU_WARNING.to_string()),
             choices: choices(&rules, &chosen, &visible),
         });
     }
@@ -1160,41 +1174,103 @@ pub fn set_picture(app: &AppHandle, title: &str, value: &str) -> Result<(), Stri
     }
 }
 
-// ---- 60 frames a second ----
+// ---- frames a second ----
 
 const FRAMES: &str = "$targetFPS";
 
-/// The choice that has a game run at 60 frames a second, for a pack that
-/// without it leaves the game slower. A pack that is at 60 by its own
-/// default is for a game that runs at 60 anyway, and offers nothing here.
-fn sixty(rules: &Rules) -> Option<BTreeMap<String, String>> {
-    let own = |preset: &Preset| preset.vars.iter().find(|(var, _)| var == FRAMES).map(|(_, value)| *value);
-    let preset = rules.presets.iter().find(|preset| own(preset) == Some(60.0))?;
-    let made = settle(rules, &BTreeMap::new()).0;
-    let default = rules.presets.iter().find(|p| p.category == preset.category && made.get(&p.category) == Some(&p.name))?;
-    let by_default = own(default).or_else(|| rules.defaults.iter().find(|(var, _)| var == FRAMES).map(|(_, value)| *value));
-    if by_default == Some(60.0) {
-        return None;
-    }
-    let chosen = settle(rules, &[(preset.category.clone(), preset.name.clone())].into()).0;
-    // A preset hidden behind another choice isn't one switch's to make.
-    (chosen.get(&preset.category) == Some(&preset.name)).then_some(chosen)
+/// The rates offered, where a pack has them. The packs have 244 in place of
+/// 240 (v987 and v991), and it is offered as that.
+const STEPS: [u32; 5] = [60, 120, 144, 165, 240];
+
+const IMAGINATORS_STOPS: &str = "Above Original, three parts can't be finished: the wrecking ball in Sky Fortress, target shooting in Golden Arcade, and the water cannon near the end of Enchanted Elven Forest. For those, pick Original and start the game again. Jumps are a little lower too.";
+const SPEEDS_FOLLOW: &str = "The speed of some things in the game follows the frame rate.";
+const SWAP_FORCE_FAULTS: &str = "It can have faults, most of all above 120. One player found the raft in Mudwater Hollow too fast.";
+const SUPERCHARGERS_GLITCH: &str = "The game can glitch at high frame rates.";
+
+/// What goes wrong in the Skylanders games, by the pack, and the words in its
+/// makers' description that say so. Gone from there, that is mended, and the
+/// description itself is shown as it is for any other pack. The raft is from
+/// a player's report to the packs' makers, still open on 25 December 2026.
+const FAULTS: [(&str, &str, &str); 6] = [
+    ("Skylanders: Spyro's Adventure/Mods/FPS", "tied to the frame rate", SPEEDS_FOLLOW),
+    ("Skylanders: Giants/Mods/FPS", "tied to the frame rate", SPEEDS_FOLLOW),
+    ("Skylanders Swap Force/Mods/FPS", "above 120 FPS", SWAP_FORCE_FAULTS),
+    ("Skylanders Trap Team/Mods/FPS", "tied to the frame rate", SPEEDS_FOLLOW),
+    ("Skylanders: Superchargers/Mods/FPS", "high FPS limit can result in glitches", SUPERCHARGERS_GLITCH),
+    ("Skylanders Imaginators/Mods/FPS", "Sky Fortress", IMAGINATORS_STOPS),
+];
+
+/// The frame rate a preset's name gives, as "30 FPS (Default)" does. SWAP
+/// Force's and Imaginators' packs name the game's own rate that way and set
+/// no number for it, and Cemu then runs the 60 in their defaults (v987 and
+/// v991, read 25 December 2026).
+fn named_rate(name: &str) -> Option<f64> {
+    let name = name.trim();
+    let digits = name.find(|c: char| !c.is_ascii_digit())?;
+    let rate = name[..digits].parse().ok()?;
+    name[digits..].trim_start().to_ascii_lowercase().starts_with("fps").then_some(rate)
 }
 
+fn own_rate(vars: &[(String, f64)]) -> Option<f64> {
+    vars.iter().find(|(var, _)| var == FRAMES).map(|(_, value)| *value)
+}
+
+/// The choice in a pack that sets the frame rate, and the rate the game has
+/// without the pack, which is what the pack's own default stands for.
+fn rate_choice(rules: &Rules) -> Option<(&str, f64)> {
+    let category = &rules.presets.iter().find(|preset| own_rate(&preset.vars).is_some())?.category;
+    let made = settle(rules, &BTreeMap::new()).0;
+    let default = rules.presets.iter().find(|p| p.category == *category && made.get(category) == Some(&p.name))?;
+    let rate = own_rate(&default.vars).or_else(|| named_rate(&default.name)).or_else(|| own_rate(&rules.defaults))?;
+    Some((category.as_str(), rate))
+}
+
+/// The pack's choices with the game at this rate, and every other choice as
+/// it was. `None` where the pack doesn't have it, or hides it behind another
+/// choice.
+fn at_rate(rules: &Rules, asked: &BTreeMap<String, String>, rate: u32) -> Option<BTreeMap<String, String>> {
+    let (category, _) = rate_choice(rules)?;
+    let has = |preset: &&Preset| preset.category == category && own_rate(&preset.vars) == Some(f64::from(rate));
+    let preset = rules.presets.iter().find(has)?;
+    let mut chosen = settle(rules, asked).0;
+    chosen.insert(category.to_string(), preset.name.clone());
+    let chosen = settle(rules, &chosen).0;
+    (chosen.get(category) == Some(&preset.name)).then_some(chosen)
+}
+
+/// `None` for a pack with no rate above the game's own.
 fn smooth_of(rules: &Rules, on: bool, asked: &BTreeMap<String, String>) -> Option<Smooth> {
-    let sixty = sixty(rules)?;
-    let now = match on {
-        false => SmoothNow::Off,
-        true if settle(rules, asked).0 == sixty => SmoothNow::On,
-        true => SmoothNow::Own,
-    };
-    let (what, who) = about(&rules.description);
-    Some(Smooth { now, about: format!("{what} {who}").trim().to_string() })
+    let (category, made) = rate_choice(rules)?;
+    let offered = |step: &u32| (*step..=step + 4).find(|&rate| f64::from(rate) > made && at_rate(rules, asked, rate).is_some());
+    let mut rates: Vec<u32> = STEPS.iter().filter_map(offered).collect();
+    if rates.is_empty() {
+        return None;
+    }
+    // What Cemu runs it at, whatever the preset is called: one without a
+    // number of its own leaves the pack's.
+    let chosen = settle(rules, asked).0;
+    let picked = rules.presets.iter().find(|p| p.category == category && chosen.get(category) == Some(&p.name));
+    let running = picked.and_then(|preset| own_rate(&preset.vars)).or_else(|| own_rate(&rules.defaults));
+    let now = running.filter(|&rate| on && rate != made).map(|rate| rate.round() as u32);
+    // One picked in Community packs is shown among them.
+    if let Some(now) = now.filter(|now| !rates.contains(now)) {
+        rates.push(now);
+        rates.sort_unstable();
+    }
+    let known = FAULTS.iter().find(|(path, says, _)| rules.path == *path && rules.description.contains(says));
+    let about = known.map_or_else(
+        || {
+            let (what, who) = about(&rules.description);
+            format!("{what} {who}").trim().to_string()
+        },
+        |(_, _, fault)| fault.to_string(),
+    );
+    Some(Smooth { now, rates, screen: None, about })
 }
 
 /// The one pack with such a choice, as it is now. `None` with several.
 fn smooth_pack_now(app: &AppHandle, title: &str) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
-    let mut packs = packs_for(app, title).into_iter().filter(|(_, rules)| sixty(rules).is_some());
+    let mut packs = packs_for(app, title).into_iter().filter(|(_, rules)| smooth_of(rules, false, &BTreeMap::new()).is_some());
     let pack = packs.next().filter(|_| packs.next().is_none())?;
     as_it_is(app, pack)
 }
@@ -1204,15 +1280,15 @@ pub fn smooth(app: &AppHandle, title: &str) -> Option<Smooth> {
     smooth_of(&rules, on, &asked)
 }
 
-/// Switches that pack on at 60, or off. One the player set up differently is
-/// left to Community packs.
-pub fn set_smooth(app: &AppHandle, title: &str, on: bool) -> Result<(), String> {
-    let (id, rules, was, asked) =
-        smooth_pack_now(app, title).ok_or("That pack isn't in the download any more. Download the packs again.")?;
-    if smooth_of(&rules, was, &asked).is_some_and(|smooth| smooth.now == SmoothNow::Own) {
-        return Err("This pack has choices of your own. Change it under Community packs.".to_string());
-    }
-    set(app, Some(title), &PackChange { id, on, choices: sixty(&rules).unwrap_or_default() })
+/// Switches that pack on at this rate, or off for the game's own.
+pub fn set_smooth(app: &AppHandle, title: &str, rate: Option<u32>) -> Result<(), String> {
+    const GONE: &str = "That pack isn't in the download any more. Download the packs again.";
+    let (id, rules, _, asked) = smooth_pack_now(app, title).ok_or(GONE)?;
+    let choices = match rate {
+        Some(rate) => at_rate(&rules, &asked, rate).ok_or(GONE)?,
+        None => asked,
+    };
+    set(app, Some(title), &PackChange { id, on: rate.is_some(), choices })
 }
 
 /// Whether a pack that is on runs the game faster than the pack's own
@@ -1224,6 +1300,7 @@ pub fn set_smooth(app: &AppHandle, title: &str, on: bool) -> Result<(), String> 
 /// games use (Breath of the Wild's patch_GameSpeed.asm, v991, read 25
 /// December 2026), so theirs is measured from 30.
 fn is_faster(rules: &Rules, asked: &BTreeMap<String, String>) -> bool {
+    const RATES: [&str; 3] = [FRAMES, "$fpsLimitNormal", "$fpsLimit"];
     let frames = |asked: &BTreeMap<String, String>| {
         let chosen = settle(rules, asked).0;
         let var = |name: &str| {
@@ -1233,10 +1310,19 @@ fn is_faster(rules: &Rules, asked: &BTreeMap<String, String>) -> bool {
         };
         match var("$advancedMode") {
             Some(1.0) => var("$fpsLimitAdvanced"),
-            _ => [FRAMES, "$fpsLimitNormal", "$fpsLimit"].into_iter().find_map(var),
+            _ => RATES.into_iter().find_map(var),
         }
     };
-    let made = if rules.name.starts_with("FPS++") { Some(30.0) } else { frames(&BTreeMap::new()) };
+    let named = || {
+        let default = settle(rules, &BTreeMap::new()).0;
+        let mut picked = rules.presets.iter().filter(|preset| default.get(&preset.category) == Some(&preset.name));
+        picked.find(|preset| !preset.vars.iter().any(|(var, _)| RATES.contains(&var.as_str())) && named_rate(&preset.name).is_some())
+    };
+    let made = match named() {
+        _ if rules.name.starts_with("FPS++") => Some(30.0),
+        Some(preset) => named_rate(&preset.name),
+        None => frames(&BTreeMap::new()),
+    };
     match (frames(asked), made) {
         (Some(now), Some(made)) if now != made => now > made,
         _ => is_more_frames(&rules.name),
@@ -1384,28 +1470,14 @@ fn made_figures(packs: &[(String, Rules)], kept: &BTreeMap<String, Kept>, starte
 mod tests {
     use super::*;
 
-    const FPS: &str = r#"[Definition]
-titleIds = 0005000010139200,0005000010140400
-name = FPS
-path = "Skylanders Swap Force/Mods/FPS"
-description = Changes the game's FPS limit. Might have bugs.||Made by Mew00; added by TheSkyDude134.
-version = 6
-
-[Default]
-$targetFPS:int = 60
-
-# FPS Limit
-[Preset]
-name = 60 FPS
-category = FPS Limit
-$targetFPS:int = 60
-
-[Preset]
-name = 30 FPS (Default)
-category = FPS Limit
-default = 1
-$targetFPS:int = 30
-"#;
+    /// Packs as their makers wrote them, CC0 like the rest. The Skylanders
+    /// ones are the same in v987 and v991.
+    const SPYRO: &str = include_str!("real_packs/spyros_adventure_fps.txt");
+    const GIANTS: &str = include_str!("real_packs/giants_fps.txt");
+    const FPS: &str = include_str!("real_packs/swap_force_fps.txt");
+    const TRAP_TEAM: &str = include_str!("real_packs/trap_team_fps.txt");
+    const SUPERCHARGERS: &str = include_str!("real_packs/superchargers_fps.txt");
+    const IMAGINATORS: &str = include_str!("real_packs/imaginators_fps.txt");
 
     #[test]
     fn a_pack_is_read_as_cemu_reads_it() {
@@ -1416,12 +1488,13 @@ $targetFPS:int = 30
         assert_eq!(rules.version, 6);
         assert!(!rules.default_on);
         assert_eq!(rules.defaults, [("$targetFPS".to_string(), 60.0)]);
-        assert_eq!(rules.presets.len(), 2);
-        assert!(rules.presets[1].is_default);
+        assert_eq!(rules.presets.len(), 12);
+        assert!(rules.presets[10].is_default);
         assert_eq!(kind(&rules.path), "Mods");
-        // A `;` inside the quoted description would be a comment outside it;
-        // this one isn't quoted, so the line ends there, as in Cemu.
-        assert_eq!(about(&rules.description).0, "Changes the game's FPS limit. Might have bugs.");
+        assert_eq!(about(&rules.description).0, "Changes the game's FPS limit. Might have bugs, especially when going above 120 FPS.");
+        // A `;` in a description that isn't quoted ends the line, as in Cemu.
+        let cut = parse_rules(&FPS.replace("for Imaginators, added", "; added")).unwrap();
+        assert_eq!(about(&cut.description).1, "Made by Mew00");
     }
 
     #[test]
@@ -1517,13 +1590,19 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
 
     #[test]
     fn a_pack_is_faster_only_above_its_own_default() {
-        let rules = parse_rules(FPS).unwrap();
-        assert!(is_faster(&rules, &picks(&[("FPS Limit", "60 FPS")])));
-        assert!(!is_faster(&rules, &picks(&[("FPS Limit", "30 FPS (Default)")])));
-        assert!(!is_faster(&rules, &BTreeMap::new()), "as its makers set it");
+        for (pack, by_default) in [(FPS, true), (IMAGINATORS, true), (TRAP_TEAM, false), (SUPERCHARGERS, false)] {
+            let rules = parse_rules(pack).unwrap();
+            assert!(is_faster(&rules, &picks(&[("FPS Limit", "60 FPS")])), "{}", rules.path);
+            assert!(!is_faster(&rules, &picks(&[("FPS Limit", "20 FPS")])), "{}", rules.path);
+            // Where the preset for 30 sets no number, Cemu runs the pack's 60.
+            assert_eq!(is_faster(&rules, &BTreeMap::new()), by_default, "{}", rules.path);
+        }
         // One whose default is 60 changes nothing at 60.
-        let sixty = FPS.replace("default = 1\n", "");
-        assert!(!is_faster(&parse_rules(&sixty).unwrap(), &picks(&[("FPS Limit", "60 FPS")])));
+        for pack in [SPYRO, GIANTS] {
+            let rules = parse_rules(pack).unwrap();
+            assert!(!is_faster(&rules, &BTreeMap::new()), "{}", rules.path);
+            assert!(is_faster(&rules, &picks(&[("FPS Limit", "120 FPS")])), "{}", rules.path);
+        }
         // One without a frame rate of its own goes by its name.
         let named = |name: &str| parse_rules(&SIZES.replacen("name = ", &format!("name = {name} "), 1)).unwrap();
         assert!(is_faster(&named("60FPS"), &BTreeMap::new()));
@@ -1572,29 +1651,97 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
     }
 
     #[test]
-    fn sixty_frames_is_one_switch_only_where_the_pack_leaves_the_game_slower() {
-        let rules = parse_rules(FPS).unwrap();
-        let sixty = picks(&[("FPS Limit", "60 FPS")]);
-        assert_eq!(super::sixty(&rules), Some(sixty.clone()));
-        let now = |on, asked: &BTreeMap<String, String>| smooth_of(&rules, on, asked).unwrap().now;
-        assert_eq!(now(false, &BTreeMap::new()), SmoothNow::Off);
-        assert_eq!(now(true, &sixty), SmoothNow::On);
-        assert_eq!(now(true, &BTreeMap::new()), SmoothNow::Own, "on at 30, the pack's own default");
-        assert_eq!(
-            smooth_of(&rules, false, &sixty).unwrap().about,
-            "Changes the game's FPS limit. Might have bugs. Made by Mew00",
-            "the makers' words, up to the pack's own comment"
-        );
-
+    fn the_rates_offered_are_the_packs_own_above_the_games() {
+        let none = BTreeMap::new();
+        let rates = |pack: &str| smooth_of(&parse_rules(pack).unwrap(), false, &none).map(|smooth| smooth.rates);
+        for pack in [FPS, TRAP_TEAM, SUPERCHARGERS, IMAGINATORS] {
+            assert_eq!(rates(pack), Some(vec![60, 120, 144, 165, 244]));
+        }
         // At 60 by default: a game that runs at it by itself.
-        let fast = FPS.replace("$targetFPS:int = 30", "$targetFPS:int = 60");
-        assert_eq!(super::sixty(&parse_rules(&fast).unwrap()), None);
-        // A rate of the player's own is theirs.
-        let more = format!("{FPS}\n[Preset]\nname = 120 FPS\ncategory = FPS Limit\n$targetFPS:int = 120\n");
-        let rules = parse_rules(&more).unwrap();
-        let picked = picks(&[("FPS Limit", "120 FPS")]);
-        assert_eq!(smooth_of(&rules, true, &picked).unwrap().now, SmoothNow::Own);
-        assert_eq!(super::sixty(&parse_rules(SIZES).unwrap()), None, "a pack without a frame rate");
+        for pack in [SPYRO, GIANTS] {
+            assert_eq!(rates(pack), Some(vec![120, 144, 165, 244]));
+        }
+        assert_eq!(rates(SIZES), None, "a pack without a frame rate");
+        let only = |rate: &str| {
+            let rest = "[Definition]\ntitleIds = 1\nname = FPS\npath = a/Mods\nversion = 6\n[Default]\n$targetFPS = 30\n";
+            rates(&format!("{rest}[Preset]\nname = 30 FPS\ndefault = 1\n[Preset]\nname = More\n$targetFPS = {rate}\n"))
+        };
+        assert_eq!(only("60"), Some(vec![60]));
+        assert_eq!(only("20"), None, "nothing above the game's own");
+    }
+
+    #[test]
+    fn a_rate_picked_before_or_in_community_packs_is_the_one_shown() {
+        let limit = |name: &str| picks(&[("FPS Limit", name)]);
+        for pack in [FPS, TRAP_TEAM, SUPERCHARGERS, IMAGINATORS] {
+            let rules = parse_rules(pack).unwrap();
+            let smooth = |on, asked: &BTreeMap<String, String>| smooth_of(&rules, on, asked).unwrap();
+            assert_eq!(smooth(false, &limit("60 FPS")).now, None, "off is the game's own");
+            assert_eq!(smooth(true, &limit("60 FPS")).now, Some(60));
+            assert_eq!(smooth(true, &limit("244 FPS")).now, Some(244));
+            let between = smooth(true, &limit("75 FPS"));
+            assert_eq!((between.now, between.rates), (Some(75), vec![60, 75, 120, 144, 165, 244]));
+        }
+        // On without a choice made: Trap Team's is at 30, and SWAP Force's at
+        // 60, whatever its preset is called.
+        let untouched = |pack: &str| smooth_of(&parse_rules(pack).unwrap(), true, &BTreeMap::new()).unwrap().now;
+        assert_eq!((untouched(TRAP_TEAM), untouched(FPS), untouched(GIANTS)), (None, Some(60), None));
+    }
+
+    #[test]
+    fn a_new_rate_leaves_every_other_choice_as_it_was() {
+        let more = "\n[Preset]\nname = Off\ncategory = Blur\ndefault = 1\n[Preset]\nname = On\ncategory = Blur\n";
+        let rules = parse_rules(&TRAP_TEAM.replacen("[Control]", &format!("{more}\n[Control]"), 1)).unwrap();
+        let asked = picks(&[("Blur", "On"), ("FPS Limit", "60 FPS")]);
+        assert_eq!(at_rate(&rules, &asked, 144), Some(picks(&[("Blur", "On"), ("FPS Limit", "144 FPS")])));
+        assert_eq!(at_rate(&rules, &asked, 240), None, "the pack has 244");
+    }
+
+    #[test]
+    fn a_name_gives_a_rate_only_when_it_starts_with_one() {
+        assert_eq!(named_rate("30 FPS (Default)"), Some(30.0));
+        assert_eq!(named_rate(" 60FPS Limit"), Some(60.0));
+        for name in ["Normal Settings", "1280x720 (Default)", "Static FPS", "30", ""] {
+            assert_eq!(named_rate(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn every_skylanders_game_says_what_goes_wrong() {
+        let about = |pack: &str| smooth_of(&parse_rules(pack).unwrap(), false, &BTreeMap::new()).unwrap().about;
+        for (pack, says) in [
+            (SPYRO, SPEEDS_FOLLOW),
+            (GIANTS, SPEEDS_FOLLOW),
+            (FPS, SWAP_FORCE_FAULTS),
+            (TRAP_TEAM, SPEEDS_FOLLOW),
+            (SUPERCHARGERS, SUPERCHARGERS_GLITCH),
+            (IMAGINATORS, IMAGINATORS_STOPS),
+        ] {
+            assert_eq!(about(pack), says);
+        }
+        // A pack that no longer names them has its makers' own words, whole.
+        let mended = about(&FPS.replace("above 120 FPS", ""));
+        assert!(mended.starts_with("Changes the game's FPS limit."), "{mended}");
+        assert!(mended.ends_with("Infinite fall fix by SuperSamus and Winner Nombre."), "{mended}");
+    }
+
+    #[test]
+    fn only_the_debug_menus_that_upgrade_a_skylander_warn() {
+        let warns = |pack: &str| DEBUG_MENUS.contains(&parse_rules(pack).unwrap().path.as_str());
+        assert!(warns(include_str!("real_packs/spyros_adventure_debug_menu.txt")));
+        assert!(warns(include_str!("real_packs/giants_debug_menu.txt")));
+        assert!(!warns(include_str!("real_packs/trap_team_debug_menu.txt")));
+        assert!(!warns(GIANTS));
+    }
+
+    #[test]
+    fn a_title_id_without_its_leading_zeros_is_the_same_title() {
+        let rules = parse_rules(include_str!("real_packs/lego_dimensions_resolution.txt")).unwrap();
+        assert_eq!(rules.title_ids, ["0005000010194200", "0005000010195d00"]);
+        // An older pack, one list of sizes, wide ones among them.
+        let picture = picture_of(&rules, false, &BTreeMap::new(), &screen(1440, 20)).unwrap();
+        let sizes: Vec<&str> = picture.choices.iter().map(|choice| choice.value.as_str()).collect();
+        assert_eq!(sizes, ["720", "1440", "2160"]);
     }
 
     /// A resolution pack as the community writes them for the Wii U.

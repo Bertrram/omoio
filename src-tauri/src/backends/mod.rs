@@ -275,8 +275,9 @@ pub trait EmulatorBackend: Sync {
     /// Gets anything the emulator needs ready before `game` starts, apart
     /// from the controller layout, which `write_layout` hands over. An error
     /// is why the game can't start as it should, worded for the person
-    /// about to play.
-    fn prepare(&self, _app: &AppHandle, _game: &Game) -> Result<(), String> {
+    /// about to play. `screen_rate` is the most the screen Omoio is on shows
+    /// a second, where Windows says.
+    fn prepare(&self, _app: &AppHandle, _game: &Game, _screen_rate: Option<u32>) -> Result<(), String> {
         Ok(())
     }
 
@@ -639,16 +640,23 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// The folder for texture files of the player's own for this game, there
+    /// yet or not, and how many of them the emulator would use. `None` where
+    /// it takes none.
+    fn own_textures(&self, _app: &AppHandle, _game: &Game) -> Option<(PathBuf, usize)> {
+        None
+    }
+
     /// Draws a game at one of the sizes `picture` offers, by its value,
     /// where the picture isn't one of the game's settings.
     fn set_picture(&self, _app: &AppHandle, _game: &Game, _value: &str) -> Result<(), String> {
         Err("This emulator's picture is one of the game's settings.".to_string())
     }
 
-    /// Switches the pack for 60 frames a second on or off, where
-    /// `game_settings` offers one.
-    fn set_smooth(&self, _app: &AppHandle, _game: &Game, _on: bool) -> Result<(), String> {
-        Err("This game has no pack for 60 frames a second.".to_string())
+    /// Runs a game at one of the rates `game_settings` offers, `None` for the
+    /// game's own.
+    fn set_smooth(&self, _app: &AppHandle, _game: &Game, _rate: Option<u32>) -> Result<(), String> {
+        Err("This game has no pack for more frames a second.".to_string())
     }
 
     /// The emulator's own settings for one game, for the settings sheet.

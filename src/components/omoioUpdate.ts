@@ -2,6 +2,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getSettings, noteUpdate, playingGame, restartBlocked, updateMissed, updateStarts } from "../api";
 import { said, saidIfKnown, t } from "../language";
+import { isStarting } from "../starts";
 import { store } from "../state";
 
 /// Omoio's own updates. GitHub is asked a little after the library loads and
@@ -112,6 +113,11 @@ export async function restartToUpdate(): Promise<string> {
   const { version } = ready;
   note(`restart to ${version} pressed`);
   try {
+    // Until its emulator runs, nothing else here knows of it.
+    if (isStarting()) {
+      note("held back: a game is starting");
+      return t("A game is starting. Restart when it has closed.");
+    }
     // The store can be a moment behind a game that is only now starting.
     if (store.get().playing || (await playingGame())) {
       note("held back: a game is running");
@@ -172,7 +178,7 @@ function renderPrompt(): HTMLElement {
     showing = now;
     box.classList.toggle("missed", Boolean(missed));
     heading.textContent = missed ? t("Omoio {version} wasn't installed", { version: missed }) : t("Omoio {version} is ready", { version: ready?.version ?? "" });
-    notes.textContent = missed ? t("Windows or an antivirus program may have stopped it. Try again, or download Omoio from omoio.app.") : news();
+    notes.textContent = missed ? t("Windows or an antivirus program may have stopped it. Try again in Settings, under About and updates, or download Omoio from omoio.app.") : news();
     restart.textContent = missed ? t("Open omoio.app") : t("Restart to update");
     dismiss.textContent = missed ? t("Close") : t("Later");
   };

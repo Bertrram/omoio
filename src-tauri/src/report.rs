@@ -38,6 +38,7 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
     if let Some(display) = &hardware.display {
         lines.push(format!("Display: {}x{} at {} Hz", display.width, display.height, display.refresh_hz));
     }
+    lines.extend(machine_lines(&machine(app)));
     let mut named = Vec::new();
     for backend in crate::backends::all() {
         // Dolphin is listed once for each of its consoles.
@@ -62,11 +63,87 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
             session.ending.describe().to_lowercase()
         ));
         lines.extend(session.summary.clone());
+        if let Ok((backend, game)) = crate::commands::game_and_emulator(app, &session.title_id) {
+            lines.push(format!("Picture now: {}", picture_line(app, backend, &game)));
+        }
         lines.push(format!("\n==== The session's log ====\n{}", read(Path::new(&session.log_file))));
     }
     let ours = crate::omoio_log::read().map(|log| ends(&log, HALF)).unwrap_or_default();
     lines.push(format!("\n==== Omoio's log ====\n{ours}"));
     lines.join("\n")
+}
+
+/// What decides how large and how fast a game is drawn, less what the lines
+/// above it in a report already say.
+struct Machine {
+    /// Every screen's size, and whether Omoio is on it.
+    screens: Vec<(u32, u32, bool)>,
+    shares_memory: Option<bool>,
+    power: crate::hardware::Power,
+}
+
+fn machine(app: &AppHandle) -> Machine {
+    let window = app.get_webview_window("main");
+    let on = window.as_ref().and_then(|window| window.current_monitor().ok().flatten());
+    let on = on.map(|monitor| *monitor.position());
+    let screens = window.and_then(|window| window.available_monitors().ok()).unwrap_or_default();
+    Machine {
+        screens: screens
+            .iter()
+            .map(|screen| (screen.size().width, screen.size().height, Some(*screen.position()) == on))
+            .collect(),
+        shares_memory: crate::hardware::shares_memory(),
+        power: crate::hardware::power(),
+    }
+}
+
+fn machine_lines(machine: &Machine) -> Vec<String> {
+    let screens: Vec<String> = machine
+        .screens
+        .iter()
+        .map(|(width, height, on)| format!("{width}x{height}{}", if *on { " (Omoio is on it)" } else { "" }))
+        .collect();
+    vec![
+        format!("Screens: {}", if screens.is_empty() { "not detected".into() } else { screens.join(", ") }),
+        format!(
+            "Graphics memory: {}",
+            match machine.shares_memory {
+                Some(true) => "shared with the processor",
+                Some(false) => "the card's own",
+                None => "not known whether shared",
+            }
+        ),
+        format!(
+            "Power: {}, energy saver {}",
+            if machine.power.on_battery { "on battery" } else { "not on battery" },
+            if machine.power.saving { "on" } else { "off" }
+        ),
+    ]
+}
+
+/// A game's picture as it is set now, and the size Omoio gave its emulator.
+fn picture_line(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &crate::core::library::Game) -> String {
+    let picture = crate::hardware::screen(app).and_then(|screen| backend.picture(app, game, &screen));
+    let settings = crate::commands::settings_path(app).map(|file| crate::core::settings::Settings::load(&file)).unwrap_or_default();
+    let set = if backend.console() == crate::core::console::Console::Ps3 {
+        settings.tuned_scale.map(|scale| format!("{scale}%"))
+    } else {
+        settings.tuned_for.iter().any(|name| name == backend.name()).then(|| "once".to_string())
+    };
+    picture_words(picture.as_ref().map(|picture| (picture.now_size.as_str(), picture.now.as_str())), set.as_deref())
+}
+
+fn picture_words(now: Option<(&str, &str)>, set: Option<&str>) -> String {
+    let now = now.map_or("not known".to_string(), |(size, value)| format!("{size}, set to {value}"));
+    format!("{now}. Sized by Omoio: {}", set.unwrap_or("no"))
+}
+
+/// What Omoio's log says as a game starts, so a report of a slow or blurry
+/// game has it as it was then.
+pub fn start_line(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &crate::core::library::Game) -> String {
+    let mut parts = vec![format!("Starting {} in {}", game.title_id, backend.name()), format!("Picture: {}", picture_line(app, backend, game))];
+    parts.extend(machine_lines(&machine(app)));
+    parts.join(". ")
 }
 
 fn read(log: &Path) -> String {
@@ -400,6 +477,35 @@ mod tests {
             names: vec!["Bob Smith".into(), "BOBS-PC".into(), "Åse".into()],
             secrets: vec!["not-hex-rawg-key".into()],
         }
+    }
+
+    #[test]
+    fn the_machine_is_told_in_three_lines() {
+        let mut machine = Machine {
+            screens: vec![(3840, 2160, false), (1920, 1080, true)],
+            shares_memory: Some(true),
+            power: crate::hardware::Power { on_battery: true, saving: true },
+        };
+        assert_eq!(
+            machine_lines(&machine),
+            [
+                "Screens: 3840x2160, 1920x1080 (Omoio is on it)",
+                "Graphics memory: shared with the processor",
+                "Power: on battery, energy saver on",
+            ]
+        );
+        machine.screens.clear();
+        machine.shares_memory = None;
+        machine.power = Default::default();
+        assert_eq!(
+            machine_lines(&machine),
+            ["Screens: not detected", "Graphics memory: not known whether shared", "Power: not on battery, energy saver off"]
+        );
+        // Nothing in it reads as an address or a key.
+        let line = picture_words(Some(("2560 x 1440", "200")), Some("150%"));
+        assert_eq!(line, "2560 x 1440, set to 200. Sized by Omoio: 150%");
+        assert_eq!(cleaned(&line), line);
+        assert_eq!(picture_words(None, None), "not known. Sized by Omoio: no");
     }
 
     fn cleaned(line: &str) -> String {
