@@ -11,7 +11,8 @@
 //! What goes where is what `figure_data` reads: two areas, each with a copy
 //! of the same, and in each the part later games added. SWAP Force on
 //! Cemu took them at level 20: Skylanders from the first game, its own and a
-//! swapper (24 December 2026).
+//! swapper. Giants on RPCS3 has them at its own top level, 15, and Spyro's
+//! Adventure on Dolphin at 10 (24 and 25 December 2026).
 
 use super::duel_draw::Side;
 use super::figure_data::{cipher, crc16, sector_end, Path, AREA_STARTS, BLOCK, SIZE};

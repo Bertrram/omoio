@@ -21,8 +21,10 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 /// Between the host's figure and the friend's, so the game makes the first
-/// one player 1. Long enough in SWAP Force on Cemu, with a swapper too
-/// (24 December 2026). The other games haven't been tried.
+/// one player 1. Long enough in SWAP Force and Imaginators on Cemu, Giants on
+/// RPCS3 and Spyro's Adventure on Dolphin (24 to 26 December 2026). Too short
+/// in the story of SuperChargers, which shows the vehicle and player 1's
+/// Skylander before it hears of another. 9 s did there at times, 25 s always.
 const APART: Duration = Duration::from_millis(1_500);
 
 /// How long after a figure came off the game may still write to it.

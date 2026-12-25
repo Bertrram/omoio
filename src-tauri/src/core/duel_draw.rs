@@ -62,14 +62,6 @@ impl Terms {
         (game != Game::TrapTeam).then_some(Terms { game, format })
     }
 
-    /// Whether two players race instead of fighting. SuperChargers and
-    /// Imaginators have no Battle Mode, and both have races for two on a
-    /// split screen (SuperChargers' manual, page 13, and Activision's
-    /// "Skylanders Imaginators Racing FAQ", read 24 December 2026).
-    fn is_race(&self) -> bool {
-        self.game >= Game::SuperChargers
-    }
-
     pub fn game(&self) -> Game {
         self.game
     }
@@ -160,14 +152,22 @@ pub(super) fn pool(game: Game) -> Vec<u16> {
     ids
 }
 
-/// The vehicle both players race match `round` in, or `None` in a game with
-/// fights. They share one, as the portal takes one at a time. The sources
-/// disagree on whether a race does too: Co-Optimus' SuperChargers review has
-/// two Skylanders and one vehicle, Gaming Trend's has each player put on a
-/// vehicle of their own. A real race has to settle it before either game goes
-/// into `DUELS`. Each match has another one. Nintendo's own are left out.
+/// SuperChargers and Imaginators have no Battle Mode, and both have races for
+/// two on a split screen (SuperChargers' manual, page 13, and Activision's
+/// "Skylanders Imaginators Racing FAQ", read 24 December 2026).
+///
+/// The vehicle both players race match `round` in, or `None` where none is
+/// lent. In the story of SuperChargers they share one. The sources disagree
+/// on whether a race there does too: Co-Optimus' review has two Skylanders
+/// and one vehicle, Gaming Trend's has each player put on a vehicle of their
+/// own. A real race has to settle it before the game goes into `DUELS`. Each
+/// match has another one. Nintendo's own are left out.
+///
+/// Imaginators gives a vehicle to whoever is choosing as it is put on, so one
+/// of a pair would go to player 1 twice. It has plain ones of its own, the
+/// same for both, and they race in those (seen 25 December 2026).
 pub(super) fn vehicle(terms: &Terms, seed: &[u8; 32], round: u8) -> Option<&'static Vehicle> {
-    if !terms.is_race() {
+    if terms.game != Game::SuperChargers {
         return None;
     }
     let mut left: Vec<&Vehicle> = VEHICLES.iter().filter(|vehicle| !vehicles::nintendo_only(vehicle.id)).collect();
@@ -324,14 +324,14 @@ mod tests {
     }
 
     #[test]
-    fn every_race_has_a_vehicle_of_its_own_and_no_fight_has_one() {
+    fn every_race_in_superchargers_has_another_vehicle_and_no_other_game_has_one() {
         let mut seen = BTreeSet::new();
         for game in [Game::Spyro, Game::Giants, Game::SwapForce, Game::SuperChargers, Game::Imaginators] {
             let terms = Terms::new(game, Format::TwoRandom).unwrap();
             for n in 0..300u32 {
                 let seed: [u8; 32] = Sha256::digest(n.to_le_bytes()).into();
                 let drawn: BTreeSet<u16> = (1..=BEST_OF).filter_map(|round| vehicle(&terms, &seed, round)).map(|one| one.id).collect();
-                assert_eq!(drawn.len(), if terms.is_race() { 3 } else { 0 }, "{game:?}");
+                assert_eq!(drawn.len(), if game == Game::SuperChargers { 3 } else { 0 }, "{game:?}");
                 seen.extend(drawn);
             }
         }

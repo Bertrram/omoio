@@ -31,7 +31,7 @@ export const FORMATS: { format: Duel["format"]; line: string; offered: (name: st
 ];
 
 /// Where the game keeps its fights or races, and what makes one fair. From
-/// the games' manuals and Giants' own menu. Imaginators' manuals (PS4, Xbox
+/// the games' manuals and their own menus. Imaginators' manuals (PS4, Xbox
 /// 360) have racing on the main menu too, and Activision's "Skylanders
 /// Imaginators Racing FAQ" has the split screen on every console.
 const PLACE: Record<Duel["game"], string> = {
@@ -39,11 +39,14 @@ const PLACE: Record<Duel["game"], string> = {
   giants: t("In the game, choose Battle Mode, then Arena Rumble. Turn Restore Health on and Fair Fight off."),
   swapforce: t("In the game, choose Arena Modes, then Battle Arena. Leave Fair Fight off."),
   superchargers: t("In the game, choose Racing, then Split Screen and Single Race."),
-  imaginators: t("In the game, choose Racing from the main menu, then a single race on a split screen."),
+  imaginators: t("In the game, choose Racing from the main menu, then Single Race and a track. Player 2 joins at Team Selection, and you both drive the game's own vehicle."),
 };
 
 /// The two latest games have races between players and no fights.
 const races = (duel: Duel) => duel.game === "superchargers" || duel.game === "imaginators";
+
+/// Imaginators has a vehicle for each of its own (core/duel_draw.rs).
+const lendsVehicle = (duel: Duel) => duel.game === "superchargers";
 
 const DRIVE = {
   land: (vehicle: string) => t("You both drive {vehicle}, on land.", { vehicle }),
@@ -166,7 +169,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         return {
           line: offer + t("Ban an element, and nobody gets a Skylander from it."),
           more: [
-            races(now)
+            lendsVehicle(now)
               ? t("Omoio lends you both the Skylanders, fully upgraded, and one vehicle you share. They are gone after the duel, and your own aren't used.")
               : t("Omoio lends you both the Skylanders, fully upgraded. They are gone after the duel, and your own aren't used."),
             me === 0 ? t("The game may still count them in your collection.") : "",
@@ -208,12 +211,14 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         return {
           line: PLACE[now.game],
           more: [
-            race
+            lendsVehicle(now)
               ? t("When the game asks for your Skylanders, open this menu again and put them on. Yours and the vehicle go first, then {name}'s. Anything else comes off the portal.", { name: other })
-              : now.game === "spyro"
+              : now.game === "spyro" || race
                 ? t("When the game asks for your Skylanders, open this menu again and put them on. Yours goes first, then {name}'s. Anything else comes off the portal.", { name: other })
                 : t("When the game asks for a champion, open this menu again and put them on. Yours goes first, then {name}'s. Anything else comes off the portal.", { name: other }),
-            race
+            now.game === "imaginators" && now.played.length > 0
+              ? t("Choose Another Track leads to Team Selection. Race Again keeps the Skylanders from before.")
+              : race
               ? t("If the game asks for a Skylander from before, go to its main menu and start the race again.")
               : t("If the game asks for a Skylander from before, go to its main menu and start the fight again."),
             now.played.length === 0 ? "" : race ? t("Whoever lost the last match chooses the track.") : t("Whoever lost the last match chooses the arena."),
