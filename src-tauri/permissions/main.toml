@@ -52,6 +52,7 @@ commands.allow = [
     "game_saves",
     "back_up_saves",
     "restore_saves",
+    "start_saves_over",
     "forget_backup",
     "take_out_backup",
     "bring_in_backup",
