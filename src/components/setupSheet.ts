@@ -17,11 +17,13 @@ import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstall
 import { chooseFirmware, firmwareBar, firmwareFailed, openSonyPage } from "./firmware";
 import { icon } from "./icons";
 import { openImportSheet } from "./importSheet";
+import { PAD_STEP, PAD_STEP_LINE, padStep } from "./padStep";
 import { row, select } from "./settingRow";
 import { openSheet } from "./sheet";
 
 /// What a step came to. One that is skipped turns up again in the library, in
-/// the card for what is left to set up.
+/// the card for what is left to set up, but for the controller: a game can be
+/// played on the keyboard, and the Controllers page has the step.
 type Ended = "done" | "skipped";
 
 interface Step {
@@ -46,6 +48,7 @@ export async function openSetupIfNeeded(): Promise<void> {
     { name: "Emulators", run: (body) => emulators(body, chosen) },
     { name: "PS3 firmware", ps3: true, run: firmware },
     { name: "Name and region", ps3: true, run: nameAndRegion },
+    { name: "Controller", run: (body) => controller(body, chosen) },
     { name: "First game", run: (body) => firstGame(body, () => (importNext = true)) },
   ];
   let importNext = false;
@@ -321,6 +324,19 @@ async function nameAndRegion(body: HTMLElement): Promise<Ended> {
       }
     });
     show(body, "Name and region", "Both can be changed later in Settings.", [nameRow.row, regionRow.row], [next]);
+  });
+}
+
+function controller(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
+  return new Promise((done) => {
+    let joined = false;
+    const next = action("Skip for now", "ghost", () => done(joined ? "done" : "skipped"));
+    const step = padStep(chosen, (anyone) => {
+      joined = anyone;
+      next.textContent = anyone ? "Continue" : "Skip for now";
+      next.className = `btn ${anyone ? "solid" : "ghost"}`;
+    });
+    show(body, PAD_STEP, PAD_STEP_LINE, [step], [next]);
   });
 }
 

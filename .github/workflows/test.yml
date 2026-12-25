@@ -30,6 +30,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: node --test src/halves.test.mjs
+      - run: node --test scripts/pad-join.mjs
 
   rust:
     runs-on: windows-latest

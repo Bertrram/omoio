@@ -303,6 +303,7 @@ pub fn run() {
             commands::controller_view,
             commands::set_up_controller,
             commands::save_controller,
+            commands::undo_controllers,
             commands::forget_controller,
             commands::set_covers,
             commands::set_rawg_key,
@@ -420,6 +421,7 @@ pub fn run() {
             commands::set_show_skylanders,
             commands::shows_skylanders,
             commands::pads_connected,
+            commands::pads_to_press,
             pad_battery::pad_batteries,
         ])
         .build(tauri::generate_context!())

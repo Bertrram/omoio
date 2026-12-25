@@ -833,6 +833,43 @@ body.bp-on .scrim {
 .setup-mid .select {
   width: 200px;
 }
+/* The controller step, in set-up and from the Controllers page. */
+.pad-seats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2);
+}
+/* Looks like a player's tab and isn't one to press. */
+.pad-seat {
+  min-height: 56px;
+  pointer-events: none;
+}
+.pad-seat > .cap {
+  margin-left: auto;
+}
+.pad-seats + .sheet-p {
+  margin-top: var(--s2);
+}
+.pad-step > .row-actions {
+  margin-top: var(--s1);
+}
+.pad-keys,
+.pad-help {
+  margin-top: var(--s3);
+}
+/* Close together, so set-up has room for them with every console chosen. */
+.pad-keys .row {
+  padding: 2px 0;
+}
+.settings-scroll > .pad-step {
+  margin-top: var(--s3);
+}
+.pad-help li {
+  margin: 0 0 var(--s1) 18px;
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 1.5;
+}
 .setup-foot {
   display: flex;
   justify-content: flex-end;

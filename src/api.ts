@@ -1257,6 +1257,11 @@ export function saveController(
   return invoke("save_controller", { titleId, number, pad, buttons, mouse: mouse ?? null });
 }
 
+/// Gives every game's players back what `controllerView` had for them.
+export function undoControllers(players: PlayerSetup[]): Promise<void> {
+  return invoke("undo_controllers", { players });
+}
+
 export function forgetController(titleId: string): Promise<void> {
   return invoke("forget_controller", { titleId });
 }
@@ -1282,6 +1287,12 @@ export function padBatteries(): Promise<{ low: string[]; news: string[] }> {
 /// The pads plugged in right now.
 export function padsConnected(): Promise<Pad[]> {
   return invoke("pads_connected");
+}
+
+/// Those of them the player can be asked to press a button on. Big Picture
+/// doesn't open by its two buttons for a moment after each asking.
+export function padsToPress(): Promise<Pad[]> {
+  return invoke("pads_to_press");
 }
 
 /// One of the user's figure files, kept in Omoio's figures folder.

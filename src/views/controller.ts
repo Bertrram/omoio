@@ -28,6 +28,7 @@ import {
   showButtonsAs,
   type KeyLayout,
 } from "../components/padNames";
+import { STEAM, SWITCH_2, TWO_PLAYERS, onlySwitch2, openPadStep } from "../components/padStep";
 import {
   DIRECTION,
   FACE,
@@ -542,11 +543,6 @@ function keyboardBoard(
   return { parts: [speed, live, groups], how };
 }
 
-const TWO_PLAYERS =
-  "For two players, have both controllers in before you press Play. In a Skylanders game, player 2 joins once a second figure is on the portal.";
-
-const STEAM = "Steam is open and can keep a controller to itself. Close Steam, then try again.";
-
 /// Whether the button that opens a toy's menu reaches Omoio, asked for by
 /// pressing it. Windows' Game Bar and Steam both use the home button, and
 /// neither says so. What it found goes in `said`.
@@ -656,6 +652,19 @@ export async function renderController(): Promise<View> {
   if (replaces) asksFirst(reset, "Replace all four players?", "Resetting…", setUp);
   else reset.onclick = () => void setUp().catch(() => {});
   actions.append(reset);
+  // The step changes the layout for every game, so it is offered with that.
+  if (!scope) {
+    const press = document.createElement("button");
+    press.className = "small-btn";
+    press.dataset.key = "pad-step";
+    press.textContent = "Set up by pressing a button";
+    press.onclick = () =>
+      openPadStep(() => {
+        refocus = press.dataset.key!;
+        store.redraw();
+      });
+    actions.append(press);
+  }
   const checked = document.createElement("div");
   checked.className = "pad-status";
   checked.setAttribute("role", "status");
@@ -670,12 +679,10 @@ export async function renderController(): Promise<View> {
     content.append(back);
   }
   content.append(head, status, checked, note);
-  // Steam can stand an Xbox pad in for one, and that pad plays.
-  if (view.switch_2 && !view.connected.some((pad) => pad.handler === "XInput")) {
+  if (onlySwitch2(view)) {
     const unsupported = document.createElement("div");
     unsupported.className = "note plain";
-    unsupported.textContent =
-      "Your Switch 2 controller is plugged in, but Omoio doesn't support Switch 2 controllers yet. Use another controller or the keyboard and mouse.";
+    unsupported.textContent = SWITCH_2;
     content.append(unsupported);
   }
   const steam = document.createElement("div");
