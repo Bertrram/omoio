@@ -16,7 +16,7 @@ import {
   type Console,
   type EmulatorVersion,
 } from "../api";
-import { namesOf, openBringOver, pickOldEmulator } from "../components/bringOverSheet";
+import { aboutOld, KEYS_ARE_FOR, openBringOver, pickOldEmulator } from "../components/bringOverSheet";
 import { installer } from "../components/emulatorInstall";
 import { updateEmulators } from "../components/emulatorUpdates";
 import { firmwareActions } from "../components/firmware";
@@ -151,10 +151,7 @@ async function rpcs3Rows(): Promise<HTMLElement[]> {
 /// Omoio's Cemu is its own, apart from any the user already has, so keys in
 /// theirs don't show here until they are brought over.
 async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElement[]> {
-  const keys = row(
-    "Wii U disc keys",
-    "For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you."
-  );
+  const keys = row("Wii U disc keys", KEYS_ARE_FOR);
   const counted = (n: number) => (n === 0 ? "No keys added" : n === 1 ? "1 key" : `${n} keys`);
   const count = value(counted(await cemuKeys()));
   keys.right.append(
@@ -267,18 +264,13 @@ async function updateRow(): Promise<HTMLElement> {
 /// The way in for someone who played before Omoio.
 async function bringOverRow(): Promise<HTMLElement> {
   const found = await oldEmulators().catch(() => []);
-  const bring = row(
-    "Bring over what you already have",
-    found.length > 0
-      ? `Omoio found ${namesOf(found)} on this PC. It can copy your saves, trophies and figures, and add your games from where they are.`
-      : "Played with RPCS3, Dolphin or Cemu before? Choose the folder it is in."
-  );
+  const bring = row("Bring over what you already have", aboutOld(found));
   bring.right.append(
     found.length > 0
-      ? button("Bring over", () => void openBringOver())
+      ? button("Bring over", () => void openBringOver(true))
       : button("Choose a folder", async () => {
           try {
-            if (await pickOldEmulator()) await openBringOver();
+            if (await pickOldEmulator()) await openBringOver(true);
             bring.say("");
           } catch (err) {
             bring.say(typeof err === "string" ? err : "Couldn't read that folder.");

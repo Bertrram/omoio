@@ -23,7 +23,8 @@ pub fn appdata(app: &AppHandle) -> Option<PathBuf> {
 
 pub fn copies(app: &AppHandle) -> Vec<OldCopy> {
     let appdata = appdata(app);
-    let programs = old_places::programs(app, EXE, "cemu");
+    // EmuDeck's place for it is in functions/EmuScripts/emuDeckCemu.ps1.
+    let programs = old_places::programs(app, EXE, "cemu", "cemu");
     let folders = programs.iter().filter_map(|program| program.parent()).chain(appdata.as_deref());
     folders.filter_map(|folder| picked(folder, appdata.as_deref())?.ok()).collect()
 }
@@ -240,13 +241,13 @@ fn keys(theirs: &Path, omoios: PathBuf) -> Option<OldKeys> {
 }
 
 /// `omoio` is the data folder of Omoio's own Cemu.
-pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Holds {
+pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Result<Holds, String> {
+    old_places::settings("Cemu", &old.data.join("settings.xml"))?;
     let (root, mlc) = (&old.data, mlc(&old.data));
     let mut holds = Holds { keys: keys(&root.join("keys.txt"), omoio.join("keys.txt")), ..Holds::default() };
     games(root, &mlc, &mut holds, cancel);
-    if drive_is_away(&mlc) {
-        holds.problem = Some(old_places::saves_away("Cemu", &mlc));
-    }
+    let shut = || old_places::shut("Cemu", &[mlc.join("usr").join("save"), mlc.join("usr").join("save").join("00050000")]);
+    holds.problems.extend(if drive_is_away(&mlc) { Some(old_places::saves_away("Cemu", &mlc)) } else { shut() });
     let (from, to) = (account(root), account(omoio));
     let mut others = false;
     for id in titles(&mlc) {
@@ -258,9 +259,8 @@ pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Holds {
     let more_in_storage = ["0005000e", "0005000c"].iter().any(|kind| {
         std::fs::read_dir(mlc.join("usr").join("title").join(kind)).is_ok_and(|mut titles| titles.next().is_some())
     });
-    holds.stays = [
-        Some(old_places::CONTROLLERS),
-        Some(old_places::SETTINGS),
+    holds.stays = [old_places::CONTROLLERS, old_places::SETTINGS].map(str::to_string).to_vec();
+    holds.left = [
         more_in_storage.then_some("Game updates and add-ons installed in Cemu. Omoio can't copy those yet."),
         others.then_some("Other Wii U accounts' saves. Omoio plays as one account, and takes the one you played as."),
     ]
@@ -268,7 +268,7 @@ pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Holds {
     .flatten()
     .map(str::to_string)
     .collect();
-    holds
+    Ok(holds)
 }
 
 #[cfg(test)]
@@ -298,7 +298,7 @@ pub(crate) mod tests {
     }
 
     fn looked(at: &Folder, old: &OldCopy) -> Holds {
-        look(old, &at.0.join("omoio"), &AtomicBool::new(false))
+        look(old, &at.0.join("omoio"), &AtomicBool::new(false)).unwrap()
     }
 
     #[test]
@@ -370,7 +370,36 @@ pub(crate) mod tests {
         let users = holds.saves[0].theirs.iter().find(|part| part.kept_as == ACCOUNTS).unwrap();
         let names: Vec<_> = users.saves.iter().map(|save| save.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["80000002", "common"]);
-        assert!(holds.stays.iter().any(|said| said.contains("accounts")));
+        assert!(holds.left.iter().any(|said| said.contains("accounts")));
+    }
+
+    /// The names this gives the parts are those Omoio's own saves are found
+    /// and put back by.
+    #[test]
+    fn saves_are_found_where_omoios_cemu_has_them() {
+        let at = Folder::new("cemu-to");
+        let old = cemu(&at);
+        let (saves, omoio) = (looked(&at, &old).saves, at.0.join("omoio").join("mlc01"));
+        let part = |part: &crate::backends::SaveFolder| {
+            let into = super::super::save_folder_in(&omoio, &saves[0].id, &part.kept_as).unwrap();
+            part.saves.iter().map(|save| (save.clone(), into.join(save.file_name().unwrap()))).collect::<Vec<_>>()
+        };
+        let all: Vec<_> = saves[0].theirs.iter().flat_map(part).collect();
+        crate::saves::put_all_in(&at.0, &all, &|| Ok(())).unwrap();
+        let found = super::super::save_folders_in(&omoio, GAME);
+        assert_eq!(found.iter().map(|part| (part.kept_as.as_str(), part.saves.len())).collect::<Vec<_>>(), [(ACCOUNTS, 2), (BESIDE, 1)]);
+    }
+
+    #[test]
+    fn settings_that_cant_be_read_stop_the_look() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let at = Folder::new("cemu-held-settings");
+        let old = cemu(&at);
+        let settings = at.0.join("Cemu/portable/settings.xml");
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(settings).unwrap();
+        let why = look(&old, &at.0.join("omoio"), &AtomicBool::new(false)).err().unwrap();
+        drop(held);
+        assert!(why.contains("couldn't read Cemu's settings"));
     }
 
     #[test]

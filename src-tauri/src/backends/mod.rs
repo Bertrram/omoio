@@ -807,10 +807,13 @@ pub struct Holds {
     /// `None` when the emulator doesn't remember where its figures are.
     pub figures: Option<PathBuf>,
     pub keys: Option<OldKeys>,
-    /// What stays behind, each with why.
+    /// Saves and games of the player's that stay behind, each with why. Gone
+    /// with the old copy, should it be deleted.
+    pub left: Vec<String>,
+    /// What else stays, each with why. Omoio has its own of these.
     pub stays: Vec<String>,
-    /// Why its saves can't be read, when they can't.
-    pub problem: Option<String>,
+    /// What couldn't be read.
+    pub problems: Vec<String>,
 }
 
 /// One game's saves in an old copy.

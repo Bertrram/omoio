@@ -14,7 +14,7 @@ use crate::core::trophies;
 use crate::core::types::drive_is_away;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use yaml_rust2::{Yaml, YamlLoader};
 
 const EXE: &str = "rpcs3.exe";
@@ -28,9 +28,8 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 pub fn copies(app: &AppHandle) -> Vec<OldCopy> {
-    let mut programs = old_places::programs(app, EXE, "rpcs3");
-    // EmuDeck's place for it (functions/EmuScripts/emuDeckRPCS3.ps1).
-    programs.extend(app.path().data_dir().ok().map(|data| data.join(r"EmuDeck\Emulators\RPCS3").join(EXE)));
+    // EmuDeck's place for it is in functions/EmuScripts/emuDeckRPCS3.ps1.
+    let programs = old_places::programs(app, EXE, "rpcs3", "RPCS3");
     let config_dir = config_dir();
     let folders = programs.iter().filter_map(|program| program.parent());
     folders.filter_map(|folder| picked(folder, config_dir.as_deref())?.ok()).collect()
@@ -115,12 +114,14 @@ fn users(data: &Path, home: &Path) -> (Vec<(String, String)>, Option<String>) {
     (users, one)
 }
 
-fn sfo(folder: &Path) -> Option<Sfo> {
-    Sfo::parse(&std::fs::read(folder.join("PARAM.SFO")).ok()?).ok()
+fn category(folder: &Path) -> Option<String> {
+    Sfo::parse(&std::fs::read(folder.join("PARAM.SFO")).ok()?).ok()?.text("CATEGORY").map(str::to_string)
 }
 
-fn category(folder: &Path) -> Option<String> {
-    sfo(folder)?.text("CATEGORY").map(str::to_string)
+/// A PSN game, a PS1 Classic or a PSP remaster (Emu/System.cpp lines 2239 to
+/// 2284).
+fn is_installed(category: &str) -> bool {
+    ["HG", "1P", "PE"].contains(&category)
 }
 
 /// The title id a save's name starts with, as nearly every game names its
@@ -135,12 +136,18 @@ fn title_id(name: &str) -> Option<&str> {
 /// Each game's saves, and how many can't be told whose they are. `.backup_`
 /// and `.working_` are halves of one being written (cellSaveData.cpp lines
 /// 1555, 2236 to 2301). A folder is a save when its PARAM.SFO says so (lines
-/// 285 to 304).
+/// 285 to 304). One whose PARAM.SFO can't be read still counts for the game it
+/// is named after, so that game's saves come whole or not at all.
 fn saves(savedata: &Path) -> (Vec<OldSaves>, usize) {
     let mut games: BTreeMap<String, (Option<String>, Vec<PathBuf>)> = BTreeMap::new();
     let mut unknown = 0;
     for (name, path) in folders(savedata) {
-        let Some(sfo) = sfo(&path).filter(|sfo| !name.starts_with('.') && sfo.text("SAVEDATA_DIRECTORY").is_some()) else {
+        let about = match std::fs::read(path.join("PARAM.SFO")) {
+            Ok(held) => Sfo::parse(&held).ok().filter(|sfo| sfo.text("SAVEDATA_DIRECTORY").is_some()),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => Some(Sfo::default()),
+        };
+        let Some(sfo) = about.filter(|_| !name.starts_with('.')) else {
             continue;
         };
         let Some(id) = title_id(&name) else {
@@ -158,14 +165,17 @@ fn saves(savedata: &Path) -> (Vec<OldSaves>, usize) {
     (games.collect(), unknown)
 }
 
-/// The sets with something unlocked. RPCS3 makes the others again as a game
+/// The sets with something unlocked, or that can't be read. RPCS3 makes the others again as a game
 /// starts (Emu/Cell/Modules/sceNpTrophy.cpp lines 470 to 500).
 fn sets(folder: &Path, into: &Path) -> Vec<OldSet> {
     folders(folder)
         .into_iter()
         .filter(|(id, path)| {
             trophies::is_set_id(id)
-                && std::fs::read(path.join("TROPUSR.DAT")).is_ok_and(|held| !trophies::unlocked(&held).is_empty())
+                && match std::fs::read(path.join("TROPUSR.DAT")) {
+                    Ok(held) => !trophies::unlocked(&held).is_empty(),
+                    Err(why) => why.kind() != std::io::ErrorKind::NotFound,
+                }
         })
         .map(|(id, folder)| OldSet {
             name: std::fs::read(folder.join("TROPCONF.SFM")).ok().and_then(|sfm| Some(trophies::read_set(&id, &sfm)?.title)),
@@ -192,14 +202,17 @@ fn listed(data: &Path) -> Vec<PathBuf> {
 }
 
 /// `omoio_home` is the user's folder in Omoio's RPCS3.
-pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Holds {
+pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Result<Holds, String> {
+    for file in ["config/vfs.yml", "config/games.yml", "games.yml"] {
+        old_places::settings("RPCS3", &old.data.join(file))?;
+    }
     let hdd0 = hdd0(&old.data);
     let mut holds = Holds::default();
     let mut installed = 0;
     for game in listed(&old.data) {
         if drive_is_away(&game) {
             holds.away.push(game);
-        } else if category(&game).is_some_and(|kind| kind == "HG") {
+        } else if category(&game).is_some_and(|kind| is_installed(&kind)) {
             // RPCS3 writes into the folder of one it plays from another
             // place (Emu/System.cpp lines 2284 to 2292).
             installed += 1;
@@ -211,11 +224,11 @@ pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Holds {
     let mut unknown = 0;
     let mut data = false;
     if drive_is_away(&hdd0) {
-        holds.problem = Some(old_places::saves_away("RPCS3", &hdd0));
+        holds.problems.push(old_places::saves_away("RPCS3", &hdd0));
     } else {
         for (_, folder) in folders(&hdd0.join("game")) {
             match category(&folder).as_deref() {
-                Some("HG") => installed += 1,
+                Some(kind) if is_installed(kind) => installed += 1,
                 Some("GD") => data = true,
                 _ => {}
             }
@@ -224,6 +237,10 @@ pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Holds {
         let (users, last) = users(&old.data, &home);
         holds.user = old.user.clone().filter(|chosen| users.iter().any(|(id, _)| id == chosen)).or(last);
         holds.users = users;
+        let user = holds.user.as_ref().map(|user| home.join(user));
+        let parts = user.iter().flat_map(|user| ["savedata", "trophy"].map(|part| user.join(part)));
+        let places: Vec<PathBuf> = std::iter::once(home.clone()).chain(parts).collect();
+        holds.problems.extend(old_places::shut("RPCS3", &places));
         if let Some(user) = &holds.user {
             (holds.saves, unknown) = saves(&home.join(user).join("savedata"));
             holds.trophies = sets(&home.join(user).join("trophy"), &omoio_home.join("trophy"));
@@ -234,19 +251,22 @@ pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Holds {
         Some(old_places::CONTROLLERS.to_string()),
         Some(old_places::SETTINGS.to_string()),
         (!folders(&old.data.join("savestates")).is_empty()).then(|| old_places::SAVE_STATES.to_string()),
-        match installed {
-            0 => None,
-            1 => Some("1 game installed in RPCS3. Playing it from there would change your old RPCS3.".to_string()),
-            _ => Some(format!("{installed} games installed in RPCS3. Playing them from there would change your old RPCS3.")),
-        },
         data.then(|| "Game updates and installed data. Omoio gets official updates from Sony, under Game updates.".to_string()),
         (!has_firmware).then(|| "The PS3 firmware. Choose Sony's file yourself, on the Emulators screen.".to_string()),
-        old_places::unknown_saves(unknown),
     ]
     .into_iter()
     .flatten()
     .collect();
-    holds
+    let left = [
+        old_places::counted(
+            installed,
+            "1 game installed in RPCS3. Playing it from there would change your old RPCS3.",
+            "{n} games installed in RPCS3. Playing them from there would change your old RPCS3.",
+        ),
+        old_places::counted(unknown, "1 save Omoio can't match to a game.", "{n} saves Omoio can't match to a game."),
+    ];
+    holds.left = left.into_iter().flatten().collect();
+    Ok(holds)
 }
 
 #[cfg(test)]
@@ -308,9 +328,9 @@ pub(crate) mod tests {
         at.file("config/vfs.yml", format!("/dev_hdd0/: {away}/hdd/\n").as_bytes());
         at.file("config/games.yml", format!("BLES01689: {away}/Games/One/\n").as_bytes());
         let old = picked(&at.0, None).unwrap().unwrap();
-        let holds = look(&old, &at.0.join("omoio"), true);
+        let holds = look(&old, &at.0.join("omoio"), true).unwrap();
         assert!(holds.saves.is_empty());
-        assert_eq!(holds.problem.unwrap(), format!("RPCS3 keeps its saves on drive {away}, which isn't connected. Connect it, then look again."));
+        assert_eq!(holds.problems[0], format!("RPCS3 keeps its saves on drive {away}, which isn't connected. Connect it, then look again."));
         assert_eq!(holds.away.len(), 1);
     }
 
@@ -333,14 +353,16 @@ pub(crate) mod tests {
         at.file(&format!("{home}/localusername"), b"Spyro");
         save(&at, "dev_hdd0/home/00000001/savedata/BLES00001");
         at.file("GuiConfigs/persistent_settings.dat", b"[Users]\nactive_user=00000002\n");
-        at.file("dev_hdd0/game/NPEB00001/PARAM.SFO", &sfo_file(&[("CATEGORY", "HG")]));
+        for (id, kind) in [("NPEB00001", "HG"), ("NPEE00002", "1P"), ("NPEH00003", "PE")] {
+            at.file(&format!("dev_hdd0/game/{id}/PARAM.SFO"), &sfo_file(&[("CATEGORY", kind)]));
+        }
         at.file("dev_hdd0/game/BLES01689/PARAM.SFO", &sfo_file(&[("CATEGORY", "GD")]));
         // Nobody may read this one, so the look would fail if it tried.
         let licence = at.file(&format!("{home}/exdata/a.rap"), b"never read");
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(licence).unwrap();
 
         let mut old = picked(&at.0, None).unwrap().unwrap();
-        let holds = look(&old, &at.0.join("omoio"), false);
+        let holds = look(&old, &at.0.join("omoio"), false).unwrap();
         drop(held);
         assert_eq!(holds.users, [("00000001".into(), "00000001".into()), ("00000002".to_string(), "Spyro".to_string())]);
         assert_eq!(holds.user.as_deref(), Some("00000002"), "the one last played with");
@@ -348,14 +370,54 @@ pub(crate) mod tests {
         assert_eq!(found, [("BLES01689", 2), ("BLUS30001", 1)]);
         assert_eq!(holds.saves[0].name.as_deref(), Some("A Game"));
         assert_eq!(holds.saves[0].theirs[0].kept_as, USER, "Omoio plays as one user");
-        let said = holds.stays.join("\n");
-        for part in ["1 game installed", "Game updates and installed data", "firmware", "1 save Omoio can't match"] {
+        let said = [holds.stays, holds.left].concat().join("\n");
+        for part in ["3 games installed", "Game updates and installed data", "firmware", "1 save Omoio can't match"] {
             assert!(said.contains(part), "{part}");
         }
         assert!(!said.to_lowercase().contains("exdata") && !said.contains("licence"));
 
         old.user = Some("00000001".to_string());
-        assert_eq!(look(&old, &at.0.join("omoio"), true).saves[0].id, "BLES00001", "the one chosen");
+        assert_eq!(look(&old, &at.0.join("omoio"), true).unwrap().saves[0].id, "BLES00001", "the one chosen");
+    }
+
+    #[test]
+    fn what_cant_be_read_is_said_and_not_taken_for_nothing() {
+        use crate::core::trophies::tests::tropusr;
+        use std::os::windows::fs::OpenOptionsExt;
+        let hold = |file: &Path| std::fs::OpenOptions::new().read(true).share_mode(0).open(file).unwrap();
+        let at = Folder::new("unread");
+        let home = "dev_hdd0/home/00000001";
+        save(&at, &format!("{home}/savedata/BLES01689"));
+        save(&at, &format!("{home}/savedata/BLES01689-AUTO"));
+        let set = at.file(&format!("{home}/trophy/NPWR00001_00/TROPUSR.DAT"), &tropusr(&[(0, Some(1))]));
+        let vfs = at.file("config/vfs.yml", b"");
+        let old = picked(&at.0, None).unwrap().unwrap();
+        let held = [hold(&at.0.join(home).join("savedata/BLES01689-AUTO/PARAM.SFO")), hold(&set)];
+        let holds = look(&old, &at.0.join("omoio"), true).unwrap();
+        assert_eq!(holds.saves[0].theirs[0].saves.len(), 2, "whole or not at all");
+        assert_eq!(holds.trophies.len(), 1);
+        drop(held);
+
+        let held = hold(&vfs);
+        let why = look(&old, &at.0.join("omoio"), true).err().unwrap();
+        drop(held);
+        assert!(why.contains("couldn't read RPCS3's settings"));
+    }
+
+    /// The name this gives the user's part is the one Omoio's own saves are
+    /// found and put back by.
+    #[test]
+    fn saves_are_found_where_omoios_rpcs3_has_them() {
+        use crate::backends::rpcs3::saves::{folder_in, folders_in};
+        let at = Folder::new("to");
+        save(&at, "old/dev_hdd0/home/00000004/savedata/BLES01689-AUTO");
+        let old = picked(&at.0.join("old"), None).unwrap().unwrap();
+        let part = &look(&old, &at.0.join("omoio"), true).unwrap().saves[0].theirs[0];
+        let home = at.0.join("omoio").join("home");
+        let into = folder_in(&home, &part.kept_as).join(part.saves[0].file_name().unwrap());
+        crate::saves::put_all_in(&at.0, &[(part.saves[0].clone(), into)], &|| Ok(())).unwrap();
+        let found = folders_in(&home, "BLES01689");
+        assert_eq!((found.len(), found[0].kept_as.as_str(), found[0].saves.len()), (1, USER, 1));
     }
 
     #[test]
@@ -374,7 +436,7 @@ pub(crate) mod tests {
             .unwrap();
         assert!(made.status.success());
         let old = picked(&at.0.join("rpcs3"), None).unwrap().unwrap();
-        assert_eq!(look(&old, &at.0.join("omoio"), true).saves.len(), 1);
+        assert_eq!(look(&old, &at.0.join("omoio"), true).unwrap().saves.len(), 1);
         std::fs::remove_dir(&link).unwrap();
     }
 

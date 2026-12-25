@@ -23,7 +23,11 @@ pub fn folders(app: &AppHandle, title_id: &str) -> Vec<SaveFolder> {
 
 /// The folder a backup's part for the user `kept_as` goes back into.
 pub fn folder(app: &AppHandle, kept_as: &str) -> Option<PathBuf> {
-    Some(home(app).ok()?.join(kept_as).join("savedata"))
+    Some(folder_in(&home(app).ok()?, kept_as))
+}
+
+pub(super) fn folder_in(home: &Path, kept_as: &str) -> PathBuf {
+    home.join(kept_as).join("savedata")
 }
 
 /// A game's own folders all begin with its title id, which is how RPCS3
@@ -37,7 +41,7 @@ pub fn is_save_of(title_id: &str, save: &Path) -> bool {
 /// A game makes more than one: LittleBigPlanet keeps `BCES00141` beside
 /// whatever else it decides to write, and RPCS3 supports several users, so
 /// this looks through all of them rather than assuming the first.
-fn folders_in(home: &Path, title_id: &str) -> Vec<SaveFolder> {
+pub(super) fn folders_in(home: &Path, title_id: &str) -> Vec<SaveFolder> {
     let Ok(users) = std::fs::read_dir(home) else {
         return Vec::new();
     };

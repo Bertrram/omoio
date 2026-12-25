@@ -755,7 +755,7 @@ impl super::EmulatorBackend for Rpcs3 {
 
     fn look_through(&self, app: &AppHandle, old: &super::OldCopy, _cancel: &AtomicBool) -> Result<super::Holds, String> {
         let home = install_dir(app)?.join("dev_hdd0").join("home").join(account::USER);
-        Ok(old::look(old, &home, firmware::detect_version(app).is_some()))
+        old::look(old, &home, firmware::detect_version(app).is_some())
     }
 
     fn trophies(&self, app: &AppHandle, game: &crate::core::library::Game) -> crate::core::trophies::Trophies {

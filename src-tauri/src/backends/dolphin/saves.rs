@@ -98,12 +98,6 @@ pub fn is_gamecube_save_of(title_id: &str, path: &Path) -> bool {
     code.is_some_and(|code| is_save_file(path) && header(path).is_some_and(|h| h[GAME_CODE] == *code.as_bytes()))
 }
 
-/// The game code in a save file Dolphin loads.
-pub(super) fn gamecube_code(path: &Path) -> Option<String> {
-    let code = header(path).filter(|_| is_save_file(path))?[GAME_CODE].to_vec();
-    String::from_utf8(code).ok().filter(|code| code.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-}
-
 /// The card folder of the region `kept_as`, that a backup's saves go back
 /// into.
 pub fn gamecube_folder(user: &Path, kept_as: &str) -> Option<PathBuf> {
@@ -130,7 +124,7 @@ fn card_folder(user: &Path, region: &str) -> PathBuf {
 /// ends in `.gci`, in any case (Common/FileSearch.cpp, DoFileSearch). A
 /// save the game deleted is renamed to end in `.gci.deleted`
 /// (GCMemcardDirectory::FlushToFile) and is no longer one.
-fn is_save_file(path: &Path) -> bool {
+pub(super) fn is_save_file(path: &Path) -> bool {
     path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("gci"))
 }
 

@@ -663,7 +663,7 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     fn look_through(&self, _app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
-        Ok(old::look(old, cancel))
+        old::look(old, cancel)
     }
 
     /// A GameCube save is known by what it holds, and a file of the same

@@ -5,7 +5,7 @@
 //! Read in Dolphin's source at 2609a, 25 December 2026. In the Wii's storage
 //! only `title` is looked in, and there only games' `data`.
 
-use super::saves::{gamecube_code, has_files, GAMECUBE_REGIONS, WII_TITLE_KINDS};
+use super::saves::{has_files, is_save_file, GAMECUBE_REGIONS, WII_TITLE_KINDS};
 use super::{disc, ini};
 use crate::backends::{old_places, Holds, OldCopy, OldSaves, SaveFolder};
 use crate::core::console::Console;
@@ -56,7 +56,8 @@ impl Pc {
 
 pub fn copies(app: &AppHandle) -> Vec<OldCopy> {
     let pc = Pc::this(app);
-    let programs = old_places::programs(app, EXE, "dolphin");
+    // EmuDeck's place for it is in functions/EmuScripts/emuDeckDolphin.ps1.
+    let programs = old_places::programs(app, EXE, "dolphin", "Dolphin-x64");
     let with_program = programs.iter().filter_map(|program| picked(program.parent()?, &pc)?.ok());
     let without = pc.user_of(None).and_then(|user| picked(&user, &pc)?.ok());
     with_program.chain(without).collect()
@@ -116,6 +117,16 @@ impl Settings {
         };
         GAMECUBE_REGIONS.iter().map(|&region| (region, folder(region))).collect()
     }
+
+    /// Whether a slot's card is one file, with one there: where it was set to
+    /// be, or `MemoryCardA.EUR.raw` in GC (MainSettings.cpp lines 776 to 791).
+    fn is_one_file(&self, user: &Path, slot: char) -> bool {
+        let is_card = |name: String| name.starts_with(&format!("MemoryCard{slot}.")) && name.ends_with(".raw");
+        let cards = || std::fs::read_dir(user.join("GC")).into_iter().flatten().flatten();
+        self.text("Core", &format!("Slot{slot}")).is_some_and(|kind| kind == ONE_FILE)
+            && (self.text("Core", &format!("Memcard{slot}Path")).is_some()
+                || cards().any(|card| is_card(card.file_name().to_string_lossy().into_owned())))
+    }
 }
 
 /// How a slot is filled (`EXIDeviceType`, Core/HW/EXI/EXI_Device.h line 25).
@@ -124,32 +135,35 @@ impl Settings {
 const ONE_FILE: &str = "1";
 const FOLDER: &str = "8";
 
-/// The files with a whole save in them: a header, then as many blocks as it
-/// says. Dolphin refuses any other (Core/HW/GCMemcard/GCIFile.cpp lines 44 to
-/// 55).
-fn whole_gamecube_saves(card: &Path) -> Vec<(String, PathBuf)> {
-    let whole = |path: &Path| {
-        let blocks = start_of(path, 0x3A).map(|held| u16::from_be_bytes([held[0x38], held[0x39]]));
-        let size = path.metadata().map(|file| file.len()).ok();
-        blocks.is_some_and(|blocks| size == Some(0x40 + u64::from(blocks) * 0x2000))
-    };
-    let mut found: Vec<_> = std::fs::read_dir(card)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| whole(path))
-        .filter_map(|path| Some((gamecube_code(&path)?, path)))
-        .collect();
+/// The files with a whole save in them, by the game's code: a header, then as
+/// many blocks as it says. Dolphin refuses any other (Core/HW/GCMemcard/
+/// GCIFile.cpp lines 44 to 55). And how many couldn't be read.
+fn whole_gamecube_saves(card: &Path) -> (Vec<(String, PathBuf)>, usize) {
+    let (mut found, mut unread) = (Vec::new(), 0);
+    let files = std::fs::read_dir(card).into_iter().flatten().flatten().map(|entry| entry.path());
+    for path in files.filter(|path| is_save_file(path)) {
+        let held = match start_of(&path, 0x3A) {
+            Ok(held) => held,
+            Err(why) => {
+                unread += usize::from(why.kind() != std::io::ErrorKind::UnexpectedEof);
+                continue;
+            }
+        };
+        let blocks = u16::from_be_bytes([held[0x38], held[0x39]]);
+        let whole = path.metadata().is_ok_and(|file| file.len() == 0x40 + u64::from(blocks) * 0x2000);
+        if whole && held[..4].iter().all(u8::is_ascii_alphanumeric) {
+            found.push((String::from_utf8_lossy(&held[..4]).into_owned(), path));
+        }
+    }
     found.sort();
-    found
+    (found, unread)
 }
 
-fn start_of(path: &Path, length: usize) -> Option<Vec<u8>> {
+fn start_of(path: &Path, length: usize) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut held = vec![0; length];
-    std::fs::File::open(path).ok()?.read_exact(&mut held).ok()?;
-    Some(held)
+    std::fs::File::open(path)?.read_exact(&mut held)?;
+    Ok(held)
 }
 
 /// The first line a GameCube save shows on the console, 32 bytes at the place
@@ -163,17 +177,21 @@ fn gamecube_title(save: &Path, japanese: bool) -> Option<String> {
 /// The name in a Wii save's banner, UTF-16 from 0x20 (`Header`, DiscIO/
 /// WiiSaveBanner.h).
 fn wii_title(data: &Path) -> Option<String> {
-    let held = start_of(&data.join("banner.bin"), 0x60)?;
+    let held = start_of(&data.join("banner.bin"), 0x60).ok()?;
     let units: Vec<u16> = held[0x20..].chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
     let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
     let title = String::from_utf16_lossy(&units[..end]).split_whitespace().collect::<Vec<_>>().join(" ");
     (held.starts_with(b"WIBN") && !title.is_empty()).then_some(title)
 }
 
-fn gamecube_saves(cards: &[(&'static str, PathBuf)]) -> Vec<OldSaves> {
+/// Each game's saves on the card, and how many couldn't be read.
+fn gamecube_saves(cards: &[(&'static str, PathBuf)]) -> (Vec<OldSaves>, usize) {
     let mut games: BTreeMap<String, Vec<SaveFolder>> = BTreeMap::new();
+    let mut unread = 0;
     for (region, card) in cards {
-        for (code, save) in whole_gamecube_saves(card) {
+        let (saves, not) = whole_gamecube_saves(card);
+        unread += not;
+        for (code, save) in saves {
             let folders = games.entry(code).or_default();
             match folders.iter_mut().find(|folder| folder.kept_as == *region) {
                 Some(folder) => folder.saves.push(save),
@@ -181,16 +199,14 @@ fn gamecube_saves(cards: &[(&'static str, PathBuf)]) -> Vec<OldSaves> {
             }
         }
     }
-    games
-        .into_iter()
-        .map(|(id, theirs)| OldSaves {
-            console: Console::GameCube,
-            name: gamecube_title(&theirs[0].saves[0], id.ends_with('J')),
-            id,
-            theirs,
-            adapt: None,
-        })
-        .collect()
+    let games = games.into_iter().map(|(id, theirs)| OldSaves {
+        console: Console::GameCube,
+        name: gamecube_title(&theirs[0].saves[0], id.ends_with('J')),
+        id,
+        theirs,
+        adapt: None,
+    });
+    (games.collect(), unread)
 }
 
 /// Each disc game's `data` (Common/NandPaths.cpp lines 63 to 72). Dolphin
@@ -245,41 +261,51 @@ fn games(settings: &Settings, holds: &mut Holds, cancel: &AtomicBool) {
     holds.games.dedup();
 }
 
-pub fn look(old: &OldCopy, cancel: &AtomicBool) -> Holds {
+pub fn look(old: &OldCopy, cancel: &AtomicBool) -> Result<Holds, String> {
     let user = &old.data;
-    let text = std::fs::read(settings_of(user)).map(|held| String::from_utf8_lossy(&held).into_owned()).unwrap_or_default();
-    let settings = Settings(text.trim_start_matches('\u{feff}').to_string());
+    let settings = Settings(old_places::settings("Dolphin", &settings_of(user))?);
     let mut holds = Holds::default();
     games(&settings, &mut holds, cancel);
 
     let nand = settings.folder("General", "NANDRootPath").unwrap_or_else(|| user.join("Wii"));
     let one_file = settings.text("Core", "SlotA").is_some_and(|kind| kind == ONE_FILE);
     let cards = if one_file { Vec::new() } else { settings.cards(user, 'A') };
-    let away = std::iter::once(&nand).chain(cards.iter().map(|(_, card)| card)).find(|place| drive_is_away(place));
-    holds.problem = away.map(|place| old_places::saves_away("Dolphin", place));
-    holds.saves = gamecube_saves(&cards);
+    let mut places: Vec<PathBuf> = cards.iter().map(|(_, card)| card.clone()).collect();
+    places.extend(WII_TITLE_KINDS.map(|kind| nand.join("title").join(kind)));
+    let away = places.iter().find(|place| drive_is_away(place)).map(|place| old_places::saves_away("Dolphin", place));
+    holds.problems.extend(away.or_else(|| old_places::shut("Dolphin", &places)));
+    let (saves, unread) = gamecube_saves(&cards);
+    holds.saves = saves;
     holds.saves.extend(wii_saves(&nand));
+    holds.problems.extend(old_places::counted(
+        unread,
+        "1 GameCube save couldn't be read, so it stays where it is. Another program may be using it, or it is only online.",
+        "{n} GameCube saves couldn't be read, so they stay where they are. Another program may be using them, or they are only online.",
+    ));
 
     // Made the first time its portal window opens (DolphinQt/SkylanderPortal/
     // SkylanderPortalWindow.cpp lines 65 to 80).
     holds.figures = Some(settings.folder("General", "SkylandersCollectionPath").unwrap_or_else(|| user.join("Skylanders")));
 
     let anything_in = |folder: PathBuf| std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some());
-    let other_slot = settings.text("Core", "SlotB").is_some_and(|kind| kind == FOLDER)
-        && settings.cards(user, 'B').iter().any(|(_, card)| !whole_gamecube_saves(card).is_empty());
-    holds.stays = [
+    let other_slot = settings.is_one_file(user, 'B')
+        || settings.text("Core", "SlotB").is_some_and(|kind| kind == FOLDER)
+            && settings.cards(user, 'B').iter().any(|(_, card)| !whole_gamecube_saves(card).0.is_empty());
+    let said = |lines: &[Option<&str>]| lines.iter().flatten().map(|line| line.to_string()).collect();
+    holds.left = said(&[
+        settings
+            .is_one_file(user, 'A')
+            .then_some("GameCube saves on a memory card kept as one file. Omoio can't read those yet."),
+        other_slot.then_some("GameCube saves on the memory card in slot B. Omoio plays from the one in slot A."),
+        anything_in(nand.join("title").join("00010001"))
+            .then_some("Wii channels and WiiWare, with their saves. Omoio plays disc games."),
+    ]);
+    holds.stays = said(&[
         Some(old_places::CONTROLLERS),
         Some(old_places::SETTINGS),
         anything_in(user.join("StateSaves")).then_some(old_places::SAVE_STATES),
-        anything_in(nand.join("title").join("00010001")).then_some("Wii channels and WiiWare. Omoio plays disc games."),
-        one_file.then_some("GameCube saves on a memory card kept as one file. Omoio can't read those yet."),
-        other_slot.then_some("GameCube saves on the memory card in slot B. Omoio plays from the one in slot A."),
-    ]
-    .into_iter()
-    .flatten()
-    .map(str::to_string)
-    .collect();
-    holds
+    ]);
+    Ok(holds)
 }
 
 #[cfg(test)]
@@ -308,7 +334,7 @@ pub(crate) mod tests {
     }
 
     fn looked(at: &Folder) -> Holds {
-        look(&picked(&at.0, &Pc::default()).unwrap().unwrap(), &AtomicBool::new(false))
+        look(&picked(&at.0, &Pc::default()).unwrap().unwrap(), &AtomicBool::new(false)).unwrap()
     }
 
     #[test]
@@ -378,7 +404,7 @@ pub(crate) mod tests {
         let holds = looked(&at);
         drop(held);
         assert_eq!(holds.saves.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(), ["GZLP"]);
-        let said = holds.stays.join("\n");
+        let said = [holds.stays, holds.left].concat().join("\n");
         for part in ["Save states", "Wii channels", "slot B"] {
             assert!(said.contains(part), "{part}");
         }
@@ -389,9 +415,66 @@ pub(crate) mod tests {
         let at = Folder::new("dolphin-raw");
         at.file("Config/Dolphin.ini", b"[Core]\nSlotA = 1\n");
         at.file("GC/EUR/Card A/older.gci", &whole_gci("GZLP", "zelda", "Older"));
+        assert!(looked(&at).left.is_empty(), "no card there");
+        at.file("GC/MemoryCardA.EUR.raw", b"");
         let holds = looked(&at);
         assert!(holds.saves.is_empty());
-        assert!(holds.stays.iter().any(|said| said.contains("one file")));
+        assert!(holds.left.len() == 1 && holds.left[0].contains("one file"));
+
+        at.file("Config/Dolphin.ini", b"[Core]\nSlotA = 8\nSlotB = 1\n");
+        assert!(looked(&at).left.is_empty(), "slot B is empty");
+        at.file("GC/MemoryCardB.USA.251.raw", b"");
+        let holds = looked(&at);
+        assert_eq!(holds.saves.len(), 1);
+        assert!(holds.left.len() == 1 && holds.left[0].contains("slot B"));
+    }
+
+    #[test]
+    fn what_cant_be_read_is_said_and_not_taken_for_nothing() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let hold = |file: &Path| std::fs::OpenOptions::new().read(true).share_mode(0).open(file).unwrap();
+        let at = Folder::new("dolphin-unread");
+        let ini = at.file("Config/Dolphin.ini", b"");
+        at.file("GC/EUR/Card A/one.gci", &whole_gci("GZLP", "zelda", "Zelda"));
+        let online = at.file("GC/EUR/Card A/two.gci", &whole_gci("GALP", "smash", "Smash"));
+        let held = hold(&online);
+        let holds = looked(&at);
+        drop(held);
+        assert_eq!(holds.saves.len(), 1);
+        assert!(holds.problems.len() == 1 && holds.problems[0].starts_with("1 GameCube save couldn't be read"));
+
+        let held = hold(&ini);
+        let old = picked(&at.0, &Pc::default()).unwrap().unwrap();
+        let why = look(&old, &AtomicBool::new(false)).err().unwrap();
+        drop(held);
+        assert!(why.contains("couldn't read Dolphin's settings"));
+    }
+
+    /// The names this gives a game's saves are those Omoio's own are found
+    /// and put back by.
+    #[test]
+    fn saves_are_found_where_omoios_dolphin_has_them() {
+        use crate::backends::dolphin::saves::{gamecube_folder, gamecube_folders, wii_folder, wii_folders};
+        let at = Folder::new("dolphin-to");
+        at.file("old/Config/Dolphin.ini", b"");
+        at.file("old/GC/JAP/Card A/a.gci", &whole_gci("GZLJ", "zelda", ""));
+        at.file("old/Wii/title/00010004/52534245/data/save.bin", b"brawl");
+        let old = picked(&at.0.join("old"), &Pc::default()).unwrap().unwrap();
+        let saves = look(&old, &AtomicBool::new(false)).unwrap().saves;
+        assert_eq!(saves.len(), 2);
+        let omoio = at.0.join("omoio");
+        for game in saves {
+            let cube = game.console == Console::GameCube;
+            // With the maker after it, the id a game has in the library.
+            for id in [game.id.clone(), format!("{}01", game.id)] {
+                let part = &game.theirs[0];
+                let into = if cube { gamecube_folder(&omoio, &part.kept_as) } else { wii_folder(&omoio, &id, &part.kept_as) };
+                let into = into.unwrap();
+                crate::saves::put_all_in(&at.0, &[(part.saves[0].clone(), into.join(part.saves[0].file_name().unwrap()))], &|| Ok(())).unwrap();
+                let found = if cube { gamecube_folders(&omoio, &id) } else { wii_folders(&omoio, &id) };
+                assert_eq!((found.len(), &found[0].kept_as, found[0].saves.len()), (1, &part.kept_as, 1), "{id}");
+            }
+        }
     }
 
     #[test]

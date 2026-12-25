@@ -32,20 +32,54 @@ pub fn drive(path: &Path) -> String {
     }
 }
 
-pub fn unknown_saves(count: usize) -> Option<String> {
+/// The sentence for `count` things, and none for none of them.
+pub fn counted(count: usize, one: &str, many: &str) -> Option<String> {
     match count {
         0 => None,
-        1 => Some("1 save Omoio can't match to a game.".to_string()),
-        _ => Some(format!("{count} saves Omoio can't match to a game.")),
+        1 => Some(one.to_string()),
+        _ => Some(many.replace("{n}", &count.to_string())),
     }
 }
 
+/// A settings file as text, empty when there is none. One that is there and
+/// can't be read is an error: it can say that the saves are somewhere else,
+/// and the usual folder may hold older ones.
+pub fn settings(emulator: &str, file: &Path) -> Result<String, String> {
+    match std::fs::read(file) {
+        Ok(held) => Ok(String::from_utf8_lossy(&held).trim_start_matches('\u{feff}').to_string()),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(why) => {
+            crate::omoio_log::line(&format!("Bring over: couldn't read {}: {why}", file.display()));
+            Err(format!(
+                "Omoio couldn't read {emulator}'s settings, which say where its games and saves are. \
+                 Another program may be using them. Close it, then look again."
+            ))
+        }
+    }
+}
+
+/// Said when one of these folders is there and can't be opened, so what is
+/// in it isn't taken for nothing.
+pub fn shut(emulator: &str, folders: &[PathBuf]) -> Option<String> {
+    let is_shut = |folder: &&PathBuf| std::fs::read_dir(folder).is_err() && std::fs::symlink_metadata(folder).is_ok();
+    let folder = folders.iter().find(is_shut)?;
+    crate::omoio_log::line(&format!("Bring over: couldn't open {}", folder.display()));
+    Some(format!("Omoio couldn't open a folder {emulator} keeps its saves in, so some of them aren't listed here."))
+}
+
 /// The programs called `exe`, such as "rpcs3.exe". A shortcut is opened only
-/// when it, or the folder it is in, has `name` in its own name.
-pub fn programs(app: &AppHandle, exe: &str, name: &str) -> Vec<PathBuf> {
-    let menus = [app.path().data_dir().ok(), std::env::var_os("ProgramData").map(PathBuf::from)];
+/// when it, or the folder it is in, has `name` in its own name. `emudeck` is
+/// where EmuDeck puts the program among its emulators
+/// (functions/helperFunctions.ps1 line 14, EmuDeck/emudeck-we).
+pub fn programs(app: &AppHandle, exe: &str, name: &str, emudeck: &str) -> Vec<PathBuf> {
+    let appdata = app.path().data_dir().ok();
+    let menus = [appdata.clone(), std::env::var_os("ProgramData").map(PathBuf::from)];
     let menus = menus.into_iter().flatten().map(|data| data.join(r"Microsoft\Windows\Start Menu\Programs"));
+    // What the player pinned to the taskbar.
+    let pinned = appdata.iter().map(|data| data.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"));
+    let menus = menus.chain(pinned);
     let mut found = processes::named(exe);
+    found.extend(appdata.iter().map(|data| data.join(r"EmuDeck\Emulators").join(emudeck).join(exe)));
     found.extend(menus.flat_map(|menu| in_menu(&menu, exe, name)));
     found.extend([HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().filter_map(|root| {
         let key = format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
@@ -60,19 +94,18 @@ fn in_menu(menu: &Path, exe: &str, name: &str) -> Vec<PathBuf> {
     let shortcut = |path: &PathBuf| path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("lnk"));
     let target = |path: PathBuf| {
         let (target, _) = crate::start_game::shortcut::read(&path)?;
-        target.file_name().is_some_and(|file| file.eq_ignore_ascii_case(exe)).then_some(target)
+        (target.file_name().is_some_and(|file| file.eq_ignore_ascii_case(exe)) && target.is_file()).then_some(target)
     };
     let named = |path: &PathBuf| {
         path.file_name().is_some_and(|file| file.to_string_lossy().to_lowercase().contains(&name.to_lowercase()))
     };
-    entries(menu)
-        .filter(named)
-        .filter_map(|path| match path.is_dir() {
-            // One can hold a shortcut for each game, all to the same program.
-            true => entries(&path).filter(shortcut).find_map(target),
-            false => Some(path).filter(shortcut).and_then(target),
-        })
-        .collect()
+    // A folder can hold a shortcut for each game, made by every copy there
+    // has been (rpcs3qt/shortcut_utils.cpp line 179).
+    let inside = |path: PathBuf| if path.is_dir() { entries(&path).collect() } else { vec![path] };
+    let mut found: Vec<PathBuf> = entries(menu).filter(named).flat_map(inside).filter(shortcut).filter_map(target).collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// A text in the registry. An empty `value` is the key's own.
@@ -161,6 +194,16 @@ pub(crate) mod tests {
         let found = in_menu(&menu, "rpcs3.exe", "rpcs3");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].canonicalize().unwrap(), program.canonicalize().unwrap());
+
+        // One of a copy that is gone, first by name, and one of a second copy.
+        for copy in ["gone", "E"] {
+            std::fs::create_dir_all(dir.join(copy)).unwrap();
+            std::fs::write(dir.join(copy).join("rpcs3.exe"), "").unwrap();
+        }
+        link(r"RPCS3\A first.lnk", &dir.join("gone").join("rpcs3.exe"));
+        link(r"RPCS3\B game.lnk", &dir.join("E").join("rpcs3.exe"));
+        std::fs::remove_dir_all(dir.join("gone")).unwrap();
+        assert_eq!(in_menu(&menu, "rpcs3.exe", "rpcs3").len(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

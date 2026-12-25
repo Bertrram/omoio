@@ -849,14 +849,19 @@ export function chooseOldEmulator(path: string): Promise<OldEmulator> {
   return invoke("choose_old_emulator", { path });
 }
 
-/// One thing that can come over, by the number `bringOver` takes. `both` is
-/// when Omoio's save and the old one were last changed, for a game with one in
-/// both places.
+/// One thing that can come over, by the number `bringOver` takes. That number
+/// is another after the next look, and `key` stays: the same game's saves in
+/// two old copies have the same.
 export interface OldRow {
   id: number;
+  key: string;
   name: string;
   bytes: number;
-  both: [number, number] | null;
+  /// When a save was last changed, and Omoio's own for the same game.
+  changed: number;
+  ours: number | null;
+  /// Brought over once already, and Omoio's is another now.
+  before: boolean;
 }
 
 export interface OldCard extends OldEmulator {
@@ -867,9 +872,15 @@ export interface OldCard extends OldEmulator {
   games: OldRow[];
   saves: OldRow[];
   trophies: OldRow[];
-  trophies_stay: number;
   figures: OldRow[];
-  ask_figures: boolean;
+  /// Whether the emulator remembers where figures are.
+  knows_figures: boolean;
+  /// The folder picked last for them has none.
+  no_figures: boolean;
+  /// Games that can't be added, each with why.
+  refused: [string, string][];
+  /// Saves and games of the player's that stay, and what else does.
+  left: string[];
   stays: string[];
   problems: string[];
 }
@@ -882,11 +893,12 @@ export interface OldLook {
   free: number | null;
 }
 
-/// Whose saves and which figures folder to look in, where that was chosen.
+/// Whose saves to look at and which folders to look for figures in, where
+/// that was chosen.
 export interface OldChoice {
   copy: number;
   user: string | null;
-  figures: string | null;
+  figures: string[];
 }
 
 export function lookOver(choices: OldChoice[]): Promise<OldLook> {

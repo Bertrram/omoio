@@ -1477,7 +1477,7 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn look_through(&self, app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
-        Ok(old::look(old, &install_dir(app)?.join("portable"), cancel))
+        old::look(old, &install_dir(app)?.join("portable"), cancel)
     }
 
     /// A disc image goes by its file's name, which may have been changed as

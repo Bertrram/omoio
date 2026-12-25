@@ -8,7 +8,7 @@
 //! and what was there is then kept as a copy first (saves.rs).
 
 use crate::backends::cemu::NEEDS_KEYS;
-use crate::backends::old_places::drive;
+use crate::backends::old_places::{counted, drive};
 use crate::backends::{all, for_console, processes, EmulatorBackend, Holds, OldCopy, OldKeys, OldSaves, OldSet, SaveFolder};
 use crate::commands::{self, is_inside, Known};
 use crate::core::console::Console;
@@ -19,7 +19,8 @@ use crate::core::types::drive_is_away;
 use crate::{portal_menu, saves};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -83,7 +84,8 @@ impl Omoio for App {
 /// One thing that can come over.
 enum Thing {
     Keys(OldKeys),
-    Game(Game),
+    /// And whether it can only be read with the disc keys beside it here.
+    Game(Game, bool),
     Saves(OldSaves),
     Set(OldSet),
     Figure(PathBuf),
@@ -92,10 +94,15 @@ enum Thing {
 struct Item {
     /// Which old copy it is in, by its place in `Old::copies`.
     copy: usize,
+    /// The same for the same game's saves in another old copy.
+    key: String,
     name: String,
     bytes: u64,
     /// Omoio has a save of its own for the game.
     both: bool,
+    /// Which of several goes first: when a save was last changed, or how many
+    /// trophies are unlocked in a set.
+    rank: u64,
     thing: Thing,
 }
 
@@ -223,8 +230,11 @@ impl Memory {
 enum State {
     New,
     Here,
-    /// Omoio has one of its own. When each was last changed: Omoio's, theirs.
-    Both(u64, u64),
+    /// Omoio has one of its own, last changed then.
+    Both(u64),
+    /// The same, and this one was brought over before. Omoio's was played on
+    /// since, or this one was kept as a copy.
+    Before(u64),
 }
 
 /// How the old saves stand to Omoio's. With nothing in Omoio there is
@@ -236,10 +246,18 @@ fn state(omoio: &dyn Omoio, saves: &OldSaves, theirs: &[Held], memory: &mut Memo
     }
     let kind = format!("save:{}", saves.id);
     let print = fingerprint(theirs)?;
-    if has_them(theirs, &ours) {
-        memory.add(&kind, &print);
+    // One that is changed on its way in is there as it was changed.
+    let there = has_them(theirs, &ours)
+        || match Staged::saves(omoio, saves)? {
+            Some((_staged, folders)) => has_them(&files(&each(&folders))?, &ours),
+            None => false,
+        };
+    if !there {
+        let ours = newest(&ours);
+        return Ok(if memory.has(&kind, &print) { State::Before(ours) } else { State::Both(ours) });
     }
-    Ok(if memory.has(&kind, &print) { State::Here } else { State::Both(newest(&ours), newest(theirs)) })
+    memory.add(&kind, &print);
+    Ok(State::Here)
 }
 
 /// Trophies in Omoio stay when any is unlocked there. A set RPCS3 made with
@@ -251,11 +269,16 @@ fn omoio_has_trophies(set: &OldSet) -> bool {
 #[derive(Serialize, Debug, Default)]
 pub struct Row {
     id: usize,
+    /// Stays the same when the list is looked through again. The same game's
+    /// saves in two old copies have the same.
+    key: String,
     name: String,
     bytes: u64,
-    /// When Omoio's save and the old one were last changed, for a game with
-    /// one in both places.
-    both: Option<(u64, u64)>,
+    /// When a save was last changed, and Omoio's own for the same game.
+    changed: u64,
+    ours: Option<u64>,
+    /// It was brought over once already, and Omoio's is another now.
+    before: bool,
 }
 
 /// One old emulator, for the list.
@@ -273,19 +296,23 @@ pub struct Card {
     games: Vec<Row>,
     saves: Vec<Row>,
     trophies: Vec<Row>,
-    /// Sets with something unlocked in both places.
-    trophies_stay: usize,
     figures: Vec<Row>,
-    /// The emulator doesn't say where its figures are.
-    ask_figures: bool,
+    /// The emulator remembers where figures are, though not every toy's.
+    knows_figures: bool,
+    /// The folder picked last for them has none.
+    no_figures: bool,
+    /// Games that can't be added, each with why.
+    refused: Vec<(String, String)>,
+    left: Vec<String>,
     stays: Vec<String>,
     problems: Vec<String>,
 }
 
 type Say<'a> = &'a mut dyn FnMut(&'static str, usize, usize);
-/// Reads a game, or says why it can't be taken. The second is whether the
-/// disc keys that go with it can come over too.
-type Read<'a> = &'a mut dyn FnMut(&Path, bool) -> Result<Game, String>;
+/// Reads a game, or says why it can't be taken, or nothing when it is no
+/// business of this emulator's. The second is whether disc keys can come over
+/// with it, and in what comes back whether it needs them.
+type Read<'a> = &'a mut dyn FnMut(&Path, bool) -> Result<(Game, bool), Option<String>>;
 
 const CANCELLED: &str = "cancelled";
 
@@ -295,7 +322,7 @@ fn look(
     omoio: &dyn Omoio,
     mut card: Card,
     holds: Holds,
-    picked_figures: bool,
+    figure_folders: &[PathBuf],
     library: &Library,
     items: &mut Vec<Item>,
     read: Read,
@@ -304,41 +331,40 @@ fn look(
 ) -> Result<Card, String> {
     let copy = card.copy;
     let mut memory = Memory::load(omoio);
-    let offer = |items: &mut Vec<Item>, rows: &mut Vec<Row>, name: String, bytes: u64, both: Option<(u64, u64)>, thing: Thing| {
-        rows.push(Row { id: items.len(), name: name.clone(), bytes, both });
-        items.push(Item { copy, name, bytes, both: both.is_some(), thing });
+    let offer = |items: &mut Vec<Item>, rows: &mut Vec<Row>, row: Row, rank: u64, thing: Thing| {
+        let Row { key, name, bytes, ours, .. } = &row;
+        items.push(Item { copy, key: key.clone(), name: name.clone(), bytes: *bytes, both: ours.is_some(), rank, thing });
+        rows.push(Row { id: items.len() - 1, ..row });
     };
 
     let mut new_keys = false;
     if let Some(keys) = holds.keys {
         card.problems.extend(keys.problem.clone());
-        if keys.new > 0 {
+        if let Some(name) = counted(keys.new, "1 disc key", "{n} disc keys") {
             new_keys = true;
-            let name = if keys.new == 1 { "1 disc key".to_string() } else { format!("{} disc keys", keys.new) };
-            offer(items, &mut card.keys, name, 0, None, Thing::Keys(keys));
+            offer(items, &mut card.keys, Row { key: "keys".to_string(), name, ..Row::default() }, 0, Thing::Keys(keys));
         }
     }
 
-    let (mut encrypted, mut without_keys, mut same_name) = (0, 0, 0);
     let total = holds.games.len();
     for (done, path) in holds.games.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             return Err(CANCELLED.to_string());
         }
         say("reading", done + 1, total);
-        let game = match read(path, new_keys) {
-            Ok(game) => game,
-            Err(why) if why == crate::import::Error::EncryptedImage.to_string() => {
-                encrypted += 1;
-                continue;
-            }
-            Err(why) if why == NEEDS_KEYS => {
-                without_keys += 1;
-                continue;
-            }
+        let mut refuse = |why: &str| {
+            let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+            crate::omoio_log::line(&format!("Bring over: left out {name}: {why}"));
+            card.refused.push((name, why.to_string()));
+        };
+        if !path.exists() {
+            refuse(&format!("{} still lists it, but its files are gone.", card.name));
+            continue;
+        }
+        let (game, needs_keys) = match read(path, new_keys) {
+            Ok(read) => read,
             Err(why) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                crate::omoio_log::line(&format!("Bring over: left out {name}: {why}"));
+                why.iter().for_each(|why| refuse(why));
                 continue;
             }
         };
@@ -346,12 +372,13 @@ fn look(
         if for_console(game.console).is_none_or(|backend| backend.name() != card.name) {
             continue;
         }
-        let found = items.iter().filter_map(|item| if let Thing::Game(game) = &item.thing { Some(game) } else { None });
+        let found = items.iter().filter_map(|item| if let Thing::Game(game, _) = &item.thing { Some(game) } else { None });
         match commands::known(found.chain(library.games()), &game) {
             Known::Here => {}
-            Known::Another => same_name += 1,
+            Known::Another => refuse("Another game's file has the same name. Rename this one after its game, then look again."),
             Known::New | Known::Lost => {
-                offer(items, &mut card.games, game.title.clone(), game.size_bytes, None, Thing::Game(game))
+                let (key, name, bytes) = (format!("game:{}", game.title_id), game.title.clone(), game.size_bytes);
+                offer(items, &mut card.games, Row { key, name, bytes, ..Row::default() }, 0, Thing::Game(game, needs_keys));
             }
         }
     }
@@ -361,78 +388,124 @@ fn look(
         if cancel.load(Ordering::Relaxed) {
             return Err(CANCELLED.to_string());
         }
-        let found = items.iter().filter_map(|item| if let Thing::Game(game) = &item.thing { Some(game) } else { None });
+        let found = items.iter().filter_map(|item| if let Thing::Game(game, _) = &item.thing { Some(game) } else { None });
         let title = library.games().iter().chain(found).find(|game| omoio.is_for(&saves, game)).map(|game| game.title.clone());
         let name = title.or_else(|| saves.name.clone()).unwrap_or_else(|| saves.id.clone());
+        let key = format!("save:{}:{}", saves.console.short(), saves.id);
         let looked = files(&each(&saves.theirs)).and_then(|theirs| Ok((state(omoio, &saves, &theirs, &mut memory)?, theirs)));
-        match looked {
-            Ok((State::Here, _)) => {}
-            Ok((_, theirs)) if theirs.is_empty() => {}
-            Ok((state, theirs)) => {
-                let both = if let State::Both(ours, old) = state { Some((ours, old)) } else { None };
-                let bytes = theirs.iter().map(|file| file.bytes).sum();
-                offer(items, &mut card.saves, name, bytes, both, Thing::Saves(saves));
-            }
+        let (state, theirs) = match looked {
+            Ok(looked) => looked,
             Err(why) => {
                 crate::omoio_log::line(&format!("Bring over: couldn't read a save: {why}"));
                 card.problems.push(format!("{name}: Omoio couldn't read its saves, so they stay where they are."));
+                continue;
             }
+        };
+        // Another old copy can have the very same.
+        let twin = |item: &Item| match &item.thing {
+            Thing::Saves(other) => item.key == key && files(&each(&other.theirs)).is_ok_and(|held| has_them(&theirs, &held)),
+            _ => false,
+        };
+        if state == State::Here || theirs.is_empty() || items.iter().any(twin) {
+            continue;
         }
+        let (ours, before) = match state {
+            State::Both(ours) => (Some(ours), false),
+            State::Before(ours) => (Some(ours), true),
+            _ => (None, false),
+        };
+        let (bytes, changed) = (theirs.iter().map(|file| file.bytes).sum(), newest(&theirs));
+        offer(items, &mut card.saves, Row { id: 0, key, name, bytes, changed, ours, before }, changed, Thing::Saves(saves));
     }
 
+    let (mut stay, mut unread) = (0, 0);
     for set in holds.trophies {
         let Ok(held) = std::fs::read(set.folder.join("TROPUSR.DAT")) else {
+            unread += 1;
             continue;
         };
-        let (kind, print) = (format!("trophies:{}", set.id), sha256(&held));
+        let (key, print) = (format!("trophies:{}", set.id), sha256(&held));
         if omoio_has_trophies(&set) {
             if std::fs::read(set.into.join("TROPUSR.DAT")).is_ok_and(|ours| ours == held) {
-                memory.add(&kind, &print);
+                memory.add(&key, &print);
             }
-            card.trophies_stay += usize::from(!memory.has(&kind, &print));
+            stay += usize::from(!memory.has(&key, &print));
             continue;
         }
-        let bytes = saves::size(&set.folder);
-        offer(items, &mut card.trophies, set.name.clone().unwrap_or_else(|| set.id.clone()), bytes, None, Thing::Set(set));
+        let (name, bytes) = (set.name.clone().unwrap_or_else(|| set.id.clone()), saves::size(&set.folder));
+        let unlocked = trophies::unlocked(&held).len() as u64;
+        offer(items, &mut card.trophies, Row { key, name, bytes, ..Row::default() }, unlocked, Thing::Set(set));
     }
+    card.problems.extend(holds.problems);
+    card.problems.extend(counted(
+        unread,
+        "The trophies of 1 game couldn't be read, so they stay where they are. Another program may be using them.",
+        "The trophies of {n} games couldn't be read, so they stay where they are. Another program may be using them.",
+    ));
 
-    card.ask_figures = holds.figures.is_none();
-    if let Some(folder) = holds.figures {
-        let held = |figure: &PathBuf| std::fs::read(figure).ok().map(|bytes| sha256(&bytes));
-        let mut have: HashSet<String> = portal_menu::figure_files(&omoio.data().join("figures"), true).iter().filter_map(held).collect();
-        have.extend(items.iter().filter_map(|item| if let Thing::Figure(figure) = &item.thing { held(figure) } else { None }));
-        for figure in portal_menu::figure_files(&folder, picked_figures) {
-            let Some(print) = held(&figure) else { continue };
-            if have.insert(print.clone()) && !memory.has("figure", &print) {
-                let name = figure.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                let bytes = saves::size(&figure);
-                offer(items, &mut card.figures, name, bytes, None, Thing::Figure(figure));
-            }
+    card.knows_figures = holds.figures.is_some();
+    let held = |figure: &PathBuf| std::fs::read(figure).ok().map(|bytes| sha256(&bytes));
+    let mut have: HashSet<String> = portal_menu::figure_files(&omoio.data().join("figures"), true).iter().filter_map(held).collect();
+    have.extend(items.iter().filter_map(|item| if let Thing::Figure(figure) = &item.thing { held(figure) } else { None }));
+    let mut figures = holds.figures.map_or_else(Vec::new, |folder| portal_menu::figure_files(&folder, false));
+    for folder in figure_folders {
+        let inside = portal_menu::figure_files(folder, true);
+        card.no_figures = inside.is_empty();
+        figures.extend(inside);
+    }
+    let mut unread = 0;
+    for figure in figures {
+        let Some(print) = held(&figure) else {
+            unread += 1;
+            continue;
+        };
+        if have.insert(print.clone()) {
+            let name = figure.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            // Played on in Omoio since, or taken away there.
+            let before = memory.has("figure", &print);
+            let row = Row { key: format!("figure:{print}"), name, bytes: saves::size(&figure), before, ..Row::default() };
+            offer(items, &mut card.figures, row, 0, Thing::Figure(figure));
         }
     }
+    card.problems.extend(counted(
+        unread,
+        "1 figure couldn't be read, so it stays where it is. Another program may be using it, or it is only online.",
+        "{n} figures couldn't be read, so they stay where they are. Another program may be using them, or they are only online.",
+    ));
 
-    card.problems.extend(holds.problem);
     let drives: BTreeSet<String> = holds.away.iter().map(|place| drive(place)).collect();
     card.problems.extend(drives.iter().map(|drive| {
         format!("Some of your games are on drive {drive}, which isn't connected. Connect it, then look again.")
     }));
-    card.problems.extend(match encrypted {
-        0 => None,
-        1 => Some("1 disc image was left out: encrypted, and RPCS3 needs the key file that came with the dump beside it, named like the image and ending .dkey.".to_string()),
-        _ => Some(format!("{encrypted} disc images were left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.")),
-    });
-    card.problems.extend(match without_keys {
-        0 => None,
-        1 => Some("1 Wii U disc image was left out: Cemu needs your keys file for it, which you add on the Emulators screen.".to_string()),
-        _ => Some(format!("{without_keys} Wii U disc images were left out: Cemu needs your keys file for them, which you add on the Emulators screen.")),
-    });
-    card.problems.extend(match same_name {
-        0 => None,
-        1 => Some("1 Wii U disc image was left out: another game's file has the same name. Rename it after its game, then look again.".to_string()),
-        _ => Some(format!("{same_name} Wii U disc images were left out: another game's file has the same name. Rename each after its game, then look again.")),
-    });
+    card.left = holds.left;
+    card.left.extend(counted(
+        stay,
+        "1 game has trophies in both places. Omoio's stay.",
+        "{n} games have trophies in both places. Omoio's stay.",
+    ));
     (card.stays, card.users, card.user) = (holds.stays, holds.users, holds.user);
     Ok(card)
+}
+
+/// Of a trophy set several old copies have, only the one with most unlocked
+/// is offered, since a set comes whole or not at all.
+fn keep_fullest(cards: &mut [Card], items: &[Item]) {
+    let mut fullest: HashMap<&str, (u64, usize)> = HashMap::new();
+    for (id, item) in items.iter().enumerate() {
+        let best = fullest.entry(&item.key).or_insert((item.rank, id));
+        if item.rank > best.0 {
+            *best = (item.rank, id);
+        }
+    }
+    for card in cards {
+        let before = card.trophies.len();
+        card.trophies.retain(|row| fullest[row.key.as_str()].1 == row.id);
+        card.left.extend(counted(
+            before - card.trophies.len(),
+            "1 game's trophies come from another of your old copies, which has at least as many unlocked.",
+            "{n} games' trophies come from another of your old copies, which has at least as many unlocked.",
+        ));
+    }
 }
 
 /// What came over, for the summary.
@@ -500,6 +573,9 @@ fn logged(why: String) -> String {
     COULDNT_READ.to_string()
 }
 
+const OMOIOS_TROPHIES: &str = "Omoio has trophies unlocked for this game, and they stay.";
+const LEFT_TOO: &str = "The save you chose for this game couldn't be copied, so this one was left too.";
+
 /// Brings one game's saves over. What Omoio has is looked at again, since
 /// the game may have been played, or come from another old copy, since the
 /// list was made.
@@ -538,18 +614,23 @@ fn bring_saves(omoio: &dyn Omoio, library: &Library, item: &Item, saves: &OldSav
         let game = library.games().iter().find(|game| omoio.is_for(saves, game));
         let game = game.ok_or_else(|| format!("Add {} to your library, then bring over again.", item.name))?;
         let kept = saves::take_as(folders, &omoio.backups(game)?, Some(saves::BROUGHT), &same_still).map_err(failed)?;
+        // Before it is put to use, so a second try doesn't keep it twice.
+        memory.add(&format!("save:{}", saves.id), &print);
         if use_theirs {
-            omoio.restore(game, kept.made)?;
+            let there = "The old save is under Saved games on the game's page, and can be put back there.";
+            omoio.restore(game, kept.made).map_err(|why| format!("{why} {there}"))?;
+            Saved::Copied
+        } else {
+            Saved::Kept
         }
-        if use_theirs { Saved::Copied } else { Saved::Kept }
     };
     memory.add(&format!("save:{}", saves.id), &print);
     Ok(done)
 }
 
-fn bring_set(omoio: &dyn Omoio, set: &OldSet, memory: &mut Memory) -> Result<bool, String> {
+fn bring_set(omoio: &dyn Omoio, set: &OldSet, memory: &mut Memory) -> Result<(), String> {
     if omoio_has_trophies(set) {
-        return Ok(false);
+        return Err(OMOIOS_TROPHIES.to_string());
     }
     let theirs = [(String::new(), set.folder.clone())];
     let before = files(&theirs).map_err(logged)?;
@@ -561,7 +642,7 @@ fn bring_set(omoio: &dyn Omoio, set: &OldSet, memory: &mut Memory) -> Result<boo
     saves::put_all_in(&omoio.data(), &[(set.folder.clone(), set.into.clone())], &same_still)
         .map_err(|_| if same_still().is_err() { CHANGED.to_string() } else { logged("trophies couldn't be put in their place".to_string()) })?;
     memory.add(&format!("trophies:{}", set.id), &sha256(&held));
-    Ok(true)
+    Ok(())
 }
 
 fn bring_figure(omoio: &dyn Omoio, figure: &Path, memory: &mut Memory) -> Result<bool, String> {
@@ -591,7 +672,7 @@ fn no_room(omoio: &dyn Omoio, items: &[(usize, Item)]) -> Option<String> {
             Thing::Saves(saves) => saves.theirs.first().and_then(|folder| omoio.save_folder(saves, &folder.kept_as)),
             Thing::Set(set) => Some(set.into.clone()),
             Thing::Figure(_) => Some(omoio.data()),
-            Thing::Game(_) | Thing::Keys(_) => None,
+            Thing::Game(..) | Thing::Keys(_) => None,
         };
         let Some(into) = into else { continue };
         needs.entry(drive(&into)).or_insert((into, 0)).1 += item.bytes;
@@ -603,7 +684,7 @@ fn no_room(omoio: &dyn Omoio, items: &[(usize, Item)]) -> Option<String> {
         let free = free_space(&into)?;
         (free < needed + KEPT_FREE).then(|| {
             let (needed, free) = (size(needed), size(free));
-            format!("{needed} to copy, {free} free on drive {drive}. Untick something or make room.")
+            format!("{needed} needed, {free} free on drive {drive}. Untick something or make room.")
         })
     })
 }
@@ -620,8 +701,9 @@ fn must_stop(name: &str, from: &Path, omoio: &dyn Omoio, bytes: u64) -> Option<S
     })
 }
 
-/// Brings `items` over, each with the number the screen has for it, and uses
-/// the old save for the games in `use_theirs`. `may_go` is asked before each
+/// Brings `items` over, each with the number the screen has for it. The old
+/// saves in `use_theirs` are the ones to play on with, and of a game Omoio has
+/// no save for, the one changed last when none is chosen. `may_go` is asked before each
 /// thing is copied. Looks at `cancel` between them, so each is whole.
 fn bring(
     omoio: &dyn Omoio,
@@ -640,22 +722,38 @@ fn bring(
     let library_file = omoio.data().join("library.json");
     let mut rest = Vec::new();
     let mut games = Vec::new();
+    let mut has_keys = false;
     // The keys and games first: a save that is in both places is kept with
     // its game.
     for (id, item) in items {
         match item.thing {
             Thing::Keys(keys) => match (keys.add)() {
-                Ok(added) => brought.keys += added,
+                Ok(added) => {
+                    brought.keys += added;
+                    has_keys = true;
+                }
                 Err(why) => brought.failed.push((item.name, why)),
             },
-            Thing::Game(game) => games.push(game),
+            Thing::Game(game, needs_keys) => games.push((game, needs_keys)),
             _ => rest.push((id, item)),
         }
     }
+    let (games, locked): (Vec<_>, Vec<_>) = games.into_iter().partition(|(_, needs_keys)| has_keys || !needs_keys);
+    brought.failed.extend(locked.into_iter().map(|(game, _)| (game.title, NEEDS_KEYS.to_string())));
+    let games: Vec<Game> = games.into_iter().map(|(game, _)| game).collect();
     if !games.is_empty() {
         say("games", 0, 0);
         brought.games = commands::add_found(&library_file, games)?;
     }
+
+    // One game's saves from several old copies go one after the other, the one
+    // to play on with first.
+    let mut first: HashMap<String, usize> = HashMap::new();
+    for (at, (_, item)) in rest.iter().enumerate() {
+        first.entry(item.key.clone()).or_insert(at);
+    }
+    rest.sort_by_key(|(id, item)| (first[&item.key], !use_theirs.contains(id), Reverse(item.rank)));
+    let mut not_copied: HashSet<String> = HashSet::new();
 
     let library = Library::load(&library_file);
     let stage = |thing: &Thing| match thing {
@@ -679,6 +777,13 @@ fn bring(
         count.0 += 1;
         say(stage, count.0, count.1);
 
+        // Should the one to play on with not come, the next isn't put in use
+        // in its place.
+        if !item.both && not_copied.contains(&item.key) {
+            brought.failed.push((item.name, LEFT_TOO.to_string()));
+            continue;
+        }
+
         let mut from = PathBuf::new();
         let done = match &item.thing {
             Thing::Saves(saves) => {
@@ -694,13 +799,13 @@ fn bring(
             }
             Thing::Set(set) => {
                 from.clone_from(&set.folder);
-                bring_set(omoio, set, &mut memory).map(|came| brought.trophies += usize::from(came))
+                bring_set(omoio, set, &mut memory).map(|()| brought.trophies += 1)
             }
             Thing::Figure(figure) => {
                 from.clone_from(figure);
                 bring_figure(omoio, figure, &mut memory).map(|came| brought.figures += usize::from(came))
             }
-            Thing::Game(_) | Thing::Keys(_) => Ok(()),
+            Thing::Game(..) | Thing::Keys(_) => Ok(()),
         };
         if let Err(why) = done {
             let name = emulator_name(&copies[item.copy]);
@@ -713,6 +818,7 @@ fn bring(
                 _ => why,
             };
             brought.failed.push((item.name, why));
+            not_copied.insert(item.key);
         }
     }
     Ok(brought)
@@ -807,8 +913,8 @@ pub struct Choice {
     copy: usize,
     /// Whose saves, for one with several users.
     user: Option<String>,
-    /// The folder its figures are in, for one that doesn't remember.
-    figures: Option<PathBuf>,
+    /// Folders its figures are in, apart from the one it remembers.
+    figures: Vec<PathBuf>,
 }
 
 #[derive(Serialize, Default)]
@@ -821,14 +927,11 @@ pub struct Look {
     free: Option<u64>,
 }
 
-/// Whether the old emulator runs. When only its data is known, any program
-/// of its name that isn't Omoio's could be it.
-fn is_open(copy: &OldCopy, own: &Path) -> bool {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    processes::named(copy.exe).iter().any(|running| match &copy.program {
-        Some(program) => real(running) == real(program),
-        None => !is_inside(running, own),
-    })
+/// Whether one of these running programs of the old emulator's name isn't
+/// Omoio's. Any such could be using its data: two Dolphins share a folder
+/// unless told otherwise.
+fn is_open(running: &[PathBuf], own: &Path) -> bool {
+    running.iter().any(|program| !is_inside(program, own))
 }
 
 #[derive(Serialize, Clone)]
@@ -863,7 +966,7 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
             (old.copies.clone(), std::mem::take(&mut old.read))
         };
         let copies: Vec<(usize, OldCopy)> = copies.into_iter().enumerate().filter(|(_, copy)| copy.data.exists()).collect();
-        if let Some((_, copy)) = copies.iter().find(|(_, copy)| is_open(copy, &own)) {
+        if let Some((_, copy)) = copies.iter().find(|(_, copy)| is_open(&processes::named(copy.exe), &own)) {
             return Ok(Look { open: Some(emulator_name(copy)), ..Look::default() });
         }
         let library = Library::load(&commands::library_path(&app)?);
@@ -887,7 +990,7 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
                 continue;
             }
             say("reading", 0, 0);
-            let mut holds = match backend.look_through(&app, &copy, &cancel) {
+            let holds = match backend.look_through(&app, &copy, &cancel) {
                 Ok(holds) => holds,
                 Err(why) => {
                     card.problems.push(why);
@@ -895,24 +998,29 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
                     continue;
                 }
             };
-            let figures = choice.and_then(|choice| choice.figures.clone());
-            let picked = figures.is_some();
-            holds.figures = figures.or(holds.figures);
             let mut identify = |path: &Path, new_keys: bool| {
-                if let Some(game) = read.get(path) {
-                    return Ok(game.clone());
-                }
+                // A folder can hold another console's games, which nobody
+                // asked about here. An update is no game.
+                let others = || all().iter().find(|one| one.recognises(path)).is_some_and(|one| one.name() != backend.name());
+                let update = crate::import::Error::IsAnUpdate.to_string();
+                let reason = |why: String| Some(why).filter(|why| *why != update && !others());
                 let refused = crate::backends::refuses(&app, &[path.to_string_lossy().into_owned()]);
-                if let Some(why) = refused.filter(|why| !(new_keys && why == NEEDS_KEYS)) {
-                    return Err(why);
+                let needs_keys = refused.as_deref() == Some(NEEDS_KEYS);
+                if let Some(why) = refused.filter(|_| !(new_keys && needs_keys)) {
+                    return Err(reason(why));
                 }
-                let mut game = crate::backends::identify(path)?;
+                if let Some(game) = read.get(path) {
+                    return Ok((game.clone(), needs_keys));
+                }
+                let mut game = crate::backends::identify(path).map_err(reason)?;
                 crate::backends::keep_known_id(&mut game, library.games());
                 read.insert(path.to_path_buf(), game.clone());
-                Ok(game)
+                Ok((game, needs_keys))
             };
-            cards.push(look(&App(app.clone()), card, holds, picked, &library, &mut items, &mut identify, &mut say, &cancel)?);
+            let figures = choice.map_or(&[][..], |choice| choice.figures.as_slice());
+            cards.push(look(&App(app.clone()), card, holds, figures, &library, &mut items, &mut identify, &mut say, &cancel)?);
         }
+        keep_fullest(&mut cards, &items);
         let mut old = old();
         (old.items, old.read) = (items, read);
         Ok(Look { open: None, cards, drive: drive(&own), free: free_space(&own) })
@@ -935,7 +1043,7 @@ pub async fn bring_over(app: AppHandle, picked: HashSet<usize>, use_theirs: Hash
         let items: Vec<(usize, Item)> = items.into_iter().enumerate().filter(|(id, _)| picked.contains(id)).collect();
         let used: BTreeSet<usize> = items.iter().map(|(_, item)| item.copy).collect();
         let used: Vec<OldCopy> = used.into_iter().map(|at| copies[at].clone()).collect();
-        if let Some(copy) = used.iter().find(|copy| is_open(copy, &own)) {
+        if let Some(copy) = used.iter().find(|copy| is_open(&processes::named(copy.exe), &own)) {
             return Ok(Brought { open: Some(emulator_name(copy)), ..Brought::default() });
         }
         for backend in used.iter().filter_map(|copy| for_console(copy.console)) {
@@ -1050,6 +1158,21 @@ mod tests {
         at.file(&format!("{SAVE}/{name}/DATA.BIN"), held.as_bytes());
     }
 
+    /// A second old RPCS3, with a save for the same game changed at `when`.
+    fn second_rpcs3(at: &Folder, when: u64) -> OldCopy {
+        let name = "Second/dev_hdd0/home/00000001/savedata/BLES01689";
+        at.file("Second/rpcs3.exe", b"");
+        at.file(&format!("{name}/PARAM.SFO"), &rpcs3::old::tests::save_sfo(GAME));
+        at.file(&format!("{name}/DATA.BIN"), b"the second's");
+        for (folder, when) in [(at.0.join(name), when), (at.0.join(SAVE).join(GAME), 2_000_000)] {
+            for file in ["PARAM.SFO", "DATA.BIN"] {
+                let file = std::fs::OpenOptions::new().write(true).open(folder.join(file)).unwrap();
+                file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(when)).unwrap();
+            }
+        }
+        rpcs3::old::picked(&at.0.join("Second"), None).unwrap().unwrap()
+    }
+
     fn rpcs3(at: &Folder) -> OldCopy {
         at.file("RPCS3/rpcs3.exe", b"");
         at.file("RPCS3/config/games.yml", format!("{GAME}: {}/RPCS3/games/One/\n", at.0.display()).replace('\\', "/").as_bytes());
@@ -1065,6 +1188,7 @@ mod tests {
             Console::WiiU => cemu::old::look(old, &omoio.join("cemu"), &cancel),
             _ => dolphin::old::look(old, &cancel),
         }
+        .unwrap()
     }
 
     fn a_game(path: &Path) -> Game {
@@ -1079,22 +1203,33 @@ mod tests {
         let mut cards = Vec::new();
         for (copy, old) in copies.iter().enumerate() {
             let card = Card { copy, name: emulator_name(old), console: old.console, ..Card::default() };
-            let mut read = |path: &Path, _: bool| Ok(a_game(path));
+            let mut read = |path: &Path, _: bool| Ok((a_game(path), false));
             let holds = held_by(old, &here.0);
             cards.push(
-                look(here, card, holds, false, &library, &mut items, &mut read, &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap(),
+                look(here, card, holds, &[], &library, &mut items, &mut read, &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap(),
             );
         }
+        keep_fullest(&mut cards, &items);
         (cards, items)
+    }
+
+    /// What is ticked when the list opens.
+    fn ticked(cards: &[Card]) -> HashSet<usize> {
+        let rows = |card: &Card| -> Vec<(usize, bool)> {
+            let all = [&card.keys, &card.games, &card.saves, &card.trophies, &card.figures];
+            all.iter().flat_map(|rows| rows.iter().map(|row| (row.id, row.before))).collect()
+        };
+        cards.iter().flat_map(rows).filter(|(_, before)| !before).map(|(id, _)| id).collect()
     }
 
     /// Looks, then brings everything, with the old save for every game in
     /// both when `use_theirs`. Checks each time that nothing old changed.
     fn bring_all(at: &Folder, here: &Here, copies: &[OldCopy], use_theirs: bool) -> Brought {
         let before = everything_old(at);
-        let (_, items) = look_at(here, copies);
+        let (cards, items) = look_at(here, copies);
         let theirs = items.iter().enumerate().filter(|(_, item)| use_theirs && item.both).map(|(id, _)| id).collect();
-        let items = items.into_iter().enumerate().collect();
+        let ticked = ticked(&cards);
+        let items = items.into_iter().enumerate().filter(|(id, _)| ticked.contains(id)).collect();
         let cancel = AtomicBool::new(false);
         let brought = bring(here, copies, items, &theirs, &mut |_| Ok(()), &mut |_, _, _| {}, &cancel).unwrap();
         assert!(everything_old(at) == before, "the old emulator is only read");
@@ -1186,19 +1321,107 @@ mod tests {
         let old = [rpcs3(&at)];
         write(&ours(&here, GAME), "omoio's");
         let (cards, _) = look_at(&here, &old);
-        assert!(cards[0].saves[0].both.is_some());
+        assert!(cards[0].saves[0].ours.is_some());
         let brought = bring_all(&at, &here, &old, false);
         assert_eq!((brought.saves, brought.kept, brought.failed.len()), (0, 1, 0));
         assert_eq!(std::fs::read(ours(&here, GAME)).unwrap(), b"omoio's");
         let kept = here.copies(GAME);
         assert!(kept.len() == 1 && kept[0].brought);
-        assert!(look_at(&here, &old).1.is_empty(), "it isn't asked twice");
+        assert!(ticked(&look_at(&here, &old).0).is_empty(), "it isn't asked twice");
 
         write(&ours(&here, GAME), "played on in Omoio");
-        assert!(look_at(&here, &old).1.is_empty(), "still nothing new in the old one");
+        let (cards, _) = look_at(&here, &old);
+        assert!(ticked(&cards).is_empty(), "still nothing new in the old one");
+        assert!(cards[0].saves[0].before, "and it can still be had");
         save(&at, GAME, "played on in the old one");
         let (cards, _) = look_at(&here, &old);
-        assert!(cards[0].saves.len() == 1 && cards[0].saves[0].both.is_some());
+        assert!(cards[0].saves.len() == 1 && cards[0].saves[0].ours.is_some() && !cards[0].saves[0].before);
+    }
+
+    /// Copied straight in, then written over by a new game in Omoio.
+    #[test]
+    fn a_save_lost_in_omoio_can_be_brought_again() {
+        let at = Folder::new("bring-again");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at)];
+        bring_all(&at, &here, &old, false);
+        write(&ours(&here, GAME), "a new game");
+        let (cards, items) = look_at(&here, &old);
+        assert!(cards[0].saves[0].before);
+        let items: Vec<_> = items.into_iter().enumerate().collect();
+        let theirs = HashSet::from([cards[0].saves[0].id]);
+        let brought = bring(&here, &old, items, &theirs, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!((brought.saves, brought.failed.len()), (1, 0));
+        assert_eq!(std::fs::read(ours(&here, GAME)).unwrap(), b"theirs");
+    }
+
+    #[test]
+    fn of_two_old_copies_the_save_changed_last_is_used_and_the_other_kept() {
+        let at = Folder::new("bring-two");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at), second_rpcs3(&at, 3_000_000)];
+        let (cards, _) = look_at(&here, &old);
+        let (one, two) = (&cards[0].saves[0], &cards[1].saves[0]);
+        assert_eq!((&one.key, one.changed, two.changed), (&two.key, 2_000_000, 3_000_000), "the screen can ask");
+        let brought = bring_all(&at, &here, &old, false);
+        assert_eq!((brought.saves, brought.kept, brought.failed.len()), (1, 1, 0));
+        assert_eq!(std::fs::read(ours(&here, GAME)).unwrap(), b"the second's");
+        assert_eq!(here.copies(GAME).len(), 1);
+    }
+
+    #[test]
+    fn of_two_old_copies_the_save_chosen_is_used() {
+        let at = Folder::new("bring-two-chosen");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at), second_rpcs3(&at, 3_000_000)];
+        let (cards, items) = look_at(&here, &old);
+        let chosen = HashSet::from([cards[0].saves[0].id]);
+        let items = items.into_iter().enumerate().collect();
+        bring(&here, &old, items, &chosen, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!(std::fs::read(ours(&here, GAME)).unwrap(), b"theirs");
+        assert_eq!(here.copies(GAME).len(), 1);
+    }
+
+    #[test]
+    fn when_the_chosen_save_cant_be_read_the_other_isnt_used_instead() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let at = Folder::new("bring-two-held");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at), second_rpcs3(&at, 3_000_000)];
+        let items = look_at(&here, &old).1.into_iter().enumerate().collect();
+        let file = at.0.join("Second/dev_hdd0/home/00000001/savedata/BLES01689/DATA.BIN");
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(file).unwrap();
+        let brought =
+            bring(&here, &old, items, &HashSet::new(), &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        drop(held);
+        let why: Vec<_> = brought.failed.iter().map(|(_, why)| why.as_str()).collect();
+        assert_eq!(why, [COULDNT_READ, LEFT_TOO]);
+        assert!(!ours(&here, GAME).exists());
+    }
+
+    #[test]
+    fn the_same_save_in_two_old_copies_is_listed_once() {
+        let at = Folder::new("bring-two-same");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at), second_rpcs3(&at, 3_000_000)];
+        write(&at.0.join("Second/dev_hdd0/home/00000001/savedata/BLES01689/DATA.BIN"), "theirs");
+        let (cards, _) = look_at(&here, &old);
+        assert_eq!((cards[0].saves.len(), cards[1].saves.len()), (1, 0));
+    }
+
+    #[test]
+    fn of_two_old_copies_the_fuller_trophies_come() {
+        let at = Folder::new("bring-two-trophies");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at), second_rpcs3(&at, 3_000_000)];
+        let fuller = tropusr(&[(0, Some(5)), (1, Some(6))]);
+        at.file(&format!("{TROPHIES}/NPWR00001_00/TROPUSR.DAT"), &tropusr(&[(0, Some(5)), (1, None)]));
+        at.file("Second/dev_hdd0/home/00000001/trophy/NPWR00001_00/TROPUSR.DAT", &fuller);
+        let (cards, _) = look_at(&here, &old);
+        assert_eq!((cards[0].trophies.len(), cards[1].trophies.len()), (0, 1));
+        assert!(cards[0].left.iter().any(|said| said.contains("another of your old copies")));
+        assert_eq!(bring_all(&at, &here, &old, false).trophies, 1);
+        assert_eq!(std::fs::read(here.0.join("home/trophy/NPWR00001_00/TROPUSR.DAT")).unwrap(), fuller);
     }
 
     #[test]
@@ -1256,7 +1479,7 @@ mod tests {
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
             std::fs::copy(at.0.join(SAVE).join(GAME).join(file), to).unwrap();
         }
-        assert!(look_at(&here, &old).0[0].saves[0].both.is_some());
+        assert!(look_at(&here, &old).0[0].saves[0].ours.is_some());
         std::fs::remove_dir_all(at.0.join(SAVE).join("BLES01689-2")).unwrap();
         assert!(look_at(&here, &old).0[0].saves.is_empty(), "the same in both");
     }
@@ -1317,6 +1540,70 @@ mod tests {
         assert!(here.copies(GAME).is_empty());
     }
 
+    #[test]
+    fn an_old_save_that_cant_be_put_to_use_is_kept_once() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let at = Folder::new("bring-ours-held");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at)];
+        write(&ours(&here, GAME), "omoio's");
+        let items: Vec<_> = look_at(&here, &old).1.into_iter().enumerate().collect();
+        let theirs = items.iter().filter(|(_, item)| item.both).map(|(id, _)| *id).collect();
+        // Read by all, so it can be copied aside, and moved by none.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(ours(&here, GAME)).unwrap();
+        let brought =
+            bring(&here, &old, items, &theirs, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        drop(held);
+        assert!(brought.failed.len() == 1 && brought.failed[0].1.contains("under Saved games"));
+        assert_eq!(std::fs::read(ours(&here, GAME)).unwrap(), b"omoio's");
+        assert_eq!(here.copies(GAME).iter().filter(|copy| copy.brought).count(), 1);
+        assert!(ticked(&look_at(&here, &old).0).is_empty(), "it isn't kept again by itself");
+    }
+
+    #[test]
+    fn a_game_that_needs_the_disc_keys_waits_for_them() {
+        let at = Folder::new("bring-locked");
+        let here = Here::new(&at);
+        let item = |key: &str, thing| Item { copy: 0, key: key.into(), name: "One".into(), bytes: 0, both: false, rank: 0, thing };
+        let run = |with_keys: bool| {
+            let mut items = vec![(0, item("game", Thing::Game(a_game(&at.0), true)))];
+            if with_keys {
+                let keys = OldKeys { new: 1, problem: None, add: Box::new(|| Ok(1)) };
+                items.push((1, item("keys", Thing::Keys(keys))));
+            }
+            bring(&here, &[], items, &HashSet::new(), &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap()
+        };
+        let without = run(false);
+        assert_eq!((without.games, without.failed), (0, vec![("One".to_string(), NEEDS_KEYS.to_string())]));
+        assert_eq!(run(true).games, 1);
+    }
+
+    #[test]
+    fn games_that_cant_be_added_are_named_with_why() {
+        let at = Folder::new("bring-refused");
+        let here = Here::new(&at);
+        let old = rpcs3(&at);
+        let holds = Holds { games: ["RPCS3/games/One", "RPCS3/games", "gone.iso"].map(|game| at.0.join(game)).to_vec(), ..Holds::default() };
+        let card = Card { name: "RPCS3", ..Card::default() };
+        let mut read = |path: &Path, _: bool| Err(path.ends_with("One").then(|| "Not whole.".to_string()));
+        let folder = [at.0.join("RPCS3")];
+        let (library, cancel) = (Library::load(&here.0.join("library.json")), AtomicBool::new(false));
+        let card = look(&here, card, holds, &folder, &library, &mut Vec::new(), &mut read, &mut |_, _, _| {}, &cancel).unwrap();
+        let said = |name: &str, why: &str| (name.to_string(), why.to_string());
+        assert_eq!(card.refused, [said("One", "Not whole."), said("gone.iso", "RPCS3 still lists it, but its files are gone.")]);
+        assert!(card.no_figures && !card.knows_figures, "nor were there figures in the folder picked");
+        assert_eq!(old.console, Console::Ps3);
+    }
+
+    #[test]
+    fn any_other_program_of_the_name_counts_as_the_old_one_running() {
+        let at = Folder::new("bring-open");
+        let own = at.0.join("Omoio");
+        let (ours, other) = (at.file("Omoio/dolphin/Dolphin.exe", b""), at.file("D/Dolphin.exe", b""));
+        assert!(!is_open(&[], &own) && !is_open(&[ours.clone()], &own));
+        assert!(is_open(&[ours, other], &own));
+    }
+
     /// `adapt` runs once the copy is made, so it stands in for the old
     /// emulator saving right then.
     #[test]
@@ -1374,7 +1661,7 @@ mod tests {
         at.file("omoio/home/trophy/NPWR00001_00/TROPUSR.DAT", &tropusr(&[(0, None), (1, None)]));
         let played = at.file("omoio/home/trophy/NPWR00002_00/TROPUSR.DAT", &tropusr(&[(0, None), (1, Some(9))]));
         let mine = std::fs::read(&played).unwrap();
-        assert_eq!(look_at(&here, &old).0[0].trophies_stay, 1);
+        assert_eq!(look_at(&here, &old).0[0].left, ["1 game has trophies in both places. Omoio's stay."]);
         assert_eq!(bring_all(&at, &here, &old, false).trophies, 1);
         assert_eq!(std::fs::read(here.0.join("home/trophy/NPWR00001_00/TROPUSR.DAT")).unwrap(), theirs);
         assert_eq!(std::fs::read(played).unwrap(), mine);
@@ -1396,7 +1683,9 @@ mod tests {
         assert!(!here.0.join("figures/Same.sky").exists());
 
         std::fs::write(here.0.join("figures/Spyro 2.sky"), [5; 1024]).unwrap();
-        assert!(look_at(&here, &old).1.is_empty(), "played on in Omoio, it isn't copied in again");
+        let (cards, _) = look_at(&here, &old);
+        assert!(ticked(&cards).is_empty(), "played on in Omoio, it isn't copied in again");
+        assert!(cards[0].figures.len() == 1 && cards[0].figures[0].before, "unless asked for");
     }
 
     #[test]

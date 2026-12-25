@@ -3,6 +3,7 @@ import {
   bringOver,
   cancelImport,
   chooseOldEmulator,
+  EMULATOR_OF,
   listGames,
   lookOver,
   onBringOverProgress,
@@ -27,9 +28,21 @@ const KEPT_FREE = 1024 ** 3;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many.replace("{n}", String(n)));
 
-/// "RPCS3 and Dolphin".
-export function namesOf(old: { name: string }[]): string {
-  return new Intl.ListFormat("en-GB").format(new Set(old.map((one) => one.name)));
+/// Under Cemu's keys, wherever they are added.
+export const KEYS_ARE_FOR =
+  "For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you.";
+
+/// The emulators things can be brought over from.
+export const BRINGABLE: Console[] = ["ps3", "wii", "wiiu"];
+
+/// What bringing over is, by which of `kinds` were found.
+export function aboutOld(found: OldEmulator[], kinds = BRINGABLE): string {
+  const missing = kinds.filter((kind) => !found.some((one) => one.console === kind)).map((kind) => EMULATOR_OF[kind]);
+  const either = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(missing);
+  if (found.length === 0) return `Played with ${either} before? Choose the folder it is in.`;
+  const names = new Intl.ListFormat("en-GB").format(new Set(found.map((one) => one.name)));
+  const can = `Omoio found ${names} on this PC. It can copy your saves, trophies and figures, and add your games from where they are.`;
+  return missing.length > 0 ? `${can} Had ${either} too? Choose its folder once the list is open.` : can;
 }
 
 /// Set while things are looked through or copied, which shares its Cancel
@@ -55,7 +68,7 @@ interface Line {
 }
 
 const linesOf = (card: OldCard): Line[] => [
-  { rows: card.keys, title: () => "Wii U disc keys", about: card.keys[0]?.name },
+  { rows: card.keys, title: () => "Wii U disc keys", about: `${card.keys[0]?.name}. ${KEYS_ARE_FOR}` },
   { rows: card.games, title: (n) => plural(n, "1 game", "{n} games"), about: "Added from where they are" },
   { rows: card.saves, title: (n) => plural(n, "1 game's saves", "{n} games' saves") },
   { rows: card.trophies, title: (n) => plural(n, "Trophies from 1 game", "Trophies from {n} games") },
@@ -71,8 +84,9 @@ function el(className: string, text = "", tag = "div"): HTMLElement {
 
 /// Everything the player's old emulators have that Omoio lacks, all of it
 /// ticked, and one press to bring it. Resolves once it is closed, to what
-/// came over, or `null` when nothing was brought.
-export function openBringOver(): Promise<Brought | null> {
+/// came over, or `null` when nothing was brought. `withKeys` is only for the
+/// Emulators screen: Wii U disc keys are taken there and nowhere else.
+export function openBringOver(withKeys: boolean): Promise<Brought | null> {
   return new Promise((ended) => {
     let brought: Brought | null = null;
     let gone = false;
@@ -87,10 +101,17 @@ export function openBringOver(): Promise<Brought | null> {
     }
 
     const users = new Map<number, string>();
-    const figures = new Map<number, string>();
-    /// What is unticked, and the games whose old save is to be used.
-    const left = new Set<number>();
-    const useOld = new Set<number>();
+    const figures = new Map<number, string[]>();
+    /// What was ticked or unticked by hand, and which save to play on with
+    /// for a game with several: Omoio's (`KEEP`) or an old copy's, by its
+    /// number. By key, so both are kept when the list is looked through again.
+    const ticks = new Map<string, boolean>();
+    const use = new Map<string, string>();
+    const KEEP = "keep";
+    const tag = (card: OldCard, one: OldRow) => `${card.copy}/${one.key}`;
+    const isOn = (card: OldCard, one: OldRow) => ticks.get(tag(card, one)) ?? !one.before;
+    /// The cards on screen, for the summary.
+    let cards: OldCard[] = [];
     /// The emulators the list waits for.
     let waiting: Console[] = [];
     const stopListening = onInstalls(() => {
@@ -149,27 +170,34 @@ export function openBringOver(): Promise<Brought | null> {
     }
 
     function closeFirst(name: string): void {
-      page(`Close ${name} first`, `The ${name} you had is open, and could be writing a save. Close it, then look again.`, [], [
+      page(`Close ${name} first`, `${name} is open outside Omoio, and could be writing a save. Close it, then look again.`, [], [
         action("Cancel", "ghost", close),
         action("Look again", "solid", () => void look()),
       ]);
     }
 
     async function look(said = ""): Promise<void> {
-      left.clear();
-      useOld.clear();
       waiting = [];
       const choices = [...new Set([...users.keys(), ...figures.keys()])].map((copy) => ({
         copy,
         user: users.get(copy) ?? null,
-        figures: figures.get(copy) ?? null,
+        figures: figures.get(copy) ?? [],
       }));
       const says = { reading: "Reading your games…", saves: "Looking for saved games…", games: "", trophies: "", figures: "" };
       try {
         const found = await working("Looking at what you have", "Cancel", says, () => lookOver(choices));
         if (gone) return;
         if (found.open) closeFirst(found.open);
-        else list(found.cards, found.drive, found.free, said);
+        else {
+          cards = found.cards;
+          if (!withKeys) {
+            for (const card of cards.filter((one) => one.keys.length > 0)) {
+              card.keys = [];
+              card.left.push("Your Wii U disc keys. Bring them over from the Emulators screen.");
+            }
+          }
+          list(found.drive, found.free, said);
+        }
       } catch (err) {
         if (err === "cancelled") return close();
         console.error("Couldn't look through the old emulators:", err);
@@ -180,28 +208,59 @@ export function openBringOver(): Promise<Brought | null> {
       }
     }
 
-    function list(cards: OldCard[], drive: string, free: number | null, said: string): void {
-      waiting = cards.filter((card) => !card.installed).map((card) => card.console);
-      const all = cards.flatMap((card) => linesOf(card).flatMap((line) => line.rows));
-      const note = el("cfg-v");
-      const go = action("Bring over", "solid", () => void bring(all.map((one) => one.id).filter((id) => !left.has(id))));
+    /// The ticked saves of each game that has more than one to play on with,
+    /// Omoio's own among them.
+    function choices(): { key: string; ours: number | null; old: { card: OldCard; one: OldRow }[] }[] {
+      const games = new Map<string, { card: OldCard; one: OldRow }[]>();
+      for (const card of cards) {
+        for (const one of card.saves.filter((save) => isOn(card, save))) {
+          games.set(one.key, [...(games.get(one.key) ?? []), { card, one }]);
+        }
+      }
+      const all = [...games].map(([key, old]) => ({ key, ours: old[0].one.ours, old }));
+      return all.filter(({ ours, old }) => old.length > 1 || ours !== null);
+    }
 
-      const count = () => {
-        const ticked = all.filter((one) => !left.has(one.id));
-        const bytes = cards
-          .flatMap((card) => [...card.saves, ...card.trophies, ...card.figures])
-          .filter((one) => !left.has(one.id))
-          .reduce((sum, one) => sum + one.bytes, 0);
-        const fits = free === null || bytes === 0 || free >= bytes + KEPT_FREE;
-        go.disabled = ticked.length === 0 || !fits;
+    type Choice = ReturnType<typeof choices>[number];
+    const newestOf = ({ ours, old }: Choice): string => {
+      const last = old.reduce((a, b) => (b.one.changed > a.one.changed ? b : a));
+      return ours !== null && ours >= last.one.changed ? KEEP : String(last.card.copy);
+    };
+    /// Omoio's until the player says otherwise, and without one the newest.
+    const chosen = (game: Choice): string => {
+      const said = use.get(game.key);
+      const there = said === KEEP ? game.ours !== null : game.old.some(({ card }) => String(card.copy) === said);
+      return said !== undefined && there ? said : game.ours !== null ? KEEP : newestOf(game);
+    };
+
+    function list(drive: string, free: number | null, said: string): void {
+      waiting = cards.filter((card) => !card.installed).map((card) => card.console);
+      const all = cards.flatMap((card) => linesOf(card).flatMap((line) => line.rows.map((one) => ({ card, one }))));
+      const ticked = () => all.filter(({ card, one }) => isOn(card, one));
+      const note = el("cfg-v");
+      const go = action("Bring over", "solid", () => void bring(ticked().map(({ one }) => one.id)));
+
+      /// Everything drawn from the ticks.
+      const shows: (() => void)[] = [];
+      const both = el("set-card old-card");
+      const refresh = () => {
+        shows.forEach((show) => show());
+        drawChoices(both);
+        const copied = ticked().filter(({ card, one }) => !card.games.includes(one));
+        const bytes = copied.reduce((sum, { one }) => sum + one.bytes, 0);
+        // A save in both places is there three times for a moment, as
+        // bring_over.rs counts it.
+        const needed = copied.reduce((sum, { one }) => sum + one.bytes * (one.ours === null ? 1 : 3), 0);
+        const fits = free === null || needed === 0 || free >= needed + KEPT_FREE;
+        go.disabled = ticked().length === 0 || !fits;
         note.textContent =
-          all.length === 0
+          ticked().length === 0 && all.every(({ one }) => one.before)
             ? "Nothing new to bring over."
             : bytes === 0 || free === null
               ? ""
               : fits
                 ? `${fileSize(bytes)} to copy · ${fileSize(free)} free`
-                : `${fileSize(bytes)} to copy, ${fileSize(free)} free on drive ${drive}. Untick something or make room.`;
+                : `${fileSize(needed)} needed, ${fileSize(free)} free on drive ${drive}. Untick something or make room.`;
       };
 
       const another = button("Choose another folder", async () => {
@@ -217,14 +276,14 @@ export function openBringOver(): Promise<Brought | null> {
       page(
         "Bring over",
         "Your games stay where they are, and the rest is copied. Nothing in your old emulators is changed.",
-        [saying, ...cards.map((card) => cardOf(card, count)), another],
+        [saying, ...cards.map((card) => cardOf(card, shows, refresh)), both, another],
         [action("Close", "ghost", close), go],
         note
       );
-      count();
+      refresh();
     }
 
-    function cardOf(card: OldCard, count: () => void): HTMLElement {
+    function cardOf(card: OldCard, shows: (() => void)[], refresh: () => void): HTMLElement {
       const box = el("set-card old-card");
       const head = el("setting");
       const names = document.createElement("div");
@@ -245,37 +304,56 @@ export function openBringOver(): Promise<Brought | null> {
         field.setAttribute("aria-label", `Whose saves to bring from ${card.name}`);
         field.onchange = () => {
           users.set(card.copy, field.value);
+          // Those were about the other user's saves.
+          for (const [key, from] of use) if (from === String(card.copy)) use.delete(key);
           void look();
         };
         who.right.append(field);
         box.append(who.row);
       }
 
-      const lines = linesOf(card).filter((line) => line.rows.length > 0);
-      for (const line of lines) box.append(...lineOf(line, count));
-      const both = card.saves.filter((one) => one.both);
-      if (both.length > 0) box.append(bothOf(card, both));
-      if (lines.length === 0 && card.problems.length === 0) box.append(row("Everything here is in Omoio already.").row);
-
-      if (card.ask_figures) {
-        const ask = row("Figures", `${card.name} doesn't remember where yours are.`);
-        ask.right.append(
-          button("Choose their folder", async () => {
-            const picked = await open({ multiple: false, directory: true, title: "Choose the folder your figures are in" });
-            if (typeof picked !== "string") return;
-            figures.set(card.copy, picked);
-            await look();
-          })
+      const lines = linesOf(card);
+      const fresh = lines
+        .map((line) => ({ ...line, rows: line.rows.filter((one) => !one.before) }))
+        .filter((line) => line.rows.length > 0);
+      for (const line of fresh) box.append(...lineOf(card, line, shows, refresh));
+      if (fresh.length === 0 && card.problems.length === 0) box.append(row("Nothing new to bring over from here.").row);
+      const before = lines.flatMap((line) => line.rows.filter((one) => one.before));
+      if (before.length > 0) {
+        box.append(
+          opened("Brought over before", () => [
+            el("", "Omoio's have changed since, or were taken away. Tick one to bring it over again.", "p"),
+            ...ticksOf(card, before, shows, refresh),
+          ])
         );
-        box.append(ask.row);
       }
-      if (card.trophies_stay > 0) {
-        const stay = plural(card.trophies_stay, "1 game has", "{n} games have");
-        box.append(el("note plain", `${stay} trophies in both places. Omoio's stay.`));
+
+      const ask = row(
+        "Figures",
+        card.no_figures
+          ? "No figure files in that folder. Choose the one they are in."
+          : card.knows_figures
+            ? `Kept some in another folder? ${card.name} only remembers one.`
+            : `${card.name} doesn't remember where yours are.`
+      );
+      ask.right.append(
+        button("Choose their folder", async () => {
+          const picked = await open({ multiple: false, directory: true, title: "Choose the folder your figures are in" });
+          if (typeof picked !== "string") return;
+          figures.set(card.copy, [...(figures.get(card.copy) ?? []).filter((one) => one !== picked), picked]);
+          await look();
+        })
+      );
+      box.append(ask.row, ...card.problems.map((problem) => el("note", problem)));
+      if (card.refused.length > 0) {
+        const title = plural(card.refused.length, "1 game can't be added", "{n} games can't be added");
+        box.append(opened(title, () => card.refused.map(([name, why]) => row(name, why).row)));
       }
-      box.append(...card.problems.map((problem) => el("note", problem)));
+      if (card.left.length > 0) {
+        box.append(row(`Stays in your old ${card.name}`).row, ...card.left.map((one) => el("note plain", one)));
+      }
       if (card.stays.length > 0) {
-        box.append(opened(`What stays in ${card.name}`, () => card.stays.map((stay) => el("", stay, "p"))));
+        box.append(opened(`What else stays in ${card.name}`, () => card.stays.map((stay) => el("", stay, "p"))));
       }
       return box;
     }
@@ -302,77 +380,82 @@ export function openBringOver(): Promise<Brought | null> {
       return { label, box, title };
     }
 
+    /// Each of these with a tick of its own.
+    function ticksOf(card: OldCard, rows: OldRow[], shows: (() => void)[], refresh: () => void): HTMLElement[] {
+      return rows.map((one) => {
+        const own = tick(one.name, one.changed > 0 ? `${fileSize(one.bytes)} · ${momentText(one.changed)}` : fileSize(one.bytes));
+        own.box.onchange = () => {
+          ticks.set(tag(card, one), own.box.checked);
+          refresh();
+        };
+        const show = () => (own.box.checked = isOn(card, one));
+        show();
+        shows.push(show);
+        return own.label;
+      });
+    }
+
     /// Everything of one kind, ticked together or one by one.
-    function lineOf({ rows, title, about }: Line, count: () => void): HTMLElement[] {
-      const whole = tick(title(rows.length), about ?? fileSize(rows.reduce((sum, one) => sum + one.bytes, 0)));
-      let each: HTMLInputElement[] = [];
-      const show = () => {
-        const on = rows.filter((one) => !left.has(one.id)).length;
+    function lineOf(card: OldCard, { rows, title, about }: Line, shows: (() => void)[], refresh: () => void): HTMLElement[] {
+      const whole = tick("", about ?? fileSize(rows.reduce((sum, one) => sum + one.bytes, 0)));
+      shows.push(() => {
+        const on = rows.filter((one) => isOn(card, one)).length;
         whole.box.checked = on > 0;
         whole.box.indeterminate = on > 0 && on < rows.length;
         whole.title.textContent = title(on || rows.length);
-        each.forEach((box, at) => (box.checked = !left.has(rows[at].id)));
-        count();
-      };
-      const set = (one: OldRow, on: boolean) => (on ? left.delete(one.id) : left.add(one.id));
-      whole.box.onchange = () => {
-        rows.forEach((one) => set(one, whole.box.checked));
-        show();
-      };
-      show();
-      if (rows.length === 1) return [whole.label];
-
-      const names = opened("Choose which", () => {
-        const ticks = rows.map((one) => {
-          const own = tick(one.name, fileSize(one.bytes));
-          own.box.onchange = () => {
-            set(one, own.box.checked);
-            show();
-          };
-          return own;
-        });
-        each = ticks.map((own) => own.box);
-        show();
-        return ticks.map((own) => own.label);
       });
-      return [whole.label, names];
+      whole.box.onchange = () => {
+        rows.forEach((one) => ticks.set(tag(card, one), whole.box.checked));
+        refresh();
+      };
+      return rows.length === 1 ? [whole.label] : [whole.label, opened("Choose which", () => ticksOf(card, rows, shows, refresh))];
     }
 
-    /// The games with a save in Omoio too, and which of the two to play on
-    /// with. Omoio's, until the player says otherwise.
-    function bothOf(card: OldCard, rows: OldRow[]): HTMLElement {
-      const box = document.createElement("div");
-      const head = row("In both places", "The one you don't use is kept under Saved games on the game's page.");
-      box.append(head.row);
-      const fields = rows.map((one) => {
-        const [ours, theirs] = one.both!;
-        const line = row(one.name, `Omoio ${momentText(ours)} · ${card.name} ${momentText(theirs)}`);
+    /// The games with a save in more than one place, and which to play on
+    /// with.
+    function drawChoices(box: HTMLElement): void {
+      const games = choices();
+      box.classList.toggle("gone", games.length === 0);
+      const head = row("In more than one place", "The ones you don't use are kept under Saved games on the game's page.");
+      const fields = games.map((game) => {
+        const { key, ours, old } = game;
+        const same = new Set(old.map(({ card }) => card.name)).size < old.length;
+        const dates = old.map(({ card, one }) => `${card.name} ${momentText(one.changed)}`);
+        const line = row(old[0].one.name, [...(ours === null ? [] : [`Omoio ${momentText(ours)}`]), ...dates].join(" · "));
+        if (same) {
+          const folders = old.map(({ card, one }) => el("setting-path", `${momentText(one.changed)} · ${card.folder}`));
+          line.row.firstElementChild!.append(...folders);
+        }
         const field = select(
           [
-            { value: "keep", label: "Keep Omoio's in use" },
-            { value: "old", label: `Use the one from ${card.name}` },
+            ...(ours === null ? [] : [{ value: KEEP, label: "Keep Omoio's in use" }]),
+            ...old.map(({ card, one }) => ({
+              value: String(card.copy),
+              label: `Use the one from ${same ? `${card.name}, ${momentText(one.changed)}` : card.name}`,
+            })),
           ],
-          "keep"
+          chosen(game)
         );
-        field.setAttribute("aria-label", `Which save of ${one.name} to use`);
-        field.onchange = () => (field.value === "old" ? useOld.add(one.id) : useOld.delete(one.id));
+        field.setAttribute("aria-label", `Which save of ${old[0].one.name} to use`);
+        field.onchange = () => use.set(key, field.value);
         line.right.append(field);
-        box.append(line.row);
-        return field;
+        return { game, field, row: line.row };
       });
       head.right.append(
         button("Use the newest of each", () => {
-          rows.forEach((one, at) => {
-            const [ours, theirs] = one.both!;
-            fields[at].value = theirs > ours ? "old" : "keep";
-            fields[at].dispatchEvent(new Event("change"));
-          });
+          for (const { game, field } of fields) {
+            field.value = newestOf(game);
+            use.set(game.key, field.value);
+          }
         })
       );
-      return box;
+      box.replaceChildren(head.row, ...fields.map((one) => one.row));
     }
 
     async function bring(picked: number[]): Promise<void> {
+      const useTheirs = choices().flatMap((game) =>
+        game.old.filter(({ card }) => String(card.copy) === chosen(game)).map(({ one }) => one.id)
+      );
       const says = {
         reading: "Getting ready…",
         games: "Adding your games…",
@@ -381,7 +464,7 @@ export function openBringOver(): Promise<Brought | null> {
         figures: "Copying figures…",
       };
       try {
-        const done = await working("Bringing over", "Stop", says, () => bringOver(picked, [...useOld]));
+        const done = await working("Bringing over", "Stop", says, () => bringOver(picked, useTheirs));
         if (done.open) return closeFirst(done.open);
         brought = done;
         store.setGames(await listGames());
@@ -412,18 +495,29 @@ export function openBringOver(): Promise<Brought | null> {
       if (done.failed.length > 0) {
         middle.push(el("sheet-k", "Not brought over"), ...done.failed.map(([name, why]) => row(name, why).row));
       }
+      const stay = new Map<string, string[]>();
+      const stays = (name: string, lines: string[]) => stay.set(name, [...(stay.get(name) ?? []), ...lines]);
       for (const [name, games] of done.inside) {
-        middle.push(
-          el("sheet-k", `Before you delete your old ${name}`),
-          el(
-            "sheet-p",
-            plural(
-              games,
-              "1 of your games is inside its folder. Deleting it would delete the game too.",
-              "{n} of your games are inside its folder. Deleting it would delete them too."
-            )
-          )
-        );
+        stays(name, [
+          plural(
+            games,
+            "1 of your games is inside its folder. Deleting it would delete the game too.",
+            "{n} of your games are inside its folder. Deleting it would delete them too."
+          ),
+        ]);
+      }
+      for (const { name, left, problems, refused } of cards) {
+        const games = refused.length;
+        stays(name, [
+          ...left,
+          ...problems,
+          ...(games > 0 ? [plural(games, "1 game couldn't be added to Omoio.", "{n} games couldn't be added to Omoio.")] : []),
+        ]);
+      }
+      for (const [name, lines] of stay) {
+        if (lines.length > 0) {
+          middle.push(el("sheet-k", `Before you delete your old ${name}`), ...lines.map((line) => el("sheet-p", line)));
+        }
       }
       if (done.ps3_saves) {
         middle.push(el("sheet-k", "Next"));

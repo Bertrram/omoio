@@ -13,7 +13,7 @@ import {
   type OldEmulator,
 } from "../api";
 import { store } from "../state";
-import { namesOf, openBringOver } from "./bringOverSheet";
+import { aboutOld, BRINGABLE, openBringOver, pickOldEmulator } from "./bringOverSheet";
 import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstalls } from "./emulatorInstall";
 import { chooseFirmware, firmwareBar, firmwareFailed, openSonyPage } from "./firmware";
 import { icon } from "./icons";
@@ -45,8 +45,6 @@ export async function openSetupIfNeeded(): Promise<void> {
 
   const chosen = new Set<Console>();
   const old = await oldEmulators().catch(() => []);
-  // Only for an emulator Omoio has too, since the things go to that one.
-  const usable = () => old.filter((one) => installed(one.console));
   let gamesCame = false;
   const steps: Step[] = [
     { name: "What you play", run: (body) => whatYouPlay(body, chosen) },
@@ -55,8 +53,8 @@ export async function openSetupIfNeeded(): Promise<void> {
     { name: "Name and region", ps3: true, run: nameAndRegion },
     {
       name: "Bring over",
-      skip: () => (chosen.size > 0 ? !old.some((one) => chosen.has(one.console)) : old.length === 0),
-      run: (body) => bringOver(body, usable(), () => (gamesCame = true)),
+      skip: () => chosen.size > 0 && !BRINGABLE.some((kind) => chosen.has(kind)),
+      run: (body) => bringOver(body, BRINGABLE.filter((kind) => chosen.has(kind) && installed(kind)), old, () => (gamesCame = true)),
     },
     { name: "First game", skip: () => gamesCame, run: (body) => firstGame(body, () => (importNext = true)) },
   ];
@@ -290,26 +288,33 @@ async function nameAndRegion(body: HTMLElement): Promise<Ended> {
   });
 }
 
-/// The way over for someone who played before Omoio. The sheet it opens is
-/// the one on the Emulators screen.
-function bringOver(body: HTMLElement, found: OldEmulator[], gamesCame: () => void): Promise<Ended> {
-  if (found.length === 0) return Promise.resolve("skipped");
+/// The way over for someone who played before Omoio, for the emulators in
+/// `kinds`, which Omoio has now. RPCS3 is often a folder nothing on the PC
+/// points at, so it is asked about when none is found too. The sheet it opens
+/// is the one on the Emulators screen.
+function bringOver(body: HTMLElement, kinds: Console[], old: OldEmulator[], gamesCame: () => void): Promise<Ended> {
+  if (kinds.length === 0) return Promise.resolve("skipped");
+  const found = old.filter((one) => kinds.includes(one.console));
   return new Promise((done) => {
-    show(
-      body,
-      "Bring over what you have",
-      `Omoio found ${namesOf(found)} on this PC. It can copy your saves, trophies and figures, and add your games from where they are.`,
-      [],
-      [
-        action("Skip for now", "ghost", () => done("skipped")),
-        action("Bring over", "solid", async () => {
-          const brought = await openBringOver();
-          if (!brought) return;
-          if (brought.games > 0) gamesCame();
-          done("done");
-        }),
-      ]
-    );
+    const problem = document.createElement("div");
+    problem.className = "progress-error";
+    problem.setAttribute("role", "status");
+    show(body, "Bring over what you have", aboutOld(found, kinds), [problem], [
+      action("Skip for now", "ghost", () => done("skipped")),
+      action(found.length > 0 ? "Bring over" : "Choose a folder", "solid", async () => {
+        problem.textContent = "";
+        try {
+          if (found.length === 0 && !(await pickOldEmulator())) return;
+        } catch (err) {
+          problem.textContent = typeof err === "string" ? err : "Couldn't read that folder.";
+          return;
+        }
+        const brought = await openBringOver(false);
+        if (!brought) return;
+        if (brought.games > 0) gamesCame();
+        done("done");
+      }),
+    ]);
   });
 }
 
