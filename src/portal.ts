@@ -2864,7 +2864,9 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
   };
   if (!(await swap())) {
     const why = notice;
-    const alone = (together || off.length > 0) && filled().find(({ slot }) => !before.has(slot));
+    // Only a half put on here: another player may have put one on meanwhile.
+    const alone =
+      (together || off.length > 0) && filled().find((on) => !before.has(on.slot) && !guests.has(on.slot) && halves.some((half) => half.name === on.name));
     if (alone) await takeOffSlot(alone.slot, alone.name);
     // What made way goes back.
     const gone: string[] = [];
