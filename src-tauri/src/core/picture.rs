@@ -58,8 +58,8 @@ pub struct Smooth {
     /// `own` is on with choices of the player's, which only Community packs
     /// changes.
     pub now: SmoothNow,
-    /// The makers' own words about the pack, whole: they say what in the
-    /// game goes wrong with it.
+    /// What in the game goes wrong with it: the makers' own words about the
+    /// pack, whole, or Omoio's where theirs are more than a row holds.
     pub about: String,
 }
 

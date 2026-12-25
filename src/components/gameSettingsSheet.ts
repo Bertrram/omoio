@@ -1,6 +1,9 @@
 import {
   OWN_PORTAL,
+  OWN_TEXTURES,
   gameSettings,
+  openOwnTextures,
+  ownTextures,
   setGameSettings,
   setPicture,
   setSmooth,
@@ -11,9 +14,9 @@ import {
 } from "../api";
 import { segmented } from "./place";
 import { realPortalRow } from "./realPortal";
-import { asksFirst, row, toggle, value } from "./settingRow";
+import { asksFirst, button, row, toggle, value } from "./settingRow";
 import { openSheet } from "./sheet";
-import { said, t } from "../language";
+import { plural, said, t } from "../language";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: t("Picture"),
@@ -73,6 +76,8 @@ function control(
       option.kind === "switch"
         ? [[DEFAULT, untouched], ["true", t("On")], ["false", t("Off")]]
         : [[DEFAULT, untouched], ...option.choices.map((c): [string, string] => [c, said(c)])];
+    // One set elsewhere that isn't on offer is still what the game has.
+    if (!values.some(([value]) => value === current)) values.push([current, current]);
     for (const [value, label] of values) {
       const opt = document.createElement("option");
       opt.value = value;
@@ -170,7 +175,35 @@ function settingRow(
   return row;
 }
 
+/// The folder the player's own texture files go in, and how many are there.
+function texturesRow(titleId: string): HTMLElement {
+  const folder = row(t("Textures folder"), " ");
+  const hint = folder.row.querySelector<HTMLElement>(".setting-hint")!;
+  const count = async () => {
+    try {
+      const n = await ownTextures(titleId);
+      hint.textContent = n === 0 ? t("No textures in it yet.") : plural(n, "{n} texture in it.", "{n} textures in it.");
+    } catch (err) {
+      console.warn("Couldn't count a game's textures:", err);
+    }
+  };
+  const open = button(t("Open folder"), async () => {
+    try {
+      await openOwnTextures(titleId);
+    } catch (err) {
+      hint.textContent = typeof err === "string" ? said(err) : t("Couldn't open the folder.");
+    }
+  });
+  folder.right.append(open);
+  // Back from Explorer, where files may have gone in.
+  const back = () => (folder.row.isConnected ? void count() : removeEventListener("focus", back));
+  addEventListener("focus", back);
+  void count();
+  return folder.row;
+}
+
 function groupInto(
+  titleId: string,
   pane: HTMLElement,
   options: GameOption[],
   chosen: ChosenSettings,
@@ -206,6 +239,11 @@ function groupInto(
       const portal = realPortalRow();
       section.appendChild(portal);
       rows.push({ row: portal, text });
+    }
+    if (option.key === OWN_TEXTURES) {
+      const folder = texturesRow(titleId);
+      section.appendChild(folder);
+      rows.push({ row: folder, text });
     }
   }
   return built;
@@ -281,7 +319,7 @@ export async function openGameSettings(
 
   let smoothPicked: boolean | null = null;
   if (smooth) {
-    const frames = row(SIXTY, smooth.about);
+    const frames = row(SIXTY, said(smooth.about));
     frames.right.append(
       smooth.now === "own"
         ? value(t("Set in Community packs"))
@@ -339,8 +377,8 @@ export async function openGameSettings(
       empty.textContent = t("Start a game once and the full list of settings appears here.");
       commonPane.appendChild(empty);
     }
-    groupInto(commonPane, common, chosen, refreshCount, false, reasons);
-    advanced = groupInto(advancedPane, options, chosen, refreshCount, true, reasons);
+    groupInto(titleId, commonPane, common, chosen, refreshCount, false, reasons);
+    advanced = groupInto(titleId, advancedPane, options, chosen, refreshCount, true, reasons);
     advancedPane.appendChild(noMatch);
     filter();
   }

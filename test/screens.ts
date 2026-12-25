@@ -7,7 +7,7 @@ import type { Console, Figure, Game, Listing, Offer } from "../src/api";
 import { askOverBigPicture, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
-import { savesScreen, settingsScreen } from "../src/bigpicture/settings";
+import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail } from "../src/components/detail";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
@@ -16,6 +16,7 @@ import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate
 import { watchForRealPortal } from "../src/components/realPortal";
 import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
+import { openPacks } from "../src/components/packsSheet";
 import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
@@ -246,6 +247,59 @@ function bigPictureKit(): { kit: Kit; said: string[]; show(screen: Screen): HTML
     },
   };
 }
+
+const STOPS = "Three parts can't be finished with it on.";
+const FILTERING = { group: "Video", key: "Video\nAnisotropic Filter Override", name: "Anisotropic Filter Override", label: "Anisotropic filtering", hint: "", kind: "choice", choices: ["0", "2", "16"], default: "", min: 0, max: 0, common: true };
+
+test("The row for 60 frames says what it stops, and a value no longer on offer is still shown", async () => {
+  answer("game_settings", () => ({
+    emulator: "Cemu", options: [FILTERING], chosen: { [FILTERING.key]: "3" }, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null,
+    smooth: { now: "off", about: STOPS },
+  }));
+  await openGameSettings("00050000101F4D00", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  await until(() => sheet.textContent!.includes(STOPS), "what it stops");
+  const lists = [...sheet.querySelectorAll("select")].map((list) => list.value);
+  check(lists.includes("3"), `the value the game has: ${lists}`);
+
+  const { kit, show } = bigPictureKit();
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  const page = show(gameOptionsScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes(STOPS), "the same in Big Picture");
+});
+
+test("A game that takes textures of the player's own has a button for their folder", async () => {
+  let there = 0;
+  answer("game_settings", () => ({
+    emulator: "Dolphin", options: [{ ...FILTERING, key: "Video_Settings\nHiresTextures", label: "Your own textures", choices: ["Off", "On"] }],
+    chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: null,
+  }));
+  answer("own_textures", () => there);
+  answer("open_own_textures", () => null);
+  await openGameSettings("SSPP52", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  await until(() => sheet.textContent!.includes("No textures in it yet."), "an empty folder");
+  buttonSaying("Open folder", sheet).click();
+  await until(() => called.includes("open_own_textures"), "the folder");
+  there = 12;
+  dispatchEvent(new Event("focus"));
+  await until(() => sheet.textContent!.includes("12 textures in it."), "the files put there meanwhile");
+});
+
+test("A pack that can change a figure for good says so before it is on", async () => {
+  const WARNING = "That can stay on the figure for good.";
+  const pack = { id: "a", name: "Enable Debug Menu", kind: "Cheats", about: "Opens a menu.", by: "", on: false, applies: true, needs: null, on_because: null, warning: WARNING, choices: [] };
+  answer("community_packs", () => ({ have_list: true, source: "the Cemu community", waiting: null, with_emulator: false, packs: [pack, { ...pack, id: "b", name: "Another", warning: null }] }));
+  await openPacks("0005000010139200", "A game", "wiiu", () => {});
+  await until(() => document.querySelector(".scrim .pack"), "the packs");
+  const said = [...document.querySelectorAll(".scrim .pack .warn")].map((line) => line.textContent);
+  check(said.join() === WARNING, `on the one pack: ${said}`);
+
+  const { kit, show } = bigPictureKit();
+  const page = show(packsScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes(WARNING), "the same in Big Picture");
+});
 
 test("Big Picture's list of players follows the pads", async () => {
   answer("portal_button", () => "Guide");

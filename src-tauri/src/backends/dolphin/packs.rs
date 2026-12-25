@@ -317,6 +317,7 @@ fn list(files: &Files) -> Vec<Pack> {
                 applies: true,
                 needs: None,
                 on_because: (on && code.default_on).then(|| ON_BY_DOLPHIN.to_string()),
+                warning: None,
                 choices: Vec::new(),
                 name: code.name,
             }

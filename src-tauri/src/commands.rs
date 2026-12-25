@@ -1533,24 +1533,6 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     }
     // Any the game before still held open as it ended.
     crate::duel_loans::tidy(&app);
-    // The known fixes for this game go in before it starts, each only once,
-    // so one the user switched off afterwards stays off.
-    let settings_file = settings_path(&app)?;
-    let settings = Settings::load(&settings_file);
-    // Without the settings it isn't known which fixes were switched off.
-    if !settings.unopened {
-        let already = settings.applied_fixes.get(&game.title_id).cloned().unwrap_or_default();
-        let applied = backend.apply_fixes(&app, game, &already);
-        if !applied.is_empty() {
-            let _ = Settings::edit(&settings_file, |settings| {
-                let fixes = settings.applied_fixes.entry(game.title_id.clone()).or_default();
-                fixes.extend(applied.iter().map(|id| id.to_string()));
-            });
-        }
-    }
-    // A friend who is ready for this game gets a place in it from here on,
-    // which `in_order` takes back if it doesn't start.
-    crate::coop::starting(&app, game)?;
     let mut steps = ToStart { app: &app, backend, game, starting: &starting, unwritten: false };
     let launched = crate::start_game::in_order(&mut steps)?;
     let unwritten = steps.unwritten;
@@ -1614,6 +1596,37 @@ struct ToStart<'a> {
 impl crate::start_game::Steps for ToStart<'_> {
     type Started = crate::process_watch::Launched;
 
+    fn size(&mut self) {
+        tune_picture(self.app, self.backend);
+    }
+
+    /// The known fixes for this game go in before it starts, each only once,
+    /// so one the user switched off afterwards stays off.
+    fn fix(&mut self) {
+        let Ok(file) = settings_path(self.app) else {
+            return;
+        };
+        let settings = Settings::load(&file);
+        // Without the settings it isn't known which fixes were switched off.
+        if settings.unopened {
+            return;
+        }
+        let already = settings.applied_fixes.get(&self.game.title_id).cloned().unwrap_or_default();
+        let applied = self.backend.apply_fixes(self.app, self.game, &already);
+        if !applied.is_empty() {
+            let _ = Settings::edit(&file, |settings| {
+                let fixes = settings.applied_fixes.entry(self.game.title_id.clone()).or_default();
+                fixes.extend(applied.iter().map(|id| id.to_string()));
+            });
+        }
+    }
+
+    /// A friend who is ready for this game gets a place in it from here on,
+    /// which `in_order` takes back if it doesn't start.
+    fn welcome(&mut self) -> Result<(), String> {
+        crate::coop::starting(self.app, self.game)
+    }
+
     fn prepare(&mut self) -> Result<(), String> {
         crate::own_portal::starting(self.app, self.backend.features(), self.game);
         self.backend.prepare(self.app, self.game)
@@ -1627,12 +1640,12 @@ impl crate::start_game::Steps for ToStart<'_> {
                     .to_string(),
             );
         }
-        tune_picture(self.app, self.backend);
         Ok(())
     }
 
     fn launch(&mut self) -> Result<Self::Started, String> {
         self.starting.go_on()?;
+        crate::omoio_log::line(&crate::report::start_line(self.app, self.backend, self.game));
         self.backend.launch(self.app, self.game)
     }
 
@@ -1683,6 +1696,28 @@ pub fn set_picture(app: AppHandle, title_id: String, value: String) -> Result<()
 pub fn set_smooth(app: AppHandle, title_id: String, on: bool) -> Result<(), String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
     backend.set_smooth(&app, &game, on)
+}
+
+/// How many texture files of the player's own a game has.
+#[tauri::command]
+pub async fn own_textures(app: AppHandle, title_id: String) -> Result<usize, String> {
+    off_the_window(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        Ok(backend.own_textures(&app, &game).map_or(0, |(_, count)| count))
+    })
+    .await?
+}
+
+/// Opens the folder they go in, made first if it isn't there yet.
+#[tauri::command]
+pub async fn open_own_textures(app: AppHandle, title_id: String) -> Result<(), String> {
+    off_the_window(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        let (folder, _) = backend.own_textures(&app, &game).ok_or("This game takes no textures of your own.")?;
+        std::fs::create_dir_all(&folder).map_err(|_| "Couldn't make the folder for your textures.")?;
+        rpcs3::open_in_explorer(&folder)
+    })
+    .await?
 }
 
 /// A game in the library and the emulator that runs it.
@@ -2696,6 +2731,7 @@ pub fn dropped_kind(path: String) -> &'static str {
 /// RPCS3 writes its settings on its own first launch, so on a fresh install
 /// this takes effect from the second game started. Until then `apply` reports
 /// that there is nothing to change yet and this is tried again next time.
+/// Ahead of the fixes, which look at the size (`Steps`).
 fn tune_picture(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend) {
     // Before the machine is looked over, which takes a moment.
     if !backend.sizes_picture() {

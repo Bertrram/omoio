@@ -690,7 +690,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         list.append(row("opt:smooth", SIXTY, t("Set in Community packs"), () => kit.open(packsScreen(kit, game, section))));
       } else if (smooth) {
         const on = smooth.now === "on";
-        list.append(row("opt:smooth", SIXTY, on ? t("On") : t("Off"), () => (on ? runAt(smooth, false) : askSixty(smooth))));
+        list.append(row("opt:smooth", SIXTY, on ? t("On") : t("Off"), () => (on ? runAt(smooth, false) : askSixty(smooth)), said(smooth.about)));
       }
       let group = "";
       for (const option of options) {
@@ -793,7 +793,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
 
   /// What its makers say goes wrong with it comes first.
   function askSixty(smooth: Smooth): void {
-    kit.ask({ title: t("Run it at 60 frames a second?"), text: smooth.about, confirm: t("Switch on"), run: () => runAt(smooth, true) });
+    kit.ask({ title: t("Run it at 60 frames a second?"), text: said(smooth.about), confirm: t("Switch on"), run: () => runAt(smooth, true) });
   }
 
   async function runAt(smooth: Smooth, on: boolean): Promise<void> {
@@ -902,7 +902,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
                 }
                 await read();
               },
-              (pack.on_because && said(pack.on_because)) ?? (pack.about || pack.by || undefined)
+              (pack.warning && said(pack.warning)) ?? (pack.on_because && said(pack.on_because)) ?? (pack.about || pack.by || undefined)
             )
           );
           // A pack's own choices, such as its frame rate, while it is on.
