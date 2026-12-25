@@ -19,9 +19,11 @@ use windows::Win32::System::Variant::{VariantClear, VARIANT, VT_BSTR, VT_I4};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCondition, IUIAutomationElement,
     IUIAutomationElementArray, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationValuePattern, TreeScope_Children, TreeScope_Descendants,
+    IUIAutomationSelectionItemPattern, IUIAutomationSelectionPattern, IUIAutomationValuePattern, TreeScope_Children,
+    TreeScope_Descendants,
     UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_InvokePatternId,
-    UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_SelectionItemPatternId, UIA_ValuePatternId,
+    UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_SelectionItemPatternId, UIA_SelectionPatternId,
+    UIA_ValuePatternId,
     UIA_CONTROLTYPE_ID, UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -101,9 +103,11 @@ impl Automation {
         unsafe { within.FindFirst(TreeScope_Children, &condition) }.ok()
     }
 
-    /// The names of `within`'s own children of one kind, such as a list's
-    /// rows, all in one ask: a list of hundreds would take one each through
-    /// `name`.
+    /// The names of `within`'s own children of one kind, all in one ask. Of
+    /// a list's rows Qt gives only those in sight
+    /// (`QWindowsUiaMainProvider::Navigate`, qwindowsuiamainprovider.cpp line
+    /// 679, and `QAccessibleTableCell::state`, itemviews.cpp lines 1301 to
+    /// 1304, Qt 6.8.3).
     pub fn child_names(&self, within: &IUIAutomationElement, kind: UIA_CONTROLTYPE_ID) -> Vec<String> {
         let names = || unsafe {
             let wanted = self.0.CreateCacheRequest()?;
@@ -195,6 +199,13 @@ pub fn is_selected(element: &IUIAutomationElement) -> bool {
     unsafe { element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) }
         .and_then(|item| unsafe { item.CurrentIsSelected() })
         .is_ok_and(|selected| selected.as_bool())
+}
+
+/// The name of the row picked in a list, or nothing when none is.
+pub fn picked(list: &IUIAutomationElement) -> String {
+    let rows = unsafe { list.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId) }
+        .and_then(|list| unsafe { list.GetCurrentSelection() });
+    listed(rows).first().map(name).unwrap_or_default()
 }
 
 /// Presses a button the way the keyboard does: focused, then the space bar
