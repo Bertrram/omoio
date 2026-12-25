@@ -27,6 +27,7 @@ pub const TRIED: &[(Console, &str, Way, &str)] = &[
     (Console::Ps3, "Skylanders Giants", Way::Turns, "23 December 2026"),
     (Console::WiiU, "Skylanders Swap Force", Way::Two, "24 December 2026"),
     (Console::WiiU, "Skylanders Swap Force", Way::Turns, "23 December 2026"),
+    (Console::WiiU, "Skylanders Imaginators", Way::Two, "26 December 2026"),
     (Console::Wii, "Skylanders Spyro's Adventure", Way::Two, "23 December 2026"),
     (Console::Wii, "Skylanders Spyro's Adventure", Way::Turns, "23 December 2026"),
 ];
@@ -47,6 +48,7 @@ const OWN_FIGURES: &[Console] = &[Console::WiiU];
 const DUELS: &[(Console, figures::Game)] = &[
     (Console::Ps3, figures::Game::Giants),
     (Console::WiiU, figures::Game::SwapForce),
+    (Console::WiiU, figures::Game::Imaginators),
     (Console::Wii, figures::Game::Spyro),
 ];
 
@@ -157,6 +159,7 @@ mod tests {
         for (console, title, game) in [
             (Console::Ps3, "Skylanders Giants", figures::Game::Giants),
             (Console::WiiU, "Skylanders - Swap Force", figures::Game::SwapForce),
+            (Console::WiiU, "Skylanders - Imaginators", figures::Game::Imaginators),
             (Console::Wii, "Skylanders Spyro's Adventure", figures::Game::Spyro),
         ] {
             assert_eq!(duels(console, title, Way::Two, true), Some(game));
