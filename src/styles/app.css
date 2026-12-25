@@ -887,10 +887,22 @@ body.bp-on .scrim {
   max-height: calc(100vh - 48px);
   overflow-y: auto;
 }
+/* In a low window only the consoles scroll, so the reason and the buttons
+   stay. The padding is room for the ring round the row in focus. */
+.sheet.import:has(> .import-help) {
+  display: flex;
+  flex-direction: column;
+}
 .import-help {
   display: grid;
   gap: var(--s2);
-  margin-top: var(--s3);
+  min-height: 96px;
+  margin: calc(var(--s3) - 4px) -4px -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+.sheet.import > .notice {
+  margin-bottom: 0;
 }
 .import-help .pick {
   padding: var(--s2) var(--s3);
@@ -986,10 +998,14 @@ body.bp-on .scrim {
 .warn-lists .warn-list {
   max-height: none;
 }
+.sheet.import::-webkit-scrollbar,
+.import-help::-webkit-scrollbar,
 .warn-list::-webkit-scrollbar,
 .warn-lists::-webkit-scrollbar {
   width: 8px;
 }
+.sheet.import::-webkit-scrollbar-thumb,
+.import-help::-webkit-scrollbar-thumb,
 .warn-list::-webkit-scrollbar-thumb,
 .warn-lists::-webkit-scrollbar-thumb {
   background: var(--line2);

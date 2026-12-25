@@ -8,6 +8,7 @@ import {
   getGamesFolder,
   importArchive,
   importCheck,
+  importConsole,
   importGame,
   importRoom,
   listGames,
@@ -134,8 +135,8 @@ function sheet(dropped?: string[]): void {
     get.focus();
   }
 
-  /// The console whose help is open: the one what was last tried belongs to,
-  /// or else the one the player opened.
+  /// The console whose help is open: the one what was last refused is for, or
+  /// none when nothing says which, or else the one the player opened.
   let helping: Console | undefined = onlyConsole();
 
   function showChoices(note?: string) {
@@ -154,8 +155,12 @@ function sheet(dropped?: string[]): void {
     `;
     // It can hold a name out of the player's own files.
     if (note) sheet.querySelector<HTMLElement>("#import-note")!.textContent = note;
-    sheet.querySelector("#import-zip")!.before(importHelp(helping, (kind) => (helping = kind)));
-    sheet.querySelector<HTMLButtonElement>("#pick-archive")!.focus();
+    const help = importHelp(helping, (kind) => (helping = kind));
+    sheet.querySelector("#import-zip")!.before(help);
+    help.querySelector(".pick:has(:checked)")?.scrollIntoView({ block: "nearest" });
+    // In a low window the reason must not be scrolled away for the button.
+    sheet.querySelector<HTMLButtonElement>("#pick-archive")!.focus({ preventScroll: true });
+    sheet.scrollTop = 0;
     sheet.querySelector<HTMLButtonElement>("#pick-folder")!.onclick = pickFolder;
     sheet.querySelector<HTMLButtonElement>("#pick-archive")!.onclick = pickArchive;
     sheet.querySelector<HTMLButtonElement>("#pick-scan")!.onclick = pickScan;
@@ -320,7 +325,6 @@ function sheet(dropped?: string[]): void {
   /// its game. One that can only be told once unpacked is checked after.
   async function importOne(path: string, kind: "archive" | "other") {
     busy = true;
-    helping = helpFor(path) ?? helping;
     showProgress({ stage: "identifying", bytes: 0, total: 0 });
     // From here on Cancel is for this import, the check below included.
     await beginImport();
@@ -337,6 +341,9 @@ function sheet(dropped?: string[]): void {
       if (check.checked || game.added) return { added: game.added, warnings: [] };
       const later = await gameWarning(game.title_id).catch(() => null);
       return { added: null, warnings: later ? [later] : [] };
+    }, async () => {
+      const kind = helpFor(path) ?? (await importConsole(path).catch(() => null)) ?? undefined;
+      helping = kind === "gamecube" ? "wii" : kind;
     });
   }
 
@@ -434,8 +441,8 @@ function sheet(dropped?: string[]): void {
       result.not_games === 0
         ? ""
         : result.not_games === 1
-          ? "1 file or folder was left out. Import it by itself to see why."
-          : `${result.not_games} files or folders were left out. Import one by itself to see why.`,
+          ? "1 file or folder was left out. Import it by itself to add it or to see why it can't go in."
+          : `${result.not_games} files or folders were left out. Import them one at a time to add them or to see why they can't go in.`,
       result.cancelled ? "Stopped early." : "",
       result.added > 0 ? "Your games stay where they are." : "",
     ].filter(Boolean);
@@ -480,10 +487,11 @@ function sheet(dropped?: string[]): void {
 
   /// Runs an import with its progress on screen. `job` hands back the update
   /// or add-ons that went in, and anything to warn about that could only be
-  /// known once the game was in.
+  /// known once the game was in. `refused` comes before a reason is shown.
   async function run(
     stage: ImportProgress["stage"],
-    job: () => Promise<{ added: Imported["added"]; warnings: ImportWarning[] }>
+    job: () => Promise<{ added: Imported["added"]; warnings: ImportWarning[] }>,
+    refused: () => Promise<void>
   ) {
     busy = true;
     showProgress({ stage, bytes: 0, total: 0 });
@@ -500,6 +508,7 @@ function sheet(dropped?: string[]): void {
         await offerPictures();
       }
     } catch (err) {
+      if (err !== "cancelled") await refused();
       busy = false;
       if (err === "cancelled") {
         showChoices();

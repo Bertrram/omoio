@@ -403,6 +403,47 @@ test("What a console takes stays open under the reason something was refused", a
   check(shown().length === 1 && shown()[0].includes("PS3_DISC.SFB"), shown().join("|"));
 });
 
+test("The help beside a reason is never another console's", async () => {
+  answer("dropped_kind", () => "other");
+  answer("begin_import", () => null);
+  answer("import_check", () => ({ checked: true, warning: null }));
+  answer("get_firmware_version", () => "4.93");
+  answer("import_console", ({ path }) => (path.endsWith("spyro.iso") ? "ps3" : path.endsWith("cube") ? "gamecube" : null));
+  answer("import_game", ({ path }) => {
+    throw path;
+  });
+  const open = () => document.querySelector(".import-help .pick:has(:checked) .setting-k")?.textContent;
+  for (const [name, console] of [["one.wux", "Wii U"], ["spyro.iso", "PS3"], ["cube", "Wii and GameCube"], ["one.key", undefined]]) {
+    answer("plugin:dialog|open", () => `C:\\Games\\${name}`);
+    if (name === "one.wux") importDropped([`C:\\Games\\${name}`]);
+    else buttonSaying("Choose").click();
+    await until(() => document.querySelector("#import-note")?.textContent!.endsWith(name!), name!);
+    check(open() === console, `${name} opens ${open()}`);
+  }
+});
+
+test("A low window keeps the reason and Choose in sight", async () => {
+  const low = document.head.appendChild(document.createElement("style"));
+  low.textContent = ".sheet.import { max-height: 440px !important; }";
+  answer("dropped_kind", () => "other");
+  answer("begin_import", () => null);
+  answer("import_check", () => ({ checked: true, warning: null }));
+  answer("get_firmware_version", () => null);
+  answer("import_game", () => {
+    throw "This disc image is encrypted. RPCS3 needs the key file that came with the dump, named like the image and ending .dkey, in the same folder.";
+  });
+  answer("import_console", () => "n3ds");
+  importDropped(["C:\\Games\\one.iso"]);
+  await until(() => document.querySelector("#import-note"), "the reason");
+  const at = (what: string) => document.querySelector(what)!.getBoundingClientRect();
+  const sheet = at(".sheet.import");
+  const inside = ({ top, bottom }: DOMRect) => top >= sheet.top && bottom <= sheet.bottom;
+  check(sheet.height <= 440 && inside(at("#import-note")) && inside(at("#pick-archive")) && inside(at("#pick-scan")), "the reason and the buttons are in sight");
+  const [rows, open] = [at(".import-help"), at(".pick:has(:checked)")];
+  check(open.top >= rows.top - 1 && open.bottom <= rows.bottom + 1, "and the open row");
+  low.remove();
+});
+
 test("An update that went in says so, beside the games it came with", async () => {
   const done = severalDropped({});
   const added = { heading: "Update added", said: ["one is now version 208."] };

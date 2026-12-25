@@ -13,7 +13,7 @@ const HELP: { console: Console; name: string; takes: string; more: string[]; fil
       "The folder has PS3_DISC.SFB and PS3_GAME side by side. Choose PS3_DISC.SFB to pick the whole folder.",
       "An encrypted .iso needs its .dkey file in the same folder, with the same name.",
     ],
-    files: /\.(dkey|key|pkg|rap|sfb|sfo)$/i,
+    files: /\.(dkey|pkg|rap|sfb|sfo)$/i,
   },
   {
     console: "wiiu",
@@ -22,7 +22,7 @@ const HELP: { console: Console; name: string; takes: string; more: string[]; fil
     more: [
       "To pick a folder, open its code folder and choose the file ending in .rpx.",
       "A .wux or .wud needs your keys, which you add in Settings, under Emulators. A .wua or a folder needs none.",
-      "An update or add-ons come in a folder of their own. Import the game first, then that folder.",
+      "An update or add-ons come in a folder of their own. Import the game first, then press Choose a folder and pick that one.",
     ],
     files: /\.(wua|wux|wud|rpx|tmd)$/i,
   },
@@ -44,8 +44,8 @@ const HELP: { console: Console; name: string; takes: string; more: string[]; fil
 
 const FIRMWARE = "PS3 games also need Sony's firmware, which you add in Settings, under Emulators.";
 
-/// The console whose help says most about a file, by its ending. A .iso can
-/// be more than one console's, so it says nothing.
+/// The console a file is for, by its ending. A .iso or a .key can be more than
+/// one console's, so those say nothing.
 export function helpFor(path: string): Console | undefined {
   return HELP.find((one) => one.files.test(path))?.console;
 }
@@ -79,7 +79,10 @@ export function importHelp(open: Console | undefined, picked: (kind: Console) =>
     if (kind === "ps3") void getFirmwareVersion().then((version) => version || say(FIRMWARE), () => {});
     const box = pick.querySelector("input")!;
     box.checked = kind === open;
-    box.onchange = () => picked(kind);
+    box.onchange = () => {
+      picked(kind);
+      pick.scrollIntoView({ block: "nearest" });
+    };
     rows.append(pick);
   }
   return rows;
