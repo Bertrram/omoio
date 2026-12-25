@@ -262,11 +262,11 @@ function card(): Card | null {
   if (now.can === "get-ready") {
     const permission = store.get().bigPicture
       ? t("Windows asks for permission first, and says the publisher is unknown. You need a mouse or keyboard for that.")
-      : t("Windows asks for permission first, and says the publisher is unknown, because Omoio isn't code signed yet.");
+      : t("Windows asks for permission first, and says the publisher is unknown.");
     const asking = [
       t("Do you want to use it in your Skylanders games on this PC?"),
-      t("Only the driver on this PC changes. The portal itself doesn't, so it goes on working on your console."),
-      t("Other programs on this PC may not find it until you put Windows' driver back, in Settings under Controllers."),
+      t("Only this PC's driver for it changes, so it goes on working on your console."),
+      t("Other programs on this PC may not find it until you switch back in Settings, under Controllers."),
       `${permission} ${t("This hasn't been tried with a real portal yet.")}`,
     ];
     const notNow = () => {

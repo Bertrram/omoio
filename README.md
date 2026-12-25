@@ -636,15 +636,18 @@ minutes. A long code, sent in a private chat, doesn't use it. The
 <br>
 
 Omoio can get one for PlayStation, Wii or Wii U ready, but nobody has tried it
-with a real portal yet. An Xbox portal won't work. Plug it in, press **Get it
-ready** and say yes to Windows. That switches the portal to a driver that comes
-with Windows. Then set **Portal** to **My own portal** in the game's settings.
-The portal menu doesn't work while your own is plugged in.
+with a real portal yet. An Xbox portal won't work. Plug it in and Omoio asks
+whether to get it ready. Press **Get it ready** and say yes to Windows, then
+**Play them on it** to use it in all your Skylanders games. **Portal** in a
+game's settings changes just that one. The portal menu doesn't work while your
+own is plugged in.
 Trap Team only takes its own, the Traptanium Portal, and SWAP Force doesn't take
 the ones from Spyro's Adventure and Giants.
 
-Other programs may not find the portal while it is on that driver. **Put Windows'
-driver back** on the Controllers page undoes it, so press that before you remove
+This changes which driver Windows uses for the portal on this PC, to one that
+comes with Windows. The portal itself isn't changed, so it goes on working on
+your console. Other programs on the PC may not find it until you press **Put
+Windows' driver back** on the Controllers page, so do that before you remove
 Omoio. Without Omoio, open Windows' Device Manager, find the portal under
 **Universal Serial Bus devices**, choose **Uninstall device**, then unplug the
 portal and plug it in again.

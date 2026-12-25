@@ -4,7 +4,7 @@ import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
 import type { Console, Figure, Game, Listing, Offer } from "../src/api";
-import { renderBigPicture } from "../src/bigpicture/bigPicture";
+import { askOverBigPicture, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
 import { savesScreen, settingsScreen } from "../src/bigpicture/settings";
@@ -13,6 +13,7 @@ import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
 import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
+import { watchForRealPortal } from "../src/components/realPortal";
 import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPadStep } from "../src/components/padStep";
@@ -1140,6 +1141,196 @@ test("Big Picture gets the firmware from a game's page", async () => {
   await until(() => !page.querySelector('[data-key="game:firmware"]'), "the page without the question");
   store.setBigPicture({ on: false, suspended: false });
   document.body.classList.remove("bp-on");
+});
+
+/// The player's own portal, as real_portal.rs says it is.
+const GONE = { state: "not-plugged-in", short: "Not plugged in", text: "", more: "", can: null };
+const NEEDS = { state: "needs-getting-ready", short: "Needs getting ready", text: "Omoio can switch it.", more: "", can: "get-ready" };
+const PORTAL_READY = { state: "ready", short: "Ready", text: "Choose My own portal.", more: "", can: "put-back" };
+const XBOX = { state: "wrong-kind", short: "This portal won't work", text: "It is one for Xbox.", more: "", can: null };
+let portalHere: object = GONE;
+let watched = false;
+
+const portalCard = () => {
+  const card = document.querySelector<HTMLElement>(".real-portal");
+  return card && !card.hidden ? card : null;
+};
+/// Long enough for a question to come that shouldn't.
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 80));
+
+/// Plugs a portal in, or another one in its place, as Windows tells of it.
+async function plugIn(portal: object): Promise<void> {
+  portalHere = portal;
+  send("portal-plugged", true);
+  await aMoment();
+}
+
+async function pullOut(): Promise<void> {
+  portalHere = GONE;
+  send("portal-plugged", false);
+  await aMoment();
+}
+
+/// Omoio with no portal plugged in, and with `own` of two Skylanders games on
+/// the player's own.
+async function portalWatched(own = 0): Promise<void> {
+  const counted = { all: 2, own, takes: "" };
+  answer("get_settings", () => ({ ask_about_portal: true }));
+  answer("real_portal", () => portalHere);
+  answer("own_portal_games", () => ({ ...counted }));
+  answer("set_own_portal_games", ({ own: on }) => ({ ...counted, own: (counted.own = on ? 2 : 0) }));
+  answer("ask_about_portal", () => null);
+  answer("list_games", () => []);
+  if (!watched) watchForRealPortal({ say: sayOverBigPicture, ask: askOverBigPicture });
+  watched = true;
+  await pullOut();
+}
+
+test("A portal that needs getting ready is asked about once each time it is plugged in", async () => {
+  portalHere = NEEDS;
+  await portalWatched();
+  check(!portalCard(), "a question with no portal");
+  await plugIn(NEEDS);
+  const words = portalCard()?.textContent ?? "";
+  for (const each of ["Windows asks for permission first", "goes on working on your console", "Other programs on this PC may not find it"]) {
+    check(words.includes(each), `not said: ${each}`);
+  }
+  check(!called.includes("get_portal_ready"), "nothing is switched before the press");
+  buttonSaying("Not now", portalCard()!).click();
+  check(!portalCard(), "Not now leaves it there");
+  // Looked at again by a page, with nothing plugged in anew.
+  send("portal-plugged", false);
+  await aMoment();
+  check(!portalCard(), "asked again for the same plugging in");
+  // Out and in so fast that it was never seen to be gone.
+  await plugIn(NEEDS);
+  check(portalCard() !== null, "not asked when it was plugged in again");
+  await pullOut();
+  check(!portalCard(), "a question about a portal that is gone");
+});
+
+test("A portal that is ready, or that Omoio can't make ready, gets no question", async () => {
+  await portalWatched();
+  for (const portal of [PORTAL_READY, XBOX]) {
+    await plugIn(portal);
+    check(!portalCard(), "it is asked about");
+    await pullOut();
+  }
+});
+
+test("The question about a portal waits until the game has ended", async () => {
+  await portalWatched();
+  store.setPlaying({ title_id: "BLES00001", title: "A game", console: "ps3" } as never);
+  called.length = 0;
+  await plugIn(NEEDS);
+  check(!portalCard() && !called.includes("real_portal"), "asked or looked for during a game");
+  store.setPlaying(null);
+  await until(portalCard, "the question after the game");
+  // One that was pulled out during a game isn't asked about after it.
+  store.setPlaying({ title_id: "BLES00001", title: "A game", console: "ps3" } as never);
+  check(!portalCard(), "over a game");
+  await pullOut();
+  store.setPlaying(null);
+  await aMoment();
+  check(!portalCard(), "about a portal that is gone");
+});
+
+test("Don't ask again is for good, and Settings turns the question on again", async () => {
+  await portalWatched();
+  let kept: boolean | null = null;
+  answer("ask_about_portal", ({ ask }) => void (kept = ask));
+  await plugIn(NEEDS);
+  buttonSaying("Don't ask again", portalCard()!).click();
+  await until(() => kept === false, "that it is kept");
+  await pullOut();
+  await plugIn(NEEDS);
+  check(!portalCard(), "asked again");
+  const page = await controllersPage();
+  const rowOf = (name: string) => [...page.querySelectorAll(".setting")].find((each) => each.querySelector(".setting-k")!.textContent === name)!;
+  check(buttonSaying("Get it ready", rowOf("Your own Skylanders portal")) !== null, "it can still be got ready there");
+  const ask = () => rowOf("Ask when a portal is plugged in").querySelector<HTMLButtonElement>(".switch")!;
+  check(ask().getAttribute("aria-checked") === "false", "the switch is off");
+  ask().click();
+  await until(() => kept === true && ask().getAttribute("aria-checked") === "true", "the switch on again");
+  await pullOut();
+  await plugIn(NEEDS);
+  check(portalCard() !== null, "not asked once it is on again");
+});
+
+test("A portal made ready offers the games to it, and one press sets them", async () => {
+  await portalWatched();
+  await plugIn(NEEDS);
+  answer("get_portal_ready", () => {
+    throw "Windows didn't get a yes, so nothing was changed.";
+  });
+  buttonSaying("Get it ready", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("didn't get a yes"), "that nothing was changed");
+  answer("get_portal_ready", () => (portalHere = PORTAL_READY));
+  buttonSaying("Get it ready", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("Your portal is ready"), "that it is ready");
+  check(!called.includes("set_own_portal_games"), "the games are set before the press");
+  buttonSaying("Play them on it", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("use it now"), "that the games use it");
+  buttonSaying("Close", portalCard()!).click();
+  check(!portalCard(), "Close leaves it there");
+});
+
+test("A portal unplugged while its driver is switched is asked about when it is back", async () => {
+  await portalWatched();
+  await plugIn(NEEDS);
+  answer("get_portal_ready", () => (portalHere = { ...GONE, text: "The portal was unplugged. Plug it in and try again." }));
+  buttonSaying("Get it ready", portalCard()!).click();
+  await until(() => portalCard()?.textContent!.includes("was unplugged"), "what happened");
+  await plugIn(NEEDS);
+  check(buttonSaying("Get it ready", portalCard()!) !== null, "not offered again");
+});
+
+test("Putting Windows' driver back ends the questions", async () => {
+  await portalWatched();
+  await plugIn(PORTAL_READY);
+  const page = await controllersPage();
+  answer("put_portal_back", () => (portalHere = NEEDS));
+  buttonSaying("Put Windows' driver back", page).click();
+  await until(() => page.textContent!.includes("Omoio can switch it."), "the usual driver");
+  check(!portalCard(), "asked at once to get it ready again");
+  await pullOut();
+  await plugIn(NEEDS);
+  check(!portalCard(), "asked at the next plugging in");
+  [...page.querySelectorAll<HTMLButtonElement>(".switch")].pop()!.click();
+  await aMoment();
+});
+
+test("Big Picture asks about the portal, and Back is Not now", async () => {
+  await portalWatched();
+  answer("pads_connected", () => [PAD]);
+  answer("portal_button", () => "Guide");
+  const page = onScreen(renderBigPicture());
+  store.setGames([]);
+  store.setBigPicture({ on: true, suspended: false });
+  await until(() => page.querySelector(".nav"), "Big Picture");
+  const dialog = () => page.querySelector<HTMLElement>(".bp-dialog.open");
+  await plugIn(NEEDS);
+  await until(dialog, "the question");
+  check(!portalCard(), "the card is there too");
+  check(dialog()!.textContent!.includes("You need a mouse or keyboard for that"), "what Windows' question needs");
+  for (const label of ["Get it ready", "Not now", "Don't ask again"]) buttonSaying(label, dialog()!);
+  await pullOut();
+  check(!dialog(), "a question about a portal that is gone");
+  await plugIn(NEEDS);
+  await until(dialog, "the question again");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await until(() => !dialog(), "Back closes it");
+  store.setBigPicture({ on: false, suspended: false });
+  await aMoment();
+  check(!portalCard(), "asked again in the window");
+  // Asked in Big Picture and not answered, it is there in the window.
+  store.setBigPicture({ on: true, suspended: false });
+  await aMoment();
+  await plugIn(NEEDS);
+  await until(dialog, "the question once more");
+  store.setBigPicture({ on: false, suspended: false });
+  check(portalCard() !== null, "lost on the way to the window");
+  await pullOut();
 });
 
 const results: { name: string; failed?: string }[] = [];
