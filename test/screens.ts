@@ -6,6 +6,7 @@ import "../src/styles/bigpicture.css";
 import type { Game, Listing } from "../src/api";
 import { renderBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
+import { padScreen } from "../src/bigpicture/pad";
 import { savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail } from "../src/components/detail";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
@@ -252,6 +253,18 @@ test("Big Picture's list of players follows the pads", async () => {
   await until(() => !page.textContent!.includes("Not plugged in"), "the pad plugged in since");
 });
 
+test("Big Picture's page of a player follows the pads", async () => {
+  answer("controller_view", () => controllers({ players: [{ pad: PAD, connected: false, buttons: PLAIN, mouse: 100 }] }));
+  const { kit, show } = bigPictureKit();
+  const screen = padScreen(kit, () => "", 0);
+  const page = show(screen);
+  await until(() => page.textContent!.includes("isn't plugged in"), "the player's page");
+  answer("controller_view", () => controllers());
+  screen.padsChanged!();
+  await until(() => page.textContent!.includes("lights up"), "the pad plugged in since");
+  check(!page.textContent!.includes("Not plugged in"), "it still says the pad isn't in");
+});
+
 test("Big Picture's Home names a controller switched on since it was drawn", async () => {
   let pads: object[] = [];
   answer("pads_connected", () => pads);
@@ -388,6 +401,8 @@ test("A package being installed is still shown after its page was left", async (
   const after = onScreen((await renderHomebrew()).content);
   check(after.textContent!.includes("That package is damaged."), "the reason is lost");
   check(!buttonSaying("Install a package", after).disabled, "it can be tried again");
+  const later = onScreen((await renderHomebrew()).content);
+  check(!later.textContent!.includes("That package is damaged."), "an old reason is told again");
 });
 
 test("A notice over the library can be closed, but not the one with Stop", async () => {
