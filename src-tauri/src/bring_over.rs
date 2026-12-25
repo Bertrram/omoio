@@ -146,7 +146,7 @@ const COULDNT_READ: &str = "Omoio couldn't read this one. Another program may be
 const CHANGED: &str = "changed";
 
 /// A file of something old, as it is now.
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone)]
 struct Held {
     /// From where it is kept, such as "00000001/BLES01689/DATA.BIN".
     inside: String,
@@ -267,26 +267,39 @@ enum State {
 }
 
 /// How the old saves stand to Omoio's. With nothing in Omoio there is
-/// nothing to ask, whatever came over before.
-fn state(omoio: &dyn Omoio, saves: &OldSaves, theirs: &[Held], memory: &mut Memory) -> Result<State, String> {
+/// nothing to ask, whatever came over before. A part other games can have too
+/// (`OldSaves::shared`) is new where Omoio lacks it, and where Omoio has
+/// another it stays out, which is what the second says.
+fn state(omoio: &dyn Omoio, saves: &OldSaves, theirs: &[Held], memory: &mut Memory) -> Result<(State, bool), String> {
     let ours = files(&each(&omoio.saved(saves)))?;
     if ours.is_empty() {
-        return Ok(State::New);
+        return Ok((State::New, false));
     }
     let kind = format!("save:{}", saves.id);
     let print = fingerprint(theirs)?;
+    let is_shared = |file: &Held| saves.shared.is_some_and(|part| file.inside.split('/').next() == Some(part));
+    let (shared, own): (Vec<Held>, Vec<Held>) = theirs.iter().cloned().partition(|file| is_shared(file));
+    let lacks = |part: bool| !ours.iter().any(|file| is_shared(file) == part);
     // One that is changed on its way in is there as it was changed.
-    let there = has_them(theirs, &ours)
+    let there = has_them(&own, &ours)
         || match Staged::saves(omoio, saves)? {
             Some((_staged, folders)) => has_them(&files(&each(&folders))?, &ours),
             None => false,
         };
-    if !there {
+    if !there && !lacks(false) {
         let ours = newest(&ours);
-        return Ok(if memory.has(&kind, &print) { State::Before(ours) } else { State::Both(ours) });
+        return Ok((if memory.has(&kind, &print) { State::Before(ours) } else { State::Both(ours) }, false));
+    }
+    let shared_there = has_them(&shared, &ours);
+    let another = !shared_there && !lacks(true);
+    if !there || (!shared_there && !another) {
+        return Ok((State::New, another));
+    }
+    if another {
+        return Ok((State::Here, !memory.has(&kind, &print)));
     }
     memory.add(&kind, &print);
-    Ok(State::Here)
+    Ok((State::Here, false))
 }
 
 /// The trophies unlocked in Omoio's own set. A set RPCS3 made with none is
@@ -447,7 +460,7 @@ fn look(
         let name = title.or_else(|| saves.name.clone()).unwrap_or_else(|| saves.id.clone());
         let key = format!("save:{}:{}", saves.console.short(), saves.id);
         let looked = files(&each(&saves.theirs)).and_then(|theirs| Ok((state(omoio, &saves, &theirs, &mut memory)?, theirs)));
-        let (state, theirs) = match looked {
+        let ((state, another), theirs) = match looked {
             Ok(looked) => looked,
             Err(why) => {
                 crate::omoio_log::line(&format!("Bring over: couldn't read a save: {why}"));
@@ -455,6 +468,11 @@ fn look(
                 continue;
             }
         };
+        if another {
+            card.left.push(format!(
+                "What {name} keeps beside its save, such as pictures or levels. Omoio already has some for this game, and that stays."
+            ));
+        }
         // Another old copy can have the very same.
         let twin = |item: &Item| match &item.thing {
             Thing::Saves(other) => item.key == key && files(&each(&other.theirs)).is_ok_and(|held| has_them(&theirs, &held)),
@@ -561,7 +579,7 @@ fn look(
     card.problems.extend(drives.iter().map(|drive| {
         format!("Some of your games are on drive {drive}, which isn't connected. Connect it, then look again.")
     }));
-    card.left = holds.left;
+    card.left.extend(holds.left);
     (card.stays, card.users, card.user) = (holds.stays, holds.users, holds.user);
     Ok(card)
 }
@@ -677,7 +695,7 @@ fn bring_saves(omoio: &dyn Omoio, library: &Library, item: &Item, saves: &OldSav
     // Whatever went wrong, a save that changed meanwhile is the reason to give.
     let failed = |why: String| if same_still().is_err() { CHANGED.to_string() } else { logged(why) };
 
-    let state = state(omoio, saves, &before, memory).map_err(logged)?;
+    let (state, _) = state(omoio, saves, &before, memory).map_err(logged)?;
     if state == State::Here {
         return Ok(Saved::Nothing);
     }
@@ -685,7 +703,9 @@ fn bring_saves(omoio: &dyn Omoio, library: &Library, item: &Item, saves: &OldSav
     let folders = staged.as_ref().map_or(&saves.theirs, |(_, folders)| folders);
     let done = if state == State::New {
         let place = |folder: &SaveFolder| Some((omoio.save_folder(saves, &folder.kept_as)?, folder.saves.clone()));
-        let places: Option<Vec<_>> = folders.iter().map(place).collect();
+        let now = omoio.saved(saves);
+        let lacks = |folder: &&SaveFolder| saves.shared.is_none() || !now.iter().any(|ours| ours.kept_as == folder.kept_as);
+        let places: Option<Vec<_>> = folders.iter().filter(lacks).map(place).collect();
         let into = places.ok_or_else(|| logged("a save has no place in Omoio's emulator".to_string()))?;
         let pairs: Vec<(PathBuf, PathBuf)> = into
             .into_iter()
@@ -1246,6 +1266,9 @@ mod tests {
         }
 
         fn saved(&self, saves: &OldSaves) -> Vec<SaveFolder> {
+            if let (Console::N3ds, Some(game)) = (saves.console, &saves.game) {
+                return azahar::saves::folders(&self.0.join("azahar"), &saves.id, game);
+            }
             let part = |path: PathBuf| SaveFolder {
                 kept_as: path.file_name().unwrap().to_string_lossy().into_owned(),
                 saves: inside(&path),
@@ -1255,6 +1278,9 @@ mod tests {
         }
 
         fn save_folder(&self, saves: &OldSaves, kept_as: &str) -> Option<PathBuf> {
+            if let (Console::N3ds, Some(game)) = (saves.console, &saves.game) {
+                return azahar::saves::folder(&self.0.join("azahar"), &saves.id, game, kept_as);
+            }
             Some(self.place(saves).join(kept_as))
         }
 
@@ -1606,6 +1632,47 @@ mod tests {
         assert_eq!(std::fs::read(saved).unwrap()[0x1000], 2, "the one saved last is played on with");
         assert_eq!(here.copies("GZLP").len(), 1);
         assert!(look_at(&here, &old).1.iter().all(|item| item.both), "nothing is new the second time");
+    }
+
+    /// As Pokémon X and Y do, and as the made up programs do.
+    #[test]
+    fn a_3ds_game_that_shares_its_extra_data_still_gets_its_save() {
+        let at = Folder::new("bring-shared");
+        let here = Here::new(&at);
+        let zeros = "0".repeat(32);
+        let card = format!("sdmc/Nintendo 3DS/{zeros}/{zeros}");
+        let old_title = |low: &str| format!("Azahar/{card}/title/00040000/{low}");
+        for (low, id) in [("00001234", 0x0004_0000_0000_1234), ("00005678", 0x0004_0000_0000_5678)] {
+            at.file(&format!("{}/content/00000000.app", old_title(low)), &crate::core::ctr::tests::program(id));
+            at.file(&format!("{}/data/00000001/save.bin", old_title(low)), low.as_bytes());
+        }
+        at.file(&format!("Azahar/{card}/extdata/00000000/000002a5/user/photo"), b"theirs");
+        let old = [azahar::old::picked(&at.0.join("Azahar"), None).unwrap().unwrap()];
+        let own = here.0.join("azahar").join(&card);
+        let photo = own.join("extdata/00000000/000002a5/user/photo");
+        let second = own.join("title/00040000/00005678");
+        let came = |brought: Brought| (brought.saves, brought.kept, brought.failed.len());
+
+        assert_eq!(came(bring_all(&at, &here, &old, false)), (2, 0, 0));
+        assert_eq!(std::fs::read(second.join("data/00000001/save.bin")).unwrap(), b"00005678");
+        assert_eq!(std::fs::read(&photo).unwrap(), b"theirs");
+        assert!(look_at(&here, &old).1.is_empty(), "nothing is new the second time");
+
+        // As after a save that came while the game's file was away.
+        std::fs::remove_dir_all(own.join("extdata")).unwrap();
+        assert!(look_at(&here, &old).0[0].saves.iter().all(|row| row.ours.is_none()));
+        assert_eq!(came(bring_all(&at, &here, &old, false)), (1, 0, 0));
+        assert_eq!(std::fs::read(&photo).unwrap(), b"theirs");
+
+        // Only the first is played in Omoio.
+        std::fs::remove_dir_all(&second).unwrap();
+        std::fs::write(&photo, "played on").unwrap();
+        let (cards, _) = look_at(&here, &old);
+        assert!(cards[0].saves.len() == 1 && cards[0].saves[0].ours.is_none());
+        assert_eq!(cards[0].left.iter().filter(|said| said.contains("keeps beside its save")).count(), 1);
+        assert_eq!(came(bring_all(&at, &here, &old, false)), (1, 0, 0));
+        assert_eq!(std::fs::read(second.join("data/00000001/save.bin")).unwrap(), b"00005678");
+        assert_eq!(std::fs::read(&photo).unwrap(), b"played on", "Omoio's own stays");
     }
 
     /// Cemu's needs its account put right on the way into the list too.

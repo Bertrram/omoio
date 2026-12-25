@@ -245,7 +245,8 @@ pub fn look(old: &OldCopy, library: &[PathBuf], cancel: &AtomicBool) -> Result<H
         let (file, name) = known.get(&id).cloned().unwrap_or_default();
         let theirs = saves::folders_on(&card, &id, &file);
         if !theirs.is_empty() {
-            holds.saves.push(OldSaves { console: Console::N3ds, id, name, theirs, game: Some(file), ..OldSaves::default() });
+            let shared = Some(saves::EXTRA_DATA);
+            holds.saves.push(OldSaves { console: Console::N3ds, id, name, theirs, shared, game: Some(file), ..OldSaves::default() });
         }
     }
 

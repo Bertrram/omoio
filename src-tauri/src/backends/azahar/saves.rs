@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 const SAVE: &str = "save";
 /// What the game's save is called in its title's folder.
 const DATA: &str = "data";
-const EXTRA_DATA: &str = "extra data";
+/// Two games can name the same, as Pokémon X and Y do.
+pub(super) const EXTRA_DATA: &str = "extra data";
 
 /// The console's part of the SD card in `sdmc`.
 pub(super) fn card(sdmc: &Path) -> PathBuf {

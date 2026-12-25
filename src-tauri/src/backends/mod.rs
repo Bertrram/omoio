@@ -832,6 +832,9 @@ pub struct OldSaves {
     pub name: Option<String>,
     /// `kept_as` is what Omoio's own emulator keeps them under.
     pub theirs: Vec<SaveFolder>,
+    /// What a part that other games can have too is kept as. Omoio having
+    /// that alone doesn't mean it has a save of this game.
+    pub shared: Option<&'static str>,
     /// The game's own file, for an emulator that has to read there which
     /// saves are its.
     pub game: Option<PathBuf>,
