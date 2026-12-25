@@ -639,6 +639,24 @@ fn put_file(
     Ok((names?, true))
 }
 
+/// The figures of every run with figures of its own, and whether each is of
+/// the one on now in the running game, for the villains in its traps.
+pub fn figures_of_runs(app: &AppHandle) -> Vec<(PathBuf, bool)> {
+    let title_id = app.state::<Session>().playing().map(|playing| playing.title_id);
+    dir(app).map(|runs| figures_in(&runs, title_id.as_deref())).unwrap_or_default()
+}
+
+fn figures_in(runs: &Path, title_id: Option<&str>) -> Vec<(PathBuf, bool)> {
+    let _held = hold(&FILES);
+    let mut found = Vec::new();
+    for run in all(runs) {
+        let on = title_id.is_some() && run.on_in.as_deref() == title_id;
+        let files = std::fs::read_dir(runs.join(&run.id).join("figures")).into_iter().flatten().flatten();
+        found.extend(files.map(|file| (file.path(), on)));
+    }
+    found
+}
+
 /// The file a new Skylander of a run is made into.
 fn new_file(folder: &Path, id: u16) -> Result<PathBuf, String> {
     let file = figure_file(folder, id);
@@ -1119,6 +1137,24 @@ mod tests {
         *hold(&ASKED) = None;
     }
     use crate::core::runs::{Falls, Players};
+
+    #[test]
+    fn a_runs_figures_say_whether_it_is_on_in_the_game_played() {
+        let runs = Folder::new("figures-of");
+        for (id, on_in) in [("1000", Some("WIIU-TT")), ("2000", None)] {
+            save(&runs.0, &Run { on_in: on_in.map(str::to_string), ..run(id, Mode::Surprise, None) }).unwrap();
+            std::fs::create_dir_all(runs.0.join(id).join("figures")).unwrap();
+            std::fs::write(runs.0.join(id).join("figures").join("211 300b Aqua Axe.sky"), "x").unwrap();
+        }
+        let on = |title: Option<&str>| {
+            let mut found: Vec<_> = figures_in(&runs.0, title).into_iter().map(|(file, on)| (file.starts_with(runs.0.join("1000")), on)).collect();
+            found.sort_unstable();
+            found
+        };
+        assert_eq!(on(Some("WIIU-TT")), [(false, false), (true, true)]);
+        assert_eq!(on(Some("BLES01689")), [(false, false), (true, false)]);
+        assert_eq!(on(None), [(false, false), (true, false)]);
+    }
 
     /// A folder of its own for one test, gone when the test is.
     struct Folder(PathBuf);
