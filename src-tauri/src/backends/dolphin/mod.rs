@@ -242,18 +242,24 @@ fn language_args(console: Console, game_language: Option<&str>) -> Vec<String> {
 /// The real portal's USB id as Dolphin lists a device to pass through.
 const REAL_PORTAL: &str = "1430:0150";
 
-/// Dolphin's arguments that let a game have the real portal, beside any
-/// device the user passes through already: `[USBPassthrough] Devices`,
+/// Dolphin's arguments that let a Skylanders game have the real portal, or
+/// keep it out where Omoio's is used, since Dolphin would hand it both. Any
+/// other device the user passes through stays: `[USBPassthrough] Devices`,
 /// vendor and product ids in hex with commas between (MAIN_USB_PASSTHROUGH_
 /// DEVICES, Core/Config/MainSettings.cpp line 590; `FromString`,
 /// Core/IOS/USB/USBUtils.cpp lines 76 to 97, Dolphin 2609a, read 22 December
 /// 2026). For this run alone, as `controllers::gamecube_ports_off` says, so
 /// the user's own list never changes.
-fn own_portal_args(dolphin_ini: &str) -> Vec<String> {
+fn own_portal_args(dolphin_ini: &str, own: bool) -> Vec<String> {
     let listed = ini::get(dolphin_ini, "USBPassthrough", "Devices").unwrap_or_default();
     let mut devices: Vec<&str> = listed.split(',').map(str::trim).filter(|device| !device.is_empty()).collect();
-    if !devices.contains(&REAL_PORTAL) {
+    if devices.contains(&REAL_PORTAL) == own {
+        return Vec::new();
+    }
+    if own {
         devices.push(REAL_PORTAL);
+    } else {
+        devices.retain(|device| *device != REAL_PORTAL);
     }
     vec!["--config".to_string(), format!("Dolphin.USBPassthrough.Devices={}", devices.join(","))]
 }
@@ -765,8 +771,8 @@ impl super::EmulatorBackend for Dolphin {
             // that can't be read counts as Dolphin's defaults.
             let dolphin_ini = ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
             command.args(controllers::gamecube_ports_off(&dolphin_ini));
-            if crate::own_portal::picked(app, &game.title_id) {
-                command.args(own_portal_args(&dolphin_ini));
+            if crate::core::figures::is_skylanders(&game.title) {
+                command.args(own_portal_args(&dolphin_ini, crate::own_portal::picked(app, &game.title_id)));
             }
         }
         // Served only with a friend in the game (`prepare`).
@@ -932,11 +938,16 @@ mod tests {
     }
 
     #[test]
-    fn the_real_portal_joins_the_devices_dolphin_passes_through() {
-        let args = |ini: &str| own_portal_args(ini).pop().unwrap();
-        assert_eq!(args(""), "Dolphin.USBPassthrough.Devices=1430:0150");
-        let others = args("[USBPassthrough]\r\nDevices = 057e:0306, 1430:0150\r\n");
-        assert_eq!(others, "Dolphin.USBPassthrough.Devices=057e:0306,1430:0150");
+    fn the_real_portal_is_passed_through_only_where_it_is_played_on() {
+        let args = |ini: &str, own| own_portal_args(ini, own).pop();
+        let listed = "[USBPassthrough]\r\nDevices = 057e:0306, 1430:0150\r\n";
+        let without = "[USBPassthrough]\r\nDevices = 057e:0306\r\n";
+        assert_eq!(args("", true).as_deref(), Some("Dolphin.USBPassthrough.Devices=1430:0150"));
+        assert_eq!(args(without, true).as_deref(), Some("Dolphin.USBPassthrough.Devices=057e:0306,1430:0150"));
+        assert_eq!(args(listed, true), None, "it is there already");
+        // Omoio's portal is played on, so the game gets that one alone.
+        assert_eq!(args(listed, false).as_deref(), Some("Dolphin.USBPassthrough.Devices=057e:0306"));
+        assert_eq!(args(without, false), None);
     }
 
     #[test]

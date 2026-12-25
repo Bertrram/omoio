@@ -1,5 +1,10 @@
 fn main() {
     tauri_build::build();
+    // Windows looks for the app's own DLLs in System32 only (0x800,
+    // LOAD_LIBRARY_SEARCH_SYSTEM32), never beside omoio.exe. Any program of
+    // the player's can put a file there, and Omoio starts itself as
+    // administrator to change a portal's driver (real_portal.rs).
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     // The app gets a manifest that asks for the current common controls, and
     // an example with a window doesn't start without the same.
     println!("cargo:rustc-link-arg-examples=/MANIFEST:EMBED");

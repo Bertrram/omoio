@@ -175,6 +175,19 @@ fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends::EmulatorBa
     Ok(())
 }
 
+/// Why a portal's driver can't be changed now, if it can't. Windows takes the
+/// portal away for a moment, from a game or an emulator that is using it.
+pub fn portal_in_use(app: &AppHandle) -> Option<String> {
+    if app.state::<Session>().playing().is_some() {
+        return Some("Close the game first. It may be using the portal.".to_string());
+    }
+    if matches!(STARTING_OR_MOVING_SAVES.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+        return Some("Omoio is starting a game or copying saves. Try again when that is done.".to_string());
+    }
+    let open = crate::backends::all().iter().find(|backend| backend.is_running(app))?;
+    Some(format!("Close {} first. It may be using the portal.", open.name()))
+}
+
 /// Why Omoio can't restart to update itself now, if it can't: the installer
 /// ends it at once, whatever it is in the middle of, which can leave an
 /// emulator half replaced.
@@ -185,6 +198,9 @@ pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option
     }
     if crate::coop::is_on(&app) {
         return Some("You are playing with a friend. Restart when you are done.".to_string());
+    }
+    if crate::real_portal::is_changing() {
+        return Some("Omoio is changing your portal's driver. Restart when that is done.".to_string());
     }
     // The installer ends Omoio without its window ever being closed.
     crate::window_place::keep(&app);
@@ -1268,7 +1284,8 @@ pub struct LaunchWarning {
 }
 
 /// Why the game would end another one left open, start with part of it gone,
-/// or with nobody answering player 1, asked before Play so the person can put it right, or
+/// with another portal than it is set to, or with nobody answering player 1,
+/// asked before Play so the person can put it right, or
 /// start it anyway. `None` when all is well. Off the window's thread, since
 /// the game may be on a drive that has to wake up.
 #[tauri::command(async)]
@@ -1314,6 +1331,12 @@ fn with_left_open(emulator: Option<&str>, other: Option<LaunchWarning>) -> Optio
 fn other_warning(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> Option<LaunchWarning> {
     if let Some(text) = backend.missing_file(game) {
         return Some(LaunchWarning { title: "Part of the game is missing", text });
+    }
+    if backend.features().portal && crate::core::figures::is_skylanders(&game.title) {
+        let own = crate::own_portal::picked(app, &game.title_id);
+        if let Some((title, text)) = crate::real_portal::start_warning(game.console, own) {
+            return Some(LaunchWarning { title, text });
+        }
     }
     // Player 1 is then the one controller Omoio plays for both.
     if crate::coop::takes_turns(app, &game.title_id) {
@@ -1431,6 +1454,10 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     let backend = crate::backends::for_console(game.console)
         .ok_or("Omoio can't start games for this console yet.")?;
     app.state::<InstallState>().can_start(backend)?;
+
+    if crate::real_portal::is_changing() {
+        return Err("Omoio is changing your portal's driver. Try again when that is done.".to_string());
+    }
 
     // The emulator may be busy making a copy of a game to read figure
     // pictures from.

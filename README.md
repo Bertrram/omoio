@@ -583,6 +583,25 @@ minutes. A long code, sent in a private chat, doesn't use it. The
 </details>
 
 <details>
+<summary>Can I use my own Portal of Power?</summary>
+<br>
+
+Omoio can get one for PlayStation, Wii or Wii U ready, but nobody has tried it
+with a real portal yet. An Xbox portal won't work. Plug it in, press **Get it
+ready** and say yes to Windows. That switches the portal to a driver that comes
+with Windows. Then set **Portal** to **My own portal** in the game's settings.
+Trap Team only takes its own, the Traptanium Portal, and SWAP Force doesn't take
+the ones from Spyro's Adventure and Giants.
+
+Other programs may not find the portal while it is on that driver. **Put Windows'
+driver back** on the Controllers page undoes it, so press that before you remove
+Omoio. Without Omoio, open Windows' Device Manager, find the portal under
+**Universal Serial Bus devices**, choose **Uninstall device**, then unplug the
+portal and plug it in again.
+
+</details>
+
+<details>
 <summary>Where are my saves?</summary>
 <br>
 

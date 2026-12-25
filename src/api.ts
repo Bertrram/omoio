@@ -479,7 +479,41 @@ export interface Picture {
 }
 
 /// The one setting that is Omoio's own rather than the emulator's.
-const OWN_PORTAL = "Controls\nPortal";
+export const OWN_PORTAL = "Controls\nPortal";
+
+/// The player's own Portal of Power (real_portal.rs).
+export interface RealPortal {
+  state: "not-plugged-in" | "needs-getting-ready" | "ready" | "not-all-ready" | "replug" | "wrong-kind" | "game-runs";
+  /// The state in a few words, and what to know about it.
+  short: string;
+  text: string;
+  /// What the button beside it does.
+  can: "get-ready" | "put-back" | null;
+}
+
+export function realPortal(): Promise<RealPortal> {
+  return invoke("real_portal");
+}
+
+/// Switches it to the driver games need. Windows asks for permission first,
+/// and why nothing was changed comes back in words for the player.
+export function getPortalReady(): Promise<RealPortal> {
+  return invoke("get_portal_ready");
+}
+
+/// Gives it Windows' usual driver back, asked for in the same way.
+export function putPortalBack(): Promise<RealPortal> {
+  return invoke("put_portal_back");
+}
+
+/// Windows got its yes, and the driver is being switched.
+export function onPortalSwitching(handler: () => void): Promise<UnlistenFn> {
+  return listen("portal-switching", () => handler());
+}
+
+export function portalNotNow(): Promise<void> {
+  return invoke("portal_not_now");
+}
 
 /// Whether the emulator's own settings are still to come. RPCS3 has none to
 /// offer until it has run once.
@@ -565,6 +599,8 @@ export interface Settings {
   hide_menu_from_capture: boolean;
   /// The toys whose first-time guide has been shown.
   toy_guides_seen: Toy[];
+  /// Whether Omoio stays quiet about a real portal that needs getting ready.
+  portal_not_now: boolean;
   /// Skylanders among the places at the top, once one has been played.
   show_skylanders: boolean;
   keep_sessions: number;

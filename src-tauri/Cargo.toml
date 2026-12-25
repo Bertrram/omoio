@@ -34,7 +34,9 @@ sysinfo = "0.39"
 # ShellExecuteEx find and install the Visual C++ runtime the emulators need,
 # and WinTrust checks Microsoft signed it. See vc_runtime.rs. The same two,
 # with the device functions and DeviceIoControl, find, ask and install the
-# driver a friend's controller needs in a PS3 game. See pad_driver.rs. Raw
+# driver a friend's controller needs in a PS3 game. See pad_driver.rs. The
+# device functions and properties also say which driver a real portal has and
+# change it. See real_portal.rs. Raw
 # Input reads the keyboard and mouse while Cemu is in
 # front, for the pad Omoio plays it through. See raw_input.rs. The event log
 # says what Windows wrote down about an emulator that ended on its own. See
@@ -50,6 +52,7 @@ windows = { version = "0.62", features = [
     "Graphics_DirectX_Direct3D11",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_Properties",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
@@ -83,6 +86,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Power",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_System_WinRT_Direct3D11",
