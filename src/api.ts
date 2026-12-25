@@ -69,7 +69,7 @@ export interface Game {
   /// The version the emulator runs, read from its own files, so an update
   /// put in outside Omoio counts. The one patches are matched against.
   running_version: string | null;
-  /// How long it has been played in Omoio, and when it was last, in Unix
+  /// How long it has been played, and when it was last in Omoio, in Unix
   /// seconds. 0 for never.
   played_seconds: number;
   last_played: number;

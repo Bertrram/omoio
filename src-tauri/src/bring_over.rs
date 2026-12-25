@@ -464,7 +464,7 @@ fn look(
             _ => (None, false),
         };
         let (bytes, changed) = (theirs.iter().map(|file| file.bytes).sum(), newest(&theirs));
-        let row = Row { id: 0, key, name, place: saves.place, bytes, changed, ours, before };
+        let row = Row { id: 0, key, name, place: saves.place, bytes, changed, ours, before, ..Row::default() };
         offer(items, &mut card.saves, row, changed, Thing::Saves(saves));
     }
 
