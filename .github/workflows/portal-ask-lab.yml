@@ -71,7 +71,7 @@ jobs:
           }
           Told 'plugged in for the first time' 'true needs-getting-ready' { In }
           Told 'pulled out, in again and out' 'false not-plugged-in, true needs-getting-ready, false not-plugged-in' { Out; Start-Sleep 6; In; Start-Sleep 12; Out }
-          Told 'out and in again at once' 'true needs-getting-ready, true needs-getting-ready' { In; Start-Sleep 12; Out; In }
+          Told 'out and in again at once' 'true needs-getting-ready, false not-plugged-in, true needs-getting-ready' { In; Start-Sleep 12; Out; In }
           .\omoio.exe --portal-get-ready
           Start-Sleep 3
           Told 'ready, out and in again in the same port' 'false not-plugged-in, true ready' { Out; Start-Sleep 6; In }
