@@ -19,6 +19,9 @@ export interface FriendAround {
   menuFace(): string;
   /// Starts the game with every question that comes before it.
   start(game: Game): void;
+  /// Stops the game and starts it again with a place for a friend, once
+  /// asked.
+  restart(game: Game): void;
   resume(): void;
 }
 
@@ -48,7 +51,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
   };
   const said = () => (s.problemSaid() ? [line(s.problemSaid(), "bp-fr-said")] : []);
   const waits = () => (s.waitsSaid() ? [line(s.waitsSaid(), "bp-fr-said")] : []);
-  const cancel = () => button("cancel", t("Cancel"), s.cancel);
+  const cancel = () => button("cancel", t("Cancel"), () => (s.isComingBack() ? s.notNow() : s.cancel()));
   const copy = (code: string) => {
     const made = button(
       "copy",
@@ -152,13 +155,30 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     }
     if (plan.driver && plan.driver.state !== "ready") return driver();
     if (!plan.seat) return [working(t("Looking at the controllers"))];
+    const gone = s.isAway() ? [...(s.problem() ? [line(s.problem()!.text, "bp-fr-lead")] : []), line(w.canAsk(s.session()))] : [];
+    if (plan.restarts) {
+      // Asked before the game goes, since the code comes over it.
+      if (s.ownName() === null) {
+        first = "name:A";
+        return [...said(), nameBoard(async () => void (s.typed.name.trim() && (await s.keepName(s.typed.name))))];
+      }
+      first = "friend:restart";
+      return [
+        ...gone,
+        line(plan.seat.plays_with, "bp-fr-lead"),
+        line(w.RESTART_WHY),
+        ...said(),
+        actions(button("restart", w.restartAsk("").confirm, () => around.restart(game), "primary"), button("resume", t("Back to the game"), around.resume), change),
+      ];
+    }
     first = "friend:invite";
     return [
+      ...gone,
       line(plan.seat.plays_with, "bp-fr-lead"),
       ...(plan.way === "two" && s.hasSecondPad() ? [line(w.SECOND_PAD)] : []),
       ...(plan.driver ? [line(w.DRIVER.heard)] : []),
       ...said(),
-      actions(button("invite", t("Invite a friend"), () => s.invite(), "primary"), change),
+      actions(button("invite", w.INVITE, () => s.invite(), "primary"), change),
     ];
   };
 
@@ -198,6 +218,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     const home = s.hostingNow()?.place === "home";
     const place = button("place", home ? w.ELSEWHERE : w.HOME, () => s.inviteOver(home ? "elsewhere" : "home"));
     const note = now.codeNote ? [line(now.codeNote, "bp-fr-said")] : [];
+    const { playing } = store.get();
     first = "friend:copy";
     if (s.isLong(now.code)) {
       return [
@@ -217,7 +238,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
       ...said(),
       code,
       line(w.SHORT_NOTE),
-      actions(copy(now.code), button("long", w.CAN.long, () => s.invite("long")), place, cancel()),
+      actions(copy(now.code), playing ? button("resume", t("Back to the game"), around.resume) : null, button("long", w.CAN.long, () => s.invite("long")), place, cancel()),
       line(`${home ? w.HOME_ON : ""} ${w.SERVER_NOTE} ${w.BETA_NOTE}`.trim(), "bp-fr-line quiet"),
     ];
   };
@@ -373,7 +394,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
   };
 
   const HOST_AT: Record<s.HostStep, number> = { way: 0, seat: 1, invite: 2, "let-in": 3, pads: 4, playing: 5 };
-  const FRIEND_AT: Record<s.FriendStep, number> = { code: 0, joining: 0, waiting: 1, connecting: 1, ready: 2, playing: 3, after: 3 };
+  const FRIEND_AT: Record<s.FriendStep, number> = { away: 3, code: 0, joining: 0, waiting: 1, connecting: 1, ready: 2, playing: 3, after: 3 };
 
   let asked = "";
   /// Something else is asked for now, so the highlight goes there. Among the
@@ -405,8 +426,8 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
 
     if (joining) {
       const step = s.friendStep();
-      if (step !== "after") page.append(chips(JOINING, FRIEND_AT[step]));
-      if (now.title) page.append(line(w.wayLine(now)));
+      if (step !== "after" && step !== "away") page.append(chips(JOINING, FRIEND_AT[step]));
+      if (now.title && step !== "away") page.append(line(w.wayLine(now)));
       if (step === "after") {
         first = "friend:close";
         page.append(
@@ -414,6 +435,18 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
           ...(s.problem() ? [line(s.problem()!.text)] : []),
           ...waits(),
           actions(button("close", w.JOIN, s.closeVisit, "primary")),
+        );
+      } else if (step === "away") {
+        const [lead, about] = w.awayLines(now);
+        const problem = s.problem();
+        first = "friend:again";
+        page.append(
+          line(lead, "bp-fr-lead"),
+          ...(problem ? [line(problem.text, "bp-fr-said")] : []),
+          line(about),
+          ...said(),
+          ...waits(),
+          actions(button("again", w.JOIN_AGAIN, s.joinAgain, "primary"), button("other", w.OTHER_CODE, s.leave)),
         );
       } else if (step === "code") page.append(...waits(), ...code());
       else if (step === "joining") page.append(working(t("Joining")), actions(cancel()));

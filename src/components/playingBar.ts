@@ -17,7 +17,7 @@ import { friendAsked } from "../bigpicture/bigPicture";
 import { icon, MARK } from "./icons";
 import { capFace } from "./padArt";
 import * as friend from "../coop/session";
-import { buttonLine, friendName, INVITE_AGAIN, lineWords, sessionLine, turnWords } from "../coop/words";
+import { buttonLine, friendName, INVITE, lineWords, sessionLine, turnWords } from "../coop/words";
 import { store } from "../state";
 import { t } from "../language";
 
@@ -159,18 +159,19 @@ function followFriend(bar: HTMLElement, playing: Playing): void {
 
     const inviting = friend.isInviting();
     const gone = on || inviting ? "" : friend.goneSaid();
-    card.classList.toggle("gone", !on && !inviting && !friend.canComeBack());
+    card.classList.toggle("gone", !on && !inviting && !friend.canInvite());
     card.classList.toggle("solid", now.step === "asked");
     dot.classList.toggle("gone", !on);
     dot.className = `friend-dot ${now.step === "waiting" ? "lost" : (now.line ?? "good")}${on ? "" : " gone"}`;
-    name.textContent = on ? friendName(now) : inviting ? buttonLine(now) : INVITE_AGAIN;
+    name.textContent = on ? friendName(now) : inviting ? buttonLine(now) : INVITE;
     const words = on ? `${sessionLine(now, friend.secondsLeft())}. ${lineWords(now)}.` : inviting ? `${sessionLine(now)}.` : gone;
     card.title = words;
-    card.setAttribute("aria-label", on ? `${friendName(now)}. ${words}` : inviting ? words : `${gone} ${INVITE_AGAIN}`.trim());
+    card.setAttribute("aria-label", on ? `${friendName(now)}. ${words}` : inviting ? words : `${gone} ${INVITE}`.trim());
     // The desktop's screen for it is behind the game, so Big Picture's is
     // where another code is made and seen.
     card.onclick = () => {
-      if (on) return void coopCard(true).catch((err) => failed(err, t("Couldn't open this.")));
+      // The code, or who asks to come in, is over the game too.
+      if (on || (inviting && now.code) || now.step === "asked") return void coopCard(true).catch((err) => failed(err, t("Couldn't open this.")));
       const game = store.get().games?.find((each) => each.title_id === playing.title_id);
       if (game) void friendAsked(game);
     };

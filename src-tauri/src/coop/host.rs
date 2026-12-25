@@ -565,8 +565,11 @@ impl<P: Parts> Host<P> {
             // On its way since before they were let in again.
             Heard::Rests | Heard::Again if !linked.ever => {}
             Heard::Rests | Heard::Again if linked.keeps && matches!(self.game, Game::On { .. }) => {
-                let went = if self.state.step == Step::Waiting { "is gone" } else { "left" };
-                let text = format!("{} {went}. The game goes on.", linked.name);
+                let text = if self.state.step == Step::Waiting {
+                    format!("{} is gone. The game goes on.", linked.name)
+                } else {
+                    format!("{} left. The game goes on.", linked.name)
+                };
                 self.rest(text, now);
             }
             Heard::Rests | Heard::Again => self.left(),

@@ -234,6 +234,7 @@ export function stripSays(was: CoopState, now: CoopState, left: number | undefin
       : { text: waitingFor(now) + secondsLeft(left), stays: true };
   }
   if (now.step === "asked") return { text: t("{name} wants to join. Press [button].", { name }), stays: true };
+  if (now.step === "inviting" && now.code && now.code !== was.code && !now.code.includes("omoio1-")) return { text: t("Code for your friend: {code}", { code: now.code }), stays: false };
   if (now.step !== "playing") return now.problem && now.problem.text !== was.problem?.text ? { text: saidAs(now.problem.text, "person"), stays: false } : null;
   if (now.problem && now.problem.text !== was.problem?.text) return { text: saidAs(now.problem.text, "person"), stays: false };
   if (was.step === "waiting") return { text: t("{name} is back.", { name }), stays: false };
@@ -272,6 +273,8 @@ export function sessionLine(state: CoopState, left?: number): string {
       return t("{name} is ready", { name });
     case "waiting":
       return waitingFor(state) + secondsLeft(left);
+    case "away":
+      return state.side === "host" ? t("{name} is gone for now", { name }) : awayLines(state)[0];
     case "ending":
       return state.name ? t("Saying goodbye to {name}", { name: state.name }) : t("Saying goodbye to your friend");
     case "playing":
@@ -283,13 +286,44 @@ export function sessionLine(state: CoopState, left?: number): string {
 /// The same on the button over the running game, which has room for a few
 /// words.
 export function buttonLine(state: CoopState): string {
-  if (state.step === "inviting") return state.code ? t("Code is out") : GETTING_CODE;
+  if (state.step === "inviting") return !state.code ? GETTING_CODE : state.code.includes("omoio1-") ? t("Code is out") : state.code;
   if (state.step === "asked") return t("{name} wants to join", { name: friendName(state) });
   if (state.step === "connecting") return t("Connecting");
   return friendName(state);
 }
 
-export const INVITE_AGAIN = t("Invite again");
+/// Wherever a friend is asked into a game that runs.
+export const INVITE = t("Invite a player");
+export const JOIN_AGAIN = t("Join again");
+/// Gives up the way back, for a code to somewhere else.
+export const OTHER_CODE = t("Type another code");
+
+/// Before the game stops and starts again with a place for a friend.
+export function restartAsk(title: string): { title: string; text: string; confirm: string } {
+  return {
+    title: t("Restart {title}?", { title }),
+    text: t("Everything since you last saved in the game is lost. Then you get a code for your friend."),
+    confirm: t("Restart the game"),
+  };
+}
+
+export const RESTART_WHY = t("This game gives out its controllers when it starts, so it has to restart before a friend can join. Save in the game first.");
+
+/// On the host, for a friend who has gone and can ask to come back.
+export function canAsk(state: CoopState): string {
+  return state.name
+    ? t("{name} can ask to join again while the game runs. Inviting someone else ends that.", { name: state.name })
+    : t("Your friend can ask to join again while the game runs. Inviting someone else ends that.");
+}
+
+/// On the friend's PC, for a game they can come back into.
+export function awayLines(state: CoopState): string[] {
+  return [
+    state.name ? t("You are out of {name}'s game.", { name: state.name }) : t("You are out of your friend's game."),
+    t("You can join again without a new code while the game runs. Your friend lets you in."),
+  ];
+}
+
 export const CANCEL_INVITE = t("Cancel the invite");
 
 // ---- afterwards ----

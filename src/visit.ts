@@ -11,7 +11,7 @@ import { figureMenu, HOME_FIRST, MENU, NONE, type FigureMenu, type Figures } fro
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
 import type { Duel, FromHost, ToPage } from "./coop/types";
-import { after, barWords, cardLines, delayWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
+import { after, barWords, cardLines, delayWords, leaveWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
 import { node } from "./menu/dom";
 import { t } from "./language";
 
@@ -55,6 +55,8 @@ const noteBox = find<HTMLElement>(".visit-note");
 let visit: Visit = { ...start, front: document.hasFocus() };
 let family: PadFamily | null = null;
 let opener = "";
+/// How long a lost line is waited for in a game, once Omoio has said.
+let waits = WAITS;
 let noteUntil = 0;
 let askedAt = -Infinity;
 let endedAt = 0;
@@ -120,6 +122,13 @@ function told(message: ToPage) {
     case "duel":
       toldDuel(message.now);
       break;
+    case "waits":
+      waits = message.seconds * 1000;
+      change({ keeps: true });
+      break;
+    case "rest":
+      rest();
+      break;
   }
 }
 
@@ -177,6 +186,24 @@ function end(why: NonNullable<Visit["ended"]>) {
   held = hand.held(endedAt);
   line.close();
   change({ ended: why, back: null });
+}
+
+/// Back to how the page began, for the next time: Omoio hides the window, and
+/// shows it again when the player is let in once more.
+function rest() {
+  closeCard();
+  line.rest();
+  noteBox.classList.remove("shown");
+  figures = NONE;
+  duel = null;
+  soundKnown = false;
+  waits = WAITS;
+  noteUntil = askedAt = -Infinity;
+  endedAt = firstPicture = height = slowFor = 0;
+  visit = { ...start, front: visit.front, pad: visit.pad };
+  video.srcObject = audio.srcObject = null;
+  last.width = last.height = 0;
+  draw();
 }
 
 function leave() {
@@ -280,7 +307,7 @@ function openCard(first?: Pick, leaving = false) {
   inner.setAttribute("aria-modal", "true");
   inner.setAttribute("aria-label", title);
   inner.append(node("h1", "visit-card-title", title));
-  if (leaving) inner.append(node("p", "visit-card-line", `${host ? t("{host} plays on. You need a new code to come back.", { host }) : t("Your friend plays on. You need a new code to come back.")}${figures.mine.length > 0 ? ` ${HOME_FIRST}` : ""}`));
+  if (leaving) inner.append(node("p", "visit-card-line", `${leaveWords(visit)}${figures.mine.length > 0 ? ` ${HOME_FIRST}` : ""}`));
   const rows = lines.map(([, words], at) => {
     const row = node("button", "visit-line", words);
     row.onclick = (event) => {
@@ -481,8 +508,10 @@ function look() {
 
   const silence = line.silence(now);
   if (silence !== null && silence >= GONE) {
-    const left = Math.ceil((GONE + WAITS - silence) / 1000);
-    if (left <= 0) end("lost");
+    // Omoio lets a visit rest that can be come back to, and counts for itself.
+    const keeps = visit.keeps && visit.phase !== "waiting";
+    const left = Math.max(keeps ? 0 : -1, Math.ceil((GONE + (keeps ? waits : WAITS) - silence) / 1000));
+    if (left <= 0 && !keeps) end("lost");
     else if (left !== visit.back) change({ back: left });
   } else isBack();
 }

@@ -58,6 +58,7 @@ import { couldChange, couldMakeWay, pairHalves, type Half } from "./halves";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
+import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
@@ -2361,6 +2362,7 @@ function renderFoot(): HTMLElement {
     else if (entry && pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
   if (moreEntry()) hints.push(["Start", t("More"), () => press("Start")]);
+  if (!gettingPacks && !pickedTop && !searching) hints.push(...inviteHint());
   const closing = !gettingPacks && !pickedTop && !searching;
   hints.push(["East", gettingPacks ? t("Stop") : pickedTop ? t("Back") : searching ? t("Close search") : t("Close")]);
   foot.append(hintRow(hints, closing));
@@ -3318,6 +3320,7 @@ function press(input: string) {
     return;
   }
   if (questionUp()) return pressAsk(input);
+  if (input === "Back" && !gettingPacks && !pickedTop && !searching) return openInvite();
   if (renaming()) return pressRename(input);
   const { page } = modes;
   if (page) return page.press(input);
@@ -3835,7 +3838,9 @@ void onPortalGuests(async () => {
   render();
 });
 
+followFriends(render);
 void onPortalMenu((state) => {
+  if (state.open) void lookForFriends(render);
   openedBy(state.family);
   if (state.open) void show();
   else {
@@ -3847,4 +3852,5 @@ void onPortalMenu((state) => {
     if (searching) closeSearch();
   }
 });
+void lookForFriends(render);
 void show();

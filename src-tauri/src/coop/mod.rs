@@ -143,6 +143,10 @@ const WAITS_IN_GAME: Duration = Duration::from_secs(300);
 /// How long a session at rest is kept without a line to the other PC.
 const KEPT_WITHOUT_A_LINE: Duration = Duration::from_secs(3600);
 
+/// How long after a player asked for it a start is still the one that makes a
+/// place for a friend. A later one is for playing alone.
+const STARTS_AGAIN: Duration = Duration::from_secs(120);
+
 /// From a press to the picture that shows it, over this many milliseconds the
 /// line is called slow.
 const SLOW_MS: u32 = 100;
@@ -302,8 +306,9 @@ struct On {
     /// Kept until the game's emulator has ended, whether or not the friend is
     /// still there, since it was wired up as the game started.
     seat: Option<Seated>,
-    /// The game that is started again to have a place for a friend.
-    next: Option<(String, Way)>,
+    /// The game that is started again to have a place for a friend, and when
+    /// that was asked for.
+    next: Option<(String, Way, Instant)>,
 }
 
 struct Hosting {
@@ -550,7 +555,7 @@ fn is_for_friends(app: &AppHandle) -> bool {
 fn make_room(app: &AppHandle, title_id: &str, way: Way) -> Result<(), String> {
     let (backend, game) = crate::commands::game_and_emulator(app, title_id)?;
     backend.takes_a_friend(app, &game, way)?;
-    hold(&app.state::<Coop>().on).next = Some((title_id.to_string(), way));
+    hold(&app.state::<Coop>().on).next = Some((title_id.to_string(), way, Instant::now()));
     Ok(())
 }
 
@@ -660,7 +665,8 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
     end(app, Why::GameEnded);
     {
         let mut on = hold(&coop.on);
-        if let Some((_, way)) = on.next.take().filter(|(title_id, _)| *title_id == game.title_id) {
+        let next = on.next.take().filter(|(title_id, _, asked)| *title_id == game.title_id && asked.elapsed() < STARTS_AGAIN);
+        if let Some((_, way, _)) = next {
             on.seat = Some(Seated::new(&game.title_id, Sitting { way, pad: Arc::default(), turns: Arc::default() }));
             on.game(Now::Starting);
             drop(on);
