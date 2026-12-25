@@ -36,6 +36,7 @@ pub struct InstallState {
     /// installed.
     importing: AtomicBool,
     updating: AtomicBool,
+    downloading_packs: AtomicBool,
     /// Whether saves are being copied or put back.
     moving_saves: AtomicBool,
 }
@@ -95,6 +96,9 @@ impl InstallState {
         }
         if self.is_moving_saves() {
             return Some("copying saves".to_string());
+        }
+        if self.downloading_packs.load(Ordering::Relaxed) {
+            return Some("downloading community packs".to_string());
         }
         self.updating.load(Ordering::Relaxed).then(|| "updating a game".to_string())
     }
@@ -1819,6 +1823,8 @@ pub async fn set_community_pack(
 /// can be stopped.
 #[tauri::command]
 pub async fn refresh_community(app: AppHandle, state: State<'_, InstallState>, console: Console) -> Result<usize, String> {
+    let _downloading = Marked::begin(&state.downloading_packs)
+        .ok_or("Omoio is already downloading community packs. Wait for it to finish.")?;
     state.cancel_community.store(false, Ordering::Relaxed);
     let cancel = state.cancel_community.clone();
     let backend = crate::backends::for_console(console).ok_or("There are no community packs for this console.")?;
@@ -3714,6 +3720,9 @@ mod tests {
         let moving = Marked::begin(&state.moving_saves).unwrap();
         assert_eq!(state.busy(None).as_deref(), Some("copying saves"));
         drop(moving);
+        let packs = Marked::begin(&state.downloading_packs).unwrap();
+        assert_eq!(state.busy(None).as_deref(), Some("downloading community packs"));
+        drop(packs);
         assert_eq!(state.busy(None), None);
     }
 
