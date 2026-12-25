@@ -30,12 +30,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, UIA_ButtonControlTypeId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
+    IUIAutomationElement, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
     UIA_GroupControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_RadioButtonControlTypeId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE, VK_HOME,
-    VK_LMENU, VK_NEXT, VK_RETURN,
+    VK_LMENU, VK_NEXT, VK_RETURN, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, SetForegroundWindow, WM_CLOSE};
 
@@ -659,7 +659,18 @@ fn whole_list(pid: u32) -> Result<Listed<Character>, String> {
     let automation = Automation::new()?;
     let window = manager(&automation, pid)?;
     put_away_leftovers(&automation, pid);
-    let list = automation.0.child(&automation.window(window)?, UIA_ListControlTypeId, None).ok_or(LOOKS_DIFFERENT)?;
+    let widgets = automation.window(window)?;
+    let list = automation.0.child(&widgets, UIA_ListControlTypeId, None).ok_or(LOOKS_DIFFERENT)?;
+    let before = automation
+        .0
+        .child(&widgets, UIA_GroupControlTypeId, Some(BEFORE_THE_LIST))
+        .and_then(|group| automation.0.of_kind(&group, UIA_CheckBoxControlTypeId).into_iter().next())
+        .ok_or(LOOKS_DIFFERENT)?;
+    // The list takes no focus from UI Automation, as Qt gives it no actions
+    // (`QWindowsUiaMainProvider::SetFocus`, qwindowsuiamainprovider.cpp lines
+    // 749 to 763, Qt 6.8.3), but Tab does go on to it.
+    unsafe { before.SetFocus() }.map_err(|_| LOOKS_DIFFERENT)?;
+    key(window, VK_TAB);
     let names = page_through(&automation, window, &list);
     figure_list::paired(&names).map(Listed::whole).ok_or_else(|| {
         crate::omoio_log::line(&format!("Dolphin's figure list: {} names, not the list Omoio knows", names.len()));
@@ -667,14 +678,18 @@ fn whole_list(pid: u32) -> Result<Listed<Character>, String> {
     })
 }
 
-/// The names in the list from its first row to its last, each once: no two
+/// The group whose one box, "Only Show Collection", comes right before the
+/// list as Tab goes round the manager (`CreateFinderLayout`; tried on
+/// Dolphin 2609a, 25 December 2026).
+const BEFORE_THE_LIST: &str = "Other";
+
+/// The names in the list, which has the keyboard, from its first row to its last, each once: no two
 /// figures there have the same. Stops where a page doesn't come, and the
 /// names are then too few to be taken for the list (figure_list.rs,
 /// `paired`). A page moves the picked row down by at most the height of the
 /// list and brings it into sight, so no row is passed over.
 fn page_through(automation: &Automation, window: HWND, list: &IUIAutomationElement) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    let _ = unsafe { list.SetFocus() };
     key(window, VK_HOME);
     if soon(WAIT, || (qt::picked(list) == figure_list::FIRST).then_some(())).is_none() {
         return names;
