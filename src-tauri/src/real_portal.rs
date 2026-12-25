@@ -520,7 +520,7 @@ pub fn real_portal(app: AppHandle) -> RealPortal {
 
 /// What to ask before a Skylanders game starts, title and words: its portal
 /// isn't there, or another one is that the game would take in place of
-/// Omoio's. `own` is a game set to the player's own portal.
+/// Omoio's. A game's page shows the words alone. `own` is a game set to the player's own portal.
 pub fn start_warning(console: Console, own: bool) -> Option<(&'static str, String)> {
     warning(console, own, look().0)
 }
@@ -549,8 +549,8 @@ fn warning(console: Console, own: bool, state: State) -> Option<(&'static str, S
         // Dolphin takes only a portal it is told to (own_portal.rs).
         (false, State::NeedsGettingReady | State::Ready | State::Replug) if console != Console::Wii => (
             "Your own portal is plugged in",
-            "The game takes it in place of Omoio's, so the portal menu won't work. Unplug it, or choose My own portal \
-             under Portal in this game's settings.",
+            "Your own portal is plugged in, and this game takes it in place of Omoio's, so the portal menu won't work. \
+             Unplug it, or choose My own portal under Portal in this game's settings.",
         ),
         _ => return None,
     };
@@ -800,6 +800,10 @@ mod tests {
         }
         assert_eq!(title(Console::Ps3, false, NotPluggedIn), None);
         assert_eq!(title(Console::Ps3, false, WrongKind), None);
+        // The game's page leaves the title out.
+        for (own, state) in [(false, Ready), (true, NotPluggedIn), (true, NeedsGettingReady), (true, Replug), (true, WrongKind)] {
+            assert!(warning(Console::Ps3, own, state).unwrap().1.contains("our own portal"), "{state:?}");
+        }
     }
 
     #[test]
