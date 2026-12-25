@@ -362,7 +362,7 @@ pub(super) fn replace(
         not_kept();
         return Err("Couldn't copy Omoio's save aside, so it was left as it was.".to_string());
     }
-    crate::saves::put_in(notes, &ours, &there).map_err(|as_it_was| {
+    crate::saves::put_all_in(notes, &[(ours, there)], &|| Ok(())).map_err(|as_it_was| {
         if as_it_was {
             not_kept();
             return COULDNT_COPY.to_string();
