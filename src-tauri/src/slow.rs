@@ -161,7 +161,11 @@ fn look(app: &AppHandle, backend: &'static dyn EmulatorBackend, game: &Game) -> 
         Err(why) => (None, why),
     };
     let library = library_path(app).map(|file| Library::load(&file));
-    let better = better_version(&Imported::of(game), &compat_lists(app)).map(|(says, console)| {
+    // It is recommended for Omoio's menu, which a game on the player's own
+    // portal doesn't use (`which_version::of_owned`).
+    let own_portal = crate::own_portal::picked(app, &game.title_id);
+    let better = (!own_portal).then(|| better_version(&Imported::of(game), &compat_lists(app))).flatten();
+    let better = better.map(|(says, console)| {
         let is_it = |other: &&Game| other.console == console && other.is_set_up() && same_game(&other.title) == same_game(&game.title);
         let owned = library.iter().flat_map(|library| library.games()).find(is_it).map(|other| other.title_id.clone());
         (says, console, owned)
@@ -367,7 +371,8 @@ impl Now {
         let note = if !self.unread.is_empty() {
             self.unread.as_str()
         } else if self.settings.as_ref().is_some_and(|settings| settings.options.is_empty()) {
-            // RPCS3 has none before its first start.
+            // RPCS3 has none before its first start, nor has a Wii U disc
+            // image.
             NOT_PLAYED_YET
         } else if !moves.is_empty() {
             ""
@@ -797,7 +802,7 @@ mod tests {
         game.settings = None;
         game.unread = "Play this game once, and its settings can be changed here.".into();
         assert_eq!(game.answer(String::new()).note, game.unread);
-        // RPCS3 answers with none instead.
+        // RPCS3 and Cemu answer with none instead.
         let mut game = now(&[], None);
         game.settings.as_mut().unwrap().options.clear();
         assert_eq!(game.answer(String::new()).note, NOT_PLAYED_YET);
