@@ -944,6 +944,12 @@ export function restoreSaves(titleId: string, made: number): Promise<void> {
   return invoke("restore_saves", { titleId, made });
 }
 
+/// Clears the game's saves once they are copied, so it begins as new. Resolves
+/// to the copy, or null when nothing was saved.
+export function startSavesOver(titleId: string): Promise<SaveBackup | null> {
+  return invoke("start_saves_over", { titleId });
+}
+
 /// Copies a backup into a folder made in `folder`, and says what it is called.
 export function takeOutBackup(titleId: string, made: number, folder: string): Promise<string> {
   return invoke("take_out_backup", { titleId, made, folder });

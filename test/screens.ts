@@ -496,6 +496,42 @@ test("Saved games never says there are none when they couldn't be read", async (
   await until(() => !buttonSaying("Back up now", sheet).disabled, "the saves once they can be read");
 });
 
+test("A game's saves are cleared only on the second press, and only when there are any", async () => {
+  answer("get_settings", () => ({ copy_saves_after_play: true }));
+  const copy = { made: 1_700_000_000, bytes: 8, saves: 1, automatic: false, replaced: false };
+  let saves: unknown[] = [true, [], null];
+  answer("game_saves", () => saves);
+  answer("start_saves_over", () => {
+    saves = [false, [copy], null];
+    return copy;
+  });
+  await openSaves(OWNED, () => {});
+  const sheet = document.querySelector(".sheet")!;
+  const over = buttonSaying("Start over", sheet);
+  over.click();
+  check(!called.includes("start_saves_over"), "the first press asks");
+  over.click();
+  await until(() => sheet.textContent!.includes("Saves cleared."), "that they are cleared");
+  check(called.filter((each) => each === "start_saves_over").length === 1, "asked for once");
+  check(sheet.textContent!.includes("Put it back"), "the copy is there to put back");
+  check(![...sheet.querySelectorAll("button")].some((each) => each.textContent === "Start over"), "nothing left to clear");
+});
+
+test("Big Picture asks before it clears a game's saves", async () => {
+  answer("get_settings", () => ({ copy_saves_after_play: true }));
+  answer("game_saves", () => [true, [], null]);
+  answer("start_saves_over", () => null);
+  const { kit, show } = bigPictureKit();
+  const asked: Parameters<Kit["ask"]>[0][] = [];
+  kit.ask = (question) => void asked.push(question);
+  const page = show(savesScreen(kit, OWNED, "home"));
+  await until(() => page.querySelector('[data-key="save:over"]'), "the row");
+  page.querySelector<HTMLElement>('[data-key="save:over"]')!.click();
+  check(asked.length === 1 && !called.includes("start_saves_over"), "it asks first");
+  await asked[0].run!();
+  check(called.includes("start_saves_over"), "it clears them once told to");
+});
+
 const results: { name: string; failed?: string }[] = [];
 for (const { name, run } of tests) {
   begin();

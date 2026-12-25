@@ -9,12 +9,13 @@ import {
   keepBackup,
   onSavesCopied,
   restoreSaves,
+  startSavesOver,
   takeOutBackup,
   type Game,
   type SaveBackup,
 } from "../api";
 import { momentText } from "../playTime";
-import { asksFirst } from "./settingRow";
+import { asksFirst, row } from "./settingRow";
 import { openSheet } from "./sheet";
 
 function formatSize(bytes: number): string {
@@ -31,6 +32,14 @@ export function aboutCopies(emulator: string, beforeUpdates: boolean, afterPlay:
   }
   const stay = `Reinstalling ${emulator} doesn't touch the copies.`;
   return beforeUpdates ? `Omoio takes a copy before every update. ${stay}` : stay;
+}
+
+/// What starting a game over does, in both places it is offered. The figures'
+/// own files hold their progress, not the game's saves.
+export function aboutStartingOver(game: Game): string {
+  return game.features.portal
+    ? "Clears the game's saves, so it begins as new. Omoio copies them first, so you can put them back. Your Skylanders keep their levels and gold."
+    : "Clears the game's saves, so it begins as new. Omoio copies them first, so you can put them back.";
 }
 
 /// Why Omoio took this copy by itself, if it did.
@@ -137,18 +146,44 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
         )
       );
       note.textContent = hasSaves ? "Nothing kept yet" : "No saves yet";
-      return;
+    } else {
+      note.textContent = backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`;
+      for (const backup of backups) {
+        list.appendChild(backupRow(backup));
+      }
     }
-    note.textContent = backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`;
+    if (hasSaves) list.appendChild(startOverRow());
+  }
 
-    for (const backup of backups) {
-      list.appendChild(backupRow(backup));
-    }
+  function startOverRow(): HTMLElement {
+    const { row: line, right } = row("Start over", aboutStartingOver(game));
+    const over = document.createElement("button");
+    over.className = "small-btn";
+    over.textContent = "Start over";
+    asksFirst(over, "Clear the saves?", "Clearing…", async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const kept = await startSavesOver(titleId);
+        busy = false;
+        onChanged();
+        await show(
+          kept
+            ? "Saves cleared. The game begins as new the next time you play. What you had is the newest copy here."
+            : "Omoio found no saves of this game yet."
+        );
+      } catch (err) {
+        busy = false;
+        await show(typeof err === "string" ? err : "Couldn't clear the saves.");
+      }
+    });
+    right.append(over);
+    return line;
   }
 
   function backupRow(backup: SaveBackup): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "setting";
+    const line = document.createElement("div");
+    line.className = "setting";
 
     const left = document.createElement("div");
     const when = document.createElement("div");
@@ -232,8 +267,8 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       right.append(keep);
     }
     right.append(restore, takeOut, forget);
-    row.append(left, right);
-    return row;
+    line.append(left, right);
+    return line;
   }
 
   bringIn.onclick = async () => {

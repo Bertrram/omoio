@@ -36,6 +36,7 @@ import {
   setShowFps,
   setSmooth,
   setStartInBigPicture,
+  startSavesOver,
   settingsToCome,
   EMULATOR_OF,
   type Account,
@@ -57,7 +58,7 @@ import {
 } from "../api";
 import { icon } from "../components/icons";
 import { GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
-import { aboutCopies, copiedWhen } from "../components/savesSheet";
+import { aboutCopies, aboutStartingOver, copiedWhen } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
 import { WHATS_NEW } from "../components/whatsNew";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
@@ -934,6 +935,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
   let asked = false;
   let working = false;
   let restoring: number | null = null;
+  let clearing = false;
 
   const screen: Screen = {
     section,
@@ -978,6 +980,35 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       }, hasSaves ? undefined : "Omoio found no saves of this game yet.");
       if (!hasSaves) now.setAttribute("aria-disabled", "true");
       list.append(now);
+      if (hasSaves) {
+        list.append(
+          row("save:over", "Start over", clearing ? "Clearing…" : "", () => {
+            if (clearing) return;
+            if (store.get().playing?.title_id === game.title_id) {
+              kit.say("Quit the game first, then start over.");
+              return;
+            }
+            kit.ask({
+              title: "Clear the saves?",
+              text: `${game.title} begins as new. Its saves are copied first, so you can put them back here.`,
+              confirm: "Clear the saves",
+              run: async () => {
+                clearing = true;
+                kit.redraw(screen);
+                try {
+                  const kept = await startSavesOver(game.title_id);
+                  kit.say(kept ? "Saves cleared. What you had is the newest copy." : "Omoio found no saves of this game yet.");
+                } catch (err) {
+                  kit.say(problem(err, "Couldn't clear the saves."));
+                } finally {
+                  clearing = false;
+                }
+                await read();
+              },
+            });
+          }, aboutStartingOver(game))
+        );
+      }
 
       list.append(heading(backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`));
       for (const backup of backups) {

@@ -275,6 +275,7 @@ pub fn run() {
             commands::game_trophies,
             commands::back_up_saves,
             commands::restore_saves,
+            commands::start_saves_over,
             commands::forget_backup,
             commands::keep_backup,
             commands::prepared_graphics,
