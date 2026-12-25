@@ -165,8 +165,8 @@ impl super::EmulatorBackend for Azahar {
         Box::pin(async { Ok(release::VERSION.to_string()) })
     }
 
-    fn is_running(&self, app: &AppHandle) -> bool {
-        install::running(app)
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        install::exe_path(app)
     }
 
     /// Azahar has no emulated toy portal, and its list of games and how they
@@ -237,7 +237,6 @@ impl super::EmulatorBackend for Azahar {
         if !exe.is_file() {
             return Ok(());
         }
-        install::end_running(&exe);
         settings::prepare(&install::user_dir(app)?)
             .map_err(|_| "Couldn't change Azahar's settings, so the game can't start. Try again in a moment.".to_string())
     }

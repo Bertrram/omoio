@@ -109,9 +109,14 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// The program of Omoio's own copy of the emulator, there or not.
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String>;
+
     /// Whether Omoio's own copy of the emulator is running, in a game or
     /// opened by itself, as Dolphin is for RetroAchievements.
-    fn is_running(&self, app: &AppHandle) -> bool;
+    fn is_running(&self, app: &AppHandle) -> bool {
+        self.exe(app).is_ok_and(|exe| processes::running(&exe))
+    }
 
     fn features(&self) -> Features;
 
@@ -537,6 +542,11 @@ pub trait EmulatorBackend: Sync {
         Vec::new()
     }
 
+    /// Keeps what a game's session, just over, says of where the game saves:
+    /// its `log`, and what was written after it `began`. Done before its
+    /// saves are copied.
+    fn learn_saves(&self, _app: &AppHandle, _title_id: &str, _log: &str, _began: std::time::SystemTime) {}
+
     /// Stops the running game hearing the pad while one of Omoio's menus is
     /// over it, or lets it hear again. An emulator that needs nothing done,
     /// or can't be told, leaves this alone.
@@ -814,6 +824,21 @@ const GIVE_UP: Duration = Duration::from_secs(8);
 /// it is never done on the window's thread.
 pub fn close(backend: &dyn EmulatorBackend, pid: u32) -> bool {
     backend.closes_when_asked() && close_within(pid, &|| backend.ask_to_close(pid), ASK_AGAIN, GIVE_UP)
+}
+
+/// Ends every copy of the emulator still open before a game starts: the game
+/// before, still on its way out, or one an Omoio that crashed left behind,
+/// whose window may be hidden with nothing to close it by. Two at once would
+/// write over each other's saves, one on its way out writes its settings over
+/// those of the next game, and RPCS3 and its "Fatal Error" window let no
+/// second one start. The player has said yes to one left behind
+/// (`commands::launch_warning`). Each is asked first, as Omoio's Stop asks.
+pub fn end_left_open(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<(), String> {
+    if processes::end_all(&backend.exe(app)?, &|pid| close(backend, pid)) {
+        return Ok(());
+    }
+    let name = backend.name();
+    Err(format!("{name} is still open and couldn't be closed. End it in Windows' Task Manager, then press Play again."))
 }
 
 fn close_within(pid: u32, ask: &dyn Fn() -> bool, ask_again: Duration, give_up: Duration) -> bool {

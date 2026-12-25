@@ -84,8 +84,13 @@ impl InstallState {
     /// What closing Omoio now would cut off part way, if anything, in words
     /// that follow "Omoio is".
     fn busy(&self, copying: Option<&'static str>) -> Option<String> {
+        // Before the installs, since each of its packages is one.
+        if self.updating.load(Ordering::Relaxed) {
+            return Some("updating a game".to_string());
+        }
+        // The emulator itself, or something put into it.
         if let Some(emulator) = self.installing.lock().unwrap().first() {
-            return Some(format!("updating {emulator}"));
+            return Some(format!("busy with an install or update in {emulator}"));
         }
         if copying.is_some() {
             return Some("getting figure pictures".to_string());
@@ -93,10 +98,7 @@ impl InstallState {
         if self.importing.load(Ordering::Relaxed) {
             return Some("importing a game".to_string());
         }
-        if self.is_moving_saves() {
-            return Some("copying saves".to_string());
-        }
-        self.updating.load(Ordering::Relaxed).then(|| "updating a game".to_string())
+        self.is_moving_saves().then(|| "copying saves".to_string())
     }
 
     pub fn is_moving_saves(&self) -> bool {
@@ -105,6 +107,37 @@ impl InstallState {
 
     pub(crate) fn is_installing(&self, emulator: &dyn crate::backends::EmulatorBackend) -> bool {
         self.installing.lock().unwrap().contains(&emulator.name())
+    }
+
+    /// Whether a game can start on the emulator, or why not: an install
+    /// holds its files, or has RPCS3 itself at work without a window.
+    fn free(&self, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
+        if self.is_installing(emulator) {
+            return Err(format!("{} is busy with an install or update. Try again when that is done.", emulator.name()));
+        }
+        Ok(())
+    }
+
+    /// `free`, for a game about to start. A run of official updates holds
+    /// RPCS3 between its packages too: one that has come down while a game
+    /// runs can't go in, and is thrown away.
+    fn can_start(&self, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
+        if emulator.console() == Console::Ps3 && self.updating.load(Ordering::Relaxed) {
+            return Err("Omoio is installing an official game update. Try again when that is done, or stop it in Official updates.".to_string());
+        }
+        self.free(emulator)
+    }
+
+    /// Runs `work`, which has RPCS3 install something, marked as an install:
+    /// a game starting ends every RPCS3 there is, and one in the middle of a
+    /// package leaves half of it. Marked in a start's turn, so a game that
+    /// was starting is running by the time `work` looks for one.
+    fn in_rpcs3<T>(&self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let turn = STARTING_OR_MOVING_SAVES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.free(&rpcs3::Rpcs3)?;
+        let _installing = self.begin_install(&rpcs3::Rpcs3)?;
+        drop(turn);
+        work()
     }
 }
 
@@ -1128,8 +1161,8 @@ pub struct LaunchWarning {
     pub text: String,
 }
 
-/// Why the game would start with part of it gone, or else with nobody
-/// answering player 1, asked before Play so the person can put it right, or
+/// Why the game would end another one left open, start with part of it gone,
+/// or with nobody answering player 1, asked before Play so the person can put it right, or
 /// start it anyway. `None` when all is well. Off the window's thread, since
 /// the game may be on a drive that has to wake up.
 #[tauri::command(async)]
@@ -1140,14 +1173,42 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning>
         .find(|g| g.title_id == title_id)
         .cloned()?;
     let backend = crate::backends::for_console(game.console)?;
-    if let Some(text) = backend.missing_file(&game) {
+    with_left_open(left_open(&app, backend).then(|| backend.name()), other_warning(&app, backend, &game))
+}
+
+/// How long an emulator has to have been open to count as left behind.
+/// Asking RPCS3 for its version takes less.
+const LEFT_OPEN: u64 = 10;
+
+/// Whether a copy of the emulator runs that this Omoio didn't start a game
+/// in: one an Omoio that crashed left behind, or one opened by itself.
+fn left_open(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend) -> bool {
+    // At work for Omoio, which `launch` says.
+    let busy = app.state::<InstallState>().is_installing(backend) || crate::figure_pictures::copying() == Some(backend.name());
+    let ours = app.state::<Session>().pid();
+    !busy && backend.exe(app).is_ok_and(|exe| crate::backends::processes::left_open(&exe, ours, LEFT_OPEN))
+}
+
+/// The start ends that copy, so what is lost with it is said before anything
+/// else.
+fn with_left_open(emulator: Option<&str>, other: Option<LaunchWarning>) -> Option<LaunchWarning> {
+    let Some(emulator) = emulator else { return other };
+    let text = format!(
+        "{emulator} is still open, and a game or an install may be running in it. Starting this game closes it. Anything not saved there is lost, and an install stops part way."
+    );
+    let text = other.map_or_else(|| text.clone(), |other| format!("{text} {}", other.text));
+    Some(LaunchWarning { title: "An emulator is still open", text })
+}
+
+fn other_warning(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> Option<LaunchWarning> {
+    if let Some(text) = backend.missing_file(game) {
         return Some(LaunchWarning { title: "Part of the game is missing", text });
     }
     // Player 1 is then the one controller Omoio plays for both.
-    if crate::coop::takes_turns(&app, &game.title_id) {
+    if crate::coop::takes_turns(app, &game.title_id) {
         return None;
     }
-    crate::controllers::launch_warning(&app, backend, &game.title_id)
+    crate::controllers::launch_warning(app, backend, &game.title_id)
         .map(|text| LaunchWarning { title: "No controller for player 1", text })
 }
 
@@ -1252,9 +1313,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 
     let backend = crate::backends::for_console(game.console)
         .ok_or("Omoio can't start games for this console yet.")?;
-    if app.state::<InstallState>().is_installing(backend) {
-        return Err(format!("{} is being updated. Try again in a minute.", backend.name()));
-    }
+    app.state::<InstallState>().can_start(backend)?;
 
     // The emulator may be busy making a copy of a game to read figure
     // pictures from.
@@ -1290,6 +1349,9 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // One game at a time: starting another ends the one already running, with
     // its play time and its log kept before this one takes its place.
     crate::session::end_game(&app);
+    // An install may have begun while this start waited, and this would end it.
+    app.state::<InstallState>().can_start(backend)?;
+    crate::backends::end_left_open(&app, backend)?;
     // Its saves are copied now, before this game can write to them: the
     // thread that would is waiting for this turn to end.
     if crate::auto_saves::owed() {
@@ -1682,7 +1744,7 @@ pub async fn install_firmware(app: AppHandle, path: String, state: State<'_, Ins
     // Unpacking firmware takes long enough to block the UI thread, so it runs
     // on the blocking pool.
     tauri::async_runtime::spawn_blocking(move || {
-        rpcs3::firmware::install(&app, std::path::Path::new(&path))
+        app.state::<InstallState>().in_rpcs3(|| rpcs3::firmware::install(&app, std::path::Path::new(&path)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2079,6 +2141,10 @@ pub async fn install_update(
     let _updating = Marked::begin(&state.updating).ok_or("Omoio is already updating a game. Wait for it to finish.")?;
     state.cancel_update.store(false, Ordering::Relaxed);
     let cancel = state.cancel_update.clone();
+    // Before anything is fetched: a package that can't be installed goes.
+    state.free(&rpcs3::Rpcs3)?;
+    rpcs3::refuse_while_running(&app)?;
+    rpcs3::updates::clear_downloads(&app);
 
     let file = library_path(&app)?;
     // The chain starts from what RPCS3 runs, read from its own files, or the
@@ -2095,15 +2161,11 @@ pub async fn install_update(
         return note_update(&file, &title_id, installed);
     }
     let published = rpcs3::updates::available(&title_id).await?;
-    let mut steps = rpcs3::updates::chain(&published, &installed, &update.version);
-    // Going back to an older version is one package on its own.
-    if steps.is_empty() {
-        steps.push(update.clone());
-    }
+    let steps = rpcs3::updates::steps(&published, &installed, &update.version)?;
 
-    // Updating is the moment saves are worth keeping: going back to an older
-    // version afterwards is possible, but a save written by the newer one may
-    // not load on it. Told to back up and given no way to, people would not.
+    // Updating is the moment saves are worth keeping: a save written by the
+    // newer version may not load on the older one, should the player go back
+    // to it. Told to back up and given no way to, people would not.
     // A failure here is not a reason to refuse the update; the updates sheet
     // says so and the update goes ahead.
     if let Err(e) = back_up_saves(app.clone(), title_id.clone()).await {
@@ -2115,10 +2177,11 @@ pub async fn install_update(
     let count = steps.len();
     let mut before = 0u64;
     for (at, step) in steps.iter().enumerate() {
+        rpcs3::refuse_while_running(&app)?;
         let emitter = app.clone();
         let version = step.version.clone();
         let mut last = 0u64;
-        rpcs3::updates::install(&app, step, &cancel, move |done, total| {
+        let package = rpcs3::updates::download(&app, step, &cancel, move |done, total| {
             // One event per percent of this package, not per chunk.
             let every = (total / 100).max(1);
             if done - last >= every || done >= total {
@@ -2137,6 +2200,8 @@ pub async fn install_update(
             }
         })
         .await?;
+        let with = app.clone();
+        off_the_window(move || with.state::<InstallState>().in_rpcs3(|| rpcs3::launch::install_package(&with, &package.0))).await??;
         before += step.size;
         note_update(&file, &title_id, step.version.clone())?;
     }
@@ -2377,7 +2442,7 @@ pub fn installed_packages(app: AppHandle) -> Result<Vec<rpcs3::packages::Install
 #[tauri::command]
 pub async fn install_package(app: AppHandle, path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        rpcs3::packages::install(&app, std::path::Path::new(&path))
+        app.state::<InstallState>().in_rpcs3(|| rpcs3::packages::install(&app, std::path::Path::new(&path)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3705,12 +3770,43 @@ mod tests {
         assert_eq!(state.busy(None).as_deref(), Some("importing a game"));
         assert_eq!(state.busy(Some("Cemu")).as_deref(), Some("getting figure pictures"));
         let installing = state.begin_install(&rpcs3::Rpcs3).unwrap();
-        assert_eq!(state.busy(None).as_deref(), Some("updating RPCS3"));
+        assert_eq!(state.busy(None).as_deref(), Some("busy with an install or update in RPCS3"));
+        let updating = Marked::begin(&state.updating).unwrap();
+        assert_eq!(state.busy(None).as_deref(), Some("updating a game"));
+        drop(updating);
+        assert!(state.free(&rpcs3::Rpcs3).is_err() && state.free(&crate::backends::cemu::Cemu).is_ok());
         drop((importing, installing));
         let moving = Marked::begin(&state.moving_saves).unwrap();
         assert_eq!(state.busy(None).as_deref(), Some("copying saves"));
         drop(moving);
         assert_eq!(state.busy(None), None);
+    }
+
+    #[test]
+    fn a_game_left_open_is_warned_of_with_whatever_else_there_is() {
+        let missing = || Some(LaunchWarning { title: "Part of the game is missing", text: "A file is gone.".to_string() });
+        assert!(with_left_open(None, None).is_none());
+        assert_eq!(with_left_open(None, missing()).unwrap().text, "A file is gone.");
+        let alone = with_left_open(Some("Cemu"), None).unwrap().text;
+        assert!(alone.starts_with("Cemu is still open") && alone.contains("not saved there is lost") && alone.contains("an install stops"));
+        assert_eq!(with_left_open(Some("Cemu"), missing()).unwrap().text, format!("{alone} A file is gone."));
+    }
+
+    #[test]
+    fn no_game_starts_while_rpcs3_installs_something() {
+        let state = InstallState::default();
+        let during = state.in_rpcs3(|| {
+            assert!(state.in_rpcs3(|| Ok(())).is_err(), "one at a time");
+            Ok(state.free(&rpcs3::Rpcs3))
+        });
+        assert!(during.unwrap().unwrap_err().starts_with("RPCS3 is busy with an install"));
+        assert!(state.in_rpcs3(|| Err::<(), _>("No room.".to_string())).is_err());
+        assert_eq!(state.can_start(&rpcs3::Rpcs3), Ok(()), "and again once it is over, however it went");
+        // Between two packages of an official update RPCS3 is at rest.
+        let _updating = Marked::begin(&state.updating).unwrap();
+        assert!(state.can_start(&rpcs3::Rpcs3).unwrap_err().contains("official game update"));
+        assert_eq!(state.can_start(&crate::backends::cemu::Cemu), Ok(()));
+        assert_eq!(state.in_rpcs3(|| Ok(())), Ok(()), "the update's own package goes in");
     }
 
     #[test]

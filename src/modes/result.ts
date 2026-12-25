@@ -92,7 +92,7 @@ export function showResult(id: string) {
   }
 
   async function remove(run: Run) {
-    const sure = await ask(`Delete this run of ${run.title}?`, run.own ? "It goes to the Recycle Bin. Your saved figures stay as they are." : "It goes to the Recycle Bin, with the figures it was played with.", ["No", "Delete it"], "Choose");
+    const sure = await ask(`Delete this run of ${run.title}?`, run.own ? "It goes to the Recycle Bin, or is gone for good if yours is off. Your saved figures stay as they are." : "It goes to the Recycle Bin with the figures it was played with, or is gone for good if yours is off.", ["No", "Delete it"], "Choose");
     if (sure !== 1) return;
     try {
       await runDelete(run.id);

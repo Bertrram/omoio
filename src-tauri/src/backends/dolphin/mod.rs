@@ -386,8 +386,8 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     /// Not its DolphinTool, which never opens a save.
-    fn is_running(&self, app: &AppHandle) -> bool {
-        install::exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        install::exe_path(app)
     }
 
     fn features(&self) -> Features {
@@ -452,7 +452,7 @@ impl super::EmulatorBackend for Dolphin {
         install::user_dir(app).map(|user| prepared_graphics(&user, &game.title_id)).unwrap_or_default()
     }
 
-    /// A Dolphin still running is ended first (`install::end_running`): on
+    /// A Dolphin still running has been ended (`backends::end_left_open`): on
     /// its way out it would write its own settings over these
     /// (`MainWindow::~MainWindow`, DolphinQt/MainWindow.cpp), and it holds
     /// the log this empties. A Dolphin.ini that can't be changed stops the
@@ -467,7 +467,6 @@ impl super::EmulatorBackend for Dolphin {
         if !exe.is_file() {
             return Ok(());
         }
-        install::end_running(&exe);
         let (Ok(user), Ok(figures)) = (install::user_dir(app), crate::portal_menu::folder(app)) else {
             return Ok(());
         };

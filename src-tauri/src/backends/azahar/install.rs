@@ -3,7 +3,7 @@
 //! Omoio's folder, where it keeps everything of its own beside itself.
 
 use super::release;
-use crate::backends::processes::{self, copies};
+use crate::backends::processes;
 use crate::backends::{not_unpacked, not_written, Temporary};
 use crate::core::types::Progress;
 use crate::net::{answer, or_cancelled, stopped};
@@ -141,26 +141,6 @@ fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
         std::io::copy(&mut entry, &mut out).map_err(failed)?;
     }
     Ok(())
-}
-
-/// Ends every copy of Omoio's Azahar still running before a game starts, such
-/// as the game before on its way out: as it closes, it writes its settings
-/// over whatever Omoio has just set. Each is asked first
-/// (`backends::close`), and ended if it doesn't close.
-pub fn end_running(exe: &Path) {
-    let (system, ours) = copies(exe);
-    for pid in &ours {
-        if crate::backends::close(&super::Azahar, pid.as_u32()) {
-            continue;
-        }
-        if let Some(process) = system.process(*pid) {
-            process.kill();
-        }
-    }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ours.is_empty() && processes::running(exe) && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
 }
 
 #[cfg(test)]

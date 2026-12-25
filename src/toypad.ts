@@ -1261,7 +1261,7 @@ async function finishHold() {
       await deleteToyFigure(path);
       files = await toyFiles().catch(() => files);
       render();
-      notify({ kind: "done", title: `${capital(the(name))} is in the Recycle Bin`, detail: "Restore it from there to get it back." });
+      notify({ kind: "done", title: `${capital(the(name))} is in the Recycle Bin`, detail: "Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Dimensions, Backups." });
     } catch (err) {
       render();
       notify(problem(err, "Couldn't delete that tag."));

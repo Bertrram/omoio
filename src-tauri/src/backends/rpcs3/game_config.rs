@@ -346,9 +346,14 @@ fn unquote(value: &str) -> String {
 /// Writes what was chosen, over what RPCS3's database has for the game, or
 /// had when the file was last written if the database can't be read. An empty
 /// set removes the file entirely, so the game goes back to being run
-/// exactly as RPCS3 would run it.
+/// exactly as RPCS3 would run it, unless the player made a list in RPCS3
+/// itself, which Omoio never shows and so never takes away.
 pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
     let path = config_path(app, title_id)?;
+    // Read before it is replaced, so one that can't be opened is left alone.
+    let held = crate::core::files::read_text(&path).map_err(|_| "Couldn't read this game's settings.".to_string())?;
+    let (own, copied) = split(&held);
+    let chosen = with_lists(own, chosen);
 
     if chosen.is_empty() {
         if path.exists() {
@@ -356,11 +361,16 @@ pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), Str
         }
         return Ok(());
     }
+    let database = database(app, title_id).or(copied).unwrap_or_default();
+    crate::core::files::replace(&path, joined(database, &chosen)?).map_err(|e| e.to_string())
+}
 
-    // Read before it is replaced, so one that can't be opened is left alone.
-    let held = crate::core::files::read_text(&path).map_err(|_| "Couldn't read this game's settings.".to_string())?;
-    let database = database(app, title_id).or_else(|| split(&held).1).unwrap_or_default();
-    crate::core::files::replace(&path, joined(database, chosen)?).map_err(|e| e.to_string())
+/// What was chosen, with the lists among the player's `own` settings, which
+/// `read` leaves out.
+fn with_lists(mut own: Chosen, chosen: &Chosen) -> Chosen {
+    own.retain(|_, value| value.starts_with('\n'));
+    own.extend(chosen.clone());
+    own
 }
 
 fn render(chosen: &Chosen) -> String {
@@ -546,6 +556,23 @@ mod tests {
 
         // A file from before the note is all the player's.
         assert_eq!(split(&render(&then)), (then, None));
+    }
+
+    #[test]
+    fn a_list_made_in_rpcs3_outlives_a_change_in_omoio() {
+        let list = ("Core\nLibraries Control", "\n    - libvdec.sprx:lle\n    - libdmux.sprx:lle");
+        // RPCS3's own file, and the one Omoio then makes of it.
+        let theirs = render(&chosen(&[list, ("Video\nRenderer", "OpenGL")]));
+        let ours = joined(Chosen::new(), &split(&theirs).0).unwrap();
+        for held in [theirs, ours] {
+            let scale = ("Video\nResolution Scale", "150");
+            assert_eq!(with_lists(split(&held).0, &chosen(&[scale])), chosen(&[list, scale]));
+            assert_eq!(with_lists(split(&held).0, &Chosen::new()), chosen(&[list]), "everything reset");
+        }
+        // One that came from RPCS3's database is no choice, so it doesn't
+        // hold the file there.
+        let from_database = joined(chosen(&[list]), &chosen(&[("Video\nRenderer", "OpenGL")])).unwrap();
+        assert!(with_lists(split(&from_database).0, &Chosen::new()).is_empty());
     }
 
     #[test]
