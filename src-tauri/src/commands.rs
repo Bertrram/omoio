@@ -1285,9 +1285,9 @@ pub struct LaunchWarning {
 
 /// Why the game would end another one left open, start with part of it gone,
 /// with another portal than it is set to, or with nobody answering player 1,
-/// asked before Play so the person can put it right, or
-/// start it anyway. `None` when all is well. Off the window's thread, since
-/// the game may be on a drive that has to wake up.
+/// asked before Play so the person can put it right, or start it anyway.
+/// `None` when all is well. Off the window's thread, since the game may be on
+/// a drive that has to wake up.
 #[tauri::command(async)]
 pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning> {
     let game = Library::load(&library_path(&app).ok()?)
