@@ -5,6 +5,7 @@ use crate::core::library::Game;
 use crate::core::toys::{self, Toy};
 use crate::process_watch::Launched;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use tauri::AppHandle;
 
 /// Where a dump keeps the binary RPCS3 boots. A disc dump puts it under
@@ -449,6 +450,25 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn rpcs3_gets_a_second_try_only_when_it_crashed_without_a_word() {
+        use std::os::windows::process::ExitStatusExt;
+        let runs = |answers: &[(u32, &str)]| {
+            let mut left = answers.iter();
+            let last = once_more_if_silent("Test", || {
+                let (code, log) = left.next().expect("no run more than these");
+                Ok((ExitStatus::from_raw(*code), log.to_string()))
+            });
+            (last.unwrap().1, left.len())
+        };
+        let crash = 0xC000_0409;
+        assert_eq!(runs(&[(crash, ""), (crash, "installed")]), ("installed".to_string(), 0));
+        assert_eq!(runs(&[(crash, ""), (crash, ""), (0, "never")]), (String::new(), 1), "twice is enough");
+        assert_eq!(runs(&[(crash, "installed"), (0, "never")]), ("installed".to_string(), 1));
+        assert_eq!(runs(&[(0, ""), (0, "never")]), (String::new(), 1));
+        assert!(once_more_if_silent("Test", || Err(std::io::ErrorKind::NotFound.into())).is_err());
+    }
+
     /// RPCS3 reports a crash on the way out of a headless run even when the
     /// package went in, so success is read from the log. RPCS3 starts the log
     /// afresh on every run, so all of it counts, but only when it was written
@@ -777,6 +797,39 @@ fn key_refusal(log: &str) -> Option<&'static str> {
     }
 }
 
+/// Runs RPCS3 without a window to install `file`, and gives how it ended and
+/// what it logged. `what` is what Omoio's own log calls it.
+pub(super) fn headless(app: &AppHandle, what: &str, flag: &str, file: &Path) -> std::io::Result<(ExitStatus, String)> {
+    let dir = super::install_dir(app).map_err(std::io::Error::other)?;
+    let exe = super::exe_path(app).map_err(std::io::Error::other)?;
+    let log = dir.join("log").join("RPCS3.log");
+    once_more_if_silent(what, || {
+        let started = std::time::SystemTime::now();
+        let ended = super::command(&exe).arg("--headless").arg(flag).arg(file).status()?;
+        Ok((ended, this_run(&log, started)))
+    })
+}
+
+/// The first start ever of a fresh RPCS3 crashes on its way out and leaves no
+/// log, whether or not what it was given went in (0.0.44-20783, tried with
+/// the firmware 25 December 2026). The next one writes it, so that one can be
+/// believed.
+fn once_more_if_silent(
+    what: &str,
+    mut run: impl FnMut() -> std::io::Result<(ExitStatus, String)>,
+) -> std::io::Result<(ExitStatus, String)> {
+    let (ended, said) = run()?;
+    if !says_nothing(&said, ended.success()) {
+        return Ok((ended, said));
+    }
+    crate::omoio_log::line(&format!("{what}: RPCS3 wrote no log ({ended}), so once more"));
+    run()
+}
+
+pub(super) fn says_nothing(log: &str, ended_well: bool) -> bool {
+    log.is_empty() && !ended_well
+}
+
 /// Hands a downloaded update to RPCS3 to install.
 ///
 /// `--installpkg` is RPCS3's own flag, confirmed against the installed build's
@@ -795,17 +848,10 @@ pub fn install_package(app: &AppHandle, package: &std::path::Path) -> Result<(),
     }
     super::refuse_while_running(app)?;
 
-    let log = super::install_dir(app)?.join("log").join("RPCS3.log");
-    let started = std::time::SystemTime::now();
-
-    super::command(&exe)
-        .arg("--headless")
-        .arg("--installpkg")
-        .arg(package)
-        .status()
-        .map_err(|e| e.to_string())?;
-
-    let written = this_run(&log, started);
+    let (ended, written) = headless(app, "Package", "--installpkg", package).map_err(|e| {
+        crate::omoio_log::line(&format!("Package: couldn't run RPCS3: {e}"));
+        "RPCS3 couldn't install that package.".to_string()
+    })?;
     let name = package.file_name().unwrap_or_default().to_string_lossy();
     if written
         .lines()
@@ -822,6 +868,7 @@ pub fn install_package(app: &AppHandle, package: &std::path::Path) -> Result<(),
             "This update follows on from version {wanted}. Install that one first."
         ));
     }
+    crate::omoio_log::line(&format!("Package: not installed ({ended})"));
     Err("RPCS3 couldn't install that package.".to_string())
 }
 

@@ -155,24 +155,10 @@ pub fn install(app: &AppHandle, pup: &Path) -> Result<String, String> {
     }
     super::refuse_while_running(app)?;
 
-    let log = super::install_dir(app)?.join("log").join("RPCS3.log");
-    let run = || {
-        let started = std::time::SystemTime::now();
-        let ended = super::command(&exe).arg("--headless").arg("--installfw").arg(pup).status();
-        let ended = ended.map_err(|e| {
-            crate::omoio_log::line(&format!("Firmware: couldn't run RPCS3: {e}"));
-            NOT_STARTED.to_string()
-        })?;
-        Ok::<_, String>((ended, super::launch::this_run(&log, started)))
-    };
-    let (mut ended, mut said) = run()?;
-    // The first start ever of a fresh RPCS3 crashes on its way out and leaves
-    // no log, whether or not the firmware went in (0.0.44-20783, tried 25
-    // December 2026). The next one writes it, so that one can be believed.
-    if says_nothing(&said, ended.success()) {
-        crate::omoio_log::line(&format!("Firmware: RPCS3 wrote no log ({ended}), so once more"));
-        (ended, said) = run()?;
-    }
+    let (ended, said) = super::launch::headless(app, "Firmware", "--installfw", pup).map_err(|e| {
+        crate::omoio_log::line(&format!("Firmware: couldn't run RPCS3: {e}"));
+        NOT_STARTED.to_string()
+    })?;
     let installed = outcome(&said, ended.success(), detect_version(app));
     installed.map_err(|(say, why)| {
         crate::omoio_log::line(&format!("Firmware: not installed ({ended}): {why}"));
@@ -190,10 +176,6 @@ const NO_ROOM: &str = "There isn't enough room for the firmware on the drive RPC
 const BLOCKED: &str = "RPCS3 couldn't unpack the firmware. Antivirus software may have stopped it: allow RPCS3 \
                        there, then try again.";
 const DAMAGED: &str = "Couldn't install that firmware. The file may be damaged. Download it again.";
-
-fn says_nothing(log: &str, ended_well: bool) -> bool {
-    log.is_empty() && !ended_well
-}
 
 /// What a headless install came to: the version now there, or what to tell
 /// the player and what to log. RPCS3 ends the same way whether or not it
@@ -221,7 +203,7 @@ fn outcome(log: &str, ended_well: bool, version: Option<String>) -> Result<Strin
     if log.contains("Error opening PUP file") {
         return Err((UNREADABLE, "RPCS3 couldn't open the file".to_string()));
     }
-    if says_nothing(log, ended_well) {
+    if super::launch::says_nothing(log, ended_well) {
         return Err((NOT_STARTED, "RPCS3 wrote no log".to_string()));
     }
     // One that was ended from outside, by antivirus or for want of memory,
