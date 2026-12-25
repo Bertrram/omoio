@@ -33,8 +33,9 @@ export function aboutCopies(emulator: string, beforeUpdates: boolean, afterPlay:
   return beforeUpdates ? `Omoio takes a copy before every update. ${stay}` : stay;
 }
 
-/// Why Omoio took this copy by itself, if it did.
-export function copiedWhen(backup: SaveBackup): string | undefined {
+/// Why Omoio took this copy by itself, if it did, or where it came from.
+export function copiedWhen(backup: SaveBackup, emulator: string): string | undefined {
+  if (backup.brought) return `From your old ${emulator}`;
   return backup.replaced ? "Before a copy was put back" : backup.automatic ? "After playing" : undefined;
 }
 
@@ -143,7 +144,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     when.textContent = momentText(backup.made);
     const detail = document.createElement("div");
     detail.className = "setting-path";
-    detail.textContent = [formatSize(backup.bytes), backup.saves === 1 ? "1 save" : `${backup.saves} saves`, copiedWhen(backup)]
+    detail.textContent = [formatSize(backup.bytes), backup.saves === 1 ? "1 save" : `${backup.saves} saves`, copiedWhen(backup, emulator)]
       .filter(Boolean)
       .join(" · ");
     left.append(when, detail);

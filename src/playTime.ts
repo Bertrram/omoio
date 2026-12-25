@@ -30,12 +30,15 @@ export function whenLabel(seconds: number): string {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-/// "4 Nov, 22:43": a session or a copy among others of the same day.
+/// "4 Nov, 22:43": a session or a copy among others of the same day, with
+/// the year when it isn't this one.
 export function momentText(seconds: number): string {
   if (Number.isNaN(seconds)) return "";
-  return new Date(seconds * 1000).toLocaleString("en-GB", {
+  const then = new Date(seconds * 1000);
+  return then.toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
+    year: then.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });

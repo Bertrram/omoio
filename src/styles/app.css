@@ -859,7 +859,8 @@ body.bp-on .scrim {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.pick input {
+.pick input,
+.tick {
   flex: none;
   appearance: none;
   width: 20px;
@@ -869,7 +870,8 @@ body.bp-on .scrim {
   background: var(--void);
   outline: none;
 }
-.pick input:checked {
+.pick input:checked,
+.tick:checked {
   border-color: var(--brand);
   background: var(--brand) var(--tick) center / 14px no-repeat;
 }
@@ -1179,6 +1181,32 @@ body.bp-on .scrim {
 .setting-k {
   font-size: 13px;
   font-weight: 550;
+}
+/* An old emulator's card, in the sheet that brings its things over. */
+.old-card {
+  flex: none;
+  margin: var(--s3) 0;
+}
+.setting.ticked {
+  justify-content: flex-start;
+  gap: var(--s3);
+  cursor: pointer;
+}
+.setting.ticked span {
+  display: block;
+}
+.tick:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.tick:indeterminate {
+  border-color: var(--brand);
+  background: linear-gradient(var(--brand), var(--brand)) center / 10px 2px no-repeat var(--void);
+}
+.sheet-k {
+  margin-top: var(--s4);
+  font-size: 13px;
+  font-weight: 600;
 }
 .setting-hint {
   font-size: var(--fs-small);

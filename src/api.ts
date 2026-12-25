@@ -831,6 +831,99 @@ export function scanFolder(path: string): Promise<ScanResult> {
   return invoke("scan_folder", { path });
 }
 
+/// A copy of an emulator the player had before Omoio.
+export interface OldEmulator {
+  copy: number;
+  name: string;
+  console: Console;
+  folder: string;
+}
+
+/// Those Windows knows of, and any picked since Omoio started. Reads nothing
+/// in them.
+export function oldEmulators(): Promise<OldEmulator[]> {
+  return invoke("old_emulators");
+}
+
+export function chooseOldEmulator(path: string): Promise<OldEmulator> {
+  return invoke("choose_old_emulator", { path });
+}
+
+/// One thing that can come over, by the number `bringOver` takes. `both` is
+/// when Omoio's save and the old one were last changed, for a game with one in
+/// both places.
+export interface OldRow {
+  id: number;
+  name: string;
+  bytes: number;
+  both: [number, number] | null;
+}
+
+export interface OldCard extends OldEmulator {
+  installed: boolean;
+  users: [string, string][];
+  user: string | null;
+  keys: OldRow[];
+  games: OldRow[];
+  saves: OldRow[];
+  trophies: OldRow[];
+  trophies_stay: number;
+  figures: OldRow[];
+  ask_figures: boolean;
+  stays: string[];
+  problems: string[];
+}
+
+/// `open` is an old emulator that has to be closed first.
+export interface OldLook {
+  open: string | null;
+  cards: OldCard[];
+  drive: string;
+  free: number | null;
+}
+
+/// Whose saves and which figures folder to look in, where that was chosen.
+export interface OldChoice {
+  copy: number;
+  user: string | null;
+  figures: string | null;
+}
+
+export function lookOver(choices: OldChoice[]): Promise<OldLook> {
+  return invoke("look_over", { choices });
+}
+
+export interface Brought {
+  open: string | null;
+  keys: number;
+  games: number;
+  saves: number;
+  kept: number;
+  trophies: number;
+  figures: number;
+  ps3_saves: boolean;
+  failed: [string, string][];
+  stopped: boolean;
+  why: string | null;
+  inside: [string, number][];
+}
+
+/// Brings what was picked over, with the old save in use for the games in
+/// `useTheirs`. `cancelImport` stops it after the thing it is on.
+export function bringOver(picked: number[], useTheirs: number[]): Promise<Brought> {
+  return invoke("bring_over", { picked, useTheirs });
+}
+
+export interface BringOverProgress {
+  stage: "reading" | "games" | "saves" | "trophies" | "figures";
+  done: number;
+  total: number;
+}
+
+export function onBringOverProgress(handler: (progress: BringOverProgress) => void): Promise<UnlistenFn> {
+  return listen<BringOverProgress>("bring-over-progress", (event) => handler(event.payload));
+}
+
 export function onScanProgress(handler: (progress: ScanProgress) => void): Promise<UnlistenFn> {
   return listen<ScanProgress>("scan-progress", (event) => handler(event.payload));
 }
@@ -890,6 +983,8 @@ export interface SaveBackup {
   automatic: boolean;
   /// What the game had before another copy was put back.
   replaced: boolean;
+  /// From the emulator the player had before Omoio.
+  brought: boolean;
 }
 
 /// Whether the game has saved anything, the copies kept, and why Omoio took

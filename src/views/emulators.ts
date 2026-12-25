@@ -7,6 +7,7 @@ import {
   getSettings,
   goBackRpcs3,
   installCemu,
+  oldEmulators,
   openRetroAchievements,
   previousRpcs3,
   retroAchievements,
@@ -15,6 +16,7 @@ import {
   type Console,
   type EmulatorVersion,
 } from "../api";
+import { namesOf, openBringOver, pickOldEmulator } from "../components/bringOverSheet";
 import { installer } from "../components/emulatorInstall";
 import { updateEmulators } from "../components/emulatorUpdates";
 import { firmwareActions } from "../components/firmware";
@@ -262,11 +264,36 @@ async function updateRow(): Promise<HTMLElement> {
   return auto.row;
 }
 
+/// The way in for someone who played before Omoio.
+async function bringOverRow(): Promise<HTMLElement> {
+  const found = await oldEmulators().catch(() => []);
+  const bring = row(
+    "Bring over what you already have",
+    found.length > 0
+      ? `Omoio found ${namesOf(found)} on this PC. It can copy your saves, trophies and figures, and add your games from where they are.`
+      : "Played with RPCS3, Dolphin or Cemu before? Choose the folder it is in."
+  );
+  bring.right.append(
+    found.length > 0
+      ? button("Bring over", () => void openBringOver())
+      : button("Choose a folder", async () => {
+          try {
+            if (await pickOldEmulator()) await openBringOver();
+            bring.say("");
+          } catch (err) {
+            bring.say(typeof err === "string" ? err : "Couldn't read that folder.");
+          }
+        })
+  );
+  return bring.row;
+}
+
 export async function renderEmulators(): Promise<View> {
-  const versions = await emulatorVersions();
+  const [versions, bring] = await Promise.all([emulatorVersions(), bringOverRow()]);
   const installed = (runs?: Console) => versions.find((v) => v.console === runs && v.version);
   const content = document.createElement("div");
   content.className = "hw";
+  content.append(section(null, bring));
 
   const mine = EMULATORS.filter((emulator) => installed(emulator.runs));
   for (const emulator of mine) {

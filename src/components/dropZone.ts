@@ -1,4 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { bringingOver } from "./bringOverSheet";
 import { icon } from "./icons";
 import { importDropped, importing } from "./importSheet";
 import { store } from "../state";
@@ -26,7 +27,7 @@ export async function watchForDroppedGames(): Promise<void> {
     // Nothing is offered while a game is running: the window is the game's
     // picture then, and there is nowhere for this to land.
     // Nor while something is being imported, which the window is showing.
-    if (store.get().playing || importing()) return;
+    if (store.get().playing || importing() || bringingOver()) return;
 
     if (event.payload.type === "enter") {
       show(event.payload.paths.length > 0);

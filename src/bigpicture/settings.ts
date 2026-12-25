@@ -1004,7 +1004,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
                 await read();
               },
             });
-          }, copiedWhen(backup))
+          }, copiedWhen(backup, EMULATOR_OF[game.console]))
         );
       }
       return page;
