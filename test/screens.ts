@@ -529,7 +529,9 @@ test("Imaginators on the PS3 keeps a saved crystal under Saved and says why the 
   check(tabsOf(menu).join() === "Saved,Game modes", tabsOf(menu).join());
   answer("portal_load", () => ["My knight", ""]);
   menu.querySelector<HTMLButtonElement>(".portal-item")!.click();
-  await until(() => document.querySelector(".portal-notice")!.textContent!.includes("don't work in the PS3 version"), "the reason");
+  await until(() => called.includes("portal_load"), "the figure on its way");
+  const said = () => document.querySelector(".portal-notice")!.textContent!;
+  await until(() => said().includes("don't work in the PS3 version"), "the reason").catch(() => check(false, `It says: ${said()} ${called.join()}`));
 });
 
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {

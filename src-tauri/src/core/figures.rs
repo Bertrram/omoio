@@ -282,7 +282,7 @@ pub fn menu_untried(console: Console, title: &str) -> bool {
 /// Whether the game modes fit a game: every Skylanders game but SuperChargers
 /// Racing on the Wii, which is races only, and the modes go by chapters.
 pub fn has_game_modes(console: Console, title: &str) -> bool {
-    game_from_title(title).is_some_and(|game| (console, game) != (Console::Wii, Game::SuperChargers))
+    is_skylanders(title) && game_from_title(title).is_some_and(|game| (console, game) != (Console::Wii, Game::SuperChargers))
 }
 
 /// Whether a game turns away the Senseis and Creation Crystals an emulator
