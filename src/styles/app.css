@@ -1343,6 +1343,10 @@ body.bp-on .scrim {
   color: var(--ink);
   font-size: var(--fs-small);
 }
+/* What the screen shows, there from the start, so as quiet as the hint. */
+.setting.frames .setting-said {
+  color: var(--mute);
+}
 .setting-said.bad {
   color: var(--bad-text);
 }
@@ -3724,12 +3728,6 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
 .sky-symbol {
   background: var(--tint);
   mask: center / contain no-repeat;
-}
-
-/* ---------- a game's settings ---------- */
-
-.setting.frames .cfg-v {
-  white-space: nowrap;
 }
 
 /* ---------- the import sheet ---------- */

@@ -61,6 +61,6 @@ pub struct GameSettings {
     /// The one choice above the settings, where the emulator has it. Added
     /// by the command, which knows the screen.
     pub picture: Option<Picture>,
-    /// The switch for 60 frames a second, where a pack offers it.
+    /// How many frames a second it runs at, where a pack offers more.
     pub smooth: Option<Smooth>,
 }

@@ -51,24 +51,18 @@ pub struct PictureChoice {
     pub what: String,
 }
 
-/// A community pack that runs a game at 60 frames a second where the game
-/// itself runs slower.
+/// A community pack that runs a game at more frames a second than its own.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Smooth {
-    /// `own` is on with choices of the player's, which only Community packs
-    /// changes.
-    pub now: SmoothNow,
+    /// What it runs at now, `None` at the game's own rate.
+    pub now: Option<u32>,
+    /// The rates to choose from above the game's own, lowest first.
+    pub rates: Vec<u32>,
+    /// The most the screen Omoio is on shows. `None` when Windows doesn't say.
+    pub screen: Option<u32>,
     /// What in the game goes wrong with it: the makers' own words about the
     /// pack, whole, or Omoio's where theirs are more than a row holds.
     pub about: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SmoothNow {
-    Off,
-    On,
-    Own,
 }
 
 /// One size an emulator can draw at: the value it is set by, and the picture.

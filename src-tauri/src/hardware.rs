@@ -17,7 +17,7 @@ pub fn detect() -> HardwareInfo {
         cpu,
         memory,
         gpu: detect_gpu(),
-        display: detect_display(),
+        display: detect_display(None),
     }
 }
 
@@ -30,9 +30,29 @@ pub fn screen(app: &tauri::AppHandle) -> Option<Screen> {
     let on = app.get_webview_window("main").and_then(|window| window.current_monitor().ok().flatten());
     let (width, height) = match on {
         Some(monitor) => (monitor.size().width, monitor.size().height),
-        None => detect_display().map(|display| (display.width, display.height))?,
+        None => detect_display(None).map(|display| (display.width, display.height))?,
     };
     Some(Screen { width, height, graphics_memory })
+}
+
+/// How many pictures a second the screen Omoio's window is on shows, as it is
+/// set in Windows. `None` when Windows doesn't say.
+pub fn refresh_rate(app: &tauri::AppHandle) -> Option<u32> {
+    use tauri::Manager;
+    let on = app.get_webview_window("main").and_then(|window| window.current_monitor().ok().flatten());
+    // Its name is the device Windows knows it by, "\\\\.\\DISPLAY1".
+    let device = on.and_then(|monitor| monitor.name().cloned());
+    whole_rate(detect_display(device.as_deref())?.refresh_hz)
+}
+
+/// Windows leaves out what is after the point, so a screen at 59.94 is at 59.
+/// 0 and 1 stand for "the hardware's default" (DEVMODEW, Microsoft Learn).
+fn whole_rate(hz: u32) -> Option<u32> {
+    match hz {
+        0 | 1 => None,
+        59 | 119 | 143 | 164 | 239 => Some(hz + 1),
+        _ => Some(hz),
+    }
 }
 
 /// What Windows says of the power it runs on. `false` for both where it
@@ -157,12 +177,15 @@ fn best_adapter() -> Option<(IDXGIAdapter1, GpuInfo)> {
     }
 }
 
-fn detect_display() -> Option<DisplayInfo> {
+/// The main screen without a device.
+fn detect_display(device: Option<&str>) -> Option<DisplayInfo> {
+    let device = device.map(windows::core::HSTRING::from);
+    let device = device.as_ref().map_or(PCWSTR::null(), |name| PCWSTR(name.as_ptr()));
     let mut mode = DEVMODEW {
         dmSize: std::mem::size_of::<DEVMODEW>() as u16,
         ..Default::default()
     };
-    let found = unsafe { EnumDisplaySettingsW(PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut mode) };
+    let found = unsafe { EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, &mut mode) };
     if found.as_bool() {
         Some(DisplayInfo {
             width: mode.dmPelsWidth,
@@ -177,6 +200,12 @@ fn detect_display() -> Option<DisplayInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_just_under_a_whole_rate_is_at_it() {
+        assert_eq!([59, 60, 100, 119, 143, 240].map(whole_rate), [60, 60, 100, 120, 144, 240].map(Some));
+        assert_eq!([0, 1].map(whole_rate), [None, None]);
+    }
 
     #[test]
     fn only_a_pc_known_to_be_on_battery_is_said_to_be() {

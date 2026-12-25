@@ -483,7 +483,7 @@ impl super::EmulatorBackend for Dolphin {
     /// and warnings, and a Skylanders or Disney Infinity game without its
     /// toy. A Hotkeys.ini or a log left as it was harms nothing, and is
     /// tried again next time.
-    fn prepare(&self, app: &AppHandle, game: &Game) -> Result<(), String> {
+    fn prepare(&self, app: &AppHandle, game: &Game, _screen_rate: Option<u32>) -> Result<(), String> {
         let Ok(exe) = install::exe_path(app) else {
             return Ok(());
         };
