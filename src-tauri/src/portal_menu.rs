@@ -1081,7 +1081,7 @@ pub fn characters(
     pid: u32,
 ) -> Result<Vec<Character>, String> {
     let own = figures::characters_file_for(console, game);
-    let version = backend.detect_version(app).unwrap_or_default();
+    let version = backend.figures_as_of(&backend.detect_version(app).unwrap_or_default());
     let file = data_dir(app)?.join(&own);
     let lists = backend.lists_characters(game);
     let read_already = *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(pid);
@@ -1090,7 +1090,7 @@ pub fn characters(
         .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
         .map(|kept| {
             let whole = kept.whole(lists) || read_already;
-            (kept.version, Listed { items: kept.characters, whole })
+            (backend.figures_as_of(&kept.version), Listed { items: kept.characters, whole })
         });
     let read = || {
         *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pid);

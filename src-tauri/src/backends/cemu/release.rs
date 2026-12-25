@@ -87,6 +87,18 @@ pub fn lacks_toys(installed: Option<&str>) -> bool {
     installed.is_some_and(|version| omoios_build(version).is_none_or(|build| build < FILLS_TOYS))
 }
 
+/// The build of Omoio's that Cemu's list of Skylanders figures last changed in
+/// (`s_listSkylanders`, Skylander.cpp, the same 488 lines in v2.6-3 and
+/// v2.6-4). While a game runs, Cemu takes some five seconds to show that list.
+const LISTS_FIGURES: u32 = 3;
+
+pub fn figures_as_of(version: &str) -> String {
+    match omoios_build(version) {
+        Some(build) if build >= LISTS_FIGURES => format!("2.6-{LISTS_FIGURES}"),
+        _ => version.to_string(),
+    }
+}
+
 /// Which of Omoio's builds of v2.6 the Cemu installed is, by the version
 /// `detect_version` reports. `None` for any other Cemu.
 pub fn omoios_build(installed: &str) -> Option<u32> {
@@ -183,6 +195,14 @@ mod tests {
         for other in ["2.6", "2.7", "2.6.1", "2.0-94", "2.6-", "2.6-3-dirty", ""] {
             assert_eq!(omoios_build(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn the_figures_are_read_again_only_from_a_cemu_that_lists_others() {
+        assert_eq!(figures_as_of("2.6-3"), figures_as_of(version()));
+        assert_ne!(figures_as_of("2.6-2"), figures_as_of("2.6-3"));
+        assert_eq!(figures_as_of("2.7"), "2.7");
+        assert_eq!(version(), "2.6-4", "compare a new build's list with v2.6-4's, and set LISTS_FIGURES if it changed");
     }
 
     #[test]

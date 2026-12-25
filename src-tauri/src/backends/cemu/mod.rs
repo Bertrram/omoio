@@ -1846,6 +1846,10 @@ impl super::EmulatorBackend for Cemu {
         portal::characters(pid).map(super::Listed::whole)
     }
 
+    fn figures_as_of(&self, version: &str) -> String {
+        release::figures_as_of(version)
+    }
+
     fn portal_create(
         &self,
         pid: u32,

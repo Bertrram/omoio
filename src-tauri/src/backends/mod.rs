@@ -302,6 +302,12 @@ pub trait EmulatorBackend: Sync {
         Err(NO_PORTAL.to_string())
     }
 
+    /// The version the figure maker's list last changed in, for `version` of
+    /// the emulator, so a list kept from any since is not read again.
+    fn figures_as_of(&self, version: &str) -> String {
+        version.to_string()
+    }
+
     /// Whether the emulator's figure maker lists its characters with their
     /// numbers, for `portal_characters` to read. One that makes a figure
     /// from any numbers but names them alone gives `portal_characters` only
