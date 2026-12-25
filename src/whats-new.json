@@ -1,15 +1,29 @@
 {
-  "version": "0.5.1",
+  "version": "0.6.0",
   "lines": [
-    "More than 100 fixes, many of them for things you reported.",
-    "New figures in PS3 Skylanders games go on the portal the first time, and a new swapper gets both halves.",
-    "Changing figures quickly no longer puts one figure's progress in another's file.",
-    "The home button opens the portal menu more reliably, and a controller on its own plays as player 1.",
-    "A crash that closed Cemu as a Wii U game started should be gone.",
-    "Lines across the cutscenes of Spyro's Adventure, Giants and Trap Team on the Wii should be gone on NVIDIA and Intel graphics cards with more than 3 GB of memory.",
-    "Leave a game mode from its own page and pause it or end it, or play normally for a while and go back to it.",
-    "Shutting down Windows during a game keeps your play time and a copy of your saves.",
-    "A deleted figure leaves a copy in your figures folder, under Backups.",
-    "A disc image made to do harm could write files outside Omoio's folder when figure pictures were read from it. That is fixed."
-  ]
+    "Bring over what you already have. Omoio copies your saves, trophies and figures from the RPCS3, Dolphin, Cemu or Azahar you had before, and adds your games from where they are. It's in Settings, under Emulators.",
+    "Set up your controller by pressing a button on it, for one or two players.",
+    "\"Runs slowly?\" on a game's page shows what you can try when a game lags.",
+    "Omoio says which console's version of each Skylanders, Disney Infinity and LEGO Dimensions game to play, and why.",
+    "Drop a Wii U update or add-ons you have onto Omoio, and they go to their game.",
+    "Start a game over from its Saved games. Omoio copies your saves first, so you can put them back.",
+    "Get your own Portal of Power ready with one button. This hasn't been tried with a real portal yet, so tell us how it goes.",
+    "Choose a faster CPU speed for a single Wii or GameCube game.",
+    "The import sheet shows which files each console takes, and says why when one doesn't go in."
+  ],
+  "earlier": {
+    "version": "0.5.1",
+    "lines": [
+      "More than 100 fixes, many of them for things you reported.",
+      "New figures in PS3 Skylanders games go on the portal the first time, and a new swapper gets both halves.",
+      "Changing figures quickly no longer puts one figure's progress in another's file.",
+      "The home button opens the portal menu more reliably, and a controller on its own plays as player 1.",
+      "A crash that closed Cemu as a Wii U game started should be gone.",
+      "Lines across the cutscenes of Spyro's Adventure, Giants and Trap Team on the Wii should be gone on NVIDIA and Intel graphics cards with more than 3 GB of memory.",
+      "Leave a game mode from its own page and pause it or end it, or play normally for a while and go back to it.",
+      "Shutting down Windows during a game keeps your play time and a copy of your saves.",
+      "A deleted figure leaves a copy in your figures folder, under Backups.",
+      "A disc image made to do harm could write files outside Omoio's folder when figure pictures were read from it. That is fixed."
+    ]
+  }
 }

@@ -2,12 +2,16 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { playingGame, whatsNewDue, whatsNewSeen } from "../api";
 import { startWaits } from "../starts";
 import { store } from "../state";
+import { icon } from "./icons";
 import { openSheet } from "./sheet";
 import news from "../whats-new.json";
 
 /// What the running version of Omoio brought. The words ship with it, so
 /// someone who downloaded it by hand reads them too.
 export const WHATS_NEW = { title: `New in Omoio ${news.version}`, lines: news.lines };
+
+/// The version before, for someone who went past it.
+export const NEW_BEFORE = { title: `New in ${news.earlier.version}`, lines: news.earlier.lines };
 
 const RELEASES = "https://github.com/Bertrram/omoio/releases";
 
@@ -19,19 +23,26 @@ export function openWhatsNew(): void {
   const { sheet, close: takeAway } = openSheet(WHATS_NEW.title, () => close());
   sheet.innerHTML = `
     <div class="sheet-h"></div>
-    <ul class="news"></ul>
+    <div class="settings-scroll">
+      <ul class="news"></ul>
+      <details class="more"><summary>${icon("chevron-right")}<span></span></summary><ul class="news"></ul></details>
+    </div>
     <div class="sheet-actions">
       <button class="btn ghost" id="whats-new-all">All releases</button>
       <button class="btn solid" id="whats-new-done">Done</button>
     </div>
   `;
   sheet.querySelector(".sheet-h")!.textContent = WHATS_NEW.title;
-  sheet.querySelector(".news")!.append(
-    ...WHATS_NEW.lines.map((words) => {
-      const line = document.createElement("li");
-      line.textContent = words;
-      return line;
-    })
+  sheet.querySelector(".more span")!.textContent = NEW_BEFORE.title;
+  const lists = sheet.querySelectorAll(".news");
+  [WHATS_NEW, NEW_BEFORE].forEach(({ lines }, at) =>
+    lists[at].append(
+      ...lines.map((words) => {
+        const line = document.createElement("li");
+        line.textContent = words;
+        return line;
+      })
+    )
   );
 
   const close = () => {

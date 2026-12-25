@@ -70,7 +70,7 @@ import {
 } from "../components/realPortal";
 import { aboutCopies, aboutStartingOver, copiedWhen } from "../components/savesSheet";
 import { fileSize } from "../sizeText";
-import { WHATS_NEW } from "../components/whatsNew";
+import { NEW_BEFORE, WHATS_NEW } from "../components/whatsNew";
 import { BUTTONS_AS, BUTTONS_AS_HELP, showButtonsAs } from "../components/padNames";
 import {
   HIDDEN_TROPHY,
@@ -545,7 +545,8 @@ function newsScreen(): Screen {
     first: () => "news:0",
     draw() {
       const { page, list } = listPage("Settings", WHATS_NEW.title);
-      list.append(...WHATS_NEW.lines.map((line, at) => row(`news:${at}`, line, "")));
+      const rows = (name: string, lines: string[]) => lines.map((line, at) => row(`${name}:${at}`, line, ""));
+      list.append(...rows("news", WHATS_NEW.lines), heading(NEW_BEFORE.title), ...rows("before", NEW_BEFORE.lines));
       return page;
     },
   };
