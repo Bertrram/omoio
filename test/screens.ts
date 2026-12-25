@@ -502,10 +502,16 @@ test("Set-up can be answered with the games to play", async () => {
   buttonSaying("Back").click();
   check(boxes()[2].checked, "the console chosen before is still chosen");
   boxes()[2].click();
+  // Guessed wrong before asking which version to play.
+  boxes()[0].click();
 
   buttonSaying("Choose by game").click();
+  check(document.querySelectorAll(".pick")[0].textContent!.includes("firmware"), "a PS3 game says it needs firmware");
   boxes()[0].click();
   boxes()[1].click();
+  buttonSaying("Back").click();
+  buttonSaying("Choose by game").click();
+  check(boxes()[0].checked && boxes()[1].checked && !buttonSaying("Continue").disabled, "the ticked games are still ticked");
   boxes()[0].click();
   buttonSaying("Continue").click();
   await says("Getting the emulator");
