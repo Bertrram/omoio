@@ -1,5 +1,6 @@
 ; The words Tauri gives its installer, with one of them changed: the box that
-; deletes the application data says that saves and figures go with it.
+; deletes the application data says that saves and figures go with it. The last
+; one is Omoio's own, for installer-hooks.nsh.
 LangString addOrReinstall ${LANG_ENGLISH} "Add/Reinstall components"
 LangString alreadyInstalled ${LANG_ENGLISH} "Already Installed"
 LangString alreadyInstalledLong ${LANG_ENGLISH} "${PRODUCTNAME} ${VERSION} is already installed. Select the operation you want to perform and click Next to continue."
@@ -27,3 +28,4 @@ LangString webview2Downloading ${LANG_ENGLISH} "Downloading WebView2 bootstrappe
 LangString webview2InstallError ${LANG_ENGLISH} "Error: Installing WebView2 failed with exit code $1"
 LangString webview2InstallSuccess ${LANG_ENGLISH} "WebView2 installed successfully"
 LangString deleteAppData ${LANG_ENGLISH} "Delete the application data, with game saves and figures"
+LangString omoioNoRoom ${LANG_ENGLISH} "${PRODUCTNAME} needs $R7 MB of free space on its drive, and $R6 MB are free. Nothing has been changed yet. Free up some space and try again."

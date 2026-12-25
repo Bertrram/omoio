@@ -41,7 +41,7 @@ import {
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures } from "../components/figureRead";
-import { firmwareIs, firmwareSays, followFirmware, getFirmware, OPEN_SONY, stopLooking } from "../components/firmware";
+import { firmwareIs, firmwareSays, followFirmware, getFirmware, getFirmwareSays, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
@@ -108,7 +108,7 @@ function playable(game: Game): boolean {
 }
 
 const FIRMWARE_FIRST =
-  t("Add PS3 firmware first, then you can play. It's free from Sony. Omoio installs it from your Downloads folder, and opens Sony's page if it isn't there yet. You need a mouse there.");
+  t("Add PS3 firmware first, then you can play. It's free from Sony. Omoio installs it from your Downloads folder, and opens Sony's page if it isn't there yet. You need a mouse on Sony's page.");
 
 /// A PS3 game won't start without the firmware. Not asked for before RPCS3
 /// is there, and not while the version is still being read.
@@ -1516,7 +1516,6 @@ function gamePage(titleId: string, section: Section): Screen {
       // Choosing the file takes a file picker, which belongs on the desktop.
       if (needsFirmware(game) && playable(game)) {
         const sony = navButton("bp-btn", "game:firmware", getFirmware);
-        sony.textContent = OPEN_SONY;
         const stop = navButton("bp-btn", "game:firmware-stop", stopLooking);
         stop.textContent = t("Stop looking");
         for (const button of [sony, stop]) button.dataset.game = titleId;
@@ -1526,6 +1525,7 @@ function gamePage(titleId: string, section: Section): Screen {
         notes.append(says);
         followFirmware(says, () => {
           const now = firmwareIs();
+          sony.textContent = getFirmwareSays();
           sony.classList.toggle("gone", now === "installing");
           stop.classList.toggle("gone", now !== "looking");
           const { text } = firmwareSays();
@@ -1842,7 +1842,7 @@ export function renderBigPicture(): HTMLElement {
     const missed = missedUpdate();
     if (missed && !toldMissed && showing && !store.get().playing) {
       toldMissed = true;
-      say(t("Omoio {version} wasn't installed. Try again from the menu, or download it from omoio.app.", { version: missed }));
+      say(t("Omoio {version} wasn't installed. Try again in Settings on the desktop, or download it from omoio.app.", { version: missed }));
     }
     const update = readyUpdate();
     if (!update || update.version === toldOf || !showing || store.get().playing) return;

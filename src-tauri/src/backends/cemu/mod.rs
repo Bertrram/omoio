@@ -558,8 +558,9 @@ fn gamepad_option() -> crate::core::game_settings::Setting {
         label: "Who has the GamePad".to_string(),
         hint: "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, \
                except in Skylanders Trap Team, where nobody does because its language screen doesn't \
-               answer the GamePad's buttons. Leave it so there: player 2 joins with the right-hand button \
-               when the game shows Join Game. If another game doesn't answer a player, try another."
+               answer the GamePad's buttons. Leave it so there: when the game shows Join Game, player 2 \
+               presses B on an Xbox controller, or Circle on a PlayStation one. If another \
+               game doesn't answer a player, try another."
             .to_string(),
         kind: "choice".to_string(),
         choices: &controllers::GAMEPAD_CHOICES,

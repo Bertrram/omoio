@@ -20,6 +20,7 @@ import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
+import { whileStarting } from "../src/starts";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
@@ -478,6 +479,14 @@ test("An update that didn't go in is told, and one Windows refuses says so with 
   buttonSaying("Close", card).click();
   check(!card.hidden && card.textContent!.includes("9.9.9 is ready"), "the same update is offered again");
 
+  let started = () => {};
+  const start = whileStarting(() => new Promise<void>((done) => (started = done)));
+  buttonSaying("Restart to update", card).click();
+  await until(() => card.textContent!.includes("A game is starting."), "that a game is on its way");
+  check(kept.length === 0 && !called.includes("plugin:updater|install"), "the installer started over a game");
+  started();
+  await start;
+
   buttonSaying("Restart to update", card).click();
   await until(() => card.textContent!.includes("may have stopped it"), "why it didn't start");
   check(kept.join() === "9.9.9,", `it is remembered, then forgotten: ${kept}`);
@@ -850,6 +859,9 @@ const MADE: Partial<Offer>[] = [
   { name: "Blast Zone (Bottom)", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
   { name: "Blast Zone (Top)", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
   { name: "Wash Buckler (Top)", id: 2015, variant: 0x2000, kind: "character", element: "water", half: "top" },
+  { name: "Wash Buckler (Bottom)", id: 1015, variant: 0x2000, kind: "character", element: "water", half: "bottom" },
+  { name: "Snap Shot", id: 455, variant: 0x3000, kind: "character", element: "water" },
+  { name: "Wildfire", id: 460, variant: 0x3000, kind: "character", element: "fire" },
 ];
 
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
@@ -909,13 +921,102 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
   }
 });
 
-test("One half put on beside a whole swapper takes that half's place", async () => {
+test("An item put on beside two Skylanders says nothing about player 2", async () => {
+  const figures = [saved("Snap Shot", 455), saved("Wildfire", 460), { ...saved("Anvil Rain", 200), kind: "item" } as Partial<Figure>];
+  const menu = await portalMenu("trapteam", "wiiu", "none", figures, MADE);
+  const on = workingPortal(["", "", "", ""]);
+  for (const name of ["Snap Shot", "Wildfire"]) {
+    await pressSaved(menu, name);
+    await until(() => notice().includes(`${name} is on the portal`), name);
+  }
+  await until(() => notice().includes("Join Game"), "the word about player 2");
+  // An empty portal has it said again, and then both are back.
+  await portalMenu("trapteam", "wiiu", "none", figures, MADE);
+  await new Promise((done) => setTimeout(done, 50));
+  workingPortal(on);
+  send("portal-menu", { open: false, family: "keyboard" });
+  send("portal-menu", { open: true, family: "keyboard" });
+  await new Promise((done) => setTimeout(done, 50));
+  await pressSaved(menu, "Anvil Rain");
+  await until(() => notice().includes("Anvil Rain is on the portal"), "the item on the portal");
+  await new Promise((done) => setTimeout(done, 50));
+  check(!notice().includes("Join Game"), notice());
+});
+
+test("A game mode for two on the Wii U says how player 2 joins too", async () => {
+  const member = (name: string, id: number) => ({ name, id, bottom: null, seat: null, versions: [id], element: "fire", class: null, state: "ready", words: null, on: false });
+  const run = {
+    id: "one", title: "One element", count: "", setup: { mode: "one_element", game: "trapteam", element: "fire", team: 2, falls: "out", minutes: null, players: "one_team", seed: 1 },
+    code: null, day: null, rule: null, picks: "luck", own: true, guests_allowed: false, on_in: null, games: [], kept: false,
+    members: [member("Snap Shot", 455), member("Wildfire", 460)], chapters: 0, seconds: 0, guests: 0, pack: null, last: null, undo: null, can_fall: false, can_redraw: false, ended: null, practice: false,
+  };
+  let slots: [number, number, string][] = [];
+  const now = () => ({ run, slots, others: [], unread: 0 });
+  answer("run_here", now);
+  answer("run_pictures", ({ members }) => members.map(() => []));
+  answer("run_went_on", ({ id, slots: put, names }) => {
+    slots = [...slots, [put[0], id, names[put[0]]]];
+    return now();
+  });
+  const menu = await portalMenu("trapteam", "wiiu", "none", [saved("Snap Shot", 455), saved("Wildfire", 460)], MADE);
+  workingPortal(["", "", "", ""]);
+  await pressSaved(menu, "Snap Shot");
+  await until(() => slots.length === 1, "the first one on");
+  await pressSaved(menu, "Wildfire");
+  await until(() => slots.length === 2 && notice().includes("Join Game"), "the word about player 2");
+  answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
+  send("portal-menu", { open: false, family: "keyboard" });
+  send("portal-menu", { open: true, family: "keyboard" });
+  await until(() => !menu.textContent!.includes("One element is on"), "the menu without the mode");
+});
+
+/// Picks one of the answers to the portal menu's question.
+async function answers(words: string): Promise<void> {
+  const row = () => [...document.querySelectorAll<HTMLButtonElement>(".portal-copy")].find((each) => each.textContent === words);
+  await until(row, `the answer "${words}"`);
+  row()!.click();
+}
+
+test("One half put on beside a whole swapper takes that half's place when the player says so", async () => {
   const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015)], MADE, ["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
   const on = workingPortal(["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
   await pressSaved(menu, "Wash Buckler");
+  await answers("Blast Zone");
   await until(() => on.includes("Wash Buckler (Top)"), "the half on the portal");
   check(on.filter(Boolean).sort().join() === "Blast Zone (Bottom),Spyro,Wash Buckler (Top)", `what stands there: ${on}`);
   await until(() => notice().includes("Blast Zone (Top) came off."), "what made way");
+});
+
+test("Two saved halves become a second swapper beside another player's", async () => {
+  const theirs = ["Blast Zone (Top)", "Blast Zone (Bottom)", "", ""];
+  const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015), saved("Wash Buckler (Bottom)", 1015)], MADE, theirs);
+  const on = workingPortal([...theirs]);
+  await pressSaved(menu, "Wash Buckler (Top)");
+  await answers("Keep them all on");
+  await until(() => on.includes("Wash Buckler (Top)"), "the first half");
+  await until(() => notice().includes("Wash Buckler (Top) is on the portal"), "the end of it");
+  await pressSaved(menu, "Wash Buckler (Bottom)");
+  await until(() => on.includes("Wash Buckler (Bottom)"), "the second half, without a question");
+  check(theirs.slice(0, 2).every((name) => on.includes(name)), `what stands there: ${on}`);
+});
+
+test("A half whose old one couldn't be saved leaves the swapper whole", async () => {
+  const pair = ["Blast Zone (Top)", "Blast Zone (Bottom)"];
+  const menu = await portalMenu("swapforce", "wiiu", "none", [saved(pair[0], 2004), saved(pair[1], 1004), saved("Wash Buckler (Top)", 2015)], MADE);
+  const on = workingPortal(["", "", "", ""]);
+  for (const name of pair) {
+    await pressSaved(menu, name);
+    await until(() => notice().includes(`${name} is on the portal`), name);
+  }
+  // Off, but its file couldn't be written.
+  answer("portal_clear", ({ slot }) => {
+    on[slot] = "";
+    throw "Couldn't save this figure. Check the drive it's on.";
+  });
+  await pressSaved(menu, "Wash Buckler");
+  await answers("Blast Zone");
+  await until(() => notice().includes("Couldn't save this figure") && on.filter(Boolean).length === 2, "the old half back");
+  check(pair.every((name) => on.includes(name)) && !notice().includes("came off"), `${on}: ${notice()}`);
 });
 
 test("A game's saves are cleared only on the second press, and only when there are any", async () => {
@@ -995,13 +1096,14 @@ test("One press gets the firmware from Sony's page into the game's emulator", as
   onScreen(page);
   await looksNoMore("before it is asked to");
   check(looks() === 0, "it looked before the button was pressed");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => called.includes("plugin:opener|open_url"), "Sony's page");
   await until(() => page.textContent!.includes("Press Download PS3 Update"), "what to press");
+  check(Boolean(buttonSaying("Open Sony's page")), "the button says what it does now");
   await until(() => page.textContent!.includes("The file is coming in."), "that it is on its way");
   await until(() => page.textContent!.includes("Found firmware 4.93 in your Downloads folder. Installing it…"), "what it does");
   await until(() => installed.length > 0, "the install");
-  check(buttonSaying("Open Sony's page").classList.contains("gone"), "a second install could be started");
+  check(buttonSaying("Add firmware").classList.contains("gone"), "a second install could be started");
   check(page.querySelector(".stage")!.clientWidth > 250, "the words are squeezed once the buttons are gone");
   finish("4.93");
   await until(() => store.get().firmwareVersion === "4.93", "the version");
@@ -1015,7 +1117,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
   answer("install_firmware", () => "4.93");
   store.setFirmwareVersion(null);
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   check(page.textContent!.includes("Looking in your Downloads folder…"), "it says what it does first");
   await until(() => store.get().firmwareVersion === "4.93", "the version");
   check(!called.includes("plugin:opener|open_url"), "Sony's page opened for nothing");
@@ -1024,7 +1126,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
   for (const finds of [[COMING, HALF], [COMING, COMING, HALF]]) {
     begin();
     looksFind(...finds);
-    buttonSaying("Open Sony's page").click();
+    buttonSaying("Add firmware").click();
     await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
     check(called.filter((each) => each === "plugin:opener|open_url").length === 1, "the page opens once");
     buttonSaying("Stop").click();
@@ -1035,7 +1137,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
 test("A half firmware file is named, and looking goes on until Stop", async () => {
   const now = looksFind(HALF);
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
   const before = looks();
   await until(() => looks() > before + 1, "another look");
@@ -1048,7 +1150,7 @@ test("A half firmware file is named, and looking goes on until Stop", async () =
 test("Looking for the firmware ends when the page is left, and a file found then stays", async () => {
   looksFind(NOTHING);
   onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => looks() > 1, "the looks");
   // Drawn again, it goes on.
   onScreen(firmwareActions());
@@ -1066,13 +1168,13 @@ test("Looking for the firmware says why it can't, or why an install failed", asy
     throw "Close the game first.";
   });
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent === "Close the game first.", "why it wasn't installed");
   await looksNoMore("after a failed install");
   answer("look_for_firmware", () => {
     throw "Omoio can't open your Downloads folder.";
   });
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent!.includes("can't open"), "that there is no folder");
   check(!buttonSaying("Choose the file").classList.contains("gone"), "the file can still be chosen");
 });
@@ -1093,7 +1195,7 @@ test("Set-up goes on by itself once the firmware is in", async () => {
   await says("What do you want to play?");
   buttonSaying("Continue").click();
   await says("PS3 firmware");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await says("Name and region");
   const step = [...document.querySelectorAll(".setup-steps li")].find((each) => each.textContent!.includes("PS3 firmware"));
   check(step?.className === "done", "the step is done");
@@ -1113,7 +1215,7 @@ test("Skipping the firmware in set-up ends the looking", async () => {
   await says("What do you want to play?");
   buttonSaying("Continue").click();
   await says("PS3 firmware");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => looks() > 1, "the looks");
   buttonSaying("Skip for now").click();
   await says("Name and region");
