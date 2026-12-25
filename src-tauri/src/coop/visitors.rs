@@ -34,9 +34,10 @@ use tauri::{AppHandle, Emitter, Manager};
 const FOLDER: &str = "visitors";
 
 /// No more of a friend's figures than this at a time, which is every slot of
-/// the largest portal, and no more often than this.
+/// the largest portal, and no more often than this. Two put on one after the
+/// other by hand are further apart, and each takes the game a moment.
 const MOST: usize = 16;
-const APART: Duration = Duration::from_secs(1);
+const APART: Duration = Duration::from_millis(250);
 
 /// A friend is owed no more than this at once. The rest is asked for the next
 /// time.

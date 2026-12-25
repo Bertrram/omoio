@@ -10,6 +10,7 @@ import {
   type UpdateProgress,
 } from "../api";
 import { store } from "../state";
+import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
 
 /// Whether version `a` comes after `b`, piece by piece as numbers, the same
@@ -63,37 +64,19 @@ export async function openUpdates(
       progress && progress.total > 0
         ? Math.min(100, Math.round((progress.bytes / progress.total) * 100))
         : 0;
-    sheet.innerHTML = `
-      <div class="sheet-h">Installing version ${target.version}</div>
-      <div class="sheet-p" id="update-step"></div>
-      <div class="progress-row" style="margin-top:14px">
-        <div class="progress-label">
-          <span id="update-doing"></span>
-          <span class="pct">${pct}%</span>
-        </div>
-        <div class="progress"><div class="progress-fill" style="width:${pct}%"></div></div>
-      </div>
-      <div class="note plain" id="update-left"></div>
-      <div class="sheet-actions">
-        <button class="btn ghost" id="cancel-update">Cancel</button>
-      </div>
-    `;
-    sheet.querySelector<HTMLElement>("#update-step")!.textContent = !progress
+    const about = !progress
       ? "Working out which updates are needed…"
       : progress.steps > 1
         ? `Update ${progress.step} of ${progress.steps}, version ${progress.version}. Each one needs the one before it.`
         : `Version ${progress.version}.`;
-    sheet.querySelector<HTMLElement>("#update-doing")!.textContent = !progress
+    const doing = !progress
       ? ""
       : progress.installing
         ? `Installing version ${progress.version}…`
         : `Downloading ${sizeText(progress.bytes)} of ${sizeText(progress.total)}`;
-    sheet.querySelector<HTMLElement>("#update-left")!.textContent = progress
-      ? timeLeft(startedAt, progress.bytes, progress.total)
-      : "";
-    sheet.querySelector<HTMLButtonElement>("#cancel-update")!.onclick = () => {
-      cancelUpdate();
-    };
+    const left = progress ? timeLeft(startedAt, progress.bytes, progress.total) : "";
+    const title = `Installing version ${target.version}`;
+    showRun(sheet, { title, about, doing, far: `${pct}%`, percent: pct, left }, () => void cancelUpdate());
   }
 
   async function run(update: GameUpdate) {
@@ -183,14 +166,13 @@ export async function openUpdates(
     }
     count.textContent = `${updates.length} published`;
 
-    // Going back is possible, but a save written by a newer version may not
-    // load on an older one, and that part cannot be undone. Said once, above
-    // the list, rather than on every row.
+    // RPCS3 installs no update older than the one a game has. Said once,
+    // above the list, rather than on every row.
     const warning = document.createElement("div");
     warning.className = "notice";
     warning.style.marginBottom = "14px";
     warning.textContent =
-      "Each update needs the one before it, so installing one also installs any older ones still missing. You can go back to an older version later, but a saved game made on a newer one may not load on it.";
+      "Each update needs the one before it, so installing one also installs any older ones still missing. RPCS3 can't go back to an older one afterwards.";
     list.appendChild(warning);
 
     const from = installed ?? shipped;
@@ -220,7 +202,7 @@ export async function openUpdates(
         mark.className = "status go";
         mark.textContent = "Installed";
         right.appendChild(mark);
-      } else {
+      } else if (isNewer(update.version, from)) {
         const install = document.createElement("button");
         install.className = "small-btn";
         install.textContent = "Install";

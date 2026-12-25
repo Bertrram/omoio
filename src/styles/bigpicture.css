@@ -2,7 +2,7 @@
    with a pad. Everything is sized in em from the root below, which grows
    with the screen, so a TV and a monitor show the same layout. */
 
-body.bp-on .titlebar,
+body.bp-on .top,
 body.bp-on .shell {
   display: none;
 }

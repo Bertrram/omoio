@@ -43,9 +43,71 @@ pub fn running(exe: &Path) -> bool {
     !copies(exe).1.is_empty()
 }
 
+/// Whether a copy of the program that isn't `known` has run for `seconds`,
+/// so one that only starts up or is on its way out isn't one left open.
+pub fn left_open(exe: &Path, known: Option<u32>, seconds: u64) -> bool {
+    let (system, ours) = copies(exe);
+    let others = ours.iter().filter(|pid| Some(pid.as_u32()) != known);
+    others.filter_map(|pid| system.process(*pid)).any(|process| process.run_time() >= seconds)
+}
+
+/// Ends every copy of the program: `close` asks one to go and says whether it
+/// went. Says whether all of them are gone.
+pub fn end_all(exe: &Path, close: &dyn Fn(u32) -> bool) -> bool {
+    let (system, ours) = copies(exe);
+    for pid in &ours {
+        if close(pid.as_u32()) {
+            continue;
+        }
+        if let Some(process) = system.process(*pid) {
+            process.kill();
+        }
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !ours.is_empty() && running(exe) {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_left_open_is_told_from_the_known_one_and_ended() {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let dir = std::env::temp_dir().join(format!("omoio-left-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("omoio-left.exe");
+        let windows = std::env::var("SystemRoot").unwrap();
+        std::fs::copy(Path::new(&windows).join("System32").join("PING.EXE"), &exe).unwrap();
+        assert!(!left_open(&exe, None, 0));
+        assert!(end_all(&exe, &|_| panic!("nobody to ask")));
+        let mut game = std::process::Command::new(&exe)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        let found = [left_open(&exe, None, 0), left_open(&exe, Some(game.id()), 0), left_open(&exe, None, 3600)];
+        let asked = std::cell::Cell::new(0);
+        let gone = end_all(&exe, &|pid| {
+            asked.set(pid);
+            false
+        });
+        let ended = game.try_wait().unwrap().is_some();
+        let _ = game.kill();
+        let _ = game.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, [true, false, false]);
+        assert_eq!(asked.get(), game.id());
+        assert!(gone && ended);
+    }
 
     /// Windows' own ping, copied under a name of its own and started through
     /// a link to its folder, as an emulator is where Omoio's folder is one.

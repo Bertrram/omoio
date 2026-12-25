@@ -193,15 +193,30 @@ fn rpcs3_pad(pad: &Pad, plugged: &[Plugged]) -> (String, String) {
         let (handler, device) = rpcs3_names(plugged).swap_remove(at);
         return (handler.to_string(), device);
     }
-    let sony = pad
-        .device
-        .rsplit_once(' ')
-        .filter(|_| pad.handler == "SDL")
-        .and_then(|(name, number)| {
-            let (_, handler, prefix) = SONY_BY_NAME.iter().find(|(gilrs, ..)| *gilrs == name)?;
-            Some((handler.to_string(), format!("{prefix}{}", number.parse::<u32>().ok()? + 1)))
-        });
-    sony.unwrap_or_else(|| (pad.handler.clone(), pad.device.clone()))
+    sony_slot(pad).unwrap_or_else(|| (pad.handler.clone(), pad.device.clone()))
+}
+
+/// RPCS3's own slot for a Sony pad, from the name the layout keeps.
+fn sony_slot(pad: &Pad) -> Option<(String, String)> {
+    let (name, number) = pad.device.rsplit_once(' ').filter(|_| pad.handler == "SDL")?;
+    let (_, handler, prefix) = SONY_BY_NAME.iter().find(|(gilrs, ..)| *gilrs == name)?;
+    Some((handler.to_string(), format!("{prefix}{}", number.parse::<u32>().ok()? + 1)))
+}
+
+/// The players' pads RPCS3 has a slot for whether or not they are plugged in
+/// (`rpcs3_pad`), so one switched on during a game plays.
+pub fn heard_later(players: &[Player]) -> Vec<Pad> {
+    let slot = |pad: &Pad| pad.handler == "XInput" || sony_slot(pad).is_some();
+    players.iter().map(|player| player.pad.clone()).filter(slot).collect()
+}
+
+/// Why nobody would play as player 1, worded for the person about to press
+/// Play. Any pad chosen for them is one RPCS3 waits for, plugged in or not.
+pub fn missing_first_player(players: &[Player]) -> Option<String> {
+    players.first().is_some_and(|first| first.pad.is_none()).then(|| {
+        "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 in Settings, under Controllers."
+            .to_string()
+    })
 }
 
 /// The pad a player in RPCS3's file is on, as Omoio names it: the pad plugged
@@ -1087,6 +1102,22 @@ mod tests {
             assert_ne!(ps(picked.clone(), false), "", "{}", each.handler);
             assert_eq!(ps(picked, true), "", "{}", each.handler);
         }
+    }
+
+    #[test]
+    fn an_xbox_or_sony_pad_switched_on_during_a_game_plays() {
+        let sdl = |device: &str| Pad { device: device.to_string(), handler: "SDL".to_string(), ..Pad::none() };
+        let (xbox, sony) = (crate::pads::xinput_slot(1), sdl("PS5 Controller 0"));
+        let players = [xbox.clone(), sony.clone(), sdl("Nintendo Switch Pro Controller 0"), Pad::none()].map(Player::on);
+        assert_eq!(heard_later(&players), [xbox, sony]);
+    }
+
+    #[test]
+    fn a_player_1_with_no_controller_is_told_of() {
+        let second = Player::on(crate::pads::xinput_slot(0));
+        assert!(missing_first_player(&[Player::on(Pad::none()), second.clone()]).is_some());
+        assert_eq!(missing_first_player(&[second, Player::on(Pad::none())]), None);
+        assert_eq!(missing_first_player(&[Player::on(Pad::keyboard())]), None);
     }
 
     /// The players one start is given with a friend on the XInput slot

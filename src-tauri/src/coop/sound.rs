@@ -46,8 +46,10 @@ const BITS: i32 = 128_000;
 /// How long Windows may take to begin a recording. Ending the session waits
 /// for this thread, and has three seconds in all.
 const OPENING: Duration = Duration::from_secs(1);
-/// Between two tries after the recording broke off.
+/// Between two tries, at first and once this many have failed in a row.
 const AGAIN: Duration = Duration::from_millis(500);
+const AT_FIRST: u32 = 6;
+const LATER: Duration = Duration::from_secs(5);
 /// Between two looks for programs the emulator started.
 const LOOK: Duration = Duration::from_millis(20);
 /// The time given to a piece may be this far off before it is moved.
@@ -61,28 +63,45 @@ const HOLE_US: u64 = 1_000_000;
 /// packet every 10 ms, silence too. Each packet's time is exactly 10 ms after
 /// the one before, but for a leap forward when the PC slept.
 ///
-/// Takes a second at most, and is `Err` when Windows can't record it. Later
-/// trouble only makes it silent until the recording works again.
-pub fn sound(pid: u32, out: Arc<dyn Out>) -> Result<Running, Trouble> {
+/// `Err` when there is nothing to record. A recording Windows doesn't begin,
+/// or that breaks off, only makes it silent, and is tried again until it
+/// works: a PC busy starting a game can be slow to answer. `silent` is told
+/// once it has failed for some seconds, and is not to wait for anything.
+pub fn sound(pid: u32, out: Arc<dyn Out>, silent: impl Fn() + Send + 'static) -> Result<Running, Trouble> {
     let emulator = Emulator::find(pid).ok_or(Trouble::NoSound)?;
     let encoder = encoder().map_err(|_| Trouble::NoSound)?;
-    let (say, opened) = mpsc::channel();
-    let running = Running::start(move |stop| {
+    Ok(Running::start(move |stop| {
         // For this thread's whole life, which ends with it.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             // A game keeps every core busy, and Windows lets sound go first.
             let _ = AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut 0);
         }
-        let first = Recording::start(pid);
-        let _ = say.send(first.is_ok());
-        if let Ok(first) = first {
-            listen(&emulator, Some(first), encoder, &*out, stop);
+        listen(&emulator, Tries::new(Instant::now()), encoder, &*out, &silent, stop);
+    }))
+}
+
+/// When to try to begin the recording, after those that failed.
+struct Tries {
+    next: Instant,
+    failed: u32,
+    /// What the last one failed with, which is logged once.
+    why: Option<HRESULT>,
+}
+
+impl Tries {
+    fn new(next: Instant) -> Tries {
+        Tries { next, failed: 0, why: None }
+    }
+
+    /// One failed. True for the one that makes it time to say so.
+    fn failed(&mut self, now: Instant, why: HRESULT) -> bool {
+        self.failed = self.failed.saturating_add(1);
+        self.next = now + if self.failed < AT_FIRST { AGAIN } else { LATER };
+        if self.why.replace(why) != Some(why) {
+            crate::omoio_log::line(&format!("the game's sound can't be recorded yet: {why}"));
         }
-    });
-    match opened.recv() {
-        Ok(true) => Ok(running),
-        _ => Err(Trouble::NoSound),
+        self.failed == AT_FIRST
     }
 }
 
@@ -94,16 +113,17 @@ fn encoder() -> opus::Result<Encoder> {
     Ok(encoder)
 }
 
-/// Sends what `recording` hears until `stop`, or until the emulator has ended,
-/// and begins it again when it breaks off.
+/// Records the emulator and sends what is heard until `stop`, or until the
+/// emulator has ended, and begins again when the recording breaks off.
 fn listen(
     emulator: &Emulator,
-    mut recording: Option<Recording>,
+    mut tries: Tries,
     mut encoder: Encoder,
     out: &dyn Out,
+    silent: &dyn Fn(),
     stop: &AtomicBool,
 ) {
-    let mut again = Instant::now() + AGAIN;
+    let mut recording: Option<Recording> = None;
     let mut others = Others::new(emulator.pid);
     // From a little before, since the first piece may have begun already.
     let mut cut = Cut::new(now_us().saturating_sub(LATE_US));
@@ -114,13 +134,17 @@ fn listen(
             Some(open) => {
                 if open.read(quiet, &mut cut).is_err() {
                     recording = None;
-                    again = Instant::now() + AGAIN;
+                    tries = Tries::new(Instant::now() + AGAIN);
                 }
             }
-            None if Instant::now() >= again => {
-                recording = Recording::start(emulator.pid).ok();
-                again = Instant::now() + AGAIN;
-            }
+            None if Instant::now() >= tries.next => match Recording::start(emulator.pid) {
+                Ok(open) => recording = Some(open),
+                Err(why) => {
+                    if tries.failed(Instant::now(), why.code()) {
+                        silent();
+                    }
+                }
+            },
             None => std::thread::sleep(Duration::from_millis(10)),
         }
         cut.keep_up(now_us());
@@ -619,8 +643,23 @@ mod tests {
     #[test]
     fn a_process_that_is_not_there_has_no_sound() {
         let out = Arc::new(Heard::default());
-        assert_eq!(sound(0, out.clone()).err(), Some(Trouble::NoSound));
-        assert_eq!(sound(3, out).err(), Some(Trouble::NoSound));
+        assert_eq!(sound(0, out.clone(), || ()).err(), Some(Trouble::NoSound));
+        assert_eq!(sound(3, out, || ()).err(), Some(Trouble::NoSound));
+    }
+
+    #[test]
+    fn a_recording_windows_does_not_begin_is_tried_again_and_told_once() {
+        let mut now = Instant::now();
+        let mut tries = Tries::new(now);
+        let mut told = Vec::new();
+        for _ in 0..20 {
+            assert!(tries.next <= now + LATER, "never given up");
+            now = tries.next;
+            told.push(tries.failed(now, E_FAIL));
+            assert!(tries.next > now);
+        }
+        assert!(!told[0], "one slow start is nothing to tell");
+        assert_eq!(told.iter().filter(|told| **told).count(), 1);
     }
 
     // The rest plays quiet tones from programs of its own: this test program,
@@ -751,7 +790,7 @@ mod tests {
     /// Records `player` for `seconds`, once it had time to begin.
     fn record(player: &Player, seconds: f32) -> Vec<f32> {
         let out = Arc::new(Heard::default());
-        let running = sound(player.pid(), out.clone()).unwrap();
+        let running = sound(player.pid(), out.clone(), || ()).unwrap();
         std::thread::sleep(Duration::from_secs_f32(seconds));
         drop(running);
         out.take().0
@@ -807,7 +846,7 @@ mod tests {
     fn silence_is_sent_until_there_is_sound_and_nothing_once_the_emulator_ended() {
         let player = Player::start("none 2,440 2");
         let out = Arc::new(Heard::default());
-        let running = sound(player.pid(), out.clone()).unwrap();
+        let running = sound(player.pid(), out.clone(), || ()).unwrap();
         std::thread::sleep(Duration::from_secs(1));
         let (before, _) = out.take();
         assert!((4_800 * 9..=4_800 * 11).contains(&before.len()), "{} packets", before.len() / 480);
@@ -831,7 +870,7 @@ mod tests {
         let running = Running::start(move |stop| {
             unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
             // As `listen` is once reading has failed.
-            listen(&emulator, None, encoder().unwrap(), &*to, stop);
+            listen(&emulator, Tries::new(Instant::now() + AGAIN), encoder().unwrap(), &*to, &|| (), stop);
         });
         std::thread::sleep(Duration::from_secs(2));
         drop(running);
@@ -846,7 +885,7 @@ mod tests {
         let player = Player::start("440 70");
         std::thread::sleep(Duration::from_secs(1));
         let out = Arc::new(Heard::default());
-        let running = sound(player.pid(), out.clone()).unwrap();
+        let running = sound(player.pid(), out.clone(), || ()).unwrap();
         for _ in 0..6 {
             std::thread::sleep(Duration::from_secs(10));
             let (heard, _) = out.take();

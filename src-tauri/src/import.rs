@@ -267,6 +267,8 @@ fn read_sfo(bytes: &[u8]) -> Result<(String, String, Option<String>, bool), Erro
         .title()
         .map(str::to_string)
         .unwrap_or_else(|| title_id.clone());
+    // The Japanese Spyro's Adventure goes by its English name, as on the Wii U.
+    let title = crate::core::figures::english_name(Console::Ps3, &title_id, &title).map_or(title, str::to_string);
     Ok((title_id, title, sfo.app_version().map(str::to_string), category == Some(Category::Disc)))
 }
 
@@ -735,6 +737,11 @@ pub(crate) mod tests {
             })
         );
 
+        let japanese = sfo(&[("CATEGORY", "DG"), ("TITLE", "スカイランダーズ"), ("TITLE_ID", "BLJM61044")]);
+        let read = |name: &str| (name == "PARAM.SFO").then(|| japanese.clone());
+        let found = identify_packed(&names(&["USRDIR/EBOOT.BIN", "PARAM.SFO"]), &read).unwrap();
+        assert_eq!(found.title, "Skylanders Spyro's Adventure");
+
         // A PSN title at the top, with Windows separators.
         let read = |name: &str| (name == "PARAM.SFO").then(|| bytes.clone());
         assert!(identify_packed(&names(&["USRDIR\\EBOOT.BIN", "PARAM.SFO"]), &read).is_some());
@@ -889,6 +896,16 @@ pub(crate) mod tests {
 /// minutes and turn up nothing extra.
 const SCAN_DEPTH: usize = 4;
 
+/// Windows' own folders at the top of a drive. A deleted game sits whole in
+/// the first until it is emptied, and was taken before the copy the player
+/// kept.
+const NOT_SCANNED: [&str; 2] = [RECYCLE_BIN, "System Volume Information"];
+const RECYCLE_BIN: &str = "$RECYCLE.BIN";
+
+pub fn in_recycle_bin(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str().eq_ignore_ascii_case(RECYCLE_BIN))
+}
+
 /// Every dump under a folder, found by walking rather than by asking the user
 /// to point at each one: folders an emulator takes as a game, and files one
 /// takes as a whole game, such as a Wii U .wua. Each is under the folder as
@@ -896,12 +913,16 @@ const SCAN_DEPTH: usize = 4;
 ///
 /// A folder that is itself a dump is not descended into: a game contains no
 /// other game, and `PS3_GAME` sitting inside would otherwise be offered twice.
+///
+/// Counts the archives it met outside a game as well. A scan opens none, and
+/// one of a folder full of zipped games said there were no games in it.
 pub fn find_dumps(
     root: &Path,
     cancel: &std::sync::atomic::AtomicBool,
     found: &mut dyn FnMut(&Path),
-) -> Vec<PathBuf> {
+) -> (Vec<PathBuf>, usize) {
     let mut dumps = Vec::new();
+    let mut archives = 0;
     let walked = crate::archive::extended_length(root);
     // Depth alongside each folder, so the walk stays iterative.
     let mut stack = vec![(walked.clone(), 0usize)];
@@ -923,17 +944,20 @@ pub fn find_dumps(
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
+            let mac_leftover = crate::archive::is_mac_leftover(&name);
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => {
                     let path = entry.path();
-                    if !crate::archive::is_partial(&path) && name != crate::figure_pictures::COPY_BESIDE {
+                    let left_out = NOT_SCANNED.iter().any(|folder| name.eq_ignore_ascii_case(folder)) || mac_leftover;
+                    if !left_out && !crate::archive::is_partial(&path) && name != crate::figure_pictures::COPY_BESIDE {
                         stack.push((path, depth + 1));
                     }
                 }
-                Ok(kind) if kind.is_file() && crate::backends::is_game_file(&name) => {
+                Ok(kind) if kind.is_file() && !mac_leftover && crate::backends::is_game_file(&name) => {
                     found(&entry.path());
                     dumps.push(entry.path());
                 }
+                Ok(kind) if kind.is_file() && !mac_leftover && is_archive_name(&name) => archives += 1,
                 _ => {}
             }
         }
@@ -942,7 +966,12 @@ pub fn find_dumps(
     // read_dir gives no order worth relying on, and a list that reshuffles
     // between scans reads as though something changed.
     dumps.sort();
-    dumps.into_iter().map(|dump| as_picked(root, &walked, dump)).collect()
+    (dumps.into_iter().map(|dump| as_picked(root, &walked, dump)).collect(), archives)
+}
+
+fn is_archive_name(name: &str) -> bool {
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    ["zip", "7z", "rar"].iter().any(|archive| extension.eq_ignore_ascii_case(archive))
 }
 
 /// A path found under `walked`, put back under the folder as it was picked.
@@ -998,7 +1027,20 @@ mod scan_tests {
     }
 
     fn scan(root: &Path) -> Vec<PathBuf> {
-        find_dumps(root, &AtomicBool::new(false), &mut |_| {})
+        find_dumps(root, &AtomicBool::new(false), &mut |_| {}).0
+    }
+
+    #[test]
+    fn counts_the_archives_it_doesnt_open() {
+        let tree = Tree::new("archives");
+        let dump = tree.disc_dump("Game A");
+        std::fs::write(dump.join("PS3_GAME").join("data.zip"), b"x").unwrap();
+        tree.folder("Wii");
+        for name in ["Game B.7z", "Wii/Game C.ZIP", "Wii/Game D.rar", "Wii/._Game C.ZIP", "Wii/notes.txt"] {
+            std::fs::write(tree.0.join(name), b"x").unwrap();
+        }
+        let (dumps, archives) = find_dumps(&tree.0, &AtomicBool::new(false), &mut |_| {});
+        assert_eq!((dumps, archives), (vec![dump], 3), "a game's own file isn't one");
     }
 
     #[test]
@@ -1041,6 +1083,7 @@ mod scan_tests {
         tree.folder("Wii U/Game C (Europe)");
         std::fs::write(tree.0.join("Wii U").join("Game B.WUA"), b"x").unwrap();
         std::fs::write(tree.0.join("Wii U").join("notes.txt"), b"x").unwrap();
+        std::fs::write(tree.0.join("Wii U").join("._Game B.WUA"), b"a Mac's own").unwrap();
         std::fs::write(tree.0.join("Wii U/Game C (Europe)/Game C.wua"), b"x").unwrap();
 
         let found = scan(&tree.0);
@@ -1083,6 +1126,16 @@ mod scan_tests {
     }
 
     #[test]
+    fn passes_over_a_game_the_player_deleted() {
+        let tree = Tree::new("recycle-bin");
+        tree.disc_dump("$Recycle.Bin/S-1-5-21/$RAB12CD");
+        tree.disc_dump("Games/Game A");
+        assert_eq!(scan(&tree.0), [tree.0.join("Games").join("Game A")]);
+        let bin = tree.0.join("$Recycle.Bin");
+        assert_eq!(scan(&bin).len(), 1, "picked itself, it is what the player asked for");
+    }
+
+    #[test]
     fn games_on_a_network_drive_keep_the_path_they_were_picked_by() {
         let walked = Path::new(r"\\?\UNC\nas\games");
         let found = || walked.join("PS3").join("Game A");
@@ -1098,7 +1151,7 @@ mod scan_tests {
         tree.disc_dump("Game B");
 
         let cancel = AtomicBool::new(true);
-        assert!(find_dumps(&tree.0, &cancel, &mut |_| {}).is_empty());
+        assert!(find_dumps(&tree.0, &cancel, &mut |_| {}).0.is_empty());
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 use crate::core::console::{Console, Features};
 use crate::core::figures::{has_portal_menu, is_skylanders, portal_menu_note};
+use crate::core::problems::{self, Problem};
 use crate::core::tested::{played, Played};
 use crate::core::toys::{self, Toy};
 use serde::{Deserialize, Serialize};
@@ -94,6 +95,9 @@ pub struct Listing {
     /// For a game played in Omoio, what its card and page say beside
     /// `status`, which stays the list's own (`tested::played`).
     pub tested: Option<Played>,
+    /// What this version is known to do wrong, whatever its list rates it
+    /// and whether Omoio's menu works in it.
+    pub problem: Option<&'static Problem>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -157,7 +161,7 @@ fn is_region_note(inside: &str) -> bool {
 
 /// The name without its region and language notes. Any other bracketed note
 /// stays: "(Multiplayer Beta)" is a different title from the game.
-fn without_region_notes(name: &str) -> String {
+pub(crate) fn without_region_notes(name: &str) -> String {
     let mut kept = String::new();
     let mut rest = name;
     while let Some(open) = rest.find(['(', '[']) {
@@ -351,6 +355,7 @@ fn listing_of(mut entries: Vec<Entry>) -> Listing {
         toy_menu,
         toy_note,
         tested: played(first.console, &first.name),
+        problem: problems::known(first.console, &first.name),
     }
 }
 
@@ -501,6 +506,26 @@ mod tests {
         assert_eq!(superchargers.toy_note, None);
         let batman = find(Console::Ps3, "Batman: Arkham Origins");
         assert_eq!((batman.toy, batman.toy_menu, batman.toy_note.as_deref()), (None, None, None));
+    }
+
+    /// Its menu works, so its tile said "Works in Omoio" and no more.
+    #[test]
+    fn a_game_that_runs_poorly_on_one_console_says_so_and_names_the_better_one() {
+        let listings = group(vec![
+            ps3("BLES01398", "Skylanders: Spyro's Adventure", "EU", "go"),
+            ps3("BLES02055", "Skylanders Trap Team", "EU", "warn"),
+            titled(Console::Wii, "SSPP52", "Skylanders: Spyro's Adventure", vec!["EU"], "go"),
+        ]);
+        let problem = |console: Console, name: &str| {
+            let listing = listings.iter().find(|l| l.console == console && l.name == name).unwrap();
+            serde_json::to_value(listing).unwrap()["problem"].clone()
+        };
+        let on_ps3 = problem(Console::Ps3, "Skylanders: Spyro's Adventure");
+        assert_eq!(on_ps3["badge"], "Runs better on Wii");
+        assert!(on_ps3["says"].as_str().unwrap().contains("freeze"));
+        assert_eq!(on_ps3.as_object().unwrap().len(), 2, "only what the page shows: {on_ps3}");
+        assert!(problem(Console::Wii, "Skylanders: Spyro's Adventure").is_null());
+        assert!(problem(Console::Ps3, "Skylanders Trap Team").is_null());
     }
 
     #[test]
