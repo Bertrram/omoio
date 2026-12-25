@@ -60,9 +60,17 @@ import {
 import { icon } from "../components/icons";
 import { GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY } from "../components/gameSettingsSheet";
 import {
+  ASK_HINT,
+  ASK_LABEL,
+  askAboutPortal,
+  asksAboutPortal,
   changePortal,
+  GAMES_HINT,
+  GAMES_LABEL,
+  gamesForPortal,
   lookForPortal,
   onPortalChange,
+  playOnOwnPortal,
   PORTAL_NAME,
   portalButtonLabel,
   portalNow,
@@ -479,8 +487,11 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         }, t("The button that opens it while playing. Insert or Tab on the keyboard does too."))
       );
     }
-    if (store.get().showsSkylanders || !["not-plugged-in", undefined].includes(portalNow()?.state)) {
+    if (store.get().showsSkylanders || !asksAboutPortal() || !["not-plugged-in", undefined].includes(portalNow()?.state)) {
       rows.push(portalRow(kit, screen));
+      const counted = gamesForPortal();
+      if (counted) rows.push(switchRow("portal:games", GAMES_LABEL, counted.own === counted.all, playOnOwnPortal, GAMES_HINT));
+      rows.push(switchRow("portal:ask", ASK_LABEL, asksAboutPortal(), askAboutPortal, ASK_HINT));
     }
     rows.push(row("pad:games", t("A game's own layout"), t("On the desktop"), undefined, t("Set in Settings, under Controllers, with Layout for.")));
     return rows;

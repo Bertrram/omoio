@@ -27,7 +27,7 @@ import {
   setGameFullscreen,
   showsSkylanders,
 } from "./api";
-import { playAsked, renderBigPicture, sayOverBigPicture } from "./bigpicture/bigPicture";
+import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "./bigpicture/bigPicture";
 import { watchPadBatteries } from "./components/padBattery";
 import { showButtonsAs } from "./components/padNames";
 import { dropFirstStart, noticeStarting, showPlayingNote } from "./components/playingBar";
@@ -349,7 +349,7 @@ void openSetupIfNeeded()
   .then(() => updateEmulatorsInBackground());
 
 watchPadBatteries();
-watchForRealPortal(sayOverBigPicture);
+watchForRealPortal({ say: sayOverBigPicture, ask: askOverBigPicture });
 
 // Dragging a game onto the window imports it, the same as the Import button.
 void watchForDroppedGames();

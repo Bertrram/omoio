@@ -25,10 +25,11 @@
 use crate::core::console::{Console, Features};
 use crate::core::figures::{self, game_from_title, is_skylanders, one_player_note};
 use crate::core::game_settings::{Chosen, GameSettings, Setting};
-use crate::core::library::Game;
+use crate::core::library::{Game, Library};
 use crate::core::settings::Settings;
 use crate::real_portal::{self, Start};
 use crate::session::Session;
+use serde::Serialize;
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager};
 
@@ -213,6 +214,55 @@ pub fn keep(app: &AppHandle, title_id: &str, choice: Option<String>) -> Result<(
     .map_err(|_| "Couldn't save this game's settings.".to_string())
 }
 
+/// The Skylanders games in the library, for the one press that sets them all.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Games {
+    all: usize,
+    /// Those set to the player's own portal.
+    own: usize,
+    /// Which of them turn older portals away, or empty.
+    takes: String,
+}
+
+fn skylanders_games(app: &AppHandle) -> Result<Vec<Game>, String> {
+    let library = Library::load(&crate::commands::library_path(app)?);
+    let offers = |game: &&Game| crate::backends::for_console(game.console).is_some_and(|backend| offered(backend.features(), game));
+    Ok(library.games().iter().filter(offers).cloned().collect())
+}
+
+fn count(games: &[Game], settings: &Settings) -> Games {
+    let mut takes: Vec<&str> = games.iter().map(|game| takes(&game.title).trim()).filter(|says| !says.is_empty()).collect();
+    takes.sort_unstable();
+    takes.dedup();
+    let own = games.iter().filter(|game| picks(settings, &game.title_id)).count();
+    Games { all: games.len(), own, takes: takes.join(" ") }
+}
+
+fn set_all(games: &[Game], settings: &mut Settings, own: bool) {
+    for game in games {
+        if own {
+            settings.portals.insert(game.title_id.clone(), OWN.to_string());
+        } else {
+            settings.portals.remove(&game.title_id);
+        }
+    }
+}
+
+#[tauri::command(async)]
+pub fn own_portal_games(app: AppHandle) -> Result<Games, String> {
+    Ok(count(&skylanders_games(&app)?, &kept(&app)))
+}
+
+/// Sets every Skylanders game to the player's own portal, or back to default,
+/// as its own settings sheet would.
+#[tauri::command(async)]
+pub fn set_own_portal_games(app: AppHandle, own: bool) -> Result<Games, String> {
+    let games = skylanders_games(&app)?;
+    Settings::edit(&crate::commands::settings_path(&app)?, |settings| set_all(&games, settings, own))
+    .map_err(|_| "Couldn't save that setting.".to_string())?;
+    Ok(count(&games, &kept(&app)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,6 +281,23 @@ mod tests {
         settings.portals.insert("BLES05678".to_string(), CHOICES[0].to_string());
         assert!(picks(&settings, "BLES01234"));
         assert!(!picks(&settings, "BLES05678") && !picks(&settings, "BLES09999"));
+    }
+
+    #[test]
+    fn one_press_sets_every_skylanders_game_and_takes_it_back() {
+        let game = |id: &str, title: &str| Game::not_set_up(Console::WiiU, id.into(), title.into());
+        let games = [game("A", "Skylanders: Giants"), game("B", "Skylanders: Trap Team"), game("C", "Skylanders: Trap Team")];
+        let mut settings = Settings::default();
+        settings.portals.insert("A".to_string(), CHOICES[0].to_string());
+        settings.portals.insert("OTHER".to_string(), OWN.to_string());
+        let before = count(&games, &settings);
+        assert_eq!((before.all, before.own), (3, 0));
+        assert_eq!(before.takes, "Trap Team only takes its own, the Traptanium Portal.", "said once");
+        set_all(&games, &mut settings, true);
+        assert_eq!(count(&games, &settings).own, 3);
+        set_all(&games, &mut settings, false);
+        assert_eq!(count(&games, &settings).own, 0);
+        assert_eq!(settings.portals.len(), 1, "a game that isn't in the library any more is left as it was");
     }
 
     #[test]

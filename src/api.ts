@@ -544,8 +544,32 @@ export function onPortalSwitching(handler: () => void): Promise<UnlistenFn> {
   return listen("portal-switching", () => handler());
 }
 
-export function portalNotNow(): Promise<void> {
-  return invoke("portal_not_now");
+/// A portal was plugged in (true) or pulled out (false).
+export function onPortalPlugged(handler: (pluggedIn: boolean) => void): Promise<UnlistenFn> {
+  return listen<boolean>("portal-plugged", ({ payload }) => handler(payload));
+}
+
+export function setAskAboutPortal(ask: boolean): Promise<void> {
+  return invoke("ask_about_portal", { ask });
+}
+
+/// The Skylanders games in the library, and how many of them are set to the
+/// player's own portal (own_portal.rs).
+export interface OwnPortalGames {
+  all: number;
+  own: number;
+  /// Which of them turn older portals away, or empty.
+  takes: string;
+}
+
+const gamesSaid = (games: OwnPortalGames): OwnPortalGames => ({ ...games, takes: said(games.takes) });
+
+export async function ownPortalGames(): Promise<OwnPortalGames> {
+  return gamesSaid(await invoke("own_portal_games"));
+}
+
+export async function setOwnPortalGames(own: boolean): Promise<OwnPortalGames> {
+  return gamesSaid(await invoke("set_own_portal_games", { own }));
 }
 
 /// Whether the emulator's own settings are still to come. RPCS3 has none to
@@ -639,8 +663,8 @@ export interface Settings {
   hide_menu_from_capture: boolean;
   /// The toys whose first-time guide has been shown.
   toy_guides_seen: Toy[];
-  /// Whether Omoio stays quiet about a real portal that needs getting ready.
-  portal_not_now: boolean;
+  /// Whether Omoio asks to get a real portal ready when it finds one.
+  ask_about_portal: boolean;
   /// Skylanders among the places at the top, once one has been played.
   show_skylanders: boolean;
   keep_sessions: number;
