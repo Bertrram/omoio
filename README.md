@@ -231,7 +231,7 @@ better than the others.
 | Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
 | Giants | **PS3.** Played with the portal menu, and as both host and friend on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
 | SWAP Force | **Wii U or PS3.** Both played with the portal menu, and on Wii U also as both host and friend, and in duels, on one PC. | Wii: no menu yet. |
-| Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 may not work. [What to try](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet. |
+| Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet. |
 | SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
 | Imaginators | **Wii U.** Played with the portal menu, a Sensei and new Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
 
