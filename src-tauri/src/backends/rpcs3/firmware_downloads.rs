@@ -40,11 +40,19 @@ pub enum Found {
 /// What tells one state of a file from another.
 type Stamp = (u64, Option<SystemTime>);
 
-/// What the looks so far have seen: each file, and since when it has been
-/// the way it is.
+/// What the looks so far have seen of each file.
 #[derive(Default)]
 struct Watch {
-    seen: HashMap<PathBuf, (Stamp, Instant)>,
+    seen: HashMap<PathBuf, Seen>,
+}
+
+#[derive(Clone, Copy)]
+struct Seen {
+    stamp: Stamp,
+    /// Since when it has been the way it is, as far as Omoio saw.
+    since: Instant,
+    /// It has changed while Omoio looked.
+    moved: bool,
 }
 
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
@@ -120,17 +128,17 @@ impl Watch {
             }
             let path = entry.path();
             let Some(stamp) = stamp(&path) else { continue };
-            let since = match self.seen.get(&path) {
-                Some((before, since)) if *before == stamp => *since,
-                _ => now,
+            let now_seen = match self.seen.get(&path) {
+                Some(before) if before.stamp == stamp => *before,
+                before => Seen { stamp, since: now, moved: before.is_some() },
             };
-            seen.insert(path.clone(), (stamp, since));
-            let still = now.duration_since(since);
+            seen.insert(path.clone(), now_seen);
+            let still = now.duration_since(now_seen.since);
             if partial {
                 moving |= still < STALLED;
                 waiting |= still < GIVEN_UP;
             } else {
-                files.push((path, name, stamp, still));
+                files.push((path, name, stamp, still, now_seen.moved || is_recent(stamp)));
             }
         }
         self.seen = seen;
@@ -138,14 +146,15 @@ impl Watch {
         let mut best: Option<(PathBuf, String, Option<SystemTime>)> = None;
         // The one changed last is the one the player just downloaded.
         let mut unfit: Option<(String, Option<SystemTime>)> = None;
-        for (path, name, stamp, still) in files {
+        for (path, name, stamp, still, fresh) in files {
             if still < SETTLED {
                 waiting = true;
                 continue;
             }
             let version = match problem(&path) {
-                // A file that isn't whole yet may still be written to.
-                Some(_) if still < STALLED => {
+                // A file that isn't whole yet may still be written to, but not
+                // one left from days ago.
+                Some(_) if fresh && still < STALLED => {
                     waiting = true;
                     continue;
                 }
@@ -185,6 +194,12 @@ impl Watch {
             (None, None) => Found::Nothing,
         })
     }
+}
+
+/// Whether a file was last changed so lately that something may be writing it.
+/// One Windows gives no time for, or a time to come, may be.
+fn is_recent((_, changed): Stamp) -> bool {
+    changed.and_then(|at| at.elapsed().ok()).is_none_or(|age| age < STALLED)
 }
 
 fn looks_damaged(name: &str) -> String {
@@ -332,7 +347,7 @@ mod tests {
         folder.put("PS3UPDAT.PUP", &whole[..whole.len() - 1], 500);
         let mut looks = Looks::new();
         assert_eq!(looks.at(&folder.0, 0), Found::Coming);
-        let said = says(looks.at(&folder.0, 11));
+        let said = says(looks.at(&folder.0, 2));
         assert!(said.starts_with("PS3UPDAT.PUP in your Downloads folder is cut short"), "{said}");
         // The browser gives the next one another name, and starts on it.
         folder.put("PS3UPDAT (1).PUP.crdownload", &whole[..9], 0);
@@ -341,6 +356,19 @@ mod tests {
         let next = folder.put("PS3UPDAT (1).PUP", &whole, 0);
         assert_eq!(looks.at(&folder.0, 15), Found::Coming);
         assert_eq!(looks.at(&folder.0, 17), ready(&next, "4.93"));
+    }
+
+    #[test]
+    fn waits_for_an_old_file_that_is_written_over() {
+        let folder = Folder::new("written over");
+        let whole = pup_of("4.93");
+        let mut looks = Looks::new();
+        folder.put("PS3UPDAT.PUP", &whole[..20], 500);
+        looks.at(&folder.0, 0);
+        folder.put("PS3UPDAT.PUP", &whole[..60], 500);
+        assert_eq!(looks.at(&folder.0, 2), Found::Coming);
+        assert_eq!(looks.at(&folder.0, 4), Found::Coming, "it changed while Omoio looked, so its age says nothing");
+        assert!(says(looks.at(&folder.0, 13)).contains("cut short"));
     }
 
     #[test]

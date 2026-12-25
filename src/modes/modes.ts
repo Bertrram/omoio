@@ -231,7 +231,7 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
   if (!run || run.ended || !LOCKED.includes(kind)) return false;
   const one = run.members.find((each) => ids.some((id) => each.versions.includes(id)) && (each.bottom === null || ids.includes(each.bottom)));
   if (one?.state === "ready") {
-    await putOn(one);
+    if (await putOn(one)) host.tellJoining();
     return true;
   }
   // Someone who is out or resting is no guest. One met before in a Surprise

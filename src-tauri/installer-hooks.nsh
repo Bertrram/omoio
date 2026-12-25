@@ -73,10 +73,40 @@ AllowSkipFiles off
 ; goes on to say it can't be written.
 !define OMOIO_TRIES 20
 
+; How many MB have to be free besides what the program takes, for the
+; uninstaller, the shortcuts and what Windows writes meanwhile.
+!define OMOIO_ROOM_TO_SPARE 20
+
 !macro NSIS_HOOK_PREINSTALL
   !if "${OMOIO_UNINSTKEY}" != "${UNINSTKEY}"
     !error "installer-hooks.nsh names another registry key than the installer writes"
   !endif
+
+  ; NSIS empties the old omoio.exe before it writes the new one, so a drive
+  ; that ran full on the way left a cut off one that doesn't open (NSIS 3.11,
+  ; exec.c, EW_EXTRACTFILE). An update shows no page that says how much room it
+  ; takes, so that is asked here, while the old one is whole. The folder is there
+  ; already (line 639), and asking for it, not its drive, counts right for one
+  ; that lies on another drive. ESTIMATEDSIZE is in KB (line 711). When Windows
+  ; doesn't say, the install goes on as before.
+  !define /math OMOIO_SIZE ${ESTIMATEDSIZE} / 1024
+  !define /math OMOIO_ROOM ${OMOIO_SIZE} + ${OMOIO_ROOM_TO_SPARE}
+  StrCpy $R7 ${OMOIO_ROOM}
+  ${Do}
+    System::Call 'kernel32::GetDiskFreeSpaceExW(w "$INSTDIR", *l .R6, *l ., *l .) i .R5'
+    ${If} $R5 = 0
+      ${ExitDo}
+    ${EndIf}
+    System::Int64Op $R6 / 1048576
+    Pop $R6
+    ${If} $R6 >= $R7
+      ${ExitDo}
+    ${EndIf}
+    ${IfNot} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(omoioNoRoom)" /SD IDCANCEL IDRETRY`
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  ${Loop}
 
   ; An open Omoio is closed or asked about first, as the template does right
   ; after this (line 645); it then finds none. What is left to wait for is an

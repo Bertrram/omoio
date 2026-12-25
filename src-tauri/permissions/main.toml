@@ -245,5 +245,7 @@ commands.allow = [
     "real_portal",
     "get_portal_ready",
     "put_portal_back",
-    "portal_not_now",
+    "ask_about_portal",
+    "own_portal_games",
+    "set_own_portal_games",
 ]

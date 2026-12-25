@@ -105,7 +105,7 @@ export function runBody(): HTMLElement {
     if (one === picked && button === null) tile.classList.add("sel");
     tile.onclick = () => {
       selectMember(one.id);
-      void act(() => (slotsOf(one.id).length > 0 ? takeOff(one) : putOn(one)));
+      void act(async () => void (slotsOf(one.id).length > 0 ? await takeOff(one) : (await putOn(one)) && host.tellJoining()));
     };
     rows.appendChild(tile);
   });
@@ -173,7 +173,7 @@ export function runPress(input: string) {
       return;
     }
     const one = selected(run);
-    if (one) void act(() => putOn(one));
+    if (one) void act(async () => void ((await putOn(one)) && host.tellJoining()));
   } else if (input === "West") {
     const on = playing(run);
     const one = on.find((each) => each === selected(run)) ?? on[0];
@@ -379,9 +379,11 @@ export function starters(): RunMember[] {
   return ready.slice(0, run.setup.players === "one" ? 1 : 2);
 }
 
-/// Puts `who` on and gives the game back.
+/// Puts `who` on and gives the game back, unless player 2 has to be told first
+/// how to join.
 export async function playNow(who: RunMember[]) {
   for (const one of who) if (!(await putOn(one))) return host.draw();
+  if (host.tellJoining()) return host.draw();
   host.close();
 }
 
