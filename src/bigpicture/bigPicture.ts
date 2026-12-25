@@ -41,6 +41,7 @@ import {
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures } from "../components/figureRead";
+import { firmwareIs, firmwareSays, followFirmware, getFirmware, OPEN_SONY, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
@@ -105,9 +106,11 @@ function playable(game: Game): boolean {
   return game.set_up && game.available;
 }
 
-/// A PS3 game won't start without the firmware. Choosing the file takes a
-/// file picker, which belongs on the desktop, so here it is only said. Not
-/// before RPCS3 is there, and not while the version is still being read.
+const FIRMWARE_FIRST =
+  "Add PS3 firmware first, then you can play. Download it free from Sony with a mouse, and Omoio finds the file and installs it.";
+
+/// A PS3 game won't start without the firmware. Not asked for before RPCS3
+/// is there, and not while the version is still being read.
 function needsFirmware(game: Game): boolean {
   const { rpcs3Version, firmwareVersion } = store.get();
   return game.console === "ps3" && Boolean(rpcs3Version) && firmwareVersion === null;
@@ -1457,11 +1460,34 @@ function gamePage(titleId: string, section: Section): Screen {
             ? "Connect the drive this game is on to play it."
             : "This game's files aren't where they were. Show Omoio where they are now with Find game on the desktop."
           : needsFirmware(game)
-            ? "Add PS3 firmware from the desktop to play it. It goes in Settings, under Emulators."
+            ? FIRMWARE_FIRST
             : running && !game.features.quiet_behind
             ? "The game still hears the controller while Big Picture is open."
             : "";
       if (note) notes.append(h("p", "bp-page-note", note));
+      // Choosing the file takes a file picker, which belongs on the desktop.
+      if (needsFirmware(game) && playable(game)) {
+        const sony = navButton("bp-btn", "game:firmware", getFirmware);
+        sony.textContent = OPEN_SONY;
+        const stop = navButton("bp-btn", "game:firmware-stop", stopLooking);
+        stop.textContent = "Stop looking";
+        for (const button of [sony, stop]) button.dataset.game = titleId;
+        extras.prepend(sony, stop);
+        const says = h("p", "bp-page-note");
+        says.setAttribute("role", "status");
+        notes.append(says);
+        followFirmware(says, () => {
+          const now = firmwareIs();
+          sony.classList.toggle("gone", now === "installing");
+          stop.classList.toggle("gone", now !== "looking");
+          const { text } = firmwareSays();
+          if (says.textContent !== text) says.textContent = text;
+          says.classList.toggle("gone", !text);
+          if ((current === sony || current === stop) && current.classList.contains("gone")) {
+            focus(sony.classList.contains("gone") ? primary : sony);
+          }
+        });
+      }
       const menuNote = game.portal_note ?? game.toy_note;
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
       if (game.advice?.problem) notes.append(h("p", "bp-page-note", game.advice.problem));

@@ -63,7 +63,7 @@ export function startsWith(
   const askForFirmware = () => {
     if (askedForFirmware) return;
     askedForFirmware = true;
-    note.textContent = "Add PS3 firmware first, then you can play. Sony publishes it free: download the file, then choose it here.";
+    note.textContent = "Add PS3 firmware first, then you can play. Download it free from Sony, and Omoio finds the file and installs it.";
     note.after(firmwareActions());
   };
   const { rpcs3Version, firmwareVersion } = store.get();

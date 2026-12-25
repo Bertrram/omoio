@@ -1,124 +1,217 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { cancelRpcs3Install, installFirmware, onRpcs3InstallProgress, type InstallProgress } from "../api";
+import {
+  cancelRpcs3Install,
+  installFirmware,
+  lookForFirmware,
+  onRpcs3InstallProgress,
+  type FoundFirmware,
+  type InstallProgress,
+} from "../api";
 import { store } from "../state";
 import { percentOf } from "./emulatorInstall";
 
-/// Sony publishes the firmware free but we never fetch it: the user downloads
-/// the PUP from here themselves and points us at it, as RPCS3 has them do.
-export function openSonyPage(): void {
-  void openUrl("https://www.playstation.com/en-us/support/hardware/ps3/system-software/");
-}
+const SONY = "https://www.playstation.com/en-us/support/hardware/ps3/system-software/";
+export const OPEN_SONY = "Open Sony's page";
+
+/// Counted from when something last came into the folder.
+const LOOK_FOR_MS = 30 * 60_000;
 
 // Kept outside any one prompt: the page around it is drawn afresh whenever the
 // store changes, and a prompt drawn mid-install has to show the install, not
 // offer to start a second one.
-let installing = false;
-let failed: string | undefined;
+let installing: { version?: string } | null = null;
+let failed = "";
 /// How far Microsoft's runtime is, while RPCS3 waits for it.
 let runtime: InstallProgress | undefined;
+/// The looking going on, and what it last found.
+let looking: { found: FoundFirmware; until: number } | null = null;
 
-/// Asks for the file and installs it, with `started` called once a file is
-/// picked. The store hears about the new version, so anything drawn from it
-/// redraws. False when nothing was installed, and `firmwareFailed` says why
-/// if there is a reason.
-export async function chooseFirmware(started: () => void): Promise<boolean> {
+/// Every place that asks for the firmware. One left for another page can come
+/// back, so they are drawn on the page or not.
+let prompts: { el: WeakRef<HTMLElement>; draw: () => void }[] = [];
+
+/// Draws `el` now and whenever something about the firmware changes. While one
+/// of them is on screen, Omoio may look for the file.
+export function followFirmware(el: HTMLElement, draw: () => void): void {
+  prompts.push({ el: new WeakRef(el), draw });
+  draw();
+}
+
+function changed(): void {
+  prompts = prompts.filter(({ el }) => el.deref());
+  for (const { draw } of prompts) draw();
+}
+
+const askedFor = () => prompts.some(({ el }) => el.deref()?.isConnected && el.deref()!.checkVisibility());
+
+/// Opens the page Sony publishes the firmware on. We never fetch it: the
+/// player downloads it there, and Omoio takes it from their Downloads folder
+/// and installs it.
+export function getFirmware(): void {
+  void openUrl(SONY);
+  if (installing) return;
+  // The page can be opened again without starting over.
+  if (looking) looking.until = Date.now() + LOOK_FOR_MS;
+  else void look();
+}
+
+export function stopLooking(): void {
+  if (!looking) return;
+  looking = null;
+  changed();
+}
+
+async function look(): Promise<void> {
+  const mine: typeof looking = { found: { state: "nothing" }, until: Date.now() + LOOK_FOR_MS };
+  looking = mine;
+  failed = "";
+  changed();
+  let away = false;
+  for (let begin = true; ; begin = false) {
+    let found: FoundFirmware;
+    try {
+      found = await lookForFirmware(begin);
+    } catch (err) {
+      if (looking !== mine) return;
+      failed = typeof err === "string" ? err : "Omoio can't look in your Downloads folder. Choose the file yourself.";
+      return stopLooking();
+    }
+    if (looking !== mine) return;
+    // A page being drawn again is gone for a moment, so once isn't leaving.
+    if (!askedFor()) {
+      if (away) return stopLooking();
+      away = true;
+      continue;
+    }
+    away = false;
+    if (found.state === "ready") {
+      looking = null;
+      await install(found.path, found.version);
+      return;
+    }
+    if (found.state === "coming") mine.until = Date.now() + LOOK_FOR_MS;
+    else if (Date.now() > mine.until) {
+      failed = "No firmware came into your Downloads folder, so Omoio stopped looking. If you saved it somewhere else, choose the file.";
+      return stopLooking();
+    }
+    if (JSON.stringify(found) !== JSON.stringify(mine.found)) {
+      mine.found = found;
+      changed();
+    }
+  }
+}
+
+/// Asks for the file, for whoever has it somewhere else, and installs it.
+async function chooseFirmware(): Promise<void> {
   const picked = await open({
     multiple: false,
     directory: false,
     title: "Choose the PS3 firmware file",
     filters: [{ name: "PS3 firmware", extensions: ["pup"] }],
   });
-  if (typeof picked !== "string" || installing) return false;
-  installing = true;
-  failed = undefined;
+  if (typeof picked !== "string" || installing) return;
+  looking = null;
+  await install(picked);
+}
+
+/// The store hears about the new version, so anything drawn from it redraws.
+async function install(path: string, version?: string): Promise<void> {
+  installing = { version };
+  failed = "";
   runtime = undefined;
-  started();
+  changed();
   const unlisten = await onRpcs3InstallProgress((progress) => {
     runtime = progress.stage === "runtime" ? progress : undefined;
-    document.querySelectorAll<HTMLElement>(".firmware-bar").forEach(drawBar);
+    changed();
   });
   try {
-    const version = await installFirmware(picked);
-    installing = false;
-    store.setFirmwareVersion(version);
-    return true;
+    const now = await installFirmware(path);
+    installing = null;
+    store.setFirmwareVersion(now);
   } catch (err) {
     console.error("Firmware install failed:", err);
-    installing = false;
+    installing = null;
     failed =
       err === "cancelled"
         ? "Stopped. The firmware wasn't installed."
         : typeof err === "string"
           ? err
           : "Couldn't install that firmware.";
-    // A prompt drawn while this one was installing shows the reason too.
-    store.redraw();
-    return false;
   } finally {
     unlisten();
+    changed();
   }
 }
 
-export function firmwareFailed(): string {
-  return failed ?? "";
+/// What there is to say now, and whether it is something wrong.
+export function firmwareSays(): { text: string; bad: boolean } {
+  if (installing) {
+    const { version } = installing;
+    return {
+      text: runtime
+        ? "Installing Microsoft's Visual C++ runtime first. Windows asks for permission."
+        : version
+          ? `Found firmware ${version} in your Downloads folder. Installing it…`
+          : "Installing firmware…",
+      bad: false,
+    };
+  }
+  if (!looking) return { text: failed, bad: true };
+  const { found } = looking;
+  if (found.state === "unfit") return { text: found.says, bad: true };
+  return {
+    text:
+      found.state === "coming"
+        ? "The file is coming in. Omoio installs it when the download is finished."
+        : "Press Download PS3 Update on Sony's page, and Keep if your browser asks. Omoio does the rest.",
+    bad: false,
+  };
 }
 
-/// The bar while RPCS3 unpacks it, which it doesn't say how far it is with.
-/// Where Microsoft's runtime has to go in first, it shows that and can be
-/// stopped.
-export function firmwareBar(): HTMLElement {
-  const bar = document.createElement("div");
-  bar.className = "progress-row firmware-bar";
-  bar.innerHTML = `
-    <div class="progress-label"><span class="stage"></span><span class="pct"></span></div>
-    <div class="progress"><div class="progress-fill"></div></div>
-    <button class="link-btn">Stop</button>
-  `;
-  const stop = bar.querySelector("button")!;
-  stop.setAttribute("aria-label", "Stop installing the firmware");
-  stop.onclick = () => void cancelRpcs3Install();
-  drawBar(bar);
-  return bar;
-}
+export const firmwareIs = () => (installing ? "installing" : looking ? "looking" : "missing");
 
-function drawBar(bar: HTMLElement): void {
-  const percent = runtime ? percentOf(runtime) : null;
-  bar.querySelector(".stage")!.textContent = runtime
-    ? "Installing Microsoft's Visual C++ runtime first. Windows asks for permission."
-    : "Installing firmware…";
-  bar.querySelector(".pct")!.textContent = percent === null ? "" : `${percent}%`;
-  const fill = bar.querySelector<HTMLElement>(".progress-fill")!;
-  fill.classList.toggle("indeterminate", percent === null);
-  fill.style.width = percent === null ? "" : `${percent}%`;
-  bar.querySelector("button")!.classList.toggle("gone", !runtime);
-}
-
-/// The way to add the firmware from wherever it turned out to be missing, in
-/// two steps: Sony's page, then the file.
+/// The way to add the firmware from wherever it turned out to be missing: one
+/// button to Sony's page, and the file for whoever saved it somewhere else.
 export function firmwareActions(): HTMLElement {
   const actions = document.createElement("div");
-  actions.className = "row-actions";
+  actions.className = "row-actions firmware-get";
+  actions.innerHTML = `
+    <button class="small-btn" data-firmware="sony">${OPEN_SONY}</button>
+    <button class="small-btn" data-firmware="pick">Choose the file</button>
+    <button class="link-btn" data-firmware="stop">Stop</button>
+    <div class="firmware-now">
+      <div class="progress-label"><span class="stage" role="status"></span><span class="pct"></span></div>
+      <div class="progress"><div class="progress-fill"></div></div>
+    </div>
+  `;
+  const part = <T extends HTMLElement>(which: string) => actions.querySelector<T>(which)!;
+  const [sony, pick, stop] = ["sony", "pick", "stop"].map((name) => part<HTMLButtonElement>(`[data-firmware="${name}"]`));
+  sony.onclick = getFirmware;
+  pick.onclick = () => void chooseFirmware();
+  stop.onclick = () => (installing ? void cancelRpcs3Install() : stopLooking());
 
-  const show = () => {
-    if (installing) {
-      actions.replaceChildren(firmwareBar());
-      return;
-    }
-    actions.innerHTML = `
-      <button class="small-btn" data-firmware="sony">Open Sony's page</button>
-      <button class="small-btn" data-firmware="pick">Choose the file</button>
-      <div class="progress-error" role="status"></div>
-    `;
-    // Set through textContent, so the reason given is never treated as markup.
-    actions.querySelector<HTMLElement>(".progress-error")!.textContent = firmwareFailed();
-    actions.querySelector<HTMLButtonElement>('[data-firmware="sony"]')!.onclick = openSonyPage;
-    actions.querySelector<HTMLButtonElement>('[data-firmware="pick"]')!.onclick = async () => {
-      await chooseFirmware(show);
-      show();
-    };
-  };
-
-  show();
+  followFirmware(actions, () => {
+    const now = firmwareIs();
+    const { text, bad } = firmwareSays();
+    const had = document.activeElement;
+    sony.classList.toggle("gone", now === "installing");
+    pick.classList.toggle("gone", now === "installing");
+    // RPCS3 can't be stopped while it unpacks, only the runtime before it.
+    stop.classList.toggle("gone", now === "missing" || (now === "installing" && !runtime));
+    stop.setAttribute("aria-label", now === "installing" ? "Stop installing the firmware" : "Stop looking for the firmware");
+    // The keyboard stays here when the button it was on goes.
+    if (had === stop && stop.classList.contains("gone")) sony.focus();
+    const percent = runtime ? percentOf(runtime) : null;
+    const stage = part(".stage");
+    if (stage.textContent !== text) stage.textContent = text;
+    stage.classList.toggle("bad", bad);
+    part(".pct").textContent = now !== "installing" || percent === null ? "" : `${percent}%`;
+    part(".progress").classList.toggle("gone", now === "missing" || (now === "looking" && bad));
+    const fill = part(".progress-fill");
+    fill.classList.toggle("indeterminate", percent === null);
+    fill.style.width = percent === null ? "" : `${percent}%`;
+    part(".firmware-now").classList.toggle("gone", !text);
+  });
   return actions;
 }

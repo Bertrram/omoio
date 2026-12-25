@@ -17,7 +17,7 @@ import {
 import { store } from "../state";
 import { aboutOld, BRINGABLE, openBringOver, pickOldEmulator } from "./bringOverSheet";
 import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstalls } from "./emulatorInstall";
-import { chooseFirmware, firmwareBar, firmwareFailed, openSonyPage } from "./firmware";
+import { firmwareActions, stopLooking } from "./firmware";
 import { icon } from "./icons";
 import { openImportSheet } from "./importSheet";
 import { PAD_STEP, padStep, padStepLine } from "./padStep";
@@ -268,29 +268,21 @@ async function firmware(body: HTMLElement): Promise<Ended> {
   // RPCS3 does the installing.
   if (!installed("ps3")) return "skipped";
   if (await getFirmwareVersion()) return "done";
+  // One removed outside Omoio is still there as far as the store knows.
+  store.setFirmwareVersion(null);
 
-  return new Promise((done) => {
-    const tasks = document.createElement("ol");
-    tasks.className = "setup-tasks";
-    tasks.innerHTML = `
-      <li><span>Download the file from Sony's page.</span><button class="small-btn">Open Sony's page</button></li>
-      <li><span>Show Omoio where it is. It is named PS3UPDAT.PUP.</span><button class="small-btn">Choose the file</button></li>
-    `;
-    const [sony, choose] = tasks.querySelectorAll("button");
-    const doing = document.createElement("div");
-    doing.setAttribute("role", "status");
-    sony.onclick = openSonyPage;
-    choose.onclick = async () => {
-      const added = await chooseFirmware(() => {
-        choose.disabled = true;
-        doing.replaceChildren(firmwareBar());
-      });
-      if (added) return done("done");
-      choose.disabled = false;
-      doing.innerHTML = `<div class="progress-error"></div>`;
-      doing.querySelector(".progress-error")!.textContent = firmwareFailed();
+  return new Promise((ended) => {
+    const done = (how: Ended) => {
+      stopListening();
+      stopLooking();
+      ended(how);
     };
-    show(body, "PS3 firmware", "PS3 games need it. Sony publishes it free, and you download it yourself.", [tasks, doing], [
+    const stopListening = store.subscribe(({ firmwareVersion }) => {
+      if (firmwareVersion) done("done");
+    });
+    const actions = firmwareActions();
+    actions.querySelector("button")!.className = "btn solid";
+    show(body, "PS3 firmware", "PS3 games need it. Sony publishes it free. Download it there, and Omoio finds the file and installs it.", [actions], [
       action("Skip for now", "ghost", () => done("skipped")),
     ]);
   });

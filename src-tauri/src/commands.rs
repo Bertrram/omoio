@@ -1883,6 +1883,20 @@ pub fn remove_game(app: AppHandle, title_id: String) -> Result<(), String> {
     })
 }
 
+/// Looks once for the firmware the player downloads from Sony's page. Asked
+/// again and again while a page waits for it, and never otherwise. The wait
+/// is here since the browser's window covers Omoio's, and WebView2
+/// can slow the timers of a page nobody sees down to one a minute.
+#[tauri::command]
+pub async fn look_for_firmware(app: AppHandle, begin: bool) -> Result<rpcs3::firmware_downloads::Found, String> {
+    use rpcs3::firmware_downloads::{look, LOOK_EVERY};
+    if !begin {
+        tokio::time::sleep(LOOK_EVERY).await;
+    }
+    // The folder can be on a drive that takes a while to answer.
+    tauri::async_runtime::spawn_blocking(move || look(&app, begin)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn install_firmware(app: AppHandle, path: String, state: State<'_, InstallState>) -> Result<String, String> {
     // RPCS3 unpacks it, and can't start without the runtime.

@@ -138,7 +138,7 @@ async function rpcs3Rows(): Promise<HTMLElement[]> {
     );
     return line.row;
   });
-  const firmware = row("PS3 firmware", "Sony publishes it free. Download it yourself, then choose the file here.");
+  const firmware = row("PS3 firmware", "Sony publishes it free. Download it there, and Omoio finds the file and installs it.");
   const { firmwareVersion } = store.get();
   // Unknown for a moment at start, which isn't the same as missing.
   if (firmwareVersion !== undefined) firmware.right.append(value(firmwareVersion ?? "Not installed"));

@@ -178,6 +178,11 @@ aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sy
 rand = { version = "0.8", default-features = false, features = ["getrandom"] }
 sha2-opaque = { package = "sha2", version = "0.10", default-features = false }
 
+# Tauri again, with the app it makes for tests, so the way to the Downloads
+# folder can be tested without a window.
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
 # The tests of the short codes run the key exchange thousands of times, which
 # takes minutes when its sums aren't optimised.
 [profile.dev.package.curve25519-dalek]
