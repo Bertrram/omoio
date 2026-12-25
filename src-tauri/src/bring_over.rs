@@ -237,13 +237,6 @@ impl Memory {
         self.held.contains(&format!("{kind}:{held}"))
     }
 
-    /// The highest number noted for this.
-    fn most(&self, kind: &str) -> u64 {
-        let start = format!("{kind}:");
-        let noted = self.held.range(start.clone()..).map_while(|key| key.strip_prefix(&start));
-        noted.filter_map(|number| number.parse().ok()).max().unwrap_or(0)
-    }
-
     fn add(&mut self, kind: &str, held: &str) {
         let key = format!("{kind}:{held}");
         if !self.held.insert(key.clone()) {
@@ -388,7 +381,7 @@ const CANCELLED: &str = "cancelled";
 fn look(
     omoio: &dyn Omoio,
     mut card: Card,
-    holds: Holds,
+    mut holds: Holds,
     figure_folders: &[PathBuf],
     library: &Library,
     items: &mut Vec<Item>,
@@ -492,26 +485,33 @@ fn look(
     }
 
     // Only for games Omoio has or is about to have.
-    let title_of = |items: &[Item], id: &str| {
+    let name_of = |items: &[Item], id: &str| {
         let found = items.iter().filter_map(|item| if let Thing::Game(game, _) = &item.thing { Some(game) } else { None });
         let mut games = library.games().iter().chain(found).filter(|game| share_emulator(game.console, card.console));
-        games.find(|game| omoio.has_id(game, id)).map(|game| game.title.clone())
+        games.find(|game| omoio.has_id(game, id)).map(|game| (game.title.clone(), game.title_id.clone()))
     };
     let mut time = Vec::new();
+    // What came over before is noted with the time itself. Without it the
+    // same hours could be added twice.
+    let counted_here = if holds.time.is_empty() { Ok(playtime::Totals::new()) } else { playtime::read(&omoio.data()) };
+    let counted_here = counted_here.unwrap_or_else(|why| {
+        crate::omoio_log::line(&format!("Bring over: couldn't read the play time: {why}"));
+        card.problems.push("Omoio couldn't read the play time it has counted, so none is added to it. Another program may be using it.".to_string());
+        holds.time.clear();
+        playtime::Totals::new()
+    });
     for (id, played) in holds.time {
-        let key = time_key(card.console, &id);
-        let seconds = played.saturating_sub(memory.most(&key));
-        if seconds < 60 {
-            continue;
-        }
-        if let Some(name) = title_of(items, &id) {
+        let Some((name, title_id)) = name_of(items, &id) else { continue };
+        let seconds = played.saturating_sub(counted_here.get(&title_id).map_or(0, |game| game.brought));
+        if seconds >= 60 {
+            let key = time_key(card.console, &id);
             offer(items, &mut time, Row { key, name, seconds, ..Row::default() }, played, Thing::Time(id, played));
         }
     }
     let mut packs = Vec::new();
     for pack in holds.packs {
         let key = format!("pack:{}", pack.id);
-        let Some(game) = pack.games.iter().find_map(|id| title_of(items, id)) else { continue };
+        let Some((game, _)) = pack.games.iter().find_map(|id| name_of(items, id)) else { continue };
         if items.iter().any(|item| item.key == key) {
             continue;
         }
@@ -757,22 +757,10 @@ fn bring_set(omoio: &dyn Omoio, set: &OldSet, use_theirs: bool) -> Result<(), St
         .map_err(|_| if same_still().is_err() { CHANGED.to_string() } else { logged("trophies couldn't be put in their place".to_string()) })
 }
 
-/// Adds what the old emulator counted to the game's play time, less what
-/// came over before.
-fn bring_time(omoio: &dyn Omoio, library: &Library, console: Console, id: &str, played: u64, memory: &mut Memory) -> Result<bool, String> {
-    let key = time_key(console, id);
-    let seconds = played.saturating_sub(memory.most(&key));
-    if seconds == 0 {
-        return Ok(false);
-    }
-    // A game the player left out has nothing to add it to.
-    let Some(game) = library.games().iter().find(|game| share_emulator(game.console, console) && omoio.has_id(game, id)) else {
-        return Ok(false);
-    };
-    // When it was last played stays as Omoio has it: not every emulator says.
-    playtime::add(&omoio.data(), &game.title_id, seconds, 0).map_err(logged)?;
-    memory.add(&key, &played.to_string());
-    Ok(true)
+/// The library's game of an old emulator's id. One the player left out has
+/// nothing to add play time to or to switch a pack on for.
+fn in_library<'a>(omoio: &dyn Omoio, library: &'a Library, console: Console, id: &str) -> Option<&'a Game> {
+    library.games().iter().find(|game| share_emulator(game.console, console) && omoio.has_id(game, id))
 }
 
 fn bring_figure(omoio: &dyn Omoio, figure: &Path, memory: &mut Memory) -> Result<bool, String> {
@@ -940,7 +928,12 @@ fn bring(
             Thing::Time(title, played) => {
                 let console = copies[item.copy].console;
                 from.clone_from(&copies[item.copy].data);
-                bring_time(omoio, &library, console, title, *played, &mut memory).map(|came| brought.time += usize::from(came))
+                match in_library(omoio, &library, console, title) {
+                    Some(game) => playtime::bring(&omoio.data(), &game.title_id, *played)
+                        .map(|came| brought.time += usize::from(came))
+                        .map_err(logged),
+                    None => Ok(()),
+                }
             }
             Thing::Pack(pack) => {
                 from.clone_from(&copies[item.copy].data);
@@ -1968,11 +1961,21 @@ mod tests {
         assert_eq!((cards[0].time.len(), cards[1].time.len()), (0, 1));
         assert_eq!(bring_all(&at, &here, &old, false).time, 1);
         assert_eq!(kept(), Some(13));
+        // What says so is with the time itself, not in the list of the rest.
+        std::fs::write(here.0.join("brought-over.json"), "{half").unwrap();
         assert_eq!(bring_all(&at, &here, &old, false).time, 0);
+        assert_eq!(kept(), Some(13));
         played("RPCS3", 14);
         assert_eq!(bring_all(&at, &here, &old, false).time, 1);
         assert_eq!(kept(), Some(15));
         assert_eq!(playtime::read(&here.0).unwrap()[GAME].last, 50);
+
+        use std::os::windows::fs::OpenOptionsExt;
+        played("RPCS3", 20);
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(here.0.join("playtime.json")).unwrap();
+        let (cards, _) = look_at(&here, &old);
+        drop(held);
+        assert!(cards[0].time.is_empty() && cards[0].problems[0].contains("play time"));
     }
 
     #[test]
