@@ -110,9 +110,9 @@ function el(className: string, text = "", tag = "div"): HTMLElement {
 /// Everything the player's old emulators have that Omoio lacks, all of it
 /// ticked, and one press to bring it. Resolves once it is closed, to whether
 /// it is dealt with: things came over, or there was nothing new to bring.
-/// `inSetup` leaves out Wii U
-/// disc keys, which are taken on the Emulators screen and nowhere else, and
-/// Sony's firmware, which set-up has asked for by then.
+/// `inSetup` leaves out Wii U disc keys, which are taken on the Emulators
+/// screen and nowhere else, and Sony's firmware, which set-up has asked for
+/// by then.
 export function openBringOver(inSetup = false): Promise<boolean> {
   return new Promise((ended) => {
     let brought = false;
@@ -634,9 +634,9 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         }
         middle.push(el("sheet-p", "Some games may have updates. See Settings, under Game updates."));
       }
-      const heading = done.stopped ? "Stopped" : done.why !== null || done.failed.length > 0 ? "Not everything came over" : "Brought over";
-      const isRest = done.stopped || done.why !== null || done.failed.length > 0;
-      page(heading, "", middle, [...(isRest ? [action("Look again", "ghost", () => void look())] : []), action("Done", "solid", close)]);
+      const isAll = !done.stopped && done.why === null && done.failed.length === 0;
+      const heading = done.stopped ? "Stopped" : isAll ? "Brought over" : "Not everything came over";
+      page(heading, "", middle, [...(!isAll ? [action("Look again", "ghost", () => void look())] : []), action("Done", "solid", close)]);
     }
 
     void look();
