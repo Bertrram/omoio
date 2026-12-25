@@ -96,7 +96,7 @@ button {
 .link-btn::after {
   content: "";
   position: absolute;
-  inset: -5px -4px;
+  inset: -5px 0;
 }
 @media (hover: hover) and (pointer: fine) {
   .btn:hover,

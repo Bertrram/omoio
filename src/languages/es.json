@@ -3242,7 +3242,7 @@
   "your saved ones ## after They are": "los que tienes guardados",
   "{0} was opened, so Omoio stopped. Close it, then press Look again.": "Se abrió {0}, así que Omoio se detuvo. Ciérralo y pulsa Volver a mirar.",
   "{1} can't make {2}.": "{1} no puede crear {2}.",
-  "{1} changed": "{1} cambiado",
+  "{1} changed": "Cambiados: {1}",
   "{1} is busy getting figure pictures. Try again when that is done, or stop it.": "{1} está obteniendo imágenes de figuras. Vuelve a intentarlo cuando termine, o detenlo.",
   "{1} is busy with an install or update. Try again when that is done.": "{1} está ocupado con una instalación o actualización. Vuelve a intentarlo cuando termine.",
   "{1} is damaged, so Omoio can't tell its saves apart and they stay where they are.": "{1} está dañado, así que Omoio no puede distinguir sus partidas y se quedan donde están.",
