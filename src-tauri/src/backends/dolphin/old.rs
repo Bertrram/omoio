@@ -107,7 +107,7 @@ impl Settings {
     /// 194 to 214), so until then the file is the card.
     fn cards(&self, user: &Path, slot: Slot) -> Vec<Card> {
         let one_file = self.text("Core", &format!("Slot{}", slot.name)).is_some_and(|kind| kind == ONE_FILE);
-        let (folders, files) = (self.folders(user, slot.name), self.files(user, slot.name));
+        let (folders, files) = (self.folders(user, slot.name), self.files(user, slot.name, one_file));
         let cards = GAMECUBE_REGIONS.iter().zip(folders.into_iter().zip(files));
         cards
             .map(|(&region, (folder, file))| match one_file || (!folder.exists() && file.is_file()) {
@@ -137,10 +137,13 @@ impl Settings {
 
     /// The one file a slot's card is, `GC/MemoryCardA.EUR.raw` unless set by
     /// hand (`GetMemcardPath`, MainSettings.cpp lines 775 to 835). A smaller
-    /// card has its size in the name too (Core/HW/EXI/EXI.cpp lines 123 to 126).
-    fn files(&self, user: &Path, slot: char) -> Vec<PathBuf> {
+    /// card has its size in the name too (Core/HW/EXI/EXI.cpp lines 123 to 126),
+    /// but only while the slot is `in_use` as one: the file a folder's saves
+    /// move over from is looked for without it (`MigrateFromMemcardFile`,
+    /// Core/HW/GCMemcard/GCMemcardDirectory.cpp lines 739 to 743).
+    fn files(&self, user: &Path, slot: char, in_use: bool) -> Vec<PathBuf> {
         let smaller: Option<usize> = self.text("Core", "MemoryCardSize").and_then(|size| size.parse().ok());
-        let size = smaller.and_then(|size| [".59", ".123", ".251", ".507", ".1019"].get(size).copied()).unwrap_or("");
+        let size = smaller.filter(|_| in_use).and_then(|size| [".59", ".123", ".251", ".507", ".1019"].get(size).copied()).unwrap_or("");
         let set = self.folder("Core", &format!("Memcard{slot}Path"));
         let set = set.unwrap_or_else(|| user.join("GC").join(format!("MemoryCard{slot}.raw")));
         let part = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
@@ -558,8 +561,10 @@ pub(crate) mod tests {
         assert_eq!(found("[Core]\nSlotA = 1\n"), 0);
 
         // Not moved over yet, and then moved.
+        assert_eq!(found("[Core]\nMemoryCardSize = 2\n"), 0);
         at.file("GC/MemoryCardA.JAP.raw", &zelda);
         assert_eq!(found(""), 1);
+        assert_eq!(found("[Core]\nSlotA = 8\nMemoryCardSize = 2\n"), 1);
         std::fs::create_dir_all(at.0.join("GC/JAP/Card A")).unwrap();
         assert_eq!(found(""), 0);
     }
