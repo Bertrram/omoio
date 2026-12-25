@@ -43,7 +43,7 @@
 ## What isn't working, and what to do
 
 - Giants on PS3: some players get stuck after a level or after changing figures. The cause isn't known yet. Close the game and start it again, and if the save won't load, put back an older copy under Saved games.
-- Trap Team on Wii U: a player reported that player 2 doesn't work. Try Player 1 and then Player 2 under Who has the GamePad, in the game's settings.
+- In Trap Team on Wii U, player 2 joins with a button first: when the game shows Join Game, press B on an Xbox controller, or Circle on a PlayStation one, and then put the second figure on. Leave Who has the GamePad on its default there.
 - A player reported that Imaginators on Wii U crashed as it started, with Omoio 0.4.0. 0.5.0 has a newer build of Cemu, but the cause hasn't been found. If a Wii U game still crashes, switch to the official Cemu under Emulators in Settings. Saves stay. The portal menu is slower there, Trap Team's portal is silent, Imaginators lacks its Mystery Chests and last two level pieces, and Wii U games can't be played with a friend.
 - Some home networks can't connect to a friend's. Try with the friend as the host, or on another network.
 
