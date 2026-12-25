@@ -294,8 +294,8 @@ impl Now {
     }
 
     /// The picture and processor settings the player changed for this game,
-    /// less those with a row of their own and those changed
-    /// here. One set to what every game has isn't a change.
+    /// less those with a row of their own and those changed here. One set to
+    /// what every game has isn't a change.
     fn own_settings(&self) -> Vec<&Setting> {
         let Some(settings) = &self.settings else {
             return Vec::new();
