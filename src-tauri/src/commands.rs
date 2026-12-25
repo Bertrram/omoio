@@ -1220,8 +1220,8 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning>
 }
 
 /// How long an emulator has to have been open to count as left behind.
-/// Asking RPCS3 for its version takes less.
-const LEFT_OPEN: u64 = 10;
+/// Longer than RPCS3 gets to say its version, which Omoio asks by starting it.
+const LEFT_OPEN: u64 = rpcs3::VERSION_LIMIT.as_secs() + 5;
 
 /// Whether a copy of the emulator runs that this Omoio didn't start a game
 /// in: one an Omoio that crashed left behind, or one opened by itself.
