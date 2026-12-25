@@ -35,7 +35,7 @@ import { menuButtonName, pickMenuButton } from "../components/menuButton";
 import { updateControls } from "../components/omoioUpdate";
 import { openReleases, openWhatsNew } from "../components/whatsNew";
 import { button, confirming, factRow, row, savesTo, section, select, toggle, value, type SettingRow } from "../components/settingRow";
-import { LANGUAGES, plural, said, searchWords, t } from "../language";
+import { language, LANGUAGES, plural, said, searchWords, t } from "../language";
 import lucideLicence from "../icons/LUCIDE-LICENSE.txt?raw";
 import { store, type SettingsPage } from "../state";
 import type { View } from "./view";
@@ -63,6 +63,9 @@ export function reopenAfterLanguage(): void {
 /// it loads again.
 function omoiosLanguage(picked: string): SettingRow {
   const made = row(t("Omoio's language"), t("For Omoio itself. Games have their own, below."), "language sprache");
+  // The page can be in English although another was picked (language.ts). The
+  // list says so then, as a pick can't be picked again.
+  if (picked in LANGUAGES) picked = language;
   const field = select(
     [{ value: "windows", label: t("Same as Windows") }, ...Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))],
     picked

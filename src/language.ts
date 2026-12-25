@@ -47,6 +47,9 @@ const { language, words, rust } = await Promise.race([
   read(),
   new Promise<Read>((resolve) => setTimeout(resolve, WAIT_MS, ENGLISH)),
 ]);
+/// What this page is in. English after a wait that was too long, whatever was
+/// picked.
+export { language };
 document.documentElement.lang = language;
 
 const numbers = new Intl.NumberFormat(LOCALES[language]);
