@@ -175,6 +175,13 @@ mod tests {
     }
 
     #[test]
+    fn every_trap_dolphin_lists_has_the_name_on_its_box() {
+        let traps: Vec<_> = LISTED.into_iter().filter(|(id, _)| (210..220).contains(id)).collect();
+        assert_eq!(traps.len(), 57);
+        assert!(traps.iter().all(|&(id, variant)| crate::core::traps::box_name(id, variant).is_some()));
+    }
+
+    #[test]
     fn giants_figures_are_giants_own() {
         let giants: Vec<(u16, u16)> = of_giants().collect();
         assert_eq!(giants.len(), 94);

@@ -195,6 +195,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
           notes.append(node("p", "", `You have ${facts.saved} saved. Playing with your saved ones needs ${needs}.`));
         }
         if (code) notes.append(node("p", "", `From a code, with the Skylanders of ${GAME_NAMES[code.game]}.`));
+        else if (facts.never_senseis) notes.append(node("p", "", "Senseis made in an emulator don't work in the PS3 version."));
         else if (facts.without_senseis) notes.append(node("p", "", "Senseis need the Signature Patch. See Community packs."));
       }
       notes.append(

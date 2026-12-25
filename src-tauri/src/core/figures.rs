@@ -8,6 +8,7 @@ use crate::core::console::{Console, Features};
 use crate::core::editions::{self, Edition};
 use crate::core::imaginators::{self, BattleClass, Casing, Crystal};
 use crate::core::loan;
+use crate::core::traps;
 use crate::core::vehicles::{self, Terrain};
 use serde::{Deserialize, Serialize};
 
@@ -249,6 +250,8 @@ const MENUS: [(Console, Game, Menu); 17] = [
     (Console::Wii, Game::TrapTeam, Menu::Waiting),
     // SuperChargers Racing, a game of its own, of races only. Dolphin lists
     // all twenty vehicles. Not known: anything of how it plays with the menu.
+    // Once it is on, a figure's page on the Skylanders screen can say that
+    // Nintendo's four work on the Wii too (views/skylanders.ts).
     (Console::Wii, Game::SuperChargers, Menu::Waiting),
 ];
 
@@ -269,6 +272,23 @@ fn menu(console: Console, title: &str) -> Option<Menu> {
 /// or untried (`MENUS`).
 pub fn has_portal_menu(console: Console, title: &str) -> bool {
     matches!(menu(console, title), Some(Menu::Works | Menu::Untried))
+}
+
+/// Whether the menu is offered in a version nobody has played with it yet.
+pub fn menu_untried(console: Console, title: &str) -> bool {
+    menu(console, title) == Some(Menu::Untried)
+}
+
+/// Whether the game modes fit a game: every Skylanders game but SuperChargers
+/// Racing on the Wii, which is races only, and the modes go by chapters.
+pub fn has_game_modes(console: Console, title: &str) -> bool {
+    game_from_title(title).is_some_and(|game| (console, game) != (Console::Wii, Game::SuperChargers))
+}
+
+/// Whether a game turns away the Senseis and Creation Crystals an emulator
+/// made, with nothing that changes it (`made_figures_note`).
+pub fn turns_away_made(console: Console, game: Option<Game>) -> bool {
+    (console, game) == (Console::Ps3, Some(Game::Imaginators))
 }
 
 /// Whether a game in the library shows the portal menu: its emulator fills
@@ -312,7 +332,7 @@ pub fn one_player_note(console: Console, title: &str) -> Option<&'static str> {
 /// in the Wii U version." `None` when the menu works, or there is no portal,
 /// but for a version nobody has tried it in, whose page says so.
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
-    if menu(console, title) == Some(Menu::Untried) {
+    if menu_untried(console, title) {
         let untried = "Nobody has tested the portal menu in this version yet. Tell us how it goes.";
         return Some(match one_player_note(console, title) {
             Some(alone) => format!("{untried} {alone}"),
@@ -877,6 +897,9 @@ pub struct Offer {
     pub edition: Option<Edition>,
     /// A special edition that looks like the ordinary figure in the game.
     pub same_look: bool,
+    /// The name on a trap's box, which it is searched by too: Dolphin's list
+    /// names traps by element and shape, "Air Hourglass" for Tempest Timer.
+    pub box_name: Option<&'static str>,
     /// What a SuperChargers trophy unlocks, left out for every other figure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlocks: Option<&'static vehicles::Trophy>,
@@ -898,6 +921,7 @@ fn offer(character: Character) -> Offer {
         casing: imaginators::crystal(id, variant).map(|crystal| crystal.casing),
         edition: editions::edition(id, variant),
         same_look: editions::same_look(id, variant),
+        box_name: traps::box_name(id, variant),
         unlocks: vehicles::trophy(id),
         character,
     }
@@ -919,7 +943,7 @@ fn offer(character: Character) -> Offer {
 /// can be one another list has already, so Giants on the Wii showed them
 /// twice (reported December 2026).
 pub fn offers(characters: Vec<Character>, game: Option<Game>, console: Console) -> Vec<Offer> {
-    let turned_away = (console, game) == (Console::Ps3, Some(Game::Imaginators));
+    let turned_away = turns_away_made(console, game);
     let mut offered: Vec<Offer> = characters
         .into_iter()
         .filter(|c| game.is_none_or(|game| reads(game, c.id, c.variant)))
@@ -1360,6 +1384,25 @@ mod tests {
         for (console, game) in waiting {
             assert!(!has_portal_menu(console, game.name()), "{console:?} {game:?}");
         }
+    }
+
+    #[test]
+    fn game_modes_fit_every_game_but_the_one_of_races() {
+        assert!(!has_game_modes(Console::Wii, "Skylanders SuperChargers Racing"));
+        assert!(has_game_modes(Console::WiiU, "Skylanders SuperChargers"));
+        assert!(has_game_modes(Console::Wii, "Skylanders Giants"));
+        assert!(!has_game_modes(Console::Ps3, "Giants: Citizen Kabuto"), "not a Skylanders game");
+    }
+
+    #[test]
+    fn a_trap_is_offered_with_the_name_on_its_box_beside_dolphins() {
+        let list = vec![
+            Character { name: "Air Hourglass".into(), id: 212, variant: 0x300E },
+            Character { name: "Whirlwind".into(), id: 0, variant: 0 },
+        ];
+        let offered = offers(list, Some(Game::TrapTeam), Console::Wii);
+        assert_eq!((offered[0].character.name.as_str(), offered[0].box_name), ("Air Hourglass", Some("Tempest Timer")));
+        assert_eq!(offered[1].box_name, None);
     }
 
     #[test]

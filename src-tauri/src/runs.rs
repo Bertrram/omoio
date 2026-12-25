@@ -226,7 +226,7 @@ pub async fn game_modes(app: AppHandle, title_id: String) -> Result<Modes, Strin
     aside(move || {
         let (backend, game) = game_and_emulator(&app, &title_id)?;
         let offered = figures::offers_portal_menu(backend.features(), game.console, &game.title)
-            && figures::game_from_title(&game.title).is_some();
+            && figures::has_game_modes(game.console, &game.title);
         let _held = hold(&FILES);
         let runs = dir(&app)?;
         let all = all(&runs);
@@ -330,9 +330,13 @@ pub fn modes_opening(app: AppHandle) -> Option<Opening> {
 
 /// The game whose Skylanders a new run in the running game can draw: its
 /// own, but for Imaginators, whose Senseis go in only with the pack that
-/// lets made figures through.
+/// lets made figures through, and never on the PS3.
 fn pool_game(app: &AppHandle, backend: &dyn EmulatorBackend, title: &str, game: Game) -> Game {
-    if game == Game::Imaginators && !matches!(backend.made_figures(app, title).check, Check::None | Check::Passed) {
+    pool_with(game, backend.made_figures(app, title).check)
+}
+
+fn pool_with(game: Game, check: Check) -> Game {
+    if game == Game::Imaginators && !matches!(check, Check::None | Check::Passed) {
         return Game::SuperChargers;
     }
     game
@@ -363,8 +367,10 @@ pub struct Daily {
 #[derive(Serialize)]
 pub struct Facts {
     game: Game,
-    /// Imaginators without its Senseis, which need the Signature Patch.
+    /// Imaginators without its Senseis, which need the Signature Patch, or
+    /// with `never_senseis` don't work on this console at all.
     without_senseis: bool,
+    never_senseis: bool,
     elements: &'static [Element],
     /// How many can be drawn from the player's saved figures.
     saved: usize,
@@ -389,6 +395,7 @@ pub async fn modes_setup(app: AppHandle) -> Result<Facts, String> {
         Ok(Facts {
             game,
             without_senseis: game != running,
+            never_senseis: figures::turns_away_made(playing.console, Some(running)),
             elements: draws::elements(game),
             saved: runs::drawable(&saved_ids(&app), game),
             timed: backend.portal_is_quiet(pid),
@@ -419,6 +426,9 @@ pub async fn run_read_code(app: AppHandle, text: String) -> Result<Setup, String
             return Err(format!("This code needs {} or a later game.", setup.game.name()));
         }
         if setup.game > pool_game(&app, backend, &playing.title, game) {
+            if figures::turns_away_made(playing.console, Some(game)) {
+                return Err("This code can draw Senseis, and those made in an emulator don't work in the PS3 version.".to_string());
+            }
             return Err("This code can draw Senseis, which need the Signature Patch. See Community packs.".to_string());
         }
         Ok(setup)
@@ -1369,6 +1379,18 @@ mod tests {
             runs::act(&mut run, Action::On { id, seat: 0 }, 0).unwrap();
         }
         assert_eq!(played_with(&run), [other, 2004, 1015]);
+    }
+
+    #[test]
+    fn senseis_are_drawn_only_where_the_game_takes_made_ones() {
+        assert_eq!(pool_with(Game::Imaginators, Check::Passed), Game::Imaginators);
+        for check in [Check::Off, Check::Missing, Check::Never] {
+            assert_eq!(pool_with(Game::Imaginators, check), Game::SuperChargers);
+        }
+        assert_eq!(pool_with(Game::Giants, Check::None), Game::Giants);
+        // Everyone drawn on the PS3 is one the menu can make there.
+        let every = crate::core::roster::pool(pool_with(Game::Imaginators, Check::Never));
+        assert!(every.iter().all(|one| crate::core::imaginators::sensei(one.id).is_none()));
     }
 
     #[test]

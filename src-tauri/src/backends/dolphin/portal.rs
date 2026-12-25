@@ -73,7 +73,7 @@ const FILE_NAME: &str = "QFileDialog.fileNameEdit";
 const LOOKS_DIFFERENT: &str = "Dolphin's portal looks different from what Omoio knows.";
 const NOT_READY: &str = "Dolphin's portal isn't ready yet. Try again in a moment.";
 const LOAD_FAILED: &str = "Dolphin couldn't put that figure on the portal. It may be on it already.";
-const NO_LIST: &str = "Couldn't read Dolphin's list of characters.";
+const NO_LIST: &str = "Couldn't read Dolphin's list of characters. Close this menu and open it again to try once more.";
 const MAKE_FAILED: &str = "Dolphin couldn't make that figure. Try again.";
 
 /// How long Dolphin may take to show its main window after it starts.

@@ -1512,6 +1512,8 @@ export interface Offer extends Character {
   edition: Edition | null;
   /// A special edition that looks like the ordinary figure in the game.
   same_look: boolean;
+  /// The name on a trap's box, which Dolphin's list calls something else.
+  box_name: string | null;
 }
 
 /// The special editions: made for a day of the year, Legendary, with a look
@@ -1552,7 +1554,7 @@ export function portalMenuNote(): Promise<string | null> {
 /// checks a factory signature on its own figures, which a made one can't
 /// carry, and a community pack, named in `pack`, takes that check away.
 export interface MadeFigures {
-  check: "none" | "passed" | "next_start" | "off" | "not_downloaded" | "missing";
+  check: "none" | "passed" | "next_start" | "off" | "not_downloaded" | "missing" | "never";
   pack: string;
 }
 
@@ -2126,6 +2128,8 @@ export type RunAction =
 export interface ModesSetup {
   game: SkylandersGame;
   without_senseis: boolean;
+  /// Because this version of Imaginators turns away every made one.
+  never_senseis: boolean;
   elements: FigureElement[];
   /// How many Skylanders can be drawn from the player's saved figures.
   saved: number;

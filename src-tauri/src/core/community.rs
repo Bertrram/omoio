@@ -90,4 +90,6 @@ pub enum Check {
     NotDownloaded,
     /// The packs are downloaded, but this one isn't among them.
     Missing,
+    /// The game checks, and nothing switches it off.
+    Never,
 }
