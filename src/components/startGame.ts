@@ -28,6 +28,12 @@ function setStarting(titleId: string | null): void {
   for (const each of plays) showStarting(each.deref()!);
 }
 
+/// Changes what `play` says while it waits to be pressed.
+export function saysOn(play: HTMLButtonElement, words: string): void {
+  play.dataset.words = words;
+  showStarting(play);
+}
+
 /// Makes `play` start a game, with everything that can come before it: how to
 /// play without the toys, the figures' pictures, a warning when part of the
 /// game is gone or nobody can answer it, the firmware a PS3 game needs, and what went wrong. All of

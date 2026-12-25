@@ -786,13 +786,13 @@ fn undo(run: &mut Run, at: u64) -> Result<(), &'static str> {
 pub fn act(run: &mut Run, action: Action, at: u64) -> Result<(), &'static str> {
     let now = now(run);
     if now.ended.is_some() && !matches!(action, Action::Undo | Action::Off { .. } | Action::Pause) {
-        return Err("This run is over.");
+        return Err("This game mode is over.");
     }
     let state = |id: u16| now.slots.iter().find(|slot| slot.member.id == id).map(|slot| slot.state);
     let mode = run.setup.mode;
     match action {
         Action::Again { id } => {
-            let old = now.slots.iter().find(|slot| slot.member.id == id).ok_or("That Skylander isn't in this run.")?;
+            let old = now.slots.iter().find(|slot| slot.member.id == id).ok_or("That Skylander isn't in this game mode.")?;
             if mode != Mode::LastStanding || now.redrawn || now.chapters > 0 || now.falls > 0 {
                 return Err("One Skylander can be drawn again, once, before the first chapter is done.");
             }
@@ -820,7 +820,7 @@ pub fn act(run: &mut Run, action: Action, at: u64) -> Result<(), &'static str> {
         }
         Action::Fell { id } => {
             if mode != Mode::Surprise && run.setup.falls == Falls::Nothing {
-                return Err("Nothing happens to those who fall in this run.");
+                return Err("Nothing happens to those who fall in this game mode.");
             }
             if state(id) != Some(State::Ready) {
                 return Err("That Skylander isn't playing.");
@@ -847,7 +847,7 @@ pub fn act(run: &mut Run, action: Action, at: u64) -> Result<(), &'static str> {
         }
         Action::Guest { id } => {
             if !run.guests {
-                return Err("This run takes no guests.");
+                return Err("This game mode takes no guests.");
             }
             push(run, Did::Guest { id }, at);
         }
@@ -856,7 +856,7 @@ pub fn act(run: &mut Run, action: Action, at: u64) -> Result<(), &'static str> {
             run.on_in = None;
         }
         Action::End(how @ (How::Finished | How::Stopped)) => push(run, Did::Ended(how), at),
-        Action::End(_) => return Err("A run can't be ended like that."),
+        Action::End(_) => return Err("A game mode can't be ended like that."),
     }
     Ok(())
 }
@@ -1099,7 +1099,7 @@ mod tests {
             does(&mut run, Action::Fell { id });
         }
         assert_eq!(all(&run).ended, Some(How::NobodyLeft));
-        assert_eq!(act(&mut run, Action::Chapter, 0), Err("This run is over."));
+        assert_eq!(act(&mut run, Action::Chapter, 0), Err("This game mode is over."));
         does(&mut run, Action::Undo);
         assert_eq!((all(&run).ended, all(&run).count.as_str()), (None, "1 of 3 left"));
         does(&mut run, Action::End(How::Finished));

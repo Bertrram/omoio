@@ -3,10 +3,10 @@ import { MODES } from "../modes/names";
 import { icon, type IconName } from "./icons";
 import { openSheet } from "./sheet";
 
-/// The game modes of a Skylanders game, from its page: the run that is on,
-/// and the modes to start one with.
+/// The game modes of a Skylanders game, from its page: the one that is on,
+/// and those to start.
 
-export const PAUSES_THE_RUN = "Starting another one pauses the run you have on. You find it again in the menu.";
+export const PAUSES_THE_OTHER = "Starting another one pauses the one that is on. You find it again in the portal menu, under Game modes.";
 
 /// Resolves to the mode picked, `null` for the run that is on, or
 /// `undefined` when the sheet is closed.
@@ -21,7 +21,7 @@ export function pickMode(on: Run | null): Promise<Mode | null | undefined> {
     sheet.innerHTML = `<div class="sheet-h">Game modes</div><div class="sheet-p"></div><div class="d-list"></div>
       <div class="sheet-actions"><button class="btn ghost">Close</button></div>`;
     sheet.querySelector(".sheet-p")!.textContent = on
-      ? PAUSES_THE_RUN
+      ? PAUSES_THE_OTHER
       : "Play the game with Skylanders that are drawn for you. Your saved figures stay as they are, unless you choose to play with them.";
     const list = sheet.querySelector(".d-list")!;
     const row = (words: string, about: string, drawn: IconName, picked: Mode | null) => {

@@ -6,6 +6,7 @@ import { EMULATORS, installer } from "../components/emulatorInstall";
 import { firmwareActions } from "../components/firmware";
 import { openImportSheet } from "../components/importSheet";
 import { libraryGames } from "../components/libraryRail";
+import { modeLine } from "../components/modeLine";
 import { button, row, section } from "../components/settingRow";
 import { PLAY, startsWith } from "../components/startGame";
 import { openJoin } from "../coop/screen";
@@ -141,7 +142,9 @@ function hero(game: Game, setUp: boolean, waits: boolean): HTMLElement {
   element.querySelector(".hero-name")!.textContent = game.title;
   showBehind(element.querySelector<HTMLElement>(".hero-behind")!, game);
   fitCovers(element.querySelector(".hero-art")!);
-  startsWith(element.querySelector<HTMLButtonElement>(".play")!, element.querySelector<HTMLElement>(".note")!, game, setUp);
+  const play = element.querySelector<HTMLButtonElement>(".play")!;
+  const press = startsWith(play, element.querySelector<HTMLElement>(".note")!, game, setUp);
+  element.querySelector(".game-hero")!.after(modeLine(game, play, press));
   element.querySelector<HTMLButtonElement>(".hero-open")!.onclick = (event) => openGame(game.title_id, event);
   carryOn = { titleId: game.title_id, key, element };
   return element;

@@ -197,7 +197,10 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
         if (code) notes.append(node("p", "", `From a code, with the Skylanders of ${GAME_NAMES[code.game]}.`));
         else if (facts.without_senseis) notes.append(node("p", "", "Senseis need the Signature Patch. See Community packs."));
       }
-      notes.append(node("p", "", "Start a new save in the game for a clean run."));
+      notes.append(
+        node("p", "", "Its Skylanders play until you leave it, which you can do in this menu whenever you like."),
+        node("p", "", "Begin a new save in the game to play it from the start."),
+      );
       const button = node("button", "modes-go", mode === "one_element" && draft.element ? "Start" : "Draw");
       button.onclick = () => void act(begin);
       parts.middle.replaceChildren(text, button, notes);

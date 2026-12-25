@@ -611,6 +611,11 @@ body.bp-on .bp {
 .bp-page-note {
   color: var(--ink);
 }
+.bp-page-mode {
+  max-width: 34em;
+  margin-top: 0.9em;
+  line-height: 1.5;
+}
 .bp-page-quiet {
   font-weight: 600;
 }

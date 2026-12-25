@@ -2,6 +2,7 @@ import "../styles/friend.css";
 import { coopStartGame, padsConnected, portalButton, type Game } from "../api";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "../components/art";
 import { icon, MARK, type IconName } from "../components/icons";
+import { modeLine } from "../components/modeLine";
 import { capFace } from "../components/padArt";
 import { rawgCredit } from "../components/rawgCredit";
 import { clearSearch, keepFocus } from "../components/place";
@@ -345,7 +346,7 @@ function ownPadState(): HTMLElement | string {
 
 /// Kept while both controllers are tried: every press on one draws the step
 /// again, and a question asked before the start must outlive that.
-let starter: { play: HTMLButtonElement; note: HTMLElement; remove: HTMLButtonElement } | null = null;
+let starter: { play: HTMLButtonElement; note: HTMLElement; mode: HTMLElement; remove: HTMLButtonElement } | null = null;
 
 function startParts(game: Game): NonNullable<typeof starter> {
   if (starter) return starter;
@@ -355,13 +356,13 @@ function startParts(game: Game): NonNullable<typeof starter> {
   note.setAttribute("role", "status");
   const says = node("div", "start-says");
   says.append(note);
-  startsWith(play, note, game, false, { words: "Start game", launch: coopStartGame });
+  const press = startsWith(play, note, game, false, { words: "Start game", launch: coopStartGame });
   const { confirm, title } = w.removeAsk(s.session());
   const remove = node("button", "btn", confirm);
   asksFirst(remove, title, "Removing…", async () => {
     if (!(await s.remove())) throw new Error("the friend is still here");
   });
-  return (starter = { play, note: says, remove });
+  return (starter = { play, note: says, mode: modeLine(game, play, press), remove });
 }
 
 function padsBody(game: Game): HTMLElement[] {
@@ -373,13 +374,14 @@ function padsBody(game: Game): HTMLElement[] {
     padBox(w.hostPad(now, s.ownName() ?? ""), now.hostPad, ready, host ? w.PAD_READY : ownPadState()),
     padBox(w.friendPad(now), now.friendPad, friend, friend ? w.PAD_READY : w.PRESS),
   );
-  const { play: start, note: says, remove } = startParts(game);
+  const { play: start, note: says, mode, remove } = startParts(game);
   return [
     line("Press a button on each. They light up here."),
     pads,
     ...(now.way === "turns" ? w.turnsLines(now).map((each) => withButton(node("p", "fr-line"), each, menuFace)) : []),
     ...saidLine(),
     actions(start, remove),
+    mode,
     says,
     ...(friend ? [] : [line(w.notPressed(now), "fr-line quiet")]),
   ];

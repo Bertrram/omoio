@@ -2,7 +2,7 @@ import { modesOpening, modesSetup, onRunChanged, runMoveHere, runPutOther, type 
 import { lines } from "../components/icons";
 import { ask } from "../menu/ask";
 import { node } from "../menu/dom";
-import { MOVES, named } from "../menu/input";
+import { MOVES, named, type Hint } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { enterCode } from "./code";
@@ -11,7 +11,7 @@ import { counted, does, duration, forgetFaces, here, host, reload, shape, take, 
 import { GAME_NAMES, MODES } from "./names";
 import { openPack } from "./pack";
 import { showResult } from "./result";
-import { putOn, runBody, runHints, runPress, selectMember, tookOff } from "./run";
+import { leave, putOn, runBody, runHints, runPress, selectMember, tookOff } from "./run";
 import { setUp } from "./setup";
 
 /// The game modes' tab in the Skylanders menu: the run that is on, or the
@@ -38,8 +38,10 @@ export async function opened() {
   const asked = await modesOpening().catch(() => null);
   const run = here.run;
   if (duelWaits()) return showDuel();
-  if (asked?.mode) await begin(asked.mode);
-  else if (run?.ended) showResult(run.id);
+  // The question waits for its answer with the menu up.
+  if (asked?.leave && run && !run.ended) void act(leave);
+  else if (asked?.mode) await begin(asked.mode);
+  else if (run?.ended) showResult(run.id, true);
   else if (run?.pack) openPack(false);
   if (asked) host.show();
 }
@@ -97,13 +99,13 @@ async function openOther(run: Run) {
     if (!(await host.clearPortal(!run.own))) return;
     let moved = await runMoveHere(run.id, false);
     if (!moved) {
-      const sure = await ask("Nobody in this run can play here", "They need a later game. They wait until the run is back in one.", ["Leave it paused", "Go on anyway"], "Choose");
+      const sure = await ask("Nobody in this game mode can play here", "They need a later game, and wait until you go on in one.", ["Leave it paused", "Go on anyway"], "Choose");
       if (sure !== 1) return;
       moved = await runMoveHere(run.id, true);
     }
     if (moved) take(moved);
   } catch (err) {
-    return notify(problem(err, "Couldn't go on with that run."));
+    return notify(problem(err, "Couldn't go on with that game mode."));
   }
   selectMember(null);
   host.show();
@@ -134,21 +136,21 @@ export function body(): HTMLElement {
     into.appendChild(button);
   };
   const duels = all.length - MODES.length - 1;
-  const start = column(duels > 0 ? "With a friend" : "Start a run");
+  const start = column(duels > 0 ? "With a friend" : "Start a game mode");
   all.forEach((each, index) => {
-    if (duels > 0 && index === duels) start.appendChild(heading("Start a run"));
+    if (duels > 0 && index === duels) start.appendChild(heading("Start a game mode"));
     row(start, index, each.words, each.line, each.mark);
   });
-  const past = column("Your runs");
-  if (here.others.length === 0 && here.unread === 0) past.appendChild(node("p", "portal-quiet", "A run you pause or finish shows here."));
+  const past = column("Paused and finished");
+  if (here.others.length === 0 && here.unread === 0) past.appendChild(node("p", "portal-quiet", "A game mode you pause or finish shows here."));
   here.others.forEach((run, index) => row(past, all.length + index, run.title, runLine(run), null));
   if (here.unread > 0) {
-    past.appendChild(node("p", "portal-quiet", `${counted(here.unread, "run")} can't be read. A newer Omoio may have made ${here.unread === 1 ? "it" : "them"}. Nothing is deleted.`));
+    past.appendChild(node("p", "portal-quiet", `${counted(here.unread, "game mode")} can't be read. A newer Omoio may have made ${here.unread === 1 ? "it" : "them"}. Nothing is deleted.`));
   }
   return made;
 }
 
-export function hints(): [string, string][] {
+export function hints(): Hint[] {
   if (here.run) return runHints();
   return [["South", at < rows().length ? "Choose" : "Open"]];
 }
@@ -230,7 +232,7 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
   // Someone who is out or resting is no guest. One met before in a Surprise
   // lost nothing and may visit.
   if (!run.guests_allowed || (one && one.state !== "met")) {
-    notify({ kind: "info", title: `${name} can't play now`, detail: one?.words ?? "This run takes no guests." });
+    notify({ kind: "info", title: `${name} can't play now`, detail: one?.words ?? `${run.title} takes no guests. Leave it under Game modes to play with anyone.` });
     return true;
   }
   const key = ids.join("-");
@@ -239,7 +241,7 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
     return run.setup.players === "one" && !(await host.clearPortal(false));
   }
   guest = key;
-  notify({ kind: "hint", title: `${name} isn't in this run`, detail: `${named(place)} again brings it as a guest.` });
+  notify({ kind: "hint", title: `${name} isn't in ${run.title}`, detail: `${named(place)} again brings it as a guest.` });
   return true;
 }
 

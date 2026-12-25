@@ -1658,6 +1658,25 @@ body.bp-on .scrim {
   /* Two answers side by side stay two; wrapped, the second starts at the edge. */
   margin-right: var(--s3);
 }
+/* The game mode the button above starts, and the way round it. */
+.mode-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  margin: var(--s4) var(--s5) 0;
+  padding: var(--s3) var(--s4);
+  background: var(--raise);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-l);
+}
+.mode-line .d-row-k {
+  font-size: 15px;
+}
+/* A game is starting, so it is too late to choose the other way. */
+:has(.play[disabled]) > .mode-line .btn {
+  color: var(--dim);
+  pointer-events: none;
+}
 
 /* ---------- a game's page ---------- */
 .game-page {

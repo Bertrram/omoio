@@ -35,6 +35,9 @@ export const MODES: { mode: Mode; name: string; line: string; icon: IconName }[]
   },
 ];
 
+/// What starting the game without the mode that is on does to it.
+export const MODE_KEEPS = "Play normally and it waits for you, with nothing lost.";
+
 export const RULES: Record<DailyRule, string> = {
   in_order: "Play them in the order they were drawn.",
   no_going_back: "No going back. Once another is on, the one before waits until the chapter is done.",

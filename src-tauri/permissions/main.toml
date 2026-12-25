@@ -167,6 +167,7 @@ commands.allow = [
     "skylanders_collection",
     "skylander_upgrades",
     "game_modes",
+    "set_mode_on",
     "start_modes",
     "modes_opening",
     "modes_setup",

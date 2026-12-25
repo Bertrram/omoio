@@ -37,6 +37,9 @@ export interface Host {
   /// Takes every Skylander off, or everything there is. `false` when one
   /// didn't come off.
   clearPortal(everything: boolean): Promise<boolean>;
+  /// Reads what the portal holds if that isn't known yet. `false` when it
+  /// can't be read, and the notice says so.
+  portalKnown(): Promise<boolean>;
   /// Reads again what the portal holds.
   read(): Promise<void>;
   emblem(into: HTMLElement, element: FigureElement | null, kind: FigureKind | null): void;
@@ -49,6 +52,8 @@ export interface Host {
   up(): void;
   /// Goes to the game modes' tab.
   show(): void;
+  /// Goes to the player's own figures, as the menu opens with no mode on.
+  showOwn(): void;
   close(): void;
 }
 
@@ -208,7 +213,7 @@ export function shape(className: string, path: string): HTMLElement {
 export function lockBadge(): HTMLElement {
   const badge = shape("modes-lock", LOCK);
   badge.setAttribute("role", "img");
-  badge.setAttribute("aria-label", "Not in this run");
+  badge.setAttribute("aria-label", "Not in this game mode");
   return badge;
 }
 
