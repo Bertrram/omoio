@@ -1158,7 +1158,7 @@ function emptyLibrary(): HTMLElement {
     h(
       "div",
       "bp-empty-text",
-      "Games are added from the desktop: drop a game onto Omoio's window, or use Import game."
+      "Games are added from the desktop: drop a game onto Omoio's window, or use Import game. Played with RPCS3, Dolphin or Cemu before? Use Bring over on the Emulators screen there."
     ),
     exit
   );
