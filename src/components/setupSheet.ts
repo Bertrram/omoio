@@ -14,7 +14,7 @@ import { store } from "../state";
 import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstalls } from "./emulatorInstall";
 import { chooseFirmware, firmwareBar, firmwareFailed, openSonyPage } from "./firmware";
 import { icon } from "./icons";
-import { openImportSheet } from "./importSheet";
+import { NO_GAMES, openImportSheet } from "./importSheet";
 import { row, select } from "./settingRow";
 import { openSheet } from "./sheet";
 
@@ -134,7 +134,7 @@ function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
       return pick;
     });
     next.disabled = chosen.size === 0;
-    show(body, "What do you want to play?", "Choose at least one. Omoio gets the emulator for each, and you can add more later.", picks, [next]);
+    show(body, "What do you want to play?", `Choose at least one. Omoio gets the emulator for each, and you can add more later. ${NO_GAMES}`, picks, [next]);
   });
 }
 

@@ -934,14 +934,23 @@ pub fn identify(path: &Path) -> Result<Game, String> {
     }
 }
 
+/// `archive::is_mac_leftover`, by a path's own name alone.
+fn is_mac_leftover(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| crate::archive::is_mac_leftover(&name.to_string_lossy()))
+}
+
 /// The game's folder inside folders that each hold one folder and no game, as
 /// an archive made of a folder that was already packed once unpacks to. The
 /// folder itself when that leads to no game.
 fn unwrapped(path: &Path) -> std::path::PathBuf {
     let mut at = path.to_path_buf();
     while !all().iter().any(|backend| backend.recognises(&at)) {
-        let mut folders =
-            std::fs::read_dir(&at).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|inside| inside.is_dir());
+        let mut folders = std::fs::read_dir(&at)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|inside| inside.is_dir() && !is_mac_leftover(inside));
         match (folders.next(), folders.next()) {
             (Some(only), None) => at = only,
             _ => return path.to_path_buf(),
@@ -1360,6 +1369,19 @@ mod tests {
         // Two folders at a level is a choice Omoio doesn't make.
         std::fs::create_dir_all(root.join("Other")).unwrap();
         assert_eq!(unwrapped(&root), root);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_image_zipped_on_a_mac_is_the_one_game_there() {
+        let root = std::env::temp_dir().join(format!("omoio-mac-image-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("__MACOSX")).unwrap();
+        std::fs::write(root.join("Game.wud"), b"WUP-P-AS7J-00-000JPN-0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        std::fs::write(root.join("__MACOSX").join("._Game.wud"), b"\0\x05\x16\x07").unwrap();
+        // Beside it, as a Mac leaves it on a drive.
+        std::fs::write(root.join("._Game.wud"), b"\0\x05\x16\x07").unwrap();
+        assert_eq!(identify(&root).map(|game| game.path), Ok(root.join("Game.wud")));
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -675,7 +675,8 @@ export function cancelImport(): Promise<void> {
 }
 
 export interface ImportProgress {
-  stage: "unpacking" | "identifying";
+  /// "checking" reads a copy unpacked before, to see that it is the same.
+  stage: "checking" | "unpacking" | "identifying";
   bytes: number;
   total: number;
 }
@@ -822,6 +823,8 @@ export interface ScanResult {
   encrypted_3ds: number;
   packages: number;
   compressed_3ds: number;
+  /// .zip, .7z and .rar files a scan met and didn't open.
+  archives: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];
@@ -1070,6 +1073,9 @@ export interface Listing {
   /// For a game played in Omoio, what its card and page say beside `status`,
   /// which stays the list's own. Null for any other game.
   tested: Played | null;
+  /// What this version is known to do wrong, and in a few words the version
+  /// that does better.
+  problem: { says: string; badge: string } | null;
 }
 
 export interface CatalogueFilter {

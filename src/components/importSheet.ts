@@ -24,6 +24,9 @@ import { store } from "../state";
 import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
 import { openSheet } from "./sheet";
 
+/// Said wherever someone new could expect the games to come with Omoio.
+export const NO_GAMES = "Omoio doesn't come with games. You need your own copy, as files on this PC.";
+
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
 /// and GameCube's, which Dolphin reads (backends/dolphin/disc.rs). A .bin
@@ -46,6 +49,12 @@ let busy = false;
 
 export function importing(): boolean {
   return busy;
+}
+
+/// A game that couldn't be imported, by its file's name, and why.
+interface Failed {
+  name: string;
+  why: string;
 }
 
 function formatGB(bytes: number): string {
@@ -142,13 +151,13 @@ function sheet(dropped?: string[]): void {
   /// import does not get a needless "1 of 1".
   function showProgress(progress: ImportProgress, counter = "", room = "") {
     const pct =
-      progress.stage === "unpacking" && progress.total > 0
+      progress.stage !== "identifying" && progress.total > 0
         ? Math.min(100, Math.round((progress.bytes / progress.total) * 100))
         : null;
     const label =
       progress.stage === "identifying"
         ? "Reading the game…"
-        : `Unpacking… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
+        : `${progress.stage === "checking" ? "Checking the files already unpacked" : "Unpacking"}… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
     sheet.innerHTML = `
       <div class="sheet-h">Importing${counter ? ` ${counter}` : ""}</div>
       ${room ? `<div class="sheet-p">${room}</div>` : ""}
@@ -265,25 +274,48 @@ function sheet(dropped?: string[]): void {
     });
   }
 
-  /// Games that went in and may not run well, said together once the
-  /// import is done.
-  function showWarnings(heading: string, lines: string[], warnings: ImportWarning[]) {
+  /// One that didn't go in, by the name of its file and with its reason, as
+  /// text for the same reason as above.
+  function failedItem({ name, why }: Failed): HTMLElement {
+    const item = document.createElement("li");
+    item.className = "warn-item";
+    const title = document.createElement("div");
+    title.className = "warn-item-h";
+    title.textContent = name;
+    const reason = document.createElement("div");
+    reason.className = "warn-item-p";
+    reason.textContent = why;
+    item.append(title, reason);
+    return item;
+  }
+
+  /// What came of an import of several: the games that didn't go in, and
+  /// those that did and may not run well, said together once it is done.
+  function showWarnings(heading: string, lines: string[], warnings: ImportWarning[], failed: Failed[] = []) {
     busy = false;
     sheet.innerHTML = `
       <div class="sheet-h"></div>
       ${lines.length > 0 ? `<div class="sheet-p"></div>` : ""}
-      <div class="sec-h warn-list-h"></div>
-      <ul class="warn-list"></ul>
       <div class="sheet-actions">
         <button class="btn solid" id="warn-done">Done</button>
       </div>
     `;
     sheet.querySelector<HTMLElement>(".sheet-h")!.textContent = heading;
-    sheet.querySelector<HTMLElement>(".warn-list-h")!.textContent = kicker(warnings);
     const said = sheet.querySelector<HTMLElement>(".sheet-p");
     if (said) said.textContent = lines.join(" ");
-    const list = sheet.querySelector<HTMLElement>(".warn-list")!;
-    for (const warning of warnings) list.appendChild(warningItem(warning));
+    const actions = sheet.querySelector<HTMLElement>(".sheet-actions")!;
+    const section = (label: string, items: HTMLElement[]) => {
+      if (items.length === 0) return;
+      const head = document.createElement("div");
+      head.className = "sec-h warn-list-h";
+      head.textContent = label;
+      const list = document.createElement("ul");
+      list.className = "warn-list";
+      list.append(...items);
+      actions.before(head, list);
+    };
+    section("Not imported", failed.map(failedItem));
+    section(kicker(warnings), warnings.map(warningItem));
     const done = sheet.querySelector<HTMLButtonElement>("#warn-done")!;
     done.onclick = () => void offerPictures();
     done.focus();
@@ -421,6 +453,9 @@ function sheet(dropped?: string[]): void {
       result.compressed_3ds === 0
         ? ""
         : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
+      result.archives === 0
+        ? ""
+        : `${result.archives === 1 ? "1 .zip, .7z or .rar file wasn't" : `${result.archives} .zip, .7z or .rar files weren't`} opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.`,
       result.not_games === 0
         ? ""
         : result.not_games === 1
@@ -565,7 +600,8 @@ function sheet(dropped?: string[]): void {
     const needs = !room || room.needed === 0 ? "" : `${gigabytes(room.needed)} needed${free === null ? "" : `, ${wholeGB(free)} free`}`;
     const counter = (at: number) => `${at + 1} of ${paths.length}`;
     let added = 0;
-    let problem = "";
+    let stopped = false;
+    const failed: Failed[] = [];
     const warnings: ImportWarning[] = [];
 
     for (const [at, path] of paths.entries()) {
@@ -580,8 +616,11 @@ function sheet(dropped?: string[]): void {
       } catch (err) {
         // Cancelling stops the run rather than moving to the next one: the
         // Cancel button means this, not this one.
-        if (err === "cancelled") break;
-        problem ||= typeof err === "string" ? err : "Couldn't import that game.";
+        if (err === "cancelled") {
+          stopped = true;
+          break;
+        }
+        failed.push({ name: path.split(/[\\/]/).pop() || path, why: typeof err === "string" ? err : "Couldn't import that game." });
       } finally {
         unlisten();
       }
@@ -589,13 +628,14 @@ function sheet(dropped?: string[]): void {
 
     store.setGames(await listGames());
     busy = false;
-    if (warnings.length > 0) {
-      const count = added === 1 ? "1 game added." : `${added} games added.`;
-      showWarnings(added === 1 ? "Game added" : "Games added", [count, problem].filter(Boolean), warnings);
+    if (warnings.length > 0 || failed.length > 0 || (stopped && added > 0)) {
+      const count = added === 0 ? "" : added === 1 ? "1 game added." : `${added} games added.`;
+      const heading = added === 0 ? "Nothing was imported" : added === 1 ? "Game added" : "Games added";
+      showWarnings(heading, [count, stopped ? "Stopped early." : ""].filter(Boolean), warnings, failed);
       return;
     }
-    if (added > 0 && !problem) return offerPictures();
-    showChoices(problem || "Nothing was imported.");
+    if (added > 0) return offerPictures();
+    showChoices("Nothing was imported.");
   }
 
   if (dropped && dropped.length > 0) {

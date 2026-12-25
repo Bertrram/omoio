@@ -79,7 +79,8 @@ fn disc_image(picked: &Path) -> Option<PathBuf> {
 /// The disc images in a folder, at the top or one level down, which is where
 /// an archive unpacks them.
 fn disc_images_in(folder: &Path) -> Vec<PathBuf> {
-    let is_image = |path: &Path| path.is_file() && disc::is_disc_name(&path.to_string_lossy());
+    let is_image =
+        |path: &Path| path.is_file() && disc::is_disc_name(&path.to_string_lossy()) && !super::is_mac_leftover(path);
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();

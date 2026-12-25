@@ -346,7 +346,7 @@ fn wua_file(picked: &Path) -> Option<PathBuf> {
 }
 
 fn one_file(picked: &Path, kind: fn(&str) -> bool) -> Option<PathBuf> {
-    let is_image = |path: &Path| path.is_file() && kind(&path.to_string_lossy());
+    let is_image = |path: &Path| path.is_file() && kind(&path.to_string_lossy()) && !super::is_mac_leftover(path);
     if is_image(picked) {
         return Some(picked.to_path_buf());
     }

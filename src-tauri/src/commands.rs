@@ -187,8 +187,8 @@ pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option
 }
 
 #[tauri::command]
-pub fn get_rpcs3_version(app: AppHandle) -> Option<String> {
-    rpcs3::detect_version(&app)
+pub async fn get_rpcs3_version(app: AppHandle) -> Result<Option<String>, String> {
+    off_the_window(move || rpcs3::detect_version(&app)).await
 }
 
 #[tauri::command]
@@ -213,8 +213,8 @@ fn hold_rpcs3(app: &AppHandle, hold: bool) -> Result<(), String> {
 
 /// The RPCS3 builds Omoio can go back to, the newest first.
 #[tauri::command]
-pub fn previous_rpcs3(app: AppHandle) -> Vec<String> {
-    rpcs3::previous_versions(&app)
+pub async fn previous_rpcs3(app: AppHandle) -> Result<Vec<String>, String> {
+    off_the_window(move || rpcs3::previous_versions(&app)).await
 }
 
 /// Goes back to one of them, and leaves RPCS3 there until the player asks for
@@ -485,6 +485,21 @@ fn add_unpacked(library: &Path, note: &Path, place: &Path) -> bool {
     added.unwrap_or(false)
 }
 
+/// `Library::drop_notes_of` for each game that came in, with the names its
+/// console's list has for it, which are read only when there is a note.
+fn drop_notes(app: &AppHandle, library: &mut Library, came: &[Game]) {
+    for backend in crate::backends::all() {
+        if !library.has_notes(backend.console()) {
+            continue;
+        }
+        let list = backend.catalogue(app).unwrap_or_default();
+        for game in came.iter().filter(|game| game.console == backend.console()) {
+            let listed = list.iter().find(|entry| entry.named && entry.title_id == game.title_id);
+            library.drop_notes_of(game, listed.map(|entry| entry.name.as_str()));
+        }
+    }
+}
+
 /// Unpacks a compressed dump into the games folder, then imports what came out.
 #[tauri::command]
 pub async fn import_archive(
@@ -511,32 +526,39 @@ pub async fn import_archive(
         if crate::backends::processes::only_omoio() {
             archive::clear_partial(&games_folder);
         }
-        let mut dest = unpack_archive(&app, Path::new(&path), &games_folder, &cancel)?;
+        // `ours` once it was unpacked just now. A folder from before is the
+        // player's by now, and is never taken away.
+        let (mut dest, mut ours) = unpack_archive(&app, Path::new(&path), &games_folder, &cancel)?;
         let mut found = crate::backends::identify(&dest);
         // An archive made of an archive, as sharing a folder twice leaves.
         // One level is opened; the copy in between goes as soon as it is
         // done, or at a later start should Omoio be closed meanwhile.
-        if found.is_err() && archive::archives_inside(&dest).len() == 1 {
+        if ours && found.is_err() && archive::archives_inside(&dest).len() == 1 {
             let outer = on_its_way_out(&note, &dest);
             let unpacked = match archive::archives_inside(&outer).as_slice() {
                 [inner] => unpack_archive(&app, inner, &games_folder, &cancel),
                 _ => Err(ARCHIVES_INSIDE.to_string()),
             };
             crate::leftovers::remove(&note, &outer);
-            dest = unpacked?;
+            (dest, ours) = unpacked?;
             found = crate::backends::identify(&dest);
         }
+        let take_away = |folder: &Path| {
+            if ours {
+                crate::leftovers::remove(&note, &on_its_way_out(&note, folder));
+            }
+        };
         let mut game = match found {
             Ok(game) => game,
             Err(e) => {
                 let e = if archive::archives_inside(&dest).is_empty() { e } else { ARCHIVES_INSIDE.to_string() };
                 // Nothing importable came out, so don't leave it behind.
-                crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
+                take_away(&dest);
                 return Err(for_an_archive(&e));
             }
         };
         if cancelled() {
-            crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
+            take_away(&dest);
             return Err("cancelled".to_string());
         }
         // A disc image in an archive can't be named before it is unpacked
@@ -547,14 +569,17 @@ pub async fn import_archive(
         if library
             .games()
             .iter()
-            .any(|had| had.title_id == game.title_id && had.path.exists() && !had.path.starts_with(&dest))
+            .any(|had| had.title_id == game.title_id && had.path.exists() && !(ours && had.path.starts_with(&dest)))
         {
-            crate::leftovers::remove(&note, &on_its_way_out(&note, &dest));
+            take_away(&dest);
             return Err("That game is already in your library.".to_string());
         }
 
+        // A folder from before isn't noted yet, and `NOT_ADDED` counts on it.
+        crate::leftovers::add(&note, &dest);
         Library::edit(&library_path(&app)?, |library| {
             library.upsert(game.clone());
+            drop_notes(&app, library, std::slice::from_ref(&game));
             Ok(())
         })
         .map_err(|why| {
@@ -588,13 +613,14 @@ const ARCHIVES_INSIDE: &str =
 const FILES_IN_USE: &str = "Another program, most likely a virus scanner, kept using the files Omoio unpacked, so the import couldn't finish. Import the game again when it is done.";
 
 /// Unpacks one archive into a folder of its own in the games folder, once
-/// nothing says it can't be imported, and gives that folder.
+/// nothing says it can't be imported, and gives that folder, or the one it
+/// was unpacked into before, and whether it was unpacked now.
 fn unpack_archive(
     app: &AppHandle,
     source: &Path,
     games_folder: &Path,
     cancel: &std::sync::Arc<AtomicBool>,
-) -> Result<PathBuf, String> {
+) -> Result<(PathBuf, bool), String> {
     // A .zipx starts as a zip does, but holds methods Omoio's zip reader may
     // not know, and a .rar given a .zip's name is still a .rar
     // (core/picked.rs).
@@ -640,23 +666,35 @@ fn unpack_archive(
         there(&id)?;
     }
 
-    // For an archive inside another, the outer one's files are on the drive
-    // already, so what is free is what is left for the game.
-    let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
-    if let Some(free) = crate::core::files::free_space(games_folder).filter(|free| *free < needed) {
-        return Err(no_room(needed, free));
-    }
-
     let name = source
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .ok_or("That file has no name.")?;
-
+    let needed = archive::unpacked_size(source, kind).map_err(unreadable_archive)?;
+    // One event per percent rather than per chunk: 3900 files would
+    // otherwise flood the interface with redundant redraws.
+    let step = (needed / 100).max(1);
     let mut last_sent = 0u64;
+    let before = archive::unpacked_before(source, kind, games_folder, &name, cancel, &mut |done| {
+        // It starts over for each folder looked through.
+        if done.abs_diff(last_sent) >= step {
+            last_sent = done;
+            emit_import_progress(app, "checking", done, needed);
+        }
+    })
+    .map_err(|archive::Cancelled| "cancelled".to_string())?;
+    if let Some(before) = before.filter(|before| crate::backends::identify(before).is_ok()) {
+        return Ok((before, false));
+    }
+
+    // For an archive inside another, the outer one's files are on the drive
+    // already, so what is free is what is left for the game.
+    if let Some(free) = crate::core::files::free_space(games_folder).filter(|free| *free < needed) {
+        return Err(no_room(needed, free));
+    }
+
+    last_sent = 0;
     let outcome = archive::unpack(source, kind, games_folder, &name, &unpacking_note(app)?, cancel, &mut |done| {
-        // One event per percent rather than per chunk: 3900 files would
-        // otherwise flood the interface with redundant redraws.
-        let step = (needed / 100).max(1);
         if done - last_sent >= step || done >= needed {
             last_sent = done;
             // Whole, it may still wait for a virus scanner to get its name.
@@ -667,7 +705,7 @@ fn unpack_archive(
     match outcome {
         Ok(Ok(dest)) => {
             emit_import_progress(app, "identifying", needed, needed);
-            Ok(dest)
+            Ok((dest, true))
         }
         Ok(Err(archive::Cancelled)) => Err("cancelled".to_string()),
         Err(archive::Failure::Archive(why)) => Err(unreadable_archive(why)),
@@ -777,8 +815,7 @@ fn cached_cover(app: &AppHandle, game: &Game) -> Option<String> {
 fn cover_for(app: &AppHandle, settings: &Settings, game: &Game) -> (Option<String>, Option<&'static str>) {
     if settings.covers {
         if let Ok(dir) = omoio_data_dir(app) {
-            let path = crate::covers::cached_path(&dir.join("covers"), &game.title_id);
-            if path.is_file() {
+            if let Some(path) = crate::covers::cached(&dir.join("covers"), &game.title_id) {
                 return (Some(path.to_string_lossy().into_owned()), Some("rawg"));
             }
         }
@@ -1110,6 +1147,7 @@ pub async fn import_game(app: AppHandle, path: String, state: State<'_, InstallS
         Library::edit(&library_path(&app)?, |library| {
             crate::backends::keep_known_id(&mut game, library.games());
             library.upsert(game.clone());
+            drop_notes(&app, library, std::slice::from_ref(&game));
             Ok(())
         })?;
         crate::own_folders::mark(&app);
@@ -1657,18 +1695,22 @@ pub async fn save_report(app: AppHandle, log_file: Option<String>, to: String) -
     crate::report::write(&app, session.as_ref(), Path::new(&to))
 }
 
-/// The whole log for one session, for when the errors alone are not enough.
+/// The kept log of one session, for when the errors alone are not enough.
 /// Only a log in the list of sessions is read, never any other file.
 #[tauri::command]
-pub fn read_session_log(app: AppHandle, path: String) -> Result<String, String> {
-    let logs = omoio_data_dir(&app)?.join("logs");
-    list_sessions(app, None)?
-        .iter()
-        .find(|session| session.log_file == path)
-        .and_then(|session| kept_log(&logs, Path::new(&session.log_file)))
-        .and_then(|log| std::fs::read_to_string(log).ok())
-        .map(|log| crate::report::without_addresses(&log))
-        .ok_or_else(|| "That log isn't there any more.".to_string())
+pub async fn read_session_log(app: AppHandle, path: String) -> Result<String, String> {
+    off_the_window(move || {
+        let logs = omoio_data_dir(&app)?.join("logs");
+        list_sessions(app, None)?
+            .iter()
+            .find(|session| session.log_file == path)
+            .and_then(|session| kept_log(&logs, Path::new(&session.log_file)))
+            // One kept before logs had a limit can be any size.
+            .and_then(|log| crate::core::files::read_ends(&log, crate::core::files::LOG_END).ok())
+            .map(|log| crate::report::without_addresses(&log))
+            .ok_or_else(|| "That log isn't there any more.".to_string())
+    })
+    .await?
 }
 
 /// `path` with every link in it followed, when that is a file in the `logs`
@@ -1931,6 +1973,8 @@ pub struct ScanResult {
     pub encrypted_3ds: usize,
     pub packages: usize,
     pub compressed_3ds: usize,
+    /// .zip, .7z and .rar files met on the way, which a scan doesn't open.
+    pub archives: usize,
     pub cancelled: bool,
     /// The games added that may not run well, said once at the end rather
     /// than asked about one at a time across a whole drive.
@@ -1941,8 +1985,8 @@ pub struct ScanResult {
 #[derive(Debug, PartialEq)]
 enum Known {
     New,
-    /// Its files are gone from where they were, or it was only noted from
-    /// the catalogue and never had any.
+    /// Its files are gone from where they were or in the Recycle Bin, or it
+    /// was only noted from the catalogue and never had any.
     Lost,
     Here,
     /// Another game goes by the same id, as Wii U disc images in files of
@@ -1956,7 +2000,7 @@ fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known
         Some(had) if !crate::backends::for_console(had.console).is_some_and(|backend| backend.is_same_game(had, found)) => {
             Known::Another
         }
-        Some(had) if had.is_set_up() && had.path.exists() => Known::Here,
+        Some(had) if had.is_set_up() && had.path.exists() && !crate::import::in_recycle_bin(&had.path) => Known::Here,
         Some(_) => Known::Lost,
     }
 }
@@ -1999,7 +2043,7 @@ pub async fn scan_folder(
         }
 
         let mut seen = 0usize;
-        let dumps = import::find_dumps(&root, &cancel, &mut |_| {
+        let (dumps, archives) = import::find_dumps(&root, &cancel, &mut |_| {
             seen += 1;
             let _ = app.emit(
                 "scan-progress",
@@ -2019,6 +2063,7 @@ pub async fn scan_folder(
         let mut result = ScanResult {
             // Stopped while still looking, perhaps before anything was found.
             cancelled: cancel.load(Ordering::Relaxed),
+            archives,
             ..Default::default()
         };
         let mut added = Vec::new();
@@ -2090,6 +2135,7 @@ pub async fn scan_folder(
 
         if !found.is_empty() {
             Library::edit(&library_file, |library| {
+                drop_notes(&app, library, &found);
                 for mut game in found {
                     if matches!(known(library.games().iter(), &game), Known::New | Known::Lost) {
                         // Omoio's own note, which the game's files don't hold.
@@ -2712,9 +2758,12 @@ pub fn set_rawg_key(app: AppHandle, key: String) -> Result<(), String> {
 /// Looks up a cover for every game in the library. Each is asked about once,
 /// found or not, so calling this again only asks about new games. The
 /// library calls it whenever a game appears, so nothing is asked while
-/// covers are off.
+/// covers are off. One look-up at a time: a second waits for the first and
+/// then finds its answers.
 #[tauri::command]
 pub async fn fetch_covers(app: AppHandle) -> Result<usize, String> {
+    static LOOKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = LOOKING.lock().await;
     let settings = Settings::load(&settings_path(&app)?);
     if !settings.covers {
         return Ok(0);
@@ -2732,9 +2781,14 @@ pub async fn fetch_covers(app: AppHandle) -> Result<usize, String> {
 
     let client = crate::net::client();
     let (client, key, covers) = (&client, &key, &covers);
-    crate::covers::each(games, |(title_id, title, console)| async move {
-        crate::covers::fetch(client, key, covers, &title_id, &title, console).await
-    })
+    crate::covers::each(
+        games,
+        |(title_id, ..)| crate::covers::known(covers, title_id),
+        |(title_id, title, console)| async move { crate::covers::fetch(client, key, covers, &title_id, &title, console).await },
+        || {
+            let _ = app.emit("library-changed", ());
+        },
+    )
     .await
 }
 
@@ -2754,14 +2808,9 @@ pub async fn catalogue_cover(
     let rawg_key = settings.rawg_key.filter(|k| !k.is_empty())?;
     let covers = omoio_data_dir(&app).ok()?.join("covers");
     let client = crate::net::client();
-    match crate::covers::fetch(&client, &rawg_key, &covers, &key, &name, console).await {
-        Ok(true) => Some(
-            crate::covers::cached_path(&covers, &key)
-                .to_string_lossy()
-                .into_owned(),
-        ),
-        _ => None,
-    }
+    // One already here shows though RAWG couldn't be asked about it again.
+    let _ = crate::covers::fetch(&client, &rawg_key, &covers, &key, &name, console).await;
+    Some(crate::covers::cached(&covers, &key)?.to_string_lossy().into_owned())
 }
 
 #[derive(serde::Serialize)]
@@ -2777,16 +2826,19 @@ pub struct EmulatorVersion {
 
 /// What each emulator Omoio runs has installed, for the Emulators screen.
 #[tauri::command]
-pub fn emulator_versions(app: AppHandle) -> Vec<EmulatorVersion> {
-    crate::backends::all()
-        .iter()
-        .map(|backend| EmulatorVersion {
-            console: backend.console(),
-            version: backend.detect_version(&app),
-            chosen: backend.stays_as_it_is(&app),
-            official: backend.on_official(&app),
-        })
-        .collect()
+pub async fn emulator_versions(app: AppHandle) -> Result<Vec<EmulatorVersion>, String> {
+    off_the_window(move || {
+        crate::backends::all()
+            .iter()
+            .map(|backend| EmulatorVersion {
+                console: backend.console(),
+                version: backend.detect_version(&app),
+                chosen: backend.stays_as_it_is(&app),
+                official: backend.on_official(&app),
+            })
+            .collect()
+    })
+    .await
 }
 
 #[derive(serde::Serialize)]
@@ -2821,6 +2873,10 @@ pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate
         let Some(installed) = backend.detect_version(&app) else {
             continue;
         };
+        // It may be the newest, only slow to say so.
+        if !asked && installed == rpcs3::UNKNOWN_VERSION {
+            continue;
+        }
         let Ok(newest) = backend.newest_version().await else {
             continue;
         };
@@ -3599,6 +3655,11 @@ mod tests {
             "game_saves",
             "pending_updates",
             "figure_pictures",
+            "read_session_log",
+            // These start RPCS3 to ask its version.
+            "get_rpcs3_version",
+            "previous_rpcs3",
+            "emulator_versions",
         ] {
             assert!(source.contains(&format!("#[tauri::command]\npub async fn {name}(")), "{name}");
         }
@@ -3705,6 +3766,13 @@ mod tests {
         assert_eq!(known("BLES00002"), Known::Lost, "its drive has another letter now");
         assert_eq!(known("BLES00003"), Known::Lost, "noted from the catalogue");
         assert_eq!(known("BLES00004"), Known::New);
+
+        let dir = there.join(format!("omoio-deleted-{}", std::process::id()));
+        let deleted = dir.join("$Recycle.Bin").join("$RABC");
+        std::fs::create_dir_all(&deleted).unwrap();
+        let had = [game("BLES00001", &deleted)];
+        assert_eq!(super::known(had.iter(), &game("BLES00001", &there)), Known::Lost, "an older scan took the deleted copy");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Disc dumpers call every image game.wux, and its id is made of its name.

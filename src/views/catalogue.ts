@@ -13,7 +13,7 @@ import { addListing } from "../components/addListing";
 import { placeholderArt } from "../components/art";
 import { coverFor, knownCover } from "../components/catalogueCovers";
 import { offerConsoles } from "../components/catalogueRail";
-import { openImportSheet } from "../components/importSheet";
+import { NO_GAMES, openImportSheet } from "../components/importSheet";
 import { rawgCredit } from "../components/rawgCredit";
 import { CATALOGUE_PAGE, NO_FILTER, store } from "../state";
 import { emptyState, type View } from "./view";
@@ -61,10 +61,13 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
     // A menu that is offered and still has a note is one nobody has tested.
     const mark = !works
       ? tag("badge warn", "Not in Omoio yet")
-      : menuNote
-        ? tag("badge", "Not tested yet")
-        : tag("badge go", "Works in Omoio");
-    if (menuNote) mark.title = menuNote;
+      : listing.problem
+        ? tag("badge warn", listing.problem.badge)
+        : menuNote
+          ? tag("badge", "Not tested yet")
+          : tag("badge go", "Works in Omoio");
+    const why = works && listing.problem ? listing.problem.says : menuNote;
+    if (why) mark.title = why;
     card.querySelector<HTMLElement>(".art")!.appendChild(mark);
   }
 
@@ -320,6 +323,9 @@ async function drawCatalogue(): Promise<View> {
     }
     return { title: "Catalogue", subtitle: "No matches", content };
   }
+
+  // Add to library is on every tile, so this is said once, above them all.
+  content.appendChild(tag("catalogue-says", `${NO_GAMES} Adding a game here doesn't download it.`));
 
   const grid = document.createElement("div");
   grid.className = "grid";

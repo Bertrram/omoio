@@ -269,17 +269,22 @@ void getSettings().then((settings) => showButtonsAs(settings.buttons_shown_as));
 
 // Covers for games that appeared since the last look, however they came in.
 // RAWG is asked about each game once, so looking again costs nothing for the
-// ones already asked about, and nothing is asked while covers are off.
+// ones already asked about, and nothing is asked while covers are off. The
+// list comes in again by itself as covers are found (onLibraryChanged).
 const coversAskedFor = new Set<string>();
+/// After RAWG didn't answer it is left alone for a while, or every change to
+/// the list would ask a dead connection again.
+const COVERS_AGAIN = 10 * 60 * 1000;
+let coversWaitUntil = 0;
 store.subscribe(({ games }) => {
-  if (!games || games.every((game) => coversAskedFor.has(game.title_id))) return;
-  games.forEach((game) => coversAskedFor.add(game.title_id));
-  const shown = games.filter((game) => game.cover_source === "rawg").length;
-  fetchCovers()
-    .then(async (found) => {
-      if (found > shown) store.setGames(await listGames());
-    })
-    .catch(() => {});
+  if (!games || Date.now() < coversWaitUntil) return;
+  const fresh = games.map((game) => game.title_id).filter((id) => !coversAskedFor.has(id));
+  if (fresh.length === 0) return;
+  fresh.forEach((id) => coversAskedFor.add(id));
+  fetchCovers().catch(() => {
+    coversWaitUntil = Date.now() + COVERS_AGAIN;
+    fresh.forEach((id) => coversAskedFor.delete(id));
+  });
 });
 
 /// Starts the game a desktop shortcut asked for, the way pressing Play on its

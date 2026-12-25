@@ -4,7 +4,7 @@
 use crate::core::library::aside;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -95,6 +95,41 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     }
 }
 
+/// How much of an emulator's log is kept, from its start and from its end
+/// each: a long session's can take gigabytes, and what matters sits at the
+/// two ends.
+pub const LOG_END: u64 = 4 * 1024 * 1024;
+
+/// A text file, read no further in than `half` bytes from its start and from
+/// its end, in whole lines, with how much was left out said between them.
+/// Read as bytes: a log carries text from games, drivers and Windows, and
+/// one byte that isn't UTF-8 would otherwise lose the whole of it.
+pub fn read_ends(path: &Path, half: u64) -> io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut start = Vec::new();
+    if size <= half * 2 {
+        // Whoever writes it may still be at it.
+        file.take(half * 2).read_to_end(&mut start)?;
+        return Ok(String::from_utf8_lossy(&start).into_owned());
+    }
+    (&mut file).take(half).read_to_end(&mut start)?;
+    if let Some(at) = start.iter().rposition(|byte| *byte == b'\n') {
+        start.truncate(at + 1);
+    }
+    file.seek(SeekFrom::Start(size - half))?;
+    let mut end = Vec::new();
+    file.take(half).read_to_end(&mut end)?;
+    let from = end.iter().position(|byte| *byte == b'\n').map_or(0, |at| at + 1);
+    let left_out = size - start.len() as u64 - (end.len() - from) as u64;
+    Ok(format!(
+        "{}[{} KB in the middle left out]\n{}",
+        String::from_utf8_lossy(&start),
+        left_out / 1024,
+        String::from_utf8_lossy(&end[from..])
+    ))
+}
+
 /// One of Omoio's own JSON lists. One that isn't there is empty, and one
 /// that can't be opened, as while something else has it locked, is an
 /// error. One that holds something else than the list is set aside beside
@@ -146,6 +181,23 @@ mod tests {
 
     fn add(list: &mut Names, name: &str, id: u16) -> bool {
         list.insert(name.to_string(), id).is_none()
+    }
+
+    #[test]
+    fn a_huge_log_is_read_only_at_its_two_ends() {
+        let dir = scratch("ends");
+        let path = dir.join("RPCS3.log");
+        let line = |n: u32| format!("line {n:05} \u{e6}\n");
+        let log: String = (0..10_000).map(line).collect();
+        std::fs::write(&path, &log).unwrap();
+        let kept = read_ends(&path, 1000).unwrap();
+        assert!(kept.len() < 2100, "{}", kept.len());
+        assert!(kept.starts_with(&line(0)) && kept.ends_with(&line(9_999)));
+        assert!(kept.contains("KB in the middle left out]\nline 0"), "whole lines: {kept}");
+        assert_eq!(read_ends(&path, 1 << 20).unwrap(), log, "one that fits is whole");
+        std::fs::write(&path, b"one line \xff\n").unwrap();
+        assert_eq!(read_ends(&path, 1000).unwrap(), "one line \u{fffd}\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

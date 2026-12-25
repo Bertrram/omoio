@@ -938,7 +938,7 @@ body.bp-on .scrim {
 }
 .warn-list {
   list-style: none;
-  max-height: 300px;
+  max-height: min(300px, 30vh);
   overflow-y: auto;
   background: var(--raise);
   border: 1px solid var(--line);
@@ -954,6 +954,7 @@ body.bp-on .scrim {
 }
 .warn-item {
   padding: 10px 12px;
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--line);
 }
 .warn-item:last-child {
@@ -1056,6 +1057,11 @@ body.bp-on .scrim {
 }
 .session-lines + .session-list-label {
   margin-top: 10px;
+}
+.catalogue-says {
+  display: block;
+  margin-bottom: var(--s4);
+  color: var(--mute);
 }
 .notice.plain,
 .note.plain {
