@@ -21,6 +21,7 @@ import {
   portalButton,
   resumeGame,
   setBigPicture,
+  setModeOn,
   setStartInBigPicture,
   startModes,
   stopFigurePictures,
@@ -30,6 +31,7 @@ import {
   type Compatibility,
   type Console,
   type Game,
+  type GameModes,
   type Mode,
   type Pad,
   type PadFamily,
@@ -49,8 +51,8 @@ import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from
 import { friendScreen, type FriendAround } from "./friend";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
-import { PAUSES_THE_RUN } from "../components/modesSheet";
-import { MODES } from "../modes/names";
+import { PAUSES_THE_OTHER } from "../components/modesSheet";
+import { MODE_KEEPS, MODES } from "../modes/names";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
 import { listen, untilLetGo, type Action, type Source } from "./input";
@@ -562,7 +564,7 @@ async function readMenuFace(): Promise<void> {
 
 const aroundFriend: FriendAround = {
   menuFace: () => menuFace,
-  start: (game) => void start(game, coopStartGame),
+  start: (game) => void askWhichWay(game, () => void start(game, coopStartGame)),
   resume: () => void resume(),
 };
 
@@ -596,7 +598,7 @@ async function openModes(game: Game): Promise<void> {
       ...MODES.map(({ mode, name, line }) => ({ value: mode, label: name, about: line })),
     ],
     "none",
-    on ? PAUSES_THE_RUN : undefined
+    on ? PAUSES_THE_OTHER : undefined
   );
   if (picked === null) return;
   const running = store.get().playing?.title_id === game.title_id;
@@ -606,6 +608,34 @@ async function openModes(game: Game): Promise<void> {
   } catch (err) {
     say(typeof err === "string" ? err : "Couldn't open the game modes.");
   }
+}
+
+/// Leaves the game mode that is on, or goes back to the one left last, and
+/// then does `run`.
+async function switchMode(game: Game, on: boolean, run: () => void): Promise<void> {
+  try {
+    await setModeOn(game.title_id, on);
+  } catch (err) {
+    return say(typeof err === "string" ? err : "Couldn't change the game mode. Try again.");
+  }
+  render(false);
+  run();
+}
+
+/// Does `run`, which starts the game from somewhere its page doesn't show,
+/// once the player has said whether the game mode that is on goes with it.
+async function askWhichWay(game: Game, run: () => void): Promise<void> {
+  const { on } = await gameModes(game.title_id).catch(() => ({ on: null }));
+  if (!on || store.get().playing?.title_id === game.title_id) return run();
+  ask({
+    title: `Go on with ${on.title}?`,
+    text: `${game.title} starts in the game mode ${on.title}. ${MODE_KEEPS}`,
+    confirm: `Play ${on.title}`,
+    other: { label: "Play normally", run: () => void switchMode(game, false, run) },
+    starts: true,
+    goesOn: true,
+    run,
+  });
 }
 
 function quitGame(): void {
@@ -1276,6 +1306,7 @@ function libraryGames(): Game[] {
 
 function gamePage(titleId: string, section: Section): Screen {
   let trophies: Trophies = { sets: [], waiting: false, missing: false };
+  let modes: GameModes = { offered: false, on: null, paused: null };
   /// Play, or the first thing on the page that can be pressed when it can't.
   let landing = "game:primary";
   const screen: Screen = {
@@ -1307,8 +1338,10 @@ function gamePage(titleId: string, section: Section): Screen {
         running ? void resume() : void play(game)
       );
       primary.dataset.game = titleId;
-      primary.innerHTML = `${icon("play")}<span>${running ? "Resume" : "Play"}</span>`;
-      primary.dataset.hint = running ? "Resume" : "Play";
+      const { on } = modes;
+      const goes = running ? "Resume" : on ? `Play ${on.title}` : "Play";
+      primary.innerHTML = `${icon("play")}<span>${goes}</span>`;
+      primary.dataset.hint = goes;
       if (!running && !playable(game)) primary.setAttribute("aria-disabled", "true");
       actions.append(primary);
       if (running) {
@@ -1320,6 +1353,25 @@ function gamePage(titleId: string, section: Section): Screen {
           primary.setAttribute("aria-disabled", "true");
         }
         actions.append(quit);
+      }
+
+      // The game mode it starts in, and the way round it. Read again each time
+      // the page is drawn, since one can have been started or left in the game.
+      if (game.portal_menu && playable(game)) {
+        void gameModes(titleId)
+          .then((found) => {
+            if (JSON.stringify(found) === JSON.stringify(modes)) return;
+            modes = found;
+            kit.redraw(screen);
+          })
+          .catch(() => {});
+      }
+      const mode = on ?? (running ? null : modes.paused);
+      if (mode && !running) {
+        const other = navButton("bp-btn big", "game:mode", () => void switchMode(game, !on, () => void play(game)));
+        other.dataset.game = titleId;
+        other.textContent = on ? "Play normally" : `Play ${mode.title}`;
+        actions.append(other);
       }
 
       const now = friend.session();
@@ -1446,6 +1498,19 @@ function gamePage(titleId: string, section: Section): Screen {
 
       info.append(meta, h("h1", "bp-page-title", game.title), actions);
       if (!running && !playable(game)) landing = extras.querySelector<HTMLElement>(".nav:not(.gone)")?.dataset.key ?? landing;
+      if (mode) {
+        info.append(
+          h(
+            "p",
+            "bp-page-note bp-page-mode",
+            running
+              ? `${mode.title} is on. Leave it in the portal menu, under Game modes.`
+              : on
+                ? `Starts in the game mode ${mode.title}, ${mode.count}. ${MODE_KEEPS}`
+                : `${mode.title} is paused, ${mode.count}. Play starts the game normally.`,
+          ),
+        );
+      }
       if (extras.childElementCount > 0) info.append(extras);
       info.append(notes);
       page.append(art, info);
@@ -1535,7 +1600,7 @@ export async function playAsked(titleId: string | null, problem: string): Promis
   if (modal) modal.cancel();
   if (menuOpen) closeMenu();
   openGame(titleId);
-  await play(game);
+  await askWhichWay(game, () => void play(game));
 }
 
 /// Set while Big Picture is coming up.

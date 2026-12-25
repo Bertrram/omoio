@@ -66,7 +66,7 @@ fn run_dir(runs: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(runs.join(id))
 }
 
-const GONE: &str = "That run isn't there any more.";
+const GONE: &str = "That game mode isn't there any more.";
 
 /// A run's file, the one being written, and the one before it.
 const FILE: &str = "run.json";
@@ -126,7 +126,7 @@ fn save(runs: &Path, run: &Run) -> Result<(), String> {
         let _ = std::fs::rename(dir.join(FILE), dir.join(OLD));
         std::fs::rename(dir.join(NEW), dir.join(FILE))
     };
-    written().map_err(|_| "Couldn't save the run. Check that the drive has room.".to_string())
+    written().map_err(|_| "Couldn't save the game mode. Check that the drive has room.".to_string())
 }
 
 /// Reads a run, changes it and saves it, with nobody else in between.
@@ -201,7 +201,22 @@ async fn after_a_swap<T: Send + 'static>(work: impl FnOnce() -> Result<T, String
 #[derive(Serialize)]
 pub struct Modes {
     offered: bool,
+    /// The one the game starts in. One that has ended decides nothing more.
     on: Option<RunView>,
+    /// With none on, the one left last in this game, to go back to.
+    paused: Option<RunView>,
+}
+
+/// Which run the game `title_id` starts in, or else the one left last in it.
+fn on_or_paused(runs: &Path, title_id: &str) -> (Option<Run>, Option<Run>) {
+    let going = || all(runs).into_iter().filter(|run| runs::view(run).ended.is_none());
+    if let Some(on) = going().find(|run| run.on_in.as_deref() == Some(title_id)) {
+        return (Some(on), None);
+    }
+    // Leaving one writes its file, so the newest file is the one left last.
+    let left_at = |run: &Run| std::fs::metadata(runs.join(&run.id).join(FILE)).and_then(|file| file.modified()).ok();
+    let here = going().filter(|run| run.on_in.is_none() && run.games.last().is_some_and(|played| played.title_id == title_id));
+    (None, here.max_by_key(left_at))
 }
 
 #[tauri::command]
@@ -211,10 +226,44 @@ pub async fn game_modes(app: AppHandle, title_id: String) -> Result<Modes, Strin
         let offered = figures::offers_portal_menu(backend.features(), game.console, &game.title)
             && figures::game_from_title(&game.title).is_some();
         let _held = hold(&FILES);
-        let all = all(&dir(&app)?);
-        Ok(Modes { offered, on: all.iter().find(|run| run.on_in.as_deref() == Some(&title_id)).map(|run| shown(run, &all)) })
+        let runs = dir(&app)?;
+        let all = all(&runs);
+        let (on, paused) = on_or_paused(&runs, &title_id);
+        let shown = |run: Option<Run>| run.map(|run| shown(&run, &all));
+        Ok(Modes { offered, on: shown(on), paused: shown(paused) })
     })
     .await
+}
+
+/// Leaves the run a game would start in, or goes back to the one left last,
+/// from the game's page. While the game runs, the portal menu does it, since
+/// the run's figures have to come off the portal.
+#[tauri::command]
+pub async fn set_mode_on(app: AppHandle, title_id: String, on: bool) -> Result<(), String> {
+    after_a_swap(move || {
+        if app.state::<Session>().playing().is_some_and(|playing| playing.title_id == title_id) {
+            return Err("The game is running. Do this in the portal menu, under Game modes.".to_string());
+        }
+        // A mode picked before this doesn't open the menu after it.
+        *hold(&ASKED) = None;
+        let _held = hold(&FILES);
+        switch(&dir(&app)?, &title_id, on)
+    })
+    .await
+}
+
+fn switch(runs: &Path, title_id: &str, on: bool) -> Result<(), String> {
+    if !on {
+        return pause_others(runs, title_id, "");
+    }
+    if let (_, Some(mut run)) = on_or_paused(runs, title_id) {
+        // Back in the game it was left in, so nobody new joins it.
+        let (game, pool) = run.games.last().map(|played| (played.clone(), played.game)).ok_or(GONE)?;
+        runs::go_on_in(&mut run, game, pool, now());
+        save(runs, &run)?;
+        pause_others(runs, title_id, &run.id)?;
+    }
+    Ok(())
 }
 
 /// A mode picked on a game's page, to be opened once the game is up.
@@ -603,7 +652,7 @@ fn make_room(folder: &Path, file: &Path) -> Result<(), String> {
         }
         Ok(())
     };
-    making().map_err(|_| "Couldn't make room for the run's figure.".to_string())
+    making().map_err(|_| "Couldn't make room for the figure.".to_string())
 }
 
 #[derive(Serialize)]
@@ -794,7 +843,7 @@ pub async fn run_delete(app: AppHandle, run: String) -> Result<(), String> {
     aside(move || {
         let _held = hold(&FILES);
         let folder = run_dir(&dir(&app)?, &run)?;
-        portal_menu::to_recycle_bin(&folder).map_err(|_| "Couldn't move that run to the Recycle Bin.".to_string())
+        portal_menu::to_recycle_bin(&folder).map_err(|_| "Couldn't move that to the Recycle Bin.".to_string())
     })
     .await
 }
@@ -816,7 +865,7 @@ pub async fn run_save_picture(app: AppHandle, request: tauri::ipc::Request<'_>) 
     let png = png.clone();
     aside(move || {
         let folder = app.path().picture_dir().map_err(|e| e.to_string())?.join("Omoio");
-        let name = format!("Omoio run {}.png", now() / 1000);
+        let name = format!("Omoio game mode {}.png", now() / 1000);
         std::fs::create_dir_all(&folder)
             .and_then(|()| std::fs::write(folder.join(&name), png))
             .map_err(|_| "Couldn't save the picture in your Pictures folder.".to_string())?;
@@ -1195,6 +1244,34 @@ mod tests {
         pause_others(&folder.0, "BLES01689", "2000").unwrap();
         let on: Vec<Option<String>> = all(&folder.0).into_iter().map(|run| run.on_in).collect();
         assert_eq!(on, [Some("BLES01689".to_string()), None]);
+    }
+
+    #[test]
+    fn a_mode_is_left_from_the_games_page_and_gone_back_to() {
+        let folder = Folder::new("page");
+        for id in ["1000", "2000", "3000"] {
+            save(&folder.0, &run(id, Mode::LastStanding, None)).unwrap();
+            // The files' times tell which was left last.
+            std::thread::sleep(Duration::from_millis(30));
+            switch(&folder.0, "BLES01689", false).unwrap();
+        }
+        let now = |title_id: &str| {
+            let (on, paused) = on_or_paused(&folder.0, title_id);
+            (on.map(|run| run.id), paused.map(|run| run.id))
+        };
+        let id = |id: &str| Some(id.to_string());
+        assert_eq!(now("BLES01689"), (None, id("3000")));
+        assert_eq!(now("BLES01272"), (None, None), "left in another game");
+        let before = all(&folder.0)[0].steps.clone();
+        switch(&folder.0, "BLES01689", true).unwrap();
+        assert_eq!(now("BLES01689"), (id("3000"), None));
+        assert_eq!(all(&folder.0)[0].steps, before, "nothing in it is lost or changed");
+        // One that has ended starts nothing and is nothing to go back to.
+        change(&folder.0, "3000", |run| Ok(runs::act(run, Action::End(runs::How::Stopped), 0)?)).unwrap();
+        assert_eq!(now("BLES01689"), (None, id("2000")));
+        switch(&folder.0, "BLES01689", true).unwrap();
+        assert_eq!(now("BLES01689"), (id("2000"), None));
+        assert_eq!(all(&folder.0).iter().filter(|run| run.on_in.is_some()).count(), 1, "a game plays one");
     }
 
     /// As Dolphin has it on the portal, which must not read as a figure nobody

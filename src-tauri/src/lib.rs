@@ -328,6 +328,7 @@ pub fn run() {
             commands::skylanders_collection,
             commands::skylander_upgrades,
             runs::game_modes,
+            runs::set_mode_on,
             runs::start_modes,
             runs::modes_opening,
             runs::modes_setup,

@@ -2119,9 +2119,22 @@ export interface ModesSetup {
   daily: { day: number; rule: DailyRule; next_at: number; tried: boolean };
 }
 
-/// What a game's page shows of its game modes.
-export function gameModes(titleId: string): Promise<{ offered: boolean; on: Run | null }> {
+/// What a game's page shows of its game modes: the one the game starts in,
+/// or with none on, the one left last in it.
+export interface GameModes {
+  offered: boolean;
+  on: Run | null;
+  paused: Run | null;
+}
+
+export function gameModes(titleId: string): Promise<GameModes> {
   return invoke("game_modes", { titleId });
+}
+
+/// Leaves the mode a game would start in, which then waits, or goes back to
+/// the one left last. Only while the game isn't running.
+export function setModeOn(titleId: string, on: boolean): Promise<void> {
+  return invoke("set_mode_on", { titleId, on });
 }
 
 /// Opens the menu at `mode`, or at the run that is on. Resolves to false
