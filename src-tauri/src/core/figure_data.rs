@@ -224,6 +224,23 @@ pub fn trapped(figure: &[u8; SIZE]) -> Option<Trapped> {
     })
 }
 
+/// What each area of a trap says, for the log: its counter, its three
+/// checksums and its villain's number, whether or not they come out right. A
+/// villain in an area that fails is a save the game never finished.
+pub fn trap_in_log(figure: &[u8; SIZE]) -> String {
+    let data = decrypted(figure);
+    AREA_STARTS
+        .map(|start| {
+            let area = area(&data, start);
+            if area.iter().all(|&byte| byte == 0) {
+                return "never written".to_string();
+            }
+            let sums = checks(&area).map(|ok| if ok { "ok" } else { "wrong" }).join(" ");
+            format!("counter {}, checksums {sums}, villain {}", area[9], area[16])
+        })
+        .join("; ")
+}
+
 /// How far a Skylander has come, from the data the game wrote to it. Each
 /// value is there only when the checksum over it passed.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
@@ -582,9 +599,14 @@ pub(crate) mod tests {
         before[1] = 1;
         write(&mut plain, 36, 0, before);
         assert_eq!(trapped(&encrypted(&plain)), Some(Trapped { villain: 1011, variant: false, evolved: false }));
+        assert_eq!(
+            trap_in_log(&encrypted(&plain)),
+            "counter 1, checksums ok ok wrong, villain 11; counter 0, checksums ok ok ok, villain 0"
+        );
         // The part with the villain broken too, nothing is read.
         plain[at(20)] ^= 0xFF;
         assert_eq!(trapped(&encrypted(&plain)), None);
+        assert_eq!(trap_in_log(&made(217, 0x3003)), "never written; never written");
     }
 
     /// Writes a Skylander's area as a game does, its second area with it
