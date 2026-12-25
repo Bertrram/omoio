@@ -37,8 +37,11 @@ function texts() {
     const walk = (node) => {
       if (!node || typeof node !== "object") return;
       if (Array.isArray(node)) return node.forEach(walk);
-      if (node.type === "ImportDeclaration" && /(^|\/)language$/.test(node.source.value)) {
-        node.specifiers.forEach((one) => names.add(one.local.name));
+      if (/^(Import|Export)/.test(node.type) && /(^|\/)language$/.test(node.source?.value)) {
+        // Under another name its texts wouldn't be found here.
+        const plain = (one) => one.type === "ImportSpecifier" && one.imported.name === one.local.name;
+        if (!node.specifiers?.every(plain)) problems.push(`${where(node)}: import from language.ts by name, and keep the name`);
+        else node.specifiers.forEach((one) => names.add(one.local.name));
       }
       const call = node.type === "CallExpression" && names.has(node.callee.name) && node.callee.name;
       if (call === "t" || call === "plural" || call === "searchWords") {
@@ -59,14 +62,40 @@ function texts() {
 /** The labels, such as "Omoio's note: ", that Rust cuts off a sentence, and where. */
 const cuts = [];
 
+/** The Rust files, by their path, without the tests: they keep old words that
+ * nothing says any more. */
+function rustSources() {
+  const sources = new Map(under("src-tauri/src", ".rs").map((file) => [file, fs.readFileSync(file, "utf8")]));
+  for (const [file, source] of sources) {
+    const home = /^(mod|lib|main)\.rs$/.test(path.basename(file)) ? path.dirname(file) : file.slice(0, -3);
+    const rest = source.replace(/^#\[cfg\(test\)\]\s+(?:#\[.*\]\s+)*(?:pub(?:\(\w+\))? )?mod (\w+)(?:;| \{[\s\S]*?^\})/gm, (all, name) => {
+      if (!all.endsWith(";")) return "";
+      const gone = path.join(home, name);
+      for (const other of sources.keys()) if (other === `${gone}.rs` || other.startsWith(gone + path.sep)) sources.delete(other);
+      return "";
+    });
+    if (sources.has(file)) sources.set(file, rest);
+  }
+  return sources;
+}
+
+/** The English given to own_language::say, and where. */
+const spoken = new Map();
+
 /** The string literals in the Rust code, as rust.json writes them. */
 function rustLiterals() {
   const token = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\br(#*)"([\s\S]*?)"\1|'(?:\\[^']+|[^\\'])'|"((?:[^"\\]|\\[\s\S])*)"/g;
   const found = new Set();
-  for (const file of under("src-tauri/src", ".rs")) {
-    const source = fs.readFileSync(file, "utf8");
+  for (const [file, source] of rustSources()) {
+    const where = path.relative(ROOT, file);
+    // Outside its own file it is always called by its whole name.
+    const say = path.basename(file) === "own_language.rs" ? "(?<!fn )\\bsay" : "own_language::say";
+    for (const [, literal, name] of source.matchAll(new RegExp(`${say}\\([^,]*,\\s*(?:"([^"]*)"|([A-Z_]+)\\b)`, "g"))) {
+      const text = literal ?? new RegExp(`const ${name}: &str =\\s*"([^"]*)"`).exec(source)?.[1];
+      spoken.set(text ?? name, where);
+    }
     for (const [, cut] of source.matchAll(/\.(?:strip_prefix|trim_start_matches)\(\s*"([^"\\]*\p{L}[^"\\]*: )"/gu)) {
-      cuts.push({ cut, where: path.relative(ROOT, file) });
+      cuts.push({ cut, where });
     }
     for (const [, , raw, plain] of source.matchAll(token)) {
       const text = raw ?? plain?.replace(/\\\r?\n\s*/g, "").replace(/\\n/g, "\n").replace(/\\(["\\])/g, "$1");
@@ -89,6 +118,7 @@ const ending = (text) => /[.:…?]$/.exec(text)?.[0] ?? "";
 function wrongWith(english, translated, uncounted = false) {
   const from = english.split(" ## ")[0];
   if (!translated.trim()) return "is empty";
+  if (translated.includes("##")) return "still has the note to whoever translates it";
   const inPlace = uncounted && !translated.includes("{n}") ? from.replace("{n}", "") : from;
   if (marks(inPlace) !== marks(translated)) return `should have the same marks: ${marks(from) || "none"}`;
   if (ending(from) !== ending(translated)) return `should end as the English does: ${ending(from) || "without a stop"}`;
@@ -101,7 +131,14 @@ function wrongWith(english, translated, uncounted = false) {
 const inCode = texts();
 const rust = readJson("rust.json");
 const literals = rustLiterals();
-for (const english of Object.keys(rust)) {
+for (const [english, where] of spoken) {
+  if (!(english in rust)) problems.push(`${where}: own_language::say is given this, which isn't in rust.json: ${english}`);
+}
+for (const [english, kinds] of Object.entries(rust)) {
+  for (const [slot, kind] of kinds === "say" ? [] : Object.entries(kinds)) {
+    if (!english.includes(`{${slot}}`)) problems.push(`rust.json: there is no {${slot}} in this: ${english}`);
+    if (kind !== "phrase") problems.push(`rust.json: "${kind}" is no kind of slot, only "phrase" is: ${english}`);
+  }
   if (!literals.has(english)) problems.push(`rust.json: no Rust code says this any more: ${english}`);
   for (const { cut, where } of cuts) {
     if (english.startsWith(cut)) problems.push(`rust.json: ${where} cuts "${cut}" off this before it is shown, so list it without: ${english}`);
