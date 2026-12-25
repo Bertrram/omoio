@@ -36,6 +36,7 @@ pub struct InstallState {
     /// installed.
     importing: AtomicBool,
     updating: AtomicBool,
+    downloading_packs: AtomicBool,
     /// Whether saves are being copied or put back.
     moving_saves: AtomicBool,
 }
@@ -103,7 +104,14 @@ impl InstallState {
         if self.importing.load(Ordering::Relaxed) {
             return Some("importing a game".to_string());
         }
-        self.is_moving_saves().then(|| "copying saves".to_string())
+        if self.is_moving_saves() {
+            return Some("copying saves".to_string());
+        }
+        self.downloading_packs.load(Ordering::Relaxed).then(|| "downloading community packs".to_string())
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy(crate::figure_pictures::copying()).is_some()
     }
 
     pub fn is_moving_saves(&self) -> bool {
@@ -1363,7 +1371,7 @@ pub fn asked_game(app: AppHandle) -> Result<Option<String>, String> {
 pub async fn make_shortcut(app: AppHandle, title_id: String) -> Result<(), String> {
     let (_, game) = game_and_emulator(&app, &title_id)?;
     let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
-    crate::start_game::make_shortcut(&desktop, &game)
+    crate::start_game::make_shortcut(&desktop, &game, crate::own_language::language(app))
 }
 
 /// Off the window's thread: the game before may take a few seconds to close
@@ -2032,6 +2040,8 @@ pub async fn set_community_pack(
 /// can be stopped.
 #[tauri::command]
 pub async fn refresh_community(app: AppHandle, state: State<'_, InstallState>, console: Console) -> Result<usize, String> {
+    let _downloading = Marked::begin(&state.downloading_packs)
+        .ok_or("Omoio is already downloading community packs. Wait for it to finish.")?;
     state.cancel_community.store(false, Ordering::Relaxed);
     let cancel = state.cancel_community.clone();
     let backend = crate::backends::for_console(console).ok_or("There are no community packs for this console.")?;
@@ -2569,6 +2579,7 @@ pub fn finish_setup(app: AppHandle) -> Result<(), String> {
     let file = settings_path(&app)?;
     // What is new in the version someone starts with is all of it.
     Settings::edit(&file, |settings| {
+        crate::own_language::first_set_up(settings);
         settings.set_up = true;
         settings.seen_version = Some(crate::whats_new::RUNNING.to_string());
     })
@@ -3994,6 +4005,9 @@ mod tests {
         let moving = Marked::begin(&state.moving_saves).unwrap();
         assert_eq!(state.busy(None).as_deref(), Some("copying saves"));
         drop(moving);
+        let packs = Marked::begin(&state.downloading_packs).unwrap();
+        assert_eq!(state.busy(None).as_deref(), Some("downloading community packs"));
+        drop(packs);
         assert_eq!(state.busy(None), None);
     }
 

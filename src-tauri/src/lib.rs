@@ -19,6 +19,7 @@ mod keyboard_pad;
 mod leftovers;
 mod omoio_log;
 mod own_folders;
+mod own_language;
 mod own_portal;
 mod prepared_graphics;
 pub mod import;
@@ -426,6 +427,9 @@ pub fn run() {
             game_extras::extras_there,
             game_extras::remove_extras,
             commands::restart_blocked,
+            own_language::language,
+            own_language::language_offer,
+            own_language::set_language,
             commands::big_picture,
             commands::set_big_picture,
             commands::resume_game,

@@ -148,6 +148,10 @@ pub struct Settings {
     /// so nothing changes for someone who never picks one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_language: Option<String>,
+    /// The language Omoio itself is in, by own_language.rs' id, or "windows".
+    /// None until it was picked, offered or settled by set-up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omoio_language: Option<String>,
     /// What the emulators' own files held before a game language first
     /// replaced it, by emulator ("rpcs3": config.yml's Language, "cemu":
     /// settings.xml's console_language), put back once the setting is on its
@@ -249,6 +253,7 @@ impl Default for Settings {
             gamepads: Default::default(),
             vsync_kept: None,
             game_language: None,
+            omoio_language: None,
             language_kept: Default::default(),
             region: None,
             rpcs3_setups_told: Vec::new(),
@@ -398,6 +403,7 @@ mod tests {
             gamepads: [("0005000010181f00".to_string(), "Player 2".to_string())].into(),
             vsync_kept: Some("0".to_string()),
             game_language: Some("de".to_string()),
+            omoio_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
             region: Some("eu-en".to_string()),
             rpcs3_setups_told: vec!["global/Wheel.yml".to_string()],
@@ -435,6 +441,7 @@ mod tests {
         assert_eq!(loaded.recent_figures, ["Whirlwind.sky"]);
         assert_eq!(loaded.recent_infinity, ["Mr. Incredible.bin"], "each menu's own");
         assert_eq!(loaded.game_language.as_deref(), Some("de"));
+        assert_eq!(loaded.omoio_language.as_deref(), Some("de"));
         assert_eq!(loaded.language_kept["rpcs3"], "English (UK)");
         assert_eq!(loaded.region.as_deref(), Some("eu-en"));
         assert_eq!(loaded.rpcs3_setups_told, ["global/Wheel.yml"]);

@@ -1,11 +1,12 @@
 import { padsHeld, portalButton, setPortalButton } from "../api";
+import { t } from "../language";
 import { nameOf } from "./padNames";
 
 /// The pad button that opens a toy's menu over a game, and what a keycap
 /// says for it after "Press". One button opens every toy's menu.
 export async function menuButton(): Promise<{ place: string; name: string }> {
   const place = await portalButton();
-  return { place, name: place === "LS" ? "Left stick" : place === "RS" ? "Right stick" : nameOf("generic", place) };
+  return { place, name: place === "LS" ? t("Left stick") : place === "RS" ? t("Right stick") : nameOf("generic", place) };
 }
 
 export async function menuButtonName(): Promise<string> {
@@ -22,7 +23,7 @@ export async function pickMenuButton(key: HTMLElement): Promise<string | null> {
   if (recording) return null;
   recording = true;
   key.classList.add("on");
-  key.textContent = "Press a button…";
+  key.textContent = t("Press a button…");
   try {
     const down = new Set(await padsHeld());
     const until = Date.now() + 6000;
@@ -36,7 +37,7 @@ export async function pickMenuButton(key: HTMLElement): Promise<string | null> {
     if (pressed) await setPortalButton(pressed);
     return null;
   } catch (err) {
-    return typeof err === "string" ? err : "Couldn't save that button.";
+    return typeof err === "string" ? err : t("Couldn't save that button.");
   } finally {
     recording = false;
     key.classList.remove("on");

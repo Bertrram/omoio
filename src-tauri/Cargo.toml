@@ -46,7 +46,8 @@ sysinfo = "0.39"
 # Playing with a friend captures the game's window (Graphics Capture,
 # Direct3D 11), encodes it (Media Foundation), captures the emulator's sound
 # (Core Audio), lists this PC's networks (IP Helper) and reads a pasted code
-# (the clipboard). See coop/.
+# (the clipboard). See coop/. Globalization says which languages Windows
+# shows its menus in. See own_language.rs.
 windows = { version = "0.62", features = [
     "Graphics_Capture",
     "Graphics_DirectX_Direct3D11",
@@ -68,6 +69,7 @@ windows = { version = "0.62", features = [
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Security_Cryptography",
     "Win32_Security_Cryptography_Catalog",
     "Win32_Security_Cryptography_Sip",

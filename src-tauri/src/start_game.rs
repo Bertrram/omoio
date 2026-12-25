@@ -143,12 +143,14 @@ fn place(path: &Path) -> Option<PathBuf> {
     std::path::absolute(path).ok().map(|whole| whole.to_string_lossy().to_lowercase().into())
 }
 
-/// Puts a shortcut to a game on the desktop.
-pub fn make_shortcut(desktop: &Path, game: &Game) -> Result<(), String> {
+/// Puts a shortcut to a game on the desktop. Windows shows what it is for in
+/// `language`.
+pub fn make_shortcut(desktop: &Path, game: &Game, language: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let arguments = format!("{PLAY} \"{}\"", game.title_id);
     let link = free_link(desktop, game, &|path| shortcut::read(path).is_some_and(|held| held == (exe.clone(), arguments.clone())));
-    shortcut::write(&link, &exe, &arguments, &format!("Play {}", game.title)).map_err(|e| {
+    let about = crate::own_language::say(language, "Play {title}", &[("title", &game.title)]);
+    shortcut::write(&link, &exe, &arguments, &about).map_err(|e| {
         crate::omoio_log::line(&format!("couldn't make a desktop shortcut: {e}"));
         "Couldn't put a shortcut on the desktop.".to_string()
     })
@@ -363,14 +365,14 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let one = game("BLES01234", "Spyro: The Game?");
 
-        make_shortcut(&desktop, &one).unwrap();
-        make_shortcut(&desktop, &one).unwrap();
+        make_shortcut(&desktop, &one, "en").unwrap();
+        make_shortcut(&desktop, &one, "de").unwrap();
         let made = desktop.join("Spyro The Game.lnk");
         assert_eq!(shortcut::read(&made), Some((exe.clone(), "--play \"BLES01234\"".into())));
         assert_eq!(std::fs::read_dir(&desktop).unwrap().count(), 1, "made again, it is the same one");
 
         // The same name on another console, and a shortcut of the user's own.
-        make_shortcut(&desktop, &game("a game.wux", "Spyro: The Game?")).unwrap();
+        make_shortcut(&desktop, &game("a game.wux", "Spyro: The Game?"), "en").unwrap();
         let other = desktop.join("Spyro The Game (a game.wux).lnk");
         assert_eq!(shortcut::read(&other), Some((exe, "--play \"a game.wux\"".into())));
         assert_eq!(shortcut::read(&made).unwrap().1, "--play \"BLES01234\"");

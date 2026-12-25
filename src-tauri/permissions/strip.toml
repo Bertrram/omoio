@@ -6,6 +6,7 @@ identifier = "strip-window"
 description = "What the strip over a game can ask for"
 commands.allow = [
     "coop_state",
+    "language",
     "portal_button",
     "portal_menu_family",
 ]

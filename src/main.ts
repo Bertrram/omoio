@@ -36,6 +36,7 @@ import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
 import { watchForRealPortal } from "./components/realPortal";
 import { showWhatsNewOnce } from "./components/whatsNew";
+import { offerLanguageOnce } from "./components/languageOffer";
 import { watchForDroppedGames } from "./components/dropZone";
 import { friendScreen } from "./coop/screen";
 import { whileStarting } from "./starts";
@@ -56,7 +57,7 @@ import { renderEmulators } from "./views/emulators";
 import { renderUpdates } from "./views/updates";
 import { renderSystem } from "./views/system";
 import { renderLogs } from "./views/logs";
-import { renderSettings } from "./views/settings";
+import { reopenAfterLanguage, renderSettings } from "./views/settings";
 import { renderSettingsSearch } from "./views/settingsSearch";
 import { emptyState, type View } from "./views/view";
 
@@ -107,6 +108,7 @@ shell.append(
 );
 
 app.append(renderTitlebar(), shell, renderBigPicture());
+reopenAfterLanguage();
 
 let renderToken = 0;
 let pageShown: string | null = null;
@@ -341,6 +343,8 @@ void openSetupIfNeeded()
   .catch((err) => console.warn("Couldn't start the game asked for:", err))
   .then(() => showWhatsNewOnce(sayOverBigPicture))
   .catch((err) => console.warn("Couldn't show what's new:", err))
+  .then(offerLanguageOnce)
+  .catch((err) => console.warn("Couldn't offer Windows' language:", err))
   .then(() => updateEmulatorsInBackground());
 
 watchPadBatteries();

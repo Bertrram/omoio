@@ -1,4 +1,5 @@
 import { icon, type IconName } from "./icons";
+import { searchWords, t } from "../language";
 import { store, type SettingsPage, type ViewId } from "../state";
 
 export interface Entry {
@@ -15,99 +16,99 @@ export interface Entry {
 
 export const RAIL: [string, Entry[]][] = [
   [
-    "Setup",
+    t("Setup"),
     [
       {
         view: "settings",
         page: "general",
-        label: "General",
+        label: t("General"),
         icon: "sliders-horizontal",
-        hint: "Fullscreen, games folder, name, region and language",
-        words: "start window account country nickname big picture",
+        hint: t("Fullscreen, games folder, name, region and language"),
+        words: searchWords("start window account country nickname big picture ## search words"),
       },
       {
         view: "controller",
-        label: "Controllers",
+        label: t("Controllers"),
         icon: "gamepad-2",
-        hint: "Who plays with what, and what each button does",
-        words: "pad gamepad joystick buttons vibration layout mapping keyboard mouse speed sensitivity aim player xbox playstation nintendo shown as home menu steam",
+        hint: t("Who plays with what, and what each button does"),
+        words: searchWords("pad gamepad joystick buttons vibration layout mapping keyboard mouse speed sensitivity aim player xbox playstation nintendo shown as home menu steam ## search words"),
       },
       {
         view: "emulators",
-        label: "Emulators",
+        label: t("Emulators"),
         icon: "layers",
-        hint: "Install and update them, PS3 firmware, Wii U disc keys",
-        words: "rpcs3 cemu dolphin azahar ps3 wii gamecube 3ds download pup reinstall official older version go back",
+        hint: t("Install and update them, PS3 firmware, Wii U disc keys"),
+        words: searchWords("rpcs3 cemu dolphin azahar ps3 wii gamecube 3ds download pup reinstall official older version go back ## search words"),
       },
       {
         view: "settings",
         page: "toys",
-        label: "Toys and figures",
+        label: t("Toys and figures"),
         icon: "toy-brick",
-        hint: "The button that opens the menus, and your figure files",
-        words: "portal base toy pad skylanders disney infinity lego dimensions guide home stream recording screenshot",
+        hint: t("The button that opens the menus, and your figure files"),
+        words: searchWords("portal base toy pad skylanders disney infinity lego dimensions guide home stream recording screenshot ## search words"),
       },
       {
         view: "settings",
         page: "covers",
-        label: "Covers",
+        label: t("Covers"),
         icon: "image",
-        hint: "Pictures from RAWG for your games",
-        words: "box art images artwork",
+        hint: t("Pictures from RAWG for your games"),
+        words: searchWords("box art images artwork ## search words"),
       },
     ],
   ],
   [
-    "Games",
+    t("Games"),
     [
       {
         view: "updates",
-        label: "Game updates",
+        label: t("Game updates"),
         icon: "refresh-cw",
-        hint: "Official updates waiting for your PS3 games",
-        words: "patch version new",
+        hint: t("Official updates waiting for your PS3 games"),
+        words: searchWords("patch version new ## search words"),
       },
       {
         view: "homebrew",
-        label: "Homebrew",
+        label: t("Homebrew"),
         icon: "package-open",
-        hint: "Packages installed on the emulated PS3",
-        words: "pkg demo add-on dlc",
+        hint: t("Packages installed on the emulated PS3"),
+        words: searchWords("pkg demo add-on dlc ## search words"),
       },
       {
         view: "settings",
         page: "files",
-        label: "Files",
+        label: t("Files"),
         icon: "folder",
-        hint: "Where Omoio keeps things on this computer",
-        words: "folder location path delete forget library",
+        hint: t("Where Omoio keeps things on this computer"),
+        words: searchWords("folder location path delete forget library ## search words"),
       },
     ],
   ],
   [
-    "Help",
+    t("Help"),
     [
       {
         view: "logs",
-        label: "Logs",
+        label: t("Logs"),
         icon: "scroll-text",
-        hint: "What happened each time you played",
-        words: "crash error problem bug report session help",
+        hint: t("What happened each time you played"),
+        words: searchWords("crash error problem bug report session help ## search words"),
       },
       {
         view: "system",
-        label: "This computer",
+        label: t("This computer"),
         icon: "cpu",
-        hint: "Processor, graphics card, memory and display",
-        words: "hardware cpu gpu ram screen system resolution scale picture",
+        hint: t("Processor, graphics card, memory and display"),
+        words: searchWords("hardware cpu gpu ram screen system resolution scale picture ## search words"),
       },
       {
         view: "settings",
         page: "about",
-        label: "About and updates",
+        label: t("About and updates"),
         icon: "info",
-        hint: "Which Omoio this is, and newer ones",
-        words: "version release icons licence lucide",
+        hint: t("Which Omoio this is, and newer ones"),
+        words: searchWords("version release icons licence lucide ## search words"),
       },
     ],
   ],
@@ -143,10 +144,10 @@ export function moveWithArrows(list: HTMLElement): void {
 export function renderSidebar(): HTMLElement {
   const rail = document.createElement("nav");
   rail.className = "rail settings-rail";
-  rail.setAttribute("aria-label", "Settings");
+  rail.setAttribute("aria-label", t("Settings"));
   rail.innerHTML = `
     <div class="rail-head">
-      <div class="search">${icon("search")}<input type="text" placeholder="Search every setting" aria-label="Search every setting" /></div>
+      <div class="search">${icon("search")}<input type="text" placeholder="${t("Search every setting")}" aria-label="${t("Search every setting")}" /></div>
     </div>
     <div class="rail-list"></div>
   `;

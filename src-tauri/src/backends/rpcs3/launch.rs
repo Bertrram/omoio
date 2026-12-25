@@ -92,6 +92,16 @@ fn with_keys_freed(existing: &str) -> String {
     TAKEN_KEYS.iter().fold(existing.to_string(), |text, key| with_setting(&text, "[Shortcuts]", key, ""))
 }
 
+/// RPCS3's windows are in English, whatever was picked in its own menu, as
+/// Cemu's and Dolphin's are: Omoio finds "Manage", "Load" and the rest there
+/// by name (portal.rs, infinity.rs, dimensions.rs), and RPCS3's German says
+/// "Verwalten" and "Laden". It never goes by Windows' language: "en" is its
+/// default (`loc_language`, rpcs3qt/gui_settings.h line 338, read in v0.0.43
+/// and v0.0.44; `LoadLanguage`, gui_application.cpp).
+fn with_english(existing: &str) -> String {
+    with_setting(existing, "[Localization]", "language", "en")
+}
+
 /// One line of RPCS3's GUI settings file set, in its section, and the rest
 /// of the file left as it was.
 fn with_setting(existing: &str, section: &str, key: &str, value: &str) -> String {
@@ -263,7 +273,7 @@ fn prepare_gui_settings(app: &AppHandle, keyboard: bool) -> Result<(), String> {
     let file = dir.join("CurrentSettings.ini");
     let existing =
         crate::core::files::read_text(&file).map_err(|_| "Couldn't read RPCS3's window settings.".to_string())?;
-    let updated = with_cursor_for(&with_keys_freed(&with_welcome_disabled(&existing)), keyboard);
+    let updated = with_cursor_for(&with_english(&with_keys_freed(&with_welcome_disabled(&existing))), keyboard);
     if updated == existing {
         return Ok(());
     }
@@ -611,6 +621,14 @@ mod tests {
 
         let fresh = with_keys_freed("[GSFrame]\nscreen=0\n");
         assert!(fresh.contains("[Shortcuts]\ngame_window_toggle_recording=\ngame_window_toggle_fullscreen=\n"));
+    }
+
+    #[test]
+    fn puts_rpcs3s_windows_in_english() {
+        let out = with_english("[Localization]\nlanguage=de_DE\n\n[Meta]\nx=2\n");
+        assert_eq!(out, "[Localization]\nlanguage=en\n\n[Meta]\nx=2\n");
+        assert_eq!(with_english(&out), out);
+        assert!(with_english("[Meta]\nx=2\n").ends_with("[Localization]\nlanguage=en\n"));
     }
 
     #[test]
