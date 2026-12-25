@@ -44,6 +44,8 @@ the portal for you, so you don't need the toys or the portal.
   whole drive at once.
 - Games run inside Omoio's window, fullscreen with F11, and you never see the
   emulator.
+- Your games, saves, trophies and figures brought over from the RPCS3, Dolphin,
+  Cemu or Azahar you had before.
 - RPCS3, Cemu, Dolphin and Azahar installed for you. RPCS3 is kept up to date,
   and Dolphin and Azahar are updated to the newest version Omoio has been tested
   with. Cemu is Omoio's own build of Cemu 2.6, which adds a portal server for the
@@ -439,6 +441,24 @@ it, and your controllers keep working. Omoio checks
 Dolphin's and Azahar's downloads before it installs them, and keeps both in
 folders of its own, apart from any you already have. It runs them as separate
 programs, and you never have to open any of them.
+
+</details>
+
+<details>
+<summary>I already play in RPCS3, Dolphin, Cemu or Azahar. Can I bring my things over?</summary>
+<br>
+
+Yes. When Omoio starts for the first time it asks, and later you find **Bring
+over** in Settings, under Emulators. Omoio looks for the emulator you had, or you
+choose its folder, and shows a list of what it can bring. Your games are added
+from where they are, so don't delete them. Your saves, a PS3 game's trophies and
+your figures are copied, and your play time and the community packs you had on
+come too. Citra and Lime3DS work as well.
+
+Your old emulator is only read, so nothing in it changes. When a game has a save
+in both places, Omoio's stays in use unless you choose the other, and the one you
+don't use is kept under Saved games. Settings, controllers and save states stay
+behind, and so do PS3 games installed inside RPCS3.
 
 </details>
 
