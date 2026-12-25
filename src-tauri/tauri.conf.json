@@ -52,7 +52,15 @@
       "nsis": {
         "installMode": "currentUser",
         "installerHooks": "installer-hooks.nsh",
-        "customLanguageFiles": { "English": "installer/English.nsh" },
+        "languages": ["English", "German", "Spanish", "French", "Italian", "Danish"],
+        "customLanguageFiles": {
+          "English": "installer/English.nsh",
+          "German": "installer/German.nsh",
+          "Spanish": "installer/Spanish.nsh",
+          "French": "installer/French.nsh",
+          "Italian": "installer/Italian.nsh",
+          "Danish": "installer/Danish.nsh"
+        },
         "installerIcon": "icons/icon.ico",
         "headerImage": "installer/header.bmp",
         "sidebarImage": "installer/sidebar.bmp",

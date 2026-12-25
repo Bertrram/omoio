@@ -1,6 +1,6 @@
 import { Channel, invoke as ask, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { said, saidAs, t, type LanguageId } from "./language";
+import { said, saidAs, type LanguageId } from "./language";
 import type { CoopState, Driver, DuelPress, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
 
 /// What Omoio refuses comes as a finished English sentence, for the player.
@@ -493,7 +493,7 @@ export interface Picture {
 }
 
 /// The one setting that is Omoio's own rather than the emulator's.
-export const OWN_PORTAL = t("Controls\nPortal");
+export const OWN_PORTAL = "Controls\nPortal";
 
 /// The player's own Portal of Power (real_portal.rs).
 export interface RealPortal {

@@ -15,6 +15,8 @@ const config = path.join(process.env.RUNNER_TEMP, "open-in-german.json");
 fs.writeFileSync(config, JSON.stringify({ app: { windows } }));
 execSync(`npx tauri build --debug --no-bundle --config "${config}"`, { cwd: root, stdio: "inherit" });
 
+const SETTINGS = `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true }))`;
+
 // Nothing to answer or read first, as a sheet takes the keys.
 const given = { omoio_language: "de", set_up: true, seen_version: version, auto_update: false, auto_update_emulators: false };
 const settings = path.join(process.env.APPDATA, "Omoio");
@@ -66,7 +68,7 @@ try {
       return true;
     });
 
-  await shows("Spiele im Vollbild starten", `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true }))`);
+  await shows("Spiele im Vollbild starten", SETTINGS);
   // A refusal made in Rust.
   await run(`(() => {
     const name = document.querySelector("input.text-in");
@@ -81,13 +83,18 @@ try {
     list.onchange();
   })()`);
   await shows("Start games in fullscreen");
-  await run(`window.__TAURI_INTERNALS__.invoke("set_language", { id: "de" })`);
+  for (const id of ["es", "fr", "it", "da", "de"]) {
+    const words = JSON.parse(fs.readFileSync(path.join(root, `src/languages/${id}.json`), "utf8"));
+    await run(`window.__TAURI_INTERNALS__.invoke("set_language", { id: "${id}" })`);
+    await run("location.reload()");
+    await shows(words["Start games in fullscreen"], SETTINGS);
+  }
   // The page for a friend's game may load and call the least of all.
   for (const other of ["visit", "strip", "portal", "infinity", "toypad", "friend"]) {
     await run(`location.href = "/${other}.html"`);
     await until(`${other}.html in German`, () => run(`location.pathname === "/${other}.html" && document.documentElement.lang === "de"`));
   }
-  console.log("Omoio opened in German, changed to English and back, and so did its other pages.");
+  console.log("Omoio opened in German, changed to every language and back, and so did its other pages.");
 } catch (err) {
   console.log(`Omoio ${omoio.exitCode === null ? "is still open" : `ended with ${omoio.exitCode}`}. Its log:`);
   console.log(fs.readFileSync(path.join(settings, "logs/omoio.log"), "utf8"));

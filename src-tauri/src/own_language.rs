@@ -16,7 +16,7 @@ use tauri::AppHandle;
 
 /// English, and each language with a file in src/languages. The same as
 /// LANGUAGES in src/language.ts.
-const IDS: [&str; 2] = ["en", "de"];
+const IDS: [&str; 6] = ["en", "de", "es", "fr", "it", "da"];
 
 /// What the settings hold for "Same as Windows".
 const WINDOWS: &str = "windows";
@@ -26,6 +26,10 @@ const OFFER: &str = "Omoio can be in your language now.";
 fn file(id: &str) -> Option<&'static str> {
     match id {
         "de" => Some(include_str!("../../src/languages/de.json")),
+        "es" => Some(include_str!("../../src/languages/es.json")),
+        "fr" => Some(include_str!("../../src/languages/fr.json")),
+        "it" => Some(include_str!("../../src/languages/it.json")),
+        "da" => Some(include_str!("../../src/languages/da.json")),
         _ => None,
     }
 }
@@ -187,6 +191,9 @@ mod tests {
         assert_eq!(as_windows(&windows(&["de"])), "de");
         assert_eq!(as_windows(&windows(&["ja-JP", "de-CH", "en-US"])), "de");
         assert_eq!(as_windows(&windows(&["ja-JP"])), "en");
+        for (tag, id) in [("es-MX", "es"), ("fr-CA", "fr"), ("it-IT", "it"), ("da-DK", "da")] {
+            assert_eq!(as_windows(&windows(&[tag])), id);
+        }
         assert_eq!(as_windows(&[]), "en");
         assert!(!of_windows().is_empty(), "Windows says which it is in");
     }
