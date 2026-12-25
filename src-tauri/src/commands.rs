@@ -1698,6 +1698,28 @@ pub fn set_smooth(app: AppHandle, title_id: String, on: bool) -> Result<(), Stri
     backend.set_smooth(&app, &game, on)
 }
 
+/// How many texture files of the player's own a game has.
+#[tauri::command]
+pub async fn own_textures(app: AppHandle, title_id: String) -> Result<usize, String> {
+    off_the_window(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        Ok(backend.own_textures(&app, &game).map_or(0, |(_, count)| count))
+    })
+    .await?
+}
+
+/// Opens the folder they go in, made first if it isn't there yet.
+#[tauri::command]
+pub async fn open_own_textures(app: AppHandle, title_id: String) -> Result<(), String> {
+    off_the_window(move || {
+        let (backend, game) = game_and_emulator(&app, &title_id)?;
+        let (folder, _) = backend.own_textures(&app, &game).ok_or("This game takes no textures of your own.")?;
+        std::fs::create_dir_all(&folder).map_err(|_| "Couldn't make the folder for your textures.")?;
+        rpcs3::open_in_explorer(&folder)
+    })
+    .await?
+}
+
 /// A game in the library and the emulator that runs it.
 pub(crate) fn game_and_emulator(
     app: &AppHandle,

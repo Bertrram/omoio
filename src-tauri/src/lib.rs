@@ -224,6 +224,8 @@ pub fn run() {
             commands::set_game_settings,
             commands::set_picture,
             commands::set_smooth,
+            commands::own_textures,
+            commands::open_own_textures,
             slow::slow_steps,
             slow::slow_change,
             coop::commands::coop_state,

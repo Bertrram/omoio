@@ -591,6 +591,18 @@ export function setSmooth(titleId: string, on: boolean): Promise<void> {
   return invoke("set_smooth", { titleId, on });
 }
 
+/// The setting for texture files of the player's own, where a game has one.
+export const OWN_TEXTURES = "Video_Settings\nHiresTextures";
+
+/// How many of them a game has.
+export function ownTextures(titleId: string): Promise<number> {
+  return invoke("own_textures", { titleId });
+}
+
+export function openOwnTextures(titleId: string): Promise<void> {
+  return invoke("open_own_textures", { titleId });
+}
+
 /// One row of "Runs slowly?" (src-tauri/src/slow.rs).
 export interface SlowRow {
   id: string;

@@ -269,6 +269,24 @@ test("The row for 60 frames says what it stops, and a value no longer on offer i
   await until(() => page.textContent!.includes(STOPS), "the same in Big Picture");
 });
 
+test("A game that takes textures of the player's own has a button for their folder", async () => {
+  let there = 0;
+  answer("game_settings", () => ({
+    emulator: "Dolphin", options: [{ ...FILTERING, key: "Video_Settings\nHiresTextures", label: "Your own textures", choices: ["Off", "On"] }],
+    chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: null,
+  }));
+  answer("own_textures", () => there);
+  answer("open_own_textures", () => null);
+  await openGameSettings("SSPP52", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  await until(() => sheet.textContent!.includes("No textures in it yet."), "an empty folder");
+  buttonSaying("Open folder", sheet).click();
+  await until(() => called.includes("open_own_textures"), "the folder");
+  there = 12;
+  dispatchEvent(new Event("focus"));
+  await until(() => sheet.textContent!.includes("12 textures in it."), "the files put there meanwhile");
+});
+
 test("A pack that can change a figure for good says so before it is on", async () => {
   const WARNING = "That can stay on the figure for good.";
   const pack = { id: "a", name: "Enable Debug Menu", kind: "Cheats", about: "Opens a menu.", by: "", on: false, applies: true, needs: null, on_because: null, warning: WARNING, choices: [] };

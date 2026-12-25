@@ -186,6 +186,7 @@
   "Couldn't make room for the figure.": {},
   "Couldn't make the Skylanders for the duel. Try again, and restart the game if it keeps happening.": {},
   "Couldn't make the figures folder.": {},
+  "Couldn't make the folder for your textures.": {},
   "Couldn't move that figure to the Recycle Bin.": {},
   "Couldn't move that to the Recycle Bin.": {},
   "Couldn't open that figure's file, so it wasn't deleted.": {},
@@ -319,6 +320,7 @@
   "Dolphin's portal didn't open. Try again.": {},
   "Dolphin's portal isn't ready yet. Try again in a moment.": {},
   "Dolphin's portal looks different from what Omoio knows.": {},
+  "Draws the game with texture files of your own in place of its own. They go in a folder for this game, which its settings in Omoio's window open. Omoio comes with none. Large ones can make the game stutter.": {},
   "Dutch": {},
   "Each goes back to what it was before.": {},
   "English (UK)": {},
@@ -1038,6 +1040,7 @@
     "1": "size",
     "2": "size"
   },
+  "This game takes no textures of your own.": {},
   "This game uses a controller setup made in RPCS3, not the one in Omoio.": {},
   "This game uses a controller setup made in RPCS3, so Omoio can't add your friend to it. Open Controls on the game's page, press Reset all players, then try again.": {},
   "This game uses your own portal, so the portal menu is off. Put your figures on the portal, or change Portal in this game's settings.": {},
@@ -1183,6 +1186,7 @@
   "Your own portal is plugged in, but this game is set to Omoio's. To play with your own, choose My own portal under Portal in this game's settings.": {},
   "Your own portal is plugged in, so the portal menu won't work. Unplug it to use the menu. To play with your own, get it ready and choose My own portal, both in this game's settings.": {},
   "Your own portal was plugged in when this game started, so the game uses that one and the portal menu is off. To use the menu, quit the game, unplug the portal and start the game again.": {},
+  "Your own textures": {},
   "Your own, {1}": {
     "as": "slow"
   },

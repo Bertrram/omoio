@@ -9,8 +9,8 @@
 //! Core/ConfigLoaders/GameConfigLoader.cpp lines 106 to 121). Dolphin's own
 //! window for one game writes these same settings there (DolphinQt/Config/
 //! Graphics/GeneralWidget.cpp and EnhancementsWidget.cpp, `m_game_layer`).
-//! The keys and values are in Core/Config/GraphicsSettings.cpp lines 16, 89
-//! to 91, 110, 144 and 213, and Core/Config/MainSettings.cpp lines 243, 244 and
+//! The keys and values are in Core/Config/GraphicsSettings.cpp lines 16, 69,
+//! 89 to 91, 110, 144 and 213, and Core/Config/MainSettings.cpp lines 243, 244 and
 //! 250. All in Dolphin 2609a, read 22, 24 and 25 December 2026.
 
 use super::{ini, packs};
@@ -32,7 +32,7 @@ struct Offered {
     values: &'static [&'static [&'static str]],
 }
 
-const OFFERED: [Offered; 8] = [
+const OFFERED: [Offered; 9] = [
     Offered {
         group: GROUP,
         section: "Video_Settings",
@@ -100,6 +100,19 @@ const OFFERED: [Offered; 8] = [
                something in the picture looks wrong with it, go back to default.",
         choices: &["1x", "2x", "4x", "8x", "16x"],
         values: &[&["0"], &["1"], &["2"], &["3"], &["4"]],
+    },
+    // Dolphin's "Load Custom Textures". They are read as the game starts, from
+    // the folder textures.rs gives.
+    Offered {
+        group: GROUP,
+        section: "Video_Settings",
+        keys: &["HiresTextures"],
+        label: "Your own textures",
+        hint: "Draws the game with texture files of your own in place of its own. They go in a folder for this \
+               game, which its settings in Omoio's window open. Omoio comes with none. Large ones can make the \
+               game stutter.",
+        choices: &["Off", "On"],
+        values: &[&["False"], &["True"]],
     },
     // Dolphin's window has this the other way round from its file: Manual
     // Texture Sampling ticked is `FastTextureSampling = False`, and "can fix
@@ -521,6 +534,16 @@ mod tests {
         assert_eq!(ini::get(&after, "Video_Settings", "SSAA").as_deref(), Some("True"));
         assert_eq!(chosen_in(&after), picked);
         assert_eq!(with(&after, &Chosen::new()), before, "back on default, the file is as it was");
+    }
+
+    #[test]
+    fn textures_of_the_players_own_wait_for_the_player() {
+        const TEXTURES: &str = "Video_Settings\nHiresTextures";
+        assert!(!with("", &Chosen::new()).contains("HiresTextures"));
+        let on = with("", &chosen(&[(TEXTURES, "On")]));
+        assert_eq!(ini::get(&on, "Video_Settings", "HiresTextures").as_deref(), Some("True"));
+        assert_eq!(chosen_in(&on), chosen(&[(TEXTURES, "On")]));
+        assert!(!with(&on, &Chosen::new()).contains("HiresTextures"));
     }
 
     #[test]

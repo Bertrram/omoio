@@ -639,6 +639,13 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// The folder for texture files of the player's own for this game, there
+    /// yet or not, and how many of them the emulator would use. `None` where
+    /// it takes none.
+    fn own_textures(&self, _app: &AppHandle, _game: &Game) -> Option<(PathBuf, usize)> {
+        None
+    }
+
     /// Draws a game at one of the sizes `picture` offers, by its value,
     /// where the picture isn't one of the game's settings.
     fn set_picture(&self, _app: &AppHandle, _game: &Game, _value: &str) -> Result<(), String> {

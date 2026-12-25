@@ -30,6 +30,7 @@ pub mod release;
 pub mod saves;
 pub mod settings;
 mod swap_force;
+mod textures;
 
 pub use install::install;
 
@@ -649,6 +650,12 @@ impl super::EmulatorBackend for Dolphin {
 
     fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
         game_config::picture(app, &game.title_id, screen)
+    }
+
+    fn own_textures(&self, app: &AppHandle, game: &Game) -> Option<(std::path::PathBuf, usize)> {
+        let folder = textures::folder(&install::user_dir(app).ok()?, controllers::game_id(&game.title_id)?);
+        let count = textures::count(&folder);
+        Some((folder, count))
     }
 
     fn lighter(&self, app: &AppHandle, settings: &GameSettings) -> Vec<Lighter> {

@@ -163,6 +163,8 @@ commands.allow = [
     "pads_to_press",
     "set_picture",
     "set_smooth",
+    "own_textures",
+    "open_own_textures",
     "slow_steps",
     "slow_change",
     "game_trophies",
