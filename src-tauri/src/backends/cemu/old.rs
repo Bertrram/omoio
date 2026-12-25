@@ -6,7 +6,7 @@
 //! folders' names and the number in the settings are looked at.
 
 use super::{ACCOUNTS, BESIDE};
-use crate::backends::{old_places, Adapt, Holds, OldCopy, OldKeys, OldSaves, SaveFolder};
+use crate::backends::{old_places, Adapt, Holds, OldCopy, OldKeys, OldSaves};
 use crate::core::console::Console;
 use crate::core::types::drive_is_away;
 use crate::import::{find_dumps, SCAN_DEPTH};

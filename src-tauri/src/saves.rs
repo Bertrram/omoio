@@ -1353,7 +1353,7 @@ mod tests {
         tree.file("backups/100/00000001/BLES01234/DATA.BIN", b"level 20");
         tree.file("backups/100/omoio-automatic", b"");
         let backups = tree.0.join("backups");
-        assert_eq!(list_in(&backups), [Backup { made: 100, bytes: 8, saves: 1, automatic: true, replaced: false }]);
+        assert_eq!(list_in(&backups), [Backup { made: 100, bytes: 8, saves: 1, automatic: true, replaced: false, brought: false }]);
 
         // Put back, it isn't among the saves.
         let home = tree.0.join("savedata");
