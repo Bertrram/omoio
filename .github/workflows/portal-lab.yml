@@ -250,7 +250,7 @@ jobs:
           python lab\switch.py usual
           Start-Sleep 5
           $portal = Get-PnpDevice -PresentOnly -InstanceId 'USB\VID_1430&PID_0150\*'
-          $inf = (Get-PnpDeviceProperty $portal.InstanceId DEVPKEY_Device_DriverInfPath).Data
+          $inf = (Get-PnpDeviceProperty -InstanceId $portal.InstanceId -KeyName DEVPKEY_Device_DriverInfPath).Data
           "Windows chose $inf, service $($portal.Service)"
           .\lab\omoio.ps1 ready --portal-usual-driver; Must 'another program''s driver is left alone'
           Get-WindowsDriver -Online | Where-Object ProviderName -eq 'Portal lab' | ForEach-Object { pnputil /delete-driver $_.Driver /uninstall /force }

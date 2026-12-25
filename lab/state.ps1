@@ -4,7 +4,7 @@ for ($i = 0; $i -lt 30; $i++) {
   $nodes = @(Get-CimInstance Win32_PnPEntity | Where-Object PNPDeviceID -match 'VID_1430')
   $portal = $nodes | Where-Object PNPDeviceID -like 'USB\*'
   $right = $portal.Service -eq $want -and $portal.ConfigManagerErrorCode -eq 0
-  if ($right -and $inf) { $right = (Get-PnpDeviceProperty $portal.PNPDeviceID DEVPKEY_Device_DriverInfPath).Data -eq $inf }
+  if ($right -and $inf) { $right = (Get-PnpDeviceProperty -InstanceId $portal.PNPDeviceID -KeyName DEVPKEY_Device_DriverInfPath).Data -eq $inf }
   if ($right) { break }
   Start-Sleep 1
 }
