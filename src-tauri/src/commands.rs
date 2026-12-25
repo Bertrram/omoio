@@ -1645,6 +1645,7 @@ impl crate::start_game::Steps for ToStart<'_> {
 
     fn launch(&mut self) -> Result<Self::Started, String> {
         self.starting.go_on()?;
+        crate::omoio_log::line(&crate::report::start_line(self.app, self.backend, self.game));
         self.backend.launch(self.app, self.game)
     }
 

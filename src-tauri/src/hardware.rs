@@ -2,7 +2,11 @@ use crate::core::picture::Screen;
 use crate::core::types::{CpuInfo, DisplayInfo, GpuInfo, HardwareInfo, MemoryInfo};
 use sysinfo::System;
 use windows::core::PCWSTR;
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11CreateDevice, D3D11_FEATURE_D3D11_OPTIONS2, D3D11_FEATURE_DATA_D3D11_OPTIONS2, D3D11_SDK_VERSION,
+};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS,
 };
@@ -81,9 +85,48 @@ fn detect_cpu_and_memory() -> (CpuInfo, MemoryInfo) {
 // WMI's Win32_VideoController.AdapterRAM, is a 32-bit field that silently
 // wraps on any card with more than 4 GB of VRAM - which is most of them.
 pub fn detect_gpu() -> Option<GpuInfo> {
+    best_adapter().map(|(_, gpu)| gpu)
+}
+
+/// Whether the graphics card has no memory of its own and shares the
+/// processor's, which its size alone doesn't say: such a card can be given
+/// gigabytes. Asked of Direct3D once, since that starts the card's driver.
+/// `None` when Windows doesn't say.
+pub fn shares_memory() -> Option<bool> {
+    static SHARES: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *SHARES.get_or_init(|| {
+        let (adapter, _) = best_adapter()?;
+        let mut device = None;
+        let mut told = D3D11_FEATURE_DATA_D3D11_OPTIONS2::default();
+        unsafe {
+            D3D11CreateDevice(
+                &adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                Default::default(),
+                Default::default(),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+            .ok()?;
+            device?
+                .CheckFeatureSupport(
+                    D3D11_FEATURE_D3D11_OPTIONS2,
+                    std::ptr::from_mut(&mut told).cast(),
+                    size_of::<D3D11_FEATURE_DATA_D3D11_OPTIONS2>() as u32,
+                )
+                .ok()?;
+        }
+        Some(told.UnifiedMemoryArchitecture.as_bool())
+    })
+}
+
+fn best_adapter() -> Option<(IDXGIAdapter1, GpuInfo)> {
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
-        let mut best: Option<GpuInfo> = None;
+        let mut best: Option<(IDXGIAdapter1, GpuInfo)> = None;
 
         for index in 0.. {
             let Ok(adapter) = factory.EnumAdapters1(index) else {
@@ -103,13 +146,10 @@ pub fn detect_gpu() -> Option<GpuInfo> {
 
             let is_better = best
                 .as_ref()
-                .is_none_or(|b| dedicated_memory_bytes > b.dedicated_memory_bytes);
+                .is_none_or(|(_, b)| dedicated_memory_bytes > b.dedicated_memory_bytes);
             if is_better {
-                best = Some(GpuInfo {
-                    name,
-                    vendor_id: desc.VendorId,
-                    dedicated_memory_bytes,
-                });
+                let vendor_id = desc.VendorId;
+                best = Some((adapter, GpuInfo { name, vendor_id, dedicated_memory_bytes }));
             }
         }
 
