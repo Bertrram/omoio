@@ -20,10 +20,11 @@ async function findInstaller() {
     const size = (installer.size / 1048576).toFixed(1);
     const notes = document.createElement("a");
     notes.href = release.html_url;
-    notes.textContent = "Release notes";
-    meta.replaceChildren(`Version ${version} · ${size} MB · 64-bit Windows · `, notes);
+    notes.textContent = "What's new";
+    const released = new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    meta.replaceChildren(`Version ${version} · ${released} · ${size} MB · 64-bit Windows · `, notes);
   } catch {
-    meta.textContent = "Opens the releases page on GitHub";
+    // The page already names a version, and the buttons open the releases page.
   } finally {
     clearTimeout(timer);
   }
