@@ -61,17 +61,17 @@ export function reopenAfterLanguage(): void {
 
 /// The language Omoio is in. The page has its texts from when it loaded, so
 /// it loads again.
-function omoiosLanguage(picked: string | undefined): SettingRow {
+function omoiosLanguage(picked: string): SettingRow {
   const made = row(t("Omoio's language"), t("For Omoio itself. Games have their own, below."), "language sprache");
   const field = select(
-    [{ value: "", label: t("Same as Windows") }, ...Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))],
-    picked ?? ""
+    [{ value: "windows", label: t("Same as Windows") }, ...Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))],
+    picked
   );
   field.onchange = async () => {
     try {
-      await setLanguage(field.value || null);
+      await setLanguage(field.value);
     } catch (err) {
-      field.value = picked ?? "";
+      field.value = picked;
       return made.say(typeof err === "string" ? err : t("Couldn't change the language."), field);
     }
     sessionStorage.setItem(RELOADED, "1");
@@ -176,7 +176,7 @@ async function generalPage(): Promise<HTMLElement[]> {
     showNote();
     return setGameLanguage(languageField.value || null);
   }, t("Couldn't change the game language."));
-  const ours = omoiosLanguage(settings.omoio_language);
+  const ours = omoiosLanguage(settings.omoio_language ?? "en");
   if (toLanguage) openAt(toLanguage === "omoio" ? ours : language);
 
   return [

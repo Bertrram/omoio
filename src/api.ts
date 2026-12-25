@@ -525,8 +525,9 @@ export interface Settings {
   /// The language games start in, by LanguageChoice id. Absent while each
   /// emulator keeps its own.
   game_language?: string;
-  /// The language Omoio is in. Absent while it goes by Windows.
-  omoio_language?: LanguageId;
+  /// The language Omoio is in. Absent for someone who had Omoio before it had
+  /// languages, whose Omoio is in English.
+  omoio_language?: LanguageId | "windows";
   /// The kind of pad every pad's buttons are named as. Absent while they go
   /// by the pad.
   buttons_shown_as?: string;
@@ -536,10 +537,16 @@ export function getSettings(): Promise<Settings> {
   return invoke("get_settings");
 }
 
-/// The language Omoio is in, or null to go by Windows. The page has to load
-/// again after.
-export function setLanguage(id: string | null): Promise<void> {
+/// The language Omoio is in, or "windows" to go by Windows. The page has
+/// to load again after.
+export function setLanguage(id: string): Promise<void> {
   return invoke("set_language", { id });
+}
+
+/// Windows' language, for someone whose Omoio is in English only because it
+/// had no other. Given out once, so it is asked for when it can be shown.
+export function languageOffer(): Promise<{ id: LanguageId; words: string } | null> {
+  return invoke("language_offer");
 }
 
 /// Whether this version of Omoio has news its player hasn't been shown.

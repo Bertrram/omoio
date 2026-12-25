@@ -2176,6 +2176,7 @@ img.cover-behind {
 }
 .omoio-update[hidden],
 body:has(.scrim) .omoio-update,
+body:has(.language-offer) .omoio-update:not(.language-offer),
 body:has(.emu-updating) .omoio-update {
   display: none;
 }

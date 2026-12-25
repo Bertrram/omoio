@@ -1171,7 +1171,7 @@ pub fn asked_game(app: AppHandle) -> Result<Option<String>, String> {
 pub async fn make_shortcut(app: AppHandle, title_id: String) -> Result<(), String> {
     let (_, game) = game_and_emulator(&app, &title_id)?;
     let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
-    crate::start_game::make_shortcut(&desktop, &game)
+    crate::start_game::make_shortcut(&desktop, &game, crate::own_language::language(app))
 }
 
 /// Off the window's thread: the game before may take a few seconds to close
@@ -2328,6 +2328,7 @@ pub fn finish_setup(app: AppHandle) -> Result<(), String> {
     let file = settings_path(&app)?;
     // What is new in the version someone starts with is all of it.
     Settings::edit(&file, |settings| {
+        crate::own_language::first_set_up(settings);
         settings.set_up = true;
         settings.seen_version = Some(crate::whats_new::RUNNING.to_string());
     })

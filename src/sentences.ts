@@ -7,8 +7,10 @@ export type Words = Record<string, string | Record<string, string>>;
 
 /// The texts Rust makes that a player can see, by their English. A slot
 /// marked "phrase" holds words of Omoio's, which are translated too. Any
-/// other holds a name or a number and is never touched.
-export type RustTexts = Record<string, Record<string, "phrase">>;
+/// other holds a name or a number and is never touched. "say" is a text only
+/// Windows or an offer shows, which Rust itself translates (own_language.rs),
+/// so it may be too short to be told from others.
+export type RustTexts = Record<string, Record<string, "phrase"> | "say">;
 
 const SLOT = /\{(\w+)\}/g;
 
@@ -58,7 +60,7 @@ interface Fit {
 /// doesn't know comes back as it is.
 export function sayer(words: Words, rust: RustTexts): (text: string) => string {
   const patterns = Object.keys(rust)
-    .filter((english) => english.search(SLOT) >= 0)
+    .filter((english) => rust[english] !== "say" && english.search(SLOT) >= 0)
     .sort((a, b) => ownLetters(b) - ownLetters(a))
     .map(pattern);
 
@@ -78,7 +80,7 @@ export function sayer(words: Words, rust: RustTexts): (text: string) => string {
     const translated = best && words[best.pattern.english];
     if (!best || typeof translated !== "string") return undefined;
     const { pattern, found, cost } = best;
-    const kinds = rust[pattern.english];
+    const kinds = rust[pattern.english] as Record<string, "phrase">;
     const values = pattern.names.map((name, at) => [name, kinds[name] === "phrase" ? say(found[at]) : found[at]]);
     return { said: fill(translated, Object.fromEntries(values)), cost };
   };

@@ -403,6 +403,7 @@ pub fn run() {
             import_room::import_room,
             commands::restart_blocked,
             own_language::language,
+            own_language::language_offer,
             own_language::set_language,
             commands::big_picture,
             commands::set_big_picture,

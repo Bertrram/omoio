@@ -35,6 +35,7 @@ import { openSetupIfNeeded } from "./components/setupSheet";
 import { updateEmulatorsInBackground } from "./components/emulatorUpdates";
 import { startUpdateChecks } from "./components/omoioUpdate";
 import { showWhatsNewOnce } from "./components/whatsNew";
+import { offerLanguageOnce } from "./components/languageOffer";
 import { watchForDroppedGames } from "./components/dropZone";
 import { friendScreen } from "./coop/screen";
 import { whileStarting } from "./starts";
@@ -336,6 +337,8 @@ void openSetupIfNeeded()
   .catch((err) => console.warn("Couldn't start the game asked for:", err))
   .then(() => showWhatsNewOnce(sayOverBigPicture))
   .catch((err) => console.warn("Couldn't show what's new:", err))
+  .then(offerLanguageOnce)
+  .catch((err) => console.warn("Couldn't offer Windows' language:", err))
   .then(() => updateEmulatorsInBackground());
 
 watchPadBatteries();

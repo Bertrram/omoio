@@ -144,8 +144,8 @@ pub struct Settings {
     /// so nothing changes for someone who never picks one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_language: Option<String>,
-    /// The language Omoio itself is in, by own_language.rs' id. None goes by
-    /// Windows.
+    /// The language Omoio itself is in, by own_language.rs' id, or "windows".
+    /// None until it was picked, offered or settled by set-up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omoio_language: Option<String>,
     /// What the emulators' own files held before a game language first

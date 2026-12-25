@@ -92,7 +92,7 @@ pub fn couldnt_open() {
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let language = folder().map_or("en", |logs| own_language::current(&logs.with_file_name("settings.json")));
-    let text = wide(&format!("{}\n\n{}", own_language::say(language, what), own_language::say(language, IN_THE_LOG)));
+    let text = wide(&format!("{}\n\n{}", own_language::say(language, what, &[]), own_language::say(language, IN_THE_LOG, &[])));
     let title = wide("Omoio");
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
 }
@@ -200,8 +200,8 @@ mod tests {
     #[test]
     fn a_start_that_fails_says_so_in_german_too() {
         for text in [failed_at(NO_WINDOW).unwrap(), failed_at(WINDOW).unwrap(), IN_THE_LOG] {
-            assert_ne!(crate::own_language::say("de", text), text);
-            assert_eq!(crate::own_language::say("en", text), text);
+            assert_ne!(crate::own_language::say("de", text, &[]), text);
+            assert_eq!(crate::own_language::say("en", text, &[]), text);
         }
     }
 
