@@ -161,6 +161,9 @@ pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option
     if crate::coop::is_on(&app) {
         return Some("You are playing with a friend. Restart when you are done.".to_string());
     }
+    if crate::real_portal::is_changing() {
+        return Some("Omoio is changing your portal's driver. Restart when that is done.".to_string());
+    }
     // The installer ends Omoio without its window ever being closed.
     crate::window_place::keep(&app);
     None

@@ -1,4 +1,4 @@
-import { getPortalReady, getSettings, portalNotNow, putPortalBack, realPortal, type RealPortal } from "../api";
+import { getPortalReady, getSettings, onPortalSwitching, portalNotNow, putPortalBack, realPortal, type RealPortal } from "../api";
 import { store } from "../state";
 import { button, row } from "./settingRow";
 
@@ -10,14 +10,23 @@ import { button, row } from "./settingRow";
 const LOOK_EVERY_MS = 3_000;
 
 export const PORTAL_NAME = "Your own Skylanders portal";
-export const ASKING = "Windows is asking for permission. Say yes to go on. You need a mouse or keyboard for that.";
+const ASKING =
+  "Windows is asking for permission. It says the publisher is unknown, because Omoio isn't code signed yet. Say yes to go on. You need a mouse or keyboard for that.";
+const SWITCHING = "Switching the driver. This can take a few seconds. Leave the portal plugged in.";
 const DOES = { "get-ready": "Get it ready", "put-back": "Put Windows' driver back" };
 
 let now: RealPortal | null = null;
 /// Why the last press changed nothing, until the next one or until the
 /// portal's state is another.
 let went = "";
-let working = false;
+/// What to say while its driver is being changed, and empty otherwise.
+let working = "";
+/// The last press ended in "Unplug it and plug it in again". Until the portal
+/// has been unplugged, or is this after all, what Windows says it is now
+/// would only offer the same press again.
+let waitsFor: RealPortal["state"] | null = null;
+/// Whether `now` is how a press went, and not what a look found.
+let answered = false;
 const listeners = new Set<() => void>();
 
 export function portalNow(): RealPortal | null {
@@ -26,7 +35,7 @@ export function portalNow(): RealPortal | null {
 
 /// What to say under its name.
 export function portalWords(): string {
-  return working ? ASKING : went || (now?.text ?? "");
+  return working || went || (now?.text ?? "");
 }
 
 /// What its button does now, or nothing where there is none.
@@ -54,6 +63,9 @@ export async function lookForPortal(): Promise<void> {
   if (working) return;
   const found = await realPortal().catch(() => null);
   if (!found || working || (found.state === now?.state && found.can === now.can)) return;
+  if (waitsFor && found.state !== waitsFor && found.state !== "not-plugged-in") return;
+  waitsFor = null;
+  answered = false;
   now = found;
   went = "";
   changed();
@@ -63,16 +75,18 @@ export async function lookForPortal(): Promise<void> {
 export async function changePortal(): Promise<void> {
   const can = now?.can;
   if (!can || working) return;
-  working = true;
+  working = ASKING;
   went = "";
   changed();
   try {
     now = await (can === "get-ready" ? getPortalReady() : putPortalBack());
     quiet = can === "put-back";
+    answered = true;
+    waitsFor = now.state !== "replug" ? null : can === "get-ready" ? "ready" : "needs-getting-ready";
   } catch (err) {
     went = typeof err === "string" ? err : "Couldn't change the portal's driver. Try again.";
   }
-  working = false;
+  working = "";
   changed();
 }
 
@@ -99,8 +113,12 @@ export function realPortalRow(): HTMLElement {
 /// Not now was pressed, now or another day, or Windows' driver was put back.
 let quiet = true;
 
+/// Kept once the player has been told that the portal they have won't work.
+const TOLD_WRONG_KIND = "wrong-portal-told";
+
 /// The card in the corner. It comes when a portal is found that needs getting
-/// ready, and stays until it is answered or the portal is unplugged. Hidden
+/// ready or won't work, and when one is ready at last after it was plugged in
+/// again. It stays until it is answered or the portal is unplugged. Hidden
 /// while a game runs, and by the stylesheet while a sheet is open or another
 /// card is there. In Big Picture `say` tells where to find it instead.
 function renderCard(say: (words: string) => void): HTMLElement {
@@ -122,15 +140,29 @@ function renderCard(say: (words: string) => void): HTMLElement {
 
   let open = false;
   let before = "";
+  /// It was unplugged because Omoio asked for that.
+  let asked = false;
   const draw = () => {
     const { playing, bigPicture } = store.get();
     // A game leaves the portal as it was, so it isn't found again after one.
     if (now && now.state !== "game-runs" && now.state !== before) {
+      const last = before;
       before = now.state;
-      if (now.state === "not-plugged-in") open = false;
-      if (now.state === "needs-getting-ready") {
+      if (now.state === "not-plugged-in") {
+        asked = last === "replug";
+        open &&= answered;
+      } else if (now.state === "needs-getting-ready") {
         open = !quiet;
         if (open && bigPicture) say("Omoio found your Portal of Power. Get it ready in Settings, under Controllers.");
+      } else if (now.state === "ready" && last === "not-plugged-in" && asked) {
+        open = true;
+        if (bigPicture) say("Your portal is ready.");
+      } else if (now.state === "wrong-kind") {
+        open = !localStorage.getItem(TOLD_WRONG_KIND);
+        if (open && bigPicture) {
+          say("This Portal of Power won't work. Games need one for PlayStation, Wii or Wii U.");
+          localStorage.setItem(TOLD_WRONG_KIND, "yes");
+        }
       }
     }
     box.hidden = !open || !!playing || bigPicture;
@@ -138,15 +170,19 @@ function renderCard(say: (words: string) => void): HTMLElement {
     const asks = now.can === "get-ready";
     heading.textContent = asks ? "Omoio found your Portal of Power" : now.state === "ready" ? "Your portal is ready" : now.short;
     words.textContent = portalWords();
+    if (asks && words.textContent === now.text) {
+      words.textContent += " You can also do this later in Settings, under Controllers.";
+    }
     yes.textContent = DOES["get-ready"];
     yes.hidden = !asks;
-    yes.disabled = no.disabled = working;
+    yes.disabled = no.disabled = working !== "";
     no.textContent = asks ? "Not now" : "Close";
   };
 
   yes.onclick = () => void changePortal();
   no.onclick = () => {
     open = false;
+    if (now?.state === "wrong-kind") localStorage.setItem(TOLD_WRONG_KIND, "yes");
     if (now?.can === "get-ready") {
       quiet = true;
       void portalNotNow().catch((err) => console.warn("Couldn't keep Not now:", err));
@@ -161,6 +197,11 @@ function renderCard(say: (words: string) => void): HTMLElement {
 /// Looks for a portal every few seconds, and never while a game runs.
 export function watchForRealPortal(say: (words: string) => void): void {
   document.body.append(renderCard(say));
+  void onPortalSwitching(() => {
+    if (!working) return;
+    working = SWITCHING;
+    changed();
+  });
   const look = () => {
     if (!store.get().playing) void lookForPortal();
   };
