@@ -40,7 +40,7 @@ pub fn in_order<S: Steps>(steps: &mut S) -> Result<S::Started, String> {
 /// The updater hands this run's own arguments on to the next one, so without
 /// it an Omoio opened by a shortcut would start that game again. The
 /// installer passes on everything after its /ARGS, where the updater puts
-/// its extra installer arguments last (tauri-plugin-updater 2.10.1,
+/// its extra installer arguments last (tauri-plugin-updater 2.12.0,
 /// updater.rs, `install_inner`; installer.nsi, `.onInstSuccess`,
 /// tauri-cli-v2.11.4).
 pub const UPDATED: &str = "--updated";

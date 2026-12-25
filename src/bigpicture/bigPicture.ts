@@ -45,7 +45,7 @@ import { firmwareIs, firmwareSays, followFirmware, getFirmware, OPEN_SONY, stopL
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
 import { onePressAtATime } from "../components/settingRow";
-import { onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
+import { missedUpdate, onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import * as friend from "../coop/session";
 import { rawgCredit } from "../components/rawgCredit";
 import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
@@ -671,12 +671,8 @@ function quitGame(): void {
 async function updateOmoio(): Promise<void> {
   closeMenu();
   say(t("Restarting to update…"));
-  try {
-    const blocked = await restartToUpdate();
-    if (blocked) say(blocked);
-  } catch {
-    say(t("Couldn't start the update. Try again, or download it from omoio.app."));
-  }
+  const blocked = await restartToUpdate();
+  if (blocked) say(blocked);
 }
 
 function quitOmoio(): void {
@@ -1799,7 +1795,13 @@ export function renderBigPicture(): HTMLElement {
   // Said once and never over a game. Big Picture doesn't stop for a question
   // about it; the restart waits in the menu.
   let toldOf = "";
+  let toldMissed = false;
   onUpdateChange(() => {
+    const missed = missedUpdate();
+    if (missed && !toldMissed && showing && !store.get().playing) {
+      toldMissed = true;
+      say(t("Omoio {version} wasn't installed. Try again from the menu, or download it from omoio.app.", { version: missed }));
+    }
     const update = readyUpdate();
     if (!update || update.version === toldOf || !showing || store.get().playing) return;
     toldOf = update.version;

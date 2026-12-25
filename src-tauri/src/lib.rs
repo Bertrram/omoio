@@ -39,7 +39,8 @@ mod real_portal;
 mod report;
 mod runs;
 mod saves;
-pub mod session;
+pub mod self_update;
+mod session;
 mod signed;
 mod slow;
 mod sony_pad;
@@ -309,6 +310,9 @@ pub fn run() {
             commands::set_game_language,
             whats_new::whats_new_due,
             whats_new::whats_new_seen,
+            self_update::note_update,
+            self_update::update_starts,
+            self_update::update_missed,
             commands::needs_setup,
             commands::finish_setup,
             commands::pending_updates,

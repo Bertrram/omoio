@@ -1,5 +1,6 @@
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { getSettings, playingGame, restartBlocked } from "../api";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { getSettings, noteUpdate, playingGame, restartBlocked, updateMissed, updateStarts } from "../api";
 import { said, saidIfKnown, t } from "../language";
 import { store } from "../state";
 
@@ -19,6 +20,9 @@ let ready: Update | null = null;
 let looking: Promise<Update | null> | null = null;
 /// "Later" was pressed. It lasts until Omoio next starts.
 let later = false;
+/// The version whose installer was started before this Omoio opened, and that
+/// didn't go in.
+let missed: string | null = null;
 const listeners = new Set<() => void>();
 
 function changed(): void {
@@ -37,6 +41,16 @@ const news = () => saidIfKnown(ready?.body ?? "");
 /// The update downloaded and waiting for a restart, if there is one.
 export function readyUpdate(): Update | null {
   return ready;
+}
+
+export function missedUpdate(): string | null {
+  return missed;
+}
+
+/// Omoio's log is where a player's update that went wrong can be followed.
+/// One that can't be written stops nothing.
+function note(what: string): void {
+  void noteUpdate(what).catch((err) => console.warn("Couldn't log the update:", err));
 }
 
 /// Runs whenever a check starts or ends. The function returned stops it.
@@ -58,7 +72,10 @@ export function lookForUpdate(): Promise<Update | null> {
 
 async function look(): Promise<Update | null> {
   setPhase("checking");
-  const found = await check({ timeout: 30_000 });
+  const found = await check({ timeout: 30_000 }).catch((err: unknown) => {
+    note(`couldn't look for one: ${err}`);
+    throw err;
+  });
   if (!found) {
     // Only possible with an update waiting when the release behind it was
     // taken down, and then it shouldn't be installed either.
@@ -71,33 +88,57 @@ async function look(): Promise<Update | null> {
     return ready;
   }
   setPhase("downloading");
+  note(`${found.version} found, downloading`);
   try {
     await found.download(undefined, { timeout: 15 * 60_000 });
   } catch (err) {
     void found.close();
+    note(`couldn't download ${found.version}: ${err}`);
     throw err;
   }
   void ready?.close();
   ready = found;
+  note(`${found.version} downloaded`);
   return found;
 }
 
 /// Closes Omoio and runs the downloaded installer, which shows its progress
 /// and starts Omoio again when it is done. On Windows the promise never
-/// settles when it works, because Omoio has exited. When it can't be done now
-/// nothing is, and the reason comes back, worded for the player.
+/// settles when it works, because Omoio has exited. When it can't be done
+/// the reason comes back, worded for the player: something is in the way
+/// now, or Windows wouldn't start the installer.
 export async function restartToUpdate(): Promise<string> {
   if (!ready) return "";
-  // The store can be a moment behind a game that is only now starting.
-  if (store.get().playing || (await playingGame())) return t("A game is running. Restart when it has closed.");
-  // The installer ends Omoio at once, whatever it is in the middle of.
-  const blocked = await restartBlocked();
-  if (blocked) return said(blocked);
-  await ready.install();
-  return "";
+  const { version } = ready;
+  note(`restart to ${version} pressed`);
+  try {
+    // The store can be a moment behind a game that is only now starting.
+    if (store.get().playing || (await playingGame())) {
+      note("held back: a game is running");
+      return t("A game is running. Restart when it has closed.");
+    }
+    // The installer ends Omoio at once, whatever it is in the middle of.
+    const blocked = await restartBlocked();
+    if (blocked) {
+      note(`held back: ${blocked}`);
+      return said(blocked);
+    }
+    await updateStarts(version);
+    note(`starting the installer of ${version}`);
+    await ready.install();
+    return "";
+  } catch (err) {
+    note(`the installer of ${version} didn't start: ${err}`);
+    await updateStarts(null).catch(() => undefined);
+    return t("The update couldn't start. Windows or an antivirus program may have stopped it. Try again, or download Omoio from omoio.app.");
+  }
 }
 
-const COULD_NOT_INSTALL = t("Couldn't start the update. Try again, or download it from omoio.app.");
+/// Asks once whether the last update went in.
+async function askMissed(): Promise<void> {
+  missed = await updateMissed().catch(() => null);
+  if (missed) changed();
+}
 
 /// A quiet card in the corner once an update has downloaded. Hidden while a
 /// game runs and in Big Picture, and by the stylesheet while a sheet or an
@@ -111,8 +152,8 @@ function renderPrompt(): HTMLElement {
     <div class="omoio-update-h"></div>
     <div class="omoio-update-p"></div>
     <div class="sheet-actions">
-      <button class="btn solid">${t("Restart to update")}</button>
-      <button class="btn ghost">${t("Later")}</button>
+      <button class="btn solid"></button>
+      <button class="btn ghost"></button>
     </div>
   `;
   const heading = box.querySelector<HTMLElement>(".omoio-update-h")!;
@@ -122,29 +163,35 @@ function renderPrompt(): HTMLElement {
   let showing = "";
   const refresh = () => {
     const { playing, bigPicture } = store.get();
-    box.hidden = !ready || later || !!playing || bigPicture;
-    if (ready && ready.version !== showing) {
-      showing = ready.version;
-      heading.textContent = t("Omoio {version} is ready", { version: ready.version });
-      notes.textContent = news();
-    }
+    box.hidden = !(missed || (ready && !later)) || !!playing || bigPicture;
+    // An update that didn't go in is told first and stays until it is
+    // closed: the same update is soon ready again, and its button would
+    // otherwise come up under the pointer.
+    const now = missed ? `missed ${missed}` : (ready?.version ?? "");
+    if (now === showing) return;
+    showing = now;
+    box.classList.toggle("missed", Boolean(missed));
+    heading.textContent = missed ? t("Omoio {version} wasn't installed", { version: missed }) : t("Omoio {version} is ready", { version: ready?.version ?? "" });
+    notes.textContent = missed ? t("Windows or an antivirus program may have stopped it. Try again, or download Omoio from omoio.app.") : news();
+    restart.textContent = missed ? t("Open omoio.app") : t("Restart to update");
+    dismiss.textContent = missed ? t("Close") : t("Later");
   };
 
   restart.onclick = async () => {
+    if (missed) return void openUrl("https://omoio.app/");
     restart.disabled = dismiss.disabled = true;
     restart.textContent = t("Restarting…");
-    try {
-      notes.textContent = (await restartToUpdate()) || news();
-    } catch (err) {
-      console.warn("Couldn't install the update:", err);
-      notes.textContent = COULD_NOT_INSTALL;
-    }
+    const why = await restartToUpdate();
+    notes.textContent = why || news();
+    // All of it is worth reading, where the news is cut to three lines.
+    box.classList.toggle("missed", why !== "");
     restart.disabled = dismiss.disabled = false;
     restart.textContent = t("Restart to update");
     refresh();
   };
   dismiss.onclick = () => {
-    later = true;
+    if (missed) missed = null;
+    else later = true;
     refresh();
   };
 
@@ -158,6 +205,7 @@ function renderPrompt(): HTMLElement {
 /// something to tell anyone about.
 export function startUpdateChecks(): void {
   document.body.appendChild(renderPrompt());
+  void askMissed();
   // Read each time, so switching it off counts from the next look. Settings
   // that can't be read mean no look.
   const quietly = async () => {
@@ -206,14 +254,8 @@ export function updateControls(): HTMLElement[] {
     if (ready) {
       button.disabled = true;
       status.textContent = t("Restarting…");
-      try {
-        answer = await restartToUpdate();
-        failed = answer !== "";
-      } catch (err) {
-        console.warn("Couldn't install the update:", err);
-        answer = COULD_NOT_INSTALL;
-        failed = true;
-      }
+      answer = await restartToUpdate();
+      failed = answer !== "";
     } else {
       try {
         if (!(await lookForUpdate())) answer = t("Up to date");

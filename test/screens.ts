@@ -12,6 +12,7 @@ import { renderDetail } from "../src/components/detail";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
+import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
 import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPadStep } from "../src/components/padStep";
@@ -446,6 +447,44 @@ test("A low window keeps the reason and Choose in sight", async () => {
   const [rows, open] = [at(".import-help"), at(".pick:has(:checked)")];
   check(open.top >= rows.top - 1 && open.bottom <= rows.bottom + 1, "and the open row");
   low.remove();
+});
+
+test("An update that didn't go in is told, and one Windows refuses says so with a way round", async () => {
+  const kept: (string | null)[] = [];
+  const noted: string[] = [];
+  answer("update_missed", () => "9.9.9");
+  answer("update_starts", ({ version }) => void kept.push(version));
+  answer("note_update", ({ what }) => void noted.push(what));
+  answer("get_settings", () => ({ auto_update: false }));
+  answer("playing_game", () => null);
+  answer("restart_blocked", () => null);
+  answer("plugin:updater|check", () => ({ rid: 1, currentVersion: "9.9.8", version: "9.9.9", body: "", rawJson: {} }));
+  answer("plugin:updater|download", () => 2);
+  answer("plugin:updater|install", () => {
+    throw "An Application Control policy has blocked this file. (os error 4551)";
+  });
+
+  startUpdateChecks();
+  const card = document.querySelector<HTMLElement>(".omoio-update")!;
+  await until(() => !card.hidden, "the card about the missed update");
+  check(card.textContent!.includes("9.9.9 wasn't installed") && card.textContent!.includes("omoio.app"), "it says what didn't happen and the way round");
+
+  const settings = onScreen(document.createElement("div"));
+  settings.append(...updateControls());
+  buttonSaying("Check for updates", settings).click();
+  await until(() => settings.textContent!.includes("9.9.9 is ready"), "the update");
+  check(card.textContent!.includes("wasn't installed"), "the button under the pointer changed");
+  buttonSaying("Close", card).click();
+  check(!card.hidden && card.textContent!.includes("9.9.9 is ready"), "the same update is offered again");
+
+  buttonSaying("Restart to update", card).click();
+  await until(() => card.textContent!.includes("may have stopped it"), "why it didn't start");
+  check(kept.join() === "9.9.9,", `it is remembered, then forgotten: ${kept}`);
+  check(noted.some((line) => line.includes("os error 4551")) && noted.some((line) => line.includes("downloaded")), `the log has the steps: ${noted}`);
+  check(!buttonSaying("Restart to update", card).disabled, "it can be tried again");
+  buttonSaying("Later", card).click();
+  check(card.hidden === true, "Later puts it away");
+  card.remove();
 });
 
 test("An update that went in says so, beside the games it came with", async () => {

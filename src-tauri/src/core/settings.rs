@@ -60,6 +60,10 @@ pub struct Settings {
     /// The version whose news the player was last shown (whats_new.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen_version: Option<String>,
+    /// The version whose installer was started last, until the next start has
+    /// seen whether it went in (self_update.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updating_to: Option<String>,
     /// Set once Omoio has sized RPCS3's picture for this machine. It happens
     /// once, so a scale the user picks afterwards is never put back. Kept
     /// from before each emulator was sized on its own, so RPCS3 is not sized
@@ -232,6 +236,7 @@ impl Default for Settings {
             set_up: false,
             window: None,
             seen_version: None,
+            updating_to: None,
             tuned: false,
             tuned_scale: None,
             tuned_for: Vec::new(),
@@ -382,6 +387,7 @@ mod tests {
             set_up: true,
             window: Some(WindowPlace { x: -1700, y: 100, width: 1280, height: 820, maximized: true }),
             seen_version: Some("0.5.0".to_string()),
+            updating_to: Some("0.6.1".to_string()),
             tuned: true,
             tuned_scale: Some(200),
             tuned_for: vec!["Dolphin".to_string()],
@@ -420,6 +426,7 @@ mod tests {
         assert_eq!(loaded.window, settings.window);
         assert_eq!(loaded.big_picture_text, "larger");
         assert_eq!(loaded.seen_version.as_deref(), Some("0.5.0"));
+        assert_eq!(loaded.updating_to.as_deref(), Some("0.6.1"));
         assert!(loaded.show_fps);
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
         assert!(loaded.hide_menu_from_capture);

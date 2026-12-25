@@ -2359,6 +2359,7 @@ body:has(.omoio-update:not(.real-portal, [hidden])) .real-portal {
   display: none;
 }
 /* All of it is worth reading before the answer. */
+.omoio-update.missed .omoio-update-p,
 .real-portal .omoio-update-p {
   display: block;
 }

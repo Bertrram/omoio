@@ -318,6 +318,21 @@ export function restartBlocked(): Promise<string | null> {
   return invoke("restart_blocked");
 }
 
+/// Writes a step of Omoio's own update in its log.
+export function noteUpdate(what: string): Promise<void> {
+  return invoke("note_update", { what });
+}
+
+/// The version whose installer is about to start, or null when it didn't.
+export function updateStarts(version: string | null): Promise<void> {
+  return invoke("update_starts", { version });
+}
+
+/// The version an installer was started for that didn't go in, told once.
+export function updateMissed(): Promise<string | null> {
+  return invoke("update_missed");
+}
+
 export function playingGame(): Promise<Playing | null> {
   return invoke("playing_game");
 }
