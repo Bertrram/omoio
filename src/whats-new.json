@@ -6,8 +6,8 @@
     "Changing figures quickly no longer puts one figure's progress in another's file.",
     "The home button opens the portal menu more reliably, and a controller on its own plays as player 1.",
     "A crash that closed Cemu as a Wii U game started should be gone.",
-    "Lines across the cutscenes of Spyro's Adventure, Giants and Trap Team on the Wii should be gone on NVIDIA and Intel graphics cards.",
-    "Leave a game mode with one press, or play normally for a while and go back to it.",
+    "Lines across the cutscenes of Spyro's Adventure, Giants and Trap Team on the Wii should be gone on NVIDIA and Intel graphics cards with more than 3 GB of memory.",
+    "Leave a game mode from its own page and pause it or end it, or play normally for a while and go back to it.",
     "Shutting down Windows during a game keeps your play time and a copy of your saves.",
     "A deleted figure leaves a copy in your figures folder, under Backups.",
     "A disc image made to do harm could write files outside Omoio's folder when figure pictures were read from it. That is fixed."
