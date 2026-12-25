@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Play Skylanders on PC without a portal · Omoio</title>
+  <meta name="description" content="Play Skylanders on a Windows PC without a portal or figures. Which version of each game to use, what was tried, how to play with a friend online, and what isn't working.">
+  <link rel="canonical" href="https://omoio.app/skylanders">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#fbfcff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0f1c" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Omoio">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://omoio.app/skylanders">
+  <meta property="og:title" content="Play Skylanders on PC without a portal">
+  <meta property="og:description" content="Play Skylanders on a Windows PC without a portal or figures. Which version of each game to use, what was tried, how to play with a friend online, and what isn't working.">
+  <meta property="og:image" content="https://omoio.app/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css?v=7">
+  <script src="/site.js?v=5" defer></script>
+  <!-- Says only what the page says: the questions mirror the Questions section, and the version is the one under the Download button. Change them together. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Omoio",
+            "item": "https://omoio.app/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Play Skylanders on PC",
+            "item": "https://omoio.app/skylanders"
+          }
+        ]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://omoio.app/#app",
+        "name": "Omoio",
+        "url": "https://omoio.app/",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Windows (64-bit)",
+        "softwareVersion": "0.5.1",
+        "dateModified": "2026-12-25",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "downloadUrl": "https://github.com/Bertrram/omoio/releases/latest"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "RPCS3, Cemu and Dolphin can put figures on too. What does Omoio add?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Each of them has a window for it. Omoio puts it in a menu over the game that you use with your controller, with a search, favourites and saved swaps. It also adds playing with a friend, each Skylander's level and upgrades, game modes and copies of your saves. The games don't run faster, since the emulators still do the emulation."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use my own portal?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "There is a setting for it, but we haven't tested it with a real portal yet. In the game's settings, set Portal to My own portal. It has to be a portal for PlayStation, Wii or Wii U, since an Xbox portal won't work, and it needs the WinUSB driver, which you install yourself. The portal menu is off while you use it."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use figure files I already have?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Add figures, in Settings, takes .sky, .bin, .dump and .dmp files."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do Senseis and Creation Crystals work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "On Wii U they do. A Sensei and new Creation Crystals were tried in October 2026, and an Imaginator made in a crystal stayed on it. Imaginators checks for a factory signature that figures made in an emulator don't have. Omoio switches on Cemu's Signature Patch, a community pack that takes the check away, and you can switch it off. On PS3 they don't work."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can Omoio run the Xbox 360 versions?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. It runs the PS3, Wii U and Wii versions. The 3DS and Switch versions don't work with the portal menu either."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can two people play on one PC?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Plug both controllers in before you press Play, or set one player to Keyboard and mouse. Then open the portal menu and put a second figure on for player 2. Giants on Wii U is for one player for now."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Omoio come with the games?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. You bring dumps of games you own. Omoio doesn't include games, download them or help you find them."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Omoio, home">
+      <svg viewBox="0 0 256 256" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+        <path d="M69,40 H54 A22,22 0 0 0 32,62 V194 A22,22 0 0 0 54,216 H69 Z"/>
+        <path d="M76.0,58.0 A26.0,26.0 0 0 1 102.0,32.0 L203.0,32.0 A25.0,25.0 0 0 1 228.0,57.0 L228.0,72.0 A10.0,10.0 0 0 1 218.0,82.0 L218.0,82.0 A10.0,10.0 0 0 0 208.0,92.0 L208.0,108.0 A10.0,10.0 0 0 0 218.0,118.0 L218.0,118.0 A10.0,10.0 0 0 1 228.0,128.0 L228.0,128.0 A10.0,10.0 0 0 1 218.0,138.0 L218.0,138.0 A10.0,10.0 0 0 0 208.0,148.0 L208.0,164.0 A10.0,10.0 0 0 0 218.0,174.0 L218.0,174.0 A10.0,10.0 0 0 1 228.0,184.0 L228.0,199.0 A25.0,25.0 0 0 1 203.0,224.0 L102.0,224.0 A26.0,26.0 0 0 1 76.0,198.0 L76.0,58.0 Z M112.0,105.9 A16.0,16.0 0 0 1 136.9,92.6 L170.0,114.7 A16.0,16.0 0 0 1 170.0,141.3 L136.9,163.4 A16.0,16.0 0 0 1 112.0,150.1 L112.0,105.9 Z"/>
+      </svg>
+      <span>Omoio</span>
+    </a>
+    <nav class="top-nav" aria-label="Main">
+      <a class="top-link" href="#friend">Play with a friend</a>
+      <a class="top-link" href="/skylanders" aria-current="page">Skylanders</a>
+      <a class="top-link" href="/#guide">Setup guide</a>
+      <a class="top-link" href="#questions">Questions</a>
+      <a class="top-link" href="https://discord.gg/ghnAm5CbdP">Discord</a>
+      <a class="top-link" href="https://github.com/Bertrram/omoio">GitHub<svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3"/><path d="M9.5 3.5h3v3"/><path d="m12.5 3.5-5 5"/></svg></a>
+      <a class="top-link" href="https://ko-fi.com/omoio">Support</a>
+    </nav>
+    <a class="pill small" href="https://github.com/Bertrram/omoio/releases/latest" data-download>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      Download
+    </a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <h1>Play Skylanders on PC</h1>
+        <p class="lede">Omoio is a free app for Windows that runs the PS3, Wii U and Wii versions of the six Skylanders games you own. You don't need a portal or the figures: a menu over the game puts them on.</p>
+        <a class="pill" href="https://github.com/Bertrram/omoio/releases/latest" data-download>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          Download for Windows
+        </a>
+        <!-- The newest version, written here at each release, and in the data above. site.js brings this line up to date in between. -->
+        <p id="download-meta" class="meta">Version 0.5.1 · 25 December 2026 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.5.1">What's new</a></p>
+        <p class="note">The installer isn't signed yet, so Windows may warn you. <a href="/#windows-warning">The steps are here</a>.</p>
+        <p id="elsewhere" class="note" hidden>Omoio runs on Windows only, so download it on a Windows PC.</p>
+      </div>
+    </section>
+
+    <section class="wrap versions" id="versions" aria-labelledby="versions-title">
+      <h2 id="versions-title">Which version of each game to play</h2>
+      <p>Each of the six games has a version that works with the portal menu. If you own it for more than one console, start with the one listed here.</p>
+      <table>
+        <thead>
+          <tr><th scope="col">Game</th><th scope="col">Play this version</th><th scope="col">The others</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Spyro's Adventure</th>
+            <td><strong>Wii</strong>Played with the portal menu, and as both host and friend, in December 2026. Rated Perfect in Dolphin.</td>
+            <td>PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested.</td>
+          </tr>
+          <tr>
+            <th scope="row">Giants</th>
+            <td><strong>PS3</strong>Played with the portal menu, and as both host and friend, in December 2026. Rated Playable in RPCS3. Some players get stuck. <a href="#giants">What to do</a>.</td>
+            <td>Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.</td>
+          </tr>
+          <tr>
+            <th scope="row">SWAP Force</th>
+            <td><strong>Wii U or PS3</strong>Both played with the portal menu. On Wii U also as both host and friend, and in duels, in December 2026.</td>
+            <td>Wii: no menu yet.</td>
+          </tr>
+          <tr>
+            <th scope="row">Trap Team</th>
+            <td><strong>Wii U</strong>Played with the portal menu and its villains in October 2026. Player 2 may not work. <a href="#trap-team">What to try</a>.</td>
+            <td>PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet.</td>
+          </tr>
+          <tr>
+            <th scope="row">SuperChargers</th>
+            <td><strong>Wii U</strong>Played with the portal menu in October 2026. Rated Perfect in Cemu.</td>
+            <td>PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet.</td>
+          </tr>
+          <tr>
+            <th scope="row">Imaginators</th>
+            <td><strong>Wii U</strong>Played with the portal menu, a Sensei and new Creation Crystals in October 2026. If it crashes as it starts, <a href="#wiiu-crash">what to do</a>.</td>
+            <td>PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="caption">Played means that version was played in Omoio, not that its whole story was finished. Ratings come from the emulators' own compatibility lists. Checked 25 December 2026.</p>
+    </section>
+
+    <section class="wrap media" id="portal" aria-labelledby="portal-title">
+      <div class="media-text">
+        <h2 id="portal-title">No portal needed</h2>
+        <p>Press your controller's home button, or Insert or Tab on the keyboard, and the portal menu opens over the game. Pick a figure, trap, vehicle or crystal and it goes on. Each figure is kept as a file, so it keeps the level and gold it earns.</p>
+        <p>In SWAP Force you can mix tops and bottoms. In Trap Team you see which villains you've caught, and since 0.5.1 the ones from a game mode should count too. In Imaginators on Wii U you can make Senseis and Creation Crystals.</p>
+        <p class="media-note">The figures' pictures come from your own copy of the game. Omoio doesn't come with them.</p>
+      </div>
+      <div class="shot"><picture>
+              <source media="(max-width: 760px)" type="image/avif" srcset="shots/special-editions-phone.avif" width="720" height="534">
+              <source media="(max-width: 760px)" srcset="shots/special-editions-phone.webp" width="720" height="534">
+              <source type="image/avif" srcset="shots/special-editions-800.avif 800w, shots/special-editions-1600.avif 1484w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/special-editions-1600.webp" srcset="shots/special-editions-800.webp 800w, shots/special-editions-1600.webp 1484w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1484" height="924" loading="lazy" alt="The Special editions tab in the portal menu, with Jolly Bumble Blast, Snowderdash, Halloween Fright Rider and the Legendary Skylanders">
+            </picture></div>
+    </section>
+
+    <section class="wrap feature" id="friend" aria-labelledby="friend-title">
+      <div class="feature-head">
+        <h2 id="friend-title">Play with a friend online <span class="beta">Beta</span></h2>
+        <p>The game runs on your PC. Your friend sees and hears it on theirs and plays with their own controller, or keyboard and mouse.</p>
+        <p>All six games are for two players, so your friend can be player 2. Giants on Wii U is the exception, with one player for now. Start with SWAP Force on Wii U or Spyro's Adventure on Wii. We haven't tried Trap Team, SuperChargers or Imaginators with a friend yet, and in Trap Team player 2 may not work, so choose Take turns there.</p>
+      </div>
+      <figure>
+        <div class="windows">
+          <div class="window">
+            <picture>
+              <source type="image/avif" srcset="shots/friend-host.avif">
+              <img src="shots/friend-host.webp" width="960" height="524" loading="lazy" alt="Skylanders Spyro's Adventure on your PC, with Wrecking Ball as player 1 and Stealth Elf as player 2">
+            </picture>
+            <span class="window-label">Your PC</span>
+          </div>
+          <div class="window">
+            <picture>
+              <source type="image/avif" srcset="shots/friend-guest.avif">
+              <img src="shots/friend-guest.webp" width="960" height="524" loading="lazy" alt="The same moment of the game on your friend's PC">
+            </picture>
+            <span class="window-label">Your friend's PC</span>
+          </div>
+        </div>
+      </figure>
+      <div class="plan-columns">
+        <div>
+          <h3>The steps</h3>
+          <ol class="steps">
+            <li>Open the game's page, choose Play with a friend and send your friend the code.</li>
+            <li>Your friend chooses Join a friend in their Omoio and types it.</li>
+            <li>Say yes when Omoio asks, and start the game.</li>
+          </ol>
+        </div>
+        <div>
+          <h3>Who needs what</h3>
+          <p>You both need a Windows PC with Omoio 0.5.0 or newer. Only you need the game and the emulator. There are no accounts.</p>
+          <p>For a PS3 game you also need a driver, ViGEmBus. Omoio gets it from its makers when you press the button, and Windows asks for permission. Its makers stopped updating it in 2023. Your friend doesn't need it, and Wii U and Wii games don't either.</p>
+          <p>On Wii U, when you play as two players, your friend can bring their own Skylanders, and what they earn goes home with them. On PS3 and Wii you put on the figures for both.</p>
+        </div>
+        <div>
+          <h3>What is beta</h3>
+          <p>All of it. It has been played as two players and taking turns in SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3, with two copies of Omoio on one PC. We tested the connection over the internet with a test picture, but haven't played a whole game between two homes ourselves. Try yours before you plan an evening around it.</p>
+          <p>A friend's own Skylanders and duels have been tried in SWAP Force on Wii U. Duels are only in that game.</p>
+        </div>
+      </div>
+      <p class="caption">You and your friend see each other's internet address, so only play with someone you know. <a href="/privacy#friend">What is shared, and with whom</a>.</p>
+    </section>
+
+    <section class="wrap plan" id="need" aria-labelledby="need-title">
+      <h2 id="need-title">What you need</h2>
+      <div class="plan-columns">
+        <div>
+          <h3>A PC and a controller</h3>
+          <p>64-bit Windows, and an Xbox, PS5, PS4 or Switch Pro controller, or a keyboard and mouse. Omoio installs the emulators.</p>
+        </div>
+        <div>
+          <h3>A dump of a game you own</h3>
+          <p>Which files work for <a href="/#ps3-files">PS3</a>, <a href="/#wii-u-files">Wii U</a> and <a href="/#wii-files">Wii</a>. A Wii U disc image also needs your own keys file.</p>
+        </div>
+        <div>
+          <h3>For PS3, Sony's firmware</h3>
+          <p>It's free. Omoio opens Sony's page, and you pick the file you downloaded there.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap plan" id="problems" aria-labelledby="problems-title">
+      <h2 id="problems-title">What isn't working, and what to do instead</h2>
+      <p>Known faults in the versions above, and in playing with a friend.</p>
+      <dl class="modes">
+        <div id="giants"><dt>Giants on PS3: some players get stuck</dt><dd>It happens after a level or after changing figures, and the cause isn't known yet. Close the game and start it again. If your save won't load, put back an older copy under Saved games on the game's page. The report from Save a report, under Logs in Settings, helps find the cause. (<a href="https://github.com/Bertrram/omoio/issues/42">Issue 42</a>)</dd></div>
+        <div id="trap-team"><dt>Trap Team on Wii U: player 2 may not work</dt><dd>A player reported it. In the game's settings, try Player 1 and then Player 2 under Who has the GamePad, with both controllers on before you press Play. (<a href="https://github.com/Bertrram/omoio/issues/25">Issue 25</a>)</dd></div>
+        <div id="wiiu-crash"><dt>A Wii U game that crashes as it starts</dt><dd>Players reported that Cemu closed as a game started. 0.5.1 has a new build of Cemu, and the crash should be gone, but we couldn't make it happen on our own PC to check. If a game still crashes, choose Switch to the official Cemu, under Emulators in Settings. Your saves stay. The portal menu is slower there, Trap Team's portal is silent, Imaginators lacks its Mystery Chests and last two level pieces, and you can't play Wii U games with a friend. (<a href="https://github.com/Bertrram/omoio/issues/43">Issue 43</a>)</dd></div>
+        <div id="giants-wiiu"><dt>Giants on Wii U: one player for now</dt><dd>It closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but nobody has tried it yet. Two can play the PS3 version.</dd></div>
+        <div id="cutscene-lines"><dt>Lines across the cutscenes on Wii</dt><dd>In Spyro's Adventure, Giants and Trap Team they should be gone with 0.5.1 on NVIDIA and Intel graphics cards with more than 3 GB of memory. If you still see them, turn on Manual texture sampling in the game's settings. It can cost some speed.</dd></div>
+        <div><dt>A friend's controller that isn't found in a PS3 game</dt><dd>In 0.5.0 this could happen when your own Xbox controller was on. 0.5.1 should find it.</dd></div>
+        <div><dt>A friend who can't connect</dt><dd>Some home networks block it. Try with your friend as the host, or on another network.</dd></div>
+      </dl>
+      <p>Something else? Tell us on <a href="https://discord.gg/ghnAm5CbdP">Discord</a> or <a href="https://github.com/Bertrram/omoio/issues">GitHub</a>.</p>
+    </section>
+
+    <section class="wrap questions" id="questions" aria-labelledby="questions-title">
+      <h2 id="questions-title">Questions</h2>
+      <div class="question-list">
+        <details>
+          <summary>RPCS3, Cemu and Dolphin can put figures on too. What does Omoio add?</summary>
+          <p>Each of them has a window for it. Omoio puts it in a menu over the game that you use with your controller, with a search, favourites and saved swaps. It also adds playing with a friend, each Skylander's level and upgrades, game modes and copies of your saves. The games don't run faster, since the emulators still do the emulation.</p>
+        </details>
+        <details>
+          <summary>Can I use my own portal?</summary>
+          <p>There is a setting for it, but we haven't tested it with a real portal yet. In the game's settings, set Portal to My own portal. It has to be a portal for PlayStation, Wii or Wii U, since an Xbox portal won't work, and it needs the WinUSB driver, which you install yourself. The portal menu is off while you use it.</p>
+        </details>
+        <details>
+          <summary>Can I use figure files I already have?</summary>
+          <p>Yes. Add figures, in Settings, takes .sky, .bin, .dump and .dmp files.</p>
+        </details>
+        <details>
+          <summary>Do Senseis and Creation Crystals work?</summary>
+          <p>On Wii U they do. A Sensei and new Creation Crystals were tried in October 2026, and an Imaginator made in a crystal stayed on it. Imaginators checks for a factory signature that figures made in an emulator don't have. Omoio switches on Cemu's Signature Patch, a community pack that takes the check away, and you can switch it off. On PS3 they don't work.</p>
+        </details>
+        <details>
+          <summary>Can Omoio run the Xbox 360 versions?</summary>
+          <p>No. It runs the PS3, Wii U and Wii versions. The 3DS and Switch versions don't work with the portal menu either.</p>
+        </details>
+        <details>
+          <summary>Can two people play on one PC?</summary>
+          <p>Yes. Plug both controllers in before you press Play, or set one player to Keyboard and mouse. Then open the portal menu and put a second figure on for player 2. Giants on Wii U is for one player for now.</p>
+        </details>
+        <details>
+          <summary>Does Omoio come with the games?</summary>
+          <p>No. You bring dumps of games you own. Omoio doesn't include games, download them or help you find them.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-columns">
+      <div>
+        <h2>Omoio</h2>
+        <a href="https://github.com/Bertrram/omoio/releases/latest" data-download>Download</a>
+        <a href="/#guide">Setup guide</a>
+        <a href="https://github.com/Bertrram/omoio/releases">Release notes</a>
+        <a href="/privacy">Privacy</a>
+      </div>
+      <div>
+        <h2>Community</h2>
+        <a href="https://discord.gg/ghnAm5CbdP">Discord</a>
+        <a href="https://www.youtube.com/@OmoioApp">YouTube</a>
+        <a href="https://www.tiktok.com/@omoioapp">TikTok</a>
+        <a href="https://www.instagram.com/omoioapp">Instagram</a>
+        <a href="https://ko-fi.com/omoio">Ko-fi</a>
+      </div>
+      <div>
+        <h2>Help</h2>
+        <a href="/#questions">Questions</a>
+        <a href="/skylanders#friend">Play with a friend</a>
+        <a href="/skylanders">Play Skylanders on PC</a>
+        <a href="/#plan">The plan</a>
+        <a href="https://github.com/Bertrram/omoio/issues">Report a problem</a>
+        <a href="https://github.com/Bertrram/omoio">Source code</a>
+        <a href="mailto:hello@omoio.app">hello@omoio.app</a>
+      </div>
+    </div>
+    <p class="small">Omoio doesn't come with games. You bring dumps of games you own. RPCS3, Cemu, Dolphin and Azahar are separate projects, and the credit for the emulation is theirs. Omoio's build of Cemu mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. <a href="https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc">Its source</a> is under Cemu's licence, the MPL 2.0. Covers in the pictures and videos come from <a href="https://rawg.io">RAWG</a>. PlayStation, Wii U, Wii, GameCube, Nintendo 3DS, Skylanders, Disney Infinity and LEGO Dimensions are trademarks of their owners, and Omoio has no connection with Sony, Nintendo, Activision, Disney, the LEGO Group or Warner Bros.</p>
+  </footer>
+
+  <dialog id="thanks" class="thanks" aria-labelledby="thanks-title">
+    <img class="thanks-icon" src="/favicon.svg" width="56" height="56" alt="">
+    <h2 id="thanks-title">Thanks for downloading Omoio</h2>
+    <p>Your download is starting. The installer isn't signed yet, so Edge may hold it back: open the three dots beside it, then choose Keep, Show more and Keep anyway. When you open it and Windows warns you, click More info, then Run anyway.</p>
+    <p>Omoio is free and made by one person. If it saves you some setup, a tip helps keep it going.</p>
+    <div class="thanks-actions">
+      <a class="pill" href="https://ko-fi.com/omoio">Tip on Ko-fi</a>
+      <button class="pill quiet thanks-close" type="button">Close</button>
+    </div>
+  </dialog>
+</body>
+</html>

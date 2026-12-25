@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Omoio, a PS3, Wii U, Wii, GameCube and 3DS game library for Windows</title>
-  <meta name="description" content="Omoio is a free, open source game library for Windows. Import the PS3, Wii U, Wii, GameCube and 3DS games you own, press Play, and Omoio sets up RPCS3, Cemu, Dolphin or Azahar for you.">
+  <meta name="description" content="Omoio is a free, open source game library for Windows. It sets up RPCS3, Cemu, Dolphin and Azahar for the games you own, puts Skylanders on the portal without a real one, and lets a friend play along online, in beta.">
   <link rel="canonical" href="https://omoio.app/">
   <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1">
   <meta name="google-site-verification" content="vd4eQMuJyU7vQHpTL636yFZLnwXrCZ_J63c_Kb-SmrY">
@@ -30,9 +30,9 @@
   <link rel="manifest" href="/site.webmanifest">
   <!-- Cloudflare tells browsers to keep files for hours, so a changed stylesheet
        or script gets a new ?v= here or visitors see the old one. -->
-  <link rel="stylesheet" href="styles.css?v=5">
-  <script src="site.js?v=3" defer></script>
-  <!-- What search engines and AI tools read about the app. The questions mirror the Questions section; change both together. -->
+  <link rel="stylesheet" href="styles.css?v=7">
+  <script src="site.js?v=5" defer></script>
+  <!-- What search engines read about the app. It says only what the page says: the questions mirror the Questions section, and the version is the one under the Download button. Change them together. -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -53,6 +53,9 @@
         "applicationCategory": "GameApplication",
         "applicationSubCategory": "Game library and emulator launcher",
         "operatingSystem": "Windows (64-bit)",
+        "softwareVersion": "0.5.1",
+        "dateModified": "2026-12-25",
+        "releaseNotes": "https://github.com/Bertrram/omoio/releases/tag/v0.5.1",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -65,25 +68,18 @@
         "screenshot": "https://omoio.app/poster.jpg?v=0501",
         "featureList": [
           "One library for PS3, Wii U, Wii, GameCube and 3DS games",
-          "Installs and updates RPCS3, Cemu, Dolphin and Azahar: RPCS3, Dolphin and Azahar as their official builds, Cemu as Omoio's own build of Cemu 2.6 with a portal server and Trap Team's portal speaker",
-          "One controller layout for every emulator, for up to four players (one on 3DS)",
-          "Keyboard and mouse for any player, on every system, with every key changeable",
-          "Big Picture mode for a TV and a controller",
-          "Community packs: RPCS3 patches, Cemu graphic packs, and the patches and cheat codes that come with Dolphin",
-          "Save backups for PS3, Wii U, Wii, GameCube and 3DS games, made after you play",
-          "PS3 game updates",
-          "A Skylanders portal menu for Spyro's Adventure, Giants, SWAP Force, Trap Team, SuperChargers and Imaginators, through the emulator's own portal server on PS3 and Wii U",
-          "An Infinity Base menu for Disney Infinity and a Toy Pad menu for LEGO Dimensions on PS3, where you can name your own tags and figures",
-          "Play time for every game, and when it was last played",
-          "PS3 trophies, unlocked and locked",
-          "A Skylanders overview with each figure's level, gold, time played and upgrades",
-          "Automatic updates that can be switched off, for Omoio and for the emulators",
+          "Installs RPCS3, Cemu, Dolphin and Azahar and keeps them updated",
+          "A portal menu for Skylanders games, so no real portal is needed",
+          "An Infinity Base menu for Disney Infinity and a Toy Pad menu for LEGO Dimensions on PS3",
           "Playing with a friend over the internet, in beta, for PS3, Wii U and Wii games",
-          "In Skylanders games on Wii U, a friend's own figures, and duels in SWAP Force",
-          "Special editions, saved swaps, favourites and a search in the Skylanders portal menu",
+          "One controller layout for PS3, Wii U, Wii and 3DS games, for up to four players (one on 3DS), or keyboard and mouse",
+          "A copy of a game's saves after you play it",
+          "Each Skylander's level, gold, time played and upgrades",
           "Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One element and Daily three",
-          "One game language for PS3, Wii U, Wii and GameCube",
-          "Logs that say when a game ended unexpectedly, with what the emulator and Windows reported"
+          "PS3 trophies, the ones you have and the ones you don't",
+          "Play time for every game",
+          "Big Picture for a TV and a controller",
+          "Patches and graphic packs from RPCS3's and Cemu's communities, and the ones that come with Dolphin"
         ],
         "sameAs": [
           "https://github.com/Bertrram/omoio",
@@ -121,7 +117,7 @@
             "name": "Is Omoio an emulator?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. Omoio is the library and launcher around the emulators. It installs RPCS3 for PS3 games, Cemu for Wii U games, Dolphin for Wii and GameCube games and Azahar for 3DS games. It starts them for you, and they do the emulation. RPCS3, Dolphin and Azahar are their official builds, and Cemu is Omoio's own build of Cemu 2.6, which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. RPCS3 is kept up to date, and Cemu, Dolphin and Azahar are updated to the newest version Omoio has tested."
+              "text": "No. Omoio is the library and launcher around the emulators. It installs RPCS3 for PS3 games, Cemu for Wii U games, Dolphin for Wii and GameCube games and Azahar for 3DS games. It starts them for you, and they do the emulation. RPCS3, Dolphin and Azahar are their official builds. Cemu is Omoio's own build of Cemu 2.6, which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. Its source is on GitHub. You can switch to the official Cemu under Emulators in Settings, and your saves stay. The portal menu is slower there, and playing Wii U games with a friend needs Omoio's build."
             }
           },
           {
@@ -145,7 +141,7 @@
             "name": "What does it run on?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "64-bit Windows. PS3 games run through RPCS3, Wii U games through Cemu, Wii and GameCube games through Dolphin, and 3DS games through Azahar. More systems are planned. How well a game runs depends on the emulator and your PC."
+              "text": "64-bit Windows. It doesn't run on Mac or Linux, and that includes the Steam Deck's own system. How well a game runs depends on the emulator and your PC. More consoles are planned."
             }
           },
           {
@@ -153,7 +149,7 @@
             "name": "Can I use my controller?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable."
+              "text": "Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A GameCube game keeps Dolphin's own layout, and a 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable."
             }
           },
           {
@@ -161,7 +157,7 @@
             "name": "How do two people play?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. A player reported that the second player doesn't work in Trap Team on Wii U, and that isn't fixed yet. Another choice for Who has the GamePad, in the game's settings, may help."
+              "text": "On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings. In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. Giants on Wii U is for one player for now. Player 2 may not work in Trap Team on Wii U. In Trap Team's settings, try Player 1 and then Player 2 under Who has the GamePad."
             }
           },
           {
@@ -169,7 +165,7 @@
             "name": "Can I play online with a friend?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play."
+              "text": "Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller, or keyboard and mouse. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play."
             }
           },
           {
@@ -177,7 +173,7 @@
             "name": "Is it safe to play with a friend?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Only let in someone you know. A code works for one friend, and nobody gets in before you say yes. Your PCs connect straight to each other, so you see each other's internet address. Your friend sees the game's window and hears the emulator, not the rest of your screen. The picture, sound and controller presses are encrypted on the way. A short code goes through a small server of ours, which can't read what the two PCs say and forgets the code within about 10 minutes. A long code doesn't use it."
+              "text": "Only let in someone you know. A code works for one friend, and nobody gets in before you say yes. Your PCs connect straight to each other, so you see each other's internet address. Your friend sees the game's window and hears the emulator, not the rest of your screen. The picture, sound and controller presses are encrypted on the way. A short code goes through a small server of ours, which can't read what the two PCs say and forgets the code within about 10 minutes. A long code doesn't use it. The privacy page has the rest."
             }
           },
           {
@@ -185,7 +181,7 @@
             "name": "What do PS3 games need?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "A disc game's folder with PS3_GAME inside, or an installed game's folder. A .zip or .7z of one works too, and so does a disc image (.iso), which plays where it is. An encrypted image needs the .dkey file that came with the dump, named like the image and in the same folder."
+              "text": "A disc game's folder with PS3_GAME inside, or an installed game's folder. A .zip or .7z of one works too, and so does a disc image (.iso), which plays where it is. An encrypted image needs the .dkey file that came with the dump, named like the image and in the same folder. Omoio also gets the official updates for a PS3 game, and backs up the saves before each one."
             }
           },
           {
@@ -209,7 +205,7 @@
             "name": "What do 3DS games need?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it."
+              "text": "Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it. 3DS is new in Omoio. When 0.5.0 came out, only a small test program had been run in it, not a real game, so tell us how yours run."
             }
           },
           {
@@ -217,7 +213,7 @@
             "name": "Which Skylanders games work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, and so does Giants on Wii U. The figures' pictures come from your own copy of the game. SuperChargers and Imaginators on PS3 and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them."
+              "text": "All six main games, in their PS3, Wii U or Wii versions, though not every version has the portal menu. Play Skylanders on PC says which version of each to play, what was tried and what isn't working. Omoio doesn't run the Xbox 360 versions."
             }
           },
           {
@@ -230,6 +226,14 @@
           },
           {
             "@type": "Question",
+            "name": "Can I bring my saves and figures?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Bring over keys and saves, under Emulators in Settings, copies them from a Cemu you already have. It only reads your Cemu. Figure files you already have (.sky, .bin, .dump and .dmp) go in with Add figures in Settings. You don't need any, since the menus make new ones."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "Can I switch off automatic updates?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -238,10 +242,10 @@
           },
           {
             "@type": "Question",
-            "name": "Why does Windows warn me about the installer?",
+            "name": "Is Omoio safe to install, and why does Windows warn me?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "The installer isn't code signed yet, because a certificate costs money every year. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway. Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord."
+              "text": "Omoio's source code is on GitHub, it installs without admin rights, and the release page there shows the installer's SHA-256, so you can check the file you got. It has no accounts, no telemetry and no tracking, and the privacy page lists everything it connects to. Windows asks for permission in two cases: for Microsoft's Visual C++ runtime, if your PC lacks it, and for the ViGEmBus driver, only if you press the button for it to play a PS3 game with a friend. The installer isn't code signed yet, because a certificate costs money every year, so Windows may warn you. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway. Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord."
             }
           },
           {
@@ -249,7 +253,7 @@
             "name": "Something broke. Where do I tell you?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Open an issue on GitHub, or email hello@omoio.app, with the game, what happened and your Omoio version. Logs in Settings keeps a log of every play session, and Save a report there makes one file to send. Look it over for personal details before you share it."
+              "text": "Open an issue on GitHub, ask on Discord, or email hello@omoio.app, with the game, what happened and your Omoio version. Logs in Settings keeps a log of every play session, and Save a report there makes one file to send. Look it over for personal details before you share it."
             }
           }
         ]
@@ -269,6 +273,7 @@
     </a>
     <nav class="top-nav" aria-label="Main">
       <a class="top-link" href="#friend">Play with a friend</a>
+      <a class="top-link" href="/skylanders">Skylanders</a>
       <a class="top-link" href="#guide">Setup guide</a>
       <a class="top-link" href="#questions">Questions</a>
       <a class="top-link" href="https://discord.gg/ghnAm5CbdP">Discord</a>
@@ -285,12 +290,14 @@
     <section class="hero">
       <div class="wrap">
         <h1>Your PS3, Wii U, Wii, GameCube and 3DS games in one library</h1>
-        <p class="lede">Import the games you own and press Play. Omoio installs RPCS3, Cemu, Dolphin and Azahar and sets them up for you.</p>
+        <p class="lede">Omoio is a free app for Windows. It installs RPCS3, Cemu, Dolphin and Azahar and sets them up, and you import the games you own and press Play. In Skylanders games it puts the figures on the portal, so you don't need the toys or a portal. <a href="/skylanders">Which Skylanders version to play</a>.</p>
         <a id="download" class="pill" href="https://github.com/Bertrram/omoio/releases/latest" data-download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
           Download for Windows
         </a>
-        <p id="download-meta" class="meta">64-bit Windows</p>
+        <!-- The newest version, written here at each release. site.js asks GitHub and brings it up to date in between. -->
+        <p id="download-meta" class="meta">Version 0.5.1 · 25 December 2026 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.5.1">What's new</a></p>
+        <p class="note">Downloaded more than 15,000 times by 25&nbsp;December&nbsp;2026, updates included.</p>
         <p class="note">The installer isn't signed yet, so Windows may warn you. Click More info, then Run anyway. If Edge holds the file back, <a href="#windows-warning">the steps are here</a>.</p>
         <p id="elsewhere" class="note" hidden>Omoio runs on Windows only, so download it on a Windows PC.</p>
       </div>
@@ -299,7 +306,7 @@
     <section class="wrap feature" id="friend" aria-labelledby="friend-title">
       <div class="feature-head">
         <h2 id="friend-title">Play with a friend online <span class="beta">Beta</span></h2>
-        <p>Your friend sees and hears the game on their own PC and plays with their own controller. Only you need the game. It works in PS3, Wii U and Wii games.</p>
+        <p>Your friend sees and hears the game on their own PC and plays with their own controller, or keyboard and mouse. Only you need the game. It works in PS3, Wii U and Wii games.</p>
       </div>
       <figure class="friend-loop">
         <div class="windows" data-loop="shots/friend-host.mp4 shots/friend-guest.mp4">
@@ -337,9 +344,10 @@
         </div>
         <div>
           <h3>What you need</h3>
-          <p>You both need Omoio on a Windows PC. For PS3 games you need a driver, which Omoio gets when you press the button for it. It's a beta, so tell us how it goes.</p>
+          <p>You both need Omoio on a Windows PC. For PS3 games you need a driver, which Omoio gets when you press the button for it.</p>
         </div>
       </div>
+      <p class="caption">It's a beta, so tell us how it goes on yours. <a href="/skylanders#friend">The steps, and what was tried</a>.</p>
       <p class="caption">You and your friend see each other's internet address. <a href="/privacy#friend">What is shared, and with whom</a>.</p>
       <div class="duel">
         <picture>
@@ -349,98 +357,8 @@
         <div>
           <h3>Skylanders duels</h3>
           <p>Best of three, with fully upgraded Skylanders that Omoio lends you both. Start one in SWAP Force on Wii U.</p>
-          <p>In Skylanders games on Wii U, your friend can also bring their own Skylanders, and what they earn goes home with them.</p>
+          <p>In Skylanders games on Wii U, when you play as two players, your friend can also bring their own Skylanders, and what they earn goes home with them.</p>
         </div>
-      </div>
-    </section>
-
-    <section class="wrap feature" id="look" aria-labelledby="look-title">
-      <div class="feature-head">
-        <h2 id="look-title">A new look, with a page for every game</h2>
-        <p>PS3, Wii U, Wii, GameCube and 3DS games sit side by side. Import a folder, a zip or 7z file or a disc image, or scan a whole drive.</p>
-      </div>
-      <div class="pair">
-        <figure>
-          <div class="shot"><picture>
-              <source media="(max-width: 760px)" type="image/avif" srcset="shots/library-phone.avif" width="720" height="405">
-              <source media="(max-width: 760px)" srcset="shots/library-phone.webp" width="720" height="405">
-              <source type="image/avif" srcset="shots/library-800.avif 800w, shots/library-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
-              <img src="shots/library-1600.webp" srcset="shots/library-800.webp 800w, shots/library-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="Omoio's library with 14 games, and Skylanders Giants ready to carry on playing">
-            </picture></div>
-          <figcaption><strong>Your library.</strong> The game you played last is at the top, ready to carry on.</figcaption>
-        </figure>
-        <figure>
-          <div class="shot"><picture>
-              <source media="(max-width: 760px)" type="image/avif" srcset="shots/game-page-phone.avif" width="720" height="422">
-              <source media="(max-width: 760px)" srcset="shots/game-page-phone.webp" width="720" height="422">
-              <source type="image/avif" srcset="shots/game-page-800.avif 800w, shots/game-page-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
-              <img src="shots/game-page-1600.webp" srcset="shots/game-page-800.webp 800w, shots/game-page-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="The page for Skylanders SWAP Force, with Play, when it was last played, the portal menu's steps and how well it runs">
-            </picture></div>
-          <figcaption><strong>A game's page.</strong> Play, its settings and controls, how long you've played and how well it runs.</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section class="wrap feature" id="your-skylanders" aria-labelledby="your-skylanders-title">
-      <div class="feature-head">
-        <h2 id="your-skylanders-title">See how far each Skylander has come</h2>
-        <p>Every Skylander you've used, with its level, gold, time played and upgrades, read from the file your game wrote. Omoio never changes it.</p>
-      </div>
-      <figure>
-        <div class="shot wide"><picture>
-            <source media="(max-width: 760px)" type="image/avif" srcset="shots/upgrades-phone.avif" width="720" height="603">
-            <source media="(max-width: 760px)" srcset="shots/upgrades-phone.webp" width="720" height="603">
-            <source type="image/avif" srcset="shots/upgrades-800.avif 1000w, shots/upgrades-1600.avif 2000w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1440px) 88vw, 1232px">
-            <img src="shots/upgrades-1600.webp" srcset="shots/upgrades-800.webp 1000w, shots/upgrades-1600.webp 2000w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1440px) 88vw, 1232px" width="2000" height="897" loading="lazy" alt="Horn Blast Whirlwind's upgrades by name, with Ultimate Rainbower as the chosen path and two of its three bought">
-          </picture></div>
-        <figcaption><strong>The upgrade path.</strong> What you've bought, what's left and what it costs. The names and pictures come from your own copy of the game.</figcaption>
-      </figure>
-      <figure class="beside">
-        <div class="shot"><picture>
-            <source media="(max-width: 760px)" type="image/avif" srcset="shots/skylander-phone.avif" width="528" height="780">
-            <source media="(max-width: 760px)" srcset="shots/skylander-phone.webp" width="528" height="780">
-            <source type="image/avif" srcset="shots/skylander-800.avif 800w, shots/skylander-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
-            <img src="shots/skylander-1600.webp" srcset="shots/skylander-800.webp 800w, shots/skylander-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="The Skylanders page with Horn Blast Whirlwind open: level 12, 1,885 gold, 2.1 hours played and its upgrade path">
-          </picture></div>
-        <figcaption><strong>The Skylanders page.</strong> Sort by time played, or look at one element or one game. Pick a Skylander and its numbers open beside the list.</figcaption>
-      </figure>
-    </section>
-
-    <section class="wrap media" id="trophies" aria-labelledby="trophies-title">
-      <div class="media-text">
-        <h2 id="trophies-title">Trophies, also the missing ones</h2>
-        <p>A PS3 game lists the trophies you have and the ones you don't, with what each one takes.</p>
-        <p>Hidden ones stay hidden until you press them.</p>
-      </div>
-      <div class="shot"><picture>
-              <source media="(max-width: 760px)" type="image/avif" srcset="shots/trophies-phone.avif" width="720" height="566">
-              <source media="(max-width: 760px)" srcset="shots/trophies-phone.webp" width="720" height="566">
-              <source type="image/avif" srcset="shots/trophies-800.avif 800w, shots/trophies-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
-              <img src="shots/trophies-1600.webp" srcset="shots/trophies-800.webp 800w, shots/trophies-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="The trophies in Skylanders Giants, 46 in all, each with its picture and how to earn it">
-            </picture></div>
-    </section>
-
-    <section class="wrap media flip" id="modes" aria-labelledby="modes-title">
-      <div class="media-text">
-        <h2 id="modes-title">Game modes for Skylanders</h2>
-        <p>Omoio draws the Skylanders and you play the game with them.</p>
-        <dl class="modes">
-          <div><dt>Unboxing</dt><dd>Start with three. Each chapter opens a pack to pick one more from.</dd></div>
-          <div><dt>Last one standing</dt><dd>A drawn team plays the game. Whoever falls is out.</dd></div>
-          <div><dt>Surprise</dt><dd>You never know who is next. Nobody is lost.</dd></div>
-          <div><dt>One element</dt><dd>The whole game with one element only.</dd></div>
-          <div><dt>Daily three</dt><dd>Three Skylanders and a rule, the same for everyone that day.</dd></div>
-        </dl>
-      </div>
-      <div class="shot two">
-        <picture>
-          <source type="image/avif" srcset="shots/wheel-800.avif 800w, shots/wheel-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
-          <img src="shots/wheel-1600.webp" srcset="shots/wheel-800.webp 800w, shots/wheel-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="1043" loading="lazy" alt="The One element wheel, stopped on Magic">
-        </picture>
-        <picture>
-          <source type="image/avif" srcset="shots/magic-only-800.avif 800w, shots/magic-only-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
-          <img src="shots/magic-only-1600.webp" srcset="shots/magic-only-800.webp 800w, shots/magic-only-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="575" loading="lazy" alt="The six Skylanders drawn for a Magic only game, from Wrecking Ball to Spyro">
-        </picture>
       </div>
     </section>
 
@@ -471,8 +389,8 @@
       </div>
       <div class="plan-columns">
         <div>
-          <h3>Where it works</h3>
-          <p>It's there in Spyro's Adventure, Giants, SWAP Force and Trap Team on PS3, in SWAP Force, Trap Team, SuperChargers and Imaginators on Wii U, and in Spyro's Adventure on Wii. Giants on Wii and Wii U and Spyro's Adventure on Wii U, sold in Japan only, have it too.</p>
+          <h3 id="versions">Which version to play</h3>
+          <p>Wii for Spyro's Adventure, PS3 for Giants, Wii U or PS3 for SWAP Force, and Wii U for Trap Team, SuperChargers and Imaginators. <a href="/skylanders">What was tried, and what isn't working</a>.</p>
         </div>
         <div>
           <h3>Villains, vehicles and crystals</h3>
@@ -486,22 +404,94 @@
       <p class="caption">Omoio doesn't come with the pictures of the figures, upgrades and trophies. It reads them from your own copy of the game.</p>
     </section>
 
-    <section class="wrap plan" aria-labelledby="small-title">
-      <h2 id="small-title">Smaller things</h2>
-      <div class="plan-columns">
-        <div>
-          <h3>3DS games</h3>
-          <p>They run through Azahar, from decrypted dumps only. It's new, so <a href="https://discord.gg/ghnAm5CbdP">tell us how your games run</a>.</p>
-        </div>
-        <div>
-          <h3>Saves kept safe</h3>
-          <p>Omoio copies a game's saves after you play it, on every console. Put an older copy back when you need it. PS3 games also get their official updates, with the saves backed up before each one.</p>
-        </div>
-        <div>
-          <h3>Play time</h3>
-          <p>Every game shows how long you've played it and when you last did. Sort the library by either.</p>
-        </div>
+    <section class="wrap feature" id="your-skylanders" aria-labelledby="your-skylanders-title">
+      <div class="feature-head">
+        <h2 id="your-skylanders-title">See how far each Skylander has come</h2>
+        <p>Every Skylander you've used, with its level, gold, time played and upgrades, read from the file your game wrote. Omoio never changes it.</p>
       </div>
+      <figure>
+        <div class="shot wide"><picture>
+            <source media="(max-width: 760px)" type="image/avif" srcset="shots/upgrades-phone.avif" width="720" height="603">
+            <source media="(max-width: 760px)" srcset="shots/upgrades-phone.webp" width="720" height="603">
+            <source type="image/avif" srcset="shots/upgrades-800.avif 1000w, shots/upgrades-1600.avif 2000w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1440px) 88vw, 1232px">
+            <img src="shots/upgrades-1600.webp" srcset="shots/upgrades-800.webp 1000w, shots/upgrades-1600.webp 2000w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1440px) 88vw, 1232px" width="2000" height="897" loading="lazy" alt="Horn Blast Whirlwind's upgrades by name, with Ultimate Rainbower as the chosen path and two of its three bought">
+          </picture></div>
+        <figcaption><strong>The upgrade path.</strong> What you've bought, what's left and what it costs. The names and pictures come from your own copy of the game.</figcaption>
+      </figure>
+      <figure class="beside">
+        <div class="shot"><picture>
+            <source media="(max-width: 760px)" type="image/avif" srcset="shots/skylander-phone.avif" width="528" height="780">
+            <source media="(max-width: 760px)" srcset="shots/skylander-phone.webp" width="528" height="780">
+            <source type="image/avif" srcset="shots/skylander-800.avif 800w, shots/skylander-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+            <img src="shots/skylander-1600.webp" srcset="shots/skylander-800.webp 800w, shots/skylander-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="The Skylanders page with Horn Blast Whirlwind open: level 12, 1,885 gold, 2.1 hours played and its upgrade path">
+          </picture></div>
+        <figcaption><strong>The Skylanders page.</strong> Sort by time played, or look at one element or one game. Pick a Skylander and its numbers open beside the list.</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap media flip" id="modes" aria-labelledby="modes-title">
+      <div class="media-text">
+        <h2 id="modes-title">Game modes for Skylanders</h2>
+        <p>Omoio draws the Skylanders and you play the game with them.</p>
+        <dl class="modes">
+          <div><dt>Unboxing</dt><dd>Start with three. Each chapter opens a pack to pick one more from.</dd></div>
+          <div><dt>Last one standing</dt><dd>A drawn team plays the game. Whoever falls is out.</dd></div>
+          <div><dt>Surprise</dt><dd>You never know who is next. Nobody is lost.</dd></div>
+          <div><dt>One element</dt><dd>The whole game with one element only.</dd></div>
+          <div><dt>Daily three</dt><dd>Three Skylanders and a rule, the same for everyone that day.</dd></div>
+        </dl>
+      </div>
+      <div class="shot two">
+        <picture>
+          <source type="image/avif" srcset="shots/wheel-800.avif 800w, shots/wheel-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+          <img src="shots/wheel-1600.webp" srcset="shots/wheel-800.webp 800w, shots/wheel-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="1043" loading="lazy" alt="The One element wheel, stopped on Magic">
+        </picture>
+        <picture>
+          <source type="image/avif" srcset="shots/magic-only-800.avif 800w, shots/magic-only-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+          <img src="shots/magic-only-1600.webp" srcset="shots/magic-only-800.webp 800w, shots/magic-only-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="575" loading="lazy" alt="The six Skylanders drawn for a Magic only game, from Wrecking Ball to Spyro">
+        </picture>
+      </div>
+    </section>
+
+    <section class="wrap feature" id="look" aria-labelledby="look-title">
+      <div class="feature-head">
+        <h2 id="look-title">Your library, with a page for every game</h2>
+        <p>PS3, Wii U, Wii, GameCube and 3DS games sit side by side. Import a folder, a zip or 7z file or a disc image, or scan a whole drive.</p>
+      </div>
+      <div class="pair">
+        <figure>
+          <div class="shot"><picture>
+              <source media="(max-width: 760px)" type="image/avif" srcset="shots/library-phone.avif" width="720" height="405">
+              <source media="(max-width: 760px)" srcset="shots/library-phone.webp" width="720" height="405">
+              <source type="image/avif" srcset="shots/library-800.avif 800w, shots/library-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/library-1600.webp" srcset="shots/library-800.webp 800w, shots/library-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="Omoio's library with 14 games, and Skylanders Giants ready to carry on playing">
+            </picture></div>
+          <figcaption><strong>Your library.</strong> The game you played last is at the top, ready to carry on.</figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><picture>
+              <source media="(max-width: 760px)" type="image/avif" srcset="shots/game-page-phone.avif" width="720" height="422">
+              <source media="(max-width: 760px)" srcset="shots/game-page-phone.webp" width="720" height="422">
+              <source type="image/avif" srcset="shots/game-page-800.avif 800w, shots/game-page-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px">
+              <img src="shots/game-page-1600.webp" srcset="shots/game-page-800.webp 800w, shots/game-page-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 42vw, 610px" width="1600" height="900" loading="lazy" alt="The page for Skylanders SWAP Force, with Play, when it was last played, the portal menu's steps and how well it runs">
+            </picture></div>
+          <figcaption><strong>A game's page.</strong> Play, its settings and controls, how long you've played and how well it runs.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap media" id="trophies" aria-labelledby="trophies-title">
+      <div class="media-text">
+        <h2 id="trophies-title">Trophies, also the missing ones</h2>
+        <p>A PS3 game lists the trophies you have and the ones you don't, with what each one takes.</p>
+        <p>Hidden ones stay hidden until you press them.</p>
+      </div>
+      <div class="shot"><picture>
+              <source media="(max-width: 760px)" type="image/avif" srcset="shots/trophies-phone.avif" width="720" height="566">
+              <source media="(max-width: 760px)" srcset="shots/trophies-phone.webp" width="720" height="566">
+              <source type="image/avif" srcset="shots/trophies-800.avif 800w, shots/trophies-1600.avif 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px">
+              <img src="shots/trophies-1600.webp" srcset="shots/trophies-800.webp 800w, shots/trophies-1600.webp 1600w" sizes="(max-width: 760px) calc(89vw - 32px), (max-width: 1440px) 50vw, 720px" width="1600" height="900" loading="lazy" alt="The trophies in Skylanders Giants, 46 in all, each with its picture and how to earn it">
+            </picture></div>
     </section>
 
     <section class="wrap tour" aria-roledescription="carousel" aria-label="What Omoio does">
@@ -521,8 +511,8 @@
         </article>
         <article class="tour-slide" id="tour-controller" aria-roledescription="slide" aria-label="2 of 3">
           <div class="tour-text">
-            <h2>One layout for every emulator</h2>
-            <p>Set your buttons once, for up to four players, and they work in RPCS3, Cemu, Dolphin and Azahar. In a Wii game your pad is a Wii Remote with a Nunchuk.</p>
+            <h2>One controller layout</h2>
+            <p>Set your buttons once, for up to four players, for PS3, Wii U, Wii and 3DS games. In a Wii game your pad is a Wii Remote with a Nunchuk. GameCube games keep Dolphin's own layout, and a 3DS game has one player.</p>
             <p>Xbox, PS5 and PS4 controllers and the Switch Pro Controller all work, without DS4Windows. Or play on keyboard and mouse, with the mouse to aim.</p>
           </div>
           <div class="shot"><picture>
@@ -533,7 +523,7 @@
         <article class="tour-slide" id="tour-emulators" aria-roledescription="slide" aria-label="3 of 3">
           <div class="tour-text">
             <h2>Emulators installed for you</h2>
-            <p>Omoio installs the official builds of RPCS3, Dolphin and Azahar, and its own build of Cemu 2.6, which adds a portal server and Trap Team's portal speaker. RPCS3 stays up to date, and the others move to the newest version Omoio has tested, so your controllers keep working.</p>
+            <p>Omoio installs the official builds of RPCS3, Dolphin and Azahar, and its own build of Cemu 2.6, which adds a portal server and Trap Team's portal speaker. You can switch to the official Cemu in Settings. RPCS3 stays up to date, and the others move to the newest version Omoio has tested.</p>
             <p>For PS3 games it opens Sony's firmware page, and you pick the file you downloaded there.</p>
           </div>
           <div class="shot"><picture>
@@ -569,47 +559,35 @@
             </picture></div>
     </section>
 
-    <section class="wrap versions" id="versions" aria-labelledby="versions-title">
-      <h2 id="versions-title">Which Skylanders version to play</h2>
-      <p>Most of the games came out on several consoles, and one version usually runs better in Omoio than the others.</p>
-      <table>
-        <thead>
-          <tr><th scope="col">Game</th><th scope="col">Play this one</th><th scope="col">The others</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">Spyro's Adventure</th>
-            <td><strong>Wii</strong>Rated Perfect in Dolphin, and the portal menu works.</td>
-            <td>PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, and the menu is not tested.</td>
-          </tr>
-          <tr>
-            <th scope="row">Giants</th>
-            <td><strong>PS3</strong>Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures.</td>
-            <td>Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.</td>
-          </tr>
-          <tr>
-            <th scope="row">SWAP Force</th>
-            <td><strong>Wii U or PS3</strong>Both tested in Omoio with the portal menu.</td>
-            <td>Wii: no menu yet.</td>
-          </tr>
-          <tr>
-            <th scope="row">Trap Team</th>
-            <td><strong>Wii U</strong>Tested in Omoio with the portal menu and its villains.</td>
-            <td>PS3: the menu works, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet.</td>
-          </tr>
-          <tr>
-            <th scope="row">SuperChargers</th>
-            <td><strong>Wii U</strong>Rated Perfect in Cemu, and the portal menu works.</td>
-            <td>PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet.</td>
-          </tr>
-          <tr>
-            <th scope="row">Imaginators</th>
-            <td><strong>Wii U</strong>Tested in Omoio with the portal menu, Senseis and Creation Crystals.</td>
-            <td>PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work.</td>
-          </tr>
-        </tbody>
-      </table>
-      <p class="caption">Tested means that version was played in Omoio. The other ratings come from the emulators' own compatibility lists.</p>
+    <section class="wrap plan" id="why" aria-labelledby="why-title">
+      <h2 id="why-title">What Omoio adds if you already use RPCS3, Cemu or Dolphin</h2>
+      <p>The emulators do the emulation, so Omoio doesn't make a game run faster. This is what you get on top.</p>
+      <div class="plan-columns">
+        <div>
+          <h3>Skylanders without a portal</h3>
+          <p>A menu over the game puts figures on from your controller. On PS3, Disney Infinity and LEGO Dimensions have one too.</p>
+        </div>
+        <div>
+          <h3>A friend online</h3>
+          <p>A friend plays along from their own PC, in beta. They need Omoio, but not the game.</p>
+        </div>
+        <div>
+          <h3>One controller layout</h3>
+          <p>You don't map your buttons again in each emulator, and any player can use keyboard and mouse.</p>
+        </div>
+        <div>
+          <h3>Saves copied after you play</h3>
+          <p>On every console, and kept apart from the emulator. Put an older copy back when you need it.</p>
+        </div>
+        <div>
+          <h3>One library</h3>
+          <p>Games for five consoles in one place, with how long you've played each and when you last did.</p>
+        </div>
+        <div>
+          <h3>Your own emulators stay as they are</h3>
+          <p>Omoio keeps its emulators in folders of its own. It can copy the keys and saves over from a Cemu you already have.</p>
+        </div>
+      </div>
     </section>
 
     <section class="wrap media flip" id="guide" aria-labelledby="guide-title">
@@ -620,7 +598,7 @@
           <li><strong>Choose your emulators.</strong> Omoio installs the ones for the consoles you pick.</li>
           <li><strong>Import your games.</strong> Add folders, zip or 7z files, or disc images of games you own, then press Play.</li>
         </ol>
-        <p>The setup guide shows every step on screen, with chapters so you can skip to the one you need.</p>
+        <p>The setup guide shows Omoio 0.5 and every step on screen, with chapters so you can skip to the one you need.</p>
       </div>
       <div class="media-video">
         <a id="guide-video" class="video-frame" href="https://youtu.be/hGOlxon-QVM" data-video="hGOlxon-QVM" data-title="How to set up Omoio" aria-label="Play the setup guide, 4 minutes 4 seconds">
@@ -653,8 +631,8 @@
           <h3>Being worked on</h3>
           <ul>
             <li>Playing with a friend, which is in beta</li>
-            <li>A second player in Trap Team on Wii U, which a player reported doesn't work</li>
-            <li>Giants on PS3, where some players get stuck. The cause isn't known yet</li>
+            <li>A second player in Trap Team on Wii U</li>
+            <li>The fault in Giants on PS3 that leaves some players stuck. <a href="/skylanders#problems">What to do until then</a></li>
           </ul>
         </div>
         <div>
@@ -682,7 +660,7 @@
       <div class="ready">
         <img class="ready-icon" src="favicon.svg" width="72" height="72" alt="">
         <h2>Play the games you own</h2>
-        <p>Omoio is free, open source and made by one person. It's in early development, and feedback is welcome.</p>
+        <p>Omoio is free, open source and made by one person. It's in early development: the first version came out on 2 October 2026, and <a href="https://github.com/Bertrram/omoio/releases">what each one changed</a> is on GitHub.</p>
         <div class="ready-actions">
           <a class="pill" href="https://github.com/Bertrram/omoio/releases/latest" data-download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
@@ -698,7 +676,8 @@
       <div class="question-list">
         <details>
           <summary>Is Omoio an emulator?</summary>
-          <p>No. Omoio is the library and launcher around the emulators. It installs RPCS3 for PS3 games, Cemu for Wii U games, Dolphin for Wii and GameCube games and Azahar for 3DS games. It starts them for you, and they do the emulation. RPCS3, Dolphin and Azahar are their official builds, and Cemu is Omoio's own build of Cemu 2.6, which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. RPCS3 is kept up to date, and Cemu, Dolphin and Azahar are updated to the newest version Omoio has tested.</p>
+          <p>No. Omoio is the library and launcher around the emulators. It installs RPCS3 for PS3 games, Cemu for Wii U games, Dolphin for Wii and GameCube games and Azahar for 3DS games. It starts them for you, and they do the emulation.</p>
+          <p>RPCS3, Dolphin and Azahar are their official builds. Cemu is Omoio's own build of Cemu 2.6, which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. <a href="https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc">Its source is on GitHub</a>. You can switch to the official Cemu under Emulators in Settings, and your saves stay. The portal menu is slower there, and playing Wii U games with a friend needs Omoio's build.</p>
         </details>
         <details>
           <summary>Does Omoio come with games?</summary>
@@ -710,20 +689,20 @@
         </details>
         <details>
           <summary>What does it run on?</summary>
-          <p>64-bit Windows. PS3 games run through RPCS3, Wii U games through Cemu, Wii and GameCube games through Dolphin, and 3DS games through Azahar. More systems are planned. How well a game runs depends on the emulator and your PC.</p>
+          <p>64-bit Windows. It doesn't run on Mac or Linux, and that includes the Steam Deck's own system. How well a game runs depends on the emulator and your PC. More consoles are planned.</p>
         </details>
         <details>
           <summary>Can I use my controller?</summary>
-          <p>Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable.</p>
+          <p>Xbox controllers and other XInput pads work in every emulator, and so do PS5 and PS4 controllers, without DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo pad works in its XInput mode, and in RPCS3 and Cemu in its Switch mode too. Other pads work in RPCS3 and Azahar through SDL. You set one layout, for up to four players, and in a Wii game your pad is a Wii Remote with a Nunchuk. A GameCube game keeps Dolphin's own layout, and a 3DS game has one player. Any player can play on keyboard and mouse instead, with every key changeable.</p>
         </details>
         <details>
           <summary>How do two people play?</summary>
           <p>On one PC, with up to four players. Plug both pads in before you press Play, or set one player to Keyboard and mouse under Controllers in Settings.</p>
-          <p>In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. A player reported that the second player doesn't work in Trap Team on Wii U, and that isn't fixed yet. Another choice for Who has the GamePad, in the game's settings, may help.</p>
+          <p>In a Skylanders game, open the portal menu and put a second figure on the portal for player 2. Giants on Wii U is for one player for now. Player 2 may not work in Trap Team on Wii U. In Trap Team's settings, try Player 1 and then Player 2 under <a href="/skylanders#trap-team">Who has the GamePad</a>.</p>
         </details>
         <details>
           <summary>Can I play online with a friend?</summary>
-          <p>Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play.</p>
+          <p>Yes, in beta, in PS3, Wii U and Wii games. The game runs on your PC, and your friend sees and hears it in their own Omoio and plays with their own controller, or keyboard and mouse. Choose Play with a friend on the game's page and give your friend the code. Only you need the game. It's new, and some home networks can't connect. It isn't there for GameCube and 3DS games, and it doesn't use the games' own online play.</p>
         </details>
         <details>
           <summary>Is it safe to play with a friend?</summary>
@@ -732,37 +711,41 @@
         </details>
         <details>
           <summary>What do PS3 games need?</summary>
-          <p>A disc game's folder with PS3_GAME inside, or an installed game's folder. A .zip or .7z of one works too, and so does a disc image (.iso), which plays where it is. An encrypted image needs the .dkey file that came with the dump, named like the image and in the same folder.</p>
+          <p id="ps3-files">A disc game's folder with PS3_GAME inside, or an installed game's folder. A .zip or .7z of one works too, and so does a disc image (.iso), which plays where it is. An encrypted image needs the .dkey file that came with the dump, named like the image and in the same folder.</p>
+          <p>Omoio also gets the official updates for a PS3 game, and backs up the saves before each one.</p>
         </details>
         <details>
           <summary>What do Wii U games need?</summary>
-          <p>Unpacked game folders and .wua files (Cemu's own archive) work as they are. Disc images (.wud and .wux) need your own keys file, added under Emulators in Settings. Downloads in NUS form aren't supported.</p>
+          <p id="wii-u-files">Unpacked game folders and .wua files (Cemu's own archive) work as they are. Disc images (.wud and .wux) need your own keys file, added under Emulators in Settings. Downloads in NUS form aren't supported.</p>
         </details>
         <details>
           <summary>What do Wii and GameCube games need?</summary>
-          <p>Dolphin, which Omoio installs. Disc images (.iso, .gcm, .wbfs, .rvz, .wia, .gcz, .ciso and .tgc) play where they are, and so do a disc's files unpacked into a folder. Wii channels (.wad) aren't supported, since a channel is installed into the console rather than played from a disc.</p>
+          <p id="wii-files">Dolphin, which Omoio installs. Disc images (.iso, .gcm, .wbfs, .rvz, .wia, .gcz, .ciso and .tgc) play where they are, and so do a disc's files unpacked into a folder. Wii channels (.wad) aren't supported, since a channel is installed into the console rather than played from a disc.</p>
         </details>
         <details>
           <summary>What do 3DS games need?</summary>
-          <p>Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it.</p>
+          <p>Decrypted dumps. Files named .3ds, .cci or .cxi play where they are, a .cia is unpacked into your games folder first, and homebrew in .3dsx form works too. An encrypted dump won't import, because Omoio doesn't decrypt 3DS games. The upper screen is large with the lower one beside it: click the lower one to touch it. 3DS is new in Omoio. When 0.5.0 came out, only a small test program had been run in it, not a real game, so tell us how yours run.</p>
         </details>
         <details>
           <summary>Which Skylanders games work?</summary>
-          <p>On PS3, Skylanders Spyro's Adventure, Giants, SWAP Force and Trap Team. On Wii U, SWAP Force, Trap Team, SuperChargers and Imaginators. On Wii, Spyro's Adventure and Giants. Each one gets a portal menu that puts figures, traps, vehicles and crystals on from your controller, so you don't need a real portal. Spyro's Adventure on Wii U, sold in Japan only, has it too, and so does Giants on Wii U. The figures' pictures come from your own copy of the game. SuperChargers and Imaginators on PS3 and SWAP Force, Trap Team and SuperChargers on Wii don't have the menu yet, and the other Skylanders games aren't supported. On PS3, Spyro's Adventure and Trap Team may not run well, and Omoio says so when you import them.</p>
+          <p>All six main games, in their PS3, Wii U or Wii versions, though not every version has the portal menu. <a href="/skylanders">Play Skylanders on PC</a> says which version of each to play, what was tried and what isn't working. Omoio doesn't run the Xbox 360 versions.</p>
         </details>
         <details>
           <summary>Do Disney Infinity and LEGO Dimensions work?</summary>
           <p>On PS3, yes. Disney Infinity 1.0, 2.0 and 3.0 get an Infinity Base menu and LEGO Dimensions a Toy Pad menu, opened like the portal menu, with the figures' pictures read from your own copy of Disney Infinity 1.0 or LEGO Dimensions. For a vehicle or gadget in LEGO Dimensions, put a Blank Tag on the centre pad and build it in the game. Press F2, or Menu on the pad, to name one of your own tags or figures. Omoio switches on the RPCS3 settings that keep Disney Infinity 1.0, and the releases of 2.0 and 3.0 that RPCS3 names, from looking too bright. Other releases may still, and all three games can show blocky squares. The menus aren't on Wii U or Wii yet.</p>
         </details>
         <details>
+          <summary>Can I bring my saves and figures?</summary>
+          <p>Bring over keys and saves, under Emulators in Settings, copies them from a Cemu you already have. It only reads your Cemu. Figure files you already have (.sky, .bin, .dump and .dmp) go in with Add figures in Settings. You don't need any, since the menus make new ones.</p>
+        </details>
+        <details>
           <summary>Can I switch off automatic updates?</summary>
           <p>Yes, in Settings, for Omoio and for the emulators separately. They are on until you switch them off. With them off, nothing updates until you press the button there.</p>
         </details>
-        <details id="windows-warning">
-          <summary>Why does Windows warn me about the installer?</summary>
-          <p>The installer isn't code signed yet, because a certificate costs money every year.</p>
-          <p>If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway.</p>
-          <p>If a blue Windows box comes up when you open the file, click More info, then Run anyway.</p>
+        <details>
+          <summary>Is Omoio safe to install, and why does Windows warn me?</summary>
+          <p>Omoio's source code is on <a href="https://github.com/Bertrram/omoio">GitHub</a>, it installs without admin rights, and the release page there shows the installer's SHA-256, so you can check the file you got. It has no accounts, no telemetry and no tracking, and <a href="/privacy">the privacy page</a> lists everything it connects to. Windows asks for permission in two cases: for Microsoft's Visual C++ runtime, if your PC lacks it, and for the ViGEmBus driver, only if you press the button for it to play a PS3 game with a friend.</p>
+          <p id="windows-warning">The installer isn't code signed yet, because a certificate costs money every year, so Windows may warn you. If Edge says the file isn't commonly downloaded, point at it in the downloads list, open the menu with the three dots, and choose Keep. Then choose Show more and Keep anyway. If a blue Windows box comes up when you open the file, click More info, then Run anyway.</p>
           <p>Download it only from this page or from the releases on GitHub. If your antivirus names a threat, don't run the file, and report what it said on GitHub or Discord.</p>
         </details>
         <details>
@@ -794,7 +777,7 @@
         <h2>Help</h2>
         <a href="#questions">Questions</a>
         <a href="#friend">Play with a friend</a>
-        <a href="#versions">Skylanders versions</a>
+        <a href="/skylanders">Play Skylanders on PC</a>
         <a href="#plan">The plan</a>
         <a href="https://github.com/Bertrram/omoio/issues">Report a problem</a>
         <a href="https://github.com/Bertrram/omoio">Source code</a>
