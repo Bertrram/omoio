@@ -107,7 +107,7 @@ function playable(game: Game): boolean {
 }
 
 const FIRMWARE_FIRST =
-  "Add PS3 firmware first, then you can play. Download it free from Sony with a mouse, and Omoio finds the file and installs it.";
+  "Add PS3 firmware first, then you can play. It's free from Sony. Omoio installs it from your Downloads folder, and opens Sony's page if it isn't there yet. You need a mouse there.";
 
 /// A PS3 game won't start without the firmware. Not asked for before RPCS3
 /// is there, and not while the version is still being read.

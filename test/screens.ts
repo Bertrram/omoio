@@ -897,7 +897,7 @@ test("One press gets the firmware from Sony's page into the game's emulator", as
   await looksNoMore("before it is asked to");
   check(looks() === 0, "it looked before the button was pressed");
   buttonSaying("Open Sony's page").click();
-  check(called.includes("plugin:opener|open_url"), "the page opens");
+  await until(() => called.includes("plugin:opener|open_url"), "Sony's page");
   await until(() => page.textContent!.includes("Press Download PS3 Update"), "what to press");
   await until(() => page.textContent!.includes("The file is coming in."), "that it is on its way");
   await until(() => page.textContent!.includes("Found firmware 4.93 in your Downloads folder. Installing it…"), "what it does");
@@ -908,6 +908,29 @@ test("One press gets the firmware from Sony's page into the game's emulator", as
   await until(() => store.get().firmwareVersion === "4.93", "the version");
   check(installed.join() === READY.path, installed.join());
   await looksNoMore("once it is installed");
+});
+
+test("A whole firmware file already there goes in without Sony's page", async () => {
+  // As the backend answers for one: seen once, then seen unchanged.
+  looksFind(COMING, READY);
+  answer("install_firmware", () => "4.93");
+  store.setFirmwareVersion(null);
+  const page = onScreen(firmwareActions());
+  buttonSaying("Open Sony's page").click();
+  check(page.textContent!.includes("Looking in your Downloads folder…"), "it says what it does first");
+  await until(() => store.get().firmwareVersion === "4.93", "the version");
+  check(!called.includes("plugin:opener|open_url"), "Sony's page opened for nothing");
+
+  // One that isn't whole or new enough still needs it, and only once.
+  for (const finds of [[COMING, HALF], [COMING, COMING, HALF]]) {
+    begin();
+    looksFind(...finds);
+    buttonSaying("Open Sony's page").click();
+    await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
+    check(called.filter((each) => each === "plugin:opener|open_url").length === 1, "the page opens once");
+    buttonSaying("Stop").click();
+    await looksNoMore("after Stop");
+  }
 });
 
 test("A half firmware file is named, and looking goes on until Stop", async () => {

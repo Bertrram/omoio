@@ -282,7 +282,7 @@ async function firmware(body: HTMLElement): Promise<Ended> {
     });
     const actions = firmwareActions();
     actions.querySelector("button")!.className = "btn solid";
-    show(body, "PS3 firmware", "PS3 games need it. Sony publishes it free. Download it there, and Omoio finds the file and installs it.", [actions], [
+    show(body, "PS3 firmware", "PS3 games need it, free from Sony. Omoio installs it from your Downloads folder, and opens Sony's page if it isn't there yet.", [actions], [
       action("Skip for now", "ghost", () => done("skipped")),
     ]);
   });

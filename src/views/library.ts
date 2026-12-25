@@ -185,7 +185,7 @@ function setUpCard(games: Game[], leads: boolean): HTMLElement | null {
     firmwareVersion === null &&
     (games.length === 0 || games.some((game) => game.console === "ps3"))
   ) {
-    const firmware = row("PS3 firmware", "PS3 games need it. Download it free from Sony, and Omoio finds the file and installs it.");
+    const firmware = row("PS3 firmware", "PS3 games need it, free from Sony. Omoio installs it from your Downloads folder, and opens Sony's page if it isn't there yet.");
     firmware.right.append(firmwareActions());
     rows.push(firmware.row);
   }

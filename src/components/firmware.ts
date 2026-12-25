@@ -24,8 +24,9 @@ let installing: { version?: string } | null = null;
 let failed = "";
 /// How far Microsoft's runtime is, while RPCS3 waits for it.
 let runtime: InstallProgress | undefined;
-/// The looking going on, and what it last found.
-let looking: { found: FoundFirmware; until: number } | null = null;
+/// The looking going on, what it last found, and whether Sony's page is open
+/// for it.
+let looking: { found: FoundFirmware; until: number; opened: boolean } | null = null;
 
 /// Every place that asks for the firmware. One left for another page can come
 /// back, so they are drawn on the page or not.
@@ -45,15 +46,21 @@ function changed(): void {
 
 const askedFor = () => prompts.some(({ el }) => el.deref()?.isConnected && el.deref()!.checkVisibility());
 
-/// Opens the page Sony publishes the firmware on. We never fetch it: the
-/// player downloads it there, and Omoio takes it from their Downloads folder
-/// and installs it.
+/// Installs the firmware from the Downloads folder. When it isn't there, the
+/// page Sony publishes it on opens. We never fetch it: the player downloads it
+/// there, and Omoio waits for it.
 export function getFirmware(): void {
-  void openUrl(SONY);
   if (installing) return;
   // The page can be opened again without starting over.
-  if (looking) looking.until = Date.now() + LOOK_FOR_MS;
+  if (looking) openSony(looking);
   else void look();
+}
+
+function openSony(waiting: NonNullable<typeof looking>): void {
+  waiting.opened = true;
+  waiting.until = Date.now() + LOOK_FOR_MS;
+  void openUrl(SONY);
+  changed();
 }
 
 export function stopLooking(): void {
@@ -63,7 +70,7 @@ export function stopLooking(): void {
 }
 
 async function look(): Promise<void> {
-  const mine: typeof looking = { found: { state: "nothing" }, until: Date.now() + LOOK_FOR_MS };
+  const mine = { found: { state: "nothing" } as FoundFirmware, until: Date.now() + LOOK_FOR_MS, opened: false };
   looking = mine;
   failed = "";
   changed();
@@ -74,6 +81,7 @@ async function look(): Promise<void> {
       found = await lookForFirmware(begin);
     } catch (err) {
       if (looking !== mine) return;
+      if (!mine.opened) openSony(mine);
       failed = typeof err === "string" ? err : "Omoio can't look in your Downloads folder. Choose the file yourself.";
       return stopLooking();
     }
@@ -90,6 +98,8 @@ async function look(): Promise<void> {
       await install(found.path, found.version);
       return;
     }
+    // A file there has to be seen twice before it is known to be whole.
+    if (!mine.opened && !(begin && found.state === "coming")) openSony(mine);
     if (found.state === "coming") mine.until = Date.now() + LOOK_FOR_MS;
     else if (Date.now() > mine.until) {
       failed = "No firmware came into your Downloads folder, so Omoio stopped looking. If you saved it somewhere else, choose the file.";
@@ -158,7 +168,8 @@ export function firmwareSays(): { text: string; bad: boolean } {
     };
   }
   if (!looking) return { text: failed, bad: true };
-  const { found } = looking;
+  const { found, opened } = looking;
+  if (!opened) return { text: "Looking in your Downloads folder…", bad: false };
   if (found.state === "unfit") return { text: found.says, bad: true };
   return {
     text:
