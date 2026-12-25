@@ -2176,9 +2176,12 @@ img.cover-behind {
 }
 .omoio-update[hidden],
 body:has(.scrim) .omoio-update,
-body:has(.language-offer) .omoio-update:not(.language-offer),
 body:has(.emu-updating) .omoio-update {
   display: none;
+}
+/* Beside the update card, as the offer is made only once. */
+body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
+  right: 330px;
 }
 @keyframes omoio-update-in {
   from {
