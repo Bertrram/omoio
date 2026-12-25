@@ -1667,10 +1667,10 @@ pub fn list_sessions(app: AppHandle, title_id: Option<String>) -> Result<Vec<Pla
 }
 
 /// Omoio's own log (omoio_log.rs), for the Logs page to copy.
-#[tauri::command]
-pub fn read_omoio_log() -> Result<String, String> {
+#[tauri::command(async)]
+pub fn read_omoio_log(app: AppHandle) -> Result<String, String> {
     crate::omoio_log::read()
-        .map(|log| crate::report::without_addresses(&log))
+        .map(|log| crate::report::without_whose(&app, &log))
         .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
 }
 
