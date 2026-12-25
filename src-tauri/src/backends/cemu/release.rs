@@ -74,6 +74,18 @@ const BUILT_FROM: [&str; 4] = ["2.6", "2.6-1", "2.6-2", "2.6-3"];
 /// build tagged v2.6-3 must have that commit in it.
 pub const CHECKS_PADS: u32 = 3;
 
+/// The first of Omoio's builds of v2.6 whose portal server fills the Toy Pad
+/// and the Infinity Base (commits ecd90b6, a4c43f5 and dda4064, read 25
+/// December 2026).
+const FILLS_TOYS: u32 = 3;
+
+/// Whether the Cemu installed is known to have no way to fill the Toy Pad or
+/// the Infinity Base for Omoio: any but Omoio's own build from `FILLS_TOYS`
+/// on. One whose version isn't known is given the chance to answer.
+pub fn lacks_toys(installed: Option<&str>) -> bool {
+    installed.is_some_and(|version| omoios_build(version).is_none_or(|build| build < FILLS_TOYS))
+}
+
 /// Which of Omoio's builds of v2.6 the Cemu installed is, by the version
 /// `detect_version` reports. `None` for any other Cemu.
 pub fn omoios_build(installed: &str) -> Option<u32> {
@@ -170,6 +182,15 @@ mod tests {
         for other in ["2.6", "2.7", "2.6.1", "2.0-94", "2.6-", "2.6-3-dirty", ""] {
             assert_eq!(omoios_build(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn only_a_cemu_known_to_lack_the_toys_is_told_so() {
+        assert!(lacks_toys(Some(OFFICIAL.version())));
+        assert!(lacks_toys(Some("2.6-1")) && lacks_toys(Some("2.6-2")));
+        assert!(!lacks_toys(Some(version())), "what everyone gets has them");
+        assert!(!lacks_toys(Some("2.6-4")));
+        assert!(!lacks_toys(None), "not known, so not said");
     }
 
     #[test]

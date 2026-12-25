@@ -216,6 +216,9 @@ static ANSWERED: Mutex<Option<(u32, bool)>> = Mutex::new(None);
 /// The Cemu `prepare` began asking for its server, and when.
 static ASKED: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
 
+/// The Cemu `prepare` was told can't fill the Toy Pad or the Infinity Base.
+static LACKS_TOYS: Mutex<Option<u32>> = Mutex::new(None);
+
 /// Cemu's characters with each figure's id and variant, as its figure maker
 /// lists them. The server gives only the numbers, and the menu knows a
 /// figure by the name Cemu's window would show for it.
@@ -232,7 +235,11 @@ static NAMES: Mutex<Vec<Character>> = Mutex::new(Vec::new());
 /// if maybe in another slot. The window, though, would show none of the
 /// figures the server put on, so once the server has answered it does every
 /// errand it can for the rest of the game.
-pub fn prepare(pid: u32) {
+///
+/// `lacks_toys` is what the installed version says of it
+/// (`release::lacks_toys`), kept for `toy_server`.
+pub fn prepare(pid: u32, lacks_toys: bool) {
+    *LACKS_TOYS.lock().unwrap_or_else(PoisonError::into_inner) = lacks_toys.then_some(pid);
     *ANSWERED.lock().unwrap_or_else(PoisonError::into_inner) = Some((pid, false));
     *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = Some((pid, Instant::now()));
     std::thread::spawn(move || {
@@ -268,11 +275,42 @@ pub(super) fn answered(pid: u32) -> Option<Server> {
     (*ANSWERED.lock().unwrap_or_else(PoisonError::into_inner) == Some((pid, true))).then(ours)
 }
 
+/// Why the Toy Pad's or the Infinity Base's menu has no server to ask.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum NoServer {
+    /// The installed Cemu has no commands for these toys.
+    OldCemu,
+    /// The game is still starting.
+    Starting,
+    /// `SERVER_WAIT` is up with no answer: a PC slower than that, or a Cemu
+    /// that couldn't open its port ("Cannot start server on port",
+    /// SkylanderPortalIPC.cpp), which only a new start mends.
+    Silent,
+}
+
+/// The portal server of `pid` for the Toy Pad and the Infinity Base. That
+/// the Cemu is the wrong one is said only when its version says so, never
+/// from its silence.
+pub(super) fn toy_server(pid: u32) -> Result<Server, NoServer> {
+    answered_late(pid).ok_or_else(|| {
+        let lacks = *LACKS_TOYS.lock().unwrap_or_else(PoisonError::into_inner) == Some(pid);
+        no_server(lacks, never_answered(pid))
+    })
+}
+
+fn no_server(lacks_toys: bool, gave_up: bool) -> NoServer {
+    match (lacks_toys, gave_up) {
+        (true, _) => NoServer::OldCemu,
+        (false, false) => NoServer::Starting,
+        (false, true) => NoServer::Silent,
+    }
+}
+
 /// `answered`, for the Toy Pad and the Infinity Base, which have no window to
 /// go through instead: a Cemu that took longer than `SERVER_WAIT` to start
 /// its server is asked again each time the menu wants it, so a slow start
 /// doesn't leave the menu shut for the rest of the game.
-pub(super) fn answered_late(pid: u32) -> Option<Server> {
+fn answered_late(pid: u32) -> Option<Server> {
     answered(pid).or_else(|| ask_again(pid, ours()))
 }
 
@@ -290,11 +328,8 @@ fn ask_again(pid: u32, server: Server) -> Option<Server> {
 }
 
 /// Whether `prepare` asked the Cemu started as `pid` for its server for all
-/// of `SERVER_WAIT` and heard nothing back: a Cemu without the server, or
-/// one that starts it only for the Skylanders portal, as v2.6-2 does
-/// (`Start`, the build's SkylanderPortalIPC.cpp line 426, read 4 November
-/// 2026), in a game played with another toy.
-pub(super) fn never_answered(pid: u32) -> bool {
+/// of `SERVER_WAIT` and heard nothing back.
+fn never_answered(pid: u32) -> bool {
     let asked = *ASKED.lock().unwrap_or_else(PoisonError::into_inner);
     let answered = *ANSWERED.lock().unwrap_or_else(PoisonError::into_inner);
     gave_up(answered, asked, pid, Instant::now())
@@ -1798,6 +1833,14 @@ mod tests {
         assert!(!gave_up(waiting.0, waiting.1, 8, asked + SERVER_WAIT));
         assert!(!gave_up(Some((8, false)), Some((8, asked)), 7, asked + SERVER_WAIT));
         assert!(!gave_up(None, None, 7, asked + SERVER_WAIT));
+    }
+
+    #[test]
+    fn a_silent_cemu_is_called_the_wrong_one_only_when_its_version_says_so() {
+        assert_eq!(no_server(true, false), NoServer::OldCemu, "said at once, not after the wait");
+        assert_eq!(no_server(true, true), NoServer::OldCemu);
+        assert_eq!(no_server(false, false), NoServer::Starting);
+        assert_eq!(no_server(false, true), NoServer::Silent, "a slow start, or a port it couldn't open");
     }
 
     #[test]
