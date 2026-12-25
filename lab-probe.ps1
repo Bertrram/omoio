@@ -23,7 +23,7 @@ $m = $A::RootElement.FindFirst($T::Subtree, (Cond $A::NameProperty "Skylanders M
 "manager: $($m.Current.Name) $($m.Current.BoundingRectangle)"
 $h = [IntPtr]$m.Current.NativeWindowHandle
 foreach ($c in $m.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) { "child: $($c.Current.ControlType.ProgrammaticName) '$($c.Current.Name)' $($c.Current.BoundingRectangle)" }
-$list = $m.FindFirst($T::Descendants, (Cond $A::ControlTypeProperty $C::List))
+$list = $m.FindFirst($T::Children, (Cond $A::ControlTypeProperty $C::List))
 function Say($what) {
   $rows = $list.FindAll($T::Children, (Cond $A::ControlTypeProperty $C::ListItem))
   $names = @($rows | % { $_.Current.Name })
