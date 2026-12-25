@@ -31,16 +31,28 @@ function Say($what) {
   "$what : $($names.Count) rows, '$($names[0])' to '$($names[-1])', picked '$($sel -join '|')'"
 }
 Say "opened"
-$list.SetFocus(); Say "focused"
-foreach ($k in 0x24, 0x22, 0x22, 0x22, 0x28, 0x28, 0x23) {
-  [L.W]::PostMessageW($h, 0x100, [IntPtr]$k, [IntPtr]1) | Out-Null
-  [L.W]::PostMessageW($h, 0x101, [IntPtr]$k, [IntPtr]3221225473) | Out-Null
-  Start-Sleep -Milliseconds 500; Say ("key {0:x}" -f $k)
-}
 [L.W]::SetWindowPos($h, 0, -32000, -32000, 0, 0, 0x15) | Out-Null
 Start-Sleep 1; Say "off the screen"
-[L.W]::PostMessageW($h, 0x100, [IntPtr]0x24, [IntPtr]1) | Out-Null
-Start-Sleep 1; Say "off the screen, home"
-[L.W]::SetWindowPos($h, 0, -32000, -32000, 900, 10500, 0x14) | Out-Null
-Start-Sleep 1; Say "off the screen, tall"
-"now $($m.Current.BoundingRectangle)"
+function Key($k) {
+  [L.W]::PostMessageW($h, 0x100, [IntPtr]$k, [IntPtr]1) | Out-Null
+  [L.W]::PostMessageW($h, 0x101, [IntPtr]$k, [IntPtr]3221225473) | Out-Null
+  Start-Sleep -Milliseconds 300
+}
+function Wheel($n) {
+  $r = $list.Current.BoundingRectangle
+  $x = [int]($r.X + 50); $y = [int]($r.Y + 100)
+  $l = (($y -band 0xffff) -shl 16) -bor ($x -band 0xffff)
+  $w = ((-120 * $n) -band 0xffff) * 65536
+  [L.W]::PostMessageW($h, 0x20A, [IntPtr][long]$w, [IntPtr]$l) | Out-Null
+  Start-Sleep -Milliseconds 300
+}
+Wheel 1; Say "wheel 1"
+Wheel 1; Say "wheel 1"
+Wheel 5; Say "wheel 5"
+Wheel 1000; Say "wheel 1000"
+Wheel -1000; Say "wheel back"
+$other = $m.FindFirst($T::Descendants, (Cond $A::NameProperty "Only Show Collection"))
+"other: $($other.Current.ControlType.ProgrammaticName)"
+$other.SetFocus()
+for ($i = 0; $i -lt 4; $i++) { "list has the keyboard: $($list.Current.HasKeyboardFocus), other $($other.Current.HasKeyboardFocus)"; Key 0x09 }
+$other.SetFocus(); Key 0x09; Key 0x22; Say "tab, page down"; Key 0x22; Say "page down"; Key 0x23; Say "end"; Key 0x24; Say "home"
