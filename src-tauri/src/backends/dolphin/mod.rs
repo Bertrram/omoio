@@ -612,7 +612,7 @@ impl super::EmulatorBackend for Dolphin {
             // Given as the game starts and never written (`sampling_args`).
             omoio_defaults: reasons.keys().cloned().collect(),
             reasons,
-            common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
+            common_groups: [game_config::GROUP, game_config::PROCESSOR, "Controls"].map(String::from).to_vec(),
             picture: None,
             smooth: None,
         })
