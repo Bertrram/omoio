@@ -7,7 +7,7 @@ $temp = Join-Path $env:RUNNER_TEMP "omoio-installer"
 New-Item -ItemType Directory -Force $temp | Out-Null
 $new = Join-Path $temp "new.bin"
 [IO.File]::WriteAllBytes($new, [byte[]]::new(2MB))
-$setup = Join-Path $temp "setup.exe"
+$setup = Join-Path $temp "stub.exe"
 # The NSIS that Tauri builds the installer with, and its fingerprint (mod.rs of
 # its bundler, tauri-cli-v2.11.4).
 $zip = Join-Path $temp "nsis.zip"
