@@ -212,20 +212,29 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
     })
 }
 
-/// The version of a game to try where this one runs slowly, in the lists' or
-/// the tested games' words. `None` when none of them names a version.
+/// The version of a game to try where this one runs slowly: Omoio's own pick
+/// where it has one, as everywhere else, or what the lists and the tested
+/// games say. `None` when none of them names a version.
 ///
-/// Not a known problem's: Spyro's Adventure on the PS3 is there for freezing,
-/// and three players found its Wii version slow (Discord, November and
-/// December 2026). Never the PS3 version either: its rating says how far the
-/// game gets, and nothing says it is the lighter one.
+/// Not where the known problem is another one than lag: Spyro's Adventure on
+/// the PS3 is there for freezing, and three players found its Wii version
+/// slow (Discord, November and December 2026). Never the PS3 version either:
+/// its rating says how far the game gets, and nothing says it is the lighter
+/// one.
 pub fn better_version(game: &Imported, lists: &[List]) -> Option<(String, Console)> {
-    if problems::known(game.console, &game.title).is_some() {
+    if problems::known(game.console, &game.title).is_some_and(|known| !known.says.contains("can lag")) {
         return None;
     }
-    let (_, says) = rated(game, lists)?;
+    let (_, listed) = rated(game, lists)?;
+    let says = match which_version::advice(game.console, &game.title_id, &game.title) {
+        Some(advice) if advice.pick => return None,
+        Some(advice) => advice.says,
+        None => listed,
+    };
+    let lower = says.to_lowercase();
     let named = |console: &Console| {
-        ![game.console, Console::Ps3].contains(console) && says.contains(&format!("The {} version", console.short()))
+        ![game.console, Console::Ps3].contains(console)
+            && lower.contains(&format!("the {} version", console.short().to_lowercase()))
     };
     let console = Console::ALL.into_iter().find(named)?;
     Some((says, console))
@@ -440,7 +449,7 @@ mod tests {
     fn a_better_version_is_named_with_its_console() {
         let better = |id, title| better_version(&ps3_game(id, title), &lists());
         let (says, console) = better("BLES02055", "Skylanders Trap Team").unwrap();
-        assert_eq!(says, "The Wii U version is rated Playable in Cemu, and the portal menu works in it.");
+        assert_eq!(says, "Omoio recommends the Wii U version. It is tested with the portal menu and its villains.");
         assert_eq!(console, Console::WiiU);
         // Known for freezing, which says nothing of speed.
         assert_eq!(better("BLES01272", "Skylanders Spyro's Adventure"), None);
