@@ -350,7 +350,9 @@ export async function openGameSettings(
       frames.right.append(on);
     } else {
       const rates = smooth.rates.map((rate): [string, string] => [String(rate), String(rate)]);
-      frames.right.append(segmented(FRAMES, [["", PICTURE_NAMES.original], ...rates], String(smooth.now ?? ""), (rate) => pick(rate === "" ? null : Number(rate))));
+      // On one line, as the picture's is.
+      frames.row.classList.add("picture");
+      frames.right.replaceWith(segmented(FRAMES, [["", PICTURE_NAMES.original], ...rates], String(smooth.now ?? ""), (rate) => pick(rate === "" ? null : Number(rate))));
     }
     frames.say(rateWords(smooth, smooth.now));
     sheet.appendChild(frames.row);

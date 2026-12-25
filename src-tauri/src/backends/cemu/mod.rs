@@ -1326,7 +1326,7 @@ fn vsync_holds(vsync: &str, vulkan: bool, rate: u32, screen: u32) -> bool {
 
 /// The VSync a game starts with: the player's choice for it, else off where
 /// the frame rate picked for it needs that, else Cemu's own.
-fn vsync_for(app: &AppHandle, game: &Game, settings: &Path, omoio: &Settings) -> Option<String> {
+fn vsync_for(app: &AppHandle, game: &Game, settings: &Path, omoio: &Settings, screen: u32) -> Option<String> {
     if let Some(chosen) = omoio.vsyncs.get(&game.title_id) {
         return Some(chosen.clone());
     }
@@ -1339,7 +1339,6 @@ fn vsync_for(app: &AppHandle, game: &Game, settings: &Path, omoio: &Settings) ->
         Some(api) => api == "Vulkan",
         None => setting(&text, &["Graphic"], "api").is_some_and(|api| api.trim() == "1"),
     };
-    let screen = crate::hardware::refresh_rate(app).unwrap_or(60);
     vsync_holds(&own, vulkan, rate, screen).then(|| "Off".to_string())
 }
 
@@ -1661,7 +1660,7 @@ impl super::EmulatorBackend for Cemu {
         }
     }
 
-    fn prepare(&self, app: &AppHandle, game: &Game) -> Result<(), String> {
+    fn prepare(&self, app: &AppHandle, game: &Game, screen_rate: Option<u32>) -> Result<(), String> {
         let Ok(dir) = install_dir(app) else {
             return Ok(());
         };
@@ -1676,7 +1675,7 @@ impl super::EmulatorBackend for Cemu {
         let kept = (omoio.language_kept.clone(), omoio.vsync_kept.clone());
         let tuned = tune_settings(&portable.join("settings.xml"), toy, portal::server_port(toy.is_some()), &mut omoio)
             .and_then(|()| {
-                let chosen = vsync_for(app, game, &portable.join("settings.xml"), &omoio);
+                let chosen = vsync_for(app, game, &portable.join("settings.xml"), &omoio, screen_rate.unwrap_or(60));
                 tune_vsync(&portable.join("settings.xml"), chosen.as_deref(), &mut omoio.vsync_kept)
             });
         // Only once Cemu's file holds the change, so a value is never

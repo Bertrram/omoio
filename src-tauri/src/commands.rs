@@ -1629,7 +1629,7 @@ impl crate::start_game::Steps for ToStart<'_> {
 
     fn prepare(&mut self) -> Result<(), String> {
         crate::own_portal::starting(self.app, self.backend.features(), self.game);
-        self.backend.prepare(self.app, self.game)
+        self.backend.prepare(self.app, self.game, hardware::refresh_rate(self.app))
     }
 
     fn seat(&mut self) -> Result<(), String> {

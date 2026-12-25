@@ -275,8 +275,9 @@ pub trait EmulatorBackend: Sync {
     /// Gets anything the emulator needs ready before `game` starts, apart
     /// from the controller layout, which `write_layout` hands over. An error
     /// is why the game can't start as it should, worded for the person
-    /// about to play.
-    fn prepare(&self, _app: &AppHandle, _game: &Game) -> Result<(), String> {
+    /// about to play. `screen_rate` is the most the screen Omoio is on shows
+    /// a second, where Windows says.
+    fn prepare(&self, _app: &AppHandle, _game: &Game, _screen_rate: Option<u32>) -> Result<(), String> {
         Ok(())
     }
 
