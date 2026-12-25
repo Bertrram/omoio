@@ -43,8 +43,11 @@ function texts() {
       const call = node.type === "CallExpression" && names.has(node.callee.name) && node.callee.name;
       if (call === "t" || call === "plural" || call === "searchWords") {
         const text = node.arguments[call === "plural" ? 2 : 0];
-        if (typeof text?.value === "string") found.set(text.value, { where: where(node), call });
-        else problems.push(`${where(node)}: ${call} takes the text itself, or it can't be looked up`);
+        if (typeof text?.value === "string") {
+          const { where: at, counted, plain } = found.get(text.value) ?? { where: where(node) };
+          const counts = call === "plural";
+          found.set(text.value, { where: at, counted: counted || counts, plain: plain || !counts });
+        } else problems.push(`${where(node)}: ${call} takes the text itself, or it can't be looked up`);
       }
       Object.values(node).forEach(walk);
     };
@@ -53,16 +56,27 @@ function texts() {
   return found;
 }
 
+/** The labels, such as "Omoio's note: ", that Rust cuts off a sentence, and where. */
+const cuts = [];
+
 /** The string literals in the Rust code, as rust.json writes them. */
 function rustLiterals() {
   const token = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\br(#*)"([\s\S]*?)"\1|'(?:\\[^']+|[^\\'])'|"((?:[^"\\]|\\[\s\S])*)"/g;
   const found = new Set();
   for (const file of under("src-tauri/src", ".rs")) {
-    for (const [, , raw, plain] of fs.readFileSync(file, "utf8").matchAll(token)) {
+    const source = fs.readFileSync(file, "utf8");
+    for (const [, cut] of source.matchAll(/\.(?:strip_prefix|trim_start_matches)\(\s*"([^"\\]*\p{L}[^"\\]*: )"/gu)) {
+      cuts.push({ cut, where: path.relative(ROOT, file) });
+    }
+    for (const [, , raw, plain] of source.matchAll(token)) {
       const text = raw ?? plain?.replace(/\\\r?\n\s*/g, "").replace(/\\n/g, "\n").replace(/\\(["\\])/g, "$1");
       let unnamed = 0;
       if (text) found.add(text.replace(/\{(\w*)(:[^{}]*)?\}/g, (_, name) => `{${name || ++unnamed}}`));
     }
+  }
+  // What is left of a sentence is what the page looks up.
+  for (const { cut } of cuts) {
+    for (const text of [...found]) if (text.startsWith(cut)) found.add(text.slice(cut.length));
   }
   return found;
 }
@@ -70,11 +84,13 @@ function rustLiterals() {
 const marks = (text) => [...text.matchAll(/\{\w+\}|\[button\]|<[^>]*>/g)].map(([mark]) => mark).sort().join(" ");
 const ending = (text) => /[.:…?]$/.exec(text)?.[0] ?? "";
 
-/** What is wrong with one translation, if anything. */
-function wrongWith(english, translated) {
+/** What is wrong with one translation, if anything. "A game" may stand for
+ * "1 game" where `uncounted`. */
+function wrongWith(english, translated, uncounted = false) {
   const from = english.split(" ## ")[0];
   if (!translated.trim()) return "is empty";
-  if (marks(from) !== marks(translated)) return `should have the same marks: ${marks(from) || "none"}`;
+  const inPlace = uncounted && !translated.includes("{n}") ? from.replace("{n}", "") : from;
+  if (marks(inPlace) !== marks(translated)) return `should have the same marks: ${marks(from) || "none"}`;
   if (ending(from) !== ending(translated)) return `should end as the English does: ${ending(from) || "without a stop"}`;
   if (/[—–!]/.test(translated)) return "has a dash or an exclamation mark, which Omoio doesn't use";
   for (const sign of ["<", ">", "&", '"']) {
@@ -87,14 +103,17 @@ const rust = readJson("rust.json");
 const literals = rustLiterals();
 for (const english of Object.keys(rust)) {
   if (!literals.has(english)) problems.push(`rust.json: no Rust code says this any more: ${english}`);
-  if (/\{\w+\}/.test(english) && ownLetters(english) < 8) problems.push(`rust.json: too short to be told from other texts: ${english}`);
+  for (const { cut, where } of cuts) {
+    if (english.startsWith(cut)) problems.push(`rust.json: ${where} cuts "${cut}" off this before it is shown, so list it without: ${english}`);
+  }
+  if (rust[english] !== "say" && /\{\w+\}/.test(english) && ownLetters(english) < 8) problems.push(`rust.json: too short to be told from other texts: ${english}`);
 }
 
 // Each Rust text, filled in, has to be found by its own English.
 const marked = Object.fromEntries(Object.keys(rust).map((key) => [key, key.replace(/\{(\w+)\}/g, "<$1={$1}>")]));
 const unmarked = Object.fromEntries(Object.keys(rust).map((key) => [key, {}]));
 const find = sayer(marked, unmarked);
-for (const english of Object.keys(rust)) {
+for (const english of Object.keys(rust).filter((english) => rust[english] !== "say")) {
   const sample = english.replace(/\{(\w+)\}/g, "Dr. Ω $1");
   if (find(sample) !== marked[english].replace(/\{(\w+)\}/g, "Dr. Ω $1")) {
     problems.push(`rust.json: another text is found in place of this one: ${english}`);
@@ -113,26 +132,42 @@ for (const [english, translated] of [
   if (two(english) !== translated) problems.push(`src/sentences.ts: "${english}" became "${two(english)}"`);
 }
 
-const wanted = new Map([...Object.keys(rust).map((english) => [english, { where: "rust.json" }]), ...inCode]);
+// Written in English with the release and shown as Rust's sentences are.
+const news = JSON.parse(fs.readFileSync(path.join(ROOT, "src/whats-new.json"), "utf8")).lines;
+const finished = new Map([
+  ...Object.keys(rust).map((english) => [english, "rust.json"]),
+  ...news.map((english) => [english, "src/whats-new.json"]),
+]);
+const wanted = new Map(inCode);
+for (const [english, where] of finished) {
+  const { where: at = where, counted } = inCode.get(english) ?? {};
+  wanted.set(english, { where: at, counted, plain: true });
+}
+for (const [english, { where, counted, plain }] of wanted) {
+  if (counted && plain) problems.push(`${where}: this is used both with plural and without, and has one place in a language file. Give it a note after ## in one of them: ${english}`);
+}
 const asked = process.argv[2] === "--new" ? process.argv[3] : null;
 for (const file of fs.readdirSync(LANGUAGES).filter((name) => /^..\.json$/.test(name))) {
   const id = file.slice(0, 2);
   const words = readJson(file);
+  const counting = new Intl.PluralRules(id);
+  // French says "one" of 0 as well, so there the number has to be said.
+  const oneIsOne = counting.select(0) !== "one";
   const missing = [...wanted.keys()].filter((english) => !(english in words));
   if (asked === id) console.log(JSON.stringify(Object.fromEntries(missing.map((english) => [english, ""])), null, 2));
   missing.forEach((english) => problems.push(`${file} hasn't got this, from ${wanted.get(english).where}: ${english}`));
   for (const [english, translated] of Object.entries(words)) {
-    const { call } = wanted.get(english) ?? {};
+    const { counted } = wanted.get(english) ?? {};
     if (!wanted.has(english)) {
       problems.push(`${file}: nothing in Omoio says this any more: ${english}`);
-    } else if ((call === "plural") !== (typeof translated === "object")) {
-      problems.push(`${file}: ${call === "plural" ? "wants one and other" : "wants one text"}: ${english}`);
+    } else if (!counted === (typeof translated === "object")) {
+      problems.push(`${file}: ${counted ? "wants one and other" : "wants one text"}: ${english}`);
     } else if (typeof translated === "object") {
-      const forms = new Intl.PluralRules(id).resolvedOptions().pluralCategories.filter((form) => form !== "many");
+      const forms = counting.resolvedOptions().pluralCategories.filter((form) => form !== "many");
       forms.filter((form) => !translated[form]).forEach((form) => problems.push(`${file}: wants "${form}" too: ${english}`));
     }
-    for (const text of typeof translated === "object" ? Object.values(translated) : [translated]) {
-      const wrong = wrongWith(english, text);
+    for (const [form, text] of Object.entries(typeof translated === "object" ? translated : { other: translated })) {
+      const wrong = wrongWith(english, text, form === "one" && oneIsOne);
       if (wrong) problems.push(`${file}: the text for "${english}" ${wrong}`);
     }
   }

@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { playingGame, whatsNewDue, whatsNewSeen } from "../api";
+import { said, t } from "../language";
 import { startWaits } from "../starts";
 import { store } from "../state";
 import { openSheet } from "./sheet";
@@ -7,7 +8,7 @@ import news from "../whats-new.json";
 
 /// What the running version of Omoio brought. The words ship with it, so
 /// someone who downloaded it by hand reads them too.
-export const WHATS_NEW = { title: `New in Omoio ${news.version}`, lines: news.lines };
+export const WHATS_NEW = { title: t("New in Omoio {version}", { version: news.version }), lines: news.lines.map(said) };
 
 const RELEASES = "https://github.com/Bertrram/omoio/releases";
 
