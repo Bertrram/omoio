@@ -14,21 +14,22 @@
 //! been read and tried.
 //!
 //! The release is Cemu v2.6 with some additions (github.com/Bertrram/Cemu,
-//! branch omoio-portal-ipc, tag v2.6-3): a server on 127.0.0.1 that puts
+//! branch omoio-portal-ipc, tag v2.6-4): a server on 127.0.0.1 that puts
 //! figures on the emulated Skylanders portal and takes them off, which the
 //! portal menu uses instead of Cemu's windows (portal.rs; v2.6-1, Bertram,
 //! 22 October 2026); Imaginators' last two level pieces and the Mystery
 //! Chests in the figure maker; Trap Team's portal speaker, mixed into
-//! the TV's sound (v2.6-2, 28 October 2026); and what a friend's controller
-//! needs, with a crash fixed
-//! (v2.6-3, 24 December 2026). GitHub's machines build it from that
+//! the TV's sound (v2.6-2, 28 October 2026); what a friend's controller
+//! needs, with a crash fixed (v2.6-3, 24 December 2026); and a menu Windows
+//! refuses no longer ending Cemu, with figures kept apart as they are changed
+//! (v2.6-4, 25 December 2026). GitHub's machines build it from that
 //! repository's source with the libraries v2.6 was built with,
 //! SDL2 2.30.3 and wxWidgets 3.2.5 among them, so it names pads as v2.6
-//! does, and packed as Cemu packs a release. An installed v2.6, v2.6-1 or
-//! v2.6-2 is replaced by it, as by any newer release.
+//! does, and packed as Cemu packs a release. An installed v2.6, or an
+//! earlier build of Omoio's, is replaced by it, as by any newer release.
 //!
 //! Each download is a fixed file, so it is checked against the SHA-256 it had
-//! when it was published (24 December 2026) or, for Cemu's own, when Omoio
+//! when it was published (25 December 2026) or, for Cemu's own, when Omoio
 //! checked it (6 October 2026). GitHub gives no checksum for Cemu's own
 //! Windows build, only for files uploaded later (its `digest` is null, read
 //! 22 December 2026, when the file still had the same SHA-256).
@@ -45,10 +46,10 @@ pub struct Release {
 
 /// What everyone gets.
 pub const OMOIO: Release = Release {
-    tag: "v2.6-3",
-    download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-3/cemu-2.6-3-windows-x64.zip",
-    file: "cemu-2.6-3-windows-x64.zip",
-    sha256: "4fd7b957b6b69f58e17c933941d06a6310a30fb9780d0015fcc9403d6c24f34a",
+    tag: "v2.6-4",
+    download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-4/cemu-2.6-4-windows-x64.zip",
+    file: "cemu-2.6-4-windows-x64.zip",
+    sha256: "32823464a3babd684e25b16c69baa55f819d58d8d448d70d557defbdd4b8dca8",
 };
 
 /// The official Cemu, which a player can switch to on the Emulators screen.
@@ -138,7 +139,7 @@ mod tests {
 
     #[test]
     fn the_downloads_are_the_tagged_releases() {
-        assert_eq!(version(), "2.6-3");
+        assert_eq!(version(), "2.6-4");
         assert_eq!(OFFICIAL.version(), "2.6");
         assert!(OFFICIAL.download.starts_with("https://github.com/cemu-project/Cemu/"), "Cemu's own");
         for release in [OMOIO, OFFICIAL] {
@@ -169,8 +170,8 @@ mod tests {
         assert!(is_newer_release(version(), "2.0-94"));
         assert!(is_newer_release(version(), "2.6"), "Cemu's own 2.6 is replaced by Omoio's build");
         assert!(is_newer_release(version(), "2.6-1"), "and so is Omoio's earlier build");
-        assert!(is_newer_release(version(), "2.6-2"), "the one before this too");
-        assert!(!is_newer_release(version(), "2.6-3"), "the checked release is kept");
+        assert!(is_newer_release(version(), "2.6-3"), "the one before this too");
+        assert!(!is_newer_release(version(), "2.6-4"), "the checked release is kept");
         assert!(!is_newer_release(version(), "2.7"), "a newer Cemu is never taken back");
     }
 
@@ -178,7 +179,7 @@ mod tests {
     fn omoios_builds_are_told_from_cemus_own() {
         assert_eq!(omoios_build("2.6-2"), Some(2));
         assert_eq!(omoios_build("v2.6-10"), Some(10));
-        assert_eq!(omoios_build(version()), Some(3), "what everyone gets is one of them");
+        assert_eq!(omoios_build(version()), Some(4), "what everyone gets is one of them");
         for other in ["2.6", "2.7", "2.6.1", "2.0-94", "2.6-", "2.6-3-dirty", ""] {
             assert_eq!(omoios_build(other), None, "{other}");
         }
@@ -195,9 +196,9 @@ mod tests {
 
     #[test]
     fn only_the_checked_release_has_its_sdl_pads_named() {
-        assert!(names_sdl_pads_as_checked(Some("2.6-3")));
-        assert!(names_sdl_pads_as_checked(Some("v2.6-3")));
-        assert!(names_sdl_pads_as_checked(Some("2.6-2")), "the build before, until it is updated");
+        assert!(names_sdl_pads_as_checked(Some("2.6-4")));
+        assert!(names_sdl_pads_as_checked(Some("v2.6-4")));
+        assert!(names_sdl_pads_as_checked(Some("2.6-3")), "the build before, until it is updated");
         assert!(names_sdl_pads_as_checked(Some("2.6-1")), "Omoio's earlier build, until it is updated");
         assert!(names_sdl_pads_as_checked(Some("v2.6-1")));
         assert!(names_sdl_pads_as_checked(Some("2.6")), "the release it is built from");
