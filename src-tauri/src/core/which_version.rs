@@ -362,13 +362,13 @@ mod tests {
     fn the_readme_and_the_site_recommend_the_same_versions() {
         let readme = include_str!("../../../README.md");
         let summary = include_str!("../../../site/llms.txt");
-        let page = include_str!("../../../site/index.html");
+        let page = include_str!("../../../site/skylanders.html");
         for pick in PICKS.iter().filter(|pick| pick.toy == Toy::Skylanders) {
             let (game, console) = (pick.name.trim_start_matches("Skylanders "), pick.console.short());
             assert!(readme.contains(&format!("| {game} | **{console}.**")), "README: {game}");
             assert!(summary.contains(&format!("- {game}: {console}. ")), "llms.txt: {game}");
             let row = page.split(&format!("<th scope=\"row\">{game}</th>")).nth(1).unwrap_or_else(|| panic!("{game}"));
-            assert!(row.trim_start().starts_with(&format!("<td><strong>{console}</strong>")), "index.html: {game}");
+            assert!(row.trim_start().starts_with(&format!("<td><strong>{console}</strong>")), "skylanders.html: {game}");
         }
     }
 }
