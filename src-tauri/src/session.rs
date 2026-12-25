@@ -682,7 +682,12 @@ pub fn watch(app: AppHandle, pid: u32) {
                 // meanwhile, and stopped once it has.
                 looks = looks.wrapping_add(1);
                 if come_to == Look::AskWhy && !refused && looks % 5 == 0 {
-                    if let Some(why) = backend.and_then(|backend| backend.refused_start(&app, since)) {
+                    // Looked for once more after the answer: a window that
+                    // came between the two is of a game that did start.
+                    let why = backend
+                        .and_then(|backend| backend.refused_start(&app, since))
+                        .filter(|_| overlay::find_window(pid, &is_game).is_none());
+                    if let Some(why) = why {
                         refused = true;
                         session.note(&format!("stopped the emulator, which said it won't start the game: {why}"));
                         session.refused(&why);
