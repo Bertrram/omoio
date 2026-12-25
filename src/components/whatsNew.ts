@@ -20,7 +20,7 @@ export function openReleases(): void {
 }
 
 export function openWhatsNew(): void {
-  const { sheet, close: takeAway } = openSheet(WHATS_NEW.title, () => close());
+  const { sheet, close: takeAway } = openSheet(WHATS_NEW.title, () => close(), "wide");
   sheet.innerHTML = `
     <div class="sheet-h"></div>
     <div class="settings-scroll">
