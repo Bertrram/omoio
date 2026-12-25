@@ -34,13 +34,16 @@ async function open(portal, big = false) {
   page.on("pageerror", (error) => console.log("page error:", error.message));
   await page.addInitScript((known) => {
     let id = 0;
+    const handlers = {};
+    window.heard = {};
     window.asked = [];
     window.known = known;
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
-      transformCallback: () => ++id, unregisterCallback() {}, convertFileSrc: (path) => path,
-      async invoke(command) {
+      transformCallback: (handler) => { handlers[++id] = handler; return id; }, unregisterCallback() {}, convertFileSrc: (path) => path,
+      async invoke(command, args) {
+        if (command === "plugin:event|listen") window.heard[args.event] = handlers[args.handler];
         window.asked.push(command);
         if (command.startsWith("plugin:")) return command.includes("|listen") ? ++id : null;
         if (window.fails?.[command]) throw window.fails[command];
@@ -76,7 +79,7 @@ await tried("card", async () => {
   await card.getByText("Close").click();
   must(!(await card.isVisible()), "Close leaves it");
 });
-await tried("not now, unplugged and back, and a game", async () => {
+await tried("not now, unplugged and back", async () => {
   const page = await open(NEEDS);
   const card = page.locator(".real-portal");
   await card.getByText("Not now").click();
@@ -115,9 +118,22 @@ await tried("game settings", async () => {
   must(await page.locator(".settings-scroll").getByText("Your own Skylanders portal").first().isVisible(), "no portal row");
   await shot(page, "game-settings");
 });
+await tried("a game runs", async () => {
+  const page = await open({ state: "not-plugged-in", short: "Not plugged in", text: "x", can: null });
+  await page.evaluate(() => (window.known.playing_game = { title_id: "BLES01403", title: "Skylanders: Giants", console: "ps3" }));
+  // Drawn as a start from the game's own page does it.
+  await page.evaluate(() => window.heard["game-started"]({ payload: window.known.playing_game }));
+  await page.evaluate((needs) => { window.known.real_portal = needs; window.asked.length = 0; }, NEEDS);
+  await page.waitForTimeout(7000);
+  must(!(await page.locator(".real-portal").isVisible()), "a card over a game");
+  must(!(await page.evaluate(() => window.asked)).includes("real_portal"), "looked for a portal during a game");
+  await page.evaluate(() => { window.known.playing_game = null; window.heard["game-stopped"]({ payload: { title_id: "BLES01403" } }); });
+  await page.waitForTimeout(3500);
+  must(await page.locator(".real-portal").isVisible(), "not said after the game");
+});
 await tried("play held up", async () => {
   const page = await open(READY);
-  await page.evaluate(() => (window.known.launch_warning = { title: "Your own portal is plugged in", text: "The game takes it in place of Omoio's, so the portal menu won't work. Unplug it, or choose My own portal under Portal in this game's settings." }));
+  await page.evaluate(() => (window.known.launch_warning = { title: "Your own portal is plugged in", text: "Your own portal is plugged in, and this game takes it in place of Omoio's, so the portal menu won't work. Unplug it, or choose My own portal under Portal in this game's settings." }));
   await page.getByText("Open game page").click();
   await page.waitForTimeout(500);
   await page.locator("button:visible", { hasText: "Play" }).first().click();
