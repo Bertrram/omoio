@@ -33,6 +33,9 @@ export interface Host {
   /// Puts the player's own saved figures of a Skylander on, and gives the
   /// slots they went in.
   putSaved(one: RunMember): Promise<number[] | null>;
+  /// Says how player 2 joins, when a Skylander just put on may be theirs.
+  /// Whether it did.
+  tellJoining(): boolean;
   /// Whether a slot holds a Skylander that plays, and not a trap, an item or
   /// a Sidekick that only follows.
   plays(slot: number): boolean;

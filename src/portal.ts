@@ -2941,15 +2941,17 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
   tellJoining();
 }
 
-/// Puts one half of a swapper on by itself. Beside a whole swapper it takes
+/// Puts one half of a swapper on by itself. Beside a whole swapper it can take
 /// the place of that one's own half, which goes back when it doesn't go on.
+/// That swapper may be another player's, and this half the first of a second
+/// one, so the player says which.
 async function putHalf(entry: Entry, half: Half): Promise<boolean> {
   if (!(await portalKnown())) return false;
   const could = couldChange(playing().map(({ slots }) => slots), half, halfIn);
-  let changing = could[0];
-  if (could.length > 1) {
+  let changing: number[] | undefined;
+  if (could.length > 0) {
     const names = playing().filter(({ slots }) => could.some((each) => each[0] === slots[0])).map((each) => each.name);
-    const answer = await ask(t("Which one makes way for {name}?", { name: entry.name }), null, names, t("Choose"));
+    const answer = await ask(t("Which one makes way for {name}?", { name: entry.name }), null, [...names, t("Keep them all on")], t("Choose"));
     if (answer === null) return false;
     changing = could[answer];
   }
@@ -2958,9 +2960,10 @@ async function putHalf(entry: Entry, half: Half): Promise<boolean> {
   const stays = changing.filter((each) => each !== slot);
   const old = mine.find((figure) => figure.path === slotFiles[slot]?.path);
   const left = calledIn(slot);
-  if (!(await takeOffSlot(slot, onPortal[slot]))) return false;
+  const saved = await takeOffSlot(slot, onPortal[slot]);
+  if (!saved && onPortal[slot]) return false;
   const before = new Set(filled().map((each) => each.slot));
-  if (await putOn(entry.name, entry.figure, entry.offer)) {
+  if (saved && (await putOn(entry.name, entry.figure, entry.offer))) {
     noteMates([...stays, ...filled().map((each) => each.slot).filter((each) => !before.has(each))]);
     if (notice) notify({ ...notice, detail: [notice.detail, wentOff([left])].filter(Boolean).join(" ") });
     return true;
@@ -2974,15 +2977,18 @@ async function putHalf(entry: Entry, half: Half): Promise<boolean> {
 
 /// On the Wii U, Trap Team turns a second Skylander away as one too many
 /// until player 2 has joined, and shows only now and then how to (tried 25
-/// December 2026). Omoio can't see whether they have.
-function tellJoining() {
-  if (!notice || toldJoining || game !== "trapteam" || !onWiiU || playing().length !== 2) return;
+/// December 2026). Omoio can't see whether they have. Told once a second
+/// Skylander has gone on, and it stays up until the next notice, since what it
+/// waits for comes later in the game.
+function tellJoining(): boolean {
+  if (!notice || toldJoining || game !== "trapteam" || !onWiiU || playing().length !== 2) return false;
   toldJoining = true;
   notify({
     ...notice,
-    kind: "info",
-    detail: t("Is it for player 2? They press the right-hand button when the game shows Join Game."),
+    kind: "hint",
+    detail: t("For player 2? When the game shows Join Game, they press B on an Xbox controller, or Circle on a PlayStation one. Then take this Skylander off and put it on again."),
   });
+  return true;
 }
 
 // ---- the last Skylander again ----
@@ -3148,7 +3154,7 @@ async function choose() {
   const half = (entry.offer ?? (entry.figure && offerOf(entry.figure)))?.half;
   const done = half ? await putHalf(entry, half) : await putOn(entry.name, entry.figure, entry.offer);
   if (done) await modes.arrived(id == null ? [] : [id]);
-  if (done && entry.kind !== "trap") tellJoining();
+  if (done && entry.kind === "character" && !follows(classOf(entry))) tellJoining();
   if (done && id != null && pairsUp() && (vehicle || classOf(entry) === "supercharger")) tellDriving(id, leaving);
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
@@ -3727,6 +3733,7 @@ modes.borrow({
   },
   portalKnown,
   putSaved,
+  tellJoining,
   emblem,
   drawing: (element) => drawing(element, null),
   classCorner,

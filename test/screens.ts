@@ -849,6 +849,9 @@ const MADE: Partial<Offer>[] = [
   { name: "Blast Zone (Bottom)", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
   { name: "Blast Zone (Top)", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
   { name: "Wash Buckler (Top)", id: 2015, variant: 0x2000, kind: "character", element: "water", half: "top" },
+  { name: "Wash Buckler (Bottom)", id: 1015, variant: 0x2000, kind: "character", element: "water", half: "bottom" },
+  { name: "Snap Shot", id: 455, variant: 0x3000, kind: "character", element: "water" },
+  { name: "Wildfire", id: 460, variant: 0x3000, kind: "character", element: "fire" },
 ];
 
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
@@ -902,19 +905,108 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
       await until(() => on.includes(name) && notice().includes(`${name} is on the portal`), `${name} on the portal`);
       await until(() => !notice().includes("Putting"), "the end of it");
       await new Promise((done) => setTimeout(done, 50));
-      const told = notice().includes("when the game shows Join Game");
+      const told = notice().includes("When the game shows Join Game");
       check(told === (console === "wiiu" && name === "Wildfire"), `${console}, ${name}: ${notice()}`);
     }
   }
 });
 
-test("One half put on beside a whole swapper takes that half's place", async () => {
+test("An item put on beside two Skylanders says nothing about player 2", async () => {
+  const figures = [saved("Snap Shot", 455), saved("Wildfire", 460), { ...saved("Anvil Rain", 200), kind: "item" } as Partial<Figure>];
+  const menu = await portalMenu("trapteam", "wiiu", "none", figures, MADE);
+  const on = workingPortal(["", "", "", ""]);
+  for (const name of ["Snap Shot", "Wildfire"]) {
+    await pressSaved(menu, name);
+    await until(() => notice().includes(`${name} is on the portal`), name);
+  }
+  await until(() => notice().includes("Join Game"), "the word about player 2");
+  // An empty portal has it said again, and then both are back.
+  await portalMenu("trapteam", "wiiu", "none", figures, MADE);
+  await new Promise((done) => setTimeout(done, 50));
+  workingPortal(on);
+  send("portal-menu", { open: false, family: "keyboard" });
+  send("portal-menu", { open: true, family: "keyboard" });
+  await new Promise((done) => setTimeout(done, 50));
+  await pressSaved(menu, "Anvil Rain");
+  await until(() => notice().includes("Anvil Rain is on the portal"), "the item on the portal");
+  await new Promise((done) => setTimeout(done, 50));
+  check(!notice().includes("Join Game"), notice());
+});
+
+test("A game mode for two on the Wii U says how player 2 joins too", async () => {
+  const member = (name: string, id: number) => ({ name, id, bottom: null, seat: null, versions: [id], element: "fire", class: null, state: "ready", words: null, on: false });
+  const run = {
+    id: "one", title: "One element", count: "", setup: { mode: "one_element", game: "trapteam", element: "fire", team: 2, falls: "out", minutes: null, players: "one_team", seed: 1 },
+    code: null, day: null, rule: null, picks: "luck", own: true, guests_allowed: false, on_in: null, games: [], kept: false,
+    members: [member("Snap Shot", 455), member("Wildfire", 460)], chapters: 0, seconds: 0, guests: 0, pack: null, last: null, undo: null, can_fall: false, can_redraw: false, ended: null, practice: false,
+  };
+  let slots: [number, number, string][] = [];
+  const now = () => ({ run, slots, others: [], unread: 0 });
+  answer("run_here", now);
+  answer("run_pictures", ({ members }) => members.map(() => []));
+  answer("run_went_on", ({ id, slots: put, names }) => {
+    slots = [...slots, [put[0], id, names[put[0]]]];
+    return now();
+  });
+  const menu = await portalMenu("trapteam", "wiiu", "none", [saved("Snap Shot", 455), saved("Wildfire", 460)], MADE);
+  workingPortal(["", "", "", ""]);
+  await pressSaved(menu, "Snap Shot");
+  await until(() => slots.length === 1, "the first one on");
+  await pressSaved(menu, "Wildfire");
+  await until(() => slots.length === 2 && notice().includes("Join Game"), "the word about player 2");
+  answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
+  send("portal-menu", { open: false, family: "keyboard" });
+  send("portal-menu", { open: true, family: "keyboard" });
+  await until(() => !menu.textContent!.includes("One element is on"), "the menu without the mode");
+});
+
+/// Picks one of the answers to the portal menu's question.
+async function answers(words: string): Promise<void> {
+  const row = () => [...document.querySelectorAll<HTMLButtonElement>(".portal-copy")].find((each) => each.textContent === words);
+  await until(row, `the answer "${words}"`);
+  row()!.click();
+}
+
+test("One half put on beside a whole swapper takes that half's place when the player says so", async () => {
   const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015)], MADE, ["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
   const on = workingPortal(["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
   await pressSaved(menu, "Wash Buckler");
+  await answers("Blast Zone");
   await until(() => on.includes("Wash Buckler (Top)"), "the half on the portal");
   check(on.filter(Boolean).sort().join() === "Blast Zone (Bottom),Spyro,Wash Buckler (Top)", `what stands there: ${on}`);
   await until(() => notice().includes("Blast Zone (Top) came off."), "what made way");
+});
+
+test("Two saved halves become a second swapper beside another player's", async () => {
+  const theirs = ["Blast Zone (Top)", "Blast Zone (Bottom)", "", ""];
+  const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015), saved("Wash Buckler (Bottom)", 1015)], MADE, theirs);
+  const on = workingPortal([...theirs]);
+  await pressSaved(menu, "Wash Buckler (Top)");
+  await answers("Keep them all on");
+  await until(() => on.includes("Wash Buckler (Top)"), "the first half");
+  await until(() => notice().includes("Wash Buckler (Top) is on the portal"), "the end of it");
+  await pressSaved(menu, "Wash Buckler (Bottom)");
+  await until(() => on.includes("Wash Buckler (Bottom)"), "the second half, without a question");
+  check(theirs.slice(0, 2).every((name) => on.includes(name)), `what stands there: ${on}`);
+});
+
+test("A half whose old one couldn't be saved leaves the swapper whole", async () => {
+  const pair = ["Blast Zone (Top)", "Blast Zone (Bottom)"];
+  const menu = await portalMenu("swapforce", "wiiu", "none", [saved(pair[0], 2004), saved(pair[1], 1004), saved("Wash Buckler (Top)", 2015)], MADE);
+  const on = workingPortal(["", "", "", ""]);
+  for (const name of pair) {
+    await pressSaved(menu, name);
+    await until(() => notice().includes(`${name} is on the portal`), name);
+  }
+  // Off, but its file couldn't be written.
+  answer("portal_clear", ({ slot }) => {
+    on[slot] = "";
+    throw "Couldn't save this figure. Check the drive it's on.";
+  });
+  await pressSaved(menu, "Wash Buckler");
+  await answers("Blast Zone");
+  await until(() => notice().includes("Couldn't save this figure") && on.filter(Boolean).length === 2, "the old half back");
+  check(pair.every((name) => on.includes(name)) && !notice().includes("came off"), `${on}: ${notice()}`);
 });
 
 test("A game's saves are cleared only on the second press, and only when there are any", async () => {
