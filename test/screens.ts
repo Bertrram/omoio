@@ -20,7 +20,8 @@ import { start } from "../src/coop/visitWords";
 import { pressAsk } from "../src/menu/ask";
 import { notify } from "../src/menu/notices";
 import { borrow, here, page as modePage, reload, turnTo, type Host } from "../src/modes/host";
-import { putOn, runBody } from "../src/modes/run";
+import { arrived, claims, forgetGuest } from "../src/modes/modes";
+import { playNow, putOn, runBody } from "../src/modes/run";
 import { setUp } from "../src/modes/setup";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
@@ -504,15 +505,18 @@ test("Saved games never says there are none when they couldn't be read", async (
   await until(() => !buttonSaying("Back up now", sheet).disabled, "the saves once they can be read");
 });
 
-/// The portal menu around the game modes, with `on` in its slots.
-function portal(on: string[]): string[] {
+/// The portal menu around the game modes, with `on` in its slots and, with
+/// `friend`, a figure of a friend's own beside them.
+function portal(on: string[], friend = false): string[] {
   onScreen(document.createElement("div")).id = "portal";
   const names = ["", "", "", ""].map((_, slot) => on[slot] ?? "");
   borrow({
     draw: () => {},
     names: () => names,
-    skylanders: () => names.filter(Boolean),
-    friendOn: () => false,
+    skylanders: () => names.flatMap((name, slot) => (name ? [{ name, slots: [slot] }] : [])),
+    friendOn: () => friend,
+    close: () => {},
+    show: () => {},
     plays: (slot: number) => Boolean(names[slot]),
     clearPortal: async () => (names.fill(""), true),
     change: async (_: object, job: () => Promise<{ names: string[] }>, said: () => Parameters<typeof notify>[0]) => {
@@ -533,8 +537,8 @@ const member = (id: number, name: string) =>
 
 /// An Unboxing of Spyro and Bash for one player, with Spyro on and the portal
 /// menu that shows it. `two` is what Omoio knows of a second player.
-async function unboxing(two: boolean): Promise<{ names: string[]; did: unknown[]; bash: RunMember }> {
-  const names = portal(["Spyro"]);
+async function unboxing(two: boolean, friend = false): Promise<{ names: string[]; did: unknown[]; bash: RunMember }> {
+  const names = portal(["Spyro"], friend);
   const [spyro, bash] = [member(16, "Spyro"), member(4, "Bash")];
   const run = {
     id: String(Math.random()), title: "Unboxing", count: "2 of 60", setup: { mode: "unboxing", players: "one" }, own: false, guests_allowed: true,
@@ -565,7 +569,7 @@ test("A second figure in a game mode for one player says why the first came off"
   check(await putOn(bash), "Bash goes on");
   check(names.filter(Boolean).join() === "Bash", names.join());
   check(said().includes("Spyro came off, as Unboxing is set to one player."), said());
-  check(said().includes("choose More, then Two players"), said());
+  check(said().includes("choose More under Game modes, then Two players"), said());
 });
 
 test("With a second player there, a second figure can stay beside the first", async () => {
@@ -603,11 +607,77 @@ test("One that has fallen makes way without a question or a lesson", async () =>
   check(!said().includes("one player"), said());
 });
 
+test("A fallen one that goes by another name makes way without a question too", async () => {
+  const { names, did, bash } = await unboxing(true);
+  here.run!.members[0].state = "rests";
+  here.run!.members[0].name = "Dark Spyro";
+  check(await putOn(bash), "Bash goes on");
+  check(did.length === 0 && names.filter(Boolean).join() === "Bash", `${did} ${names}`);
+});
+
+test("With a friend's own figure on, the host's next one takes only the host's place", async () => {
+  const one = await unboxing(true, true);
+  check(await putOn(one.bash), "Bash goes on without a question");
+  check(one.did.length === 0 && one.names.filter(Boolean).join() === "Bash", `${one.did} ${one.names}`);
+  check(said().includes("Spyro came off") && !said().includes("For two"), said());
+
+  const two = await unboxing(true, true);
+  here.run!.setup.players = "one_team";
+  const going = putOn(two.bash);
+  await until(() => document.querySelector(".portal-rename-title")?.textContent === "Who comes off for Bash?", "who makes way");
+  check(two.names.filter(Boolean).join() === "Spyro", "a third went on");
+  pressAsk("East");
+  check(!(await going), "leaving the question put it on");
+
+  two.names.fill("");
+  await reload();
+  await playNow([here.run!.members[1], here.run!.members[0]]);
+  check(two.names.filter(Boolean).join() === "Bash", `the draw put on ${two.names}`);
+});
+
+test("A guest in a game mode for one player asks who it is for, and says who came off", async () => {
+  const { names } = await unboxing(true);
+  const bring = () => claims([99], "character", "Eruptor");
+  forgetGuest();
+  check(await bring(), "the first press brought the guest");
+  let going = bring();
+  await until(() => document.querySelector(".portal-rename-title")?.textContent === "Is Eruptor for player 2?", "the question");
+  pressAsk("Down");
+  pressAsk("South");
+  check(!(await going) && names.every((name) => !name), "the guest doesn't take the place");
+  check((await arrived([99]))!.startsWith("Spyro came off, as Unboxing"), "why Spyro came off");
+
+  await unboxing(true);
+  check(await bring(), "the first press brought the guest");
+  going = bring();
+  await until(() => document.querySelector(".portal-rename-title"), "the question");
+  pressAsk("South");
+  check(!(await going) && here.run!.setup.players !== "one", "it isn't for two");
+  check((await arrived([99])) === null, "nobody came off");
+});
+
+test("One player chosen with two there is not asked about again", async () => {
+  const { names, bash } = await unboxing(true);
+  const run = here.run!;
+  answer("run_start", () => ({ run, slots: [], others: [], unread: 0, two: true }));
+  setUp("unboxing", setupFacts(true));
+  const word = [...modePage!.element.querySelectorAll<HTMLElement>(".modes-word")].find((each) => each.textContent!.startsWith("Two players"))!;
+  word.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+  modePage!.press("South");
+  await until(() => !modePage?.element.querySelector(".modes-sentence"), "the start");
+  turnTo(null);
+  names.splice(0, 2, "Spyro", "");
+  await reload();
+  check(await putOn(bash), "Bash goes on without a question");
+  check(names.filter(Boolean).join() === "Bash", names.join());
+});
+
+const setupFacts = (two: boolean) =>
+  ({ game: "trap_team", without_senseis: false, elements: ["magic"], saved: 20, timed: true, two, daily: { day: 1, rule: "in_order", next_at: 0, tried: false } }) as unknown as ModesSetup;
+
 test("A game mode is set to two players when two play, and can be changed", async () => {
-  const facts = (two: boolean) =>
-    ({ game: "trap_team", without_senseis: false, elements: ["magic"], saved: 20, timed: true, two, daily: { day: 1, rule: "in_order", next_at: 0, tried: false } }) as unknown as ModesSetup;
   const words = (mode: Mode, two: boolean) => {
-    setUp(mode, facts(two));
+    setUp(mode, setupFacts(two));
     return modePage!.element.querySelector(".modes-sentence")!.textContent!;
   };
   for (const mode of ["last_standing", "unboxing", "surprise", "one_element", "daily"] as Mode[]) {

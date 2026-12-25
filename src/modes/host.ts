@@ -34,9 +34,8 @@ export interface Host {
   /// Whether a slot holds a Skylander that plays, and not a trap, an item or
   /// a Sidekick that only follows.
   plays(slot: number): boolean;
-  /// The player's own Skylanders on the portal that play, by name, a swapper
-  /// once.
-  skylanders(): string[];
+  /// The player's own Skylanders on the portal that play, a swapper once.
+  skylanders(): { slots: number[]; name: string }[];
   /// Whether a friend has one of their own on.
   friendOn(): boolean;
   /// Takes every Skylander off, or everything there is. `false` when one

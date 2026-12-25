@@ -191,17 +191,23 @@ let alone: string | null = null;
 /// The Skylanders a new one would take the portal from in a run for one. One
 /// that has fallen or made way comes off anyway, whoever plays.
 export function standing(): string[] {
-  const done = here.run!.members.filter((one) => one.state !== "ready").map((one) => one.name);
-  return host.skylanders().filter((name) => !done.includes(name));
+  const done = here.run!.members.filter((one) => one.state !== "ready").flatMap((one) => slotsOf(one.id));
+  return host.skylanders().filter(({ slots }) => !slots.some((slot) => done.includes(slot))).map(({ name }) => name);
+}
+
+/// Told of a run that was set to one player though two seem to play.
+export function playsAlone(run: Run) {
+  alone = run.id;
 }
 
 /// For how many the run is as `name` goes on. With one player it would take
-/// the place of whoever is on, so when two seem to play Omoio asks first.
+/// the place of whoever is on, so when two seem to play Omoio asks first. A
+/// friend with a figure of their own on has a place already.
 /// `null` when the player leaves the question.
 export async function playersFor(name: string): Promise<"one" | "two" | null> {
   const run = here.run!;
   if (run.setup.players !== "one") return "two";
-  if (standing().length === 0 || alone === run.id || !(here.two || host.friendOn())) return "one";
+  if (standing().length === 0 || alone === run.id || !here.two || host.friendOn()) return "one";
   const picked = await ask(
     `Is ${name} for player 2?`,
     `${run.title} is set to one player, so one Skylander is on at a time.`,
@@ -218,11 +224,12 @@ export function madeWay(gone: string[]): string | null {
   if (gone.length === 0) return null;
   const { id, title } = here.run!;
   const why = `${listed(gone)} came off, as ${title} is set to one player.`;
-  return alone === id ? why : `${why} For two, choose More, then Two players.`;
+  return alone === id || host.friendOn() ? why : `${why} For two, choose More under Game modes, then Two players.`;
 }
 
 /// Puts a Skylander of the run on. With one player whoever is on comes off
-/// for it, a guest too; two players have two on, and a third asks which it replaces.
+/// for it, a guest too; two players have two on, a friend's own among them,
+/// and a third asks which it replaces.
 export async function putOn(one: RunMember): Promise<boolean> {
   const picture = layers(one);
   if (slotsOf(one.id).length > 0) {
@@ -240,7 +247,7 @@ export async function putOn(one: RunMember): Promise<boolean> {
   const swaps = players === "one";
   const gone = swaps ? standing() : [];
   let leaving = swaps ? on : one.seat === null ? [] : on.filter((each) => each.seat === one.seat);
-  if (run.setup.players === "one_team" && on.length > 1) {
+  if (run.setup.players === "one_team" && on.length >= (host.friendOn() ? 1 : 2)) {
     const which = await ask(`Who comes off for ${one.name}?`, null, on.map((each) => each.name), "Take off");
     if (which === null) return false;
     leaving = [on[which]];
@@ -421,9 +428,11 @@ export function starters(): RunMember[] {
   return ready.slice(0, run.setup.players === "one" ? 1 : 2);
 }
 
-/// Puts `who` on and gives the game back.
+/// Puts `who` on and gives the game back. With a friend's own figure on there
+/// is a place for one, player 1's.
 export async function playNow(who: RunMember[]) {
-  for (const one of who) if (!(await putOn(one))) return host.draw();
+  const going = host.friendOn() ? [who.find((one) => one.seat === 0) ?? who[0]].filter(Boolean) : who;
+  for (const one of going) if (!(await putOn(one))) return host.draw();
   host.close();
 }
 
@@ -476,7 +485,8 @@ async function more() {
 async function forTwo() {
   const before = await tell("for_two");
   if (!before) return;
-  notify({ kind: "done", title: `${before.title} is for two players now`, detail: "Put one on for player 2." });
+  const waits = here.run!.members.some((one) => one.state === "ready" && slotsOf(one.id).length === 0);
+  notify({ kind: "done", title: `${before.title} is for two players now`, detail: waits ? "Put one on for player 2." : undefined });
   await after(before);
 }
 
