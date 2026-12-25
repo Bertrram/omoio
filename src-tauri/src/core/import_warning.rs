@@ -143,8 +143,9 @@ pub struct Warning {
     pub console: Console,
     pub console_name: &'static str,
     /// "Omoio's portal menu doesn't work in Skylanders SuperChargers on the
-    /// PS3, so you can't put figures on the portal." Said first. Empty for a
-    /// game the menu works in, or one with no portal.
+    /// PS3, so you can only play it with a portal of your own, which hasn't
+    /// been tried yet." Said first. Empty for a game the menu works in, or
+    /// one with no portal.
     pub portal: String,
     /// "RPCS3 rates it Ingame: it starts, but you may hit problems before the
     /// end." Empty when it plays well, has been played in Omoio, or nobody
@@ -245,15 +246,21 @@ pub fn better_version(game: &Imported, lists: &[List]) -> Option<(String, Consol
 fn portal_warning(game: &Imported, recommended: &str) -> Option<(String, String)> {
     let elsewhere = portal_menu_elsewhere(game.console, &game.title)?;
     let name = figures::game_from_title(&game.title).map_or("this game", figures::Game::name);
+    // The emulators of these three can hand it a real one (own_portal.rs).
+    let without = if matches!(game.console, Console::Ps3 | Console::WiiU | Console::Wii) {
+        "so you can only play it with a portal of your own, which hasn't been tried yet"
+    } else {
+        "so you can't put figures on the portal"
+    };
     Some(if elsewhere.is_empty() {
         (
-            format!("Omoio's portal menu doesn't work in {name} on any console yet, so you can't put figures on the portal."),
+            format!("Omoio's portal menu doesn't work in {name} on any console yet, {without}."),
             String::new(),
         )
     } else {
         (
             format!(
-                "Omoio's portal menu doesn't work in {name} on the {}, so you can't put figures on the portal.",
+                "Omoio's portal menu doesn't work in {name} on the {}, {without}.",
                 game.console.short()
             ),
             if elsewhere.len() > 1 && !recommended.is_empty() {
@@ -413,7 +420,7 @@ mod tests {
         assert_eq!(superchargers.console_name, "PS3");
         assert_eq!(
             superchargers.portal,
-            "Omoio's portal menu doesn't work in Skylanders SuperChargers on the PS3, so you can't put figures on the portal."
+            "Omoio's portal menu doesn't work in Skylanders SuperChargers on the PS3, so you can only play it with a portal of your own, which hasn't been tried yet."
         );
         assert_eq!(superchargers.rating, "RPCS3 rates it Ingame: it starts, but you may hit problems before the end.");
         assert_eq!(superchargers.better, "The portal menu works in the Wii U version.");
@@ -432,7 +439,7 @@ mod tests {
         let swap = warning(&wii_swap, &lists).unwrap();
         assert_eq!(
             swap.portal,
-            "Omoio's portal menu doesn't work in Skylanders SWAP Force on the Wii, so you can't put figures on the portal."
+            "Omoio's portal menu doesn't work in Skylanders SWAP Force on the Wii, so you can only play it with a portal of your own, which hasn't been tried yet."
         );
         assert_eq!(swap.rating, "", "Dolphin rates it Perfect");
         assert_eq!(
@@ -494,7 +501,7 @@ mod tests {
         let other = warning(&ps3_game("BLUS99998", "Skylanders Battlecast"), &[]).unwrap();
         assert_eq!(
             other.portal,
-            "Omoio's portal menu doesn't work in this game on any console yet, so you can't put figures on the portal."
+            "Omoio's portal menu doesn't work in this game on any console yet, so you can only play it with a portal of your own, which hasn't been tried yet."
         );
         assert_eq!(other.better, "");
     }

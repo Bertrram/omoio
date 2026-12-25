@@ -146,7 +146,7 @@ function sheet(dropped?: string[]): void {
       ${note ? `<div class="notice" id="import-note"></div>` : `<div class="sheet-p">Pick a console to see what it takes, or choose right away. Omoio finds the console by itself.</div>`}
       <div class="sheet-p" id="import-zip">A .zip or .7z with the game in it works for every console.</div>
       <div class="sheet-actions">
-        <button class="btn solid" id="pick-archive"${note ? ` aria-describedby="import-note"` : ""}>Choose</button>
+        <button class="btn solid" id="pick-archive"${note ? ` aria-describedby="import-note"` : ""}>Choose a file</button>
       </div>
       <div class="sheet-alt">
         <button class="link-btn" id="pick-folder">Choose a folder</button>
@@ -223,13 +223,13 @@ function sheet(dropped?: string[]): void {
     return item;
   }
 
-  /// What a warning, or a list of them, is headed with: a game Omoio can't
-  /// play yet, one that may not run well, or, for Imaginators on the Wii U,
+  /// What a warning, or a list of them, is headed with: a game without the
+  /// portal menu, one that may not run well, or, for Imaginators on the Wii U,
   /// only what its made figures need.
   function kicker(warnings: ImportWarning[]): string {
-    if (warnings.every((warning) => warning.portal)) return "Not supported in Omoio yet";
+    if (warnings.every((warning) => warning.portal)) return "No portal menu yet";
     if (warnings.some((warning) => warning.rating || warning.problem)) return "May not run well";
-    if (warnings.some((warning) => warning.portal)) return "Not supported in Omoio yet";
+    if (warnings.some((warning) => warning.portal)) return "No portal menu yet";
     return "Good to know";
   }
 

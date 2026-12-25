@@ -399,7 +399,7 @@ test("What a console takes stays open under the reason something was refused", a
   check(document.querySelector("#import-note")!.textContent === "Add your keys for <b>this</b> first.", "the reason is shown as it is written");
   const shown = () => [...document.querySelectorAll<HTMLElement>(".pick-more")].filter((more) => more.offsetHeight > 0).map((more) => more.textContent!);
   check(shown().length === 1 && shown()[0].includes("needs your keys"), shown().join("|"));
-  check(document.activeElement!.textContent === "Choose", "Choose has the focus");
+  check(document.activeElement!.textContent === "Choose a file", "Choose a file has the focus");
   document.querySelector<HTMLInputElement>(".import-help input")!.click();
   check(shown().length === 1 && shown()[0].includes("PS3_DISC.SFB"), shown().join("|"));
 });
@@ -417,7 +417,7 @@ test("The help beside a reason is never another console's", async () => {
   for (const [name, console] of [["one.wux", "Wii U"], ["spyro.iso", "PS3"], ["cube", "Wii and GameCube"], ["one.key", undefined]]) {
     answer("plugin:dialog|open", () => `C:\\Games\\${name}`);
     if (name === "one.wux") importDropped([`C:\\Games\\${name}`]);
-    else buttonSaying("Choose").click();
+    else buttonSaying("Choose a file").click();
     await until(() => document.querySelector("#import-note")?.textContent!.endsWith(name!), name!);
     check(open() === console, `${name} opens ${open()}`);
   }
