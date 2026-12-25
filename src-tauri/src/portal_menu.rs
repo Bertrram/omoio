@@ -953,8 +953,8 @@ pub(crate) fn move_backups(backups: &Path, old: &str, new: &str, same_file: bool
 /// A list kept by Omoio 0.3.5 or before doesn't say, so it is read once more.
 ///
 /// `all_answered` says the read counted as whole only when every question
-/// it asked was answered, as reads have since 0.4.0. Dolphin's maker is
-/// asked about each figure one by one, and up to 0.3.6 its read was kept as
+/// it asked was answered, as reads have since 0.4.0. Up to 0.3.6 Dolphin's
+/// maker was asked about each figure one by one, and its read was kept as
 /// whole even when some questions went wrong, so a Dolphin list kept
 /// without it is read once more (backends/dolphin/portal.rs, `characters`).
 /// The other makers list their figures at once and are read as before.
@@ -981,10 +981,10 @@ impl Kept {
 /// with a new emulator. An emulator whose maker doesn't list them with
 /// their numbers gets those Omoio read from the others.
 /// The emulator, by process, whose figure list was read during this game.
-/// A list that still isn't whole is read again only once a game: Dolphin's
-/// read asks about some ninety figures through its windows, and doing that
-/// at every opening of the menu, for a figure that never answers, made the
-/// menu slow to open every time.
+/// A list that still isn't whole is read again only once a game: where
+/// Dolphin's list isn't the one Omoio knows, its read asks about some ninety
+/// figures through its windows, and doing that at every opening of the menu,
+/// for a figure that never answers, made the menu slow to open every time.
 static READ_FOR: Mutex<Option<u32>> = Mutex::new(None);
 
 pub fn characters(

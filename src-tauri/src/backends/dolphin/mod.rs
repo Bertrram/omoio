@@ -506,19 +506,19 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     /// The figures of the game running, named as Dolphin's list names them:
-    /// asked of its Customize window one by one for the first two games,
-    /// whole only when every one was answered, and read from the list at
-    /// once for the later ones (portal.rs, `characters`).
+    /// the whole list read at once. Where it isn't the list Omoio knows, the
+    /// first two games' figures are asked about one by one in its Customize
+    /// window instead (portal.rs, `characters`).
     fn portal_characters(&self, pid: u32, game: Option<crate::core::figures::Game>) -> Result<super::Listed<Character>, String> {
         portal::characters(pid, game)
     }
 
     /// Dolphin's figure maker makes a figure from any ID and Variant typed
-    /// into it, and its list of characters shows their names alone, so its
-    /// own list (`portal_characters`) has only the figures Omoio could ask
-    /// it about, and Omoio offers the characters it has read from the other
-    /// emulators' makers beside them (`portal_menu::characters`). The later
-    /// games get the whole list, with its numbers from figure_list.rs.
+    /// into it, and its list of characters shows their names alone, to which
+    /// figure_list.rs adds the numbers. The later games go by that list
+    /// alone. For the first two, `portal_characters` gives only their own
+    /// figures, and Omoio offers the characters it has read from the other
+    /// emulators' makers beside them (`portal_menu::characters`).
     fn lists_characters(&self, game: Option<figures::Game>) -> bool {
         figures::read_whole_on_wii(game)
     }
