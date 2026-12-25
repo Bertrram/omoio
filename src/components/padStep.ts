@@ -18,7 +18,14 @@ import { consoleWords } from "./padStage";
 import { openSheet } from "./sheet";
 
 export const PAD_STEP = "Press a button on your controller";
-export const PAD_STEP_LINE = "It becomes player 1. The next controller you press becomes player 2.";
+
+/// Whether 3DS games are all there is to play, which take one player.
+const isOnePlayer = (consoles: ReadonlySet<Console>) => consoles.size > 0 && [...consoles].every((kind) => kind === "n3ds");
+
+export const padStepLine = (consoles: ReadonlySet<Console>): string =>
+  isOnePlayer(consoles)
+    ? "It plays your 3DS games, which take one player."
+    : "It becomes player 1. The next controller you press becomes player 2.";
 
 export const TWO_PLAYERS =
   "For two players, have both controllers in before you press Play. In a Skylanders game, player 2 joins once a second figure is on the portal.";
@@ -68,7 +75,8 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
   const keys = step.querySelector<HTMLElement>(".pad-keys")!;
   const help = step.querySelector<HTMLElement>(".pad-help")!;
 
-  const cards = ["Player 1", "Player 2"].map((name, at) => {
+  const names = isOnePlayer(consoles) ? ["Player 1"] : ["Player 1", "Player 2"];
+  const cards = names.map((name, at) => {
     const card = document.createElement("div");
     card.className = "player-tab pad-seat";
     card.innerHTML = `
@@ -89,7 +97,8 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
   });
 
   const join = new PadJoin();
-  let seats: (Pad | null)[] = [null, null];
+  const nobody = (): (Pad | null)[] => names.map(() => null);
+  let seats = nobody();
   let plugged: Pad[] = [];
   let saving = false;
   let failed = "";
@@ -115,7 +124,7 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     const waiting =
       plugged.length === 1 ? `${nameOf(plugged[0])} is plugged in. Press any button on it.` : "Waiting for a button";
     write(cards[0].pad, seats[0] ? nameOf(seats[0]) : waiting);
-    write(cards[1].pad, seats[1] ? nameOf(seats[1]) : "Waiting for a second controller");
+    if (cards[1]) write(cards[1].pad, seats[1] ? nameOf(seats[1]) : "Waiting for a second controller");
     cards.forEach(({ cap }, at) => {
       if (!seats[at] || isKeyboard(seats[at])) cap.classList.add("gone");
     });
@@ -200,7 +209,7 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
       had = null;
       tookLayout = false;
       asked = false;
-      seats = [null, null];
+      seats = nobody();
       failed = "";
       join.startOver();
       quietSince = Date.now();
@@ -393,6 +402,7 @@ function keyRows(
 /// The same step from the Controllers page, for later.
 export function openPadStep(closed: () => void): void {
   const { sheet, close } = openSheet(PAD_STEP, leave, "wide");
+  const installed = new Set((store.get().emulators ?? []).filter((one) => one.version).map((one) => one.console));
   function leave(): void {
     close();
     closed();
@@ -407,9 +417,8 @@ export function openPadStep(closed: () => void): void {
     </div>
   `;
   sheet.querySelector(".sheet-h")!.textContent = PAD_STEP;
-  sheet.querySelector(".sheet-p")!.textContent = PAD_STEP_LINE;
+  sheet.querySelector(".sheet-p")!.textContent = padStepLine(installed);
   sheet.querySelector(".note")!.textContent = "Changes take effect the next time a game starts.";
   sheet.querySelector<HTMLButtonElement>(".btn")!.onclick = leave;
-  const installed = (store.get().emulators ?? []).filter((one) => one.version).map((one) => one.console);
-  sheet.querySelector(".settings-scroll")!.append(padStep(new Set(installed), () => {}));
+  sheet.querySelector(".settings-scroll")!.append(padStep(installed, () => {}));
 }

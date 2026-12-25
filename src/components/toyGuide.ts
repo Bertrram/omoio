@@ -8,7 +8,7 @@ import { openSheet } from "./sheet";
 /// the game starts rather than over it, so it never takes the front from the
 /// game.
 
-const VIDEO = "https://www.youtube.com/watch?v=ZOjGMjNL6Dg";
+const VIDEO = "https://www.youtube.com/watch?v=hGOlxon-QVM";
 
 const TAKE_OFF = "To take it off, go back to it in the menu. The line at the bottom says which button takes it off.";
 

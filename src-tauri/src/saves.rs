@@ -128,8 +128,9 @@ pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made
 /// as new. The copy is the player's own, and putting it back is the way back.
 /// `None` when there is nothing saved.
 ///
-/// What goes is all of `save_folders`, which leaves a game as it was before
-/// its first start, and every emulator makes the rest again by itself:
+/// What goes is all of `save_folders` but a part another game in `library`
+/// has too (`shares_saves`), which leaves a game as it was before its first
+/// start, and every emulator makes the rest again by itself:
 /// - RPCS3 makes a save's folder as the game saves (`savedata_op`,
 ///   Emu/Cell/Modules/cellSaveData.cpp).
 /// - Cemu makes `user`, the accounts' folders and `meta` as the game asks for
@@ -144,15 +145,21 @@ pub fn restore(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, made
 ///
 /// All read on 25 December 2026, in the releases Omoio installs, or RPCS3's
 /// newest.
-pub fn start_over(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game) -> Result<Option<Backup>, String> {
-    start_over_in(&free_note(&notes_dir(app)?), &backups_dir(app, &game.title_id)?, &backend.save_folders(app, game))
+pub fn start_over(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, library: &[Game]) -> Result<Option<Backup>, String> {
+    let (note, now) = (free_note(&notes_dir(app)?), backend.save_folders(app, game));
+    start_over_in(&note, &backups_dir(app, &game.title_id)?, &now, backend.shares_saves(game, library))
 }
 
-fn start_over_in(note: &Path, backups: &Path, now: &[SaveFolder]) -> Result<Option<Backup>, String> {
+/// `stays` is the part that is only copied.
+fn start_over_in(note: &Path, backups: &Path, now: &[SaveFolder], stays: Option<&str>) -> Result<Option<Backup>, String> {
+    let own = now.iter().filter(|folder| Some(folder.kept_as.as_str()) != stays);
+    let out: Vec<PathBuf> = own.flat_map(|folder| folder.saves.clone()).collect();
+    if out.is_empty() && !now.is_empty() {
+        return Err("All that is left is shared with another of your games, so it stays.".into());
+    }
     let Some(kept) = take(now, backups)? else {
         return Ok(None);
     };
-    let out = now.iter().flat_map(|folder| folder.saves.clone()).collect();
     match move_all(note, Moving { copied: false, swaps: Vec::new(), out }, &|| Ok(())) {
         Ok(()) => Ok(Some(kept)),
         Err(true) => {
@@ -436,6 +443,11 @@ pub(crate) fn take_as(
     let _ = std::fs::remove_dir_all(&part);
     let filled = fill(folders, &part).and_then(|bytes| {
         still_good()?;
+        // Another copy can be made of a save that is still there. One about
+        // to be cleared or replaced has only this.
+        if mark != Some(AUTOMATIC) {
+            flush(&part).map_err(|e| e.to_string())?;
+        }
         // In before the name, so a copy of Omoio's is never listed as the
         // player's.
         if let Some(mark) = mark {
@@ -824,6 +836,28 @@ fn copy_tree(from: &Path, to: &Path) -> Result<u64, String> {
         }
     }
     Ok(bytes)
+}
+
+/// Waits until a file, or every one under a folder, is on the disk. Windows
+/// can write what was moved or removed after a copy before the copy itself,
+/// and a power cut between the two would leave neither.
+pub(crate) fn flush(path: &Path) -> std::io::Result<()> {
+    if path.is_dir() {
+        return std::fs::read_dir(path)?.try_for_each(|entry| flush(&entry?.path()));
+    }
+    let as_it_was = std::fs::metadata(path)?.permissions();
+    let locked = as_it_was.readonly();
+    // One marked read-only came as it was, and can't be opened for this.
+    if locked {
+        let mut open = as_it_was.clone();
+        open.set_readonly(false);
+        std::fs::set_permissions(path, open)?;
+    }
+    std::fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
+    if locked {
+        std::fs::set_permissions(path, as_it_was)?;
+    }
+    Ok(())
 }
 
 fn remove(path: &Path) -> Result<(), String> {
@@ -1452,7 +1486,7 @@ mod tests {
     fn starting_over_clears_the_games_saves_and_the_copy_brings_them_back() {
         let tree = Tree::new("over");
         let (note, backups, home) = (tree.0.join("note.json"), tree.0.join("backups"), tree.0.join("savedata"));
-        assert_eq!(start_over_in(&note, &backups, &[]), Ok(None), "nothing saved yet");
+        assert_eq!(start_over_in(&note, &backups, &[], None), Ok(None), "nothing saved yet");
         tree.file("savedata/ONE/DATA.BIN", b"level 20");
         tree.file("savedata/ONE-AUTO/deep/DATA.BIN", b"auto");
         tree.file("savedata/OTHER/DATA.BIN", b"another game's");
@@ -1460,7 +1494,7 @@ mod tests {
         tree.file("savedata/ONE.omoio-old/DATA.BIN", b"stale");
         let now = [tree.folder("00000001", "savedata", &["ONE", "ONE-AUTO"])];
 
-        let kept = start_over_in(&note, &backups, &now).unwrap().unwrap();
+        let kept = start_over_in(&note, &backups, &now, None).unwrap().unwrap();
 
         assert_eq!((kept.saves, kept.automatic), (2, false), "Omoio never removes it by itself");
         assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1);
@@ -1469,6 +1503,44 @@ mod tests {
         restore_in(&note, &backups, kept.made, &[], &|_| Some(home.clone()), &by_name, &any).unwrap();
         assert_eq!(tree.read("savedata/ONE/DATA.BIN"), b"level 20");
         assert_eq!(tree.read("savedata/ONE-AUTO/deep/DATA.BIN"), b"auto");
+    }
+
+    #[test]
+    fn starting_over_leaves_what_another_game_shares_but_copies_it() {
+        let tree = Tree::new("over-shared");
+        let (note, backups) = (tree.0.join("note.json"), tree.0.join("backups"));
+        tree.file("title/data/save.bin", b"level 20");
+        tree.file("extdata/000002a5/photo", b"both games'");
+        let own = tree.folder("save", "title", &["data"]);
+        let shared = tree.folder("extra data", "extdata", &["000002a5"]);
+
+        let kept = start_over_in(&note, &backups, &[own, shared.clone()], Some("extra data")).unwrap().unwrap();
+
+        assert_eq!(kept.saves, 2);
+        assert!(!tree.has("title/data"));
+        assert_eq!(tree.read("extdata/000002a5/photo"), b"both games'");
+        assert!(start_over_in(&note, &backups, &[shared], Some("extra data")).unwrap_err().contains("shared"));
+        assert_eq!(list_in(&backups).len(), 1, "nothing to clear makes no copy");
+    }
+
+    #[test]
+    fn a_copy_of_a_read_only_save_is_flushed_and_stays_read_only() {
+        let tree = Tree::new("flush");
+        tree.file("savedata/ONE/deep/DATA.BIN", b"level 20");
+        let file = tree.0.join("savedata/ONE/deep/DATA.BIN");
+        let mut locked = std::fs::metadata(&file).unwrap().permissions();
+        locked.set_readonly(true);
+        std::fs::set_permissions(&file, locked).unwrap();
+        let kept = take(&[tree.folder("00000001", "savedata", &["ONE"])], &tree.0.join("backups")).unwrap().unwrap();
+        let copy = tree.0.join(format!("backups/{}/00000001/ONE/deep/DATA.BIN", kept.made));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"level 20");
+        for file in [copy, file] {
+            let mut open = std::fs::metadata(&file).unwrap().permissions();
+            assert!(open.readonly());
+            // So the test can clear up after itself.
+            open.set_readonly(false);
+            std::fs::set_permissions(&file, open).unwrap();
+        }
     }
 
     #[test]
@@ -1485,7 +1557,7 @@ mod tests {
             let two = tree.0.join("savedata/TWO/DATA.BIN");
             let held = std::fs::OpenOptions::new().read(true).share_mode(share).open(two).unwrap();
 
-            assert!(start_over_in(&tree.0.join("note.json"), &tree.0.join("backups"), &now).is_err());
+            assert!(start_over_in(&tree.0.join("note.json"), &tree.0.join("backups"), &now, None).is_err());
             drop(held);
 
             assert_eq!(list_in(&tree.0.join("backups")).len(), copies);

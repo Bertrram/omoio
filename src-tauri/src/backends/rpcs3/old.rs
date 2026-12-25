@@ -255,7 +255,7 @@ pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Result<Hold
         Some(old_places::CONTROLLERS.to_string()),
         Some(old_places::SETTINGS.to_string()),
         (!folders(&old.data.join("savestates")).is_empty()).then(|| old_places::SAVE_STATES.to_string()),
-        data.then(|| "Game updates and installed data. Omoio gets official updates from Sony, under Game updates.".to_string()),
+        data.then(|| "Game updates and installed data. Omoio gets official updates from Sony, in Settings, under Game updates.".to_string()),
         (!has_firmware).then(|| "The PS3 firmware. Choose Sony's file yourself, in Settings, under Emulators.".to_string()),
     ]
     .into_iter()

@@ -3,16 +3,17 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Figure, Game, Listing, Offer } from "../src/api";
+import type { Console, Figure, Game, Listing, Offer } from "../src/api";
 import { renderBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
 import { savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail } from "../src/components/detail";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
-import { importDropped, openImportSheet } from "../src/components/importSheet";
+import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
 import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
+import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { openUpdates } from "../src/components/updatesSheet";
 import { store } from "../src/state";
@@ -566,7 +567,61 @@ test("Saved games never says there are none when they couldn't be read", async (
   await until(() => !buttonSaying("Back up now", sheet).disabled, "the saves once they can be read");
 });
 
+test("An archive says what the folder is for before Windows asks for one", async () => {
+  let picks: (string | null)[] = [];
+  answer("plugin:dialog|open", () => picks.shift() ?? null);
+  answer("dropped_kind", () => "archive");
+  answer("get_games_folder", () => null);
+  answer("set_games_folder", () => null);
+  answer("begin_import", () => null);
+  answer("import_check", () => ({ checked: true, warning: null }));
+  answer("import_archive", () => ({ title_id: "BLES00001" }));
+  answer("list_games", () => []);
+  openImportSheet();
+  const asked = () => until(() => document.querySelector("#folder-yes"), "what the folder is for");
+  picks = ["C:\\Games\\one.7z", null];
+  buttonSaying("Choose a file").click();
+  await asked();
+  check(picks.length === 1, "the second window opened by itself");
+  buttonSaying("Choose a folder for your games").click();
+  await until(() => document.querySelector("#import-note")?.textContent?.startsWith("Nothing was imported."), "why nothing came in");
+
+  picks = ["C:\\Games\\one.7z", "D:\\Games"];
+  buttonSaying("Choose a file").click();
+  await asked();
+  buttonSaying("Choose a folder for your games").click();
+  await until(() => called.includes("import_archive"), "the import");
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+
+  importDropped(["C:\\Games\\one.7z"]);
+  await asked();
+  buttonSaying("Cancel", document.querySelector("#folder-yes")!.parentElement!).click();
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing on Cancel");
+  check(!importing(), "it still counts as importing");
+});
+
+test("The controller step has one place when only 3DS games are played", async () => {
+  answer("controller_view", () => ({ connected: [], unread: 0, switch_2: false }));
+  answer("pads_to_press", () => []);
+  answer("steam_running", () => false);
+  const names = (...consoles: Console[]) => {
+    store.setEmulators(consoles.map((console) => ({ console, version: "1", chosen: false, official: true })) as never);
+    openPadStep(() => {});
+    const sheet = document.querySelector<HTMLElement>(".scrim.on .sheet, .scrim:last-child .sheet")!;
+    const said = [...sheet.querySelectorAll(".player-tab-name")].map((name) => name.textContent).join(", ");
+    const line = sheet.querySelector(".sheet-p")!.textContent!;
+    buttonSaying("Done", sheet).click();
+    sheet.parentElement!.remove();
+    return { said, line };
+  };
+  const one = names("n3ds");
+  check(one.said === "Player 1" && !one.line.includes("player 2"), `${one.said}: ${one.line}`);
+  const two = names("n3ds", "wii");
+  check(two.said === "Player 1, Player 2" && two.line.includes("player 2"), `${two.said}: ${two.line}`);
+});
+
 test("Set-up can be answered with the games to play", async () => {
+  store.setGames([]);
   answer("needs_setup", () => true);
   answer("emulator_versions", () => []);
   answer("toy_versions", () => [
@@ -593,9 +648,16 @@ test("Set-up can be answered with the games to play", async () => {
   boxes()[0].click();
   boxes()[1].click();
   buttonSaying("Back").click();
+  const also = document.querySelector(".setup-body .sheet-p")!.textContent!;
+  check(also.endsWith("You also chose: Skylanders Giants (PS3), Skylanders Trap Team (Wii U)."), also);
+  boxes()[2].click();
+  check(!buttonSaying("Continue").disabled, "the games ticked are enough to go on");
+  boxes()[2].click();
   buttonSaying("Choose by game").click();
   check(boxes()[0].checked && boxes()[1].checked && !buttonSaying("Continue").disabled, "the ticked games are still ticked");
   boxes()[0].click();
+  // From the page before, with the games still ticked.
+  buttonSaying("Back").click();
   buttonSaying("Continue").click();
   await says("Getting the emulators");
   const sheet = document.querySelector(".setup")!.textContent!;
@@ -607,11 +669,14 @@ test("Set-up can be answered with the games to play", async () => {
   await says("Press a button on your controller");
   buttonSaying("Skip for now").click();
   await says("Your first game");
-  buttonSaying("Skip for now").click();
+  // Dropped on the window, it comes in without the button here.
+  store.setGames([OWNED]);
   await until(() => !document.querySelector(".setup-h"), "set-up closing");
 });
 
-test("Set-up asks once for each thing and leaves out the first game when games came over", async () => {
+/// Set-up as far as Bring over, with RPCS3 installed.
+async function setUpToBringOver(old: object[]): Promise<{ card: any; row: (id: number, name: string, bytes: number) => any; sheet: () => HTMLElement }> {
+  store.setGames([]);
   answer("needs_setup", () => true);
   answer("emulator_versions", () => [{ console: "ps3", version: "0.0.40", chosen: false, official: true }]);
   answer("toy_versions", () => []);
@@ -620,12 +685,10 @@ test("Set-up asks once for each thing and leaves out the first game when games c
   answer("list_regions", () => [{ id: "eu-en", name: "Europe", language: "English" }]);
   answer("set_username", ({ name }) => name);
   answer("set_region", () => null);
-  answer("old_emulators", () => [{ copy: 0, name: "RPCS3", console: "ps3", folder: "D:\\rpcs3" }]);
+  answer("old_emulators", () => old);
   const nothing = { keys: [], games: [], saves: [], trophies: [], both_trophies: [], figures: [], time: [], packs: [], users: [], user: null };
   const row = (id: number, name: string, bytes: number) => ({ id, key: String(id), name, place: null, bytes, changed: 0, ours: null, unlocked: null, seconds: 0, before: false, unsure: false });
-  const card = { copy: 0, name: "RPCS3", console: "ps3", folder: "D:\\rpcs3", installed: true, portal: true, knows_figures: false, no_figures: false, refused: [], left: [], stays: [], problems: [] };
-  answer("look_over", () => ({ open: null, cards: [{ ...card, ...nothing, games: [row(0, "A Game", 5)], saves: [row(1, "A Game", 5)] }], drive: "C:", free: 2 ** 40 }));
-  answer("bring_over", () => ({ open: null, keys: 0, games: 1, saves: 1, kept: 0, trophies: 0, figures: 0, time: 0, packs: 0, ps3_saves: true, failed: [], stopped: false, why: null, inside: [] }));
+  const card = { ...RPCS3, installed: true, portal: true, knows_figures: false, no_figures: false, refused: [], left: [], stays: [], problems: [], ...nothing };
   answer("list_games", () => []);
   answer("finish_setup", () => null);
   void openSetupIfNeeded();
@@ -642,14 +705,59 @@ test("Set-up asks once for each thing and leaves out the first game when games c
   await says("Press a button on your controller");
   buttonSaying("Skip for now").click();
   await says("Bring over what you have");
+  check(document.querySelector(".setup-body .sheet-p")!.textContent!.includes("later in Settings, under Emulators"), "it says where to find it later");
+  return { card, row, sheet: () => [...document.querySelectorAll<HTMLElement>(".scrim.on .sheet.wide")].pop()! };
+}
+
+const RPCS3 = { copy: 0, name: "RPCS3", console: "ps3", folder: "D:\\rpcs3" };
+const BROUGHT = { open: null, keys: 0, games: 0, saves: 0, kept: 0, trophies: 0, figures: 0, time: 0, packs: 0, ps3_saves: false, failed: [], stopped: false, why: null, inside: [] };
+
+test("Set-up asks once for each thing and leaves out the first game when games came over", async () => {
+  const { card, row, sheet } = await setUpToBringOver([RPCS3]);
+  let saves = [row(1, "A Game", 5), row(2, "Another", 5)];
+  let games = [row(0, "A Game", 5)];
+  answer("look_over", () => ({ open: null, cards: [{ ...card, games, saves }], drive: "C:", free: 2 ** 40 }));
+  answer("bring_over", () => ({ ...BROUGHT, games: 1, saves: 1, ps3_saves: true, stopped: true }));
+  answer("list_games", () => [OWNED]);
   buttonSaying("Bring over").click();
-  const sheet = () => document.querySelector<HTMLElement>(".sheet.wide")!;
-  await until(() => sheet()?.textContent!.includes("1 game's saves"), "the list");
+  await until(() => sheet()?.textContent!.includes("2 games' saves"), "the list");
   buttonSaying("Bring over", sheet()).click();
-  await until(() => sheet().textContent!.includes("1 game added."), "the summary");
+  await until(() => sheet().textContent!.includes("Press Look again for the rest."), "the summary");
+  check(sheet().textContent!.includes("See Settings, under Game updates."), "it says where the updates are");
+  // The rest is still within reach.
+  [saves, games] = [[saves[1]], []];
+  answer("bring_over", () => ({ ...BROUGHT, saves: 1 }));
+  buttonSaying("Look again", sheet()).click();
+  await until(() => sheet().textContent!.includes("1 game's saves") && sheet().textContent!.includes("Nothing in your old emulators is changed."), "the list again");
+  buttonSaying("Bring over", sheet()).click();
+  await until(() => sheet().textContent!.includes("1 game's saves copied."), "the second summary");
+  check(![...sheet().querySelectorAll("button")].some((each) => each.textContent === "Look again"), "nothing is left to look for");
   check(!sheet().textContent!.includes("Sony's firmware"), "the firmware skipped a moment ago is asked for again");
   buttonSaying("Done", sheet()).click();
   await until(() => !document.querySelector(".setup-h"), "set-up closing without asking for a first game");
+});
+
+test("Set-up remembers the old emulator chosen, and goes on when it has nothing new", async () => {
+  const { card, row, sheet } = await setUpToBringOver([]);
+  const line = () => document.querySelector(".setup-body .sheet-p")!.textContent!;
+  check(line().startsWith("If you played with RPCS3 before") && line().includes("If not, skip this."), line());
+  check(buttonSaying("Skip for now").classList.contains("solid"), "skipping stands out for a new player");
+  answer("plugin:dialog|open", () => "D:\\rpcs3");
+  answer("choose_old_emulator", () => RPCS3);
+  let saves = [row(0, "A Game", 5)];
+  answer("look_over", () => ({ open: null, cards: [{ ...card, saves }], drive: "C:", free: 2 ** 40 }));
+  buttonSaying("Choose RPCS3's folder").click();
+  await until(() => sheet()?.textContent!.includes("1 game's saves"), "the list");
+  buttonSaying("Close", sheet()).click();
+  await until(() => line().startsWith("Omoio found RPCS3"), "the step with what was chosen");
+
+  saves = [];
+  buttonSaying("Bring over").click();
+  await until(() => sheet()?.textContent!.includes("Nothing new to bring over."), "that there is nothing new");
+  buttonSaying("Close", sheet()).click();
+  await until(() => document.querySelector(".setup-h")?.textContent === "Your first game", "the next step");
+  buttonSaying("Skip for now").click();
+  await until(() => !document.querySelector(".setup-h"), "set-up closing");
 });
 
 /// The portal menu over a game, open. Its page is loaded with the first of

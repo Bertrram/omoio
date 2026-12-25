@@ -5,8 +5,8 @@
 //! Read in Cemu's source at v2.6, 25 December 2026. Of the accounts only the
 //! folders' names and the number in the settings are looked at.
 
-use super::{ACCOUNTS, BESIDE};
-use crate::backends::{old_places, Adapt, Holds, OldCopy, OldKeys, OldSaves};
+use super::{extras, ACCOUNTS, BESIDE};
+use crate::backends::{old_places, Adapt, ExtraKind, Holds, OldCopy, OldKeys, OldSaves};
 use crate::core::console::Console;
 use crate::core::types::drive_is_away;
 use crate::import::{find_dumps, SCAN_DEPTH};
@@ -250,6 +250,38 @@ fn keys(theirs: &Path, omoios: PathBuf) -> Option<OldKeys> {
     Some(OldKeys { new, problem, add: Box::new(move || super::keys::merged(&omoios, &text)) })
 }
 
+/// The updates and add-ons in Cemu's storage, and those unpacked among
+/// `games`, which are taken out of it: what they are and where, since each
+/// goes in through Import game (extras.rs) once its game is in.
+fn updates(root: &Path, mlc: &Path, games: &mut Vec<PathBuf>) -> Vec<String> {
+    let titles = |kind: &str| std::fs::read_dir(mlc.join("usr").join("title").join(kind)).into_iter().flatten().flatten();
+    let mut found: Vec<PathBuf> = ["0005000e", "0005000c"].iter().flat_map(|kind| titles(kind)).map(|title| title.path()).collect();
+    found.sort();
+    let (beside, rest): (Vec<_>, Vec<_>) = std::mem::take(games).into_iter().partition(|game| game.is_dir() && extras::find(game).is_some());
+    *games = rest;
+    found.extend(beside);
+    let mut broken = 0;
+    let mut lines = Vec::new();
+    for folder in found {
+        let Some(extra) = extras::find(&folder).filter(|extra| extra.version.is_some()) else {
+            broken += usize::from(has_files(&folder));
+            continue;
+        };
+        let kind = if extra.kind == ExtraKind::Update { "update" } else { "add-ons" };
+        lines.push(format!("{}, {kind}: {}", extra.title, folder.strip_prefix(root).unwrap_or(&folder).display()));
+    }
+    if !lines.is_empty() {
+        lines.insert(0, "Game updates and add-ons, listed below. A save made with an update may not load without it. \
+Once the game is in Omoio, press Import game, then Choose a folder, and pick the folder named here.".to_string());
+    }
+    lines.extend(old_places::counted(
+        broken,
+        "1 game update or add-on in Cemu that isn't whole, so Omoio can't use it.",
+        "{n} game updates or add-ons in Cemu that aren't whole, so Omoio can't use them.",
+    ));
+    lines
+}
+
 /// `omoio` is the data folder of Omoio's own Cemu.
 pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Result<Holds, String> {
     old_places::settings("Cemu", &old.data.join("settings.xml"))?;
@@ -267,18 +299,9 @@ pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Result<Holds, S
         }
     }
     holds.time = std::fs::read(mlc.join("usr/save/system/pdm/80000001/PlayStats.dat")).map_or_else(|_| Vec::new(), |held| time_played(&held));
-    let more_in_storage = ["0005000e", "0005000c"].iter().any(|kind| {
-        std::fs::read_dir(mlc.join("usr").join("title").join(kind)).is_ok_and(|mut titles| titles.next().is_some())
-    });
     holds.stays = [old_places::CONTROLLERS, old_places::SETTINGS].map(str::to_string).to_vec();
-    holds.left = [
-        more_in_storage.then_some("Game updates and add-ons installed in Cemu. Omoio can't copy those yet."),
-        others.then_some("Other Wii U accounts' saves. Omoio plays as one account, and takes the one you played as."),
-    ]
-    .into_iter()
-    .flatten()
-    .map(str::to_string)
-    .collect();
+    holds.left = updates(root, &mlc, &mut holds.games);
+    holds.left.extend(others.then(|| "Other Wii U accounts' saves. Omoio plays as one account, and takes the one you played as.".to_string()));
     Ok(holds)
 }
 
@@ -360,6 +383,34 @@ pub(crate) mod tests {
         let games = looked(&at, &old).games;
         assert_eq!(games.len(), 2);
         assert!(games.iter().any(|game| game.ends_with("one.wua")) && games.iter().any(|game| game.ends_with("10172700")));
+    }
+
+    #[test]
+    fn updates_are_named_with_where_they_are_and_are_no_games() {
+        let at = Folder::new("cemu-updates");
+        let old = cemu(&at);
+        let title = |folder: &str, id: &str| {
+            let xml = |inside: &str| format!("<app><title_id type=\"hexBinary\">{id}</title_id>{inside}</app>");
+            at.file(&format!("{folder}/meta/meta.xml"), xml("<longname_en type=\"string\">Example\nGame</longname_en>").as_bytes());
+            at.file(&format!("{folder}/code/app.xml"), xml("<title_version type=\"hexBinary\">0010</title_version>").as_bytes());
+            at.file(&format!("{folder}/code/cos.xml"), b"<app/>");
+            at.file(&format!("{folder}/content/data.bin"), b"x");
+        };
+        let settings = format!("<content><GamePaths><Entry>{}</Entry></GamePaths></content>", at.0.join("Games").display());
+        at.file("Cemu/portable/settings.xml", settings.as_bytes());
+        title("Games/Example", "0005000010abcd00");
+        title("Games/Example (Update)", "0005000e10abcd00");
+        title("Cemu/portable/mlc01/usr/title/0005000c/10abcd00", "0005000c10abcd00");
+        at.file("Cemu/portable/mlc01/usr/title/0005000e/10999900/content/half.bin", b"x");
+        std::fs::create_dir_all(at.0.join("Cemu/portable/mlc01/usr/title/0005000e/10888800")).unwrap();
+
+        let holds = looked(&at, &old);
+        assert_eq!(holds.games, [at.0.join("Games").join("Example")]);
+        assert_eq!(holds.left.len(), 4, "{:?}", holds.left);
+        assert!(holds.left[0].contains("press Import game"));
+        assert!(holds.left[1].starts_with("Example Game, add-ons: mlc01") && holds.left[1].ends_with("10abcd00"), "{}", holds.left[1]);
+        assert!(holds.left[2].starts_with("Example Game, update: ") && holds.left[2].ends_with("Example (Update)"), "{}", holds.left[2]);
+        assert!(holds.left[3].starts_with("1 game update or add-on in Cemu that isn't whole"));
     }
 
     #[test]

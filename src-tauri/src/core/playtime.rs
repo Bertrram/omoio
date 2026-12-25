@@ -9,6 +9,7 @@
 //! start the emulator refused, or whose window never came, counts as nothing,
 //! and neither does the time the PC sleeps (session.rs, `Awake`).
 
+use super::files::{change_list, read_list};
 use super::playlog::{Ending, Session};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -23,13 +24,18 @@ pub struct Played {
     pub last: u64,
     /// How much of `seconds` was played in an emulator from before Omoio
     /// (bring_over.rs). In the same file, so the time is never there without
-    /// it and never added twice.
+    /// it and never added twice. An Omoio before 0.6.0 leaves it out as it
+    /// writes the file, so it is noted beside it too (`BROUGHT`).
     #[serde(default)]
     pub brought: u64,
 }
 
 /// By title id, which names a game's library entry too.
 pub type Totals = BTreeMap<String, Played>;
+
+/// How many seconds of each game's total came over, for when the player goes
+/// back to an Omoio that doesn't know `Played::brought`, and then on again.
+const BROUGHT: &str = "playtime-brought.json";
 
 /// One at a time from reading to writing, so two games' ends never lose one
 /// another's time.
@@ -81,7 +87,13 @@ pub fn bring(data: &Path, title_id: &str, played: u64) -> Result<bool, String> {
     }
     game.seconds += played - game.brought;
     game.brought = played;
-    save(data, &totals).map(|()| true)
+    save(data, &totals)?;
+    // After the total: a note of time that never got there would keep it out.
+    let noted = change_list(&data.join(BROUGHT), |noted: &mut BTreeMap<String, u64>| noted.insert(title_id.to_string(), played) != Some(played));
+    if let Err(why) = noted {
+        crate::omoio_log::line(&format!("couldn't note the play time brought over: {why}"));
+    }
+    Ok(true)
 }
 
 fn count(totals: &mut Totals, title_id: &str, seconds: u64, at: u64) {
@@ -97,7 +109,7 @@ fn open(data: &Path) -> Result<Totals, String> {
     let path = data.join("playtime.json");
     match std::fs::read(&path) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(totals) => return Ok(totals),
+            Ok(totals) => return Ok(with_brought(data, totals)),
             Err(_) => std::fs::rename(&path, super::library::aside(&path)).map_err(|e| e.to_string())?,
         },
         Err(e) if e.kind() == ErrorKind::NotFound => {}
@@ -106,6 +118,18 @@ fn open(data: &Path) -> Result<Totals, String> {
     let totals = seed(&kept_sessions(data)?);
     save(data, &totals)?;
     Ok(totals)
+}
+
+/// Puts back how much of each total came over, where an earlier Omoio left it
+/// out. A total smaller than that was begun anew since and has none of it.
+fn with_brought(data: &Path, mut totals: Totals) -> Totals {
+    let noted: BTreeMap<String, u64> = read_list(&data.join(BROUGHT)).unwrap_or_default();
+    for (title_id, brought) in noted {
+        if let Some(game) = totals.get_mut(&title_id).filter(|game| game.seconds >= brought) {
+            game.brought = game.brought.max(brought);
+        }
+    }
+    totals
 }
 
 /// Every kept session that can be read. A list that can't be opened is an
@@ -233,6 +257,27 @@ mod tests {
         sessions(&dir, &[("SSPP52", "100", 40, "closed")]);
         add(&dir, "SSPP52", 10, 200).unwrap();
         assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 50, last: 200, brought: 0 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 0.5.1 writes only what it knows of the file, for every game in it.
+    #[test]
+    fn time_brought_over_is_not_added_again_after_an_earlier_omoio() {
+        let dir = data("back-and-on");
+        assert_eq!(bring(&dir, "BLES01689", 100), Ok(true));
+        let earlier = |seconds: u64| {
+            let text = format!(r#"{{"BLES01689":{{"seconds":{seconds},"last":300}}}}"#);
+            std::fs::write(dir.join("playtime.json"), text).unwrap();
+        };
+        earlier(107);
+        assert_eq!(read(&dir).unwrap()["BLES01689"].brought, 100);
+        assert_eq!(bring(&dir, "BLES01689", 100), Ok(false));
+        assert_eq!(bring(&dir, "BLES01689", 130), Ok(true), "played on there since");
+        assert_eq!(read(&dir).unwrap()["BLES01689"], Played { seconds: 137, last: 300, brought: 130 });
+        // Totals begun anew hold none of it.
+        earlier(5);
+        assert_eq!(bring(&dir, "BLES01689", 130), Ok(true));
+        assert_eq!(read(&dir).unwrap()["BLES01689"].seconds, 135);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

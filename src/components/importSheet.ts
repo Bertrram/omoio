@@ -355,21 +355,49 @@ function sheet(dropped?: string[]): void {
 
   /// Unpacking needs somewhere to put 19 GB, so that is settled before an
   /// archive starts rather than after the wait. Null once it is, or else why
-  /// not, which is empty when the user backed out.
+  /// not, which is empty when the sheet was closed.
   async function noGamesFolder(): Promise<string | null> {
     if (await getGamesFolder()) return null;
+    const wasBusy = busy;
+    if (!(await asksForGamesFolder())) return "";
     const chosen = await open({
       directory: true,
       multiple: false,
       title: "Choose where to keep your games",
     });
-    if (typeof chosen !== "string") return "";
+    if (typeof chosen !== "string") return "Nothing was imported. Omoio needs a folder to unpack games into.";
+    busy = wasBusy;
     try {
       await setGamesFolder(chosen);
       return null;
     } catch (err) {
       return typeof err === "string" ? err : "Couldn't save that folder.";
     }
+  }
+
+  /// Says what the folder is for before Windows asks for one: the player has
+  /// only now chosen the game, and would take the next window for the same
+  /// again. False when the sheet is closed instead.
+  function asksForGamesFolder(): Promise<boolean> {
+    busy = false;
+    sheet.innerHTML = `
+      <div class="sheet-h">Where should your games go?</div>
+      <div class="sheet-p">A .zip, .7z or .cia has to be unpacked before it can be played. Choose a folder with room for your games, and Omoio unpacks them there.</div>
+      <div class="sheet-actions">
+        <button class="btn ghost" id="folder-no">Cancel</button>
+        <button class="btn solid" id="folder-yes">Choose a folder for your games</button>
+      </div>
+    `;
+    return new Promise((resolve) => {
+      answer = resolve;
+      sheet.querySelector<HTMLButtonElement>("#folder-no")!.onclick = close;
+      const choose = sheet.querySelector<HTMLButtonElement>("#folder-yes")!;
+      choose.onclick = () => {
+        answer = null;
+        resolve(true);
+      };
+      choose.focus();
+    });
   }
 
   async function pickArchive() {
@@ -568,7 +596,7 @@ function sheet(dropped?: string[]): void {
       const kind = await kindOf(paths[0]);
       const why = kind === "archive" ? await noGamesFolder() : null;
       if (why !== null) {
-        showChoices(why);
+        if (why) showChoices(why);
         return;
       }
       await importOne(paths[0], kind);
@@ -582,7 +610,11 @@ function sheet(dropped?: string[]): void {
     const kinds = await Promise.all(paths.map(kindOf));
     if (kinds.includes("archive")) {
       const why = await noGamesFolder();
-      if (why !== null) return showChoices(why);
+      if (why !== null) {
+        if (why) showChoices(why);
+        return;
+      }
+      showProgress({ stage: "identifying", bytes: 0, total: 0 });
     }
     const room = await importRoom(paths).catch(() => null);
     const free = room?.free ?? null;

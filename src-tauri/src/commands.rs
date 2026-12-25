@@ -2130,11 +2130,17 @@ pub(crate) fn add_found(library_file: &Path, found: Vec<Game>, tidy: impl FnOnce
 /// drive full of another console's games doesn't push out the rest of it.
 const LEFT_OUT_LOGGED: usize = 20;
 
-/// Counts a file or folder a scan left out, and logs why by its name alone.
-fn left_out(result: &mut ScanResult, dump: &Path, why: &str) {
+/// Whether `why` says that what couldn't be taken is an update or add-ons,
+/// which a folder of games is full of, rather than a game.
+pub(crate) fn is_an_extra(why: &str) -> bool {
     // As the emulators word them (import.rs, cemu/mod.rs, core/ctr.rs).
     let not_the_game = ["This is a game update,", "This is add-on content,", " holds a game update,", " holds add-on content,", " for a 3DS game, which"];
-    if not_the_game.iter().any(|said| why.contains(said)) {
+    not_the_game.iter().any(|said| why.contains(said))
+}
+
+/// Counts a file or folder a scan left out, and logs why by its name alone.
+fn left_out(result: &mut ScanResult, dump: &Path, why: &str) {
+    if is_an_extra(why) {
         return;
     }
     result.not_games += 1;
@@ -2460,7 +2466,7 @@ pub async fn start_saves_over(app: AppHandle, title_id: String) -> Result<Option
     move_saves(app.clone(), move || {
         let (backend, game) = game_and_emulator(&app, &title_id)?;
         refuse_while_open(&app, backend)?;
-        crate::saves::start_over(&app, backend, &game)
+        crate::saves::start_over(&app, backend, &game, Library::load(&library_path(&app)?).games())
     })
     .await
 }

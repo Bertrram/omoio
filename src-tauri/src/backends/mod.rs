@@ -721,6 +721,12 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// The part of this game's saves (`SaveFolder::kept_as`) that another game
+    /// in `library` uses too, so starting this one over leaves it.
+    fn shares_saves(&self, _game: &Game, _library: &[Game]) -> Option<&'static str> {
+        None
+    }
+
     /// The copies of this emulator the player had before Omoio, where it is
     /// known to be put. Looks only whether they are there. Dolphin's Wii half
     /// answers for both of its consoles.

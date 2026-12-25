@@ -37,9 +37,10 @@ export function aboutCopies(emulator: string, beforeUpdates: boolean, afterPlay:
 /// What starting a game over does, in both places it is offered. The figures'
 /// own files hold their progress, not the game's saves.
 export function aboutStartingOver(game: Game): string {
-  return game.features.portal
-    ? "Clears the game's saves, so it begins as new. Omoio copies them first, so you can put them back. Your Skylanders keep their levels and gold."
-    : "Clears the game's saves, so it begins as new. Omoio copies them first, so you can put them back.";
+  const does = "Clears the game's saves, so it begins as new. Omoio copies them first, so you can put them back.";
+  // Pokémon X and Y keep some of it in one place (azahar/saves.rs).
+  if (game.console === "n3ds") return `${does} What it shares with another of your games stays.`;
+  return game.features.portal ? `${does} Your Skylanders keep their levels and gold.` : does;
 }
 
 /// Why Omoio took this copy by itself, if it did, or where it came from.

@@ -259,6 +259,10 @@ impl super::EmulatorBackend for Azahar {
         saves::is_save_of(&game.path, kept_as, save)
     }
 
+    fn shares_saves(&self, game: &Game, library: &[Game]) -> Option<&'static str> {
+        saves::is_shared(game, library).then_some(saves::EXTRA_DATA)
+    }
+
     fn old_copies(&self, app: &AppHandle) -> Vec<super::OldCopy> {
         old::copies(app)
     }

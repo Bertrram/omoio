@@ -20,13 +20,14 @@ import { EMULATORS, INSTALL, installEmulator, installer, isInstalling, onInstall
 import { chooseFirmware, firmwareBar, firmwareFailed, openSonyPage } from "./firmware";
 import { icon } from "./icons";
 import { openImportSheet } from "./importSheet";
-import { PAD_STEP, PAD_STEP_LINE, padStep } from "./padStep";
+import { PAD_STEP, padStep, padStepLine } from "./padStep";
 import { row, select } from "./settingRow";
 import { openSheet } from "./sheet";
 
-/// What a step came to. One that is skipped turns up again in the library, in
-/// the card for what is left to set up, but for the controller: a game can be
-/// played on the keyboard, and the Controllers page has the step.
+/// What a step came to. A skipped emulator, firmware or first game turns up
+/// again in the library, in the card for what is left to set up. The
+/// controller is on the Controllers page, and bringing over is in Settings,
+/// under Emulators, as its step says.
 type Ended = "done" | "skipped";
 
 interface Step {
@@ -41,6 +42,9 @@ interface Step {
 
 const installed = (kind: Console) => store.get().emulators?.some((one) => one.console === kind && one.version) ?? false;
 
+/// Brought over, or dropped on the window at any step.
+const hasGames = () => (store.get().games?.length ?? 0) > 0;
+
 /// Asked once, on the first run. It does the work rather than listing it, a
 /// step at a time.
 export async function openSetupIfNeeded(): Promise<void> {
@@ -50,7 +54,6 @@ export async function openSetupIfNeeded(): Promise<void> {
   const chosen = new Set<Console>();
   // Looked for from the start, and waited for only where it is shown.
   const old = oldEmulators().catch(() => []);
-  let gamesCame = false;
   const steps: Step[] = [
     { name: "What you play", run: (body) => whatYouPlay(body, chosen) },
     { name: "Emulators", run: (body) => emulators(body, chosen) },
@@ -59,9 +62,9 @@ export async function openSetupIfNeeded(): Promise<void> {
     { name: "Controller", run: (body) => controller(body, chosen) },
     {
       name: "Bring over",
-      run: (body) => bringOver(body, BRINGABLE.filter((kind) => chosen.has(kind) && installed(kind)), old, () => (gamesCame = true)),
+      run: (body) => bringOver(body, BRINGABLE.filter((kind) => chosen.has(kind) && installed(kind)), old),
     },
-    { name: "First game", skip: () => gamesCame, run: (body) => firstGame(body, () => (importNext = true)) },
+    { name: "First game", skip: hasGames, run: (body) => firstGame(body, () => (importNext = true)) },
   ];
   let importNext = false;
 
@@ -139,8 +142,16 @@ async function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<End
   for (const { console: kind } of EMULATORS) if (installed(kind)) chosen.add(kind);
 
   return new Promise((done) => {
+    /// The consoles ticked and those of the games ticked.
+    const goOn = () => {
+      for (const game of games) chosen.add(game.console);
+      done("done");
+    };
+    const alsoChose = (names: string[]) => (names.length > 0 ? ` You also chose: ${names.join(", ")}.` : "");
+
     const byConsole = () => {
-      const next = action("Continue", "solid", () => done("done"));
+      const next = action("Continue", "solid", goOn);
+      const nothing = () => chosen.size === 0 && games.size === 0;
       const picks = EMULATORS.map(({ console: kind, games }) =>
         tick(
           games,
@@ -149,21 +160,25 @@ async function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<End
           (on) => {
             if (on) chosen.add(kind);
             else chosen.delete(kind);
-            next.disabled = chosen.size === 0;
+            next.disabled = nothing();
           }
         )
       );
-      next.disabled = chosen.size === 0;
+      next.disabled = nothing();
       const toyRow = row("Here for Skylanders, Disney Infinity or LEGO Dimensions?", "See which version of each game to play.");
       toyRow.right.append(action("Choose by game", "ghost", byGame));
-      show(body, "What do you want to play?", "Choose at least one. Omoio gets the emulator for each, and you can add more later.", [toyRow.row, ...picks], [next]);
+      show(
+        body,
+        "What do you want to play?",
+        "Choose at least one. Omoio gets the emulator for each, and you can add more later." +
+          alsoChose([...games].map((game) => `${game.name} (${game.console_name})`)),
+        [toyRow.row, ...picks],
+        [next]
+      );
     };
 
     const byGame = () => {
-      const next = action("Continue", "solid", () => {
-        for (const game of games) chosen.add(game.console);
-        done("done");
-      });
+      const next = action("Continue", "solid", goOn);
       next.disabled = games.size === 0;
       // Downloaded too, so it is said here. Back unticks them.
       const also = EMULATORS.filter((one) => chosen.has(one.console) && !installed(one.console)).map((one) => one.games);
@@ -178,7 +193,7 @@ async function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<End
         body,
         "Which games do you want to play?",
         "Omoio gets the emulators for the games you tick. Each is listed with the version it recommends. Your figures go in from a menu in Omoio, which doesn't work in every version. PS3 games also need Sony's firmware, two steps on." +
-          (also.length > 0 ? ` You also chose: ${also.join(", ")}.` : ""),
+          alsoChose(also),
         picks,
         [action("Back", "ghost", byConsole), next]
       );
@@ -348,7 +363,7 @@ function controller(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
       next.textContent = anyone ? "Continue" : "Skip for now";
       next.className = `btn ${anyone ? "solid" : "ghost"}`;
     });
-    show(body, PAD_STEP, PAD_STEP_LINE, [step], [next]);
+    show(body, PAD_STEP, padStepLine(chosen), [step], [next]);
   });
 }
 
@@ -356,34 +371,57 @@ function controller(body: HTMLElement, chosen: Set<Console>): Promise<Ended> {
 /// `kinds`, which Omoio has now. RPCS3 is often a folder nothing on the PC
 /// points at, so it is asked about when none is found too. The sheet it opens
 /// is the one on the Emulators screen.
-async function bringOver(body: HTMLElement, kinds: Console[], old: Promise<OldEmulator[]>, gamesCame: () => void): Promise<Ended> {
+async function bringOver(body: HTMLElement, kinds: Console[], old: Promise<OldEmulator[]>): Promise<Ended> {
   if (kinds.length === 0) return "skipped";
-  const found = (await old).filter((one) => kinds.includes(one.console));
+  let found = (await old).filter((one) => kinds.includes(one.console));
+  // Azahar is asked about with Citra, which it was made from.
+  const theOne = kinds.length === 1 && kinds[0] !== "n3ds" ? `${EMULATOR_OF[kinds[0]]}'s folder` : "the old emulator";
   return new Promise((done) => {
-    const problem = document.createElement("div");
-    problem.className = "progress-error";
-    problem.setAttribute("role", "status");
-    show(body, "Bring over what you have", aboutOld(found, kinds), [problem], [
-      action("Skip for now", "ghost", () => done("skipped")),
-      action(found.length > 0 ? "Bring over" : "Choose a folder", "solid", async () => {
-        problem.textContent = "";
-        try {
-          if (found.length === 0 && !(await pickOldEmulator())) return;
-        } catch (err) {
-          problem.textContent = typeof err === "string" ? err : "Couldn't read that folder.";
-          return;
-        }
-        const brought = await openBringOver(true);
-        if (!brought) return;
-        if (brought.games > 0) gamesCame();
-        done("done");
-      }),
-    ]);
+    const draw = () => {
+      const problem = document.createElement("div");
+      problem.className = "progress-error";
+      problem.setAttribute("role", "status");
+      const skip = (look: "solid" | "ghost") => action("Skip for now", look, () => done("skipped"));
+      const open = async () => {
+        if (await openBringOver(true)) done("done");
+        else draw();
+      };
+      // Whoever never had one of these goes on with the button that stands out.
+      const buttons =
+        found.length > 0
+          ? [skip("ghost"), action("Bring over", "solid", () => void open())]
+          : [
+              action(`Choose ${theOne}`, "ghost", async () => {
+                problem.textContent = "";
+                try {
+                  const picked = await pickOldEmulator();
+                  if (!picked) return;
+                  found = [picked];
+                } catch (err) {
+                  problem.textContent = typeof err === "string" ? err : "Couldn't read that folder.";
+                  return;
+                }
+                await open();
+              }),
+              skip("solid"),
+            ];
+      const line = `${aboutOld(found, kinds)} You can also do this later in Settings, under Emulators.`;
+      show(body, "Bring over what you have", line, [problem], buttons);
+    };
+    draw();
   });
 }
 
 function firstGame(body: HTMLElement, importIt: () => void): Promise<Ended> {
-  return new Promise((done) => {
+  return new Promise((ended) => {
+    const done = (how: Ended) => {
+      stopListening();
+      ended(how);
+    };
+    // Dropped on the window, it is in without the button here.
+    const stopListening = store.subscribe(() => {
+      if (hasGames()) done("done");
+    });
     show(
       body,
       "Your first game",

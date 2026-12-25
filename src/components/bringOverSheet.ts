@@ -42,7 +42,11 @@ export function aboutOld(found: OldEmulator[], kinds = BRINGABLE): string {
     .filter((kind) => !found.some((one) => one.console === kind))
     .flatMap((kind) => (kind === "n3ds" ? [EMULATOR_OF[kind], "Citra"] : EMULATOR_OF[kind]));
   const either = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(missing);
-  if (found.length === 0) return `Played with ${either} before? Choose the folder it is in.`;
+  if (found.length === 0) {
+    return kinds === BRINGABLE
+      ? `Played with ${either} before? Choose the folder it is in.`
+      : `If you played with ${either} before, Omoio can copy your saves and more, and add your games from where they are. If not, skip this.`;
+  }
   const names = new Intl.ListFormat("en-GB").format(new Set(found.map((one) => one.name)));
   const can = `Omoio found ${names} on this PC. It can copy your saves and more, and add your games from where they are.`;
   return missing.length > 0 && kinds !== BRINGABLE ? `${can} Had ${either} too? Choose its folder once the list is open.` : can;
@@ -104,13 +108,15 @@ function el(className: string, text = "", tag = "div"): HTMLElement {
 }
 
 /// Everything the player's old emulators have that Omoio lacks, all of it
-/// ticked, and one press to bring it. Resolves once it is closed, to what
-/// came over, or `null` when nothing was brought. `inSetup` leaves out Wii U
+/// ticked, and one press to bring it. Resolves once it is closed, to whether
+/// it is dealt with: things came over, or there was nothing new to bring.
+/// `inSetup` leaves out Wii U
 /// disc keys, which are taken on the Emulators screen and nowhere else, and
 /// Sony's firmware, which set-up has asked for by then.
-export function openBringOver(inSetup = false): Promise<Brought | null> {
+export function openBringOver(inSetup = false): Promise<boolean> {
   return new Promise((ended) => {
-    let brought: Brought | null = null;
+    let brought = false;
+    let nothingNew = false;
     let gone = false;
     const { sheet, close: takeAway } = openSheet("Bring over", close, "wide");
 
@@ -119,7 +125,7 @@ export function openBringOver(inSetup = false): Promise<Brought | null> {
       gone = true;
       stopListening();
       takeAway();
-      ended(brought);
+      ended(brought || nothingNew);
     }
 
     const users = new Map<number, string>();
@@ -260,6 +266,8 @@ export function openBringOver(inSetup = false): Promise<Brought | null> {
     function list(drive: string, free: number | null, said: string): void {
       waiting = cards.filter((card) => !card.installed).map((card) => card.console);
       const all = cards.flatMap((card) => [...linesOf(card).flatMap((line) => line.rows), ...card.both_trophies].map((one) => ({ card, one })));
+      const isNew = all.some(({ one }) => !one.before && !one.unlocked);
+      nothingNew = !isNew && cards.length > 0 && cards.every((card) => card.installed && card.problems.length === 0);
       const ticked = () => all.filter(({ card, one }) => isOn(card, one));
       const note = el("cfg-v");
       const go = action("Bring over", "solid", () => void bring(ticked().map(({ one }) => one.id)));
@@ -278,7 +286,7 @@ export function openBringOver(inSetup = false): Promise<Brought | null> {
         const fits = free === null || needed === 0 || free >= needed + KEPT_FREE;
         go.disabled = ticked().length === 0 || !fits;
         note.textContent =
-          ticked().length === 0 && all.every(({ one }) => one.before || one.unlocked)
+          ticked().length === 0 && !isNew
             ? "Nothing new to bring over."
             : bytes === 0 || free === null
               ? ""
@@ -551,7 +559,7 @@ export function openBringOver(inSetup = false): Promise<Brought | null> {
       try {
         const done = await working("Bringing over", "Stop", says, () => bringOver(picked, useTheirs));
         if (done.open) return closeFirst(done.open);
-        brought = done;
+        brought = true;
         store.setGames(await listGames());
         summary(done);
       } catch (err) {
@@ -578,7 +586,7 @@ export function openBringOver(inSetup = false): Promise<Brought | null> {
       ].filter((line): line is string => Boolean(line));
       const middle = said.length > 0 ? said.map((line) => el("sheet-p", line)) : [el("sheet-p", "Nothing was copied.")];
       if (done.why) middle.push(el("notice", done.why));
-      if (done.stopped) middle.push(el("notice", "What was copied is in place. Press Bring over again for the rest."));
+      if (done.stopped) middle.push(el("notice", "What was copied is in place. Press Look again for the rest."));
       if (done.failed.length > 0) {
         middle.push(el("sheet-k", "Not brought over"), ...done.failed.map(([name, why]) => row(name, why).row));
       }
@@ -624,10 +632,11 @@ export function openBringOver(inSetup = false): Promise<Brought | null> {
           firmware.right.append(firmwareActions());
           middle.push(firmware.row);
         }
-        middle.push(el("sheet-p", "Some games may have updates. See Game updates."));
+        middle.push(el("sheet-p", "Some games may have updates. See Settings, under Game updates."));
       }
-      const heading = done.stopped ? "Stopped" : done.why || done.failed.length > 0 ? "Not everything came over" : "Brought over";
-      page(heading, "", middle, [action("Done", "solid", close)]);
+      const heading = done.stopped ? "Stopped" : done.why !== null || done.failed.length > 0 ? "Not everything came over" : "Brought over";
+      const isRest = done.stopped || done.why !== null || done.failed.length > 0;
+      page(heading, "", middle, [...(isRest ? [action("Look again", "ghost", () => void look())] : []), action("Done", "solid", close)]);
     }
 
     void look();

@@ -10,7 +10,9 @@
 //! number of its own that its program gives (`ctr::Game::extra_data`).
 
 use crate::backends::SaveFolder;
+use crate::core::console::Console;
 use crate::core::ctr;
+use crate::core::library::Game;
 use std::path::{Path, PathBuf};
 
 const SAVE: &str = "save";
@@ -41,6 +43,19 @@ pub fn has_title(library_id: &str) -> bool {
 
 fn extra_data(game: &Path) -> Option<u64> {
     ctr::read(&mut std::fs::File::open(game).ok()?).ok()?.extra_data
+}
+
+/// Whether another 3DS game in `library` names the same extra data. One whose
+/// file can't be read, as on a drive that is away, may.
+pub(super) fn is_shared(game: &Game, library: &[Game]) -> bool {
+    let Some(id) = extra_data(&game.path) else {
+        return false;
+    };
+    let others = library.iter().filter(|other| {
+        other.console == Console::N3ds && other.is_set_up() && other.title_id != game.title_id && has_title(&other.title_id)
+    });
+    let read = |path: &Path| ctr::read(&mut std::fs::File::open(path).ok()?).ok();
+    others.map(|other| read(&other.path)).any(|other| other.is_none_or(|other| other.extra_data == Some(id)))
 }
 
 pub(super) fn has_files(dir: &Path) -> bool {
@@ -102,6 +117,25 @@ pub fn is_save_of(game: &Path, kept_as: &str, save: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::core::ctr::tests::{program, TITLE};
+
+    #[test]
+    fn extra_data_another_game_names_is_shared() {
+        let dir = std::env::temp_dir().join(format!("omoio-azahar-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let game = |id: u64, file: &str| Game { path: dir.join(file), ..Game::not_set_up(Console::N3ds, format!("{id:016X}"), file.into()) };
+        let (one, other) = (game(TITLE, "one.cxi"), game(TITLE + 1, "other.cxi"));
+        std::fs::write(&one.path, program(TITLE)).unwrap();
+        assert!(!is_shared(&one, &[one.clone()]));
+        assert!(!is_shared(&one, &[one.clone(), Game::not_set_up(Console::N3ds, other.title_id.clone(), "noted".into())]));
+        assert!(is_shared(&one, &[one.clone(), other.clone()]), "its file is away");
+        // The made up programs all name the same.
+        std::fs::write(&other.path, program(TITLE + 1)).unwrap();
+        assert!(is_shared(&one, &[one.clone(), other]));
+        let elsewhere = Game { console: Console::WiiU, ..game(TITLE + 2, "away") };
+        assert!(!is_shared(&one, &[elsewhere]), "another console's");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_save_and_its_extra_data_are_found_once_there_are_any() {

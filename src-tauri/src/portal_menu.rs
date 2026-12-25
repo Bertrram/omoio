@@ -721,13 +721,13 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
 }
 
 /// Copies figure files the user picked into the figures folder (`add_one`).
-/// A figure Omoio lent for a duel is turned away, and nothing is added then.
+/// One added before and played since isn't copied in again as it was. A figure Omoio lent for a duel is turned away, and nothing is added then.
 /// Returns how many were added.
 pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
     paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
     let data = data_dir(app)?;
     let figures = paths.iter().map(Path::new).filter(|path| is_figure(path));
-    figures.map(|figure| add_one(&data, figure).map(usize::from)).sum()
+    figures.map(|figure| add_one(&data, figure, false).map(usize::from)).sum()
 }
 
 /// Copies one figure file into the figures folder in `data`, Omoio's own
@@ -735,9 +735,10 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
 /// toy's own folder inside it, told by its size (`toy_menu::toy_of_file`), so
 /// the Skylanders menu never lists it. There it is called as
 /// `toy_menu::name_in` says. The same figure at another level can have the
-/// name already, so one with other bytes gets a free name beside it. `false`
-/// when it is there already.
-pub(crate) fn add_one(data: &Path, figure: &Path) -> Result<bool, String> {
+/// name already, so with `other_levels` one with other bytes gets a free name
+/// beside it, and without it only another figure does. `false` when it is there
+/// already.
+pub(crate) fn add_one(data: &Path, figure: &Path, other_levels: bool) -> Result<bool, String> {
     let toy = crate::toy_menu::toy_of_file(figure).and_then(|toy| Some((toy, toy.folder()?)));
     let figures = data.join("figures");
     let into = toy.map_or_else(|| figures.clone(), |(_, folder)| figures.join(folder));
@@ -766,11 +767,22 @@ pub(crate) fn add_one(data: &Path, figure: &Path) -> Result<bool, String> {
             }
             return Ok(true);
         }
-        if std::fs::read(&to).is_ok_and(|there| there == held) {
+        let is_it = |there: Vec<u8>| there == held || (!other_levels && is_same_figure(&there, &held));
+        if std::fs::read(&to).is_ok_and(is_it) {
             return Ok(false);
         }
     }
     Ok(false)
+}
+
+/// Whether two files are the one figure, at whatever level. A toy of another
+/// game is known by its serial number, as `toy_menu::name_in` knows it.
+fn is_same_figure(one: &[u8], other: &[u8]) -> bool {
+    let skylander = |bytes| <&[u8; figure_data::SIZE]>::try_from(bytes);
+    match (skylander(one), skylander(other)) {
+        (Ok(one), Ok(other)) => figure_data::is_version_of(one, other),
+        _ => one.len() == other.len() && serial(one) == serial(other),
+    }
 }
 
 /// The files in a folder that are a whole figure by name and size, and with

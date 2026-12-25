@@ -309,11 +309,14 @@ fn state(omoio: &dyn Omoio, saves: &OldSaves, theirs: &[Held], memory: &mut Memo
     Ok((State::Here, false))
 }
 
-/// The trophies unlocked in Omoio's own set. A set RPCS3 made with none is
-/// empty of anything of the player's.
-fn unlocked_in_omoio(set: &OldSet) -> HashSet<u32> {
-    let held = std::fs::read(set.into.join("TROPUSR.DAT")).unwrap_or_default();
-    trophies::unlocked(&held).into_keys().collect()
+/// The trophies unlocked in Omoio's own set, or `None` when it has no such
+/// set. One that can't be read may hold some.
+fn unlocked_in_omoio(set: &OldSet) -> std::io::Result<Option<HashSet<u32>>> {
+    match std::fs::read(set.into.join("TROPUSR.DAT")) {
+        Ok(held) => Ok(Some(trophies::unlocked(&held).into_keys().collect())),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(why) => Err(why),
+    }
 }
 
 /// Whether both are games of one emulator: Dolphin's list holds both of its
@@ -542,11 +545,11 @@ fn look(
 
     let mut unread = 0;
     for set in holds.trophies {
-        let Ok(held) = std::fs::read(set.folder.join("TROPUSR.DAT")) else {
+        let (Ok(held), Ok(ours)) = (std::fs::read(set.folder.join("TROPUSR.DAT")), unlocked_in_omoio(&set)) else {
             unread += 1;
             continue;
         };
-        let (theirs, ours) = (trophies::unlocked(&held), unlocked_in_omoio(&set));
+        let (theirs, ours) = (trophies::unlocked(&held), ours.unwrap_or_default());
         // Omoio's has every one of them.
         if !ours.is_empty() && theirs.keys().all(|trophy| ours.contains(trophy)) {
             continue;
@@ -738,7 +741,7 @@ fn bring_saves(omoio: &dyn Omoio, library: &Library, item: &Item, saves: &OldSav
         Saved::Copied
     } else {
         let game = library.games().iter().find(|game| omoio.is_for(saves, game));
-        let game = game.ok_or_else(|| format!("Add {} to your library, then bring over again.", item.name))?;
+        let game = game.ok_or_else(|| format!("Add {} to your library, then press Look again.", item.name))?;
         let kept = saves::take_as(folders, &omoio.backups(game)?, Some(saves::BROUGHT), &same_still).map_err(failed)?;
         // Before it is put to use, so a second try doesn't keep it twice.
         memory.add(&format!("save:{}", saves.id), &print);
@@ -758,15 +761,19 @@ fn bring_saves(omoio: &dyn Omoio, library: &Library, item: &Item, saves: &OldSav
 const BEFORE: &str = "trophies-before";
 
 fn bring_set(omoio: &dyn Omoio, set: &OldSet, use_theirs: bool) -> Result<(), String> {
-    if !unlocked_in_omoio(set).is_empty() {
-        if !use_theirs {
+    // Kept even when none is unlocked in it: a damaged one reads so too.
+    if let Some(unlocked) = unlocked_in_omoio(set).map_err(|why| logged(why.to_string()))? {
+        if !unlocked.is_empty() && !use_theirs {
             return Err(OMOIOS_TROPHIES.to_string());
         }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
         let ours = SaveFolder { kept_as: set.id.clone(), path: set.into.clone(), saves: vec![set.into.clone()] };
         let aside = omoio.data().join(BEFORE).join(now.to_string());
-        saves::fill(&[ours], &aside).map_err(|why| {
-            let _ = std::fs::remove_dir_all(&aside);
+        // Another set of the same second can be in there.
+        let copy = aside.join(&set.id);
+        saves::fill(&[ours], &aside).and_then(|_| saves::flush(&copy).map_err(|why| why.to_string())).map_err(|why| {
+            let _ = std::fs::remove_dir_all(&copy);
+            let _ = std::fs::remove_dir(&aside);
             logged(why)
         })?;
     }
@@ -788,7 +795,7 @@ fn in_library<'a>(omoio: &dyn Omoio, library: &'a Library, console: Console, id:
 
 fn bring_figure(omoio: &dyn Omoio, figure: &Path, memory: &mut Memory) -> Result<bool, String> {
     let held = std::fs::read(figure).map_err(|why| logged(why.to_string()))?;
-    let added = portal_menu::add_one(&omoio.data(), figure).map_err(logged)?;
+    let added = portal_menu::add_one(&omoio.data(), figure, true).map_err(logged)?;
     memory.add("figure", &sha256(&held));
     Ok(added)
 }
@@ -838,11 +845,11 @@ fn no_room(omoio: &dyn Omoio, items: &[(usize, Item)]) -> Option<String> {
 fn must_stop(name: &str, from: &Path, omoio: &dyn Omoio, bytes: u64) -> Option<String> {
     if drive_is_away(from) {
         return Some(format!(
-            "Omoio lost the drive your old {name} is on. What was copied before that is in place. Connect it, then press Bring over again."
+            "Omoio lost the drive your old {name} is on. What was copied before that is in place. Connect it, then press Look again."
         ));
     }
     free_space(&omoio.data()).is_some_and(|free| free < bytes + (1 << 20)).then(|| {
-        "The drive is full. What was copied is in place and nothing is half copied. Make room, then press Bring over again.".to_string()
+        "The drive is full. What was copied is in place and nothing is half copied. Make room, then press Look again.".to_string()
     })
 }
 
@@ -982,7 +989,7 @@ fn bring(
                 break;
             }
             let why = match why.as_str() {
-                CHANGED => format!("{name} changed this save while it was copied. Close {name}, then press Bring over again."),
+                CHANGED => format!("{name} changed this save while it was copied. Close {name}, then press Look again."),
                 _ => why,
             };
             brought.failed.push((item.name, why));
@@ -1170,10 +1177,9 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
             };
             let mut identify = |path: &Path, new_keys: bool| {
                 // A folder can hold another console's games, which nobody
-                // asked about here. An update is no game.
+                // asked about here. Updates and add-ons are no games.
                 let others = || all().iter().find(|one| one.recognises(path)).is_some_and(|one| one.name() != backend.name());
-                let update = crate::import::Error::IsAnUpdate.to_string();
-                let reason = |why: String| Some(why).filter(|why| *why != update && !others());
+                let reason = |why: String| Some(why).filter(|why| !commands::is_an_extra(why) && !others());
                 let refused = crate::backends::refuses(&app, &[path.to_string_lossy().into_owned()]);
                 let needs_keys = refused.as_deref() == Some(NEEDS_KEYS);
                 if let Some(why) = refused.filter(|_| !(new_keys && needs_keys)) {
@@ -1229,7 +1235,7 @@ pub async fn bring_over(app: AppHandle, picked: HashSet<usize>, use_theirs: Hash
             }
             asked = Some(Instant::now());
             match backend.is_running(&app) {
-                true => Err(format!("{0} was opened, so Omoio stopped. Close it, then press Bring over again.", backend.name())),
+                true => Err(format!("{0} was opened, so Omoio stopped. Close it, then press Look again.", backend.name())),
                 false => Ok(()),
             }
         };
@@ -1742,7 +1748,7 @@ mod tests {
         save(&at, "BLUS30001", "theirs");
         write(&ours(&here, "BLUS30001"), "omoio's");
         let brought = bring_all(&at, &here, &old, true);
-        assert_eq!(brought.failed, [("A Game".to_string(), "Add A Game to your library, then bring over again.".to_string())]);
+        assert_eq!(brought.failed, [("A Game".to_string(), "Add A Game to your library, then press Look again.".to_string())]);
         assert_eq!(std::fs::read(ours(&here, "BLUS30001")).unwrap(), b"omoio's");
         assert_eq!(brought.saves, 1, "the rest still comes");
     }
@@ -1945,6 +1951,10 @@ mod tests {
         assert_eq!(bring_all(&at, &here, &old, false).trophies, 1);
         assert_eq!(std::fs::read(here.0.join("home/trophy/NPWR00001_00/TROPUSR.DAT")).unwrap(), theirs);
         assert_eq!(std::fs::read(&played).unwrap(), mine);
+        // An empty one is kept too, since a damaged one reads the same.
+        let kept = inside(&here.0.join(BEFORE)).remove(0);
+        assert!(kept.join("NPWR00001_00/NPWR00001_00/TROPUSR.DAT").is_file());
+        std::fs::remove_dir_all(here.0.join(BEFORE)).unwrap();
 
         let run = |use_theirs: bool| {
             let (cards, items) = look_at(&here, &old);
@@ -1967,6 +1977,36 @@ mod tests {
         let aside = inside(&inside(&here.0.join(BEFORE))[0]).remove(0).join("NPWR00002_00/TROPUSR.DAT");
         assert_eq!(std::fs::read(aside).unwrap(), mine, "Omoio's own is kept");
         assert!(both(&look_at(&here, &old).0).is_empty());
+    }
+
+    #[test]
+    fn trophies_of_omoios_that_cant_be_read_are_never_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let at = Folder::new("bring-trophies-held");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at)];
+        at.file(&format!("{TROPHIES}/NPWR00001_00/TROPUSR.DAT"), &tropusr(&[(0, Some(5))]));
+        let ours = at.file("omoio/home/trophy/NPWR00001_00/TROPUSR.DAT", b"");
+        let is_set = |item: &Item| matches!(item.thing, Thing::Set(_));
+        let (_, items) = look_at(&here, &old);
+        let set: Vec<_> = items.into_iter().enumerate().filter(|(_, item)| is_set(item)).collect();
+        assert_eq!(set.len(), 1);
+        std::fs::write(&ours, tropusr(&[(0, Some(9)), (1, Some(9))])).unwrap();
+
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&ours).unwrap();
+        let (cards, items) = look_at(&here, &old);
+        assert!(!items.iter().any(is_set) && cards[0].problems[0].starts_with("The trophies of 1 game couldn't be read"));
+        let theirs = set.iter().map(|(id, _)| *id).collect();
+        let brought = bring(&here, &old, set, &theirs, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        drop(held);
+        assert_eq!((brought.trophies, brought.failed[0].1.as_str()), (0, COULDNT_READ));
+        assert_eq!(trophies::unlocked(&std::fs::read(&ours).unwrap()).len(), 2);
+
+        // A damaged one is replaced, and kept.
+        std::fs::write(&ours, b"damaged").unwrap();
+        assert_eq!(bring_all(&at, &here, &old, false).trophies, 1);
+        let kept = inside(&here.0.join(BEFORE)).remove(0).join("NPWR00001_00/NPWR00001_00/TROPUSR.DAT");
+        assert_eq!(std::fs::read(kept).unwrap(), b"damaged");
     }
 
     #[test]
@@ -2075,14 +2115,41 @@ mod tests {
         let data = at.0.join("omoio");
         let pad = data.join("figures").join(crate::core::toys::Toy::ToyPad.folder().unwrap());
         let batman = at.file("Batman.dump", &[1; 180]);
-        assert_eq!(portal_menu::add_one(&data, &batman), Ok(true));
+        assert_eq!(portal_menu::add_one(&data, &batman, true), Ok(true));
         let mut played = [9; 180];
         played[..16].fill(1);
         std::fs::write(pad.join("Batman.bin"), played).unwrap();
-        assert_eq!(portal_menu::add_one(&data, &batman), Ok(false), "it is the one there");
-        assert_eq!(portal_menu::add_one(&data, &at.file("Other/Batman.dump", &[2; 180])), Ok(true));
+        assert_eq!(portal_menu::add_one(&data, &batman, true), Ok(false), "it is the one there");
+        assert_eq!(portal_menu::add_one(&data, &at.file("Other/Batman.dump", &[2; 180]), true), Ok(true));
         assert_eq!(std::fs::read(pad.join("Batman 2.bin")).unwrap(), [2; 180]);
         assert_eq!(std::fs::read(pad.join("Batman.bin")).unwrap(), played);
+    }
+
+    /// Add figures with the same folder again, to get what is new in it.
+    #[test]
+    fn a_figure_added_by_hand_before_and_played_since_makes_no_double() {
+        let at = Folder::new("add-again");
+        let data = at.0.join("omoio");
+        let add = |figure: &Path| portal_menu::add_one(&data, figure, false);
+        let spyro = at.file("Mine/Spyro.sky", &[1; 1024]);
+        let another = at.file("Other/Spyro.sky", &[2; 1024]);
+        assert_eq!((add(&spyro), add(&another)), (Ok(true), Ok(true)));
+        for (name, first) in [("Spyro.sky", 1), ("Spyro 2.sky", 2)] {
+            // Block 8 is one a game writes to.
+            let mut played = [first; 1024];
+            played[128..144].fill(9);
+            std::fs::write(data.join("figures").join(name), played).unwrap();
+        }
+        assert_eq!((add(&spyro), add(&another)), (Ok(false), Ok(false)));
+        assert_eq!(portal_menu::add_one(&data, &spyro, true), Ok(true), "Bring over takes it as it was");
+
+        let tag = at.file("Mine/Batman.bin", &[1; 180]);
+        assert_eq!(add(&tag), Ok(true));
+        let mut played = [9; 180];
+        played[..16].fill(1);
+        let pad = data.join("figures").join(crate::core::toys::Toy::ToyPad.folder().unwrap());
+        std::fs::write(pad.join("Batman.bin"), played).unwrap();
+        assert_eq!(add(&tag), Ok(false));
     }
 
     #[test]
