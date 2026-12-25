@@ -109,6 +109,12 @@ pub fn paired(names: &[String]) -> Option<Vec<Character>> {
     KNOWN.iter().all(right).then(|| listed.into_iter().filter(|c| (c.id, c.variant) != UNRELEASED).collect())
 }
 
+/// Every figure's numbers but the unreleased one's.
+#[cfg(test)]
+pub fn offered() -> impl Iterator<Item = (u16, u16)> {
+    LISTED.into_iter().filter(|&figure| figure != UNRELEASED)
+}
+
 /// The figures that came out with Giants: those Giants reads and the first
 /// game doesn't.
 pub fn of_giants() -> impl Iterator<Item = (u16, u16)> {

@@ -98,10 +98,10 @@ pub fn characters_file_for(console: Console, game: Option<Game>) -> String {
 /// The file Dolphin's whole list is kept in.
 pub const WII_WHOLE_LIST: &str = "characters-wii-list.json";
 
-/// Whether the menu reads Dolphin's whole list at once for a game, rather
-/// than asking about its figures one by one: from SWAP Force on, whose 274
-/// figures and more would take over a minute to ask about (fifty took 15.3
-/// seconds in Spyro's Adventure, 23 December 2026).
+/// Whether the menu goes by Dolphin's whole list alone for a game, and never
+/// falls back on asking about its figures one by one: from SWAP Force on,
+/// whose 274 figures and more would take over a minute to ask about (fifty
+/// took 15.3 seconds in Spyro's Adventure, 23 December 2026).
 pub fn read_whole_on_wii(game: Option<Game>) -> bool {
     game >= Some(Game::SwapForce)
 }
