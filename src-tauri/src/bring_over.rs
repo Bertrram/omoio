@@ -809,8 +809,12 @@ fn no_room(omoio: &dyn Omoio, items: &[(usize, Item)]) -> Option<String> {
     needs.into_iter().find_map(|(drive, (into, needed))| {
         let free = free_space(&into)?;
         (free < needed + KEPT_FREE).then(|| {
-            let (needed, free) = (size(needed + KEPT_FREE), size(free));
-            format!("{needed} needed, {free} free on drive {drive}. Untick something or make room.")
+            let (needed, has) = (size(needed), size(free));
+            // With less than that free, no smaller choice fits either.
+            match free > KEPT_FREE {
+                true => format!("{needed} needed, and Omoio leaves 1 GB free. Drive {drive} has {has}. Untick something or make room."),
+                false => format!("{needed} needed, and Omoio leaves 1 GB free. Drive {drive} has {has}. Make room, then look again."),
+            }
         })
     })
 }
@@ -1047,7 +1051,7 @@ pub async fn choose_old_emulator(app: AppHandle, path: String) -> Result<OldEmul
             let at = note(&mut old.copies, copy?);
             return Ok(shown(at, &old.copies[at]));
         }
-        Err("This doesn't look like RPCS3, Dolphin, Cemu or Azahar. Choose the folder the program is in.".to_string())
+        Err("This doesn't look like RPCS3, Dolphin, Cemu, Azahar or Citra. Choose the folder the program is in.".to_string())
     })
     .await?
 }

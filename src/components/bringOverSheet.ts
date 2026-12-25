@@ -38,11 +38,13 @@ export const BRINGABLE: Console[] = ["ps3", "wii", "wiiu", "n3ds"];
 /// What bringing over is, by which of `kinds` were found. Those the player
 /// has just said they play are asked about when they weren't.
 export function aboutOld(found: OldEmulator[], kinds = BRINGABLE): string {
-  const missing = kinds.filter((kind) => !found.some((one) => one.console === kind)).map((kind) => EMULATOR_OF[kind]);
+  const missing = kinds
+    .filter((kind) => !found.some((one) => one.console === kind))
+    .flatMap((kind) => (kind === "n3ds" ? [EMULATOR_OF[kind], "Citra"] : EMULATOR_OF[kind]));
   const either = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(missing);
   if (found.length === 0) return `Played with ${either} before? Choose the folder it is in.`;
   const names = new Intl.ListFormat("en-GB").format(new Set(found.map((one) => one.name)));
-  const can = `Omoio found ${names} on this PC. It can copy your saves, trophies and figures, and add your games from where they are.`;
+  const can = `Omoio found ${names} on this PC. It can copy your saves and more, and add your games from where they are.`;
   return missing.length > 0 && kinds !== BRINGABLE ? `${can} Had ${either} too? Choose its folder once the list is open.` : can;
 }
 
@@ -83,7 +85,7 @@ const linesOf = (card: OldCard): Line[] => [
     rows: card.packs,
     title: (n) => plural(n, "1 community pack", "{n} community packs"),
     about: card.packs.some((one) => one.unsure && !one.before)
-      ? `Switched on, as in ${card.name}. Not ticked for games Omoio already has, where you may have switched them off.`
+      ? `Switched on, as in ${card.name}. Not ticked where you may have switched them off in Omoio.`
       : `Switched on, as in ${card.name}`,
   },
 ];
@@ -281,7 +283,9 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
               ? ""
               : fits
                 ? `${fileSize(bytes)} to copy · ${fileSize(free)} free`
-                : `${fileSize(needed + KEPT_FREE)} needed, ${fileSize(free)} free on drive ${drive}. Untick something or make room.`;
+                : free > KEPT_FREE
+                  ? `${fileSize(needed)} needed, and Omoio leaves 1 GB free. Drive ${drive} has ${fileSize(free)}. Untick something or make room.`
+                  : `${fileSize(needed)} needed, and Omoio leaves 1 GB free. Drive ${drive} has ${fileSize(free)}. Make room, then look again.`;
         note.className = fits ? "cfg-v" : "sheet-p";
       };
 
@@ -302,8 +306,8 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
       page(
         "Bring over",
         "Your games stay where they are, and the rest is copied. Nothing in your old emulators is changed.",
-        [saying, ...cards.map((card) => cardOf(card, shows, refresh)), both, others],
-        [action("Close", "ghost", close), go],
+        [saying, both, ...cards.map((card) => cardOf(card, shows, refresh)), others],
+        [action("Close", "ghost", close), action("Look again", "ghost", () => void look()), go],
         note
       );
       refresh();
@@ -447,7 +451,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
     function lineOf(card: OldCard, { rows, title, about }: Line, shows: (() => void)[], refresh: () => void): HTMLElement {
       const size = fileSize(rows.reduce((sum, one) => sum + one.bytes, 0));
       const both = rows.filter((one) => one.ours !== null).length;
-      const says = about ?? (both > 0 ? `${size} · ${plural(both, "1 is in Omoio too, see below", "{n} are in Omoio too, see below")}` : size);
+      const says = about ?? (both > 0 ? `${size} · ${plural(both, "1 is in Omoio too, see above", "{n} are in Omoio too, see above")}` : size);
       // One alone has no list to be named in.
       const whole = tick("", rows.length === 1 && rows[0] !== card.keys[0] ? `${rows[0].name} · ${says}` : says);
       shows.push(() => {
@@ -593,6 +597,15 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         const games = refused.length;
         const trophies = card.both_trophies.filter((one) => !isOn(card, one)).length;
         stays(name, [
+          ...(trophies > 0
+            ? [
+                plural(
+                  trophies,
+                  "1 game has trophies there that Omoio doesn't. Omoio's own were kept.",
+                  "{n} games have trophies there that Omoio doesn't. Omoio's own were kept."
+                ),
+              ]
+            : []),
           ...left,
           ...problems,
           ...(games > 0 ? [plural(games, "1 game couldn't be added to Omoio.", "{n} games couldn't be added to Omoio.")] : []),

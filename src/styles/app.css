@@ -1207,6 +1207,10 @@ body.bp-on .scrim {
 .old-line > .more {
   border-top: none;
 }
+/* Room for what opens the list, which lies over it. */
+.old-line:has(> .more) > .setting {
+  padding-right: 140px;
+}
 .old-line > .more > summary {
   position: absolute;
   top: var(--s3);
