@@ -183,13 +183,19 @@ pub(crate) fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends:
     Ok(())
 }
 
+/// Whether a game is being started or saves are moved. Until an emulator runs,
+/// nothing else knows of a start.
+fn starting_or_moving_saves() -> bool {
+    matches!(STARTING_OR_MOVING_SAVES.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+}
+
 /// Why a portal's driver can't be changed now, if it can't. Windows takes the
 /// portal away for a moment, from a game or an emulator that is using it.
 pub fn portal_in_use(app: &AppHandle) -> Option<String> {
     if app.state::<Session>().playing().is_some() {
         return Some("Close the game first. It may be using the portal.".to_string());
     }
-    if matches!(STARTING_OR_MOVING_SAVES.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+    if starting_or_moving_saves() {
         return Some("Omoio is starting a game or copying saves. Try again when that is done.".to_string());
     }
     let open = crate::backends::all().iter().find(|backend| backend.is_running(app))?;
@@ -203,6 +209,9 @@ pub fn portal_in_use(app: &AppHandle) -> Option<String> {
 pub fn restart_blocked(app: AppHandle, state: State<'_, InstallState>) -> Option<String> {
     if let Some(what) = state.busy(crate::figure_pictures::copying()) {
         return Some(format!("Omoio is {what}. Restart when that is done."));
+    }
+    if starting_or_moving_saves() {
+        return Some("Omoio is starting a game or copying saves. Try again when that is done.".to_string());
     }
     if crate::coop::is_on(&app) {
         return Some("You are playing with a friend. Restart when you are done.".to_string());

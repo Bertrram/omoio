@@ -13,7 +13,6 @@ import { percentOf } from "./emulatorInstall";
 import { t } from "../language";
 
 const SONY = "https://www.playstation.com/en-us/support/hardware/ps3/system-software/";
-export const OPEN_SONY = t("Open Sony's page");
 
 /// Counted from when something last came into the folder.
 const LOOK_FOR_MS = 30 * 60_000;
@@ -181,15 +180,19 @@ export function firmwareSays(): { text: string; bad: boolean } {
   };
 }
 
+/// What a press on the button that runs `getFirmware` does now.
+export const getFirmwareSays = () => (looking ? t("Open Sony's page") : t("Add firmware"));
+
 export const firmwareIs = () => (installing ? "installing" : looking ? "looking" : "missing");
 
 /// The way to add the firmware from wherever it turned out to be missing: one
-/// button to Sony's page, and the file for whoever saved it somewhere else.
+/// button that finds it or opens Sony's page, and the file for whoever saved it
+/// somewhere else.
 export function firmwareActions(): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "row-actions firmware-get";
   actions.innerHTML = `
-    <button class="small-btn" data-firmware="sony">${OPEN_SONY}</button>
+    <button class="small-btn" data-firmware="sony"></button>
     <button class="small-btn" data-firmware="pick">${t("Choose the file")}</button>
     <button class="link-btn" data-firmware="stop">${t("Stop")}</button>
     <div class="firmware-now">
@@ -207,6 +210,7 @@ export function firmwareActions(): HTMLElement {
     const now = firmwareIs();
     const { text, bad } = firmwareSays();
     const had = document.activeElement;
+    sony.textContent = getFirmwareSays();
     sony.classList.toggle("gone", now === "installing");
     pick.classList.toggle("gone", now === "installing");
     // RPCS3 can't be stopped while it unpacks, only the runtime before it.

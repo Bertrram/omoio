@@ -19,6 +19,7 @@ import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
+import { whileStarting } from "../src/starts";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
@@ -476,6 +477,14 @@ test("An update that didn't go in is told, and one Windows refuses says so with 
   check(card.textContent!.includes("wasn't installed"), "the button under the pointer changed");
   buttonSaying("Close", card).click();
   check(!card.hidden && card.textContent!.includes("9.9.9 is ready"), "the same update is offered again");
+
+  let started = () => {};
+  const start = whileStarting(() => new Promise<void>((done) => (started = done)));
+  buttonSaying("Restart to update", card).click();
+  await until(() => card.textContent!.includes("A game is starting."), "that a game is on its way");
+  check(kept.length === 0 && !called.includes("plugin:updater|install"), "the installer started over a game");
+  started();
+  await start;
 
   buttonSaying("Restart to update", card).click();
   await until(() => card.textContent!.includes("may have stopped it"), "why it didn't start");
@@ -1086,13 +1095,14 @@ test("One press gets the firmware from Sony's page into the game's emulator", as
   onScreen(page);
   await looksNoMore("before it is asked to");
   check(looks() === 0, "it looked before the button was pressed");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => called.includes("plugin:opener|open_url"), "Sony's page");
   await until(() => page.textContent!.includes("Press Download PS3 Update"), "what to press");
+  check(Boolean(buttonSaying("Open Sony's page")), "the button says what it does now");
   await until(() => page.textContent!.includes("The file is coming in."), "that it is on its way");
   await until(() => page.textContent!.includes("Found firmware 4.93 in your Downloads folder. Installing it…"), "what it does");
   await until(() => installed.length > 0, "the install");
-  check(buttonSaying("Open Sony's page").classList.contains("gone"), "a second install could be started");
+  check(buttonSaying("Add firmware").classList.contains("gone"), "a second install could be started");
   check(page.querySelector(".stage")!.clientWidth > 250, "the words are squeezed once the buttons are gone");
   finish("4.93");
   await until(() => store.get().firmwareVersion === "4.93", "the version");
@@ -1106,7 +1116,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
   answer("install_firmware", () => "4.93");
   store.setFirmwareVersion(null);
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   check(page.textContent!.includes("Looking in your Downloads folder…"), "it says what it does first");
   await until(() => store.get().firmwareVersion === "4.93", "the version");
   check(!called.includes("plugin:opener|open_url"), "Sony's page opened for nothing");
@@ -1115,7 +1125,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
   for (const finds of [[COMING, HALF], [COMING, COMING, HALF]]) {
     begin();
     looksFind(...finds);
-    buttonSaying("Open Sony's page").click();
+    buttonSaying("Add firmware").click();
     await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
     check(called.filter((each) => each === "plugin:opener|open_url").length === 1, "the page opens once");
     buttonSaying("Stop").click();
@@ -1126,7 +1136,7 @@ test("A whole firmware file already there goes in without Sony's page", async ()
 test("A half firmware file is named, and looking goes on until Stop", async () => {
   const now = looksFind(HALF);
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
   const before = looks();
   await until(() => looks() > before + 1, "another look");
@@ -1139,7 +1149,7 @@ test("A half firmware file is named, and looking goes on until Stop", async () =
 test("Looking for the firmware ends when the page is left, and a file found then stays", async () => {
   looksFind(NOTHING);
   onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => looks() > 1, "the looks");
   // Drawn again, it goes on.
   onScreen(firmwareActions());
@@ -1157,13 +1167,13 @@ test("Looking for the firmware says why it can't, or why an install failed", asy
     throw "Close the game first.";
   });
   const page = onScreen(firmwareActions());
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent === "Close the game first.", "why it wasn't installed");
   await looksNoMore("after a failed install");
   answer("look_for_firmware", () => {
     throw "Omoio can't open your Downloads folder.";
   });
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => page.querySelector(".stage.bad")?.textContent!.includes("can't open"), "that there is no folder");
   check(!buttonSaying("Choose the file").classList.contains("gone"), "the file can still be chosen");
 });
@@ -1184,7 +1194,7 @@ test("Set-up goes on by itself once the firmware is in", async () => {
   await says("What do you want to play?");
   buttonSaying("Continue").click();
   await says("PS3 firmware");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await says("Name and region");
   const step = [...document.querySelectorAll(".setup-steps li")].find((each) => each.textContent!.includes("PS3 firmware"));
   check(step?.className === "done", "the step is done");
@@ -1204,7 +1214,7 @@ test("Skipping the firmware in set-up ends the looking", async () => {
   await says("What do you want to play?");
   buttonSaying("Continue").click();
   await says("PS3 firmware");
-  buttonSaying("Open Sony's page").click();
+  buttonSaying("Add firmware").click();
   await until(() => looks() > 1, "the looks");
   buttonSaying("Skip for now").click();
   await says("Name and region");
