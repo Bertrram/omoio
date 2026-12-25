@@ -48,7 +48,7 @@ async function report(session: PlaySession | undefined, button: HTMLButtonElemen
   button.textContent = t("Saving…");
   try {
     await saveReport(session?.log_file ?? null, to);
-    button.textContent = t("Saved");
+    button.textContent = t("Saved ## a setting was kept");
   } catch (err) {
     button.textContent = typeof err === "string" ? err : t("Couldn't save the report.");
   }

@@ -1893,7 +1893,7 @@ function renderVehicle(entry: Entry | undefined): HTMLElement {
     if (picture) face.appendChild(image(picture));
     else emblem(face, driver.offer?.element ?? null, "character");
     const words = node("div", "portal-held-words");
-    words.append(node("b", "", driver.name), node("span", "", driver.figure ? t("Saved") : t("New, made the first time it goes on")));
+    words.append(node("b", "", driver.name), node("span", "", driver.figure ? t("Saved ## a vehicle, crystal or Sensei you have") : t("New, made the first time it goes on")));
     if (driverOnNow) {
       const state = node("span", charged ? "portal-held-on charged" : "portal-held-on");
       state.innerHTML = svg(charged ? MARKS.supercharged : BADGES.on[1]);

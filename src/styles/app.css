@@ -2417,6 +2417,8 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   display: none;
 }
 .omoio-update .sheet-actions {
+  /* Longer words than the English go on a second line. */
+  flex-wrap: wrap;
   margin-top: 10px;
 }
 .update-said {

@@ -166,13 +166,13 @@ function lastUsed({ last_used: day }: UsedSkylander): string | null {
 /// "Level 12 · 2 h 5 min".
 function progressText(used: UsedSkylander): string {
   const time = used.seconds !== null && used.seconds >= 60 ? playTimeText(used.seconds) : null;
-  return [used.level && t("Level {level}", { level: used.level }), time].filter(Boolean).join(" · ") || t("Saved");
+  return [used.level && t("Level {level}", { level: used.level }), time].filter(Boolean).join(" · ") || t("Saved ## a vehicle, crystal or Sensei you have");
 }
 
 function tileFacts({ saved, used, villain }: Entry): string {
   if (villain) return villain.trap ? t("In {name}", { name: villain.trap.name }) : villain.caught ? t("Caught, not in a trap") : t("Not caught yet");
   if (!saved) return t("Not saved yet");
-  return used[0] ? progressText(used[0]) : t("Saved");
+  return used[0] ? progressText(used[0]) : t("Saved ## a vehicle, crystal or Sensei you have");
 }
 
 /// A swapper's bottom half has its top half's number and 1000 less.

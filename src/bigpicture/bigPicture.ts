@@ -1062,7 +1062,7 @@ function tile(game: Game, group: string, withMeta: boolean): HTMLButtonElement {
   fillArt(art, game);
   const badge =
     playing?.title_id === game.title_id
-      ? [t("Playing"), "go"]
+      ? [t("Playing ## badge on the game that is running"), "go"]
       : !game.set_up
         ? [t("Not set up"), ""]
         : !game.available
