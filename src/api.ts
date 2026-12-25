@@ -488,10 +488,19 @@ export interface GameSettings {
   common_groups: string[];
   /// How large the game is drawn, as one choice above the settings.
   picture: Picture | null;
-  /// The switch for 60 frames a second, where a community pack offers it.
-  /// "own" is on with choices only Community packs changes. `about` is its
-  /// makers' own words, which say what goes wrong with it.
-  smooth: { now: "off" | "on" | "own"; about: string } | null;
+  /// How many frames a second it runs at, where a community pack offers more.
+  smooth: Smooth | null;
+}
+
+export interface Smooth {
+  /// Null at the game's own rate.
+  now: number | null;
+  /// Those to choose from above that, lowest first.
+  rates: number[];
+  /// The most this screen shows. Null when Windows doesn't say.
+  screen: number | null;
+  /// What goes wrong in the game with it.
+  about: string;
 }
 
 export interface Picture {
@@ -587,8 +596,9 @@ export function setPicture(titleId: string, value: string): Promise<void> {
   return invoke("set_picture", { titleId, value });
 }
 
-export function setSmooth(titleId: string, on: boolean): Promise<void> {
-  return invoke("set_smooth", { titleId, on });
+/// Null puts it back to the game's own rate.
+export function setSmooth(titleId: string, rate: number | null): Promise<void> {
+  return invoke("set_smooth", { titleId, rate });
 }
 
 /// The setting for texture files of the player's own, where a game has one.

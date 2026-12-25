@@ -254,19 +254,59 @@ const FILTERING = { group: "Video", key: "Video\nAnisotropic Filter Override", n
 test("The row for 60 frames says what it stops, and a value no longer on offer is still shown", async () => {
   answer("game_settings", () => ({
     emulator: "Cemu", options: [FILTERING], chosen: { [FILTERING.key]: "3" }, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null,
-    smooth: { now: "off", about: STOPS },
+    smooth: { now: null, rates: [60], screen: 60, about: STOPS },
   }));
   await openGameSettings("00050000101F4D00", "A game", () => {});
   const sheet = document.querySelector(".scrim")!;
   await until(() => sheet.textContent!.includes(STOPS), "what it stops");
   const lists = [...sheet.querySelectorAll("select")].map((list) => list.value);
   check(lists.includes("3"), `the value the game has: ${lists}`);
+  check(sheet.querySelector("[role=switch][aria-label='60 frames a second']") !== null, "a pack with only 60 has a switch");
 
   const { kit, show } = bigPictureKit();
   answer("get_settings", () => ({ game_language: "" }));
   answer("list_languages", () => []);
   const page = show(gameOptionsScreen(kit, OWNED, "home"));
   await until(() => page.textContent!.includes(STOPS), "the same in Big Picture");
+});
+
+test("The rates a pack has are one choice, and one above the screen's says it won't look smoother", async () => {
+  const smooth = { now: 75, rates: [60, 75, 120, 144], screen: 100, about: "Jumps are lower." };
+  answer("game_settings", () => ({
+    emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: { ...smooth },
+  }));
+  const set: unknown[] = [];
+  answer("set_smooth", (given) => void set.push(given.rate));
+  answer("set_game_settings", () => null);
+  await openGameSettings("00050000101F4D00", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  const choice = sheet.querySelector('[role=group][aria-label="Frames a second"]')!;
+  check(choice.textContent === "Original6075120144", `the choices: ${choice.textContent}`);
+  check(choice.querySelector('[aria-pressed="true"]')!.textContent === "75", "the one picked in Community packs");
+  check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "what the screen shows");
+  buttonSaying("144", choice).click();
+  check(sheet.textContent!.includes("so 144 won't look smoother"), "above the screen's");
+  buttonSaying("Original", choice).click();
+  check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "and back");
+  buttonSaying("Save", sheet).click();
+  await until(() => set.length === 1, "saving it");
+  check(set[0] === null, `Original is no rate: ${set}`);
+
+  const { kit, show } = bigPictureKit();
+  let offered: string[] = [];
+  kit.pick = async (_title, choices) => {
+    offered = choices.map(({ label, about }) => (about ? `${label}: ${about}` : label));
+    return "120";
+  };
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  const page = show(gameOptionsScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes("Frames a second"), "the row in Big Picture");
+  [...page.querySelectorAll<HTMLElement>("button, [tabindex]")].find((each) => each.textContent!.includes("Frames a second"))!.click();
+  await until(() => set.length === 2, "picking it there");
+  check(set[1] === 120, `the rate picked: ${set}`);
+  check(offered.join() === "Original,60,75,120: Won't look smoother on this screen.,144: Won't look smoother on this screen.", offered.join());
+  await until(() => page.textContent!.includes("so 120 won't look smoother"), "the row after");
 });
 
 test("A game that takes textures of the player's own has a button for their folder", async () => {

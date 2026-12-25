@@ -234,7 +234,7 @@ impl super::EmulatorBackend for Azahar {
 
     /// Settings that can't be written stop the start: the game would come up
     /// behind Azahar's own questions, and couldn't be paused.
-    fn prepare(&self, app: &AppHandle, _game: &Game) -> Result<(), String> {
+    fn prepare(&self, app: &AppHandle, _game: &Game, _screen_rate: Option<u32>) -> Result<(), String> {
         let exe = install::exe_path(app)?;
         if !exe.is_file() {
             return Ok(());
