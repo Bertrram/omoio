@@ -70,6 +70,7 @@ function buttons(run: Run): { words: string; press: () => Promise<unknown>; off?
     onward(run),
     { words: "Undo last", press: undo, off: !run.undo },
     { words: "More", press: more },
+    { words: `Leave ${run.title}`, press: leave },
   ];
 }
 
@@ -81,6 +82,15 @@ export function runBody(): HTMLElement {
   const line = node("div", "modes-count", run.count);
   line.appendChild(node("small", "", facts.join(" · ")));
   body.appendChild(line);
+  body.appendChild(
+    node(
+      "p",
+      "modes-rule",
+      run.guests_allowed
+        ? `${run.title} is on, so these Skylanders play. Anyone else, in the tabs above, can join as a guest.`
+        : `${run.title} is on, so only these Skylanders play. Leave it to play with your own.`,
+    ),
+  );
   if (run.rule) body.appendChild(node("p", "modes-rule", RULES[run.rule]));
   const all = team(run);
   const picked = selected(run);
@@ -390,7 +400,7 @@ async function undo() {
 export async function afterUndo(before: Run) {
   const swept = await sweep();
   selectMember(null);
-  const words = { fall: "The fall is undone", chapter: "The chapter is undone", pick: "The pick is undone", end: "The run goes on" };
+  const words = { fall: "The fall is undone", chapter: "The chapter is undone", pick: "The pick is undone", end: "The game mode goes on" };
   if (swept) notify({ kind: "done", title: words[before.undo!], detail: here.run?.count });
   if (here.run?.ended) return showResult(here.run.id);
   if (here.run?.pack) return openPack(false);
@@ -406,7 +416,6 @@ async function more() {
     const code = run.code;
     all.push(["Show the code", async () => void (await ask(code, "Anyone with Omoio 0.5.0 or later can play the same draw with it, in this game or a later one.", ["Close"], "Close"))]);
   }
-  all.push(["Pause, and play as usual", pause], ["End this run", stop]);
   const picked = await ask(run.title, null, all.map(([words]) => words), "Choose");
   if (picked !== null) await all[picked][1]();
 }
@@ -416,15 +425,24 @@ async function again(one: RunMember) {
   if (before) await after(before);
 }
 
-async function pause() {
-  if (!(await takeAllOff()) || !(await tell("pause"))) return;
-  notify({ kind: "done", title: "The run is paused", detail: "It waits under Game modes." });
-  host.draw();
+/// Out of the mode, with the one question whether it waits or is over.
+async function leave() {
+  const run = here.run!;
+  const picked = await ask(
+    `Leave ${run.title}?`,
+    "Its Skylanders come off the portal, and all your own can go on again. Pause it, and it waits under Game modes just as it is.",
+    ["Pause it", "End it for good"],
+    "Choose",
+  );
+  if (picked === 0) await pause();
+  else if (picked === 1) await end("stopped");
 }
 
-async function stop() {
-  const sure = await ask("End this run?", "It stays under Your runs. You can undo this until you press Done.", ["No", "End it"], "Choose");
-  if (sure === 1) await end("stopped");
+async function pause() {
+  const { title } = here.run!;
+  if (!(await takeAllOff()) || !(await tell("pause"))) return;
+  notify({ kind: "done", title: `${title} is paused`, detail: "Your own Skylanders can go on. It waits under Game modes." });
+  host.showOwn();
 }
 
 async function end(how: "finished" | "stopped") {
