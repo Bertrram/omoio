@@ -80,7 +80,8 @@ fn disc_image(picked: &Path) -> Option<PathBuf> {
 /// The disc images in a folder, at the top or one level down, which is where
 /// an archive unpacks them.
 fn disc_images_in(folder: &Path) -> Vec<PathBuf> {
-    let is_image = |path: &Path| path.is_file() && disc::is_disc_name(&path.to_string_lossy());
+    let is_image =
+        |path: &Path| path.is_file() && disc::is_disc_name(&path.to_string_lossy()) && !super::is_mac_leftover(path);
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
@@ -387,8 +388,8 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     /// Not its DolphinTool, which never opens a save.
-    fn is_running(&self, app: &AppHandle) -> bool {
-        install::exe_path(app).is_ok_and(|exe| super::processes::running(&exe))
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        install::exe_path(app)
     }
 
     fn features(&self) -> Features {
@@ -453,7 +454,7 @@ impl super::EmulatorBackend for Dolphin {
         install::user_dir(app).map(|user| prepared_graphics(&user, &game.title_id)).unwrap_or_default()
     }
 
-    /// A Dolphin still running is ended first (`install::end_running`): on
+    /// A Dolphin still running has been ended (`backends::end_left_open`): on
     /// its way out it would write its own settings over these
     /// (`MainWindow::~MainWindow`, DolphinQt/MainWindow.cpp), and it holds
     /// the log this empties. A Dolphin.ini that can't be changed stops the
@@ -468,7 +469,6 @@ impl super::EmulatorBackend for Dolphin {
         if !exe.is_file() {
             return Ok(());
         }
-        install::end_running(&exe);
         let (Ok(user), Ok(figures)) = (install::user_dir(app), crate::portal_menu::folder(app)) else {
             return Ok(());
         };
@@ -697,6 +697,12 @@ impl super::EmulatorBackend for Dolphin {
     /// afresh before each game.
     fn write_layout_to_start(&self, app: &AppHandle, title_id: &str, scope: &str, players: &[Player]) -> Result<(), String> {
         controllers::write(app, self.console, scope, players, remote(app, title_id))
+    }
+
+    /// Only player 1's remote is on whether or not their pad is
+    /// (`controllers::write`).
+    fn hears_later(&self, _app: &AppHandle, _title_id: &str, players: &[Player]) -> Vec<Pad> {
+        crate::core::pad_layout::xinput_pads(players.get(..1).unwrap_or_default())
     }
 
     fn missing_first_player(&self, _app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {

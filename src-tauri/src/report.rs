@@ -70,10 +70,7 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
 }
 
 fn read(log: &Path) -> String {
-    match std::fs::read(log) {
-        Ok(bytes) => ends(&String::from_utf8_lossy(&bytes), HALF),
-        Err(_) => "This log isn't there any more.".into(),
-    }
+    crate::core::files::read_ends(log, HALF as u64).unwrap_or_else(|_| "This log isn't there any more.".into())
 }
 
 /// The first and last `half` bytes of a log, in whole lines.
@@ -116,6 +113,12 @@ fn mine(app: &AppHandle) -> Mine {
     let settings = app.path().data_dir().map(|dir| dir.join("Omoio").join("settings.json"));
     let secrets = settings.ok().and_then(|file| crate::core::settings::Settings::load(&file).rawg_key);
     Mine { folders, names, secrets: secrets.into_iter().filter(|key| !key.is_empty()).collect() }
+}
+
+/// A text with this user's names, folders, addresses and keys taken out, as
+/// in a report. Omoio's own log names full paths, which hold the user's name.
+pub fn without_whose(app: &AppHandle, text: &str) -> String {
+    clean(text, &mine(app))
 }
 
 fn clean(text: &str, mine: &Mine) -> String {

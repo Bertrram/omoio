@@ -237,8 +237,8 @@ export function launchGame(titleId: string): Promise<void> {
   return invoke("launch_game", { titleId });
 }
 
-/// Why the game would start with part of it gone, or with nobody answering
-/// player 1, asked before Play. The text says it all on its own. Null when
+/// Why the game would end another one left open, start with part of it gone,
+/// or with nobody answering player 1, asked before Play. The text says it all on its own. Null when
 /// all is well.
 export function launchWarning(titleId: string): Promise<{ title: string; text: string } | null> {
   return invoke("launch_warning", { titleId });
@@ -675,7 +675,8 @@ export function cancelImport(): Promise<void> {
 }
 
 export interface ImportProgress {
-  stage: "unpacking" | "identifying";
+  /// "checking" reads a copy unpacked before, to see that it is the same.
+  stage: "checking" | "unpacking" | "identifying";
   bytes: number;
   total: number;
 }
@@ -822,6 +823,8 @@ export interface ScanResult {
   encrypted_3ds: number;
   packages: number;
   compressed_3ds: number;
+  /// .zip, .7z and .rar files a scan met and didn't open.
+  archives: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];
@@ -893,7 +896,7 @@ export interface SaveBackup {
 }
 
 /// Whether the game has saved anything, the copies kept, and why Omoio took
-/// none after it was last played, if it couldn't.
+/// none after it was last played or couldn't look the game up, if so.
 export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
   return invoke("game_saves", { titleId });
 }
@@ -1070,6 +1073,9 @@ export interface Listing {
   /// For a game played in Omoio, what its card and page say beside `status`,
   /// which stays the list's own. Null for any other game.
   tested: Played | null;
+  /// What this version is known to do wrong, and in a few words the version
+  /// that does better.
+  problem: { says: string; badge: string } | null;
 }
 
 export interface CatalogueFilter {
@@ -1399,9 +1405,15 @@ export function startFigureOver(
   return invoke("start_figure_over", { path, slot, character });
 }
 
-/// The Skylanders to offer to bring back, the best first: the file of each,
-/// or a swapper's two.
-export function lastFigure(): Promise<string[][]> {
+/// A Skylander to offer to bring back: its file or a swapper's two, and the
+/// files of those that were on when it came off.
+export interface LastFigure {
+  files: string[];
+  beside: string[];
+}
+
+/// The Skylanders to offer to bring back, the best first.
+export function lastFigure(): Promise<LastFigure[]> {
   return invoke("last_figure");
 }
 
@@ -1627,6 +1639,8 @@ export interface ToyFile {
   recent: boolean;
   /// Named by the player in the menu, so its name is the one to show.
   named: boolean;
+  /// A Blank Tag the game has built on, with what not known yet.
+  built: boolean;
 }
 
 /// The running game's toy, and for Disney Infinity which game it is. Null
@@ -2119,19 +2133,33 @@ export interface ModesSetup {
   daily: { day: number; rule: DailyRule; next_at: number; tried: boolean };
 }
 
-/// What a game's page shows of its game modes.
-export function gameModes(titleId: string): Promise<{ offered: boolean; on: Run | null }> {
+/// What a game's page shows of its game modes: the one the game starts in,
+/// or with none on, the one left last in it.
+export interface GameModes {
+  offered: boolean;
+  on: Run | null;
+  paused: Run | null;
+}
+
+export function gameModes(titleId: string): Promise<GameModes> {
   return invoke("game_modes", { titleId });
 }
 
+/// Leaves the mode a game would start in, which then waits, or goes back to
+/// the one left last. Only while the game isn't running.
+export function setModeOn(titleId: string, on: boolean): Promise<void> {
+  return invoke("set_mode_on", { titleId, on });
+}
+
 /// Opens the menu at `mode`, or at the run that is on. Resolves to false
-/// when the game isn't running: it opens by itself once the game is up.
-export function startModes(titleId: string, mode: Mode | null): Promise<boolean> {
-  return invoke("start_modes", { titleId, mode });
+/// when the game isn't running: it opens by itself once the game is up. With
+/// `leave` it opens on the question about leaving that run.
+export function startModes(titleId: string, mode: Mode | null, leave = false): Promise<boolean> {
+  return invoke("start_modes", { titleId, mode, leave });
 }
 
 /// What the menu was opened for from a game's page, told once.
-export function modesOpening(): Promise<{ mode: Mode | null } | null> {
+export function modesOpening(): Promise<{ mode: Mode | null; leave: boolean } | null> {
   return invoke("modes_opening");
 }
 

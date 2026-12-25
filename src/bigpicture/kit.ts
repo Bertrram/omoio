@@ -19,6 +19,9 @@ export interface Screen {
   /// the page's own focus event, which a pad doesn't cause while the page
   /// itself isn't focused.
   landed?(el: HTMLElement): void;
+  /// Told when a pad is plugged in or pulled out, on show or waiting under
+  /// another, for a screen that keeps what it read of them.
+  padsChanged?(): void;
   /// What was highlighted when the screen was last on show.
   left?: string;
 }

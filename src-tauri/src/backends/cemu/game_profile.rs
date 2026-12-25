@@ -203,6 +203,20 @@ fn value_of(lines: &[String], section: &str, key: &str) -> Option<String> {
     find(lines, section, key).and_then(|at| lines[at].split_once('=').map(|(_, value)| value.trim().to_string()))
 }
 
+/// Every value a profile sets, by section and key, without its comments.
+fn values(lines: &[String]) -> std::collections::BTreeSet<(String, &str, &str)> {
+    let mut section = String::new();
+    let mut values = std::collections::BTreeSet::new();
+    for line in lines.iter().filter(|line| !is_comment(line)) {
+        if let Some(name) = section_name(line) {
+            section = name.to_ascii_lowercase();
+        } else if let Some((key, value)) = line.split_once('=') {
+            values.insert((section.clone(), key.trim(), value.trim()));
+        }
+    }
+    values
+}
+
 /// The controller profile this game's profile names for a player, counted
 /// from 0: the game's own when there is one, else the one Cemu ships, as Cemu
 /// picks it (`GameProfile::Load`, GameProfile.cpp, v2.6).
@@ -268,16 +282,10 @@ pub fn read(install: &Path, title_id: &str) -> Chosen {
 
 /// Writes the game's own profile: the shipped one to start from when there is
 /// no own one yet, each offered option set to what was chosen or put back to
-/// the shipped value, and nothing else touched. Choosing nothing removes the
-/// game's own profile, so Cemu goes back to the one it ships.
+/// the shipped value, and nothing else touched. A profile that then sets
+/// nothing beyond the shipped one is removed, so Cemu goes back to that.
 pub fn write(install: &Path, title_id: &str, title: &str, chosen: &Chosen) -> Result<(), String> {
     let own = own_path(install, title_id);
-    if chosen.is_empty() {
-        if own.exists() {
-            std::fs::remove_file(&own).map_err(|_| "Couldn't reset this game's settings.".to_string())?;
-        }
-        return Ok(());
-    }
     let shipped = read_lines(&shipped_path(install, title_id)).unwrap_or_default();
     let mut lines = match read_lines(&own) {
         Some(lines) => lines,
@@ -294,6 +302,12 @@ pub fn write(install: &Path, title_id: &str, title: &str, chosen: &Chosen) -> Re
             (None, Some(value)) => set(&mut lines, offered.section, offered.key, &value),
             (None, None) => remove(&mut lines, offered.section, offered.key),
         }
+    }
+    if values(&lines) == values(&shipped) {
+        if own.exists() {
+            std::fs::remove_file(&own).map_err(|_| "Couldn't reset this game's settings.".to_string())?;
+        }
+        return Ok(());
     }
     crate::core::files::replace(&own, lines.join("\n") + "\n").map_err(|_| "Couldn't save this game's settings.".to_string())
 }
@@ -365,6 +379,11 @@ mod tests {
         assert!(text.contains("startWithPadView = true"), "{text}");
         assert!(text.contains("controller1 = mine"), "{text}");
         assert!(!text.contains("threadQuantum"), "put back to Cemu's own by leaving it out: {text}");
+
+        // The last of Omoio's put back, as saving only VSync does too.
+        write(&install, ID, "Game", &Chosen::new()).unwrap();
+        assert_eq!(controller(&install, ID, 0).as_deref(), Some("mine"));
+        assert!(read(&install, ID).is_empty());
         let _ = std::fs::remove_dir_all(&install);
     }
 }

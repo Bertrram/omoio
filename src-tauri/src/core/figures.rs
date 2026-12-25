@@ -153,11 +153,18 @@ const WII_U_DISCS: [(&str, Game); 11] = [
 /// Omoio, most likely for want of its portal). A translation that renames it
 /// most likely keeps its title id. `None` for any other game, and for one
 /// whose name already says it.
+///
+/// The Japanese PS3 disc of the same game is known by its serial, in case its
+/// PARAM.SFO has the Japanese name alone: nobody has read one here. RPCS3's
+/// compatibility list has the serial as this game. The western discs' names
+/// all say Skylanders.
 pub fn english_name(console: Console, title_id: &str, title: &str) -> Option<&'static str> {
-    if console != Console::WiiU {
-        return None;
-    }
-    let (_, game) = WII_U.iter().find(|(id, _)| id.eq_ignore_ascii_case(title_id))?;
+    let releases: &[(&str, Game)] = match console {
+        Console::WiiU => &WII_U,
+        Console::Ps3 => &[("BLJM61044", Game::Spyro)],
+        _ => return None,
+    };
+    let (_, game) = releases.iter().find(|(id, _)| id.eq_ignore_ascii_case(title_id))?;
     named_unless_said(*game, title)
 }
 
@@ -830,14 +837,19 @@ pub fn fixed_name(id: u16, variant: u16) -> Option<&'static str> {
 
 /// The name of a figure Omoio had made that the emulator's list can't name:
 /// one of those above, a special edition, a Sensei in another form, a
-/// Creation Crystal, which no list has, or one lent for a duel.
+/// Creation Crystal, which no list has, one lent for a duel, or a plain one
+/// made on RPCS3 or Cemu as 0x0000, which Dolphin lists only with the toy's
+/// own variant.
 pub fn unlisted_name(id: u16, variant: u16) -> Option<String> {
     fixed_name(id, variant)
         .or_else(|| editions::name(id, variant))
         .or_else(|| imaginators::sensei_variant(id, variant))
         .map(str::to_string)
         .or_else(|| imaginators::crystal(id, variant).map(Crystal::name))
-        .or_else(|| loan::plain_toy(id, variant))
+        .or_else(|| {
+            let own = plain_variant(id).filter(|_| variant == 0x0000);
+            loan::plain_toy(id, own.unwrap_or(variant))
+        })
 }
 
 /// A character as the menu lists it, with where it belongs.
@@ -1450,6 +1462,16 @@ mod tests {
     }
 
     #[test]
+    fn the_japanese_ps3_disc_has_its_portal_whatever_its_name() {
+        let name = english_name(Console::Ps3, "BLJM61044", "スカイランダーズ スパイロの大冒険").unwrap();
+        assert_eq!(name, "Skylanders Spyro's Adventure");
+        assert!(has_portal_menu(Console::Ps3, name));
+        assert_eq!(english_name(Console::Ps3, "BLJM61044", "Skylanders: Spyro's Adventure"), None);
+        assert_eq!(english_name(Console::Ps3, "BLES02055", "Skylanders Trap Team"), None);
+        assert_eq!(english_name(Console::Ps3, "BCES00850", "LittleBigPlanet 2"), None);
+    }
+
+    #[test]
     fn a_wii_u_skylanders_disc_is_known_by_its_product_code_whatever_its_file_is_called() {
         let japanese = "スカイランダーズ　スパイロの大冒険";
         assert_eq!(disc_english_name("AS7J", japanese), Some("Skylanders Spyro's Adventure"));
@@ -1646,6 +1668,10 @@ mod tests {
         assert_eq!(unlisted_name(1013, 0x2000).as_deref(), Some("Rattle Shake (Bottom)"));
         assert_eq!(unlisted_name(112, 0x1206).as_deref(), Some("Tree Rex"));
         assert_eq!(unlisted_name(112, 0x2000), None);
+        // Tree Rex and Pop Fizz as RPCS3 and Cemu make them.
+        assert_eq!(unlisted_name(112, 0x0000).as_deref(), Some("Tree Rex"));
+        assert_eq!(unlisted_name(108, 0x0000).as_deref(), Some("Pop Fizz"));
+        assert_eq!(unlisted_name(999, 0x0000), None);
         assert_eq!(unlisted_name(999, 0x2000), None);
     }
 

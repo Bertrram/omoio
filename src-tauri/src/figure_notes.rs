@@ -11,7 +11,7 @@ use crate::core::figure_notes::{Notes, Pair, Portal};
 use crate::core::figures::{self, Character, Kind};
 use crate::core::files::{change_list, move_without_replacing, read_list};
 use crate::core::settings::Settings;
-use crate::portal_menu::{self, back_up_into, copies_in, data_dir, move_backups, saved, Numbers};
+use crate::portal_menu::{self, copy_kept, data_dir, move_backups, saved, Numbers};
 use crate::session::Session;
 use serde::Serialize;
 use std::io;
@@ -69,10 +69,18 @@ pub fn mark(app: &AppHandle, figures: &mut [portal_menu::Figure]) {
     }
 }
 
-/// The Skylanders the menu may offer to bring back, each by its file or a
-/// swapper's two, the best first (`Portal::last`).
+/// A Skylander the menu may offer to bring back: its file or a swapper's two,
+/// and the files of those that were on when it came off.
+#[derive(Serialize)]
+pub struct LastFigure {
+    files: Vec<String>,
+    beside: Vec<String>,
+}
+
+/// The Skylanders the menu may offer to bring back, the best first
+/// (`Portal::last`).
 #[tauri::command]
-pub fn last_figure(app: AppHandle) -> Vec<Vec<String>> {
+pub fn last_figure(app: AppHandle) -> Vec<LastFigure> {
     let (Some(pid), Ok(data)) = (app.state::<Session>().pid(), data_dir(&app)) else {
         return Vec::new();
     };
@@ -85,8 +93,10 @@ pub fn last_figure(app: AppHandle) -> Vec<Vec<String>> {
             Some((file, id))
         })
         .collect();
-    let found = portal().of(pid).last(&recent);
-    found.into_iter().map(|files| files.iter().map(|file| folder.join(file).to_string_lossy().into_owned()).collect()).collect()
+    let mut portal = portal();
+    let portal = portal.of(pid);
+    let paths = |files: &[String]| -> Vec<String> { files.iter().map(|file| folder.join(file).to_string_lossy().into_owned()).collect() };
+    portal.last(&recent).iter().map(|files| LastFigure { files: paths(files), beside: paths(portal.beside()) }).collect()
 }
 
 // ---- favourites and mixed swappers ----
@@ -167,7 +177,7 @@ pub fn gone(data: &Path, file: &str) {
 /// Whether no other program has the file open. Every emulator keeps a
 /// figure's open for as long as it is on its portal
 /// (`portal_menu::restore_from`).
-fn is_free(figure: &Path) -> io::Result<bool> {
+pub(crate) fn is_free(figure: &Path) -> io::Result<bool> {
     use std::os::windows::fs::OpenOptionsExt;
     match std::fs::OpenOptions::new().read(true).share_mode(0).open(figure) {
         Ok(_) => Ok(true),
@@ -248,7 +258,7 @@ pub async fn start_figure_over(app: AppHandle, path: String, slot: usize, charac
     let figure = saved(&app, &path)?.to_path_buf();
     away::is_here(&app, &figure)?;
     let name = stem(&figure);
-    let made = portal_menu::made_list(&app).get(&file_name(&figure)).copied();
+    let made = portal_menu::made_as(&portal_menu::made_list(&app), &figure);
     let is_crystal = figures::kind(character.id) == Kind::Crystal;
     if is_crystal || made.is_none_or(|[id, _]| id != character.id) {
         return Err(format!("Omoio can't make {name} again."));
@@ -319,12 +329,7 @@ fn start_over_in<T>(
 
     move_without_replacing(figure, &old).map_err(|_| as_it_was.clone())?;
     move_backups(&backups, &file, &old_file, false);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-    let copied = back_up_into(&old, &backups, now).is_ok() && {
-        let newest = copies_in(&backups.join(&old_file)).pop().and_then(|copy| std::fs::read(copy).ok());
-        newest.is_some() && newest == std::fs::read(&old).ok()
-    };
-    if !copied {
+    if !copy_kept(&old, &backups) {
         return Err(put_back().map_or_else(|_| format!("Couldn't start {name} over. It is in Saved as {}.", stem(&old)), |()| as_it_was));
     }
 
@@ -352,6 +357,7 @@ fn is_new(figure: &Path, id: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::portal_menu::copies_in;
     use std::os::windows::fs::OpenOptionsExt;
 
     /// A figure of `id`, `mark` standing in for what a game wrote to it.

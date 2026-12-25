@@ -10,7 +10,7 @@ use crate::coop::peer::{Keys, Out, Peer, Said};
 use crate::coop::sound::sound;
 use crate::coop::lender::{self, Lend};
 use crate::coop::visitors::{self, Job};
-use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, NO_ADDRESS};
+use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, Trouble, NO_ADDRESS};
 use crate::core::coop::code::{self, Fingerprint, Invite, Place, Reply};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
@@ -308,11 +308,21 @@ impl Parts for Real {
             let before = std::mem::take(&mut hold(&capture).running);
             drop(before);
             let (mut running, mut troubles) = (Vec::new(), Vec::new());
-            for one in [picture(window, pid, setting, sent.clone()), sound(pid, sent)] {
-                match one {
-                    Ok(one) => running.push(one),
-                    Err(trouble) => troubles.push(trouble),
+            match picture(window, pid, setting, sent.clone()) {
+                Ok(one) => running.push(one),
+                Err(trouble) => troubles.push(trouble),
+            }
+            let silent = {
+                let (capture, tell, troubles) = (capture.clone(), tell.clone(), troubles.clone());
+                move || {
+                    if hold(&capture).asked == asked {
+                        let _ = tell.send(Told::Sending(troubles.iter().copied().chain([Trouble::NoSound]).collect()));
+                    }
                 }
+            };
+            match sound(pid, sent, silent) {
+                Ok(one) => running.push(one),
+                Err(trouble) => troubles.push(trouble),
             }
             for trouble in &troubles {
                 crate::omoio_log::line(&format!("a friend goes without part of the game: {trouble:?}"));

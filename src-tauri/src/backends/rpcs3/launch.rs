@@ -389,9 +389,9 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
         eboot_path(&game.path).ok_or("Couldn't find the game's program file. This folder may be incomplete.")?
     };
 
-    // Before RPCS3's files are written, so one on its way out doesn't save
-    // its own over them.
-    super::end_running(&exe);
+    // Again, since a screen may have asked RPCS3 for its version meanwhile
+    // (`detect_version`), and it runs one copy at a time.
+    crate::backends::end_left_open(app, &super::Rpcs3)?;
     register(app, game)?;
     if let Err(why) = super::game_config::refresh(app, &game.title_id) {
         crate::omoio_log::line(&format!("RPCS3: couldn't bring {}'s settings up to date: {why}", game.title_id));

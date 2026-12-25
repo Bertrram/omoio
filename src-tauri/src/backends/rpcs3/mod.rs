@@ -34,10 +34,11 @@ use crate::prepared_graphics::{folders_named, Prepared};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 
@@ -145,7 +146,9 @@ pub fn detect_version(app: &AppHandle) -> Option<String> {
     let mut known = KNOWN.lock().unwrap();
     let installing = INSTALLING.load(Ordering::Relaxed);
     if let Some((len, time, version)) = known.as_ref() {
-        if installing || (*len, *time) == stamp {
+        // One that wouldn't say says it in its log once it runs.
+        let in_its_log = version == UNKNOWN_VERSION && !installing && running(&exe);
+        if installing || ((*len, *time) == stamp && !in_its_log) {
             return Some(version.clone());
         }
     }
@@ -158,14 +161,43 @@ pub fn detect_version(app: &AppHandle) -> Option<String> {
     if !crate::vc_runtime::present() {
         return None;
     }
-    let version = if running(&exe) {
-        let log = std::fs::read_to_string(install_dir(app).ok()?.join("log").join("RPCS3.log")).ok()?;
-        log_version(&log)?
+    let kept = exe.with_file_name("omoio-version.txt");
+    let version = if let Some(version) = kept_version(&kept, stamp) {
+        version
+    } else if running(&exe) {
+        let log = super::first_bytes(&install_dir(app).ok()?.join("log").join("RPCS3.log"), 1024);
+        log.and_then(|log| log_version(&String::from_utf8_lossy(&log))).unwrap_or_else(|| UNKNOWN_VERSION.to_string())
     } else {
-        read_version(&exe)?
+        read_version(&exe, VERSION_LIMIT)?
     };
+    if version != UNKNOWN_VERSION {
+        keep_version(&kept, stamp, &version);
+    }
     *known = Some((stamp.0, stamp.1, version.clone()));
     Some(version)
+}
+
+/// What an RPCS3 that is there but didn't say its version in time is at. It
+/// is no version, so it is never taken for a missing RPCS3 or an older one.
+pub const UNKNOWN_VERSION: &str = "Unknown version";
+
+/// The version kept in `file` for the program with this size and time, so a
+/// slow start of Windows doesn't have to wait for RPCS3 to say it again.
+fn kept_version(file: &Path, stamp: (u64, SystemTime)) -> Option<String> {
+    let text = std::fs::read_to_string(file).ok()?;
+    text.strip_prefix(&stamp_text(stamp)?).filter(|version| !version.is_empty()).map(str::to_string)
+}
+
+fn keep_version(file: &Path, stamp: (u64, SystemTime), version: &str) {
+    if kept_version(file, stamp).as_deref() != Some(version) {
+        if let Some(stamp) = stamp_text(stamp) {
+            let _ = crate::core::files::replace(file, format!("{stamp}{version}"));
+        }
+    }
+}
+
+fn stamp_text((len, time): (u64, SystemTime)) -> Option<String> {
+    Some(format!("{len} {} ", time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_nanos()))
 }
 
 /// Whether Omoio's RPCS3 is running. It allows one copy of itself at a
@@ -183,23 +215,6 @@ pub fn refuse_while_running(app: &AppHandle) -> Result<(), String> {
         return Err("Close the game first. RPCS3 can only do one thing at a time.".to_string());
     }
     Ok(())
-}
-
-/// Ends every copy of RPCS3 still running before a game starts: the game
-/// before, still on its way out, or one whose window Omoio lost, hidden with
-/// nothing to close it by. The new game would otherwise meet RPCS3's "Fatal
-/// Error" window. Starting a game ends the one before it anyway.
-fn end_running(exe: &Path) {
-    let (system, ours) = super::processes::copies(exe);
-    for pid in &ours {
-        if let Some(process) = system.process(*pid) {
-            process.kill();
-        }
-    }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ours.is_empty() && running(exe) && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
 }
 
 /// The version a running RPCS3 gives on its log's first line, "RPCS3
@@ -243,11 +258,50 @@ fn command(exe: &Path) -> std::process::Command {
 
 // Asking the binary itself rather than trusting whatever we last installed:
 // the installed build's actual behaviour is what counts.
-fn read_version(exe: &Path) -> Option<String> {
-    let output = command(exe).arg("--version").output().ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    // "RPCS3 0.0.42-19884-3ef20ebb Alpha" -> "0.0.42-19884-3ef20ebb"
-    text.split_whitespace().nth(1).map(|s| s.to_string())
+fn read_version(exe: &Path, limit: Duration) -> Option<String> {
+    version_said(said_within(command(exe).arg("--version"), limit))
+}
+
+fn version_said(said: std::io::Result<String>) -> Option<String> {
+    match said {
+        // "RPCS3 0.0.42-19884-3ef20ebb Alpha" -> "0.0.42-19884-3ef20ebb"
+        Ok(text) => text.split_whitespace().nth(1).map(str::to_string),
+        Err(why) => (why.kind() == std::io::ErrorKind::TimedOut).then(|| UNKNOWN_VERSION.to_string()),
+    }
+}
+
+/// `read_version` for an RPCS3 only now put in place, which has to show that
+/// it starts.
+fn new_version(exe: &Path) -> Option<String> {
+    read_version(exe, NEW_VERSION_LIMIT).filter(|version| version != UNKNOWN_VERSION)
+}
+
+/// How long RPCS3 gets to say its version. Screens and a game asked for wait
+/// on it, and one stuck on a message of its own would never end. One only
+/// now unpacked may have a virus scanner go through it first.
+pub const VERSION_LIMIT: Duration = Duration::from_secs(20);
+const NEW_VERSION_LIMIT: Duration = Duration::from_secs(120);
+
+/// What a program prints, a line or two, once it has ended by itself. One
+/// that hasn't within `limit` is ended, and has timed out.
+fn said_within(program: &mut std::process::Command, limit: Duration) -> std::io::Result<String> {
+    use std::process::Stdio;
+    let mut running = program.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let until = Instant::now() + limit;
+    while running.try_wait()?.is_none() {
+        if Instant::now() >= until {
+            let _ = running.kill();
+            let _ = running.wait();
+            crate::omoio_log::line("RPCS3: didn't say its version in time, so it was ended");
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut said = Vec::new();
+    if let Some(mut out) = running.stdout.take() {
+        out.read_to_end(&mut said)?;
+    }
+    Ok(String::from_utf8_lossy(&said).into_owned())
 }
 
 const NO_BUILD: &str = "The newest RPCS3 release has no Windows build yet. Try again in a while.";
@@ -341,7 +395,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     unpacked.map_err(|e| not_unpacked_7z("RPCS3", e))?;
 
     let exe = exe_path(&app)?;
-    let version = read_version(&exe).ok_or("RPCS3 is unpacked, but didn't start. Another program, such as a virus scanner, may be in the way. Try again.")?;
+    let version = new_version(&exe).ok_or("RPCS3 is unpacked, but didn't start. Another program, such as a virus scanner, may be in the way. Try again.")?;
     emit(&app, "done", 1, 1);
     Ok(version)
 }
@@ -367,7 +421,7 @@ pub fn go_back(app: &AppHandle, version: &str) -> Result<String, String> {
         crate::omoio_log::line(&format!("RPCS3: couldn't go back: {e}"));
         "Couldn't put the previous RPCS3 back. Try again, or reinstall RPCS3 to get the newest one.".to_string()
     })?;
-    read_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
+    new_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
 }
 
 async fn download(
@@ -426,7 +480,6 @@ pub fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
 }
 
 fn sha256_hex(path: &Path) -> std::io::Result<String> {
-    use std::io::Read;
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 8192];
@@ -457,8 +510,12 @@ impl super::EmulatorBackend for Rpcs3 {
         Box::pin(newest_version())
     }
 
-    fn is_running(&self, app: &AppHandle) -> bool {
-        exe_path(app).is_ok_and(|exe| running(&exe))
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
+        exe_path(app)
+    }
+
+    fn learn_saves(&self, app: &AppHandle, title_id: &str, _log: &str, began: std::time::SystemTime) {
+        saves::note_others(app, title_id, began);
     }
 
     fn features(&self) -> crate::core::console::Features {
@@ -776,6 +833,27 @@ impl super::EmulatorBackend for Rpcs3 {
         &controllers::BUTTON_NAMES
     }
 
+    fn hears_later(
+        &self,
+        app: &AppHandle,
+        title_id: &str,
+        players: &[crate::core::pad_layout::Player],
+    ) -> Vec<crate::core::pad_layout::Pad> {
+        if controllers::plays_on_rpcs3s_own(app, title_id) {
+            return Vec::new();
+        }
+        controllers::heard_later(players)
+    }
+
+    fn missing_first_player(
+        &self,
+        _app: &AppHandle,
+        players: &[crate::core::pad_layout::Player],
+        _connected: &[crate::core::pad_layout::Pad],
+    ) -> Option<String> {
+        controllers::missing_first_player(players)
+    }
+
     fn write_layout(
         &self,
         app: &AppHandle,
@@ -927,11 +1005,12 @@ impl super::EmulatorBackend for Rpcs3 {
         change: &crate::core::community::PackChange,
     ) -> Result<(), String> {
         let version = updates::running_version(app, game).unwrap_or_default();
-        let patch = patches::for_title(app, &game.title_id, &version)
-            .into_iter()
+        let all = patches::for_title(app, &game.title_id, &version);
+        let patch = all
+            .iter()
             .find(|patch| patches::pack_id(patch) == change.id)
             .ok_or("That patch isn't in the list any more. Download the latest patches.")?;
-        patches::set_enabled(app, &patch, &game.title_id, &version, change.on)
+        patches::set_enabled(app, &all, patch, &game.title_id, &version, change.on)
     }
 
     fn refresh_community<'a>(
@@ -1017,6 +1096,36 @@ mod tests {
             Some("0.0.42-19985-6ba56a52")
         );
         assert_eq!(version_from_archive("rpcs3-v0.0.42-19985-6ba56a52_win64_msvc.7z.sha256"), None);
+    }
+
+    #[test]
+    fn a_program_that_never_ends_is_not_waited_for() {
+        let mut stuck = command(Path::new("ping"));
+        let started = Instant::now();
+        let said = said_within(stuck.args(["-n", "30", "127.0.0.1"]), Duration::from_millis(300));
+        assert_eq!(version_said(said).as_deref(), Some(UNKNOWN_VERSION), "it is there, so never missing");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let mut quick = command(Path::new("cmd"));
+        let said = said_within(quick.args(["/c", "echo RPCS3 0.0.42 Alpha"]), Duration::from_secs(20)).unwrap();
+        assert_eq!(version_said(Ok(said)).as_deref(), Some("0.0.42"));
+        assert_eq!(version_said(Ok(String::new())), None, "it doesn't start");
+        let missing = said_within(&mut command(Path::new("omoio-no-such-program")), Duration::from_secs(20));
+        assert_eq!(version_said(missing), None);
+    }
+
+    #[test]
+    fn a_version_is_kept_only_for_the_program_that_said_it() {
+        let file = std::env::temp_dir().join(format!("omoio-rpcs3-version-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let stamp = (7, SystemTime::UNIX_EPOCH + Duration::from_nanos(1_700_000_000_123_456_700));
+        assert_eq!(kept_version(&file, stamp), None);
+        keep_version(&file, stamp, "0.0.42-19884-3ef20ebb");
+        assert_eq!(kept_version(&file, stamp).as_deref(), Some("0.0.42-19884-3ef20ebb"));
+        assert_eq!(kept_version(&file, (8, stamp.1)), None, "another build");
+        assert_eq!(kept_version(&file, (7, stamp.1 + Duration::from_secs(1))), None);
+        std::fs::write(&file, "7").unwrap();
+        assert_eq!(kept_version(&file, stamp), None, "cut short");
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

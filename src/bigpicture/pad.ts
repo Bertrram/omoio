@@ -46,7 +46,8 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
   async function change(place: string): Promise<void> {
     if (!view) return;
     const known = view;
-    const player = known.players[shown];
+    const at = shown;
+    const player = known.players[at];
     const family = player.pad.family;
     const buttons = { ...player.buttons };
     const input = player.connected
@@ -59,8 +60,9 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
     if (!input || input === buttons[place]) return;
     assignInput(buttons, place, input);
     try {
-      await saveController("", shown + 1, player.pad, buttons);
-      player.buttons = buttons;
+      await saveController("", at + 1, player.pad, buttons);
+      // The players may have been read again meanwhile (`padsChanged`).
+      view.players[at].buttons = buttons;
     } catch (err) {
       kit.say(problem(err, "Couldn't save the controller settings."));
     }
@@ -76,6 +78,17 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       kit.redraw(screen);
     },
     tabName: () => "Player",
+    /// Read again under what is on show, which stays until it has been.
+    padsChanged() {
+      if (!view) return;
+      void controllerView("").then(
+        (found) => {
+          view = found;
+          kit.redraw(screen);
+        },
+        () => {}
+      );
+    },
     draw() {
       const page = h("div", "bp-screen bp-scroll bp-padpage");
       const head = h("div", "bp-padpage-head");
@@ -163,10 +176,11 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
             text: `Every button on ${player.pad.name} goes back to doing what is printed on it.`,
             confirm: "Reset",
             run: async () => {
+              const at = shown;
               const plain = Object.fromEntries(Object.keys(buttons).map((place) => [place, place]));
               try {
-                await saveController("", shown + 1, player.pad, plain);
-                player.buttons = plain;
+                await saveController("", at + 1, player.pad, plain);
+                (view ?? known).players[at].buttons = plain;
               } catch (err) {
                 kit.say(problem(err, "Couldn't save the controller settings."));
               }
@@ -211,7 +225,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       );
       for (const group of GROUPS) {
         const line = navButton("pad-group", `group:${group.key}`, () =>
-          kit.open(directionsScreen(kit, known, shown, group, change))
+          kit.open(directionsScreen(kit, () => view ?? known, shown, group, change))
         );
         line.dataset.hint = "Open";
         line.dataset.part = group.key;
@@ -279,7 +293,8 @@ function keyList(known: ControllerView, index: number, layout: KeyLayout): HTMLE
 /// changed and sit too close together on the drawing to point at.
 function directionsScreen(
   kit: Kit,
-  known: ControllerView,
+  /// The players as last read, which a pad plugged in changes.
+  latest: () => ControllerView,
   index: number,
   group: { title: string; places: string[] },
   change: (place: string) => Promise<void>
@@ -289,6 +304,7 @@ function directionsScreen(
     first: () => `dir:${group.places[0]}`,
     draw() {
       const { page, list } = listPage(`Player ${index + 1}`, group.title);
+      const known = latest();
       const player = known.players[index];
       for (const place of group.places) {
         const value = h("span", "bp-row-value bp-caps");

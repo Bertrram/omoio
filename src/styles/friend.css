@@ -208,7 +208,7 @@
   margin: 0;
   padding: 0 var(--s5);
 }
-.fr-step .start-says {
+.fr-step :is(.start-says, .mode-line) {
   margin-inline: 0;
 }
 .fr-lead {

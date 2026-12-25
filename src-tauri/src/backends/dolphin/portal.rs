@@ -377,12 +377,21 @@ fn shown(name: &str) -> String {
     if name == "None" || name.is_empty() {
         return String::new();
     }
-    unknown(name)
-        .and_then(|(id, variant)| {
-            let names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
-            figures::unlisted_name(id, variant).or_else(|| plain_name(&names, id, variant))
-        })
-        .unwrap_or_else(|| name.to_string())
+    let Some((id, variant)) = unknown(name) else { return name.to_string() };
+    let names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    plain_name(&names, id, variant).or_else(|| figures::unlisted_name(id, variant).map(as_dolphin_writes)).unwrap_or_else(|| name.to_string())
+}
+
+/// Dolphin's own list writes two of Giants' with a hyphen (`list_skylanders`,
+/// Skylander.cpp lines 139 and 191, 2609a), and the menu finds a figure by
+/// that name. Needed until the list has been read, as `plain_name` comes
+/// first.
+fn as_dolphin_writes(name: String) -> String {
+    match name.as_str() {
+        "Jet Vac" => "Jet-Vac".to_string(),
+        "Eye Brawl" => "Eye-Brawl".to_string(),
+        _ => name,
+    }
 }
 
 /// Dolphin's figures by name, for `shown`.
@@ -1038,6 +1047,10 @@ mod tests {
         assert_eq!(shown("Spyro"), "Spyro");
         assert_eq!(shown("Unknown (Id:212 Var:12302)"), "Tempest Timer");
         assert_eq!(shown("Unknown (Id:999 Var:0)"), "Unknown (Id:999 Var:0)");
+        // Giants made on RPCS3 or Cemu, by the names Dolphin's list has.
+        assert_eq!(shown("Unknown (Id:112 Var:0)"), "Tree Rex");
+        assert_eq!(shown("Unknown (Id:100 Var:0)"), "Jet-Vac");
+        assert_eq!(shown("Unknown (Id:114 Var:0)"), "Eye-Brawl");
         assert_eq!(unknown("Unknown (Id:16 Var:6145)"), Some((16, 0x1801)));
     }
 

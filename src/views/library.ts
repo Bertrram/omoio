@@ -6,6 +6,7 @@ import { EMULATORS, installer } from "../components/emulatorInstall";
 import { firmwareActions } from "../components/firmware";
 import { openImportSheet } from "../components/importSheet";
 import { libraryGames } from "../components/libraryRail";
+import { modeLine } from "../components/modeLine";
 import { button, row, section } from "../components/settingRow";
 import { PLAY, startsWith } from "../components/startGame";
 import { openJoin } from "../coop/screen";
@@ -34,6 +35,14 @@ function openGlButton(titleId: string): HTMLButtonElement {
       if (err !== "cancelled") store.setNotice(typeof err === "string" ? err : "Couldn't start this game.");
     }
   };
+  return button;
+}
+
+function closeButton(): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.className = "link-btn";
+  button.textContent = "Close";
+  button.onclick = () => store.setNotice(null);
   return button;
 }
 
@@ -133,7 +142,9 @@ function hero(game: Game, setUp: boolean, waits: boolean): HTMLElement {
   element.querySelector(".hero-name")!.textContent = game.title;
   showBehind(element.querySelector<HTMLElement>(".hero-behind")!, game);
   fitCovers(element.querySelector(".hero-art")!);
-  startsWith(element.querySelector<HTMLButtonElement>(".play")!, element.querySelector<HTMLElement>(".note")!, game, setUp);
+  const play = element.querySelector<HTMLButtonElement>(".play")!;
+  const press = startsWith(play, element.querySelector<HTMLElement>(".note")!, game, setUp);
+  element.querySelector(".game-hero")!.after(modeLine(game, play, press));
   element.querySelector<HTMLButtonElement>(".hero-open")!.onclick = (event) => openGame(game.title_id, event);
   carryOn = { titleId: game.title_id, key, element };
   return element;
@@ -239,9 +250,12 @@ function draw(): View {
   if (notice) {
     const banner = document.createElement("div");
     banner.className = "notice";
+    banner.setAttribute("role", "status");
     banner.textContent = notice;
     if (noticeOpenGl) banner.append(" ", openGlButton(noticeOpenGl));
+    // That one goes by itself once the game has started or stopped.
     if (noticeStop) banner.append(" ", stopButton(noticeStop));
+    else banner.append(" ", closeButton());
     content.appendChild(banner);
   }
 

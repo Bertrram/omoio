@@ -90,6 +90,13 @@ fn plain(name: &[u8]) -> String {
     name.strip_suffix('.').unwrap_or(name).to_string()
 }
 
+/// Whether a name stays one name when it is joined to a folder on Windows.
+/// No game's disc has any other, and one made to do harm could lead a copy
+/// out of the folder it is made in.
+fn is_one_name(name: &str) -> bool {
+    !name.contains(['/', '\\', ':']) && !matches!(name, "" | "." | "..")
+}
+
 /// What `directory` holds, each entry by its name as it is matched
 /// (`plain`), in the disc's order. A broken record ends the list there.
 fn entries(image: &mut (impl Read + Seek), directory: Entry, block: u64) -> Vec<(String, Entry)> {
@@ -121,8 +128,8 @@ fn entries(image: &mut (impl Read + Seek), directory: Entry, block: u64) -> Vec<
             break;
         };
         // A name of one byte, 0 or 1, is the directory itself or its parent.
-        if !(own.len() == 1 && own[0] <= 1) {
-            let name = plain(own);
+        let name = plain(own);
+        if !(own.len() == 1 && own[0] <= 1) && is_one_name(&name) {
             match found.last_mut().filter(|(last, _)| goes_on && *last == name) {
                 Some((_, file)) if file.offset + file.size == entry.offset => file.size += entry.size,
                 Some(_) => scattered.push(name),
@@ -341,6 +348,18 @@ pub(crate) mod tests {
         assert_eq!(plain(b"EBOOT.BIN"), "EBOOT.BIN");
         assert_eq!(plain(b"README.;1"), "README");
         assert_eq!(plain(b"PS3_GAME"), "PS3_GAME");
+    }
+
+    #[test]
+    fn a_name_that_leads_out_of_its_folder_is_left_out() {
+        let mut disc = image(&[("A", b"a")]);
+        let names_told = [&b"5_a\\..\\..\\x.bat;1"[..], b"../x;1", b"C:x;1", b"..", b"...", b"OK.BIN;1"];
+        let records: Vec<Vec<u8>> = names_told.iter().map(|name| dir_record(name, 19, 1, false)).collect();
+        let at = 18 * SECTOR as usize;
+        disc[at..at + SECTOR as usize].copy_from_slice(&directory(18, 18, &records));
+        let mut disc = Cursor::new(disc);
+        assert_eq!(names(&mut disc, &[]), ["OK.BIN"]);
+        assert_eq!(locate(&mut disc, &["5_a\\..\\..\\x.bat"]), None);
     }
 
     #[test]

@@ -2,7 +2,7 @@
    with a pad. Everything is sized in em from the root below, which grows
    with the screen, so a TV and a monitor show the same layout. */
 
-body.bp-on .titlebar,
+body.bp-on .top,
 body.bp-on .shell {
   display: none;
 }
@@ -610,6 +610,11 @@ body.bp-on .bp {
 }
 .bp-page-note {
   color: var(--ink);
+}
+.bp-page-mode {
+  max-width: 34em;
+  margin-top: 0.9em;
+  line-height: 1.5;
 }
 .bp-page-quiet {
   font-weight: 600;

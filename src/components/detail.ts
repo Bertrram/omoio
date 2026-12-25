@@ -42,6 +42,7 @@ import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
 import { menuButton, pickMenuButton } from "./menuButton";
+import { modeLine } from "./modeLine";
 import { pickMode } from "./modesSheet";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
@@ -136,9 +137,17 @@ export function gameOnPage({ view, selected, playing, games }: AppState): Game |
 let pressPlay: () => Promise<void> = async () => {};
 
 /// Presses Play on the page that is open, for a game started from its desktop
-/// shortcut, so it goes through the same questions.
-export function playSelected(): Promise<void> {
-  return pressPlay();
+/// shortcut, so it goes through the same questions. With a game mode on, the
+/// player says first which way to play, since a shortcut can't.
+export async function playSelected(): Promise<void> {
+  const game = gameOnPage(store.get());
+  const on = game?.set_up && game.available && (await gameModes(game.title_id).catch(() => null))?.on;
+  if (!on) return pressPlay();
+  const asks = document.createElement("span");
+  asks.dataset.startWaits = "";
+  asks.textContent = `Press Play ${on.title} to go on with it, or Play normally.`;
+  document.getElementById("detail-note")!.replaceChildren(asks);
+  document.getElementById("detail-play")!.focus();
 }
 
 /// Counts the copies again on the page that is open.
@@ -287,7 +296,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             </ol>
             <div class="d-list">
               <button class="d-row gone" id="detail-modes">
-                ${icon("dices", "d-ico")}${rowWords("Game modes", "Play with Skylanders drawn for you")}<span class="d-row-v"></span>${icon("chevron-right", "d-chev")}
+                ${icon("dices", "d-ico")}${rowWords("Game modes", "Play with Skylanders drawn for you")}${icon("chevron-right", "d-chev")}
               </button>
               ${listRow("toy-guide", "circle-question-mark", "How to play without the toys")}
               <button class="d-row" id="detail-portal-button">
@@ -512,14 +521,14 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   if (game.portal_menu && game.set_up && game.available) {
     const modes = body.querySelector<HTMLButtonElement>("#detail-modes")!;
     void gameModes(game.title_id)
-      .then(({ offered, on }) => {
+      .then(({ offered }) => {
         if (left()) return;
         modes.classList.toggle("gone", !offered);
-        valueOf("modes").textContent = on?.count ?? "";
         modes.onclick = async () => {
-          const mode = await pickMode(on);
-          if (mode === undefined) return;
           try {
+            // Asked now, since one can have been started or left meanwhile.
+            const mode = await pickMode((await gameModes(game.title_id)).on);
+            if (mode === undefined) return;
             if (!(await startModes(game.title_id, mode))) await pressPlay();
           } catch (err) {
             note.textContent = typeof err === "string" ? err : "Couldn't open the game modes.";
@@ -578,6 +587,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     pictures.onclick = () => void (figureRead(game.title_id).running ? stopFigurePictures() : readFigures(game.title_id));
   }
   pressPlay = startsWith(play, note, game);
+  body.querySelector(".playbar")!.after(modeLine(game, play, pressPlay, true));
 
   // The sheet asks Sony when it opens. Opening a game should not quietly
   // make that request, so the row only shows the version it runs.
@@ -806,6 +816,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
       <div class="sec-h">How well it runs</div>
       <div class="compat"><span class="status" id="listing-compat"></span></div>
       <div class="note plain" id="listing-compat-note"></div>
+      <div class="note plain gone" id="listing-problem"></div>
       <div class="note plain gone" id="listing-no-portal"></div>
       <div class="note plain gone" id="listing-figures"></div>
     </div>
@@ -866,6 +877,11 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   badge.className = `status ${listing.status.tone || "mute"}`;
   compatNote.textContent = listing.status.explanation || "Nobody has reported on this game yet.";
   if (listing.tested) compatNote.after(playedNote(listing.tested));
+  if (listing.problem) {
+    const problem = body.querySelector<HTMLElement>("#listing-problem")!;
+    problem.textContent = listing.problem.says;
+    problem.classList.remove("gone");
+  }
   const menuNote = listing.portal_note ?? listing.toy_note;
   if (menuNote) {
     const noPortal = body.querySelector<HTMLElement>("#listing-no-portal")!;
@@ -971,6 +987,14 @@ export function renderDetail(): HTMLElement {
       if (picked !== shownListing) {
         shownListing = picked;
         fillListing(body, hero, state.catalogueSelected);
+      }
+      // The game can have come in since the panel was filled, from its tile
+      // or as an import.
+      const { owned, releases } = state.catalogueSelected.listing;
+      if (owned || state.games?.some((game) => releases.some((release) => release.title_id === game.title_id))) {
+        const add = body.querySelector<HTMLButtonElement>("#listing-add")!;
+        add.textContent = "In your library";
+        add.disabled = true;
       }
       return;
     }

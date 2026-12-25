@@ -20,11 +20,19 @@ const ENDING: Record<PlaySession["ending"], { label: string; tone: string }> = {
   refused: { label: "Didn't start", tone: "warn" },
 };
 
-async function copy(text: string, button: HTMLButtonElement, done: string): Promise<void> {
-  await navigator.clipboard.writeText(text);
-  const was = button.textContent;
-  button.textContent = done;
-  setTimeout(() => (button.textContent = was), 1600);
+/// Copies what `read` gives and says on the button how it went. Windows can
+/// refuse the clipboard too, as when Omoio's window lost the focus meanwhile.
+async function copy(read: Promise<string>, button: HTMLButtonElement): Promise<void> {
+  // Pressed again while it says "Copied", its own words are still these.
+  const label = (button.dataset.label ??= button.textContent ?? "");
+  let said = "Copied";
+  try {
+    await navigator.clipboard.writeText(await read);
+  } catch (err) {
+    said = typeof err === "string" ? err : "Couldn't copy it. Try again.";
+  }
+  button.textContent = said;
+  setTimeout(() => (button.textContent = label), said === "Copied" ? 1600 : 4000);
 }
 
 /// Asks where the report goes and writes it, saying on the button how it went.
@@ -131,15 +139,11 @@ function sessionCard(session: PlaySession): HTMLElement {
   // The prompt describes how Omoio drives RPCS3, so it is offered for a PS3
   // session only. Another emulator's session would get advice for the wrong one.
   if (session.console && session.console !== "ps3") promptButton.classList.add("gone");
-  promptButton.onclick = async () => {
-    // Built in the backend from the log itself, so it says only what was recorded.
-    await copy(await sessionPrompt(session.log_file), promptButton, "Copied");
-  };
+  // Built in the backend from the log itself, so it says only what was recorded.
+  promptButton.onclick = () => copy(sessionPrompt(session.log_file), promptButton);
 
   const logButton = card.querySelector<HTMLButtonElement>('[data-act="log"]')!;
-  logButton.onclick = async () => {
-    await copy(await readSessionLog(session.log_file), logButton, "Copied");
-  };
+  logButton.onclick = () => copy(readSessionLog(session.log_file), logButton);
 
   const reportButton = card.querySelector<HTMLButtonElement>('[data-act="report"]')!;
   reportButton.onclick = () => report(session, reportButton);
@@ -152,9 +156,7 @@ function sessionCard(session: PlaySession): HTMLElement {
 function omoioLogRow(): HTMLElement {
   const { row: line, right } = row("Omoio's own log", "Which controllers it found and what it did on a portal.");
   right.append(
-    button("Copy Omoio's log", async (b) => {
-      await copy(await readOmoioLog().catch((why: string) => why), b, "Copied");
-    })
+    button("Copy Omoio's log", (b) => copy(readOmoioLog(), b))
   );
   return line;
 }

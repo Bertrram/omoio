@@ -35,35 +35,49 @@ function packageRow(installed: InstalledPackage): HTMLElement {
 // Players took this for something their games needed.
 const NOT_NEEDED = "You don't need this to play your games. It installs PS3 packages you already have.";
 
+/// An install goes on while the page is left or drawn again, so what the
+/// page says of it is kept here.
+let installing = false;
+let said = "";
+
+async function install(path: string): Promise<void> {
+  installing = true;
+  said = "This takes a few seconds.";
+  redraw();
+  try {
+    await installPackage(path);
+    said = "";
+  } catch (err) {
+    said = typeof err === "string" ? err : "Couldn't install that package.";
+  }
+  installing = false;
+  redraw();
+}
+
+/// Left alone when another page is up, which it tells nothing.
+function redraw(): void {
+  if (store.get().view === "homebrew") store.redraw();
+}
+
 export async function renderHomebrew(): Promise<View> {
   const packages = await installedPackages();
 
   const content = document.createElement("div");
   content.className = "hw";
   const line = row("PS3 packages", `${NOT_NEEDED} Homebrew, demos and add-ons come as a .pkg file.`);
-  const install = button("Install a package", async () => {
+  const pick = button(installing ? "Installing…" : "Install a package", async () => {
     const picked = await open({
       multiple: false,
       directory: false,
       filters: [{ name: "PS3 package", extensions: ["pkg"] }],
     });
-    if (typeof picked !== "string") return;
-
-    install.disabled = true;
-    install.textContent = "Installing…";
-    line.say("This takes a few seconds.");
-    try {
-      await installPackage(picked);
-      line.say("");
-      store.redraw();
-    } catch (err) {
-      line.say(typeof err === "string" ? err : "Couldn't install that package.");
-    } finally {
-      install.disabled = false;
-      install.textContent = "Install a package";
-    }
+    if (typeof picked === "string" && !installing) await install(picked);
   });
-  line.right.append(install);
+  pick.disabled = installing;
+  line.say(said);
+  // Told once. Kept only while the install it is about goes on.
+  if (!installing) said = "";
+  line.right.append(pick);
   content.append(section(null, line.row));
   if (packages.length === 0) return { title: "Homebrew", subtitle: "Nothing installed", content };
 

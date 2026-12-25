@@ -109,9 +109,14 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// The program of Omoio's own copy of the emulator, there or not.
+    fn exe(&self, app: &AppHandle) -> Result<PathBuf, String>;
+
     /// Whether Omoio's own copy of the emulator is running, in a game or
     /// opened by itself, as Dolphin is for RetroAchievements.
-    fn is_running(&self, app: &AppHandle) -> bool;
+    fn is_running(&self, app: &AppHandle) -> bool {
+        self.exe(app).is_ok_and(|exe| processes::running(&exe))
+    }
 
     fn features(&self) -> Features;
 
@@ -385,6 +390,14 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// The pads of these `players`, given to the game `title_id` as it
+    /// starts, that play in it as soon as they are switched on, though they
+    /// weren't then. A pad left out only has the player told to start the
+    /// game again (`pads::plugged_since_start`).
+    fn hears_later(&self, _app: &AppHandle, _title_id: &str, _players: &[Player]) -> Vec<Pad> {
+        Vec::new()
+    }
+
     /// Why a player's pad, plugged in, isn't reaching the game started for
     /// `title_id`, from what the emulator logged as it set its pads up,
     /// worded for the person playing. Asked once, a few seconds after the
@@ -536,6 +549,11 @@ pub trait EmulatorBackend: Sync {
     fn session_notes(&self, _pid: u32) -> Vec<String> {
         Vec::new()
     }
+
+    /// Keeps what a game's session, just over, says of where the game saves:
+    /// its `log`, and what was written after it `began`. Done before its
+    /// saves are copied.
+    fn learn_saves(&self, _app: &AppHandle, _title_id: &str, _log: &str, _began: std::time::SystemTime) {}
 
     /// Stops the running game hearing the pad while one of Omoio's menus is
     /// over it, or lets it hear again. An emulator that needs nothing done,
@@ -816,6 +834,46 @@ pub fn close(backend: &dyn EmulatorBackend, pid: u32) -> bool {
     backend.closes_when_asked() && close_within(pid, &|| backend.ask_to_close(pid), ASK_AGAIN, GIVE_UP)
 }
 
+/// Ends every copy of the emulator still open before a game starts: the game
+/// before, still on its way out, or one an Omoio that crashed left behind,
+/// whose window may be hidden with nothing to close it by. Two at once would
+/// write over each other's saves, one on its way out writes its settings over
+/// those of the next game, and RPCS3 and its "Fatal Error" window let no
+/// second one start. The player has said yes to one left behind
+/// (`commands::launch_warning`).
+pub fn end_left_open(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<(), String> {
+    if end_copies(backend, &backend.exe(app)?) {
+        return Ok(());
+    }
+    let name = backend.name();
+    Err(format!("{name} is still open and couldn't be closed. End it in Windows' Task Manager, then press Play again."))
+}
+
+/// Each copy is asked to close first, where it can be (`ask_to_close`), so it
+/// writes out what it holds, and ended if it doesn't. Says whether all are
+/// gone.
+fn end_copies(backend: &dyn EmulatorBackend, exe: &Path) -> bool {
+    processes::end_all(exe, &|pid| close_within(pid, &|| backend.ask_to_close(pid), ASK_AGAIN, GIVE_UP))
+}
+
+/// Another console's emulator with a game in it that isn't `known`: one an
+/// Omoio that crashed left running, which would play on with its sound
+/// beside the game about to start. Without a game in it the player may have
+/// opened it for something else, and one busy making a copy for the figures'
+/// pictures is at work for Omoio.
+pub fn game_left_open(app: &AppHandle, starting: &dyn EmulatorBackend, known: Option<u32>) -> Option<&'static dyn EmulatorBackend> {
+    let copying = crate::figure_pictures::copying();
+    all().iter().copied().find(|backend| {
+        backend.name() != starting.name()
+            && copying != Some(backend.name())
+            && backend.exe(app).is_ok_and(|exe| {
+                processes::copies(&exe).1.iter().map(|pid| pid.as_u32()).any(|pid| {
+                    Some(pid) != known && rpcs3::overlay::has_game_window(pid, &|title| backend.is_game_window(title))
+                })
+            })
+    })
+}
+
 fn close_within(pid: u32, ask: &dyn Fn() -> bool, ask_again: Duration, give_up: Duration) -> bool {
     // Held from before the ask, so the wait is for this process even if its
     // id passes to another once it has gone.
@@ -876,14 +934,23 @@ pub fn identify(path: &Path) -> Result<Game, String> {
     }
 }
 
+/// `archive::is_mac_leftover`, by a path's own name alone.
+fn is_mac_leftover(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| crate::archive::is_mac_leftover(&name.to_string_lossy()))
+}
+
 /// The game's folder inside folders that each hold one folder and no game, as
 /// an archive made of a folder that was already packed once unpacks to. The
 /// folder itself when that leads to no game.
 fn unwrapped(path: &Path) -> std::path::PathBuf {
     let mut at = path.to_path_buf();
     while !all().iter().any(|backend| backend.recognises(&at)) {
-        let mut folders =
-            std::fs::read_dir(&at).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|inside| inside.is_dir());
+        let mut folders = std::fs::read_dir(&at)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|inside| inside.is_dir() && !is_mac_leftover(inside));
         match (folders.next(), folders.next()) {
             (Some(only), None) => at = only,
             _ => return path.to_path_buf(),
@@ -1306,6 +1373,19 @@ mod tests {
     }
 
     #[test]
+    fn an_image_zipped_on_a_mac_is_the_one_game_there() {
+        let root = std::env::temp_dir().join(format!("omoio-mac-image-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("__MACOSX")).unwrap();
+        std::fs::write(root.join("Game.wud"), b"WUP-P-AS7J-00-000JPN-0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        std::fs::write(root.join("__MACOSX").join("._Game.wud"), b"\0\x05\x16\x07").unwrap();
+        // Beside it, as a Mac leaves it on a drive.
+        std::fs::write(root.join("._Game.wud"), b"\0\x05\x16\x07").unwrap();
+        assert_eq!(identify(&root).map(|game| game.path), Ok(root.join("Game.wud")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn what_omoio_saw_is_said_where_it_is_certain() {
         let root = std::env::temp_dir().join(format!("omoio-seen-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1417,6 +1497,26 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    /// Ping under a name of its own, as the Cemu of an Omoio that crashed.
+    #[test]
+    fn a_cemu_left_running_is_ended() {
+        let dir = std::env::temp_dir().join(format!("omoio-left-running-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Cemu.exe");
+        std::fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("PING.EXE"), &exe).unwrap();
+        let mut left = std::process::Command::new(&exe)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(processes::running(&exe));
+        let ended = end_copies(&cemu::Cemu, &exe) && !processes::running(&exe);
+        let _ = left.kill();
+        left.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(ended);
     }
 
     #[test]

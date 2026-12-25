@@ -22,6 +22,7 @@ import {
 } from "../api";
 import { store } from "../state";
 import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
+import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
@@ -38,6 +39,12 @@ const PLAYED_IN_PLACE = ["wua", ...DISC_IMAGES, ...CARD_IMAGES];
 /// games Omoio takes count, an .app among them, as a 3DS names its programs.
 export function isOneFile(path: string): boolean {
   return new RegExp(`\\.(${[...PLAYED_IN_PLACE, "app"].join("|")})$`, "i").test(path);
+}
+
+/// A file or folder that couldn't be imported, by its own name.
+interface Missed {
+  file: string;
+  why: string;
 }
 
 /// Set while an import or a scan runs, which shares one progress and one
@@ -142,34 +149,15 @@ function sheet(dropped?: string[]): void {
   /// import does not get a needless "1 of 1".
   function showProgress(progress: ImportProgress, counter = "", room = "") {
     const pct =
-      progress.stage === "unpacking" && progress.total > 0
+      progress.stage !== "identifying" && progress.total > 0
         ? Math.min(100, Math.round((progress.bytes / progress.total) * 100))
         : null;
     const label =
       progress.stage === "identifying"
         ? "Reading the game…"
-        : `Unpacking… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
-    sheet.innerHTML = `
-      <div class="sheet-h">Importing${counter ? ` ${counter}` : ""}</div>
-      ${room ? `<div class="sheet-p">${room}</div>` : ""}
-      <div class="progress-row" style="margin-top:14px">
-        <div class="progress-label">
-          <span>${label}</span>
-          ${pct !== null ? `<span class="pct">${pct}%</span>` : ""}
-        </div>
-        <div class="progress">
-          <div class="progress-fill${pct === null ? " indeterminate" : ""}"${
-            pct !== null ? ` style="width:${pct}%"` : ""
-          }></div>
-        </div>
-      </div>
-      <div class="sheet-actions">
-        <button class="btn ghost" id="cancel-import">Cancel</button>
-      </div>
-    `;
-    sheet.querySelector<HTMLButtonElement>("#cancel-import")!.onclick = () => {
-      cancelImport();
-    };
+        : `${progress.stage === "checking" ? "Checking the files already unpacked" : "Unpacking"}… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
+    const title = counter ? `Importing ${counter}` : "Importing";
+    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : `${pct}%`, percent: pct }, () => void cancelImport());
   }
 
   /// One game's warning, filled in by text so a game's own name never goes
@@ -197,6 +185,16 @@ function sheet(dropped?: string[]): void {
       better.textContent = warning.better;
       item.appendChild(better);
     }
+    return item;
+  }
+
+  /// By text, like a warning's: a file can be called anything.
+  function missedItem({ file, why }: Missed): HTMLElement {
+    const item = document.createElement("li");
+    item.className = "warn-item";
+    item.innerHTML = `<div class="warn-item-h"></div><div class="warn-item-p"></div>`;
+    item.querySelector<HTMLElement>(".warn-item-h")!.textContent = file;
+    item.querySelector<HTMLElement>(".warn-item-p")!.textContent = why;
     return item;
   }
 
@@ -265,25 +263,33 @@ function sheet(dropped?: string[]): void {
     });
   }
 
-  /// Games that went in and may not run well, said together once the
-  /// import is done.
-  function showWarnings(heading: string, lines: string[], warnings: ImportWarning[]) {
+  /// What came of the import, once it is done: the games that went in and may
+  /// not run well, and the files that didn't go in, with why.
+  function showWarnings(heading: string, lines: string[], warnings: ImportWarning[], missed: Missed[] = []) {
     busy = false;
     sheet.innerHTML = `
       <div class="sheet-h"></div>
       ${lines.length > 0 ? `<div class="sheet-p"></div>` : ""}
-      <div class="sec-h warn-list-h"></div>
-      <ul class="warn-list"></ul>
+      <div class="warn-lists"></div>
       <div class="sheet-actions">
         <button class="btn solid" id="warn-done">Done</button>
       </div>
     `;
     sheet.querySelector<HTMLElement>(".sheet-h")!.textContent = heading;
-    sheet.querySelector<HTMLElement>(".warn-list-h")!.textContent = kicker(warnings);
     const said = sheet.querySelector<HTMLElement>(".sheet-p");
     if (said) said.textContent = lines.join(" ");
-    const list = sheet.querySelector<HTMLElement>(".warn-list")!;
-    for (const warning of warnings) list.appendChild(warningItem(warning));
+    const list = (title: string, items: HTMLElement[]) => {
+      if (items.length === 0) return;
+      const head = document.createElement("div");
+      head.className = "sec-h warn-list-h";
+      head.textContent = title;
+      const all = document.createElement("ul");
+      all.className = "warn-list";
+      all.append(...items);
+      sheet.querySelector(".warn-lists")!.append(head, all);
+    };
+    list("Not imported", missed.map(missedItem));
+    list(kicker(warnings), warnings.map(warningItem));
     const done = sheet.querySelector<HTMLButtonElement>("#warn-done")!;
     done.onclick = () => void offerPictures();
     done.focus();
@@ -363,28 +369,8 @@ function sheet(dropped?: string[]): void {
       progress.stage === "reading" && progress.total > 0
         ? Math.min(100, Math.round((progress.done / progress.total) * 100))
         : null;
-    sheet.innerHTML = `
-      <div class="sheet-h">Scanning</div>
-      <div class="progress-row" style="margin-top:14px">
-        <div class="progress-label">
-          <span class="scan-label"></span>
-          ${pct !== null ? `<span class="pct">${progress.done} of ${progress.total}</span>` : ""}
-        </div>
-        <div class="progress">
-          <div class="progress-fill${pct === null ? " indeterminate" : ""}"${
-            pct !== null ? ` style="width:${pct}%"` : ""
-          }></div>
-        </div>
-      </div>
-      <div class="sheet-actions">
-        <button class="btn ghost" id="cancel-scan">Cancel</button>
-      </div>
-    `;
-    // A game's own title, so never through innerHTML.
-    sheet.querySelector<HTMLElement>(".scan-label")!.textContent = label;
-    sheet.querySelector<HTMLButtonElement>("#cancel-scan")!.onclick = () => {
-      cancelImport();
-    };
+    const far = pct === null ? "" : `${progress.done} of ${progress.total}`;
+    showRun(sheet, { title: "Scanning", doing: label, far, percent: pct }, () => void cancelImport());
   }
 
   function showScanResult(result: ScanResult) {
@@ -421,6 +407,9 @@ function sheet(dropped?: string[]): void {
       result.compressed_3ds === 0
         ? ""
         : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
+      result.archives === 0
+        ? ""
+        : `${result.archives === 1 ? "1 .zip, .7z or .rar file wasn't" : `${result.archives} .zip, .7z or .rar files weren't`} opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.`,
       result.not_games === 0
         ? ""
         : result.not_games === 1
@@ -565,7 +554,8 @@ function sheet(dropped?: string[]): void {
     const needs = !room || room.needed === 0 ? "" : `${gigabytes(room.needed)} needed${free === null ? "" : `, ${wholeGB(free)} free`}`;
     const counter = (at: number) => `${at + 1} of ${paths.length}`;
     let added = 0;
-    let problem = "";
+    let stopped = false;
+    const missed: Missed[] = [];
     const warnings: ImportWarning[] = [];
 
     for (const [at, path] of paths.entries()) {
@@ -580,8 +570,13 @@ function sheet(dropped?: string[]): void {
       } catch (err) {
         // Cancelling stops the run rather than moving to the next one: the
         // Cancel button means this, not this one.
-        if (err === "cancelled") break;
-        problem ||= typeof err === "string" ? err : "Couldn't import that game.";
+        if (err === "cancelled") {
+          stopped = true;
+          break;
+        }
+        // A drive's path ends in a slash: D:\ is named D:.
+        const file = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!;
+        missed.push({ file, why: typeof err === "string" ? err : "Couldn't import that game." });
       } finally {
         unlisten();
       }
@@ -589,13 +584,11 @@ function sheet(dropped?: string[]): void {
 
     store.setGames(await listGames());
     busy = false;
-    if (warnings.length > 0) {
-      const count = added === 1 ? "1 game added." : `${added} games added.`;
-      showWarnings(added === 1 ? "Game added" : "Games added", [count, problem].filter(Boolean), warnings);
-      return;
-    }
-    if (added > 0 && !problem) return offerPictures();
-    showChoices(problem || "Nothing was imported.");
+    if (added === 0 && missed.length === 0) return showChoices("Nothing was imported.");
+    if (warnings.length === 0 && missed.length === 0 && !stopped) return offerPictures();
+    const count = added === 0 ? "" : added === 1 ? "1 game added." : `${added} games added.`;
+    const heading = added === 0 ? "Nothing was imported" : added === 1 ? "Game added" : "Games added";
+    showWarnings(heading, [count, stopped ? "Stopped early." : ""].filter(Boolean), warnings, missed);
   }
 
   if (dropped && dropped.length > 0) {

@@ -11,7 +11,8 @@
 //! (Cemu's `InfinityUSB::LoadFigure`, Infinity.cpp lines 856 to 878, v2.6-2,
 //! read 4 November 2026), and so is a LEGO Dimensions minifigure's
 //! (`DimensionsUSB::GetFigureId`, nsyshid/Dimensions.cpp lines 1001 to
-//! 1017, v2.6-2, read 4 November 2026). It knows a figure it had the
+//! 1017, v2.6-2, read 4 November 2026), so it only looks at whether a Blank
+//! Tag has been built on (`built_on`). It knows a figure it had the
 //! emulator make from its own record of what it asked for, and one the
 //! player brought only once the emulator has named it on the toy.
 
@@ -138,7 +139,7 @@ fn is_bin(path: &Path) -> bool {
 }
 
 /// The toy a figure file the player adds in Settings is for, told by its
-/// size alone, since what it holds is encrypted: a .bin of exactly a Disney
+/// size alone, since what it holds is encrypted: a file of exactly a Disney
 /// Infinity figure's 320 bytes (`INF_FIGURE_SIZE`, Cemu's
 /// nsyshid/Infinity.h lines 44 to 46, v2.6-2) or a LEGO Dimensions tag's 180
 /// (the 0x2D pages of 4 bytes in nsyshid/Dimensions.h line 50). `None` for
@@ -147,14 +148,28 @@ fn is_bin(path: &Path) -> bool {
 /// bytes: Cemu's window turns a shorter file away
 /// (EmulatedUSBDeviceFrame.cpp lines 293 to 296). Read 4 November 2026.
 pub fn toy_of_file(path: &Path) -> Option<Toy> {
-    sorted_into(path, path.metadata().ok()?.len())
+    sorted_into(path.metadata().ok()?.len())
 }
 
-fn sorted_into(path: &Path, size: u64) -> Option<Toy> {
-    if !is_bin(path) {
-        return None;
-    }
+fn sorted_into(size: u64) -> Option<Toy> {
     TOYS.into_iter().find(|toy| toy.file_size() == Some(size))
+}
+
+/// What a figure file the player adds is called in its toy's folder: as it
+/// was, but ending in .bin (`EXTENSION`). One that ended in something else
+/// takes the next free name where another figure has that one already. One
+/// added before is told by its serial number, since a game has written to it.
+pub fn name_in(folder: &Path, from: &Path) -> String {
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+    if is_bin(from) {
+        return format!("{stem}.{EXTENSION}");
+    }
+    let new = std::fs::read(from).unwrap_or_default();
+    let is_it = |there: &Path| std::fs::read(there).is_ok_and(|held| crate::portal_menu::serial(&held) == crate::portal_menu::serial(&new));
+    free_name(&stem, |file| {
+        let there = folder.join(file);
+        there.exists() && !is_it(&there)
+    })
 }
 
 /// A file name for a new figure that isn't taken yet, as a Skylander's is
@@ -240,6 +255,15 @@ fn blank(toy: Toy, figure: &ToyFigure) -> bool {
     toy == Toy::ToyPad && matches!(dimensions::Piece::of_id(figure.number), dimensions::Piece::BlankTag)
 }
 
+/// Whether the game has written a vehicle or gadget to the Blank Tag in
+/// `file`: its page 36, which the makers leave empty on a Blank Tag and the
+/// game fills in plain (`blank`). RPCS3 names what is on it only as the tag
+/// goes on again (rpcs3qt/dimensions_dialog.cpp lines 759 to 778).
+fn built_on(file: &Path) -> bool {
+    const PAGE: std::ops::Range<usize> = 36 * 4..37 * 4;
+    std::fs::read(file).is_ok_and(|tag| tag.get(PAGE).is_some_and(|page| page.iter().any(|&byte| byte != 0)))
+}
+
 /// Not `made-figures.json`, which is the Skylanders menu's.
 fn known_file(app: &AppHandle, toy: Toy) -> Result<PathBuf, String> {
     Ok(crate::portal_menu::data_dir(app)?.join(format!("known-{}.json", key(&toy))))
@@ -258,6 +282,14 @@ fn change_known(file: &Path, change: impl FnOnce(&mut Known) -> bool) {
 
 fn known(app: &AppHandle, toy: Toy) -> Known {
     known_file(app, toy).map(|file| read_known(&file)).unwrap_or_default()
+}
+
+/// Forgets which figure the file of this name was, as when it is gone or
+/// another has come in its place.
+pub fn forget(app: &AppHandle, toy: Toy, file: &Path) {
+    if let (Ok(record), Some(name)) = (known_file(app, toy), file.file_name()) {
+        change_known(&record, |known| known.forget(&name.to_string_lossy()));
+    }
 }
 
 /// Remembers which figure a new file is, so the menu knows it and puts it
@@ -438,6 +470,8 @@ pub struct ToyFile {
     pub recent: bool,
     /// Named by the player in the menu, so its name is the one to show.
     pub named: bool,
+    /// A Blank Tag the game has built on, with what not known yet.
+    pub built: bool,
 }
 
 fn files_in(dir: &Path, known: &Known, recent: &[String], game: &ToyGame) -> Vec<ToyFile> {
@@ -472,6 +506,7 @@ fn files_in(dir: &Path, known: &Known, recent: &[String], game: &ToyGame) -> Vec
                     };
                     let rank = recent.iter().position(|used| *used == file);
                     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    let built = figure.as_ref().is_some_and(|figure| blank(game.toy, figure)) && built_on(&path);
                     Some((
                         rank.unwrap_or(usize::MAX),
                         name.to_lowercase(),
@@ -483,6 +518,7 @@ fn files_in(dir: &Path, known: &Known, recent: &[String], game: &ToyGame) -> Vec
                             places,
                             recent: rank.is_some(),
                             named: known.named.contains(&file),
+                            built,
                         },
                     ))
                 })
@@ -683,13 +719,96 @@ pub fn back_up(app: &AppHandle, toy: Toy, figure: &Path) {
     }
 }
 
+/// Whether the emulator can put `figure` on. Asked before anything comes off
+/// to make way for it. RPCS3 wants a whole figure in a file it can write to,
+/// and holds that file open against other writers while the figure is on
+/// (`load_figure_path`, rpcs3qt/infinity_dialog.cpp lines 861 to 890 and
+/// rpcs3qt/dimensions_dialog.cpp lines 741 to 759, master b2e52d6). Nothing
+/// is written here.
+fn can_go_on(toy: Toy, figure: &Path) -> Result<(), String> {
+    let (noun, on) = words(toy);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(figure)
+        .map_err(|_| format!("Couldn't open that {noun}'s file. If it is on {on} already, take it off first."))?;
+    let size = file.metadata().map(|file| file.len()).ok();
+    if toy.file_size().is_some_and(|whole| size != Some(whole)) {
+        return Err(format!("That file isn't a whole {noun}. Pick another one."));
+    }
+    Ok(())
+}
+
 /// Before one of the player's figures goes in `place`: that it is one of
-/// their figures for this toy and goes there, and a copy of it kept.
+/// their figures for this toy, goes there and can go on, and a copy of it
+/// kept.
 pub fn before_load(app: &AppHandle, game: &ToyGame, place: usize, figure: &Path) -> Result<(), String> {
     let file = saved(app, game.toy, figure)?;
     goes(game, known(app, game.toy).figure(game.toy, &file), place)?;
+    can_go_on(game.toy, figure)?;
     back_up(app, game.toy, figure);
     Ok(())
+}
+
+/// What a toy's places hold, or why the emulator couldn't say.
+type Places = Result<Vec<String>, String>;
+
+/// Puts a figure in `place` with `put`, taking off what is there first and
+/// giving the game time to hear of it leaving. The emulators' own windows
+/// clear a place and fill it in one go, and find the figure to write to by
+/// its place (RPCS3's `infinity_base::write_block`, Emu/Io/Infinity.cpp, and
+/// `dimensions_toypad::write_block`, Emu/Io/Dimensions.cpp, master b2e52d6),
+/// so a write the game had begun for the one that left would land in the new
+/// one's file. When `put` fails and leaves the place empty, `back` puts what
+/// was there on again.
+fn in_place_of(
+    place: usize,
+    read: impl Fn() -> Places,
+    clear: impl FnOnce() -> Places,
+    put: impl FnOnce() -> Places,
+    back: impl FnOnce(),
+) -> Places {
+    let is_full = |places: &[String]| places.get(place).is_some_and(|name| !name.trim().is_empty());
+    let was_full = is_full(&read()?);
+    if was_full {
+        let left = clear();
+        crate::commands::came_off();
+        if is_full(&left?) {
+            return Err("The figure in that place didn't come off. Try again.".to_string());
+        }
+    }
+    crate::commands::let_the_portal_settle();
+    let put = put();
+    if put.is_err() && was_full && read().is_ok_and(|places| !is_full(&places)) {
+        back();
+    }
+    put
+}
+
+/// `in_place_of` on the running game's toy. What was in `place` is put back
+/// only when Omoio knows its file.
+pub fn put_on(app: &AppHandle, running: &Running, place: usize, figure: impl FnOnce() -> Places) -> Places {
+    let Running { backend, pid, game } = running;
+    let (pid, toy) = (*pid, game.toy);
+    let before = on_toy(pid, |files| files.get(&place).cloned());
+    in_place_of(
+        place,
+        || backend.toy_places(pid, toy),
+        || {
+            let left = backend.toy_remove(pid, toy, place)?;
+            on_toy(pid, |files| read(files, &left));
+            Ok(left)
+        },
+        figure,
+        || {
+            let (Some(file), Ok(dir)) = (before, folder(app, toy)) else {
+                return;
+            };
+            if backend.toy_load(pid, toy, place, &dir.join(&file)).is_ok() {
+                on_toy(pid, |files| put(files, place, file));
+            }
+        },
+    )
 }
 
 /// After a figure went in `place` of the game whose emulator is `pid`:
@@ -896,10 +1015,8 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
         .into_iter()
         .find_map(|toy| Some((toy, saved(app, toy, path).ok()?)))
         .ok_or("That isn't one of your saved figures.")?;
-    crate::portal_menu::to_recycle_bin(path)?;
-    if let Ok(record) = known_file(app, toy) {
-        change_known(&record, |known| known.forget(&name));
-    }
+    crate::portal_menu::delete_in(path, &folder(app, toy)?.join("Backups"), words(toy), crate::portal_menu::to_recycle_bin)?;
+    forget(app, toy, path);
     if let Ok(dir) = crate::portal_menu::data_dir(app) {
         let file = dir.join("settings.json");
         let _ = Settings::edit(&file, |settings| {
@@ -1035,17 +1152,39 @@ mod tests {
 
     #[test]
     fn a_figure_file_goes_in_its_toys_folder_by_its_size() {
-        assert_eq!(sorted_into(Path::new("Jack Sparrow.bin"), 320), Some(Toy::Infinity));
-        assert_eq!(sorted_into(Path::new("JACK SPARROW.BIN"), 320), Some(Toy::Infinity));
-        assert_eq!(sorted_into(Path::new("Batman.bin"), 180), Some(Toy::ToyPad));
-        // A Skylander, whatever its extension, and anything else, stays
-        // where it went before.
-        assert_eq!(sorted_into(Path::new("Spyro.bin"), 1024), None);
-        assert_eq!(sorted_into(Path::new("Spyro.sky"), 1024), None);
-        assert_eq!(sorted_into(Path::new("Odd.sky"), 320), None);
-        assert_eq!(sorted_into(Path::new("Odd.dump"), 180), None);
-        assert_eq!(sorted_into(Path::new("Short.bin"), 319), None);
-        assert_eq!(sorted_into(Path::new("no extension"), 320), None);
+        assert_eq!(sorted_into(320), Some(Toy::Infinity));
+        assert_eq!(sorted_into(180), Some(Toy::ToyPad));
+        // A Skylander, and anything else, stays where it went before.
+        assert_eq!(sorted_into(1024), None);
+        assert_eq!(sorted_into(319), None);
+    }
+
+    #[test]
+    fn a_figure_added_is_a_bin_whatever_its_file_ended_in() {
+        let root = scratch("added");
+        let toys = root.join("toys");
+        std::fs::create_dir_all(&toys).unwrap();
+        let from = |name: &str, byte: u8| {
+            let file = root.join(name);
+            std::fs::write(&file, [byte; 180]).unwrap();
+            file
+        };
+        assert_eq!(toy_of_file(&from("Batman.dump", 1)), Some(Toy::ToyPad));
+        assert_eq!(name_in(&toys, &from("Batman.dump", 1)), "Batman.bin");
+        std::fs::write(toys.join("Batman.bin"), [1; 180]).unwrap();
+        assert_eq!(name_in(&toys, &from("Batman.dump", 1)), "Batman.bin", "added before, so it is there already");
+        assert_eq!(name_in(&toys, &from("Batman.dmp", 2)), "Batman 2.bin", "another figure isn't lost");
+        // Both added, and then played: the serial in the first 16 bytes stays.
+        for (file, serial) in [("Batman.bin", 1), ("Batman 2.bin", 2)] {
+            let mut played = [9; 180];
+            played[..16].fill(serial);
+            std::fs::write(toys.join(file), played).unwrap();
+        }
+        assert_eq!(name_in(&toys, &from("Batman.dump", 1)), "Batman.bin", "played since");
+        assert_eq!(name_in(&toys, &from("Batman.dmp", 2)), "Batman 2.bin", "played since");
+        assert_eq!(name_in(&toys, &from("Batman.dmp", 3)), "Batman 3.bin");
+        assert_eq!(name_in(&toys, &from("Batman.bin", 2)), "Batman.bin", "one of the same name is kept as before");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1116,6 +1255,64 @@ mod tests {
         assert!(goes(&one, None, 0).is_ok());
         assert!(goes(&one, None, 8).is_ok());
         assert!(goes(&one, None, 9).is_err(), "the base has nine places");
+    }
+
+    #[test]
+    fn a_figure_waits_for_the_one_it_replaces_to_leave() {
+        use std::cell::{Cell, RefCell};
+        let settle = crate::backends::portal_ipc::SETTLE;
+        let base = RefCell::new(vec!["Stitch".to_string(), String::new()]);
+        let left = Cell::new(None);
+        let places = || Ok(base.borrow().clone());
+        let clear = |place: usize| {
+            base.borrow_mut()[place].clear();
+            left.set(Some(std::time::Instant::now()));
+            places()
+        };
+        let put = |place: usize| {
+            assert!(base.borrow()[place].is_empty(), "the old one is off first");
+            assert!(left.get().is_none_or(|left| left.elapsed() >= settle), "and the game has heard");
+            base.borrow_mut()[place] = "Jack Sparrow".to_string();
+            places()
+        };
+        let untouched = || panic!("nothing to put back");
+        assert_eq!(in_place_of(0, places, || clear(0), || put(0), untouched).unwrap(), ["Jack Sparrow", ""]);
+        // An empty place has nothing to take off.
+        let never = || panic!("nothing is there");
+        assert_eq!(in_place_of(1, places, never, || put(1), untouched).unwrap(), ["Jack Sparrow", "Jack Sparrow"]);
+
+        // One that fails leaves the place as it was.
+        let failed = || Err("RPCS3 couldn't make that figure.".to_string());
+        let back = || base.borrow_mut()[0] = "Jack Sparrow".to_string();
+        assert!(in_place_of(0, places, || clear(0), failed, back).is_err());
+        assert_eq!(*base.borrow(), ["Jack Sparrow", "Jack Sparrow"]);
+        // One that is on after all isn't put on over.
+        let half_done = || {
+            base.borrow_mut()[0] = "Stitch".to_string();
+            Err("RPCS3 put up a message.".to_string())
+        };
+        assert!(in_place_of(0, places, || clear(0), half_done, untouched).is_err());
+        // Nothing goes on over one that stays.
+        assert!(in_place_of(0, places, places, || put(0), untouched).is_err());
+        assert_eq!(base.borrow()[0], "Stitch");
+    }
+
+    #[test]
+    fn a_file_the_emulator_would_turn_down_is_known_before_anything_comes_off() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("can-go-on");
+        let file = dir.join("Stitch.bin");
+        std::fs::write(&file, [7u8; 320]).unwrap();
+        assert!(can_go_on(Toy::Infinity, &file).is_ok());
+        assert_eq!(std::fs::read(&file).unwrap(), [7u8; 320]);
+        assert!(can_go_on(Toy::ToyPad, &file).is_err(), "not a tag's size");
+        assert!(can_go_on(Toy::Infinity, &dir.join("gone.bin")).is_err());
+        // As RPCS3 holds one that is on: others may read it, not write to it.
+        const FILE_SHARE_READ: u32 = 1;
+        let on = std::fs::OpenOptions::new().read(true).write(true).share_mode(FILE_SHARE_READ).open(&file).unwrap();
+        assert!(can_go_on(Toy::Infinity, &file).is_err());
+        drop(on);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1323,6 +1520,32 @@ mod tests {
         );
         assert!(files.iter().all(|file| file.places == (0..7).collect::<Vec<_>>()));
         assert_eq!(files[1].figure.as_ref().map(|f| f.name.as_str()), Some("Batmobile"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blank_tag_the_game_built_on_says_so_until_it_is_named() {
+        let dir = scratch("built");
+        // As RPCS3 makes a Blank Tag: a serial, and 1 in page 38
+        // (`create_blank_character`, Emu/Io/Dimensions.cpp lines 496 to 529).
+        let mut fresh = [0u8; 180];
+        fresh[..3].copy_from_slice(&[4, 9, 1]);
+        fresh[38 * 4 + 1] = 1;
+        let mut car = fresh;
+        car[36 * 4..37 * 4].copy_from_slice(&1000u32.to_le_bytes());
+        std::fs::write(dir.join("Blank Tag.bin"), fresh).unwrap();
+        for name in ["Batman.bin", "Blank Tag 2.bin", "Blank Tag 3.bin"] {
+            std::fs::write(dir.join(name), car).unwrap();
+        }
+        let mut known = Known::default();
+        known.made.insert("Batman.bin".to_string(), tag("Batman", 1));
+        for name in ["Blank Tag.bin", "Blank Tag 2.bin", "Blank Tag 3.bin"] {
+            known.made.insert(name.to_string(), tag("Blank Tag", 0));
+        }
+        known.seen.insert("Blank Tag 3.bin".to_string(), tag("Police Car", 1000));
+        let files = files_in(&dir, &known, &[], &toypad());
+        let built: Vec<(&str, bool)> = files.iter().map(|file| (file.name.as_str(), file.built)).collect();
+        assert_eq!(built, [("Batman", false), ("Blank Tag", false), ("Blank Tag 2", true), ("Blank Tag 3", false)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
