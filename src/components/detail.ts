@@ -342,10 +342,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             ${listRow("language", "languages", "Game language", "One choice for every game, in Settings")}
             ${listRow("packs", "puzzle", "Community packs", "Fixes and extras other players made")}
             ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
-            ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
             <div class="d-row still gone" id="detail-extras">
               ${icon("download", "d-ico")}${rowWords("Updates and add-ons", "Kept in the emulator's storage. A save made with an update may not load without it")}<span class="d-row-v"></span>
             </div>
+            ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
             <div class="d-row still gone" id="detail-prepared">
               ${icon("brush-cleaning", "d-ico")}${rowWords("Prepared graphics", "Clear them if the picture is wrong or the game crashes while loading")}<span class="d-row-v"></span>
             </div>
@@ -354,10 +354,6 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         </section>
       </div>
       <div>
-        <section class="set-card gone" id="detail-trophies">
-          <h2 class="card-h"><span>Trophies</span><button class="link-btn" id="detail-trophies-all">See all</button></h2>
-          <div class="card-b"></div>
-        </section>
         <section class="set-card gone" id="detail-runs">
           <h2 class="card-h">How well it runs</h2>
           <div class="card-b">
@@ -367,6 +363,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             </div>
             <div class="note plain gone" id="detail-wii-moves"></div>
           </div>
+        </section>
+        <section class="set-card gone" id="detail-trophies">
+          <h2 class="card-h"><span>Trophies</span><button class="link-btn" id="detail-trophies-all">See all</button></h2>
+          <div class="card-b"></div>
         </section>
         <section class="set-card">
           <div class="d-list">
@@ -788,8 +788,12 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   // Said whether or not the page shows a rating. Only RPCS3's shows here, so
   // a Wii U game played in Omoio has this line on its own.
   if (game.advice) {
-    compat.after(...adviceNotes(game.advice));
-    runs.classList.remove("gone");
+    // Where the menu doesn't work, that is the reason to play another version,
+    // so the one to play stands right under it.
+    const notes = adviceNotes(menuNote ? { ...game.advice, says: "" } : game.advice);
+    if (menuNote) body.querySelector("#detail-no-portal")!.after(...adviceNotes({ ...game.advice, problem: "" }));
+    compat.after(...notes);
+    if (notes.length > 0) runs.classList.remove("gone");
   }
   if (game.tested) {
     compat.after(playedNote(game.tested));

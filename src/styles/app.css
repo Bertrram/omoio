@@ -1995,6 +1995,18 @@ body.bp-on .scrim {
   .game-cols {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* In one column, how well it runs and which version to play still come
+     before the long list. */
+  .game-cols > div {
+    display: contents;
+  }
+  .game-cols .set-card:not(.gone) ~ .set-card {
+    margin-top: 0;
+  }
+  #detail-list-card,
+  #detail-runs ~ .set-card {
+    order: 1;
+  }
 }
 
 /* ---------- library grid ---------- */
