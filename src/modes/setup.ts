@@ -96,6 +96,11 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
   const draft: Draft = { ...DEFAULTS, own: mode === "one_element" };
   if (mode === "unboxing") draft.falls = "rests";
   if (mode === "one_element") draft.falls = "nothing";
+  // Two who are here already play as two, unless they say otherwise.
+  if (facts.two || host.friendOn() || host.skylanders().length > 1) {
+    const players = sentence(mode, draft, facts).find((each): each is Choice => typeof each !== "string" && each.key === "players");
+    players?.options[1].pick(draft);
+  }
   if (code) Object.assign(draft, { team: code.team, falls: code.falls, minutes: code.minutes, players: code.players, element: code.element });
   /// The word picked, by what it settles: changing one can take another out
   /// of the sentence, which would move the rest along.

@@ -7,7 +7,7 @@ import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
 import { nameOf } from "./components/padNames";
 import { duelPage, duelSays, type DuelPage } from "./coop/toyDuel";
-import { figureMenu, HOME_FIRST, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
+import { figureMenu, HOME_FIRST, hostPuts, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
 import type { Duel, FromHost, ToPage } from "./coop/types";
@@ -280,6 +280,8 @@ function openCard(first?: Pick, leaving = false) {
   inner.setAttribute("aria-label", title);
   inner.append(node("h1", "visit-card-title", title));
   if (leaving) inner.append(node("p", "visit-card-line", `${host ?? "Your friend"} plays on. You need a new code to come back.${figures.mine.length > 0 ? ` ${HOME_FIRST}` : ""}`));
+  const puts = leaving ? null : hostPuts(visit);
+  if (puts) inner.append(node("p", "visit-card-line", puts));
   const rows = lines.map(([, words], at) => {
     const row = node("button", "visit-line", words);
     row.onclick = (event) => {
@@ -313,16 +315,21 @@ function openMenu() {
   inner.setAttribute("role", "dialog");
   inner.setAttribute("aria-modal", "true");
   inner.setAttribute("aria-label", MENU);
+  const cap = node("kbd", "visit-cap", named("South"));
   const does = node("span", "");
-  const menuDoes = () => card?.menu?.does() ?? "Put on";
-  const menu = figureMenu(figures, visit, () => (does.textContent = menuDoes()), note);
+  const drawn = () => {
+    const words = card?.menu?.does() ?? "";
+    cap.hidden = does.hidden = words === "";
+    does.textContent = words;
+  };
+  const menu = figureMenu(figures, visit, drawn, note);
   const hints = node("p", "visit-hints");
-  hints.append(node("kbd", "visit-cap", named("South")), does, node("kbd", "visit-cap", named("East")), "Back");
+  hints.append(cap, does, node("kbd", "visit-cap", named("East")), "Back");
   inner.append(node("h1", "visit-card-title", MENU), menu.box, hints);
   box.append(inner);
   view.append(box);
   card = { box, rows: [], picks: [], at: 0, leaving: false, menu };
-  does.textContent = menuDoes();
+  drawn();
   held = hand.held(performance.now());
   repeats = false;
   draw();

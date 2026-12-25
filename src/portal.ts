@@ -2886,7 +2886,7 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     return notify(why && words ? { ...why, detail: why.detail ? `${why.detail} ${words}` : words } : why);
   }
   noteMates(filled().map(({ slot }) => slot).filter((slot) => stands.includes(slot) || !before.has(slot)));
-  await modes.arrived([top.id, bottom.id]);
+  const why = await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
   if (!same) {
     await notePair({ top: [top.id, top.variant], bottom: [bottom.id, bottom.variant] }).catch(() => undefined);
@@ -2895,9 +2895,9 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     render();
   }
   notify({
-    kind: "done",
+    kind: why ? "info" : "done",
     title: `${same ? baseName(top.name) : mixedName(top, bottom)} is on the portal`,
-    detail: [same ? "" : `${baseName(top.name)} on ${baseName(bottom.name)}.`, off.length > 0 ? `${off.map(({ called }) => called).join(" and ")} came off.` : ""].filter(Boolean).join(" ") || undefined,
+    detail: why ?? ([same ? "" : `${baseName(top.name)} on ${baseName(bottom.name)}.`, off.length > 0 ? `${off.map(({ called }) => called).join(" and ")} came off.` : ""].filter(Boolean).join(" ") || undefined),
     picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)),
   });
 }
@@ -3063,7 +3063,10 @@ async function choose() {
   if (id != null && !follows(classOf(entry)) && (await modes.claims([id], entry.kind, entry.name))) return;
   const kept = new Set(mine.map((figure) => figure.path));
   const done = await putOn(entry.name, entry.figure, entry.offer);
-  if (done) await modes.arrived(id == null ? [] : [id]);
+  if (done) {
+    const why = await modes.arrived(id == null ? [] : [id]);
+    if (why && notice) notify({ ...notice, kind: "info", detail: why });
+  }
   if (done && id != null && pairsUp() && (vehicle || classOf(entry) === "supercharger")) tellDriving(id, leaving);
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
@@ -3626,6 +3629,8 @@ modes.borrow({
   change: (saying, job, said) => change(saying, job, said),
   takeOffSlot,
   plays: playsIn,
+  skylanders: () => playing().filter(({ slots }) => !slots.some((slot) => guests.has(slot))).map(({ name }) => name),
+  friendOn: () => guests.size > 0,
   clearPortal,
   async read() {
     const names = await inTurn(portalFigures).catch(() => null);
