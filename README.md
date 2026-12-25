@@ -78,6 +78,7 @@ Downloaded more than 15,000 times by 25 December 2026, updates included.
 - Play with a friend over the internet, in beta, in PS3, Wii U and Wii games. The
   game runs on your PC, and your friend sees and hears it on theirs and plays with
   their own controller, or keyboard and mouse.
+- Omoio in English, German, Spanish, French, Italian or Danish, chosen in Settings.
 - One game language for PS3, Wii U, Wii and GameCube. Games start in it when
   they have it. 3DS games keep the language set in Azahar.
 - When a game ends unexpectedly, Logs in Settings says so, with what
