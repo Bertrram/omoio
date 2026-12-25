@@ -25,9 +25,6 @@ import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureR
 import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
 
-/// Said wherever someone new could expect the games to come with Omoio.
-export const NO_GAMES = "Omoio doesn't come with games. You need your own copy, as files on this PC.";
-
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
 /// and GameCube's, which Dolphin reads (backends/dolphin/disc.rs). A .bin

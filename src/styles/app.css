@@ -1075,11 +1075,6 @@ body.bp-on .scrim {
 .session-lines + .session-list-label {
   margin-top: 10px;
 }
-.catalogue-says {
-  display: block;
-  margin-bottom: var(--s4);
-  color: var(--mute);
-}
 .notice.plain,
 .note.plain {
   border-left-color: var(--line2);

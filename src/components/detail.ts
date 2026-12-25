@@ -38,7 +38,7 @@ import { PLAY_WITH } from "../coop/words";
 import type { CatalogueSelection } from "../state";
 import { GRAPHICS_COME_BACK, openGameSettings } from "./gameSettingsSheet";
 import { asksFirst, button } from "./settingRow";
-import { isOneFile, NO_GAMES, openImportSheet } from "./importSheet";
+import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
 import { knownCover } from "./catalogueCovers";
 import { menuButton, pickMenuButton } from "./menuButton";
@@ -843,7 +843,6 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
     add.disabled = true;
   } else if (release) {
     add.textContent = "Add to library";
-    note.textContent = NO_GAMES;
     add.onclick = async () => {
       add.disabled = true;
       try {

@@ -4,7 +4,7 @@ import { fitCovers, pictureOf, showBehind } from "../components/art";
 import { openGame } from "../components/detail";
 import { EMULATORS, installer } from "../components/emulatorInstall";
 import { firmwareActions } from "../components/firmware";
-import { NO_GAMES, openImportSheet } from "../components/importSheet";
+import { openImportSheet } from "../components/importSheet";
 import { libraryGames } from "../components/libraryRail";
 import { button, row, section } from "../components/settingRow";
 import { PLAY, startsWith } from "../components/startGame";
@@ -189,7 +189,7 @@ function setUpCard(games: Game[], leads: boolean): HTMLElement | null {
   // With only a game missing, the page itself says so.
   if (rows.length === 0) return null;
   if (games.length === 0) {
-    const first = row("Your first game", `${NO_GAMES} A folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.`);
+    const first = row("Your first game", "A folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.");
     first.right.append(button("Import game", openImportSheet));
     rows.push(first.row);
   }
@@ -266,7 +266,7 @@ function draw(): View {
 
   if (games.length === 0) {
     if (setUp) return view;
-    const empty = emptyState("No games yet", `${NO_GAMES} Import it to add it to your library.`);
+    const empty = emptyState("No games yet", "Import a game to add it to your library.");
     const first = document.createElement("button");
     first.className = "btn solid";
     first.textContent = "Import game";
