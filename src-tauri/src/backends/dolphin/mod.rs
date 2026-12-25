@@ -604,14 +604,12 @@ impl super::EmulatorBackend for Dolphin {
                 chosen.insert(WII_REMOTE.to_string(), choice.clone());
             }
         }
-        let reasons = game_config::reasons(&game.title_id, crate::hardware::detect_gpu().as_ref());
         Ok(GameSettings {
             emulator: "Dolphin".to_string(),
             options,
             chosen,
-            // Given as the game starts and never written (`sampling_args`).
-            omoio_defaults: reasons.keys().cloned().collect(),
-            reasons,
+            reasons: std::collections::BTreeMap::new(),
+            omoio_defaults: Vec::new(),
             common_groups: [game_config::GROUP, "Controls"].map(String::from).to_vec(),
             picture: None,
             smooth: None,
@@ -783,7 +781,6 @@ impl super::EmulatorBackend for Dolphin {
         let omoio = app.path().data_dir().map(|dir| dir.join("Omoio").join("settings.json"));
         let game_language = omoio.ok().and_then(|file| crate::core::settings::Settings::load(&file).game_language);
         command.args(language_args(self.console, game_language.as_deref()));
-        command.args(game_config::sampling_args(&game.title_id, crate::hardware::detect_gpu().as_ref()));
         for disc in discs {
             command.arg("--exec").arg(disc);
         }
