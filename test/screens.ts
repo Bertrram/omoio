@@ -56,7 +56,7 @@ function onScreen(content: HTMLElement): HTMLElement {
 const PAD = { device: "XInput Pad #1", name: "Xbox controller 1", handler: "XInput", family: "xbox" };
 const NOBODY = { device: "", name: "No controller", handler: "None", family: "generic" };
 
-const PLACES = "South East West North Back Start LB RB LT RT LS RS Up Down Left Right".split(" ").concat(
+const PLACES = "South East West North Back Guide Start LB RB LT RT LS RS Up Down Left Right".split(" ").concat(
   ["LS", "RS"].flatMap((stick) => ["Y+", "Y-", "X-", "X+"].map((way) => `${stick} ${way}`))
 );
 /// Every place with its own button on it, as a pad has them before a change.
