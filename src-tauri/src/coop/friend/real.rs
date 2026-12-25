@@ -12,6 +12,7 @@ use crate::core::coop::address::NoWay;
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Reply};
 use crate::core::coop::state::{Can, CoopState, Problem, ToPage};
 use crate::core::coop::stopped::FriendStopped;
+use crate::core::coop::packet::What;
 use crate::core::coop::{packet, pad, Side};
 use crate::core::pad_layout::{Pad, Player};
 use crate::core::pad_state::PadState;
@@ -218,6 +219,18 @@ impl Parts for Real {
 
     fn answer(&mut self, epoch: u16, ufrag: &str, pass: &str) {
         self.way.with(|path, ()| path.setup(epoch, ufrag, pass));
+    }
+
+    fn call(&mut self, what: Option<What>) {
+        self.way.with(|path, ()| path.call(what));
+    }
+
+    fn hide_window(&mut self) {
+        *hold(&self.app.state::<Coop>().visiting) = None;
+        if let Some(window) = self.app.get_webview_window(VISIT) {
+            let _ = window.set_fullscreen(false);
+            let _ = window.hide();
+        }
     }
 
     fn show_window(&mut self, console: Console, title_id: &str, title: &str) {

@@ -163,7 +163,22 @@ pub async fn coop_join(app: AppHandle, code: String) -> Result<(), String> {
     aside(move || join(&app, &code)).await
 }
 
-/// The friend leaves.
+/// Asks the host to come back into the game this player left, without a code.
+/// `coop_not_now` stops asking.
+#[tauri::command]
+pub async fn coop_again(app: AppHandle) -> Result<(), String> {
+    if let Some(playing) = app.state::<crate::session::Session>().playing() {
+        return Err(format!("Stop {} first.", playing.title));
+    }
+    to_friend(&app, ToFriend::Again)
+}
+
+#[tauri::command]
+pub async fn coop_not_now(app: AppHandle) -> Result<(), String> {
+    to_friend(&app, ToFriend::NotNow)
+}
+
+/// The friend leaves. Once they have, it ends the session for good.
 #[tauri::command]
 pub async fn coop_leave(app: AppHandle) -> Result<(), String> {
     aside(move || {

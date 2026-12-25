@@ -12,10 +12,11 @@ pub(super) use real::{close_window, left_by_window, player, start, Code, Page};
 
 use super::away::Trip;
 use super::path::Heard;
-use super::{INVITE_LASTS, SLOW_MS, WAITS};
+use super::{INVITE_LASTS, KEPT_WITHOUT_A_LINE, SLOW_MS, WAITS, WAITS_IN_GAME};
 use crate::core::console::Console;
 use crate::core::coop::address::GIVE_UP;
 use crate::core::coop::code::{Fingerprint, Name};
+use crate::core::coop::packet::What;
 use crate::core::coop::state::{CoopState, DuelShown, Line, Problem, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
 use crate::core::coop::words::{self, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
@@ -61,6 +62,12 @@ pub(super) enum Told {
     /// What this player pressed in the duel, and where to say why it can't
     /// be.
     Duel(DuelPress, Sender<Result<(), String>>),
+    /// The player goes for now. The session rests when the host's Omoio can
+    /// hold it, and ends otherwise. Says when that is done.
+    Leave(Sender<()>),
+    /// Asks the host to come back into a session at rest, or not any more.
+    Again,
+    NotNow,
     /// Ends the session, and says when that is done.
     End(Sender<()>),
 }
@@ -83,6 +90,11 @@ pub(super) trait Parts: Send {
     fn page(&mut self, message: ToPage);
     /// Tells the host the page's name and password.
     fn answer(&mut self, epoch: u16, ufrag: &str, pass: &str);
+    /// Says over and over that the session is at rest, or asks back into it.
+    fn call(&mut self, what: Option<What>);
+    /// Hides the window with the picture. Its page stays, since the host
+    /// knows this side by the certificate in it.
+    fn hide_window(&mut self);
     /// Shows the window with the picture.
     fn show_window(&mut self, console: Console, title_id: &str, title: &str);
     fn show(&mut self, state: &CoopState);
@@ -105,6 +117,9 @@ pub(super) struct Friend<P> {
     welcome: bool,
     title_id: String,
     watching: bool,
+    /// The host's Omoio can hold a session at rest.
+    keeps: bool,
+    away: Option<Away>,
     told_delay: Option<Instant>,
     state: CoopState,
     shown: Option<CoopState>,
@@ -115,8 +130,16 @@ pub(super) struct Friend<P> {
     over: bool,
 }
 
+/// The session is at rest.
+struct Away {
+    /// Since when the host is asked.
+    asks: Option<Instant>,
+}
+
 /// This side ends the session once everything of this player's is home.
 struct Leaving {
+    /// It only rests, and the player may come back.
+    rests: bool,
     problem: Option<Problem>,
     done: Vec<Sender<()>>,
     until: Option<Instant>,
@@ -135,6 +158,8 @@ impl<P: Parts> Friend<P> {
             welcome: false,
             title_id: String::new(),
             watching: false,
+            keeps: false,
+            away: None,
             told_delay: None,
             state,
             shown: None,
@@ -214,15 +239,47 @@ impl<P: Parts> Friend<P> {
                 };
                 let _ = answer.send(done);
             }
-            Told::End(done) => {
-                self.over(true, None);
-                match self.leaving.as_mut() {
-                    Some(leaving) => leaving.done.push(done),
-                    None => {
-                        let _ = done.send(());
-                    }
+            Told::Leave(done) => {
+                if self.keeps && self.watching && self.away.is_none() {
+                    self.go(true, true, None);
+                } else {
+                    self.over(true, None);
+                }
+                self.once_gone(done);
+            }
+            Told::Again => {
+                if let Some(away) = self.away.as_mut().filter(|away| away.asks.is_none()) {
+                    away.asks = Some(now);
+                    self.state.problem = None;
+                    self.parts.call(Some(What::Again));
                 }
             }
+            Told::NotNow => self.ask_no_more(None),
+            Told::End(done) => {
+                // One that was to rest ends for good instead.
+                if let Some(leaving) = &mut self.leaving {
+                    leaving.rests = false;
+                }
+                self.over(true, None);
+                self.once_gone(done);
+            }
+        }
+    }
+
+    fn once_gone(&mut self, done: Sender<()>) {
+        match self.leaving.as_mut() {
+            Some(leaving) => leaving.done.push(done),
+            None => {
+                let _ = done.send(());
+            }
+        }
+    }
+
+    fn ask_no_more(&mut self, why: Option<String>) {
+        if let Some(away) = self.away.as_mut().filter(|away| away.asks.is_some()) {
+            away.asks = None;
+            self.state.problem = why.map(|text| Problem { text, can: Vec::new() });
+            self.parts.call(Some(What::Rests));
         }
     }
 
@@ -250,8 +307,14 @@ impl<P: Parts> Friend<P> {
 
     fn heard(&mut self, heard: Heard, now: Instant) {
         let Some(linked) = &self.linked else { return };
+        let asks = self.away.as_ref().map(|away| away.asks.is_some());
         match heard {
+            // Made by a host who didn't know yet that this side has gone.
+            Heard::Setup { .. } if asks == Some(false) => {}
             Heard::Setup { epoch, ufrag, pass } if self.epoch != Some(epoch) => {
+                if self.away.take().is_some() {
+                    self.parts.call(None);
+                }
                 self.epoch = Some(epoch);
                 self.state.code = None;
                 if !self.welcome {
@@ -269,8 +332,17 @@ impl<P: Parts> Friend<P> {
             // Said on the way out by the host's side of the line, after the
             // word that says why, if that got here.
             Heard::Bye => {
-                let text = format!("{} ended it.", linked.name.as_str());
+                let name = linked.name.as_str();
+                let text = match asks {
+                    Some(true) => format!("{name} didn't let you in, or the game is over. Ask for a new code to play again."),
+                    Some(false) => format!("{name}'s game is over, or someone else was invited. Ask for a new code to play again."),
+                    None => format!("{name} ended it."),
+                };
                 self.over(false, Some(Problem { text, can: Vec::new() }));
+            }
+            Heard::Rests if asks.is_none() && self.keeps => {
+                let text = format!("Lost the connection to {}.", linked.name.as_str());
+                self.go(false, true, Some(Problem { text, can: Vec::new() }));
             }
             _ => {}
         }
@@ -301,6 +373,11 @@ impl<P: Parts> Friend<P> {
                 self.state.way = Some(way);
                 self.state.figures = figures;
                 self.state.turn = (way == Way::Turns).then_some(Turn::Host);
+            }
+            FromHost::Keeps {} => {
+                self.keeps = true;
+                self.say(&FromFriend::Keeps {});
+                self.parts.page(ToPage::Waits { seconds: WAITS_IN_GAME.as_secs() as u32 });
             }
             FromHost::Phase { now } if self.welcome => {
                 let on = !matches!(now, Phase::Waiting | Phase::Ending);
@@ -342,12 +419,19 @@ impl<P: Parts> Friend<P> {
             }
             return;
         }
+        if self.away.is_some() {
+            return self.look_away(now);
+        }
         if let Some(linked) = &self.linked {
             let name = linked.name.as_str();
             let waited = now.saturating_duration_since(self.since);
             let (text, can) = match (self.welcome, self.epoch, &linked.code) {
                 (true, ..) => (None, Vec::new()),
                 // The host's PC answered, but the page and it never met.
+                (_, Some(_), _) if waited >= GIVE_UP && self.keeps => {
+                    let text = format!("Couldn't finish connecting to {name}. Try again.");
+                    return self.go(false, true, Some(Problem { text, can: Vec::new() }));
+                }
                 (_, Some(_), _) if waited >= GIVE_UP => {
                     (Some(format!("Couldn't finish connecting to {name}. Ask for a new code.")), Vec::new())
                 }
@@ -364,7 +448,12 @@ impl<P: Parts> Friend<P> {
                 return self.over(true, Some(Problem { text, can }));
             }
             if let Some(down) = self.down.filter(|_| self.welcome) {
-                let left = WAITS.saturating_sub(now.saturating_duration_since(down));
+                let rests = self.keeps && self.watching;
+                let left = if rests { WAITS_IN_GAME } else { WAITS }.saturating_sub(now.saturating_duration_since(down));
+                if left.is_zero() && rests {
+                    let text = format!("Lost the connection to {name}.");
+                    return self.go(false, true, Some(Problem { text, can: Vec::new() }));
+                }
                 if left.is_zero() {
                     let text = format!("Lost the connection to {name}. Ask for a new code to go on.");
                     return self.over(true, Some(Problem { text, can: Vec::new() }));
@@ -389,6 +478,29 @@ impl<P: Parts> Friend<P> {
         self.show();
     }
 
+    /// What time alone changes while the session is at rest.
+    fn look_away(&mut self, now: Instant) {
+        let (Some(away), Some(linked)) = (&self.away, &self.linked) else { return };
+        let name = linked.name.as_str().to_string();
+        let gone = self.down.map(|down| now.saturating_duration_since(down));
+        if gone.is_some_and(|gone| gone >= KEPT_WITHOUT_A_LINE) {
+            let text = format!("Lost the connection to {name}. Ask for a new code to go on.");
+            return self.over(false, Some(Problem { text, can: Vec::new() }));
+        }
+        let asked = away.asks.map(|since| now.saturating_duration_since(since));
+        if gone.is_some() && asked.is_some_and(|asked| asked >= GIVE_UP) {
+            self.ask_no_more(Some(format!("{name}'s PC doesn't answer. Try again in a moment, or ask for a new code.")));
+        } else if asked.is_some_and(|asked| asked >= INVITE_LASTS) {
+            self.ask_no_more(Some(format!("{name} hasn't answered. Try again in a moment.")));
+        }
+        self.state.step = match (&self.away, self.down) {
+            (Some(Away { asks: Some(_) }), None) => Step::Asked,
+            (Some(Away { asks: Some(_) }), Some(_)) => Step::Connecting,
+            _ => Step::Away,
+        };
+        self.show();
+    }
+
     fn show(&mut self) {
         if self.shown.as_ref() != Some(&self.state) {
             self.parts.show(&self.state);
@@ -399,13 +511,18 @@ impl<P: Parts> Friend<P> {
     /// Ends the session. `mine` when this side ends it, and says so once what
     /// this player has in the game is back.
     fn over(&mut self, mine: bool, problem: Option<Problem>) {
+        self.go(mine, false, problem);
+    }
+
+    /// Ends the session, or lets it rest.
+    fn go(&mut self, mine: bool, rests: bool, problem: Option<Problem>) {
         if self.over || (self.leaving.is_some() && mine) {
             return;
         }
         let reached = mine && self.welcome && self.down.is_none();
         let away = self.trip.as_ref().is_some_and(|trip| !trip.is_home());
         let done = self.leaving.take().map(|leaving| leaving.done).unwrap_or_default();
-        self.leaving = Some(Leaving { problem, done, until: None });
+        self.leaving = Some(Leaving { rests, problem, done, until: None });
         if reached && away {
             for word in self.trip.as_mut().map(Trip::leave).unwrap_or_default() {
                 self.say(&word);
@@ -416,12 +533,19 @@ impl<P: Parts> Friend<P> {
     }
 
     fn leave(&mut self, mine: bool) {
-        let Some(Leaving { problem, done, .. }) = self.leaving.take() else { return };
-        self.over = true;
+        let Some(Leaving { rests, problem, done, .. }) = self.leaving.take() else { return };
         if let Some(trip) = &mut self.trip {
             trip.end();
             self.parts.page(trip.shown());
         }
+        if rests {
+            self.rest(problem);
+            for done in done {
+                let _ = done.send(());
+            }
+            return;
+        }
+        self.over = true;
         let say = mine && self.welcome;
         if say {
             self.say(&FromFriend::Bye {});
@@ -432,6 +556,30 @@ impl<P: Parts> Friend<P> {
         for done in done {
             let _ = done.send(());
         }
+    }
+
+    /// Nobody plays for now, and the player may ask to come back. Nothing of
+    /// the visit is left but the way to the host and the certificate.
+    fn rest(&mut self, problem: Option<Problem>) {
+        self.parts.call(Some(What::Rests));
+        self.parts.page(ToPage::Rest {});
+        self.parts.hide_window();
+        self.trip = self.trip.as_ref().map(Trip::afresh);
+        (self.duel, self.told_duel) = (Table::new(Side::Guest), None);
+        (self.welcome, self.watching, self.told_delay) = (false, false, None);
+        self.away = Some(Away { asks: None });
+        let before = std::mem::take(&mut self.state);
+        self.state = CoopState {
+            side: before.side,
+            step: Step::Away,
+            way: before.way,
+            name: before.name,
+            console: before.console,
+            title: before.title,
+            problem,
+            ..CoopState::default()
+        };
+        self.show();
     }
 }
 

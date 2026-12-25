@@ -237,6 +237,8 @@ commands.allow = [
     "coop_start_game",
     "coop_join",
     "coop_joining",
+    "coop_again",
+    "coop_not_now",
     "coop_leave",
     "coop_turn",
     "coop_card",

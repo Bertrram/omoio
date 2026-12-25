@@ -93,6 +93,10 @@ pub enum FromFriend {
     Duel { b: Bytes256 },
     /// A new invite over the open line, for the friend to host from now on.
     Swap { code: String },
+    /// This Omoio can hold a session at rest, said once the host has said
+    /// theirs can. One that doesn't know the word leaves it, and the session
+    /// ends with the line as it always did.
+    Keeps {},
     // With braces: serde takes a kind without fields and any others beside
     // it, whatever `deny_unknown_fields` says.
     Bye {},
@@ -132,6 +136,8 @@ pub enum FromHost {
     Made { ask: u32, figure: Bytes1024 },
     Duel { b: Bytes256 },
     Swap { code: String },
+    /// This Omoio can hold a session at rest.
+    Keeps {},
     Bye { why: Why },
 }
 
@@ -231,6 +237,7 @@ mod tests {
             (FromFriend::Delay { ms: 62 }, r#"{"t":"delay","ms":62}"#.to_string()),
             (FromFriend::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromFriend::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
+            (FromFriend::Keeps {}, r#"{"t":"keeps"}"#.to_string()),
             (FromFriend::Bye {}, r#"{"t":"bye"}"#.to_string()),
         ] {
             assert_eq!(serde_json::to_string(&word).unwrap(), json);
@@ -261,6 +268,7 @@ mod tests {
             (FromHost::Made { ask: 5, figure: figure() }, format!(r#"{{"t":"made","ask":5,"figure":"{b64}"}}"#)),
             (FromHost::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromHost::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
+            (FromHost::Keeps {}, r#"{"t":"keeps"}"#.to_string()),
             (FromHost::Bye { why: Why::GameEnded }, r#"{"t":"bye","why":"game-ended"}"#.to_string()),
         ] {
             assert_eq!(serde_json::to_string(&word).unwrap(), json);

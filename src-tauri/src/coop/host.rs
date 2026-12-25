@@ -18,7 +18,7 @@ use super::lender::Lend;
 use super::visitors::Job;
 use super::peer::{Said, Tries};
 use super::xbox_pad::Out;
-use super::{hold, pad_out_says, unreadable, Trouble, INVITE_LASTS, SLOW_MS, WAITS};
+use super::{hold, pad_out_says, unreadable, Trouble, INVITE_LASTS, KEPT_WITHOUT_A_LINE, SLOW_MS, WAITS, WAITS_IN_GAME};
 use crate::core::console::Console;
 use crate::core::coop::address::{NoWay, GIVE_UP};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
@@ -148,6 +148,10 @@ pub(super) trait Parts: Send {
     /// Whether anything is held on this PC's own pads.
     fn pad_held(&self) -> bool;
     fn show(&mut self, state: &CoopState);
+    /// Lets go of the friend's connection, the picture and sound and what
+    /// looks after their figures, and keeps only the way to them. The next
+    /// `connect` takes it up again.
+    fn rest(&mut self);
     /// Ends everything above. With `said`, there is a last word on its way,
     /// which gets a moment to go out.
     fn end(&mut self, said: bool);
@@ -160,6 +164,9 @@ enum Stage {
     Long(Box<Invite>, Instant),
     Replied(Box<Invite>, Box<Reply>, Instant),
     Linked(Box<Linked>),
+    /// The friend went, and may ask to come back while the game runs. Nothing
+    /// is sent to them but that it is so.
+    Away(Box<Linked>),
     Over,
 }
 
@@ -178,7 +185,10 @@ struct Linked {
     /// The way between the two PCs is open, and since when it isn't.
     up: bool,
     down: Option<Instant>,
-    /// The friend's page has said hello on this connection, and on any.
+    /// The friend's Omoio can hold a session at rest as well.
+    keeps: bool,
+    /// The friend's page has said hello on this connection, and on any since
+    /// they were let in.
     here: bool,
     ever: bool,
     /// Since when a friend who was here isn't.
@@ -290,6 +300,10 @@ impl<P: Parts> Host<P> {
             }
             Told::LetIn => self.let_in(now),
             Told::DontLetIn => match std::mem::replace(&mut self.stage, Stage::Code) {
+                stage @ Stage::Away(_) => {
+                    self.stage = stage;
+                    self.over(None, None);
+                }
                 // The code was used by whoever wrote the reply.
                 Stage::Replied(_, reply, _) => {
                     let text = format!("You didn't let {} in, and a long code works once. Make a new one to invite someone else.", reply.name.as_str());
@@ -454,7 +468,7 @@ impl<P: Parts> Host<P> {
     /// What the host is told when the game starts or stops while a code is
     /// out, which nobody can use then.
     fn without_a_friend(&self) -> Option<Problem> {
-        if matches!(&self.stage, Stage::Linked(linked) if linked.ever) {
+        if matches!(&self.stage, Stage::Linked(linked) if linked.ever || linked.keeps) || matches!(self.stage, Stage::Away(_)) {
             return None;
         }
         let what = if self.playing() { "stopped" } else { "started" };
@@ -477,9 +491,15 @@ impl<P: Parts> Host<P> {
     fn let_in(&mut self, now: Instant) {
         match std::mem::replace(&mut self.stage, Stage::Code) {
             Stage::Replied(invite, reply, _) => self.link(&invite, &reply, now),
+            Stage::Away(mut linked) if self.state.step == Step::Asked && linked.up => {
+                (linked.ever, linked.since, linked.tries) = (false, now, Tries::default());
+                (self.state.step, self.state.problem) = (Step::Connecting, None);
+                self.stage = Stage::Linked(linked);
+                self.connect(now);
+            }
             stage => {
                 self.stage = stage;
-                if self.state.step == Step::Asked {
+                if self.state.step == Step::Asked && !matches!(self.stage, Stage::Away(_)) {
                     self.state.step = Step::Connecting;
                     self.parts.press(Press::LetIn);
                 }
@@ -508,6 +528,7 @@ impl<P: Parts> Host<P> {
             tries: Tries::default(),
             up: false,
             down: None,
+            keeps: false,
             here: false,
             ever: false,
             gone: None,
@@ -519,6 +540,9 @@ impl<P: Parts> Host<P> {
     }
 
     fn heard(&mut self, heard: Heard, now: Instant) {
+        if matches!(self.stage, Stage::Away(_)) {
+            return self.heard_away(heard, now);
+        }
         let Stage::Linked(linked) = &mut self.stage else { return };
         match heard {
             Heard::Up { .. } => {
@@ -538,8 +562,78 @@ impl<P: Parts> Host<P> {
                 self.parts.send(setting, linked.rate.total_kbps());
             }
             Heard::Bye => self.left(),
+            // On its way since before they were let in again.
+            Heard::Rests | Heard::Again if !linked.ever => {}
+            Heard::Rests | Heard::Again if linked.keeps && matches!(self.game, Game::On { .. }) => {
+                let went = if self.state.step == Step::Waiting { "is gone" } else { "left" };
+                let text = format!("{} {went}. The game goes on.", linked.name);
+                self.rest(text, now);
+            }
+            Heard::Rests | Heard::Again => self.left(),
+            Heard::Packet(_) | Heard::Setup { .. } => {}
+        }
+    }
+
+    fn heard_away(&mut self, heard: Heard, now: Instant) {
+        let Stage::Away(linked) = &mut self.stage else { return };
+        match heard {
+            Heard::Up { .. } => (linked.up, linked.down) = (true, None),
+            Heard::Down => {
+                (linked.up, linked.down) = (false, Some(now));
+                self.state.step = Step::Away;
+            }
+            Heard::Again if linked.up => (self.state.step, self.state.problem) = (Step::Asked, None),
+            // They don't ask any more.
+            Heard::Rests => self.state.step = Step::Away,
+            Heard::Bye => {
+                let text = format!("{} left. The game goes on.", linked.name);
+                self.over(None, Some(Problem { text, can: vec![Can::Again] }));
+            }
             _ => {}
         }
+    }
+
+    /// Nobody plays with the host for now, and the friend may ask to come
+    /// back. All they brought and all that was lent goes, and a duel with it.
+    fn rest(&mut self, text: String, now: Instant) {
+        let mut linked = match std::mem::replace(&mut self.stage, Stage::Code) {
+            Stage::Linked(linked) => linked,
+            stage => {
+                self.stage = stage;
+                return;
+            }
+        };
+        self.pad.hush(true);
+        hold(&self.turns).pass(Turn::Host);
+        if std::mem::take(&mut self.brought) {
+            self.parts.figures(&linked.name, Job::End { stopping: false, hears: false });
+        }
+        if self.lent || self.kept {
+            self.parts.lend(&linked.name, Lend::Off { over: true });
+        }
+        (self.lent, self.kept, self.placing, self.lend_said) = (false, false, None, None);
+        self.duel = Table::new(Side::Host);
+        self.captured = None;
+        self.parts.rest();
+        if !linked.up {
+            linked.down.get_or_insert(now);
+        }
+        (linked.here, linked.ever, linked.gone) = (false, false, None);
+        (linked.told_phase, linked.told_turn, linked.asked, linked.slow) = (None, None, None, false);
+        self.state = CoopState {
+            step: Step::Away,
+            turn: None,
+            asked: false,
+            duel: None,
+            line: None,
+            delay_ms: None,
+            friend_pad: false,
+            host_pad: false,
+            seconds_left: None,
+            problem: Some(Problem { text, can: Vec::new() }),
+            ..self.state.clone()
+        };
+        self.stage = Stage::Away(linked);
     }
 
     /// Makes a connection, or one more, over a way that is open.
@@ -551,6 +645,10 @@ impl<P: Parts> Host<P> {
             } else {
                 format!("The PC that answered isn't {}'s, so Omoio sent it nothing. Try again with a new code.", linked.name)
             };
+            if linked.ever && linked.keeps && matches!(self.game, Game::On { .. }) {
+                let text = format!("The connection to {} broke off again and again. The game goes on.", linked.name);
+                return self.rest(text, now);
+            }
             return self.over(None, Some(Problem { text, can: vec![Can::Again] }));
         }
         linked.epoch = linked.epoch.wrapping_add(1);
@@ -627,6 +725,7 @@ impl<P: Parts> Host<P> {
                     title: about.title.clone(),
                 });
                 self.parts.say(&FromHost::Plays { way: about.way, figures: about.figures });
+                self.parts.say(&FromHost::Keeps {});
                 // The friend is told what the host has on, before bringing any.
                 if about.figures || self.brought {
                     let name = linked.name.clone();
@@ -638,6 +737,7 @@ impl<P: Parts> Host<P> {
                 }
             }
             FromFriend::Bye {} => self.left(),
+            FromFriend::Keeps {} => linked.keeps = true,
             _ if !linked.here => {}
             FromFriend::AskTurn {} => {
                 let may = linked.asked.is_none_or(|asked| now.saturating_duration_since(asked) >= ASKS_AGAIN);
@@ -723,6 +823,10 @@ impl<P: Parts> Host<P> {
         }
         match &self.stage {
             Stage::Over => return,
+            Stage::Away(_) if !self.playing() => return self.over(None, None),
+            Stage::Away(linked) if linked.down.is_some_and(|down| now.saturating_duration_since(down) >= KEPT_WITHOUT_A_LINE) => {
+                return self.over(None, None);
+            }
             Stage::Long(_, until) | Stage::Replied(_, _, until) if now >= *until => {
                 let text = "That code was for 10 minutes, and they are up. Make a new one.".into();
                 return self.over(None, Some(Problem { text, can: vec![Can::Long, Can::Code] }));
@@ -732,7 +836,9 @@ impl<P: Parts> Host<P> {
                 if matches!(self.stage, Stage::Over) || self.ending.is_some() {
                     return;
                 }
-                self.look_at_duel(now);
+                if matches!(self.stage, Stage::Linked(_)) {
+                    self.look_at_duel(now);
+                }
             }
             _ => {}
         }
@@ -754,16 +860,24 @@ impl<P: Parts> Host<P> {
             } else {
                 Problem { text: format!("{}'s Omoio didn't finish connecting. Try again with a new code.", linked.name), can: vec![Can::Again] }
             };
+            if linked.keeps && playing {
+                let text = format!("{}'s Omoio didn't finish connecting. The game goes on.", linked.name);
+                return self.rest(text, now);
+            }
             return self.over(None, Some(why));
         }
         // A line that is silent for long is gone, though the connection over
         // it may still be good when it is back.
         let gone = if linked.ever { linked.gone.or(linked.down) } else { None };
         if let Some(gone) = gone {
-            let left = WAITS.saturating_sub(now.saturating_duration_since(gone));
+            let waits = if linked.keeps && playing { WAITS_IN_GAME } else { WAITS };
+            let left = waits.saturating_sub(now.saturating_duration_since(gone));
             if left.is_zero() {
                 let name = &linked.name;
                 let text = if playing { format!("{name} is gone. The game goes on.") } else { format!("{name} is gone.") };
+                if linked.keeps && playing {
+                    return self.rest(text, now);
+                }
                 return self.over(None, Some(Problem { text, can: vec![Can::Again] }));
             }
             self.state.seconds_left = Some(seconds(left));

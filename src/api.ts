@@ -2698,6 +2698,16 @@ export function coopJoin(code: string): Promise<void> {
   return invoke("coop_join", { code });
 }
 
+/// Asks to come back into the game this player left, without a code.
+export function coopAgain(): Promise<void> {
+  return invoke("coop_again");
+}
+
+/// Stops asking.
+export function coopNotNow(): Promise<void> {
+  return invoke("coop_not_now");
+}
+
 export function coopLeave(): Promise<void> {
   return invoke("coop_leave");
 }

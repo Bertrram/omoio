@@ -135,6 +135,14 @@ const INVITE_LASTS: Duration = Duration::from_secs(600);
 /// How long a friend who is gone is waited for.
 const WAITS: Duration = Duration::from_secs(60);
 
+/// The same in a running game, when both Omoios can hold a session at rest.
+/// Until then the friend is back without being let in again. After it someone
+/// else may sit at that PC, so the host is asked.
+const WAITS_IN_GAME: Duration = Duration::from_secs(300);
+
+/// How long a session at rest is kept without a line to the other PC.
+const KEPT_WITHOUT_A_LINE: Duration = Duration::from_secs(3600);
+
 /// From a press to the picture that shows it, over this many milliseconds the
 /// line is called slow.
 const SLOW_MS: u32 = 100;
@@ -391,8 +399,16 @@ fn state(app: &AppHandle) -> CoopState {
     hold(&app.state::<Coop>().state).1.clone()
 }
 
-/// Whether a session is on or on its way, on either side.
+/// Whether a session is on or on its way, on either side. One this player has
+/// left for now keeps them from nothing.
 pub fn is_on(app: &AppHandle) -> bool {
+    let now = state(app);
+    now.step != Step::Idle && !(now.step == Step::Away && now.side == Some(Who::Friend))
+}
+
+/// Whether there is anything to end as Omoio closes: a session at rest has a
+/// window too, out of sight, which would keep Omoio open.
+pub fn has_to_end(app: &AppHandle) -> bool {
     state(app).step != Step::Idle
 }
 
@@ -752,9 +768,18 @@ pub fn leaves_before_closing(app: &AppHandle) -> bool {
     true
 }
 
-/// Leaves the friend's game, or a window that still says why it ended.
+/// Leaves the friend's game, or a window that still says why it ended. The
+/// session rests when the player may come back into it, and the window then
+/// only hides.
 fn leave(app: &AppHandle) {
     if state(app).side != Some(Who::Host) {
+        let (done, left) = channel();
+        if hold(&app.state::<Coop>().on).tell_friend(friend::Told::Leave(done)).is_ok() {
+            let _ = left.recv_timeout(ENDS_IN);
+            if state(app).step == Step::Away {
+                return;
+            }
+        }
         end(app, Why::Removed);
     }
     friend::close_window(app);
