@@ -651,7 +651,7 @@ pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -
             .find(|(said, _)| log.contains(said))
             .map(|&(_, line)| line)
             .or(crashed.then_some("Dolphin crashed as the game started. The Logs page has the details."))
-            .or(log.contains(DOLPHIN_BOOTING).then_some(DOLPHIN_STOPPED)),
+            .or(dolphin_got_no_further(log).then_some(DOLPHIN_STOPPED)),
         Console::WiiU | Console::N3ds => None,
     }
 }
@@ -703,13 +703,35 @@ const DOLPHIN_BOOTING: &str = "Booting from disc: ";
 const DOLPHIN_STOPPED: &str =
     "Dolphin stopped before the game started. The disc image may be damaged or incomplete. Copy the disc again, then import it.";
 
+/// What Dolphin can still log after a start that failed: what its disc
+/// reader found wrong, the pads it finds again as the game's window goes
+/// (`MainWindow::HideRenderWidget`), its picture let go (D3DBase.cpp line
+/// 164) and its settings saved (ConfigManager.cpp line 87).
+const AFTER_A_FAILED_START: [&str; 4] =
+    ["[DIO]: ", "[CI]: ", "Successfully released all device references!", "Saving settings to "];
+
+/// Whether Dolphin's log stops at `DOLPHIN_BOOTING`. A game that did start
+/// soon has lines of its own there, the shaders it draws with and the online
+/// files a Wii game asks for: all seven Wii sessions looked at had one within
+/// four seconds. A player who closed such a game at once isn't told that
+/// its disc image is damaged.
+fn dolphin_got_no_further(log: &str) -> bool {
+    log.rsplit_once(DOLPHIN_BOOTING).is_some_and(|(_, after)| {
+        after
+            .lines()
+            .skip(1)
+            .filter(|line| [" N[", " W[", " E["].iter().any(|level| line.contains(level)))
+            .all(|line| AFTER_A_FAILED_START.iter().any(|said| line.contains(said)))
+    })
+}
+
 /// A read the disc image couldn't give (Core/HW/DVD/DVDThread.cpp line 275,
 /// Dolphin 2609a), as in one cut short. A warning too, so the player saw
-/// only a game that stood still. A whole image never has one: Dolphin as it
-/// ships would stop every game with it.
+/// only a game that stood still. A drive that was away for a moment gives the
+/// same line, so the player is told what may be wrong, not what is.
 const DOLPHIN_UNREAD: &str = "The disc could not be read (at ";
 const DISC_UNREAD: &str =
-    "Dolphin couldn't read all of this game's disc image. If its drive is connected, the file is damaged or incomplete. Copy the disc again, then import it.";
+    "Dolphin couldn't read all of this game's disc image. If its drive is connected, the file may be damaged or incomplete. Copy the disc again, then import it.";
 /// How long a session may have been for `DISC_UNREAD` to be said of it:
 /// room for a player to wait at a black screen before they stop the game.
 /// The Logs page shows Dolphin's own line after a longer one. Omoio's own
@@ -1110,6 +1132,14 @@ mod tests {
         // A disc whose game partition can't be read: Dolphin says no more.
         assert_eq!(wii(booting, false), Some(DOLPHIN_STOPPED));
         assert_eq!(early_end(Console::GameCube, booting, false, false), Some(DOLPHIN_STOPPED));
+        // What Dolphin may still log as it lets go of a start that failed.
+        let let_go = format!(
+            "{booting}00:02:000 DiscIO\\VolumeWii.cpp:98 E[DIO]: Invalid TMD size\n\
+00:02:100 VideoBackends\\D3D\\D3DBase.cpp:164 N[Video]: Successfully released all device references!\n\
+00:02:200 ControllerInterface.cpp:273 N[CI]: Added device: DInput/0/Keyboard Mouse\n\
+00:02:300 Core\\ConfigManager.cpp:87 N[BOOT]: Saving settings to D:/User/Config/Dolphin.ini\n"
+        );
+        assert_eq!(wii(&let_go, false), Some(DOLPHIN_STOPPED));
         assert!(wii(booting, true).is_some_and(|line| line.starts_with("Dolphin crashed")));
         assert!(wii(
             "00:00:300 Core\\Boot\\Boot.cpp:269 W[MASTER]: Warning: \"D:/Games/game.iso\" is an invalid GCM/ISO file, or is not a GC/Wii ISO.",
@@ -1122,6 +1152,18 @@ mod tests {
         assert!(wii(no_picture, false).is_some_and(|line| line.contains("graphics driver")));
         assert_eq!(wii("00:00:100 N[CI]: Added device: XInput/0/Gamepad", false), None);
         assert_eq!(early_end(Console::N3ds, booting, true, false), None);
+    }
+
+    #[test]
+    fn a_wii_game_that_started_and_was_closed_at_once_isnt_called_damaged() {
+        // As a whole disc's sessions log it, with the paths shortened.
+        let booting = "33:02:243 Core\\Boot\\Boot.cpp:529 N[BOOT]: Booting from disc: D:/Games/game.wbfs\n";
+        let drew = "33:03:527 VideoBackends\\D3DCommon\\Shader.cpp:290 W[Video]: ps_5_0 compilation succeeded with warnings:\n";
+        let online = "33:05:199 Core\\IOS\\Network\\SSL.cpp:168 W[MASTER]: Warning: IOS: Could not read a file required for SSL services\n";
+        let closed = "33:09:000 VideoBackends\\D3D\\D3DBase.cpp:164 N[Video]: Successfully released all device references!\n";
+        for ran in [drew, online] {
+            assert_eq!(early_end(Console::Wii, &format!("{booting}{ran}{closed}"), false, false), None);
+        }
     }
 
     #[test]
