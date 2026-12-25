@@ -89,6 +89,15 @@ button {
 .link-btn.armed {
   color: var(--bad-text);
 }
+/* Easier to hit than its words are tall. */
+.link-btn {
+  position: relative;
+}
+.link-btn::after {
+  content: "";
+  position: absolute;
+  inset: -5px -4px;
+}
 @media (hover: hover) and (pointer: fine) {
   .btn:hover,
   .small-btn:hover {

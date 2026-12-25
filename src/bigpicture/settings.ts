@@ -696,7 +696,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       for (const option of options) {
         if (option.group !== group) {
           group = option.group;
-          list.append(heading(GROUP_TITLES[group] ?? group));
+          list.append(heading(GROUP_TITLES[group] ?? said(group)));
         }
         const value = known.chosen[option.key];
         const why = known.reasons[option.key];
@@ -879,7 +879,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       }
       const kinds = [...new Set(packs.map((pack) => pack.kind))];
       for (const kind of kinds) {
-        if (kinds.length > 1) list.append(heading(kind));
+        if (kinds.length > 1) list.append(heading(said(kind)));
         for (const pack of packs.filter((each) => each.kind === kind)) {
           if (!pack.applies) {
             const line = row(`pack:${pack.id}`, pack.name, t("Other version"), undefined, pack.needs ? said(pack.needs) : undefined);

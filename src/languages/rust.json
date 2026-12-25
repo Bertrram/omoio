@@ -17,6 +17,7 @@
   "Add PS3 firmware first, then you can play.": {},
   "Add a RAWG key first.": {},
   "Add {1} to your library, then press Look again.": {},
+  "Add-ons added": {},
   "After the others": {},
   "After {name}": {
     "as": "run"
@@ -1117,6 +1118,7 @@
   "Unplayable": {},
   "Unplug it and plug it in again": {},
   "Update Omoio to use short codes, or use a long code.": {},
+  "Update added": {},
   "Use Original": {},
   "Use a long code instead.": {},
   "Use at least one letter from A to Z or a number in the name.": {},
