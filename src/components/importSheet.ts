@@ -165,7 +165,9 @@ function sheet(dropped?: string[]): void {
       progress.stage === "identifying"
         ? "Reading the game…"
         : progress.stage === "copying"
-          ? `Copying… ${fileSize(progress.bytes)} of ${fileSize(progress.total)}`
+          ? progress.bytes > 0
+            ? `Copying… ${fileSize(progress.bytes)} of ${fileSize(progress.total)}`
+            : "Copying…"
           : `Unpacking… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
     sheet.innerHTML = `
       <div class="sheet-h">Importing${counter ? ` ${counter}` : ""}</div>
