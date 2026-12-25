@@ -3,8 +3,7 @@
 //! Omoio's folder, where it keeps everything of its own beside itself.
 
 use super::release;
-use crate::backends::processes;
-use crate::backends::{not_unpacked, not_written, Temporary};
+use crate::backends::{not_unpacked, not_written, processes, Temporary};
 use crate::core::types::Progress;
 use crate::net::{answer, or_cancelled, stopped};
 use futures_util::StreamExt;

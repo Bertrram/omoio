@@ -644,19 +644,10 @@ fn stand_in(players: &[Player], plugged: &[Pad], usable: &dyn Fn(&Player) -> boo
 
 /// The players for a game only player 1 can play (`GAMEPAD_ONLY`). With
 /// player 1's pad not plugged in, the first of the others whose pad is gives
-/// it to them. An Xbox pad is not always in the first slot, and in a game
-/// with every player it plays as whoever has its slot, but here the game
-/// would hear nobody. Only Cemu's files change, as in `stand_in`.
+/// it to them, however many are plugged in: in a game with every player each
+/// plays as whoever has it, but here the game would hear nobody. Only Cemu's files change, as in `stand_in`.
 pub fn only_player_one(players: &[Player], plugged: &[Pad]) -> Vec<Player> {
-    let mut players = players.to_vec();
-    let is_in = |player: &Player| plugged.iter().any(|pad| pad.device == player.pad.device);
-    let Some(first) = players.first().filter(|first| first.pad.waits_to_be_plugged_in() && !is_in(first)).cloned() else {
-        return players;
-    };
-    if let Some(pad) = players.iter().find(|player| is_in(player)).map(|player| player.pad.clone()) {
-        pad_layout::give(&mut players, 0, Player { pad, ..first });
-    }
-    players
+    pad_layout::player_one_first(players, plugged, plugged)
 }
 
 /// Why player 1 would have no pad in Cemu with these `players`, after

@@ -1434,6 +1434,14 @@ impl super::EmulatorBackend for Cemu {
         exe_path(app)
     }
 
+    /// Only for a Cemu an Omoio before this one left running, whose save may
+    /// be half written: Cemu shuts its game down as its window is closed
+    /// (`MainWindow::OnClose`, src/gui/MainWindow.cpp, v2.6). Stop still ends
+    /// Cemu at once, so `closes_when_asked` stays as it is.
+    fn ask_to_close(&self, pid: u32) -> bool {
+        portal::ask_to_close(pid)
+    }
+
     fn features(&self) -> Features {
         // Starting games, the Skylanders portal through Cemu's own window
         // or the portal server of the build made for Omoio (portal.rs),
@@ -1889,6 +1897,19 @@ impl super::EmulatorBackend for Cemu {
         players: &[crate::core::pad_layout::Player],
     ) -> Result<(), String> {
         controllers::write(app, title_id, players)
+    }
+
+    /// Cemu is told of an XInput slot whether or not a pad is in it
+    /// (`controllers::seat_in`), but only of player 1's in a game only they
+    /// can play.
+    fn hears_later(
+        &self,
+        app: &AppHandle,
+        title_id: &str,
+        players: &[crate::core::pad_layout::Player],
+    ) -> Vec<crate::core::pad_layout::Pad> {
+        let alone = crate::commands::game_and_emulator(app, title_id).is_ok_and(|(_, game)| gamepad_only(app, &game));
+        crate::core::pad_layout::xinput_pads(if alone { players.get(..1).unwrap_or_default() } else { players })
     }
 
     fn write_layout_to_start(

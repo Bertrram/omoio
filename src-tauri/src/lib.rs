@@ -121,9 +121,13 @@ pub fn run() {
                 // Its session is written here and now: Omoio ends right
                 // after. A close asked for over a game was seen to above.
                 WindowEvent::Destroyed if window.label() == "main" => {
-                    coop::close(app);
-                    session::end_game(app);
-                    session::finish_keeping();
+                    session::end_with_omoio(app);
+                }
+                WindowEvent::CloseRequested { api, .. }
+                    if window.label() == coop::VISIT && coop::leaves_before_closing(app) =>
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
                 }
                 WindowEvent::Destroyed if window.label() == coop::VISIT => coop::visit_closed(app),
                 // Omoio's window came to the front, as Alt+Tab back to Omoio
@@ -416,7 +420,19 @@ pub fn run() {
             commands::pads_connected,
             pad_battery::pad_batteries,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
+        .map(|app| {
+            app.run(|app, event| {
+                // Windows shutting down, restarting or signing out closes no
+                // window first: this is all that comes, with about five
+                // seconds for it (`WM_ENDSESSION`, tao 0.35.3,
+                // platform_impl/windows/event_loop.rs). Any other end has
+                // seen to the game already, and then this finds none.
+                if let tauri::RunEvent::Exit = event {
+                    session::end_with_omoio(app);
+                }
+            })
+        })
         .unwrap_or_else(|e| {
             omoio_log::line(&format!("Omoio couldn't start: {e}"));
             omoio_log::couldnt_open();

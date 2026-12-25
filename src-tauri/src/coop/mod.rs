@@ -538,10 +538,10 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
         return Err(VISITING.into());
     }
     let coop = app.state::<Coop>();
-    let ready = state(app).step == Step::Ready;
+    let step = state(app).step;
     {
         let mut on = hold(&coop.on);
-        let sitting = on.host.as_ref().filter(|host| ready && host.title_id == game.title_id).map(|host| host.place.clone());
+        let sitting = on.host.as_ref().filter(|host| sits_in(step, &host.title_id, &game.title_id)).map(|host| host.place.clone());
         if let Some(place) = sitting {
             on.seat = Some(Seated::new(&game.title_id, place));
             on.game(Now::Starting);
@@ -649,11 +649,17 @@ fn tries_a_pad(app: &AppHandle) -> bool {
 
 /// Whether a friend who is ready takes turns in this game.
 pub fn takes_turns(app: &AppHandle, title_id: &str) -> bool {
-    state(app).step == Step::Ready
-        && hold(&app.state::<Coop>().on)
-            .host
-            .as_ref()
-            .is_some_and(|host| host.title_id == title_id && host.place.way == Way::Turns)
+    let step = state(app).step;
+    hold(&app.state::<Coop>().on)
+        .host
+        .as_ref()
+        .is_some_and(|host| sits_in(step, &host.title_id, title_id) && host.place.way == Way::Turns)
+}
+
+/// Whether the friend invited to `hosted` gets a place in `game` as it
+/// starts. One whose line is gone keeps theirs while they are waited for.
+fn sits_in(step: Step, hosted: &str, game: &str) -> bool {
+    matches!(step, Step::Ready | Step::Waiting) && hosted == game
 }
 
 /// The game's window is there, so its picture can be sent.
@@ -730,6 +736,22 @@ pub fn visit_closed(app: &AppHandle) {
     std::thread::spawn(move || leave(&app));
 }
 
+/// Whether the friend's window has to stay a moment after the player closes
+/// it: the line to the host is in it, and what the player brought comes home
+/// over it. It goes by itself then. The session is left off this thread, the
+/// window's own.
+pub fn leaves_before_closing(app: &AppHandle) -> bool {
+    if state(app).side != Some(Who::Friend) || !is_on(app) {
+        return false;
+    }
+    // Closed twice, it is on its way.
+    if hold(&app.state::<Coop>().on).friend.is_some() {
+        let app = app.clone();
+        std::thread::spawn(move || leave(&app));
+    }
+    true
+}
+
 /// Leaves the friend's game, or a window that still says why it ended.
 fn leave(app: &AppHandle) {
     if state(app).side != Some(Who::Host) {
@@ -751,6 +773,16 @@ fn page_opened(app: &AppHandle, page: Channel<ToPage>) {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn a_friend_whose_line_is_gone_keeps_their_place_in_the_game() {
+        assert!(sits_in(Step::Ready, "BLES01234", "BLES01234"));
+        assert!(sits_in(Step::Waiting, "BLES01234", "BLES01234"));
+        assert!(!sits_in(Step::Waiting, "BLES01234", "SSPP52"));
+        for step in [Step::Inviting, Step::Asked, Step::Connecting, Step::Playing, Step::Ending] {
+            assert!(!sits_in(step, "BLES01234", "BLES01234"));
+        }
+    }
 
     #[test]
     fn work_that_hangs_is_waited_for_only_so_long() {

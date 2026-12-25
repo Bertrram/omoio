@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_F11;
 
 /// Where the game picture sits inside our window: across the whole of it,
 /// below the bar at the top, which keeps showing what is running and the way
@@ -350,7 +351,8 @@ impl Session {
             .lock()
             .unwrap()
             .as_ref()
-            .filter(|r| r.pid == pid)
+            // As `Ended::uncounted` has it, none before the window came.
+            .filter(|r| r.pid == pid && r.seen)
             .map(|r| (r.playing.title_id.clone(), r.seconds(), r.counted))
         else {
             return;
@@ -430,6 +432,19 @@ pub fn end_game(app: &AppHandle) {
         session.stop_and_wait(pid);
         close_off(app, pid);
     }
+}
+
+/// Ends the running game, if there is one, as Omoio ends, and keeps what is
+/// to be kept of it. The play time first, since Windows may not wait for the
+/// rest.
+pub fn end_with_omoio(app: &AppHandle) {
+    let session = app.state::<Session>();
+    if let Some(pid) = session.pid() {
+        session.count_play(app, pid);
+    }
+    crate::coop::close(app);
+    end_game(app);
+    finish_keeping();
 }
 
 /// Waits until the last session's play time and log are kept, and the copy
@@ -596,7 +611,8 @@ pub fn watch(app: AppHandle, pid: u32) {
         // The key state is remembered until read, so clear anything left over
         // from before the game started. Otherwise an F11 pressed elsewhere
         // minutes ago throws the game to fullscreen the moment it appears.
-        overlay::fullscreen_key_pressed();
+        let mut f11 = false;
+        crate::portal_menu::menu_key_pressed(VK_F11, &mut f11);
 
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
@@ -622,7 +638,7 @@ pub fn watch(app: AppHandle, pid: u32) {
             // going to act on it, so a press meant for another window is
             // consumed rather than saved up for later. Big Picture always
             // fills the screen, so there it changes nothing.
-            let pressed = overlay::fullscreen_key_pressed();
+            let pressed = crate::portal_menu::menu_key_pressed(VK_F11, &mut f11);
             if let (true, Some(game)) = (pressed, session.window()) {
                 if !crate::big_picture::is_on() && overlay::ours_has_focus(game, host) {
                     let now = !session.is_fullscreen();
@@ -645,6 +661,9 @@ pub fn watch(app: AppHandle, pid: u32) {
                 if found.is_some() && !seen {
                     seen = true;
                     session.saw_window();
+                    if let Some(playing) = session.playing() {
+                        crate::auto_saves::playing(&app, &playing.title_id);
+                    }
                 }
                 if let (Look::Take, Some(game)) = (&come_to, found) {
                     take_window(&app, &session, game, host, pid);

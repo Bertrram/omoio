@@ -467,7 +467,7 @@ fn cost(seconds: u64, soft: bool) {
     let setting = Arc::new(Mutex::new(Setting { video_kbps: 10_000, k: 10, height: 720 }));
     let out = Arc::new(Nowhere::default());
     let picture = picture_by(encoders(soft), game.window, game.child.id(), setting, out.clone());
-    let sound = sound(game.child.id(), out.clone());
+    let sound = sound(game.child.id(), out.clone(), || ());
     for why in [picture.as_ref().err(), sound.as_ref().err()].into_iter().flatten() {
         println!("{}", why.says());
     }

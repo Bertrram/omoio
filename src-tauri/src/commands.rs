@@ -1173,7 +1173,12 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning>
         .find(|g| g.title_id == title_id)
         .cloned()?;
     let backend = crate::backends::for_console(game.console)?;
-    with_left_open(left_open(&app, backend).then(|| backend.name()), other_warning(&app, backend, &game))
+    let left = if left_open(&app, backend) {
+        Some(backend)
+    } else {
+        crate::backends::game_left_open(&app, backend, app.state::<Session>().pid())
+    };
+    with_left_open(left.map(|left| left.name()), other_warning(&app, backend, &game))
 }
 
 /// How long an emulator has to have been open to count as left behind.
@@ -1284,11 +1289,12 @@ pub fn finish_moving_saves(app: &AppHandle) {
         // Why not is in Omoio's log, and it is tried again before a game
         // starts.
         let saves = app.clone();
-        let _ = move_saves(app, move || {
+        let _ = move_saves(app.clone(), move || {
             crate::saves::tidy(&saves);
             Ok(())
         })
         .await;
+        crate::auto_saves::take_missed(&app);
     });
 }
 
@@ -1352,6 +1358,10 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
     // An install may have begun while this start waited, and this would end it.
     app.state::<InstallState>().can_start(backend)?;
     crate::backends::end_left_open(&app, backend)?;
+    if let Some(other) = crate::backends::game_left_open(&app, backend, None) {
+        crate::backends::end_left_open(&app, other)?;
+    }
+    crate::auto_saves::recall(&app);
     // Its saves are copied now, before this game can write to them: the
     // thread that would is waiting for this turn to end.
     if crate::auto_saves::owed() {

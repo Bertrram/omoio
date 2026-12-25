@@ -238,12 +238,13 @@ fn only_a_whole_figure_that_is_nobodys_loan_is_let_in() {
 
     one.put(5, &good);
     assert_eq!(one.answer(), Ok(1));
-    one.visitors.put(6, trip(6), good.clone(), one.now + Duration::from_millis(900));
+    one.visitors.put(6, trip(6), good.clone(), one.now + Duration::from_millis(200));
     assert_eq!(one.answer(), Err(Why::TooFast));
-    for (ask, slot) in [(7, 2), (8, 3)] {
-        one.put(ask, &good);
-        assert_eq!(one.answer(), Ok(slot));
-    }
+    one.wait(400);
+    one.visitors.put(7, trip(7), good.clone(), one.now);
+    assert_eq!(one.answer(), Ok(2), "two on the way together");
+    one.put(8, &good);
+    assert_eq!(one.answer(), Ok(3));
     one.put(9, &good);
     assert_eq!(one.answer(), Err(Why::PortalFull));
     assert_eq!(one.files().len(), 3);

@@ -390,6 +390,14 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// The pads of these `players`, given to the game `title_id` as it
+    /// starts, that play in it as soon as they are switched on, though they
+    /// weren't then. A pad left out only has the player told to start the
+    /// game again (`pads::plugged_since_start`).
+    fn hears_later(&self, _app: &AppHandle, _title_id: &str, _players: &[Player]) -> Vec<Pad> {
+        Vec::new()
+    }
+
     /// Why a player's pad, plugged in, isn't reaching the game started for
     /// `title_id`, from what the emulator logged as it set its pads up,
     /// worded for the person playing. Asked once, a few seconds after the
@@ -832,13 +840,38 @@ pub fn close(backend: &dyn EmulatorBackend, pid: u32) -> bool {
 /// write over each other's saves, one on its way out writes its settings over
 /// those of the next game, and RPCS3 and its "Fatal Error" window let no
 /// second one start. The player has said yes to one left behind
-/// (`commands::launch_warning`). Each is asked first, as Omoio's Stop asks.
+/// (`commands::launch_warning`).
 pub fn end_left_open(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<(), String> {
-    if processes::end_all(&backend.exe(app)?, &|pid| close(backend, pid)) {
+    if end_copies(backend, &backend.exe(app)?) {
         return Ok(());
     }
     let name = backend.name();
     Err(format!("{name} is still open and couldn't be closed. End it in Windows' Task Manager, then press Play again."))
+}
+
+/// Each copy is asked to close first, where it can be (`ask_to_close`), so it
+/// writes out what it holds, and ended if it doesn't. Says whether all are
+/// gone.
+fn end_copies(backend: &dyn EmulatorBackend, exe: &Path) -> bool {
+    processes::end_all(exe, &|pid| close_within(pid, &|| backend.ask_to_close(pid), ASK_AGAIN, GIVE_UP))
+}
+
+/// Another console's emulator with a game in it that isn't `known`: one an
+/// Omoio that crashed left running, which would play on with its sound
+/// beside the game about to start. Without a game in it the player may have
+/// opened it for something else, and one busy making a copy for the figures'
+/// pictures is at work for Omoio.
+pub fn game_left_open(app: &AppHandle, starting: &dyn EmulatorBackend, known: Option<u32>) -> Option<&'static dyn EmulatorBackend> {
+    let copying = crate::figure_pictures::copying();
+    all().iter().copied().find(|backend| {
+        backend.name() != starting.name()
+            && copying != Some(backend.name())
+            && backend.exe(app).is_ok_and(|exe| {
+                processes::copies(&exe).1.iter().map(|pid| pid.as_u32()).any(|pid| {
+                    Some(pid) != known && rpcs3::overlay::find_window(pid, &|title| backend.is_game_window(title)).is_some()
+                })
+            })
+    })
 }
 
 fn close_within(pid: u32, ask: &dyn Fn() -> bool, ask_again: Duration, give_up: Duration) -> bool {
@@ -1442,6 +1475,26 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    /// Ping under a name of its own, as the Cemu of an Omoio that crashed.
+    #[test]
+    fn a_cemu_left_running_is_ended() {
+        let dir = std::env::temp_dir().join(format!("omoio-left-running-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Cemu.exe");
+        std::fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("PING.EXE"), &exe).unwrap();
+        let mut left = std::process::Command::new(&exe)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(processes::running(&exe));
+        let ended = end_copies(&cemu::Cemu, &exe) && !processes::running(&exe);
+        let _ = left.kill();
+        left.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(ended);
     }
 
     #[test]

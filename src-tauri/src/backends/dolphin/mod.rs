@@ -689,6 +689,12 @@ impl super::EmulatorBackend for Dolphin {
         controllers::write(app, self.console, scope, players, remote(app, title_id))
     }
 
+    /// Only player 1's remote is on whether or not their pad is
+    /// (`controllers::write`).
+    fn hears_later(&self, _app: &AppHandle, _title_id: &str, players: &[Player]) -> Vec<Pad> {
+        crate::core::pad_layout::xinput_pads(players.get(..1).unwrap_or_default())
+    }
+
     fn missing_first_player(&self, _app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
         controllers::missing_first_player(players, connected)
     }

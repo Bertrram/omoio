@@ -115,13 +115,15 @@ const SECOND_MENU_KEY: VIRTUAL_KEY = VK_TAB;
 /// the note. The note isn't relied on alone, since another program asking
 /// can take it (`GetAsyncKeyState`, Microsoft's documentation, Remarks). Once
 /// the key has been seen down, nothing counts again until it has been seen
-/// up, so holding it never opens and closes the menu over and over.
+/// up, so holding it never opens and closes the menu over and over. F11 is
+/// read the same way (`session::watch`), every 400 ms, where most taps are
+/// only in the note.
 fn key_went_down(was: bool, down: bool, tapped: bool) -> bool {
     !was && (down || tapped)
 }
 
 /// Reads `key`, remembering in `was` whether it was down.
-fn menu_key_pressed(key: VIRTUAL_KEY, was: &mut bool) -> bool {
+pub(crate) fn menu_key_pressed(key: VIRTUAL_KEY, was: &mut bool) -> bool {
     let state = unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16;
     let down = state & 0x8000 != 0;
     let pressed = key_went_down(*was, down, state & 0x0001 != 0);
@@ -1461,6 +1463,46 @@ enum Front {
     Other,
 }
 
+/// How long another program has the front before the menu makes room for it.
+/// Game Bar and the like have it for a moment only.
+const MAKE_ROOM: Duration = Duration::from_millis(500);
+
+/// Whether the menu is behind another program the player went to, from look
+/// to look. It covers the whole screen, and above everything it would cover
+/// that program too.
+#[derive(Default)]
+struct Beneath {
+    other_since: Option<Instant>,
+    beneath: bool,
+}
+
+impl Beneath {
+    /// Whether the menu is to go beneath the window in front now (true) or
+    /// back above everything (false), when that changes.
+    fn look(&mut self, now: Instant, front: Front) -> Option<bool> {
+        self.other_since = (front == Front::Other).then(|| self.other_since.unwrap_or(now));
+        let goes = match front {
+            Front::Ours => false,
+            Front::Nobody => self.beneath,
+            Front::Other => self.beneath || self.other_since.is_some_and(|since| now.duration_since(since) >= MAKE_ROOM),
+        };
+        (std::mem::replace(&mut self.beneath, goes) != goes).then_some(goes)
+    }
+}
+
+/// Puts the menu behind `front`, or back above everything. It stays open,
+/// and the game stays deaf.
+fn stack(app: &AppHandle, beneath: bool, front: isize) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(menu) = handle.get_webview_window(LABEL) else { return };
+        let _ = menu.set_always_on_top(!beneath);
+        if let (true, Ok(window)) = (beneath, menu.hwnd()) {
+            crate::backends::rpcs3::overlay::put_behind(window.0 as isize, front);
+        }
+    });
+}
+
 /// The menu's button on the pads, from look to look.
 #[derive(Default)]
 struct PadButton {
@@ -1570,6 +1612,7 @@ pub fn watch(app: AppHandle, pid: u32) {
     use crate::backends::rpcs3::overlay;
     std::thread::spawn(move || {
         let mut pad_button = PadButton::default();
+        let mut beneath = Beneath::default();
         let mut wanted = button(&app);
         let mut ticks = 0u32;
         // What the log was last told, so it isn't told the same fifty times
@@ -1637,14 +1680,18 @@ pub fn watch(app: AppHandle, pid: u32) {
                 .find(|pad| crate::pads::held(&pad.device).is_some_and(|held| held.iter().any(|h| *h == wanted)));
             // A pad is read wherever the player is, so it opens the menu only
             // over Omoio or the game, never over a program the player went
-            // to. It closes the menu from anywhere, since the menu stays
-            // drawn over the screen.
+            // to. It closes the menu from anywhere.
             let window = overlay::front();
             let front = match overlay::process_of(window) {
                 _ if window == 0 => Front::Nobody,
                 owner if owner == pid || owner == std::process::id() => Front::Ours,
                 _ => Front::Other,
             };
+            // One the menu isn't in the way of leaves it where it is.
+            let in_the_way = front != Front::Other || overlay::can_be_covered(window, session.window());
+            if let Some(goes) = beneath.look(Instant::now(), if in_the_way { front } else { Front::Nobody }) {
+                stack(&app, goes, window);
+            }
             let press = pad_button.look(Instant::now(), pressing.is_some(), front, || showing(&app));
             if press == Press::LeftAlone {
                 note_left_alone(window);
@@ -1848,6 +1895,41 @@ mod tests {
         // Let go: nothing, even with a note still there.
         assert!(!key_went_down(true, false, true));
         assert!(!key_went_down(false, false, false));
+    }
+
+    #[test]
+    fn the_menu_makes_room_for_another_program_and_comes_back() {
+        let start = Instant::now();
+        let mut beneath = Beneath::default();
+        let mut look = |ms: u64, front| beneath.look(start + Duration::from_millis(ms), front);
+        assert_eq!(look(0, Ours), None);
+        // Game Bar for a moment.
+        assert_eq!(look(100, Other), None);
+        assert_eq!(look(400, Other), None);
+        assert_eq!(look(450, Ours), None);
+        // A browser.
+        assert_eq!(look(1_000, Other), None);
+        assert_eq!(look(1_480, Other), None);
+        assert_eq!(look(1_500, Other), Some(true));
+        assert_eq!(look(1_520, Other), None, "once");
+        // On the way back, and back.
+        assert_eq!(look(5_000, Nobody), None);
+        assert_eq!(look(5_020, Ours), Some(false));
+        assert_eq!(look(5_040, Ours), None);
+        // A browser from the Start menu, which counts as nobody.
+        assert_eq!(look(6_000, Nobody), None);
+        assert_eq!(look(8_000, Nobody), None);
+        assert_eq!(look(8_020, Other), None);
+        assert_eq!(look(8_520, Other), Some(true));
+    }
+
+    /// Windows notes a key held down as pressed again and again.
+    #[test]
+    fn f11_held_changes_the_picture_once() {
+        let mut was = false;
+        let looks = [(true, true), (true, true), (true, true), (false, true), (false, false), (false, true)];
+        let pressed = looks.map(|(down, tapped)| key_went_down(std::mem::replace(&mut was, down), down, tapped));
+        assert_eq!(pressed, [true, false, false, false, false, true], "and a new tap counts again");
     }
 
     #[test]
