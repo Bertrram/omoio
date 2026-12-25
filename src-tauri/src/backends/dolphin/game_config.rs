@@ -352,6 +352,17 @@ mod tests {
         assert!(!on(None));
     }
 
+    /// Dolphin's arguments name its graphics settings `Graphics.Section.Key`
+    /// (Common/Config/Config.cpp). Manual texture sampling given that way made
+    /// Spyro's Adventure crawl on a fast card, in 0.5.1.
+    #[test]
+    fn a_game_starts_with_no_graphics_setting_the_player_didnt_choose() {
+        for source in [include_str!("mod.rs"), include_str!("game_config.rs")] {
+            let shipped = source.split("#[cfg(test)]").next().unwrap();
+            assert!(!shipped.contains("\"Graphics."), "one is given to Dolphin as a game starts");
+        }
+    }
+
     #[test]
     fn manual_sampling_is_dolphins_fast_sampling_the_other_way_round() {
         let with_it = |choice: &str| with("", &chosen(&[("Video_Hacks\nFastTextureSampling", choice)]));
