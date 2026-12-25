@@ -54,7 +54,7 @@ import {
 } from "./api";
 import { centreHalf, image, node, svg } from "./menu/dom";
 import { icon, lines } from "./components/icons";
-import { couldMakeWay, pairHalves } from "./halves";
+import { couldChange, couldMakeWay, pairHalves, type Half } from "./halves";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
@@ -343,6 +343,10 @@ let game: SkylandersGame | null = null;
 /// Whether the game is SuperChargers Racing, the game SuperChargers is on
 /// the Wii.
 let racing = false;
+let onWiiU = false;
+/// Whether the player was told how player 2 joins Trap Team, once until the
+/// menu opens over an empty portal.
+let toldJoining = false;
 let shown = false;
 let asking = false;
 let onPortal: string[] = [];
@@ -2934,6 +2938,51 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     detail: [same ? "" : t("{top} on {bottom}.", { top: baseName(top.name), bottom: baseName(bottom.name) }), off.length > 0 ? wentOff(off.map(({ called }) => called)) : ""].filter(Boolean).join(" ") || undefined,
     picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)),
   });
+  tellJoining();
+}
+
+/// Puts one half of a swapper on by itself. Beside a whole swapper it takes
+/// the place of that one's own half, which goes back when it doesn't go on.
+async function putHalf(entry: Entry, half: Half): Promise<boolean> {
+  if (!(await portalKnown())) return false;
+  const could = couldChange(playing().map(({ slots }) => slots), half, halfIn);
+  let changing = could[0];
+  if (could.length > 1) {
+    const names = playing().filter(({ slots }) => could.some((each) => each[0] === slots[0])).map((each) => each.name);
+    const answer = await ask(t("Which one makes way for {name}?", { name: entry.name }), null, names, t("Choose"));
+    if (answer === null) return false;
+    changing = could[answer];
+  }
+  if (!changing) return putOn(entry.name, entry.figure, entry.offer);
+  const slot = changing.find((each) => halfIn(each) === half)!;
+  const stays = changing.filter((each) => each !== slot);
+  const old = mine.find((figure) => figure.path === slotFiles[slot]?.path);
+  const left = calledIn(slot);
+  if (!(await takeOffSlot(slot, onPortal[slot]))) return false;
+  const before = new Set(filled().map((each) => each.slot));
+  if (await putOn(entry.name, entry.figure, entry.offer)) {
+    noteMates([...stays, ...filled().map((each) => each.slot).filter((each) => !before.has(each))]);
+    if (notice) notify({ ...notice, detail: [notice.detail, wentOff([left])].filter(Boolean).join(" ") });
+    return true;
+  }
+  const why = notice;
+  const back = old !== undefined && (await putOn(old.name, old, offerOf(old)));
+  const words = back ? "" : wentOff([left]);
+  notify(why && words ? { ...why, detail: why.detail ? `${why.detail} ${words}` : words } : why);
+  return false;
+}
+
+/// On the Wii U, Trap Team turns a second Skylander away as one too many
+/// until player 2 has joined, and shows only now and then how to (tried 25
+/// December 2026). Omoio can't see whether they have.
+function tellJoining() {
+  if (!notice || toldJoining || game !== "trapteam" || !onWiiU || playing().length !== 2) return;
+  toldJoining = true;
+  notify({
+    ...notice,
+    kind: "info",
+    detail: t("Is it for player 2? They press the right-hand button when the game shows Join Game."),
+  });
 }
 
 // ---- the last Skylander again ----
@@ -3096,8 +3145,10 @@ async function choose() {
   const leaving = vehicle ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
   if (id != null && !follows(classOf(entry)) && (await modes.claims([id], entry.kind, entry.name))) return;
   const kept = new Set(mine.map((figure) => figure.path));
-  const done = await putOn(entry.name, entry.figure, entry.offer);
+  const half = (entry.offer ?? (entry.figure && offerOf(entry.figure)))?.half;
+  const done = half ? await putHalf(entry, half) : await putOn(entry.name, entry.figure, entry.offer);
   if (done) await modes.arrived(id == null ? [] : [id]);
+  if (done && entry.kind !== "trap") tellJoining();
   if (done && id != null && pairsUp() && (vehicle || classOf(entry) === "supercharger")) tellDriving(id, leaving);
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
@@ -3226,6 +3277,7 @@ async function refresh() {
   if (names) {
     await readGuests();
     readPortal(names);
+    if (filled().length === 0) toldJoining = false;
     if (notice === looking) notify(null);
   }
   await takeLists(before);
@@ -3493,6 +3545,14 @@ async function ownFigures(): Promise<Figure[]> {
   return (await listFigures(true)).map(withKaos);
 }
 
+/// A game mode's own traps, and the villains in them, are there only while
+/// it is on.
+async function readVillains() {
+  villainList = await listVillains().catch(() => villainList);
+  buildTabs();
+  render();
+}
+
 /// Lists the saved figures again after one of them changed.
 async function readSaved() {
   [mine, lately] = await Promise.all([ownFigures().catch(() => mine), lastFigure().catch(() => lately)]);
@@ -3675,8 +3735,14 @@ modes.borrow({
     upToRow(chip);
     render();
   },
-  show: showModes,
-  showOwn,
+  show() {
+    showModes();
+    void readVillains();
+  },
+  showOwn() {
+    showOwn();
+    void readVillains();
+  },
   close: () => void closePortalMenu(),
 });
 
@@ -3716,7 +3782,9 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
-    racing = game === "superchargers" && (await playingGame().catch(() => null))?.console === "wii";
+    const console = (await playingGame().catch(() => null))?.console;
+    racing = game === "superchargers" && console === "wii";
+    onWiiU = console === "wiiu";
     const wasOn = modes.running();
     await modes.load();
     made = await portalMadeFigures().catch(() => null);

@@ -803,16 +803,18 @@ test("Set-up remembers the old emulator chosen, and goes on when it has nothing 
 
 /// The portal menu over a game, open. Its page is loaded with the first of
 /// these, since it draws in a place of its own, and opens by itself then.
-async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[]): Promise<HTMLElement> {
+async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[], on = ["", ""]): Promise<HTMLElement> {
   answer("portal_menu_family", () => "keyboard");
   answer("pads_held", () => []);
   answer("portal_menu_note", () => null);
   answer("portal_game", () => game);
   answer("playing_game", () => ({ console }));
   answer("portal_made_figures", () => ({ check, pack: "" }));
-  answer("portal_figures", () => ["", ""]);
+  answer("portal_figures", () => on);
   answer("figures", () => saved);
   answer("figure_characters", () => offers);
+  const openings = () => called.filter((each) => each === "modes_opening").length;
+  const before = openings();
   let root = document.getElementById("portal");
   if (!root) {
     root = document.createElement("div");
@@ -823,7 +825,7 @@ async function portalMenu(game: string, console: string, check: string, saved: P
     send("portal-menu", { open: false, family: "keyboard" });
     send("portal-menu", { open: true, family: "keyboard" });
   }
-  await until(() => called.includes("modes_opening"), "the menu");
+  await until(() => openings() > before, "the menu");
   return root;
 }
 
@@ -838,12 +840,19 @@ test("Imaginators on the PS3 keeps a saved crystal under Saved and says why the 
   await until(() => document.querySelector(".portal-notice")!.textContent!.includes("don't work in the PS3 version"), "the reason");
 });
 
+/// What the emulator makes, for every test after this: the page keeps the
+/// first list it gets.
+const MADE: Partial<Offer>[] = [
+  { name: "Fiesta", id: 3400, variant: 0x4100, kind: "character", element: "undead", class: "supercharger" },
+  { name: "Air Hourglass", box_name: "Tempest Timer", id: 212, variant: 0x300e, kind: "trap", element: "air" },
+  { name: "Land Trophy", id: 3501, variant: 0x4000, kind: "trophy", terrain: "land", unlocks: { villains: ["Someone"], tracks: ["Somewhere"] } },
+  { name: "Blast Zone (Bottom)", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
+  { name: "Blast Zone (Top)", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
+  { name: "Wash Buckler (Top)", id: 2015, variant: 0x2000, kind: "character", element: "water", half: "top" },
+];
+
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
-  const menu = await portalMenu("superchargers", "wii", "none", [], [
-    { name: "Fiesta", id: 3400, variant: 0x4100, kind: "character", element: "undead", class: "supercharger" },
-    { name: "Air Hourglass", box_name: "Tempest Timer", id: 212, variant: 0x300e, kind: "trap", element: "air" },
-    { name: "Land Trophy", id: 3501, variant: 0x4000, kind: "trophy", terrain: "land", unlocks: { villains: ["Someone"], tracks: ["Somewhere"] } },
-  ]);
+  const menu = await portalMenu("superchargers", "wii", "none", [], MADE);
   check(!tabsOf(menu).includes("Game modes"), tabsOf(menu).join());
   const under = (tab: string) => {
     [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === tab)!.click();
@@ -856,6 +865,56 @@ test("SuperChargers Racing says what its pieces do there, and offers no game mod
   field.value = "tempest";
   field.dispatchEvent(new Event("input"));
   check(menu.querySelector(".portal-item")?.textContent?.includes("Air Hourglass") === true, "a trap is found by the name on its box");
+});
+
+/// A portal that takes figures and gives them up, named by their files.
+function workingPortal(on: string[]): string[] {
+  answer("portal_figures", () => [...on]);
+  answer("portal_load", ({ slot, figure }) => {
+    on[slot] = figure.replace(/^.*\/|\.sky$/g, "");
+    return [...on];
+  });
+  answer("portal_clear", ({ slot }) => {
+    on[slot] = "";
+    return [...on];
+  });
+  return on;
+}
+
+const saved = (name: string, id: number): Partial<Figure> => ({ name, path: `C:/${name}.sky`, id, variant: 0x2000, kind: "character", element: "fire", brought: false });
+const notice = () => document.querySelector(".portal-notice")!.textContent!;
+
+/// Presses a figure under Saved.
+async function pressSaved(menu: HTMLElement, name: string): Promise<void> {
+  [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Saved")!.click();
+  const tile = () => [...menu.querySelectorAll<HTMLButtonElement>(".portal-item")].find((each) => each.textContent!.includes(name));
+  await until(() => Boolean(tile()), `${name} under Saved`);
+  tile()!.click();
+}
+
+test("Trap Team on the Wii U says how player 2 joins, with the second Skylander and once", async () => {
+  const figures = [saved("Snap Shot", 455), saved("Wildfire", 460), saved("Food Fight", 470)];
+  for (const console of ["wiiu", "ps3"]) {
+    const menu = await portalMenu("trapteam", console, "none", figures, MADE);
+    const on = workingPortal(["", "", "", ""]);
+    for (const { name } of figures as { name: string }[]) {
+      await pressSaved(menu, name);
+      await until(() => on.includes(name) && notice().includes(`${name} is on the portal`), `${name} on the portal`);
+      await until(() => !notice().includes("Putting"), "the end of it");
+      await new Promise((done) => setTimeout(done, 50));
+      const told = notice().includes("when the game shows Join Game");
+      check(told === (console === "wiiu" && name === "Wildfire"), `${console}, ${name}: ${notice()}`);
+    }
+  }
+});
+
+test("One half put on beside a whole swapper takes that half's place", async () => {
+  const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015)], MADE, ["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
+  const on = workingPortal(["Blast Zone (Top)", "Blast Zone (Bottom)", "Spyro", ""]);
+  await pressSaved(menu, "Wash Buckler");
+  await until(() => on.includes("Wash Buckler (Top)"), "the half on the portal");
+  check(on.filter(Boolean).sort().join() === "Blast Zone (Bottom),Spyro,Wash Buckler (Top)", `what stands there: ${on}`);
+  await until(() => notice().includes("Blast Zone (Top) came off."), "what made way");
 });
 
 test("A game's saves are cleared only on the second press, and only when there are any", async () => {

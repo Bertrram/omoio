@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { couldMakeWay, pairHalves } from "./halves.ts";
+import { couldChange, couldMakeWay, pairHalves } from "./halves.ts";
 
 const top = (slot, file) => ({ slot, half: "top", file });
 const bottom = (slot, file) => ({ slot, half: "bottom", file });
@@ -51,4 +51,16 @@ test("a half that was changed swaps back in its own swapper only", () => {
 test("a Skylander never takes the place of one it stood beside", () => {
   assert.deepEqual(makesWay([whole(0, "elf"), whole(1, "eruptor")], [], null, ["elf"]), [[1]]);
   assert.deepEqual(makesWay([whole(0, "elf"), whole(1, "eruptor")], [], null, []), [[0], [1]]);
+});
+
+test("a half put on beside a whole swapper goes into it, so three never stand", () => {
+  const changes = (on, half) => couldChange(pairHalves(on, two), half, (slot) => on.find((one) => one.slot === slot).half);
+  const blast = [top(0, "blast top"), bottom(1, "blast bottom")];
+  assert.deepEqual(changes(blast, "top"), [[0, 1]]);
+  assert.deepEqual(changes([...blast, whole(2, "spyro")], "bottom"), [[0, 1]]);
+  assert.deepEqual(changes([...blast, top(2, "wash top"), bottom(3, "wash bottom")], "top"), [[0, 1], [2, 3]], "the player says which");
+  assert.deepEqual(changes([...blast, top(2, "wash top")], "bottom"), [], "it joins the one that waits");
+  assert.deepEqual(changes([top(0, "blast top")], "bottom"), []);
+  assert.deepEqual(changes([whole(0, "spyro")], "top"), []);
+  assert.deepEqual(changes([], "top"), []);
 });

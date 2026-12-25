@@ -32,11 +32,24 @@ export function pairHalves(on: OnSlot[], mates: string[][]): number[][] {
   return [...whole, ...bottoms.map(({ slot }) => [slot])];
 }
 
+/// Whether the other half of a swapper stands there alone.
+function waitsFor([slot, other]: number[], half: Half, halfIn: (slot: number) => Half | null): boolean {
+  return other === undefined && halfIn(slot) !== null && halfIn(slot) !== half;
+}
+
+/// Which of the Skylanders in `on` a `half` put on by itself could go into
+/// in place of its own half: beside a whole swapper it would be a third half,
+/// which SWAP Force turns away as too many Skylanders. None while the other
+/// half waits alone, or while no swapper is whole.
+export function couldChange(on: number[][], half: Half, halfIn: (slot: number) => Half | null): number[][] {
+  if (on.some((slots) => waitsFor(slots, half, halfIn)) || !on.some((slots) => slots.length > 1)) return [];
+  return on.filter((slots) => slots.some((slot) => halfIn(slot) === half));
+}
+
 /// Which of the Skylanders in `on` one that comes back could take the place
 /// of. Never one it stood beside, such as another player's, and none at all
 /// for a swapper's `half` when the other half stands there alone.
 export function couldMakeWay(on: number[][], half: Half | null, halfIn: (slot: number) => Half | null, stoodBeside: (slot: number) => boolean): number[][] {
-  const waits = ([slot, other]: number[]) => other === undefined && halfIn(slot) !== null && halfIn(slot) !== half;
-  if (half && on.some(waits)) return [];
+  if (half && on.some((slots) => waitsFor(slots, half, halfIn))) return [];
   return on.filter((slots) => !slots.some(stoodBeside));
 }
