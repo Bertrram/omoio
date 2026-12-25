@@ -3225,6 +3225,8 @@ pub fn set_portal_button(app: AppHandle, button: String) -> Result<(), String> {
 }
 
 const FIGURE_NOT_SAVED: &str = "Couldn't save this figure. Check the drive it's on.";
+const SWAP_NOT_SAVED: &str =
+    "Couldn't save the figure that came off, and the new one didn't go on. Check the drive they're on.";
 
 /// Takes the figure in `slot` off, and says whether its file was saved too.
 pub(crate) fn take_off(backend: &dyn EmulatorBackend, pid: u32, slot: usize) -> (Result<Vec<String>, String>, bool) {
@@ -3307,16 +3309,26 @@ pub async fn toy_places(app: AppHandle) -> Result<Vec<String>, String> {
 /// it is kept first, before the emulator opens it. A figure that went on is
 /// remembered as used, so the menu lists it first next time.
 #[tauri::command]
-pub async fn toy_load(app: AppHandle, place: usize, path: String) -> Result<Vec<String>, String> {
+pub async fn toy_load(app: AppHandle, place: usize, path: String) -> Result<crate::toy_menu::ToyMade, String> {
     let crate::toy_menu::Running { backend, pid, game } = crate::toy_menu::running(&app)?;
     crate::toy_menu::before_load(&app, &game, place, Path::new(&path))?;
     let (toy, file) = (game.toy, PathBuf::from(&path));
-    let places = tauri::async_runtime::spawn_blocking(move || backend.toy_load(pid, toy, place, &file)).await;
+    let loaded = tauri::async_runtime::spawn_blocking(move || {
+        crate::backends::portal_ipc::noting_saved(|| backend.toy_load(pid, toy, place, &file))
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
-    let places = places.map_err(|e| e.to_string())??;
+    let (places, saved) = loaded.map_err(|e| e.to_string())?;
+    let places = put_over(places, saved)?;
     crate::toy_menu::after_load(&app, &game, pid, Path::new(&path), place, &places);
-    Ok(places)
+    Ok(crate::toy_menu::ToyMade { path, places, saved })
+}
+
+/// What went wrong as a figure was put on its toy, which is more than its
+/// own trouble when the figure it was put over came off unsaved.
+fn put_over(places: Result<Vec<String>, String>, saved: bool) -> Result<Vec<String>, String> {
+    places.map_err(|why| if saved { why } else { SWAP_NOT_SAVED.to_string() })
 }
 
 /// Takes the figure in `place` off the running game's toy.
@@ -3368,18 +3380,21 @@ pub async fn toy_create(
     let crate::toy_menu::Running { backend, pid, game } = crate::toy_menu::running(&app)?;
     let (figure, file) = crate::toy_menu::before_create(&app, &game, place, number, series)?;
     let (toy, made, path) = (game.toy, figure.clone(), file.clone());
-    let places = tauri::async_runtime::spawn_blocking(move || backend.toy_create(pid, toy, place, &made, &path)).await;
+    let created = tauri::async_runtime::spawn_blocking(move || {
+        crate::backends::portal_ipc::noting_saved(|| backend.toy_create(pid, toy, place, &made, &path))
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
-    let places = places.map_err(|e| e.to_string())?;
+    let (places, saved) = created.map_err(|e| e.to_string())?;
     // The emulator can write the figure and only then run into a problem, so
     // a file it wrote is recorded as its figure either way.
     if file.is_file() {
         crate::toy_menu::made(&app, toy, &file, &figure);
     }
-    let places = places?;
+    let places = put_over(places, saved)?;
     crate::toy_menu::after_create(&app, &game, pid, &file, place, &places);
-    Ok(crate::toy_menu::ToyMade { path: file.to_string_lossy().into_owned(), places })
+    Ok(crate::toy_menu::ToyMade { path: file.to_string_lossy().into_owned(), places, saved })
 }
 
 /// Moves the figure in `from` of the running game's Toy Pad to `to`, both
@@ -3504,6 +3519,15 @@ pub fn pad_input(device: String) -> Option<Vec<&'static str>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_swap_that_fails_also_says_the_figure_that_came_off_wasnt_saved() {
+        let failed = || Err("Cemu couldn't put that figure on the Toy Pad.".to_string());
+        assert_eq!(put_over(failed(), true), failed());
+        assert_eq!(put_over(failed(), false), Err(SWAP_NOT_SAVED.to_string()));
+        // One that went on is on, whatever became of the other.
+        assert_eq!(put_over(Ok(vec!["Batman".into()]), false), Ok(vec!["Batman".to_string()]));
+    }
 
     /// A command that isn't async runs on the window's thread, and these look
     /// at a game's own files, which may be on a drive that is asleep.

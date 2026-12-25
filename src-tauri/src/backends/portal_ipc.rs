@@ -122,8 +122,10 @@ impl Server {
     /// Sends one command on a connection of its own and gives back the
     /// server's answer, up to and with its last line.
     ///
-    /// Omoio's Cemu from v2.6-4 answers "ok not saved" when a figure is off
-    /// and its file couldn't be written. That is noted here (`noting_saved`),
+    /// Omoio's Cemu from v2.6-4 ends its answer with "not saved" when a
+    /// figure is off and its file couldn't be written: "ok not saved", and
+    /// for a figure put over another on the Infinity Base, after what went
+    /// on, "ok 1000001 1 not saved". That is noted here (`noting_saved`),
     /// since each toy takes its figures off with a command of its own.
     ///
     /// Omoio ends its side first, once the command is sent, and reads until
@@ -144,7 +146,7 @@ impl Server {
         // A read that waits out its time after the answer came still has it.
         let _ = stream.take(LONGEST_ANSWER).read_to_end(&mut answer);
         let lines = reply(&answer)?;
-        if lines.last().is_some_and(|last| last == "ok not saved") {
+        if lines.last().is_some_and(|last| last.ends_with(" not saved")) {
             NOT_SAVED.store(true, Ordering::Relaxed);
             crate::omoio_log::line(&format!("portal: \"{command}\" took the figure off, but its file couldn't be saved"));
         }
@@ -341,7 +343,7 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
-            for answer in ["ok\n", "ok not saved\n", "ok not saved\n", "ok\n"] {
+            for answer in ["ok\n", "ok not saved\n", "ok not saved\n", "ok\n", "ok 1000001 1 not saved\n"] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut line = String::new();
                 std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
@@ -355,6 +357,8 @@ mod tests {
         // one that wasn't saved isn't held against the next.
         assert_eq!(noting_saved(|| portal.ask("toypad remove 3").is_ok()), (true, false));
         assert_eq!(noting_saved(|| portal.ask("infinity remove 3").is_ok()), (true, true));
+        // The base takes the old figure off as it puts the new one on.
+        assert_eq!(noting_saved(|| portal.ask("infinity load 3 C:\\Stitch.bin").is_ok()), (true, false));
         server.join().unwrap();
     }
 

@@ -17,6 +17,7 @@ import {
   type ToyFigure,
   type ToyFile,
   type ToyGame,
+  type ToyMade,
   type ToyOffer,
 } from "./api";
 import { lines } from "./components/icons";
@@ -517,13 +518,20 @@ interface Outcome {
   names: string[];
   place?: number;
   path?: string;
+  /// Whether what came off for it was saved.
+  saved?: boolean;
+}
+
+async function put(place: number, putting: Promise<ToyMade>): Promise<Outcome> {
+  const { places: names, path, saved } = await putting;
+  return { names, place, path, saved };
 }
 
 /// One change to the base, in its turn. Says whether it went through. When
 /// it didn't, the base is read again, since the emulator may have done part
 /// of it. A figure made or put on stays selected, wherever its tile
 /// has moved to in the list.
-async function change(saying: Notice, job: () => Promise<Outcome>, said: (names: string[]) => Notice): Promise<boolean> {
+async function change(saying: Notice, job: () => Promise<Outcome>, said: (names: string[], saved: boolean) => Notice): Promise<boolean> {
   working = saying;
   notify(saying);
   let done = false;
@@ -537,7 +545,7 @@ async function change(saying: Notice, job: () => Promise<Outcome>, said: (names:
     follow = outcome.path;
     done = true;
     working = null;
-    notify(said(places));
+    notify(said(places, outcome.saved ?? true));
   } catch (err) {
     working = null;
     notify(problem(err, "That didn't work. Try again."));
@@ -560,6 +568,14 @@ async function change(saying: Notice, job: () => Promise<Outcome>, said: (names:
 /// and the notice says so.
 function cameOff(before: string, now: string): string | undefined {
   return before && before !== now ? `${before} came off.` : undefined;
+}
+
+/// The new figure is on. When the one that came off for it couldn't be saved,
+/// that is what the player has to hear.
+function putOn(title: string, before: string, now: string, saved: boolean, picture: (string | null)[]): Notice {
+  return saved
+    ? { kind: "done", title, detail: cameOff(before, now), picture }
+    : { kind: "problem", title, detail: "Couldn't save the figure that came off. Check the drive it's on.", picture };
 }
 
 function takeOffPlace(spot: number): Promise<boolean> {
@@ -598,8 +614,8 @@ async function choose() {
     if (now >= 0 && !(await takeOffPlace(now))) return;
     await change(
       { kind: "working", title: `Putting ${file.name} ${where}…`, picture },
-      async () => ({ names: await toyLoad(target, file.path), place: target, path: file.path }),
-      (names) => ({ kind: "done", title: `${names[target] || file.name} is ${where}`, detail: cameOff(before, names[target]), picture })
+      () => put(target, toyLoad(target, file.path)),
+      (names, saved) => putOn(`${names[target] || file.name} is ${where}`, before, names[target], saved, picture)
     );
   } else if (entry.offer) {
     // One already on, from a file the player brought, isn't made again.
@@ -607,11 +623,8 @@ async function choose() {
     const offer = entry.offer;
     await change(
       { kind: "working", title: `Making ${offer.name}…`, detail: "A new figure, kept for next time.", picture },
-      async () => {
-        const made = await toyCreate(target, offer.number, offer.series);
-        return { names: made.places, place: target, path: made.path };
-      },
-      (names) => ({ kind: "done", title: `${names[target] || offer.name} is ${where}`, detail: cameOff(before, names[target]), picture })
+      () => put(target, toyCreate(target, offer.number, offer.series)),
+      (names, saved) => putOn(`${names[target] || offer.name} is ${where}`, before, names[target], saved, picture)
     );
   }
 }
