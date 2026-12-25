@@ -119,6 +119,7 @@ pub fn as_pack(patch: Patch) -> Pack {
             format!("Written for version {}. {waits}", patch.versions.join(", ")).trim_end().to_string()
         }),
         on_because: patch.fix.filter(|_| patch.applies),
+        warning: None,
         choices: Vec::new(),
         name: patch.name,
     }

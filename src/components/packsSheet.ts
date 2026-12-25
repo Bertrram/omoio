@@ -79,6 +79,7 @@ function packRow(pack: Pack, change: (on: boolean, choices: Record<string, strin
   if (pack.on_because) {
     left.appendChild(line(pack.on || !pack.applies ? "setting-hint" : "setting-hint warn", said(pack.on_because)));
   }
+  if (pack.warning) left.appendChild(line("setting-hint warn", said(pack.warning)));
   if (pack.about) left.appendChild(line("setting-hint", pack.about));
   if (pack.by) left.appendChild(line("setting-hint", saidBy(pack.by)));
   if (pack.needs) left.appendChild(line("setting-hint warn", said(pack.needs)));

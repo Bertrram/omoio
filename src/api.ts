@@ -952,6 +952,8 @@ export interface Pack {
   needs: string | null;
   /// Why it is on without being asked, when it is.
   on_because: string | null;
+  /// What it can do that switching it off doesn't undo.
+  warning: string | null;
   choices: PackChoice[];
 }
 

@@ -24,6 +24,9 @@ pub struct Pack {
     pub needs: Option<String>,
     /// Why it is on without being asked, when it is.
     pub on_because: Option<String>,
+    /// What it can do that switching it off doesn't undo, when it can.
+    #[serde(default)]
+    pub warning: Option<String>,
     /// Choices within the pack, such as a frame rate.
     pub choices: Vec<PackChoice>,
 }

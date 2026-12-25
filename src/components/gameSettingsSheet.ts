@@ -73,6 +73,8 @@ function control(
       option.kind === "switch"
         ? [[DEFAULT, untouched], ["true", t("On")], ["false", t("Off")]]
         : [[DEFAULT, untouched], ...option.choices.map((c): [string, string] => [c, said(c)])];
+    // One set elsewhere that isn't on offer is still what the game has.
+    if (!values.some(([value]) => value === current)) values.push([current, current]);
     for (const [value, label] of values) {
       const opt = document.createElement("option");
       opt.value = value;
@@ -281,7 +283,7 @@ export async function openGameSettings(
 
   let smoothPicked: boolean | null = null;
   if (smooth) {
-    const frames = row(SIXTY, smooth.about);
+    const frames = row(SIXTY, said(smooth.about));
     frames.right.append(
       smooth.now === "own"
         ? value(t("Set in Community packs"))
