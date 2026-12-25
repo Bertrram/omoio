@@ -1724,10 +1724,12 @@ export interface ToyOffer extends ToyFigure {
   places: number[];
 }
 
-/// A new figure on its toy: its file, and what each place holds now.
+/// A figure put on its toy: its file, what each place holds now, and whether
+/// the figure that came off for it, if any, was saved.
 export interface ToyMade {
   path: string;
   places: string[];
+  saved: boolean;
 }
 
 /// One of the player's figure files for the running game's toy.
@@ -1760,8 +1762,8 @@ export function toyPlaces(): Promise<string[]> {
   return invoke("toy_places");
 }
 
-/// `place` counts from 0. Resolves to what the places hold afterwards.
-export function toyLoad(place: number, path: string): Promise<string[]> {
+/// `place` counts from 0.
+export function toyLoad(place: number, path: string): Promise<ToyMade> {
   return invoke("toy_load", { place, path });
 }
 

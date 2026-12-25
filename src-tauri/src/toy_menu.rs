@@ -890,11 +890,13 @@ pub fn after_move(app: &AppHandle, game: &ToyGame, pid: u32, from: usize, to: us
     learn(app, game, pid, places);
 }
 
-/// A new figure on its toy: the file, and what each place holds now.
+/// A figure put on its toy: the file, what each place holds now, and whether
+/// the figure that came off for it, if any, was saved.
 #[derive(Serialize)]
 pub struct ToyMade {
     pub path: String,
     pub places: Vec<String>,
+    pub saved: bool,
 }
 
 fn recent_of(settings: &mut Settings, toy: Toy) -> Option<&mut Vec<String>> {

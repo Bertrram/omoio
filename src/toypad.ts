@@ -19,6 +19,7 @@ import {
   type PadLight,
   type ToyFile,
   type ToyGame,
+  type ToyMade,
   type ToyOffer,
 } from "./api";
 import { lines } from "./components/icons";
@@ -604,9 +605,23 @@ async function readLights() {
     firstRead = false;
     if ((before == null) !== (lightsAnswer == null)) render();
     else paintLights();
+    if (!lightsAnswer) refilled = false;
+    else if (ready && !refilled && (unread || offers.length === 0)) void refill();
   } finally {
     readingLights = false;
   }
+}
+
+/// Whether the menu was filled again since the emulator last fell silent.
+let refilled = false;
+
+/// Fills a menu opened before the emulator was ready, once its lights show
+/// that it is.
+async function refill() {
+  refilled = true;
+  if (unread && notice?.title === unread) notify(null);
+  await refresh();
+  await loadOffers();
 }
 
 /// Reads the lights about four times a second while the menu is up, and
@@ -906,6 +921,13 @@ interface Outcome {
   place?: number;
   path?: string;
   moved?: { from: number; to: number };
+  /// Whether what came off for it was saved.
+  saved?: boolean;
+}
+
+async function put(place: number, putting: Promise<ToyMade>): Promise<Outcome> {
+  const { places: names, path, saved } = await putting;
+  return { names, place, path, saved };
 }
 
 /// One change to the Toy Pad, in its turn. Says whether it went through.
@@ -915,7 +937,7 @@ interface Outcome {
 async function change(
   saying: Notice,
   job: () => Promise<Outcome>,
-  said: (names: string[]) => Notice,
+  said: (names: string[], saved: boolean) => Notice,
   moved?: { from: number; to: number }
 ): Promise<boolean> {
   working = saying;
@@ -932,7 +954,7 @@ async function change(
     follow = outcome.path;
     done = true;
     working = null;
-    notify(said(places));
+    notify(said(places, outcome.saved ?? true));
   } catch (err) {
     working = null;
     notify(problem(err, "That didn't work. Try again."));
@@ -958,6 +980,14 @@ async function change(
 /// was there comes off, and the notice says so.
 function cameOff(before: string, now: string): string | undefined {
   return before && before !== now ? `${capital(the(before))} came off.` : undefined;
+}
+
+/// The new tag is on. When the one that came off for it couldn't be saved,
+/// that is what the player has to hear.
+function putOn(title: string, before: string, now: string, saved: boolean, picture: (string | null)[]): Notice {
+  return saved
+    ? { kind: "done", title, detail: cameOff(before, now), picture }
+    : { kind: "problem", title, detail: "Couldn't save the figure that came off. Check the drive it's on.", picture };
 }
 
 function takeOffPlace(spot: number): Promise<boolean> {
@@ -1037,8 +1067,8 @@ async function choose() {
     if (now >= 0 && !(await takeOffPlace(now))) return;
     await change(
       { kind: "working", title: `Putting ${the(file.name)} ${where}…`, picture },
-      async () => ({ names: await toyLoad(target, file.path), place: target, path: file.path }),
-      (names) => ({ kind: "done", title: `${capital(the(names[target] || file.name))} is ${where}`, detail: cameOff(before, names[target]), picture })
+      () => put(target, toyLoad(target, file.path)),
+      (names, saved) => putOn(`${capital(the(names[target] || file.name))} is ${where}`, before, names[target], saved, picture)
     );
   } else if (entry.offer) {
     // One already on, from a tag the player brought, isn't made again.
@@ -1052,11 +1082,8 @@ async function choose() {
         detail: blank ? BLANK_LINE : "A new tag, kept for next time.",
         picture,
       },
-      async () => {
-        const made = await toyCreate(target, offer.number, offer.series);
-        return { names: made.places, place: target, path: made.path };
-      },
-      (names) => ({ kind: "done", title: `${capital(the(names[target] || offer.name))} is ${where}`, detail: cameOff(before, names[target]), picture })
+      () => put(target, toyCreate(target, offer.number, offer.series)),
+      (names, saved) => putOn(`${capital(the(names[target] || offer.name))} is ${where}`, before, names[target], saved, picture)
     );
   }
 }
@@ -1073,7 +1100,14 @@ async function loadOffers() {
   if (ready) notify(getting);
   render();
   try {
-    offers = await inTurn(toyOffers);
+    const got = await inTurn(toyOffers);
+    // New groups come in over what is there, so the tile picked is found again.
+    const picked = selected()?.file?.path;
+    offers = got;
+    if (picked) {
+      buildGroups();
+      at = entries().findIndex((entry) => entry.file?.path === picked);
+    }
     if (notice === getting) notify(null);
   } catch (err) {
     notify(problem(err, "Couldn't get the figures."));

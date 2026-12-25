@@ -156,8 +156,10 @@ const INFINITY_MENU: [(Console, InfinityGame); 3] = [
     // October 2026), with RPCS3 issue 14572.
     (Console::Ps3, InfinityGame::Three),
     // The Wii U and Wii versions are left out of this release, which starts
-    // with the PS3 versions (Bertram, 4 November 2026): the Wii U's base
-    // needs an Omoio Cemu newer than v2.6-2, and neither has been played.
+    // with the PS3 versions (Bertram, 4 November 2026): neither has been
+    // played. Omoio's Cemu has the base's commands since v2.6-3, but can
+    // still save one figure's progress in the file of the one put on after
+    // it (Infinity.cpp, `LoadFigure`, read 25 December 2026).
     // What is known of them, for when they are offered:
     // - Wii U, 1.0: Cemu's wiki rates it Loads. Tests up to Cemu 2.0-94 stop
     //   at an Err_Eula notice after + at the menu, which a Cemu developer
@@ -198,8 +200,11 @@ const TOYPAD_MENU: [Console; 1] = [
     // The Wii U version is left out of this release, which starts with the
     // PS3 version (Bertram, 4 November 2026). What is known of it: Cemu's
     // wiki rates it Playable (revision 19675, 25 January 2026), with shadows
-    // wrong away from 720p and voices quiet, and the menu fills Cemu's Toy
-    // Pad through the commands of an Omoio Cemu newer than v2.6-2.
+    // wrong away from 720p and voices quiet. The menu fills Cemu's Toy Pad
+    // through commands Omoio's Cemu has since v2.6-3. It waits for a real
+    // play test, and for a Cemu that never lets a late write for one tag
+    // reach the file of the next (Dimensions.cpp, `LoadFigure`, read 25
+    // December 2026).
 ];
 
 /// Whether the toy's menu works in this game on this console. Skylanders'

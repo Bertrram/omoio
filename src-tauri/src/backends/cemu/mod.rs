@@ -121,7 +121,7 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     // Any toy's figures go through the server, and so does keeping the game
     // deaf behind a menu (portal.rs, `hush`).
     if plugged_in(app, game).is_some() {
-        portal::prepare(pid);
+        portal::prepare(pid, release::lacks_toys(detect_version(app).as_deref()));
     }
     Ok(launched)
 }
