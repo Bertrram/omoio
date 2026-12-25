@@ -205,6 +205,7 @@ pub fn run() {
             commands::previous_rpcs3,
             commands::go_back_rpcs3,
             commands::get_firmware_version,
+            commands::look_for_firmware,
             commands::install_firmware,
             commands::list_games,
             commands::library_notice,

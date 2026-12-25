@@ -845,6 +845,18 @@ export function getFirmwareVersion(): Promise<string | null> {
   return invoke("get_firmware_version");
 }
 
+/// What is in the Downloads folder of the firmware the player gets from Sony.
+export type FoundFirmware =
+  | { state: "nothing" | "coming" }
+  | { state: "ready"; path: string; version: string }
+  | { state: "unfit"; says: string };
+
+/// Looks once, after a moment unless it is the first look.
+export async function lookForFirmware(begin: boolean): Promise<FoundFirmware> {
+  const found = await invoke<FoundFirmware>("look_for_firmware", { begin });
+  return found.state === "unfit" ? { ...found, says: said(found.says) } : found;
+}
+
 export function installFirmware(path: string): Promise<string> {
   return invoke("install_firmware", { path });
 }

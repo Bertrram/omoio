@@ -9,12 +9,14 @@ import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
 import { savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail } from "../src/components/detail";
+import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
 import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
+import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
@@ -851,6 +853,195 @@ test("Big Picture asks before it clears a game's saves", async () => {
   check(asked.length === 1 && !called.includes("start_saves_over"), "it asks first");
   await asked[0].run!();
   check(called.includes("start_saves_over"), "it clears them once told to");
+});
+
+/// The Downloads folder as each look finds it, the last one from then on.
+function looksFind(...finds: object[]): { found: object } {
+  const now = { found: finds[0] };
+  let at = 0;
+  answer("plugin:opener|open_url", () => null);
+  answer("look_for_firmware", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    now.found = finds[Math.min(at++, finds.length - 1)];
+    return now.found;
+  });
+  return now;
+}
+const NOTHING = { state: "nothing" };
+const COMING = { state: "coming" };
+const READY = { state: "ready", path: "E:\\Loads\\PS3UPDAT (1).PUP", version: "4.93" };
+const HALF = { state: "unfit", says: "PS3UPDAT.PUP in your Downloads folder is cut short." };
+const looks = () => called.filter((each) => each === "look_for_firmware").length;
+
+/// Checks that no look follows, whatever one under way still finds.
+async function looksNoMore(when: string): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const before = looks();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  check(looks() === before, `Omoio still looks in Downloads ${when}`);
+}
+
+test("One press gets the firmware from Sony's page into the game's emulator", async () => {
+  store.setFirmwareVersion(null);
+  looksFind(NOTHING, NOTHING, COMING, COMING, READY);
+  let installed: string[] = [];
+  let finish = (_: string) => {};
+  answer("install_firmware", ({ path }) => {
+    installed.push(path);
+    return new Promise((resolve) => (finish = resolve));
+  });
+  // In a row, as Settings and the library have it.
+  const { row: page, right } = row("PS3 firmware");
+  right.append(firmwareActions());
+  onScreen(page);
+  await looksNoMore("before it is asked to");
+  check(looks() === 0, "it looked before the button was pressed");
+  buttonSaying("Open Sony's page").click();
+  await until(() => called.includes("plugin:opener|open_url"), "Sony's page");
+  await until(() => page.textContent!.includes("Press Download PS3 Update"), "what to press");
+  await until(() => page.textContent!.includes("The file is coming in."), "that it is on its way");
+  await until(() => page.textContent!.includes("Found firmware 4.93 in your Downloads folder. Installing it…"), "what it does");
+  await until(() => installed.length > 0, "the install");
+  check(buttonSaying("Open Sony's page").classList.contains("gone"), "a second install could be started");
+  check(page.querySelector(".stage")!.clientWidth > 250, "the words are squeezed once the buttons are gone");
+  finish("4.93");
+  await until(() => store.get().firmwareVersion === "4.93", "the version");
+  check(installed.join() === READY.path, installed.join());
+  await looksNoMore("once it is installed");
+});
+
+test("A whole firmware file already there goes in without Sony's page", async () => {
+  // As the backend answers for one: seen once, then seen unchanged.
+  looksFind(COMING, READY);
+  answer("install_firmware", () => "4.93");
+  store.setFirmwareVersion(null);
+  const page = onScreen(firmwareActions());
+  buttonSaying("Open Sony's page").click();
+  check(page.textContent!.includes("Looking in your Downloads folder…"), "it says what it does first");
+  await until(() => store.get().firmwareVersion === "4.93", "the version");
+  check(!called.includes("plugin:opener|open_url"), "Sony's page opened for nothing");
+
+  // One that isn't whole or new enough still needs it, and only once.
+  for (const finds of [[COMING, HALF], [COMING, COMING, HALF]]) {
+    begin();
+    looksFind(...finds);
+    buttonSaying("Open Sony's page").click();
+    await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
+    check(called.filter((each) => each === "plugin:opener|open_url").length === 1, "the page opens once");
+    buttonSaying("Stop").click();
+    await looksNoMore("after Stop");
+  }
+});
+
+test("A half firmware file is named, and looking goes on until Stop", async () => {
+  const now = looksFind(HALF);
+  const page = onScreen(firmwareActions());
+  buttonSaying("Open Sony's page").click();
+  await until(() => page.querySelector(".stage.bad")?.textContent === HALF.says, "what is wrong with it");
+  const before = looks();
+  await until(() => looks() > before + 1, "another look");
+  check(now.found === HALF && !called.includes("install_firmware"), "it installed half a file");
+  buttonSaying("Stop").click();
+  check(!page.textContent!.includes("cut short"), "it still says so once stopped");
+  await looksNoMore("after Stop");
+});
+
+test("Looking for the firmware ends when the page is left, and a file found then stays", async () => {
+  looksFind(NOTHING);
+  onScreen(firmwareActions());
+  buttonSaying("Open Sony's page").click();
+  await until(() => looks() > 1, "the looks");
+  // Drawn again, it goes on.
+  onScreen(firmwareActions());
+  const before = looks();
+  await until(() => looks() > before + 4, "the looks after the page was drawn again");
+  looksFind(READY);
+  onScreen(document.createElement("div"));
+  await looksNoMore("on another page");
+  check(!called.includes("install_firmware"), "it installed after the player left");
+});
+
+test("Looking for the firmware says why it can't, or why an install failed", async () => {
+  looksFind(READY);
+  answer("install_firmware", () => {
+    throw "Close the game first.";
+  });
+  const page = onScreen(firmwareActions());
+  buttonSaying("Open Sony's page").click();
+  await until(() => page.querySelector(".stage.bad")?.textContent === "Close the game first.", "why it wasn't installed");
+  await looksNoMore("after a failed install");
+  answer("look_for_firmware", () => {
+    throw "Omoio can't open your Downloads folder.";
+  });
+  buttonSaying("Open Sony's page").click();
+  await until(() => page.querySelector(".stage.bad")?.textContent!.includes("can't open"), "that there is no folder");
+  check(!buttonSaying("Choose the file").classList.contains("gone"), "the file can still be chosen");
+});
+
+test("Set-up goes on by itself once the firmware is in", async () => {
+  store.setGames([]);
+  answer("needs_setup", () => true);
+  answer("emulator_versions", () => [{ console: "ps3", version: "0.0.40", chosen: false, official: true }]);
+  answer("toy_versions", () => []);
+  answer("get_firmware_version", () => null);
+  answer("get_account", () => ({ username: "User", region: "eu-en" }));
+  answer("list_regions", () => [{ id: "eu-en", name: "Europe", language: "English" }]);
+  answer("old_emulators", () => []);
+  looksFind(NOTHING, READY);
+  answer("install_firmware", () => "4.93");
+  void openSetupIfNeeded();
+  const says = (heading: string) => until(() => document.querySelector(".setup-h")?.textContent === heading, heading);
+  await says("What do you want to play?");
+  buttonSaying("Continue").click();
+  await says("PS3 firmware");
+  buttonSaying("Open Sony's page").click();
+  await says("Name and region");
+  const step = [...document.querySelectorAll(".setup-steps li")].find((each) => each.textContent!.includes("PS3 firmware"));
+  check(step?.className === "done", "the step is done");
+});
+
+test("Skipping the firmware in set-up ends the looking", async () => {
+  answer("needs_setup", () => true);
+  answer("emulator_versions", () => [{ console: "ps3", version: "0.0.40", chosen: false, official: true }]);
+  answer("toy_versions", () => []);
+  answer("get_firmware_version", () => null);
+  answer("get_account", () => ({ username: "User", region: "eu-en" }));
+  answer("list_regions", () => [{ id: "eu-en", name: "Europe", language: "English" }]);
+  answer("old_emulators", () => []);
+  looksFind(NOTHING);
+  void openSetupIfNeeded();
+  const says = (heading: string) => until(() => document.querySelector(".setup-h")?.textContent === heading, heading);
+  await says("What do you want to play?");
+  buttonSaying("Continue").click();
+  await says("PS3 firmware");
+  buttonSaying("Open Sony's page").click();
+  await until(() => looks() > 1, "the looks");
+  buttonSaying("Skip for now").click();
+  await says("Name and region");
+  await looksNoMore("after the step was skipped");
+});
+
+test("Big Picture gets the firmware from a game's page", async () => {
+  answer("pads_connected", () => [PAD]);
+  answer("get_settings", () => ({}));
+  answer("portal_button", () => "Guide");
+  const page = onScreen(renderBigPicture());
+  store.setRpcs3Version("0.0.40");
+  store.setFirmwareVersion(null);
+  store.setGames([{ ...OWNED, features: { ...OWNED.features, settings: true }, set_up: true, available: true, last_played: 1_700_000_000, size_bytes: 0 } as Game]);
+  document.body.classList.add("bp-on");
+  store.setBigPicture({ on: true, suspended: false });
+  await until(() => page.querySelector('[data-game="BLES00001"]'), "the game");
+  page.querySelector<HTMLElement>('[data-game="BLES00001"]')!.click();
+  await until(() => page.querySelector('[data-key="game:firmware"]'), "Sony's page on the game's");
+  looksFind(NOTHING, NOTHING, READY);
+  answer("install_firmware", () => "4.93");
+  page.querySelector<HTMLElement>('[data-key="game:firmware"]')!.click();
+  await until(() => page.textContent!.includes("Press Download PS3 Update"), "what to press");
+  await until(() => store.get().firmwareVersion === "4.93", "the version");
+  await until(() => !page.querySelector('[data-key="game:firmware"]'), "the page without the question");
+  store.setBigPicture({ on: false, suspended: false });
+  document.body.classList.remove("bp-on");
 });
 
 const results: { name: string; failed?: string }[] = [];

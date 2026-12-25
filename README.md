@@ -130,8 +130,8 @@ Folders can also be in a .zip or .7z, and Omoio can scan a whole drive at once.
 1. Download Omoio from [omoio.app](https://omoio.app) or from
    [Releases](../../releases), and run it. It doesn't need admin rights.
 2. Pick your consoles. Omoio installs the emulators for them. PS3 games also need
-   Sony's free firmware: Omoio opens Sony's page, and you pick the file you
-   downloaded.
+   Sony's free firmware: if it isn't in your Downloads folder yet, Omoio
+   opens Sony's page. You download it there, and Omoio installs it.
 3. Import your games and press **Play**.
 
 > [!IMPORTANT]
@@ -490,8 +490,10 @@ behind, and so do PS3 games installed inside RPCS3.
 <summary>Where does the PS3 firmware come from?</summary>
 <br>
 
-From Sony. Omoio opens Sony's official firmware page, you download the file, and
-Omoio installs the one you pick. It never fetches firmware by itself.
+From Sony. Omoio looks for `PS3UPDAT.PUP` in your Downloads folder and installs it.
+If it isn't there, Omoio opens Sony's official firmware page, you download the file,
+and Omoio installs it when it is finished. If you saved it somewhere else, choose the file yourself. Omoio never
+downloads the firmware.
 
 </details>
 

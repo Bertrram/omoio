@@ -42,33 +42,103 @@ fn parse_version(contents: &str) -> Option<String> {
     Some(trimmed[..len].to_string())
 }
 
-const NOT_FIRMWARE: &str = "That file isn't PS3 firmware. Look for one named PS3UPDAT.PUP.";
-const EMPTY: &str = "That file is empty. Download it again.";
+/// The newest firmware there is, as RPCS3 has it (`cur_version` in
+/// rpcs3qt/main_window.cpp, RPCS3/rpcs3 127867b, and Sony's own page, both
+/// read 25 December 2026). RPCS3 asks before it installs an older one.
+const NEWEST: &str = "4.93";
+
+/// The version a firmware file has to have to be taken without asking, which
+/// is never older than what is there.
+pub(super) fn newest(installed: Option<String>) -> String {
+    installed.filter(|installed| super::compat::is_newer(installed, NEWEST)).unwrap_or_else(|| NEWEST.to_string())
+}
+
 const UNREADABLE: &str = "Couldn't open that file. Check that it's still there and no other program is using it.";
-const CUT_SHORT: &str = "That file is cut short, so its download didn't finish. Download it again.";
+
+/// Why a file can't be installed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Problem {
+    NotFirmware,
+    Empty,
+    Unreadable,
+    CutShort,
+}
+
+impl Problem {
+    /// For the file the player chose.
+    fn says(self) -> &'static str {
+        match self {
+            Self::NotFirmware => "That file isn't PS3 firmware. Look for one named PS3UPDAT.PUP.",
+            Self::Empty => "That file is empty. Download it again.",
+            Self::Unreadable => UNREADABLE,
+            Self::CutShort => "That file is cut short, so its download didn't finish. Download it again.",
+        }
+    }
+
+    /// For one Omoio came upon in the Downloads folder.
+    pub(super) fn in_downloads(self, name: &str) -> String {
+        match self {
+            Self::NotFirmware => format!("{name} in your Downloads folder isn't PS3 firmware. Download it on Sony's page."),
+            Self::Unreadable => {
+                format!("Omoio can't open {name} in your Downloads folder. Check that no other program is using it.")
+            }
+            Self::Empty | Self::CutShort => format!(
+                "{name} in your Downloads folder is cut short, so its download didn't finish. Download it again on Sony's page."
+            ),
+        }
+    }
+}
 
 /// Why this file can't be installed, if it can't. A PUP's header gives its
 /// own length and its data's, two big-endian numbers from byte 32, and RPCS3
 /// refuses a file shorter than the two together (Loader/PUP.h and PUP.cpp,
 /// `pup_error::expected_size`, RPCS3/rpcs3 7172747, read 22 December 2026).
-fn problem(path: &Path) -> Option<&'static str> {
+pub(super) fn problem(path: &Path) -> Option<Problem> {
     use std::io::Read;
     let Ok(file) = std::fs::File::open(path) else {
-        return Some(UNREADABLE);
+        return Some(Problem::Unreadable);
     };
     let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
     if size == 0 {
-        return Some(EMPTY);
+        return Some(Problem::Empty);
     }
     let mut header = Vec::new();
     if file.take(48).read_to_end(&mut header).is_err() || !header.starts_with(PUP_MAGIC) {
-        return Some(NOT_FIRMWARE);
+        return Some(Problem::NotFirmware);
     }
     let number = |at: usize| header.get(at..at + 8).map(|bytes| u64::from_be_bytes(bytes.try_into().unwrap()));
     match number(32).zip(number(40)) {
         Some((head, data)) if size >= head.saturating_add(data) => None,
-        _ => Some(CUT_SHORT),
+        _ => Some(Problem::CutShort),
     }
+}
+
+/// The version a whole PUP holds, such as "4.93": the first line of its file
+/// 0x100. The files are listed after the header, 32 bytes each: an id, where
+/// it starts and how long it is (`PUPFileEntry` in Loader/PUP.h, and
+/// `main_window::InstallPup`, RPCS3/rpcs3 127867b, read 25 December 2026).
+pub(super) fn version_in(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut header = [0; 48];
+    file.read_exact(&mut header).ok()?;
+    let number = |bytes: &[u8], at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap());
+    // A limit, for a file that says it lists billions.
+    for _ in 0..number(&header, 24).min(100) {
+        let mut entry = [0; 32];
+        file.read_exact(&mut entry).ok()?;
+        if number(&entry, 0) != 0x100 {
+            continue;
+        }
+        file.seek(SeekFrom::Start(number(&entry, 8))).ok()?;
+        let mut text = String::new();
+        file.take(number(&entry, 16).min(64)).read_to_string(&mut text).ok()?;
+        let version = text.lines().next()?.trim();
+        let (whole, part) = version.split_once('.')?;
+        let digits = |piece: &str| !piece.is_empty() && piece.bytes().all(|b| b.is_ascii_digit());
+        return (digits(whole) && digits(part)).then(|| version.to_string());
+    }
+    None
 }
 
 // RPCS3 does the actual work: we hand it the file the user picked and let it
@@ -81,7 +151,7 @@ pub fn install(app: &AppHandle, pup: &Path) -> Result<String, String> {
         return Err("Install RPCS3 first, then add the firmware.".to_string());
     }
     if let Some(problem) = problem(pup) {
-        return Err(problem.to_string());
+        return Err(problem.says().to_string());
     }
     super::refuse_while_running(app)?;
 
@@ -106,6 +176,9 @@ pub fn install(app: &AppHandle, pup: &Path) -> Result<String, String> {
     let installed = outcome(&said, ended.success(), detect_version(app));
     installed.map_err(|(say, why)| {
         crate::omoio_log::line(&format!("Firmware: not installed ({ended}): {why}"));
+        if say == DAMAGED {
+            super::firmware_downloads::remember_damaged(pup);
+        }
         say.to_string()
     })
 }
@@ -163,9 +236,9 @@ fn outcome(log: &str, ended_well: bool, version: Option<String>) -> Result<Strin
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{
-        outcome, parse_version, problem, BLOCKED, CUT_SHORT, DAMAGED, EMPTY, NOT_FIRMWARE, NOT_STARTED, NO_ROOM, STOPPED,
+        newest, outcome, parse_version, problem, version_in, Problem, BLOCKED, DAMAGED, NOT_STARTED, NO_ROOM, STOPPED,
         UNREADABLE,
     };
 
@@ -194,6 +267,36 @@ mod tests {
         bytes
     }
 
+    /// A whole PUP of this version, with another file listed before it.
+    pub fn pup_of(version: &str) -> Vec<u8> {
+        let text = format!("{version}\n");
+        let mut bytes = b"SCEUF\0\0\0".to_vec();
+        let (head, long) = (48 + 2 * 32, text.len() as u64);
+        for number in [1, 0, 2, head, long, 0x300, head, 0, 0, 0x100, head, long, 0] {
+            bytes.extend_from_slice(&u64::to_be_bytes(number));
+        }
+        bytes.extend_from_slice(text.as_bytes());
+        bytes
+    }
+
+    #[test]
+    fn reads_the_version_a_pup_holds() {
+        let read = |bytes: &[u8]| version_in(&TempFile::with("version.pup", bytes).0);
+        assert_eq!(problem(&TempFile::with("whole.pup", &pup_of("4.93")).0), None);
+        assert_eq!(read(&pup_of("4.93")).as_deref(), Some("4.93"));
+        assert_eq!(read(&pup_of("../../x")), None);
+        assert_eq!(read(&pup_of("")), None);
+        assert_eq!(read(&pup(0)), None, "it lists a file it doesn't have");
+        assert_eq!(read(b"SCEUF"), None);
+    }
+
+    #[test]
+    fn nothing_older_than_what_is_there_is_the_newest() {
+        assert_eq!(newest(None), "4.93");
+        assert_eq!(newest(Some("4.80".to_string())), "4.93");
+        assert_eq!(newest(Some("5.01".to_string())), "5.01");
+    }
+
     #[test]
     fn takes_a_whole_pup() {
         let mut bytes = pup(100);
@@ -203,15 +306,15 @@ mod tests {
 
     #[test]
     fn says_what_is_wrong_with_a_file_that_cannot_be_installed() {
-        assert_eq!(problem(&TempFile::with("empty.pup", b"").0), Some(EMPTY));
+        assert_eq!(problem(&TempFile::with("empty.pup", b"").0), Some(Problem::Empty));
         let mut cut = pup(100);
         cut.extend_from_slice(&[7; 99]);
-        assert_eq!(problem(&TempFile::with("cut.pup", &cut).0), Some(CUT_SHORT));
-        assert_eq!(problem(&TempFile::with("header.pup", &cut[..20]).0), Some(CUT_SHORT));
-        assert_eq!(problem(&TempFile::with("odd.pup", &pup(u64::MAX)).0), Some(CUT_SHORT));
-        assert_eq!(problem(&TempFile::with("wrong.pup", b"PK\x03\x04not a pup").0), Some(NOT_FIRMWARE));
-        assert_eq!(problem(&TempFile::with("short.pup", b"SCEUF").0), Some(NOT_FIRMWARE));
-        assert_eq!(problem(std::path::Path::new("no-such-file.pup")), Some(UNREADABLE));
+        assert_eq!(problem(&TempFile::with("cut.pup", &cut).0), Some(Problem::CutShort));
+        assert_eq!(problem(&TempFile::with("header.pup", &cut[..20]).0), Some(Problem::CutShort));
+        assert_eq!(problem(&TempFile::with("odd.pup", &pup(u64::MAX)).0), Some(Problem::CutShort));
+        assert_eq!(problem(&TempFile::with("wrong.pup", b"PK\x03\x04not a pup").0), Some(Problem::NotFirmware));
+        assert_eq!(problem(&TempFile::with("short.pup", b"SCEUF").0), Some(Problem::NotFirmware));
+        assert_eq!(problem(std::path::Path::new("no-such-file.pup")), Some(Problem::Unreadable));
     }
 
     #[test]

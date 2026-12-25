@@ -4,6 +4,7 @@ pub mod controllers;
 #[cfg(windows)]
 mod dimensions;
 pub mod firmware;
+pub mod firmware_downloads;
 pub mod fixes;
 mod fps;
 pub mod game_config;

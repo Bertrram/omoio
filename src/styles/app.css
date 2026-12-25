@@ -962,34 +962,6 @@ body.bp-on .scrim {
 .sheet-h + .notice {
   margin-top: var(--s3);
 }
-.setup-tasks {
-  display: grid;
-  gap: var(--s2);
-  counter-reset: task;
-  list-style: none;
-}
-.setup-tasks li {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  background: var(--raise);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  counter-increment: task;
-  font-size: 13px;
-}
-.setup-tasks li::before {
-  content: counter(task);
-  color: var(--mute);
-  font-family: var(--mono);
-}
-.setup-tasks li > span {
-  flex: 1;
-}
-.setup-tasks .small-btn {
-  min-width: 150px;
-}
 
 /* Said before a game that may not run well is imported, and listed after a
    scan. The better version is marked in the colour of Playable. */
@@ -2451,6 +2423,19 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
 .row-actions:empty {
   display: none;
 }
+/* What Omoio does about the firmware, under the buttons and no wider than
+   the row leaves it. */
+.firmware-now {
+  flex: 1 0 100%;
+  width: 0;
+}
+/* Room for those words once the buttons are gone during an install. */
+.row-actions > .firmware-get:has(.firmware-now:not(.gone)) {
+  min-width: 300px;
+}
+.firmware-now .bad {
+  color: var(--bad-text);
+}
 
 /* RPCS3 unpacks the firmware itself and reports no progress, so this bar
    says "working" rather than claiming a percentage it doesn't know. It moves
@@ -3643,12 +3628,6 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
 }
 .install-said:empty {
   display: none;
-}
-.firmware-bar {
-  flex: 1;
-  min-width: 232px;
-  padding: 0;
-  border: none;
 }
 
 /* ---------- filters ---------- */
