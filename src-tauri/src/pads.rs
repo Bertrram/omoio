@@ -208,19 +208,25 @@ struct Rest {
 const RESTS_IN_MIDDLE: Duration = Duration::from_millis(300);
 /// Still for this long at an end, it rests there. One that has rested in the
 /// middle needs longer: that is a stick held over, or a trigger someone held
-/// half way.
+/// half way. So does one on gilrs' list, which is nearly always the stick it
+/// says.
 const RESTS_AT_END: Duration = Duration::from_secs(2);
-const RESTS_AT_END_AFTER_MIDDLE: Duration = Duration::from_secs(15);
+const RESTS_AT_END_FOR_A_STICK: Duration = Duration::from_secs(15);
+/// Nobody holds a stick this still for this long, so it never rested in the
+/// middle after all.
+const NEVER_A_STICK: Duration = Duration::from_secs(60);
 
 impl Rest {
     /// Learns from where the axis is, `None` before gilrs has heard it move,
     /// and says how far it counts as pushed: not at all when it rests at an
-    /// end.
-    fn look(&mut self, value: Option<f32>, now: Instant) -> f32 {
+    /// end. `mapped` is whether gilrs has the pad on its list.
+    fn look(&mut self, value: Option<f32>, mapped: bool, now: Instant) -> f32 {
         let Some(value) = value else { return 0.0 };
         // A stick leaves the middle through values near it. One first heard
-        // near an end was resting there.
-        if self.at.is_none() && value.abs() >= 0.8 {
+        // near an end was resting there. One first heard all the way over may
+        // be a stick with nothing between its middle and its ends, as on an
+        // arcade stick, so that one is left to time.
+        if self.at.is_none() && (0.8..0.999).contains(&value.abs()) {
             self.end = true;
         }
         let since = match self.at {
@@ -235,11 +241,18 @@ impl Rest {
             self.middle = true;
             self.end = false;
         }
-        let long = if self.middle { RESTS_AT_END_AFTER_MIDDLE } else { RESTS_AT_END };
+        let long = if self.middle || mapped { RESTS_AT_END_FOR_A_STICK } else { RESTS_AT_END };
         if value.abs() > 0.9 && still >= long {
             self.end = true;
+            self.middle &= still < NEVER_A_STICK;
         }
         if self.end { 0.0 } else { value }
+    }
+
+    /// Whether this can't be a stick. One that has rested in the middle may
+    /// only be held over, as when someone runs across a level.
+    fn is_no_stick(&self) -> bool {
+        self.end && !self.middle
     }
 }
 
@@ -263,7 +276,7 @@ fn stick_directions(values: [f32; 4]) -> Vec<&'static str> {
 /// is wrong, and then every button may be another one: better none than
 /// wrong ones.
 fn trusted(held: Vec<&'static str>, mapped: bool, rests: &Rests) -> Vec<&'static str> {
-    if !mapped && rests.iter().any(|rest| rest.end) { Vec::new() } else { held }
+    if !mapped && rests.iter().any(Rest::is_no_stick) { Vec::new() } else { held }
 }
 
 /// What a pad gilrs reads has held, by place. Triggers are buttons on some
@@ -305,13 +318,13 @@ fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> Vec<&'static str
         held.extend(stick_directions(sticks.map(|axis| pad.value(axis))));
         return held;
     };
-    let now = Instant::now();
+    let (now, mapped) = (Instant::now(), is_mapped(pad));
     let mut values = [0.0; 4];
     for ((value, axis), rest) in values.iter_mut().zip(sticks).zip(rests.iter_mut()) {
-        *value = rest.look(pad.axis_data(axis).map(|data| data.value()), now);
+        *value = rest.look(pad.axis_data(axis).map(|data| data.value()), mapped, now);
     }
     held.extend(stick_directions(values));
-    trusted(held, is_mapped(pad), rests)
+    trusted(held, mapped, rests)
 }
 
 /// Whether gilrs has this pad on its list, rather than guessing its buttons.
@@ -330,8 +343,8 @@ struct Seen {
     /// A pad Omoio reads over HID itself that gilrs doesn't list
     /// (`with_unlisted`).
     hid_only: bool,
-    /// Whether its buttons may be read as others (`Doubt`): gilrs guesses
-    /// them, or takes an axis for a stick that is none.
+    /// Whether gilrs guesses its buttons, so they may be read as others
+    /// (`Doubt`).
     guessed: bool,
     held: Vec<&'static str>,
 }
@@ -794,14 +807,13 @@ fn watch() {
                         let certain = xbox_like
                             || ids == (Some(NINTENDO), Some(PRO_CONTROLLER))
                             || crate::sony_pad::reads(ids.0, ids.1).is_some();
-                        let mut rests = if certain {
+                        let rests = if certain {
                             None
                         } else {
                             Some(rests.entry((device.clone(), ids.0, ids.1)).or_default())
                         };
-                        let mut held = sdl_held(&pad, rests.as_deref_mut());
-                        let guessed =
-                            rests.is_some_and(|rests| !is_mapped(&pad) || rests.iter().any(|rest| rest.end));
+                        let mut held = sdl_held(&pad, rests);
+                        let guessed = !certain && !is_mapped(&pad);
                         if ids == (Some(NINTENDO), Some(PRO_CONTROLLER)) {
                             if let Some(full) = crate::switch_pro::held(pros) {
                                 held = full;
@@ -1242,10 +1254,14 @@ mod tests {
 
     /// Looks at an axis every 16 ms, as `watch` does, for `ms`.
     fn stays(rest: &mut Rest, value: f32, clock: &mut Instant, ms: u64) -> f32 {
+        stays_on(rest, value, false, clock, ms)
+    }
+
+    fn stays_on(rest: &mut Rest, value: f32, mapped: bool, clock: &mut Instant, ms: u64) -> f32 {
         let mut counts = 0.0;
         for _ in 0..=ms / 16 {
             *clock += Duration::from_millis(16);
-            counts = rest.look(Some(value), *clock);
+            counts = rest.look(Some(value), mapped, *clock);
         }
         counts
     }
@@ -1255,13 +1271,13 @@ mod tests {
         // The 8BitDo in the video: nothing until the trigger is first pulled,
         // then all the way up for good.
         let (mut rest, mut clock) = (Rest::default(), Instant::now());
-        assert_eq!(rest.look(None, clock), 0.0);
+        assert_eq!(rest.look(None, false, clock), 0.0);
         for value in [0.97, 0.4, -0.3, -1.0, -0.5, 0.6, 1.0] {
             assert_eq!(stays(&mut rest, value, &mut clock, 32), 0.0, "at {value}");
         }
         assert_eq!(stays(&mut rest, 1.0, &mut clock, 60_000), 0.0);
         assert!(rest.end);
-        assert!(stick_directions([0.0, 0.0, 0.0, rest.look(Some(1.0), clock)]).is_empty());
+        assert!(stick_directions([0.0, 0.0, 0.0, rest.look(Some(1.0), false, clock)]).is_empty());
     }
 
     #[test]
@@ -1287,6 +1303,28 @@ mod tests {
         assert_eq!(stays(&mut rest, -1.0, &mut clock, 10_000), 0.0);
         stays(&mut rest, 0.0, &mut clock, 500);
         assert_eq!(stays(&mut rest, -0.8, &mut clock, 100), -0.8);
+    }
+
+    #[test]
+    fn a_stick_with_only_ends_is_heard_from_its_first_push() {
+        for mapped in [true, false] {
+            let (mut rest, mut clock) = (Rest::default(), Instant::now());
+            assert_eq!(stays_on(&mut rest, -1.0, mapped, &mut clock, 500), -1.0);
+        }
+        // One on the list may be held from the start to scroll.
+        let (mut rest, mut clock) = (Rest::default(), Instant::now());
+        assert_eq!(stays_on(&mut rest, -1.0, true, &mut clock, 10_000), -1.0);
+    }
+
+    #[test]
+    fn running_across_a_level_keeps_a_guessed_pads_buttons() {
+        let (mut rests, mut clock) = (Rests::default(), Instant::now());
+        stays(&mut rests[1], 0.0, &mut clock, 500);
+        stays(&mut rests[1], 1.0, &mut clock, 30_000);
+        assert_eq!(trusted(vec!["Start", "Back"], false, &rests), ["Start", "Back"]);
+        // A trigger once held half way is found out all the same.
+        stays(&mut rests[1], 1.0, &mut clock, 31_000);
+        assert!(trusted(vec!["Start", "Back"], false, &rests).is_empty());
     }
 
     #[test]

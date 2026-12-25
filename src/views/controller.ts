@@ -548,11 +548,11 @@ const TWO_PLAYERS =
 /// What to do about a pad whose buttons may come out as others. How an 8BitDo
 /// gets to XInput is 8BitDo's own word: the Ultimate 2C Wireless manual
 /// (Windows: mode switch to 2.4G with the adapter, or a cable; Bluetooth is for
-/// Android), and the FAQs for the Ultimate 2.4G (switch on X) and the Ultimate C
-/// 2.4G (X and Home from off), support.8bitdo.com, read 26 December 2026.
+/// Android), support.8bitdo.com, read 26 December 2026. Other models each have
+/// their own way, a switch or buttons held as it turns on.
 function doubtText(pad: { name: string; eight_bit_do: boolean }): string {
   return pad.eight_bit_do
-    ? "Your 8BitDo controller isn't in XInput mode. Its buttons can come out wrong here, and Wii U, Wii and GameCube games can't use it. For an Ultimate 2C Wireless, 8BitDo's manual says to set the switch on the back to 2.4G and use the USB adapter, or to use a cable. Other models have a switch to set to X, or need X and Home held to turn them on."
+    ? "Your 8BitDo controller isn't in XInput mode. Its buttons can come out wrong here, and Wii U, Wii and GameCube games can't use it. For an Ultimate 2C Wireless, 8BitDo's manual says to set the switch on the back to 2.4G and use the USB adapter, or to use a cable. For another model, look for X-input in its manual."
     : `Omoio doesn't know ${pad.name}, so its buttons can come out wrong or not at all. If it has an XInput or Xbox mode, switch it to that and connect it again.`;
 }
 
