@@ -9,12 +9,12 @@ import {
 import { button, confirming, factRow, row, section } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
-import { t } from "../language";
+import { plural, t } from "../language";
 
 function packageRow(installed: InstalledPackage): HTMLElement {
   const line = factRow(
     installed.title,
-    [installed.title_id, installed.version ? `version ${installed.version}` : "", sizeText(installed.size_bytes)]
+    [installed.title_id, installed.version ? t("version {version}", { version: installed.version }) : "", sizeText(installed.size_bytes)]
       .filter(Boolean)
       .join(" · ")
   );
@@ -85,6 +85,6 @@ export async function renderHomebrew(): Promise<View> {
   content.append(section(t("Installed"), ...packages.map(packageRow)));
 
   const total = packages.reduce((sum, one) => sum + one.size_bytes, 0);
-  const subtitle = `${packages.length} installed${total > 0 ? ` · ${sizeText(total)}` : ""}`;
+  const subtitle = [plural(packages.length, "{n} installed", "{n} installed"), total > 0 ? sizeText(total) : ""].filter(Boolean).join(" · ");
   return { title: t("Homebrew"), subtitle, content };
 }

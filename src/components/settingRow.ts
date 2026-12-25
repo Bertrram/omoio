@@ -55,7 +55,7 @@ export function savesTo(
   field.onchange = async () => {
     try {
       await save();
-      say(t("Saved"));
+      say(t("Saved ## a setting was kept"));
     } catch (err) {
       say(typeof err === "string" ? err : failed, field);
     }

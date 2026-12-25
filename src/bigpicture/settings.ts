@@ -931,7 +931,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
           const unlisten = onCommunityProgress((progress) => {
             getting =
               progress.stage === "downloading" && progress.total > 0
-                ? `${Math.min(100, Math.round((progress.bytes / progress.total) * 100))}%`
+                ? t("{percent}%", { percent: Math.min(100, Math.round((progress.bytes / progress.total) * 100)) })
                 : progress.stage === "verifying"
                   ? t("Checking…")
                   : progress.stage === "extracting"

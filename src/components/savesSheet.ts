@@ -237,7 +237,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
 
     const forget = document.createElement("button");
     forget.className = "link-btn";
-    forget.textContent = t("Delete");
+    forget.textContent = t("Delete ## remove for good");
     asksFirst(forget, t("Delete this copy?"), t("Deleting…"), async () => {
       if (busy) return;
       busy = true;

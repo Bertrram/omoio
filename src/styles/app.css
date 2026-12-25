@@ -1856,8 +1856,10 @@ body.bp-on .scrim {
   top: 0;
   z-index: 3;
   display: flex;
+  /* Longer words than the English go on a second line. */
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s5);
+  gap: 10px var(--s5);
   padding: 14px var(--s5);
   background: var(--panel);
   border-block: 1px solid var(--line);
@@ -2055,7 +2057,7 @@ body.bp-on .scrim {
 }
 @media (max-width: 1159px) {
   .playbar {
-    gap: var(--s4);
+    gap: 10px var(--s4);
   }
   .playbar .play {
     min-width: 128px;
@@ -2439,6 +2441,10 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   gap: 8px;
   padding: 8px 0 2px;
   flex-wrap: wrap;
+}
+/* Buttons that take a second line stay under the others. */
+.sheet .setting > .row-actions {
+  justify-content: flex-end;
 }
 .row-actions:empty {
   display: none;

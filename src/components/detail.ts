@@ -598,7 +598,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       pictures.title = count > 0 && !read.running && !offered ? t("Read them again") : "";
       picturesNote.textContent = read.said;
       if (read.running) {
-        picturesValue.innerHTML = `<span class="pct">${read.percent}%</span><span class="d-key">${t("Stop")}</span>`;
+        picturesValue.innerHTML = `<span class="pct">${t("{percent}%", { percent: read.percent })}</span><span class="d-key">${t("Stop")}</span>`;
         picturesNote.textContent =
           read.step === "copy" ? t("{copier} is making a temporary copy of the game…", { copier }) : t("Reading the pictures from your game…");
       } else if (read.copy) {

@@ -77,7 +77,7 @@ export async function openUpdates(
         : t("Downloading {done} of {total}", { done: sizeText(progress.bytes), total: sizeText(progress.total) });
     const left = progress ? timeLeft(startedAt, progress.bytes, progress.total) : "";
     const title = t("Installing version {version}", { version: target.version });
-    showRun(sheet, { title, about, doing, far: `${pct}%`, percent: pct, left }, () => void cancelUpdate());
+    showRun(sheet, { title, about, doing, far: t("{percent}%", { percent: pct }), percent: pct, left }, () => void cancelUpdate());
   }
 
   async function run(update: GameUpdate) {

@@ -236,7 +236,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
     const all = of("path", which);
     const has = all.filter((one) => one.bought).length;
     const box = group(`up-way-card ${which}${chosen ? " on" : ""}`, known.paths[at].name, all);
-    const state = [chosen ? t("Chosen path") : path ? t("Not chosen") : t("Not chosen yet"), chosen || has > 0 ? `${has} of ${all.length}` : ""];
+    const state = [chosen ? t("Chosen path") : path ? t("Not chosen") : t("Not chosen yet"), chosen || has > 0 ? t("{n} of {all}", { n: has, all: all.length }) : ""];
     box.querySelector("h2")!.after(node("span", "up-chosen", state.filter(Boolean).join(", ")));
     ways.append(box);
   }

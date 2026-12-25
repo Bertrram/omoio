@@ -113,7 +113,7 @@ function tile(kit: Kit, figure: UsedSkylander): HTMLElement {
 function hero(kit: Kit, figure: UsedSkylander): HTMLElement {
   const made = opens("bp-fig-hero", "sky:most", kit, figure);
   const words = h("span", "bp-fig-hero-words");
-  words.append(h("span", "bp-fig-label", t("Most played")), h("span", "bp-spot-title", figure.nickname ?? figure.name), skylanderElement(figure), stats(figure));
+  words.append(h("span", "bp-fig-label", t("Most played ## over one Skylander")), h("span", "bp-spot-title", figure.nickname ?? figure.name), skylanderElement(figure), stats(figure));
   made.append(words, skylanderPicture(figure));
   return made;
 }

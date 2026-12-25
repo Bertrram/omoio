@@ -185,7 +185,7 @@ function sheet(dropped?: string[]): void {
               ? t("Checking the files already unpacked… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) })
               : t("Unpacking… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) });
     const title = counter ? t("Importing {counter}", { counter }) : t("Importing");
-    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : `${pct}%`, percent: pct }, () => void cancelImport());
+    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : t("{percent}%", { percent: pct }), percent: pct }, () => void cancelImport());
   }
 
   /// One game's warning, filled in by text so a game's own name never goes
@@ -428,7 +428,7 @@ function sheet(dropped?: string[]): void {
       progress.stage === "reading" && progress.total > 0
         ? Math.min(100, Math.round((progress.done / progress.total) * 100))
         : null;
-    const far = pct === null ? "" : `${progress.done} of ${progress.total}`;
+    const far = pct === null ? "" : t("{n} of {all}", { n: progress.done, all: progress.total });
     showRun(sheet, { title: t("Scanning"), doing: label, far, percent: pct }, () => void cancelImport());
   }
 

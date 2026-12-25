@@ -19,7 +19,7 @@ import { node } from "../menu/dom";
 import { whenText } from "../playTime";
 import { store } from "../state";
 import { emptyState } from "./view";
-import { t } from "../language";
+import { plural, t } from "../language";
 
 /// The trophies of every PS3 game in the library, with each trophy's own
 /// picture out of the player's copy of the game.
@@ -233,7 +233,7 @@ function drawStage(top = true): void {
 function fillStage(): void {
   if (query) {
     const found = rows.flatMap(matches).sort(newestFirst);
-    stage.replaceChildren(stageHead(t("Trophies"), read ? `${found.length} found` : READING));
+    stage.replaceChildren(stageHead(t("Trophies"), read ? plural(found.length, "{n} found", "{n} found ## trophies") : READING));
     if (found.length > 0) stage.append(trophyList(found.slice(0, foundShown), true));
     else if (read) stage.append(emptyState(t("No trophies match \"{query}\"", { query }), t("Try another word.")));
     if (found.length > foundShown) {

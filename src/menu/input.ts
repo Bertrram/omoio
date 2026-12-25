@@ -94,7 +94,7 @@ export function named(place: string): string {
   if (keysNamed) return KEYS[place] ?? place;
   if (place === "Dpad") return t("D-pad");
   if (place === "Start" && opener === "Start") place = STAND_IN;
-  return nameOf(family ?? "generic", place === HOLD ? t("North") : place);
+  return nameOf(family ?? "generic", place === HOLD ? "North" : place);
 }
 
 /// Takes in what opened the menu, as Omoio tells it (`family` in

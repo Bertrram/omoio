@@ -239,7 +239,7 @@ function hero(entry: Entry): HTMLElement {
     fact(parts("Level {level}", { level: node("b", "", String(best.level)) }));
   }
   if (best.gold !== null) fact(parts("{gold} gold", { gold: node("b", "", best.gold.toLocaleString(locale)) }));
-  words.append(node("span", "fig-label", t("Most played")), node("span", "fig-hero-name", best.nickname ?? entry.name), about(entry), facts);
+  words.append(node("span", "fig-label", t("Most played ## over one Skylander")), node("span", "fig-hero-name", best.nickname ?? entry.name), about(entry), facts);
   made.append(words, art(entry, "fig-hero-art"));
   made.onclick = () => show(entry);
   return made;

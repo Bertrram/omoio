@@ -227,7 +227,7 @@ export function dropFirstStart(): void {
 /// "24 min", then "1 h 5 min".
 function playedFor(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
-  return minutes < 60 ? `${minutes} min` : t("{floor} h {minutes} min", { floor: Math.floor(minutes / 60), minutes: minutes % 60 });
+  return minutes < 60 ? t("{n} min", { n: minutes }) : t("{floor} h {minutes} min", { floor: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 /// The pad button that opens the menu, as it is printed on the pad in hand.

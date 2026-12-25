@@ -65,7 +65,7 @@ export function letterBoard(of: BoardOf): HTMLElement {
   under.append(
     enter,
     button("remove", t("Remove a letter"), () => of.change(without(of))),
-    ...(of.kind === "name" ? [button("space", "Space", () => add(of, " "))] : []),
+    ...(of.kind === "name" ? [button("space", t("Space"), () => add(of, " "))] : []),
   );
   element.append(h("div", "bp-board-label", of.label), field, letters, under);
   board = { of, element };

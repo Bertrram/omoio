@@ -1131,7 +1131,7 @@ function starMark(): HTMLElement {
   const star = node("span", "portal-star");
   star.innerHTML = svg(lines("star"));
   star.setAttribute("role", "img");
-  star.setAttribute("aria-label", "Favourite");
+  star.setAttribute("aria-label", t("Favourite"));
   return star;
 }
 

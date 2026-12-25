@@ -331,5 +331,5 @@ export async function renderEmulators(): Promise<View> {
     t("Each one is added once its downloads and licence have been checked. The icons are the emulators' own, under their projects' licences.");
   content.append(more);
 
-  return { title: t("Emulators"), subtitle: `${mine.length} installed`, content };
+  return { title: t("Emulators"), subtitle: plural(mine.length, "{n} installed", "{n} installed"), content };
 }

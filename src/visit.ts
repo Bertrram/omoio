@@ -318,7 +318,7 @@ function openMenu() {
   const menuDoes = () => card?.menu?.does() ?? t("Put on");
   const menu = figureMenu(figures, visit, () => (does.textContent = menuDoes()), note);
   const hints = node("p", "visit-hints");
-  hints.append(node("kbd", "visit-cap", named("South")), does, node("kbd", "visit-cap", named("East")), "Back");
+  hints.append(node("kbd", "visit-cap", named("South")), does, node("kbd", "visit-cap", named("East")), t("Back"));
   inner.append(node("h1", "visit-card-title", MENU), menu.box, hints);
   box.append(inner);
   view.append(box);

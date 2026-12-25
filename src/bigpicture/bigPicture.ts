@@ -711,7 +711,7 @@ function drawMenu(): void {
   const update = store.get().playing ? null : readyUpdate();
   panel.append(
     head,
-    menuItem("menu:home", "Home", goTo("home")),
+    menuItem("menu:home", t("Home ## Big Picture's first page"), goTo("home")),
     menuItem("menu:library", t("Library"), goTo("library")),
     menuItem("menu:settings", t("Settings"), goTo("settings")),
     h("div", "bp-menu-rule"),
@@ -986,7 +986,7 @@ function drawTop(): void {
 
   const sections = h("nav", "bp-sections");
   for (const [section, label] of [
-    ["home", "Home"],
+    ["home", t("Home ## Big Picture's first page")],
     ["library", t("Library")],
     ["settings", t("Settings")],
   ] as const) {
@@ -1032,7 +1032,7 @@ function drawHints(): void {
     const deeper = stack.length > 1 || top()?.section !== "home";
     const off = current?.getAttribute("aria-disabled") === "true";
     shown.push(hint("South", off ? "" : (current?.dataset.hint ?? t("Select"))));
-    if (deeper) shown.push(hint("East", "Back"));
+    if (deeper) shown.push(hint("East", t("Back")));
     else if (source === "keyboard") shown.push(hint("East", t("Menu")));
     const tabName = top()?.tab ? top().tabName?.() : null;
     if (tabName) {

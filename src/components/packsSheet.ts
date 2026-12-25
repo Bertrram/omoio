@@ -10,7 +10,7 @@ import {
   type Packs,
 } from "../api";
 import { openSheet } from "./sheet";
-import { said, saidAs, t } from "../language";
+import { plural, said, saidAs, t } from "../language";
 
 const STAGE: Record<InstallProgress["stage"], string> = {
   checking: t("Finding the newest packs…"),
@@ -45,8 +45,8 @@ export function packCount({ have_list, waiting, with_emulator, packs }: Packs): 
   if (waiting) return t("After first play");
   const fits = packs.filter((pack) => pack.applies);
   const on = fits.filter((pack) => pack.on).length;
-  if (fits.length === 0) return "None";
-  return on === 0 ? `${fits.length} available` : t("{on} of {n} on", { on, n: fits.length });
+  if (fits.length === 0) return t("None");
+  return on === 0 ? plural(fits.length, "{n} available", "{n} available") : t("{on} of {n} on", { on, n: fits.length });
 }
 
 /// Who made a pack, with "by" in Omoio's language and the names as they are.

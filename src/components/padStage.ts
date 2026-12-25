@@ -1,7 +1,7 @@
 import type { PadFamily } from "../api";
 import { PAD_BOX, padArt, padSpots, partOf } from "./padArt";
 import { shownFamily } from "./padNames";
-import { t } from "../language";
+import { said, t } from "../language";
 
 /// A label, or a box of labels, beside the drawing with one line to a place
 /// on it, or to each of the middle buttons where `at` is "Middle". Each row may carry `data-part`, the part of the drawing it lights
@@ -326,7 +326,8 @@ interface Named {
 export function groupTitle(consoles: Named[], { title, places }: { title: string; places: string[] }): string {
   const up = places.find((place) => place === "Up" || place.endsWith(" Y+"));
   const named = up && consoles.length === 1 ? consoles[0].buttons[up] : undefined;
-  return named?.replace(/ up$/, "") ?? title;
+  // "Pointer up" without its last word, which is the direction in every language.
+  return named?.endsWith(" up") ? said(named).replace(/ \S+$/, "") : (named ?? title);
 }
 
 /// What a place does on each console, as short tagged words: "PS3 Cross
@@ -340,7 +341,7 @@ export function consoleWords(consoles: Named[], place: string): HTMLElement {
     if (!name) continue;
     const part = document.createElement("span");
     part.className = "pad-word";
-    part.textContent = name;
+    part.textContent = said(name);
     if (consoles.length > 1) {
       const tag = document.createElement("span");
       tag.className = "pad-console";

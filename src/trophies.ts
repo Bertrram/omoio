@@ -13,7 +13,7 @@ export const TROPHIES_UNREAD = t("Couldn't read this game's trophies. Start the 
 
 /// "3 of 46 earned.", or why there is no list.
 export function trophyNote(trophies: Trophies): string {
-  if (trophies.sets.length > 0) return `${trophyProgress(trophies).text} earned.`;
+  if (trophies.sets.length > 0) return t("{count} earned.", { count: trophyProgress(trophies).text });
   return trophies.missing ? MISSING : WAITING;
 }
 

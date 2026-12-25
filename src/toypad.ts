@@ -797,7 +797,7 @@ function renderTile(entry: Entry, index: number): HTMLElement {
   const kind = node("span", `portal-kind ${tint(entry.piece)}`);
   kind.innerHTML = shapeOf(entry.piece);
   kind.append(entry.vehicles ? t("Blank Tag, centre pad") : entry.piece ? PIECES[entry.piece].words : t("Your own tag"));
-  tile.append(art, node("span", "portal-name", entry.name), kind);
+  tile.append(art, node("span", "portal-name", isBlank(entry.name) ? t("Blank Tag") : entry.name), kind);
   if (entry.holds) tile.appendChild(node("span", "portal-note", entry.holds));
   tile.onclick = () => {
     if (lifted) return;
