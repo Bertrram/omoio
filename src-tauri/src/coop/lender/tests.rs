@@ -106,11 +106,13 @@ impl Try {
         self.fake.0.lock().unwrap().on.clone()
     }
 
+    /// After one that didn't go on the files are away before the lender is
+    /// asked, so with `over` it is also waited for to give the portal back.
     fn off(&self, over: bool) {
         self.ask.send(Lend::Off { over }).unwrap();
         let until = Instant::now() + Duration::from_secs(20);
-        while self.fake.1.exists() {
-            assert!(Instant::now() < until, "the files are still there");
+        while self.fake.1.exists() || (over && is_lent()) {
+            assert!(Instant::now() < until, "the files are still there, or the portal is still lent");
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(self.on(), ["", "", "", ""], "off before they are deleted");
@@ -179,8 +181,13 @@ fn one_that_went_on_without_a_word_comes_off_too() {
     one.fake.0.lock().unwrap().silent = Some(4);
     assert!(one.put_on().is_err());
     one.ask.send(Lend::Off { over: true }).unwrap();
-    while one.on() != ["", "", "", ""] {
-        assert!(is_lent());
+    // Both are looked at with the portal held, since the lender takes the last
+    // one off and gives the portal back in one go.
+    while portal_lock::with(77, |portal| {
+        let still_on = one.on() != ["", "", "", ""];
+        assert!(portal.lent.is_some() || !still_on);
+        still_on
+    }) {
         std::thread::sleep(Duration::from_millis(20));
     }
     one.off(true);
