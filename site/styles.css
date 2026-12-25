@@ -799,9 +799,12 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .tour-text p, .media-text p, .film-text p, .steps li { font-size: 17px; }
   .tour-controls { position: static; margin-top: 16px; }
   .versions > p:not(.caption), .plan > p { font-size: 17px; }
-  .versions table { font-size: 14px; }
-  .versions th, .versions td { padding-right: 12px; }
-  .versions tbody th { width: 26%; }
+  /* Each game becomes a block of its own, so no column gets too narrow to read. */
+  .versions table, .versions tbody, .versions tr, .versions tbody th, .versions td { display: block; }
+  .versions thead { display: none; }
+  .versions tbody tr { padding: 14px 0 16px; }
+  .versions tbody th, .versions td, .versions td:nth-child(2) { width: auto; padding: 0; }
+  .versions td { margin-top: 6px; }
   .plan-columns { grid-template-columns: minmax(0, 1fr); }
   .shot, .video-frame { border-radius: 12px; }
   .ready { padding: 72px 20px; }
