@@ -34,8 +34,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_GroupControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_RadioButtonControlTypeId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE, VK_LMENU,
-    VK_RETURN,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE, VK_HOME,
+    VK_LMENU, VK_NEXT, VK_RETURN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, SetForegroundWindow, WM_CLOSE};
 
@@ -652,18 +652,48 @@ pub fn characters(pid: u32, game: Option<figures::Game>) -> Result<Listed<Charac
 }
 
 /// Every figure in the manager's list, which shows all of them until one of
-/// its filters is used, and Omoio uses none.
+/// its filters is used, and Omoio uses none. Qt tells only of the rows in
+/// sight, so the list is gone through a page at a time.
 fn whole_list(pid: u32) -> Result<Listed<Character>, String> {
     let _turn = turn();
     let automation = Automation::new()?;
     let window = manager(&automation, pid)?;
     put_away_leftovers(&automation, pid);
     let list = automation.0.child(&automation.window(window)?, UIA_ListControlTypeId, None).ok_or(LOOKS_DIFFERENT)?;
-    let names = automation.0.child_names(&list, UIA_ListItemControlTypeId);
+    let names = page_through(&automation, window, &list);
     figure_list::paired(&names).map(Listed::whole).ok_or_else(|| {
         crate::omoio_log::line(&format!("Dolphin's figure list: {} names, not the list Omoio knows", names.len()));
         NO_LIST.to_string()
     })
+}
+
+/// The names in the list from its first row to its last, each once: no two
+/// figures there have the same. Stops where a page doesn't come, and the
+/// names are then too few to be taken for the list (figure_list.rs,
+/// `paired`). A page moves the picked row down by at most the height of the
+/// list and brings it into sight, so no row is passed over.
+fn page_through(automation: &Automation, window: HWND, list: &IUIAutomationElement) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let _ = unsafe { list.SetFocus() };
+    key(window, VK_HOME);
+    if soon(WAIT, || (qt::picked(list) == figure_list::FIRST).then_some(())).is_none() {
+        return names;
+    }
+    loop {
+        for name in automation.0.child_names(list, UIA_ListItemControlTypeId) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let was = qt::picked(list);
+        if was == figure_list::LAST {
+            return names;
+        }
+        key(window, VK_NEXT);
+        if soon(WAIT, || (qt::picked(list) != was).then_some(())).is_none() {
+            return names;
+        }
+    }
 }
 
 fn asked_about(pid: u32, game: Option<figures::Game>) -> Result<Listed<Character>, String> {
@@ -975,6 +1005,7 @@ mod tests {
         use std::time::Instant;
         let pid: u32 = std::env::var("OMOIO_DOLPHIN_PID").unwrap().parse().unwrap();
         ready(pid);
+        // The second time from wherever the first one left the list.
         for _ in 0..2 {
             let started = Instant::now();
             let read = characters(pid, Some(figures::Game::TrapTeam)).unwrap();

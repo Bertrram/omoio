@@ -85,9 +85,13 @@ const LISTED: [(u16, u16); 517] = [
     (3502, 0x4000), (3503, 0x4000),
 ];
 
+/// The names the list starts and ends with.
+pub const FIRST: &str = "Whirlwind";
+pub const LAST: &str = "Kaos Trophy";
+
 /// Figures whose names say the two lists stand right beside each other.
 const KNOWN: [(&str, u16, u16); 4] =
-    [("Whirlwind", 0, 0x0000), ("Spyro", 16, 0x0000), ("Knight Light", 482, 0x3000), ("Kaos Trophy", 3503, 0x4000)];
+    [(FIRST, 0, 0x0000), ("Spyro", 16, 0x0000), ("Knight Light", 482, 0x3000), (LAST, 3503, 0x4000)];
 
 /// Hidden Treasure in platinum, which Texthead1's list of real figures marks
 /// unreleased, so it isn't offered.
