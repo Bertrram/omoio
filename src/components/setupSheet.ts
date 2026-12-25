@@ -406,7 +406,7 @@ async function bringOver(body: HTMLElement, kinds: Console[], old: Promise<OldEm
               }),
               skip("solid"),
             ];
-      const line = t("{aboutOld} You can also do this later in Settings, under Emulators.", { aboutOld: aboutOld(found, kinds) });
+      const line = `${aboutOld(found, kinds)} ${t("You can also do this later in Settings, under Emulators.")}`;
       show(body, t("Bring over what you have"), line, [problem], buttons);
     };
     draw();

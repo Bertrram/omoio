@@ -33,7 +33,7 @@ function hardware({ cpu, gpu, memory, display }: HardwareInfo): HTMLElement {
     fact(
       t("Display"),
       display ? t("{width} × {height}", { width: display.width, height: display.height }) : t("Not detected"),
-      display ? t("{refresh_hz} Hz", { refresh_hz: display.refresh_hz }) : ""
+      display ? `${display.refresh_hz} Hz` : ""
     )
   );
 }

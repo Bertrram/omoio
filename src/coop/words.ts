@@ -1,5 +1,5 @@
 import type { CoopState, Driver, Turn, Way, WithFriend } from "./types";
-import { number, said, t } from "../language";
+import { number, saidAs, t } from "../language";
 
 /// What Omoio says about playing with a friend, for every kind of game. Why
 /// a code or a line came to nothing is said by Rust, in `CoopState.problem`
@@ -99,7 +99,7 @@ export function driverLine(driver: Driver): string {
     case "no-connection":
       return t("Couldn't download the driver. Check your internet connection.");
     case "restart":
-      return t("Restart Windows to finish. Then choose {pLAY_WITH} again.", { pLAY_WITH: PLAY_WITH });
+      return t("Restart Windows to finish. Then choose Play with a friend again.");
     case "silent":
       return t("The driver was installed but doesn't answer. Restart Windows, then try again.");
   }
@@ -166,7 +166,7 @@ export function turnsLines(state: CoopState): string[] {
 }
 
 export function notPressed(state: CoopState): string {
-  return t("{friendName} hasn't pressed a button yet.", { friendName: friendName(state) });
+  return t("{name} hasn't pressed a button yet.", { name: friendName(state) });
 }
 
 // ---- joining ----
@@ -191,7 +191,7 @@ export function wayLine(state: CoopState): string {
 export function lineWords(state: CoopState): string {
   if (state.step === "waiting" || state.line === "lost") return t("Lost for now");
   const words = state.line === "slow" ? t("Slow connection") : t("Connected");
-  return state.delayMs === undefined ? words : t("{words} · {delayMs} ms", { words, delayMs: state.delayMs });
+  return state.delayMs === undefined ? words : `${words} · ${state.delayMs} ms`;
 }
 
 export function turnWords(state: CoopState): { label: string; short: string; to: Turn } | null {
@@ -234,8 +234,8 @@ export function stripSays(was: CoopState, now: CoopState, left: number | undefin
       : { text: waitingFor(now) + secondsLeft(left), stays: true };
   }
   if (now.step === "asked") return { text: t("{name} wants to join. Press [button].", { name }), stays: true };
-  if (now.step !== "playing") return now.problem && now.problem.text !== was.problem?.text ? { text: said(now.problem.text), stays: false } : null;
-  if (now.problem && now.problem.text !== was.problem?.text) return { text: said(now.problem.text), stays: false };
+  if (now.step !== "playing") return now.problem && now.problem.text !== was.problem?.text ? { text: saidAs(now.problem.text, "person"), stays: false } : null;
+  if (now.problem && now.problem.text !== was.problem?.text) return { text: saidAs(now.problem.text, "person"), stays: false };
   if (was.step === "waiting") return { text: t("{name} is back.", { name }), stays: false };
   if (was.step !== "playing") {
     return {

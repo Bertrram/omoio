@@ -151,7 +151,7 @@ async function generalPage(): Promise<HTMLElement[]> {
 
   const region = row(t("Region"), t("For PS3 games. Also their language, unless you pick one below."));
   const regionField = select(
-    regions.map((choice) => ({ value: choice.id, label: t("{said} · {said2}", { said: said(choice.name), said2: said(choice.language) }) })),
+    regions.map((choice) => ({ value: choice.id, label: `${said(choice.name)} · ${said(choice.language)}` })),
     account.region
   );
   savesTo(region, regionField, () => setRegion(regionField.value), t("Couldn't change the region."));

@@ -13,7 +13,7 @@ import { segmented } from "./place";
 import { realPortalRow } from "./realPortal";
 import { asksFirst, row, toggle, value } from "./settingRow";
 import { openSheet } from "./sheet";
-import { t } from "../language";
+import { said, t } from "../language";
 
 export const GROUP_TITLES: Record<string, string> = {
   Video: t("Picture"),
@@ -53,9 +53,11 @@ export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
 /// elsewhere is none of the choices, and is left until one is picked.
 export function pictureWords(picture: Picture, value: string): { name: string; hint: string; what: string } {
   const choice = picture.choices.find((each) => each.value === value);
-  if (choice) return { name: PICTURE_NAMES[choice.id], hint: choice.hint, what: choice.what };
-  const size = value === picture.now ? `${picture.now_size}, a` : "A";
-  return { name: t("Your own"), hint: t("{size} size you set yourself. It stays until you pick another.", { size }), what: "" };
+  if (choice) return { name: PICTURE_NAMES[choice.id], hint: said(choice.hint), what: choice.what };
+  const hint = value === picture.now
+    ? t("{size}, a size you set yourself. It stays until you pick another.", { size: picture.now_size })
+    : t("A size you set yourself. It stays until you pick another.");
+  return { name: t("Your own"), hint, what: "" };
 }
 
 function control(
@@ -70,7 +72,7 @@ function control(
     const values: [string, string][] =
       option.kind === "switch"
         ? [[DEFAULT, untouched], ["true", t("On")], ["false", t("Off")]]
-        : [[DEFAULT, untouched], ...option.choices.map((c): [string, string] => [c, c])];
+        : [[DEFAULT, untouched], ...option.choices.map((c): [string, string] => [c, said(c)])];
     for (const [value, label] of values) {
       const opt = document.createElement("option");
       opt.value = value;
@@ -125,7 +127,7 @@ function settingRow(
   const left = document.createElement("div");
   const name = document.createElement("div");
   name.className = "setting-k";
-  name.textContent = option.label;
+  name.textContent = showKey ? option.label : said(option.label);
   left.appendChild(name);
 
   // Where we have renamed a setting, the emulator's name for it is shown
@@ -141,7 +143,7 @@ function settingRow(
   if (option.hint) {
     const hint = document.createElement("div");
     hint.className = "setting-hint";
-    hint.textContent = option.hint;
+    hint.textContent = said(option.hint);
     left.appendChild(hint);
   }
   const why = reasons[option.key];
@@ -190,14 +192,14 @@ function groupInto(
       heading.className = "sec-h";
       heading.textContent = showKeys
         ? current
-        : GROUP_TITLES[current] ?? current;
+        : GROUP_TITLES[current] ?? said(current);
       section.appendChild(heading);
       pane.appendChild(section);
       rows = [];
       built.push({ group: section, rows });
     }
     const row = settingRow(option, chosen, onChanged, showKeys, reasons);
-    const text = `${option.group} ${option.name} ${option.label}`.toLowerCase();
+    const text = `${option.group} ${option.name} ${option.label} ${said(option.label)}`.toLowerCase();
     section.appendChild(row);
     rows.push({ row, text });
     if (option.key === OWN_PORTAL) {
@@ -216,7 +218,7 @@ export async function openGameSettings(
 ): Promise<void> {
   const settings = await gameSettings(titleId);
   const { emulator, options, chosen: saved, reasons, common_groups, picture, smooth } = settings;
-  defaultLabel = `${emulator} default`;
+  defaultLabel = t("{emulator} default", { emulator });
   omoioDefaults = settings.omoio_defaults;
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };

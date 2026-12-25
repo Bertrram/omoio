@@ -688,7 +688,7 @@ function renderSpot(spot: number): HTMLElement {
   if (ghost) classes.push("ghost");
   const button = node("button", classes.join(" "));
   button.tabIndex = -1;
-  button.setAttribute("aria-label", t("{name}: {name2}", { name: SPOTS[spot].name, name2: name || t("empty ## a place, after its name and a colon") }));
+  button.setAttribute("aria-label", `${SPOTS[spot].name}: ${name || t("empty ## a place, after its name and a colon")}`);
   if (spot === place) button.setAttribute("aria-current", "true");
   const piece = ghost ? pieceOn(ghost.from) : name ? pieceOn(spot) : null;
   const tag = node("span", `toypad-tag${name || ghost ? ` ${tint(piece)}` : ""}`);

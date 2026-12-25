@@ -1,7 +1,7 @@
 import { getPortalReady, getSettings, onPortalSwitching, portalNotNow, putPortalBack, realPortal, type RealPortal } from "../api";
 import { store } from "../state";
 import { button, row } from "./settingRow";
-import { said, t } from "../language";
+import { t } from "../language";
 
 /// The player's own Portal of Power: a quiet card when one is found that
 /// games can't use yet, and the same state and buttons on the Controllers
@@ -175,9 +175,9 @@ function renderCard(say: (words: string) => void): HTMLElement {
     box.hidden = !open || !!playing || bigPicture;
     if (box.hidden || !now) return;
     const asks = now.can === "get-ready";
-    heading.textContent = asks ? t("Omoio found your Portal of Power") : now.state === "ready" ? t("Your portal is ready") : said(now.short);
+    heading.textContent = asks ? t("Omoio found your Portal of Power") : now.state === "ready" ? t("Your portal is ready") : now.short;
     words.textContent = portalWords();
-    if (asks && words.textContent === said(now.text)) {
+    if (asks && words.textContent === now.text) {
       words.textContent += ` ${t("You can also do this later in Settings, under Controllers.")}`;
     }
     yes.textContent = DOES["get-ready"];

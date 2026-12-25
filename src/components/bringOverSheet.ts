@@ -513,7 +513,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         const { key, ours, old } = game;
         const same = new Set(old.map(({ card, one }) => nameOf(card, one))).size < old.length;
         const dates = old.map(({ card, one }) => `${nameOf(card, one)} ${momentText(one.changed)}`);
-        const line = row(old[0].one.name, [...(ours === null ? [] : [t("Omoio {momentText}", { momentText: momentText(ours) })]), ...dates].join(" · "));
+        const line = row(old[0].one.name, [...(ours === null ? [] : [`Omoio ${momentText(ours)}`]), ...dates].join(" · "));
         if (same) {
           const folders = old.map(({ card, one }) => el("setting-path", `${momentText(one.changed)} · ${card.folder}`));
           line.row.firstElementChild!.append(...folders);
@@ -570,7 +570,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
     }
 
     function summary(done: Brought): void {
-      const said = [
+      const lines = [
         done.keys > 0 && plural(done.keys, "1 disc key added.", "{n} disc keys added."),
         done.games > 0 && plural(done.games, "1 game added.", "{n} games added."),
         done.saves > 0 && plural(done.saves, "1 game's saves copied.", "{n} games' saves copied."),
@@ -585,11 +585,11 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         done.time > 0 && plural(done.time, "Play time added for 1 game.", "Play time added for {n} games."),
         done.packs > 0 && plural(done.packs, "1 community pack switched on.", "{n} community packs switched on."),
       ].filter((line): line is string => Boolean(line));
-      const middle = said.length > 0 ? said.map((line) => el("sheet-p", line)) : [el("sheet-p", t("Nothing was copied."))];
-      if (done.why) middle.push(el("notice", done.why));
+      const middle = lines.length > 0 ? lines.map((line) => el("sheet-p", line)) : [el("sheet-p", t("Nothing was copied."))];
+      if (done.why) middle.push(el("notice", said(done.why)));
       if (done.stopped) middle.push(el("notice", t("What was copied is in place. Press Look again for the rest.")));
       if (done.failed.length > 0) {
-        middle.push(el("sheet-k", t("Not brought over")), ...done.failed.map(([name, why]) => row(name, why).row));
+        middle.push(el("sheet-k", t("Not brought over")), ...done.failed.map(([name, why]) => row(name, said(why)).row));
       }
       const stay = new Map<string, string[]>();
       const stays = (name: string, lines: string[]) => stay.set(name, [...(stay.get(name) ?? []), ...lines]);

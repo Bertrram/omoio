@@ -29,7 +29,7 @@ import {
 import { store } from "../state";
 import type { CoopState, Driver, Place, Seat, Turn, Way } from "./types";
 import { goneLine, visitedLine } from "./words";
-import { t } from "../language";
+import { saidAs, t } from "../language";
 
 /// Playing with a friend as the desktop and Big Picture both show it: what
 /// Rust says of the session, and what the player has chosen on the way there.
@@ -118,7 +118,7 @@ export function isInviting(): boolean {
 /// What Rust says went wrong, until it is put away.
 export function problem(): CoopState["problem"] {
   if (now.problem?.text === putAway || (problemOf && problemOf !== side())) return undefined;
-  return now.problem;
+  return now.problem && { ...now.problem, text: saidAs(now.problem.text, "person") };
 }
 
 /// Whether a session is on or on its way.

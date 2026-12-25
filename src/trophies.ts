@@ -74,7 +74,7 @@ export function trophyGrades(all: Trophy[]): HTMLElement {
     if (each.length === 0) continue;
     const one = trophyGrade(grade);
     const done = document.createElement("b");
-    done.textContent = t("{n}/{n2}", { n: each.filter((trophy) => trophy.unlocked).length, n2: each.length });
+    done.textContent = `${each.filter((trophy) => trophy.unlocked).length}/${each.length}`;
     one.append(done);
     line.append(one);
   }

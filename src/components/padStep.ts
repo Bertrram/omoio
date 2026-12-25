@@ -16,7 +16,7 @@ import { PadJoin, isPress } from "./padJoin";
 import { keyNames, keyboardLayout, type KeyLayout } from "./padNames";
 import { consoleWords } from "./padStage";
 import { openSheet } from "./sheet";
-import { t } from "../language";
+import { said, t } from "../language";
 
 export const PAD_STEP = t("Press a button on your controller");
 
@@ -249,7 +249,7 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
       quiet ? t("If DS4Windows or another controller program is open, close it and try again.") : "",
       quiet ? t("On a cable, try another cable or Bluetooth. On Bluetooth, try a cable.") : "",
       // The Switch 2 line says so already.
-      switch2 || anyone() ? "" : t("You can also play on keyboard and mouse. {pAD_LATER}", { pAD_LATER: PAD_LATER }),
+      switch2 || anyone() ? "" : `${t("You can also play on keyboard and mouse.")} ${PAD_LATER}`,
     ].filter((line) => line);
     help.classList.remove("gone");
     const shown = [...help.querySelectorAll("li")].map((line) => line.textContent);
@@ -324,7 +324,7 @@ function isKeyboard(pad: Pad): boolean {
 /// An Xbox-style pad is known only by its slot, "Controller 2", which beside
 /// "Player 1" would say two things.
 function nameOf(pad: Pad): string {
-  return pad.handler === "XInput" ? t("Xbox-style controller") : pad.name;
+  return pad.handler === "XInput" ? t("Xbox-style controller") : said(pad.name);
 }
 
 /// Whether the player has keys, buttons or a mouse speed of their own.

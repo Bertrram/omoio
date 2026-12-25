@@ -496,8 +496,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     const { hardware, emulators, version } = system;
     const rows: HTMLElement[] = [heading(t("This computer"))];
     const cores = hardware.cpu.physical_cores
-      ? t("{physical_cores} cores, {logical_cores} threads", { physical_cores: hardware.cpu.physical_cores, logical_cores: hardware.cpu.logical_cores })
-      : `${hardware.cpu.logical_cores} threads`;
+      ? t("{cores} cores, {threads} threads", { cores: hardware.cpu.physical_cores, threads: hardware.cpu.logical_cores })
+      : t("{n} threads", { n: hardware.cpu.logical_cores });
     rows.push(
       row("sys:cpu", t("Processor"), hardware.cpu.brand, undefined, cores),
       row(
@@ -513,7 +513,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         t("Display"),
         hardware.display ? `${hardware.display.width} × ${hardware.display.height}` : t("Not detected"),
         undefined,
-        hardware.display ? t("{refresh_hz} Hz", { refresh_hz: hardware.display.refresh_hz }) : undefined
+        hardware.display ? `${hardware.display.refresh_hz} Hz` : undefined
       )
     );
     rows.push(heading(t("Emulators")));
@@ -542,7 +542,7 @@ function portalRow(kit: Kit, screen: Screen): HTMLElement {
   const line = row(
     "portal:own",
     PORTAL_NAME,
-    said(portalNow()?.short ?? ""),
+    portalNow()?.short ?? "",
     label
       ? () =>
           kit.ask({
@@ -649,7 +649,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       if (settingsToCome(known)) {
         list.append(h("p", "bp-list-note", t("Start the game once and the rest of its settings appear here.")));
       }
-      const fallback = `${known.emulator} default`;
+      const fallback = t("{emulator} default", { emulator: known.emulator });
       if (store.get().playing?.title_id === game.title_id) {
         list.append(h("p", "bp-list-note", t("Changes take effect the next time the game starts.")));
       }
@@ -664,7 +664,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
             t("Picture"),
             name,
             async () => {
-              const choices = picture.choices.map(({ id, value, hint }) => ({ value, label: PICTURE_NAMES[id], about: hint }));
+              const choices = picture.choices.map(({ id, value, hint }) => ({ value, label: PICTURE_NAMES[id], about: said(hint) }));
               const picked = await kit.pick(t("Picture"), choices, now);
               if (picked === null || picked === now) return;
               if (picture.key !== null) await save(known, picture.key, picked === picture.standard ? "" : picked);
@@ -692,10 +692,10 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         const untouched = known.omoio_defaults.includes(option.key) ? OMOIOS_CHOICE : fallback;
         const line = row(
           `opt:${option.key}`,
-          option.label,
+          said(option.label),
           shown(option, value, untouched),
           () => void change(known, option, untouched),
-          why ? t("Omoio sets this for this game. {why}", { why }) : option.hint || undefined
+          why ? t("Omoio sets this for this game. {why}", { why: said(why) }) : said(option.hint) || undefined
         );
         line.classList.toggle("changed", value !== undefined);
         list.append(line);
@@ -772,17 +772,17 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
             ["true", t("On")],
             ["false", t("Off")],
           ]
-        : (option.kind === "choice" ? option.choices : numberChoices(option)).map((value) => [value, value]);
+        : (option.kind === "choice" ? option.choices : numberChoices(option)).map((value) => [value, said(value)]);
     const choices: Choice[] = [{ value: "", label: fallback }, ...values.map(([value, label]) => ({ value, label }))];
     const current = settings.chosen[option.key] ?? "";
-    const picked = await kit.pick(option.label, choices, current);
+    const picked = await kit.pick(said(option.label), choices, current);
     if (picked === null || picked === current) return;
     await save(settings, option.key, picked);
   }
 
   /// What its makers say goes wrong with it comes first.
   function askSixty(smooth: Smooth): void {
-    kit.ask({ title: t("Run it at {sIXTY}?", { sIXTY: SIXTY }), text: smooth.about, confirm: t("Switch on"), run: () => runAt(smooth, true) });
+    kit.ask({ title: t("Run it at 60 frames a second?"), text: smooth.about, confirm: t("Switch on"), run: () => runAt(smooth, true) });
   }
 
   async function runAt(smooth: Smooth, on: boolean): Promise<void> {
@@ -871,7 +871,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
         if (kinds.length > 1) list.append(heading(kind));
         for (const pack of packs.filter((each) => each.kind === kind)) {
           if (!pack.applies) {
-            const line = row(`pack:${pack.id}`, pack.name, t("Other version"), undefined, pack.needs ?? undefined);
+            const line = row(`pack:${pack.id}`, pack.name, t("Other version"), undefined, pack.needs ? said(pack.needs) : undefined);
             line.classList.add("spare");
             list.append(line);
             continue;
@@ -891,7 +891,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
                 }
                 await read();
               },
-              pack.on_because ?? (pack.about || pack.by || undefined)
+              (pack.on_because && said(pack.on_because)) ?? (pack.about || pack.by || undefined)
             )
           );
           // A pack's own choices, such as its frame rate, while it is on.
@@ -1164,7 +1164,7 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
         list.append(trophyBar(trophyProgress(trophies).percent), trophyGrades(trophies.sets.flatMap((set) => set.trophies)));
       }
       for (const group of groups) {
-        list.append(heading(group.heading));
+        list.append(heading(said(group.heading)));
         for (const trophy of group.trophies) {
           const key = keyOf(group.set, trophy.id);
           const secret = trophy.hidden && !trophy.unlocked;

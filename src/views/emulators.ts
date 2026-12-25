@@ -33,7 +33,7 @@ import mgbaIcon from "../icons/emulators/mgba.png";
 import vita3kIcon from "../icons/emulators/vita3k.svg";
 import azaharIcon from "../icons/emulators/azahar.svg";
 import melondsIcon from "../icons/emulators/melonds.svg";
-import { plural, t } from "../language";
+import { plural, said, t } from "../language";
 
 type Emulator = {
   name: string;
@@ -96,7 +96,7 @@ function text(emulator: Emulator): HTMLElement {
   if (emulator.needs) {
     const needs = document.createElement("div");
     needs.className = "emu-needs";
-    needs.textContent = emulator.needs;
+    needs.textContent = said(emulator.needs);
     box.appendChild(needs);
   }
   return box;

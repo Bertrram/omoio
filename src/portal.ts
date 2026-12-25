@@ -1185,7 +1185,7 @@ function mixLine({ swap, pair }: Entry): HTMLElement | null {
   if (!swap) return null;
   if (pair) return node("span", "portal-drives", `${baseName(swap.top.name)}, ${baseName(swap.bottom.name)}`);
   if (!pickedTop || pickedTop.top.id === swap.top.id) return null;
-  return node("span", "portal-drives", t("Makes {mixedName}", { mixedName: mixedName(pickedTop.top, swap.bottom) }));
+  return node("span", "portal-drives", t("Makes {name}", { name: mixedName(pickedTop.top, swap.bottom) }));
 }
 
 /// A battle class's symbol: the game's own white shape when Omoio has read
@@ -1697,7 +1697,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
     card.appendChild(held);
   } else {
     card.appendChild(
-      node("p", "portal-villain-note", villain.caught ? t("Not in one of your traps now.") : t("Not caught yet. {catchWith}", { catchWith: catchWith(villain) }))
+      node("p", "portal-villain-note", villain.caught ? t("Not in one of your traps now.") : `${t("Not caught yet.")} ${catchWith(villain)}`)
     );
   }
   const kin = villainList.filter((other) => other.element === villain.element);
@@ -1798,7 +1798,7 @@ function vehicleTile(entry: Entry, index: number, variant: boolean): HTMLElement
   const state = charged ? t("SuperCharged") : on ? t("On the portal") : entry.figure ? t("Saved ## a vehicle, crystal or Sensei you have") : t("New ## a vehicle");
   tile.setAttribute(
     "aria-label",
-    [entry.name, terrain && TERRAIN_VEHICLES[terrain], driverName && t("{driverName} SuperCharges it", { driverName }), state]
+    [entry.name, terrain && TERRAIN_VEHICLES[terrain], driverName && t("{name} SuperCharges it", { name: driverName }), state]
       .filter(Boolean)
       .join(", ")
   );
@@ -2347,8 +2347,8 @@ function renderFoot(): HTMLElement {
     hints.push(...modes.hints());
   } else if (tabs[tab]?.tray) {
     const villain = trayOrder()[at];
-    if (villain?.trap && trapOn(villain)) hints.push(["West", t("Take {trapName} off", { trapName: trapName(villain) })]);
-    else if (villain?.trap) hints.push(["South", t("Put {trapName} on", { trapName: trapName(villain) })]);
+    if (villain?.trap && trapOn(villain)) hints.push(["West", t("Take {name} off", { name: trapName(villain) })]);
+    else if (villain?.trap) hints.push(["South", t("Put {name} on", { name: trapName(villain) })]);
   } else {
     hints.push(["South", southWords(entry)]);
     if (entry && isOn(entry)) hints.push(["West", t("Take off")]);
@@ -2749,7 +2749,7 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
         file = made.path;
         return { ...made, slot };
       },
-      (names) => ({ kind: "done", title: t("{name} is on the portal", { name: names[slot] || offer.name }), detail: another ? t("Saved as {fileName}.", { fileName: fileName(file) }) : detail, picture })
+      (names) => ({ kind: "done", title: t("{name} is on the portal", { name: names[slot] || offer.name }), detail: another ? t("Saved as {name}.", { name: fileName(file) }) : detail, picture })
     );
   }
   return done && Boolean(onPortal[slot]);

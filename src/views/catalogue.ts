@@ -17,7 +17,7 @@ import { openImportSheet } from "../components/importSheet";
 import { rawgCredit } from "../components/rawgCredit";
 import { CATALOGUE_PAGE, NO_FILTER, store } from "../state";
 import { emptyState, type View } from "./view";
-import { locale, plural, t } from "../language";
+import { locale, plural, said, t } from "../language";
 
 function tag(className: string, text: string): HTMLElement {
   const span = document.createElement("span");
@@ -60,16 +60,16 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   // tile. A Skylanders game's answer is the portal menu's own, as before.
   const works = listing.portal_menu ?? listing.toy_menu;
   if (works !== null) {
-    const menuNote = listing.portal_note ?? listing.toy_note;
+    const menuNote = said(listing.portal_note ?? listing.toy_note ?? "");
     // A menu that is offered and still has a note is one nobody has tested.
     const mark = !works
       ? tag("badge warn", t("Not in Omoio yet"))
       : listing.advice?.badge
-        ? tag(`badge ${listing.advice.tone}`, listing.advice.badge)
+        ? tag(`badge ${listing.advice.tone}`, said(listing.advice.badge))
         : menuNote
           ? tag("badge", t("Not tested yet"))
           : tag("badge go", t("Works in Omoio"));
-    const why = works && listing.advice?.badge ? listing.advice.problem || listing.advice.says : menuNote;
+    const why = works && listing.advice?.badge ? said(listing.advice.problem || listing.advice.says) : menuNote;
     if (why) mark.title = why;
     card.querySelector<HTMLElement>(".art")!.appendChild(mark);
   }
@@ -83,13 +83,13 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
     meta.appendChild(tag("region", more > 0 ? `${lead} +${more}` : lead));
   }
   if (listing.status.label) {
-    meta.appendChild(tag(`status ${listing.status.tone} tiny`, listing.status.label));
+    meta.appendChild(tag(`status ${listing.status.tone} tiny`, said(listing.status.label)));
   }
   // Beside the list's rating, which stays. A tile has no room for all of it,
   // so the rest is the tag's title; the side panel says it in full.
   if (listing.tested) {
     const played = tag("status go tiny played", t("Played"));
-    played.title = `${listing.tested.label}. ${listing.tested.reason}`;
+    played.title = `${said(listing.tested.label)}. ${said(listing.tested.reason)}`;
     meta.appendChild(played);
   }
 
@@ -365,7 +365,7 @@ async function drawCatalogue(): Promise<View> {
   for (const source of view.sources) {
     const link = document.createElement("button");
     link.className = "link-btn";
-    link.textContent = source.label;
+    link.textContent = said(source.label);
     link.onclick = () => void openUrl(source.url);
     credits.appendChild(link);
   }

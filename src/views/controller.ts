@@ -46,7 +46,7 @@ import { onPortalChange, portalNow, realPortalRow } from "../components/realPort
 import { section } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
-import { orList, parts, plural, t } from "../language";
+import { orList, parts, plural, said, t } from "../language";
 
 /// The player whose buttons are on screen, and whether the directions are
 /// open. Kept across redraws, so a change does not jump back to player 1.
@@ -61,7 +61,7 @@ const LISTEN_MS = 6000;
 /// No controller, chosen for a player so no pad is given to them by itself.
 /// Kept in the layout as Omoio keeps it (core/pad_layout.rs, `Pad::none`):
 /// no device, and a handler of its own.
-const NO_PAD: Pad = { device: "", name: t("No controller"), handler: "None", family: "generic" };
+const NO_PAD: Pad = { device: "", name: "No controller", handler: "None", family: "generic" };
 
 function isNoPad(pad: Pad): boolean {
   return pad.handler === NO_PAD.handler;
@@ -101,7 +101,7 @@ const DOUBLE_CLICK_MS = 500;
 function placeName(view: ControllerView, place: string): string {
   if (DIRECTION[place]) return nameOf("keyboard", place);
   const named = view.consoles.find((each) => each.buttons[place]);
-  return named ? `${named.buttons[place]} on ${named.name}` : place;
+  return named ? t("{button} on {console}", { button: said(named.buttons[place]), console: named.name }) : place;
 }
 
 /// Whether a place does anything on the consoles shown. For one game that is
@@ -242,7 +242,7 @@ function playerTab(view: ControllerView, index: number): HTMLButtonElement {
       <span class="player-tab-pad"><span class="dot"></span><span class="player-tab-pad-name"></span></span>
     </span>
   `;
-  tab.querySelector<HTMLElement>(".player-tab-pad-name")!.textContent = player.pad.name;
+  tab.querySelector<HTMLElement>(".player-tab-pad-name")!.textContent = said(player.pad.name);
   tab.querySelector(".dot")!.classList.toggle("on", player.connected);
   tab.onclick = () => {
     shownPlayer = index;
@@ -424,7 +424,7 @@ function keyboardBoard(
     refocus = `key:${place}`;
     const next = { ...buttons };
     const emptied = giveKey(next, place, input);
-    if (emptied && used(view, emptied)) told = t("{placeName} has nothing on it now. Pick it to give it a key.", { placeName: placeName(view, emptied) });
+    if (emptied && used(view, emptied)) told = t("{name} has nothing on it now. Pick it to give it a key.", { name: placeName(view, emptied) });
     void save(next);
   };
 
@@ -621,7 +621,7 @@ export async function renderController(): Promise<View> {
 
   const note = document.createElement("div");
   note.className = "note plain";
-  const said = told;
+  const line = told;
   told = null;
 
   // What to choose on the left and what to do on the right, the same whether
@@ -631,7 +631,7 @@ export async function renderController(): Promise<View> {
   const status = document.createElement("div");
   status.className = "pad-status";
   status.textContent = view.made_in
-    ? t("This game uses a controller setup made in {made_in}, not these players. Changing a button here gives it a layout of Omoio's.", { made_in: view.made_in })
+    ? t("This game uses a controller setup made in {emulator}, not these players. Changing a button here gives it a layout of Omoio's.", { emulator: view.made_in })
     : !view.saved
       ? t("Nothing saved yet. Pressing Play sets up these four players.")
       : scope && !view.own
@@ -739,17 +739,17 @@ export async function renderController(): Promise<View> {
   boardHead.className = "pad-board-head";
   const boardTitle = document.createElement("div");
   boardTitle.className = "pad-board-title";
-  boardTitle.textContent = t("Player {shownPlayer}", { shownPlayer: shownPlayer + 1 });
+  boardTitle.textContent = t("Player {n}", { n: shownPlayer + 1 });
   const picker = document.createElement("select");
   picker.className = "select";
-  picker.setAttribute("aria-label", t("Pad for player {shownPlayer}", { shownPlayer: shownPlayer + 1 }));
+  picker.setAttribute("aria-label", t("Pad for player {n}", { n: shownPlayer + 1 }));
   for (const option of view.pads) {
     if (isNoPad(option) || isKeyboard(option)) continue;
     const isIn = view.connected.some((c) => c.device === option.device);
-    picker.add(new Option(isIn ? t("{name} (plugged in)", { name: option.name }) : option.name, option.device));
+    picker.add(new Option(isIn ? t("{name} (plugged in)", { name: said(option.name) }) : said(option.name), option.device));
   }
-  picker.add(new Option(view.keyboard.pad.name, view.keyboard.pad.device));
-  picker.add(new Option(NO_PAD.name, NO_PAD.device));
+  picker.add(new Option(said(view.keyboard.pad.name), view.keyboard.pad.device));
+  picker.add(new Option(said(NO_PAD.name), NO_PAD.device));
   picker.value = none ? NO_PAD.device : pad.device;
   picker.onchange = async () => {
     const chosen =
@@ -781,7 +781,7 @@ export async function renderController(): Promise<View> {
 
   if (isKeyboard(pad)) {
     const layout = await keyboardLayout();
-    const { parts, how } = keyboardBoard(view, scope, player, layout, boardHead, content, said);
+    const { parts, how } = keyboardBoard(view, scope, player, layout, boardHead, content, line);
     board.append(boardHead);
     if (game?.console === "wii") {
       board.append(
@@ -793,14 +793,14 @@ export async function renderController(): Promise<View> {
     restoreFocus(content);
     return shown(content);
   }
-  note.textContent = said ?? "";
+  note.textContent = line ?? "";
 
   // A player with no controller has no buttons to show or test, and the
   // layout they had is kept for when they get a pad again.
   if (none) {
     const empty = document.createElement("div");
     empty.className = "note plain";
-    empty.textContent = t("Player {shownPlayer} has no controller, so games see no one there. Pick a pad above to give them one.", { shownPlayer: shownPlayer + 1 });
+    empty.textContent = t("Player {n} has no controller, so games see no one there. Pick a pad above to give them one.", { n: shownPlayer + 1 });
     board.append(boardHead, empty);
     content.append(board, how);
     return shown(content);
@@ -946,8 +946,8 @@ export async function renderController(): Promise<View> {
   foot.className = "pad-board-foot";
   const test = document.createElement("span");
   test.textContent = player.connected
-    ? t("Press anything on {name} and it lights up. Pick a label to give it another button.", { name: pad.name })
-    : t("Switch on {name} to test it and press new buttons. Until then, labels choose from a list.", { name: pad.name });
+    ? t("Press anything on {name} and it lights up. Pick a label to give it another button.", { name: said(pad.name) })
+    : t("Switch on {name} to test it and press new buttons. Until then, labels choose from a list.", { name: said(pad.name) });
   const dirsToggle = document.createElement("button");
   dirsToggle.className = "link-btn";
   dirsToggle.textContent = t("D-pad and stick directions");

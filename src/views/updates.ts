@@ -5,7 +5,7 @@ import { emptyState, type View } from "./view";
 import { plural, t } from "../language";
 
 function updateRow(update: PendingUpdate): HTMLElement {
-  const { row: line, right } = factRow(update.title, t("{title_id} · {installed} to {newest}", { title_id: update.title_id, installed: update.installed, newest: update.newest }));
+  const { row: line, right } = factRow(update.title, `${update.title_id} · ${t("{installed} to {newest}", { installed: update.installed, newest: update.newest })}`);
   // Installing happens on the game's own page, where its saves and settings
   // are, rather than in a second place that does the same thing differently.
   right.append(

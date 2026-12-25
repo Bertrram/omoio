@@ -65,7 +65,7 @@ export async function renderHomebrew(): Promise<View> {
 
   const content = document.createElement("div");
   content.className = "hw";
-  const line = row(t("PS3 packages"), t("{nOT_NEEDED} Homebrew, demos and add-ons come as a .pkg file.", { nOT_NEEDED: NOT_NEEDED }));
+  const line = row(t("PS3 packages"), `${NOT_NEEDED} ${t("Homebrew, demos and add-ons come as a .pkg file.")}`);
   const pick = button(installing ? t("Installing…") : t("Install a package"), async () => {
     const picked = await open({
       multiple: false,

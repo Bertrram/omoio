@@ -116,7 +116,7 @@ function sheet(dropped?: string[]): void {
     if (!game) return close();
     sheet.innerHTML = `
       <div class="sheet-h">${t("Get the figures' own pictures?")}</div>
-      <div class="sheet-p">${t("Omoio reads them from your copy of")} <span class="offered-game"></span>${t(". It downloads a small reader first. Without them the menu shows Omoio's own drawings.")}</div>
+      <div class="sheet-p">${t("Omoio reads them from your copy of {title}. It downloads a small reader first. Without them the menu shows Omoio's own drawings.", { title: '<span class="offered-game"></span>' })}</div>
       <div class="sheet-actions">
         <button class="btn ghost" id="pictures-no">${t("Not now")}</button>
         <button class="btn solid" id="pictures-yes">${t("Get pictures")}</button>
@@ -200,17 +200,17 @@ function sheet(dropped?: string[]): void {
     `;
     item.querySelector<HTMLElement>(".warn-item-name")!.textContent = warning.title;
     item.querySelector<HTMLElement>(".warn-item-console")!.textContent = warning.console_name;
-    for (const said of [warning.portal, warning.rating, warning.problem, warning.figures]) {
-      if (!said) continue;
+    for (const words of [warning.portal, warning.rating, warning.problem, warning.figures].map(said)) {
+      if (!words) continue;
       const line = document.createElement("div");
       line.className = "warn-item-p";
-      line.textContent = said;
+      line.textContent = words;
       item.appendChild(line);
     }
     if (warning.better) {
       const better = document.createElement("div");
       better.className = "warn-item-better";
-      better.textContent = warning.better;
+      better.textContent = said(warning.better);
       item.appendChild(better);
     }
     return item;
@@ -258,16 +258,16 @@ function sheet(dropped?: string[]): void {
     sheet.querySelector<HTMLElement>(".warn-kicker")!.textContent = kicker([warning]);
     sheet.querySelector<HTMLElement>("#warn-title")!.textContent = warning.title;
     sheet.querySelector<HTMLElement>(".warn-console")!.textContent = warning.console_name;
-    const said = sheet.querySelector<HTMLElement>("#warn-said")!;
-    for (const words of [warning.portal, warning.rating, warning.problem, warning.figures]) {
+    const lines = sheet.querySelector<HTMLElement>("#warn-said")!;
+    for (const words of [warning.portal, warning.rating, warning.problem, warning.figures].map(said)) {
       if (!words) continue;
       const line = document.createElement("div");
       line.className = "sheet-p warn-rating";
       line.textContent = words;
-      said.appendChild(line);
+      lines.appendChild(line);
     }
     const better = sheet.querySelector<HTMLElement>(".warn-better");
-    if (better) better.textContent = warning.better;
+    if (better) better.textContent = said(warning.better);
 
     return new Promise((resolve) => {
       answer = (importIt) => {
@@ -552,7 +552,7 @@ function sheet(dropped?: string[]): void {
       store.setGames(await listGames());
       busy = false;
       if (added) {
-        showDone(added.heading, added.said, []);
+        showDone(said(added.heading), added.said.map(said), []);
       } else if (warnings.length > 0) {
         showDone(t("Game added"), [], warnings);
       } else {

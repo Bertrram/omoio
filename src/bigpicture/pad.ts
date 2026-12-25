@@ -14,7 +14,7 @@ import {
   type Callout,
 } from "../components/padStage";
 import { h, listPage, navButton, row, type Choice, type Kit, type Screen } from "./kit";
-import { t } from "../language";
+import { orList, said, t } from "../language";
 
 function problem(err: unknown, fallback: string): string {
   return typeof err === "string" ? err : fallback;
@@ -39,7 +39,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
   const meaning = (known: ControllerView, place: string) =>
     known.consoles
       .filter((console) => console.buttons[place])
-      .map((console) => `${console.buttons[place]} on ${console.name}`)
+      .map((console) => t("{button} on {console}", { button: said(console.buttons[place]), console: console.name }))
       .join(", ");
 
   /// Asks for the button that does `place`: pressed on the player's own pad
@@ -52,7 +52,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
     const family = player.pad.family;
     const buttons = { ...player.buttons };
     const input = player.connected
-      ? await kit.record(t("Press a button"), t("On {name}, for {meaning}.", { name: player.pad.name, meaning: meaning(known, place) }), player.pad.device)
+      ? await kit.record(t("Press a button"), t("On {name}, for {meaning}.", { name: said(player.pad.name), meaning: meaning(known, place) }), player.pad.device)
       : await kit.pick(
           meaning(known, place),
           known.inputs.map((each): Choice => ({ value: each, label: nameOf(family, each) })),
@@ -138,7 +138,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       const which = navButton("bp-btn", "pad:which", async () => {
         const choices = known.pads.map((pad): Choice => {
           const isIn = known.connected.some((c) => c.device === pad.device);
-          return { value: pad.device, label: isIn ? t("{name} (plugged in)", { name: pad.name }) : pad.name };
+          return { value: pad.device, label: isIn ? t("{name} (plugged in)", { name: said(pad.name) }) : said(pad.name) };
         });
         const picked = await kit.pick(t("Pad for player {shown}", { shown: shown + 1 }), choices, player.pad.device);
         const pad = known.pads.find((each) => each.device === picked);
@@ -153,7 +153,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       });
       which.dataset.hint = t("Change");
       const plugged = without() ? "" : ` · ${player.connected ? t("Plugged in") : t("Not plugged in")}`;
-      which.append(h("span", `bp-pad-dot${player.connected ? " on" : ""}`), player.pad.name + plugged);
+      which.append(h("span", `bp-pad-dot${player.connected ? " on" : ""}`), said(player.pad.name) + plugged);
       bar.append(which);
       if (without()) {
         bar.append(
@@ -174,7 +174,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         const reset = navButton("bp-btn", "pad:reset", () =>
           kit.ask({
             title: t("Reset this player's buttons?"),
-            text: t("Every button on {name} goes back to doing what is printed on it.", { name: player.pad.name }),
+            text: t("Every button on {name} goes back to doing what is printed on it.", { name: said(player.pad.name) }),
             confirm: t("Reset"),
             run: async () => {
               const at = shown;
@@ -199,8 +199,8 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
           "p",
           "bp-list-note bp-padpage-note",
           player.connected
-            ? t("Press anything on {name} and it lights up. Pick a label to give it another button.", { name: player.pad.name })
-            : t("{name} isn't plugged in. Labels choose from a list until it is.", { name: player.pad.name })
+            ? t("Press anything on {name} and it lights up. Pick a label to give it another button.", { name: said(player.pad.name) })
+            : t("{name} isn't plugged in. Labels choose from a list until it is.", { name: said(player.pad.name) })
         )
       );
       page.append(bar);
@@ -280,11 +280,11 @@ function keyList(known: ControllerView, index: number, layout: KeyLayout): HTMLE
     for (const place of group.places) {
       const on = known.consoles
         .filter((console) => console.buttons[place])
-        .map((console) => `${console.buttons[place]} on ${console.name}`)
+        .map((console) => t("{button} on {console}", { button: said(console.buttons[place]), console: console.name }))
         .join(", ");
       const label = DIRECTION[place] ? nameOf("keyboard", place) : on;
       const keys = keyNames(player.buttons[place] ?? "", layout);
-      list.append(row(`key:${place}`, label, keys.length > 0 ? keys.join(" or ") : t("Nothing")));
+      list.append(row(`key:${place}`, label, keys.length > 0 ? orList(keys) : t("Nothing")));
     }
   }
   return list;
@@ -315,7 +315,7 @@ function directionsScreen(
         const pressed = place === "LS" || place === "RS";
         const on = known.consoles
           .filter((console) => console.buttons[place])
-          .map((console) => `${console.buttons[place]} on ${console.name}`)
+          .map((console) => t("{button} on {console}", { button: said(console.buttons[place]), console: console.name }))
           .join(", ");
         const label = pressed && on ? `${DIRECTION[place]}, ${on}` : DIRECTION[place];
         const line = row(`dir:${place}`, label, value, async () => {

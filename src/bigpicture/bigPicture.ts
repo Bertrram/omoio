@@ -1000,7 +1000,7 @@ function drawTop(): void {
   if (playing) {
     const now = navButton("bp-now", "top:now", () => openGame(playing.title_id));
     now.dataset.game = playing.title_id;
-    now.append(h("span", "bp-now-dot"), h("span", "", friend.inGame() ? t("{title} · {friendName}", { title: playing.title, friendName: friendName(friend.session()) }) : playing.title));
+    now.append(h("span", "bp-now-dot"), h("span", "", friend.inGame() ? `${playing.title} · ${friendName(friend.session())}` : playing.title));
     right.append(now);
   }
   tick();
@@ -1140,7 +1140,7 @@ function spotlight(titleId: string): void {
   void compatibility(game)?.then((result) => {
     if (spot.dataset.game !== titleId || !result.known) return;
     // The list's rating first, wherever it is shown.
-    meta.insertBefore(h("span", `bp-status ${result.tone}`, result.label), played);
+    meta.insertBefore(h("span", `bp-status ${result.tone}`, said(result.label)), played);
   });
 }
 
@@ -1351,7 +1351,7 @@ function gamePage(titleId: string, section: Section): Screen {
       const meta = h("div", "bp-page-meta");
       meta.append(h("span", "", CONSOLE_SHORT[game.console]), h("span", "bp-mono", game.title_id));
       const version = game.running_version;
-      if (version) meta.append(h("span", "bp-mono", t("v{version}", { version })));
+      if (version) meta.append(h("span", "bp-mono", `v${version}`));
       if (game.set_up && game.size_bytes > 0) meta.append(h("span", "bp-mono", sizeText(game.size_bytes)));
 
       const actions = h("div", "bp-page-actions");
@@ -1397,7 +1397,7 @@ function gamePage(titleId: string, section: Section): Screen {
       if (mode && !running) {
         const other = navButton("bp-btn big", on ? "game:normally" : "game:mode", () => starts(switching(game, !on)));
         other.dataset.game = titleId;
-        other.textContent = on ? t("Play normally") : t("Play {title}", { title: mode.title });
+        other.textContent = on ? t("Play normally") : t("Play {title}", { title: said(mode.title) });
         actions.append(other);
       }
 
@@ -1407,7 +1407,7 @@ function gamePage(titleId: string, section: Section): Screen {
         const button = navButton("bp-btn big", "game:friend", () => openFriend(game));
         button.dataset.game = titleId;
         button.dataset.hint = t("Open");
-        button.textContent = theirs ? (friend.inGame() ? t("Playing with {friendName}", { friendName: friendName(now) }) : sessionLine(now)) : PLAY_WITH;
+        button.textContent = theirs ? (friend.inGame() ? t("Playing with {name}", { name: friendName(now) }) : sessionLine(now)) : PLAY_WITH;
         actions.append(button);
       } else if (running && game.friend && friend.canComeBack()) {
         const button = navButton("bp-btn big", "game:friend", () => openFriend(game));
@@ -1475,7 +1475,7 @@ function gamePage(titleId: string, section: Section): Screen {
             ? t("The game still hears the controller while Big Picture is open.")
             : "";
       if (note) notes.append(h("p", "bp-page-note", note));
-      const menuNote = game.portal_note ?? game.toy_note;
+      const menuNote = said(game.portal_note ?? game.toy_note ?? "");
       if (menuNote) notes.append(h("p", "bp-page-note", menuNote));
       if (game.advice?.problem) notes.append(h("p", "bp-page-note", game.advice.problem));
       if (game.advice?.says) notes.append(h("p", "bp-page-note", game.advice.says));
@@ -1517,12 +1517,12 @@ function gamePage(titleId: string, section: Section): Screen {
       notes.append(runs);
       void compatibility(game)?.then((result) => {
         if (!result.known || !runs.isConnected) return;
-        runs.append(h("span", `bp-status ${result.tone}`, result.label), h("span", "", result.explanation));
+        runs.append(h("span", `bp-status ${result.tone}`, said(result.label)), h("span", "", said(result.explanation)));
       });
       // Said with or without a rating above it, as on the desktop.
       if (game.tested) {
         const played = h("div", "bp-page-runs");
-        played.append(h("span", "bp-status go", game.tested.label), h("span", "", game.tested.reason));
+        played.append(h("span", "bp-status go", said(game.tested.label)), h("span", "", said(game.tested.reason)));
         notes.append(played);
       }
       if (game.console === "wii") notes.append(wiiMovesNote());
@@ -1536,10 +1536,10 @@ function gamePage(titleId: string, section: Section): Screen {
             "p",
             "bp-page-note bp-page-mode",
             running
-              ? t("{title} is on. To leave it, the portal menu opens over the game and takes its Skylanders off.", { title: mode.title })
+              ? t("{title} is on. To leave it, the portal menu opens over the game and takes its Skylanders off.", { title: said(mode.title) })
               : on
-                ? t("Starts in the game mode {title}. {mODE_KEEPS}", { title: mode.title, mODE_KEEPS: MODE_KEEPS })
-                : t("{title} is paused. Play starts the game normally.", { title: mode.title }),
+                ? `${t("Starts in the game mode {title}.", { title: said(mode.title) })} ${MODE_KEEPS}`
+                : t("{title} is paused. Play starts the game normally.", { title: said(mode.title) }),
           ),
         );
       }

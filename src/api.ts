@@ -1,6 +1,6 @@
 import { Channel, invoke as ask, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { said, t, type LanguageId } from "./language";
+import { said, saidAs, t, type LanguageId } from "./language";
 import type { CoopState, Driver, DuelPress, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
 
 /// What Omoio refuses comes as a finished English sentence, for the player.
@@ -8,6 +8,12 @@ const invoke = <T>(command: string, given?: InvokeArgs): Promise<T> =>
   ask<T>(command, given).catch((err: unknown) => {
     throw typeof err === "string" ? said(err) : err;
   });
+
+/// The same for what it answers with, null when there is nothing to say.
+const inWords = async (command: string): Promise<string | null> => {
+  const text = await invoke<string | null>(command);
+  return text && said(text);
+};
 
 export interface CpuInfo {
   brand: string;
@@ -191,7 +197,7 @@ export async function listGames(): Promise<Game[]> {
 
 /// Set once when reading the library had to keep a copy of it, otherwise null.
 export function libraryNotice(): Promise<string | null> {
-  return invoke("library_notice");
+  return inWords("library_notice");
 }
 
 /// A game Omoio had unpacked before it was closed is in the library now.
@@ -319,7 +325,7 @@ export function playingGame(): Promise<Playing | null> {
 /// What to say while the running game is prepared for its first start, and
 /// null once it has been.
 export function firstStart(): Promise<string | null> {
-  return invoke("first_start");
+  return inWords("first_start");
 }
 
 export function setGameFullscreen(fullscreen: boolean): Promise<void> {
@@ -350,7 +356,7 @@ export function onGameFullscreen(handler: (on: boolean) => void): Promise<Unlist
 /// controller, or a run's figure couldn't be saved. The message is worded for
 /// the person playing.
 export function onPadNotFound(handler: (message: string) => void): Promise<UnlistenFn> {
-  return listen<string>("pad-not-found", (event) => handler(event.payload));
+  return listen<string>("pad-not-found", (event) => handler(said(event.payload)));
 }
 
 /// When the emulator wouldn't start the game and said why, right before
@@ -501,19 +507,21 @@ export interface RealPortal {
   can: "get-ready" | "put-back" | null;
 }
 
-export function realPortal(): Promise<RealPortal> {
-  return invoke("real_portal");
+const portalSaid = (portal: RealPortal): RealPortal => ({ ...portal, short: said(portal.short), text: said(portal.text), more: said(portal.more) });
+
+export async function realPortal(): Promise<RealPortal> {
+  return portalSaid(await invoke("real_portal"));
 }
 
 /// Switches it to the driver games need. Windows asks for permission first,
 /// and why nothing was changed comes back in words for the player.
-export function getPortalReady(): Promise<RealPortal> {
-  return invoke("get_portal_ready");
+export async function getPortalReady(): Promise<RealPortal> {
+  return portalSaid(await invoke("get_portal_ready"));
 }
 
 /// Gives it Windows' usual driver back, asked for in the same way.
-export function putPortalBack(): Promise<RealPortal> {
-  return invoke("put_portal_back");
+export async function putPortalBack(): Promise<RealPortal> {
+  return portalSaid(await invoke("put_portal_back"));
 }
 
 /// Windows got its yes, and the driver is being switched.
@@ -567,13 +575,20 @@ export interface Slow {
   said: string;
 }
 
-export function slowSteps(titleId: string): Promise<Slow> {
-  return invoke("slow_steps", { titleId });
+const slowSaid = ({ about, rows, note, said: went }: Slow): Slow => ({
+  about: said(about),
+  rows: rows.map((row) => ({ ...row, name: said(row.name), now: saidAs(row.now, "slow"), text: said(row.text), button: said(row.button) })),
+  note: said(note),
+  said: said(went),
+});
+
+export async function slowSteps(titleId: string): Promise<Slow> {
+  return slowSaid(await invoke("slow_steps", { titleId }));
 }
 
 /// Does what the button of that row says.
-export function slowChange(titleId: string, id: string): Promise<Slow> {
-  return invoke("slow_change", { titleId, id });
+export async function slowChange(titleId: string, id: string): Promise<Slow> {
+  return slowSaid(await invoke("slow_change", { titleId, id }));
 }
 
 /// How many bytes of the graphics made ready for a game can be cleared.
@@ -1163,8 +1178,9 @@ export interface SaveBackup {
 
 /// Whether the game has saved anything, the copies kept, and why Omoio took
 /// none after it was last played or couldn't look the game up, if so.
-export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
-  return invoke("game_saves", { titleId });
+export async function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
+  const [any, copies, why] = await invoke<[boolean, SaveBackup[], string | null]>("game_saves", { titleId });
+  return [any, copies, why && said(why)];
 }
 
 /// Omoio copied a game's saves after it was played.
@@ -1840,11 +1856,11 @@ export function portalGame(): Promise<SkylandersGame | null> {
 /// in the PS3 version." `null` where it works.
 /// Said when a pad was plugged in after the running game started.
 export function latePadNote(): Promise<string | null> {
-  return invoke("late_pad_note");
+  return inWords("late_pad_note");
 }
 
 export function portalMenuNote(): Promise<string | null> {
-  return invoke("portal_menu_note");
+  return inWords("portal_menu_note");
 }
 
 /// Whether the running game takes the figures its emulator makes. Imaginators
@@ -2528,7 +2544,7 @@ export function onCoop(handler: (state: CoopState) => void): Promise<UnlistenFn>
 /// What of a friend's figures, or of this player's own, hasn't come home from
 /// an earlier session, in words. Null while a session is on.
 export function coopWaits(): Promise<string | null> {
-  return invoke("coop_waits");
+  return inWords("coop_waits");
 }
 
 /// `coopWaits` may say something else now.

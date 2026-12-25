@@ -334,7 +334,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
     row.querySelector<HTMLElement>(".sel")?.focus({ preventScroll: true });
   }
 
-  const timeWords = () => (now.secondsLeft === null ? "" : t("{secondsLeft} s left to choose", { secondsLeft: now.secondsLeft }));
+  const timeWords = () => (now.secondsLeft === null ? "" : t("{n} s left to choose", { n: now.secondsLeft }));
 
   function run() {
     const choice = choices[at];

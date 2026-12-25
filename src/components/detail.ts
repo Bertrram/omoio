@@ -60,7 +60,7 @@ import { isStarting } from "../starts";
 import { store, type AppState } from "../state";
 import { openGameLanguage } from "../views/settings";
 import { openTrophies } from "../views/trophies";
-import { plural, said, t } from "../language";
+import { plural, said, saidAs, t } from "../language";
 
 /// Both parts come from lists off the internet, so never through innerHTML.
 function row(label: string, value: string): HTMLElement {
@@ -95,7 +95,7 @@ function listRow(id: string, name: IconName, label: string, hint?: string): stri
 /// stays, since anyone can look it up; this says why it plays well all the
 /// same. The same on a library game's page and a catalogue listing's.
 function playedNote(played: Played): HTMLElement {
-  return markedNote(played.label, "go", played.reason);
+  return markedNote(said(played.label), "go", said(played.reason));
 }
 
 function markedNote(label: string, tone: string, says: string): HTMLElement {
@@ -293,7 +293,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   words.querySelector<HTMLElement>("#detail-id")!.textContent = game.title_id;
   // A game without an update list has its version nowhere else.
   words.querySelector<HTMLElement>("#detail-version")!.textContent =
-    !offers.updates && game.running_version ? t("version {running_version}", { running_version: game.running_version }) : "";
+    !offers.updates && game.running_version ? t("version {version}", { version: game.running_version }) : "";
 
   body.innerHTML = `
     <div class="playbar">
@@ -317,7 +317,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           <div class="gone" id="detail-menu">
             <ol class="steps">
               <li>${t("Press Play and wait for the game to ask for a figure.")}</li>
-              <li>${t("Press")} <span class="d-key menu-key"></span> ${t("on the pad, or")} <span class="d-key">${t("Insert")}</span> ${t("on the keyboard.")}</li>
+              <li>${t("Press {button} on the pad, or {key} on the keyboard.", { button: '<span class="d-key menu-key"></span>', key: `<span class="d-key">${t("Insert ## the key")}</span>` })}</li>
               <li id="detail-portal-pick"></li>
             </ol>
             <div class="d-list">
@@ -441,8 +441,8 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     note.textContent = !game.looked_in
       ? t("Omoio can't find this game. Reconnect its drive, or show Omoio where the game is now.")
       : game.drive_away
-        ? t("Omoio can't find this game on {looked_in}. Reconnect that drive, or show Omoio where the game is now.", { looked_in: game.looked_in })
-        : t("Omoio can't find this game on {looked_in}. If you moved it, show Omoio where it is now.", { looked_in: game.looked_in });
+        ? t("Omoio can't find this game on {place}. Reconnect that drive, or show Omoio where the game is now.", { place: saidAs(game.looked_in, "drive") })
+        : t("Omoio can't find this game on {place}. If you moved it, show Omoio where it is now.", { place: saidAs(game.looked_in, "drive") });
     reveal.classList.add("gone");
     const findIt = document.createElement("button");
     findIt.className = "btn solid";
@@ -502,7 +502,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   // A game played with a toy says when the toy's menu doesn't work in it,
   // and which version it works in, since without figures on the toy it
   // can't be played. A Skylanders game's line is its own.
-  const menuNote = game.portal_note ?? game.toy_note;
+  const menuNote = said(game.portal_note ?? game.toy_note ?? "");
   if (menuNote) {
     const noPortal = body.querySelector<HTMLElement>("#detail-no-portal")!;
     noPortal.textContent = menuNote;
@@ -511,7 +511,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   }
   if (game.figures_note) {
     const figures = body.querySelector<HTMLElement>("#detail-figures")!;
-    figures.textContent = game.figures_note;
+    figures.textContent = said(game.figures_note);
     figures.classList.remove("gone");
     card.classList.remove("gone");
   }
@@ -704,7 +704,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     asksFirst(clear, t("Click again to clear"), t("Clearing…"), async () => {
       try {
         const cleared = await clearPreparedGraphics(game.title_id);
-        listNote.textContent = t("Cleared {size}. {gRAPHICS_COME_BACK}", { size: fileSize(cleared), gRAPHICS_COME_BACK: GRAPHICS_COME_BACK });
+        listNote.textContent = `${t("Cleared {size}.", { size: fileSize(cleared) })} ${GRAPHICS_COME_BACK}`;
         prepared.classList.add("gone");
       } catch (err) {
         listNote.textContent = typeof err === "string" ? err : t("Couldn't clear the prepared graphics.");
@@ -949,11 +949,11 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
 
   const badge = body.querySelector<HTMLElement>("#listing-compat")!;
   const compatNote = body.querySelector<HTMLElement>("#listing-compat-note")!;
-  badge.textContent = listing.status.label || t("No result");
+  badge.textContent = said(listing.status.label) || t("No result");
   badge.className = `status ${listing.status.tone || "mute"}`;
-  compatNote.textContent = listing.status.explanation || t("Nobody has reported on this game yet.");
+  compatNote.textContent = said(listing.status.explanation) || t("Nobody has reported on this game yet.");
   if (listing.tested) compatNote.after(playedNote(listing.tested));
-  const menuNote = listing.portal_note ?? listing.toy_note;
+  const menuNote = said(listing.portal_note ?? listing.toy_note ?? "");
   if (menuNote) {
     const noPortal = body.querySelector<HTMLElement>("#listing-no-portal")!;
     noPortal.textContent = menuNote;
@@ -963,14 +963,14 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   if (listing.advice) body.querySelector("#listing-no-portal")!.after(...adviceNotes(listing.advice));
   if (listing.figures_note) {
     const figures = body.querySelector<HTMLElement>("#listing-figures")!;
-    figures.textContent = listing.figures_note;
+    figures.textContent = said(listing.figures_note);
     figures.classList.remove("gone");
   }
   // Some lists also say when a release's result was last reported.
   if (release && listing.features.compatibility) {
     void gameCompatibility(release.title_id).then((compat) => {
       if (compat.checked && compat.label === listing.status.label) {
-        compatNote.textContent = t("{explanation} Last reported {reportedOn}.", { explanation: listing.status.explanation, reportedOn: reportedOn(compat.checked) });
+        compatNote.textContent = t("{explanation} Last reported {date}.", { explanation: said(listing.status.explanation), date: reportedOn(compat.checked) });
       }
     });
   }
