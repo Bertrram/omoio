@@ -193,7 +193,7 @@ async function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<End
       show(
         body,
         t("Which games do you want to play?"),
-        t("Omoio gets the emulators for the games you tick. Each is listed with the version it recommends. Your figures go in from a menu in Omoio, which doesn't work in every version. PS3 games also need Sony's firmware, two steps on.") +
+        t("Omoio gets the emulators for the games you tick. Each is listed with the version it recommends. PS3 games also need Sony's firmware, two steps on.") +
           alsoChose(also),
         picks,
         [action(t("Back"), "ghost", byConsole), next]

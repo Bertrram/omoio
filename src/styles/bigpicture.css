@@ -863,6 +863,9 @@ body.bp-on .bp {
   color: var(--mute);
   line-height: 1.5;
 }
+.bp-dialog-text > p + p {
+  margin-top: 0.5em;
+}
 .bp-dialog-actions {
   display: flex;
   flex-wrap: wrap;
