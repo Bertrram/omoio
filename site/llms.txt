@@ -36,7 +36,7 @@
 - Spyro's Adventure: Wii. Played with the portal menu, and as both host and friend on one PC. Rated Perfect in Dolphin. PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested.
 - Giants: PS3. Played with the portal menu, and as both host and friend on one PC. Rated Playable in RPCS3. Some players get stuck, see below. Wii and Wii U: have the menu, not tested.
 - SWAP Force: Wii U or PS3. Both played with the portal menu, and on Wii U also as both host and friend, and in duels, on one PC. Wii: no menu yet.
-- Trap Team: Wii U. Played with the portal menu and its villains. Player 2 may not work, see below. PS3: has the menu, but the game runs poorly in RPCS3. Wii: no menu yet.
+- Trap Team: Wii U. Played with the portal menu and its villains. Player 2 joins with a button first, see below. PS3: has the menu, but the game runs poorly in RPCS3. Wii: no menu yet.
 - SuperChargers: Wii U. Played with the portal menu. Rated Perfect in Cemu. PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet.
 - Imaginators: Wii U. Played with the portal menu, a Sensei and new Creation Crystals. Imaginators checks for a factory signature, so Omoio switches on Cemu's Signature Patch, a community pack that can be switched off. PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work.
 
@@ -54,7 +54,7 @@
 - Two players makes the friend player 2, in games with two players on one TV. Take turns passes one controller, which works in one-player games too.
 - For PS3, Wii U and Wii games, not GameCube or 3DS. It doesn't use the games' own online play.
 - Played both ways in SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3, with two copies of Omoio on one PC. The connection was tested over the internet with a test picture. The maker hasn't played a whole game between two homes yet.
-- Not tried with a friend yet: Trap Team, SuperChargers and Imaginators. In Trap Team on Wii U player 2 may not work, so use Take turns.
+- Not tried with a friend yet: Trap Team, SuperChargers and Imaginators. In Trap Team on Wii U the friend has to press the Join Game button first.
 - On Wii U, as two players, the friend can bring their own Skylanders, and what they earn goes home with them. This was tried in SWAP Force. Duels are in SWAP Force on Wii U only.
 - A PS3 game needs the ViGEmBus driver on the host's PC. Omoio gets it from its makers when the host presses the button.
 - The two players see each other's internet address. Details: https://omoio.app/privacy#friend
