@@ -34,6 +34,8 @@ pub struct Backup {
     /// What the game had saved when another copy was put in its place, kept
     /// so that can be undone.
     pub replaced: bool,
+    /// It came from the emulator the player had before Omoio (bring_over.rs).
+    pub brought: bool,
 }
 
 /// The empty file directly in a copy's folder that says Omoio took it by
@@ -44,6 +46,9 @@ pub(crate) const AUTOMATIC: &str = "omoio-automatic";
 
 /// The same for a copy taken as another was put back.
 const REPLACED: &str = "omoio-replaced";
+
+/// The same for one brought over from the emulator the player had before.
+pub(crate) const BROUGHT: &str = "omoio-brought";
 
 pub(crate) fn backups_dir(app: &AppHandle, title_id: &str) -> Result<PathBuf, String> {
     let data = app.path().data_dir().map_err(|e| e.to_string())?;
@@ -148,7 +153,7 @@ fn start_over_in(note: &Path, backups: &Path, now: &[SaveFolder]) -> Result<Opti
         return Ok(None);
     };
     let out = now.iter().flat_map(|folder| folder.saves.clone()).collect();
-    match move_all(note, Moving { copied: false, swaps: Vec::new(), out }) {
+    match move_all(note, Moving { copied: false, swaps: Vec::new(), out }, &|| Ok(())) {
         Ok(()) => Ok(Some(kept)),
         Err(true) => {
             Err("Couldn't clear this game's saves, so they were left as they were. Close the game, then try again.".into())
@@ -308,7 +313,7 @@ fn take_out_in(backups: &Path, mut label: Label, into: &Path) -> Result<String, 
     let folder = into.join(name.trim());
     let copied = copy_whole(&from, &folder).and_then(|()| {
         // Taken out by the player, it is theirs from here on.
-        for mark in [AUTOMATIC, REPLACED] {
+        for mark in [AUTOMATIC, REPLACED, BROUGHT] {
             let _ = std::fs::remove_file(folder.join(mark));
         }
         // Of the copy Omoio keeps, so a drive that wrote something else is
@@ -391,7 +396,7 @@ fn bring_in_from(
         .into());
     }
     let (bytes, saves) = measure(&backups.join(made.to_string()));
-    Ok(Backup { made, bytes, saves, automatic: false, replaced: false })
+    Ok(Backup { made, bytes, saves, automatic: false, replaced: false, brought: false })
 }
 
 /// Copies a folder and makes sure all of it came: `copy_tree` passes over
@@ -446,6 +451,7 @@ pub(crate) fn take_as(
             saves: folders.iter().map(|folder| folder.saves.len()).sum(),
             automatic: mark == Some(AUTOMATIC),
             replaced: mark == Some(REPLACED),
+            brought: mark == Some(BROUGHT),
         }),
         Err(why) => {
             let _ = std::fs::remove_dir_all(&part);
@@ -468,6 +474,7 @@ pub fn tidy(app: &AppHandle) {
     let Ok(data) = app.path().data_dir() else {
         return;
     };
+    let _ = std::fs::remove_dir_all(data.join("Omoio").join(crate::bring_over::READ_OUT));
     for backups in std::fs::read_dir(data.join("Omoio").join("saves")).into_iter().flatten().flatten() {
         sweep(&backups.path());
         let _ = std::fs::remove_dir_all(backups.path().join(COMING));
@@ -496,7 +503,7 @@ pub(crate) fn part_named(backups: &Path, made: u64) -> PathBuf {
 const COULDNT_COPY: &str =
     "Couldn't copy the saves. Close the game, check that the drive isn't full, then try again.";
 
-fn fill(folders: &[SaveFolder], into: &Path) -> Result<u64, String> {
+pub(crate) fn fill(folders: &[SaveFolder], into: &Path) -> Result<u64, String> {
     let mut bytes = 0;
     for folder in folders {
         for save in &folder.saves {
@@ -519,7 +526,14 @@ pub(crate) fn list_in(backups: &Path) -> Vec<Backup> {
             let made = e.file_name().to_string_lossy().parse().ok()?;
             let (bytes, saves) = measure(&e.path());
             let marked = |mark: &str| e.path().join(mark).is_file();
-            Some(Backup { made, bytes, saves, automatic: marked(AUTOMATIC), replaced: marked(REPLACED) })
+            Some(Backup {
+                made,
+                bytes,
+                saves,
+                automatic: marked(AUTOMATIC),
+                replaced: marked(REPLACED),
+                brought: marked(BROUGHT),
+            })
         })
         .collect();
     found.sort_by(|a, b| b.made.cmp(&a.made));
@@ -529,7 +543,7 @@ pub(crate) fn list_in(backups: &Path) -> Vec<Backup> {
 /// `now` is what the game has saved at the moment, `folder_for` where a
 /// backup's part goes back, and `same` and `belongs` the emulator's
 /// `is_same_save` and `is_save_of`.
-fn restore_in(
+pub(crate) fn restore_in(
     note: &Path,
     backups: &Path,
     made: u64,
@@ -579,7 +593,7 @@ fn restore_in(
         }
     }
     take_marked(now, backups, Some(REPLACED))?;
-    let undone = match swap_in(note, swaps) {
+    let undone = match swap_in(note, swaps, &|| Ok(())) {
         Ok(()) => return Ok(()),
         Err(undone) => undone,
     };
@@ -695,33 +709,45 @@ impl Moving {
 /// What a save on its way out is called until the new one is in.
 const ASIDE: &str = "omoio-old";
 
-/// Puts a copy of `kept` in place of the save at `target`, which goes, as a
-/// backup is put back: finished later when Omoio ends in the middle of it.
-/// `Err` says whether what was there is there again.
-pub(crate) fn put_in(notes: &Path, kept: &Path, target: &Path) -> Result<(), bool> {
-    let swap = Swap {
-        kept: kept.to_path_buf(),
+/// Puts a copy of each first path in place of what is at the second, all of
+/// them or none, as a backup is put back: finished later when Omoio ends in
+/// the middle of it. `still_good` is asked once every one is copied and can
+/// call it off. `Err` says whether what was there is there again.
+pub(crate) fn put_all_in(
+    notes: &Path,
+    saves: &[(PathBuf, PathBuf)],
+    still_good: &dyn Fn() -> Result<(), String>,
+) -> Result<(), bool> {
+    for folder in saves.iter().filter_map(|(_, target)| target.parent()) {
+        std::fs::create_dir_all(folder).map_err(|_| true)?;
+    }
+    let swap = |(kept, target): &(PathBuf, PathBuf)| Swap {
+        kept: kept.clone(),
         fresh: beside(target, "omoio-part"),
-        target: target.to_path_buf(),
-        replaced: vec![target.to_path_buf()],
+        target: target.clone(),
+        replaced: vec![target.clone()],
     };
-    swap_in(&free_note(notes), vec![swap])
+    swap_in(&free_note(notes), saves.iter().map(swap).collect(), still_good)
 }
 
 /// Copies every save in beside its place before any the game has is
 /// touched, then moves the old ones out and the new ones in. When something
 /// fails, all of it is moved back; the error says whether that went well.
-fn swap_in(note: &Path, swaps: Vec<Swap>) -> Result<(), bool> {
-    move_all(note, Moving { copied: false, swaps, out: Vec::new() })
+fn swap_in(note: &Path, swaps: Vec<Swap>, still_good: &dyn Fn() -> Result<(), String>) -> Result<(), bool> {
+    move_all(note, Moving { copied: false, swaps, out: Vec::new() }, still_good)
 }
 
-fn move_all(note: &Path, mut moving: Moving) -> Result<(), bool> {
+fn move_all(note: &Path, mut moving: Moving, still_good: &dyn Fn() -> Result<(), String>) -> Result<(), bool> {
     if moving.note(note, false).is_err() {
         return Err(true);
     }
     moving.drop_copies();
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let copied = moving.copy_in().and_then(|()| moving.clear_aside()).and_then(|()| moving.note(note, true));
+    let copied = moving
+        .copy_in()
+        .and_then(|()| still_good())
+        .and_then(|()| moving.clear_aside())
+        .and_then(|()| moving.note(note, true));
     let swapped = copied.and_then(|()| {
         moving.swap(|from, to| moved.push((from.to_path_buf(), to.to_path_buf()))).map_err(|e| e.to_string())
     });
@@ -896,6 +922,37 @@ mod tests {
         false
     }
 
+    #[test]
+    fn several_saves_go_in_together_or_not_at_all() {
+        let tree = Tree::new("all-in");
+        tree.file("old/ONE/data", b"one");
+        tree.file("old/TWO/data", b"two");
+        tree.file("place/ONE/data", b"had");
+        let at = |inside: &str| tree.0.join(inside);
+        let both = [(at("old/ONE"), at("place/ONE")), (at("old/TWO"), at("place/TWO"))];
+        let gone = [(at("old/ONE"), at("place/ONE")), (at("old/THREE"), at("place/THREE"))];
+        assert_eq!(put_all_in(&tree.0, &both, &|| Err("changed".to_string())), Err(true));
+        assert_eq!(put_all_in(&tree.0, &gone, &|| Ok(())), Err(true));
+        assert_eq!(tree.read("place/ONE/data"), b"had");
+        assert_eq!(std::fs::read_dir(at("place")).unwrap().count(), 1, "nothing is left beside it");
+
+        assert_eq!(put_all_in(&tree.0, &both, &|| Ok(())), Ok(()));
+        assert_eq!((tree.read("place/ONE/data"), tree.read("place/TWO/data")), (b"one".to_vec(), b"two".to_vec()));
+        assert_eq!(std::fs::read_dir(at("place")).unwrap().count(), 2);
+        assert_eq!(std::fs::read_dir(&tree.0).unwrap().count(), 2, "no note is left");
+    }
+
+    #[test]
+    fn a_copy_brought_over_says_so() {
+        let tree = Tree::new("brought");
+        tree.file("saves/ONE/data", b"one");
+        let folders = [tree.folder("user", "saves", &["ONE"])];
+        let backups = tree.0.join("backups");
+        let kept = take_as(&folders, &backups, Some(BROUGHT), &|| Ok(())).unwrap();
+        assert!(kept.brought && list_in(&backups)[0].brought && !kept.automatic);
+        assert_eq!(list_in(&backups)[0].saves, 1);
+    }
+
     fn any(_: &str, _: &Path) -> bool {
         true
     }
@@ -913,7 +970,7 @@ mod tests {
 
     #[test]
     fn copies_are_shown_when_the_game_cant_be_looked_up() {
-        let copy = Backup { made: 100, bytes: 8, saves: 1, automatic: false, replaced: false };
+        let copy = Backup { made: 100, bytes: 8, saves: 1, automatic: false, replaced: false, brought: false };
         let locked = || Err("Couldn't open the game list.".to_string());
         let why = Some("Couldn't open the game list.".to_string());
         assert_eq!(told(locked(), vec![copy.clone()], None), Ok((true, vec![copy.clone()], why)));
@@ -1123,7 +1180,7 @@ mod tests {
 
         let brought = bring_in_from(&out, &other_pc, Console::Ps3, "BLES01234", &mine).unwrap();
 
-        assert_eq!(brought, Backup { made: 100, bytes: 12, saves: 2, automatic: false, replaced: false });
+        assert_eq!(brought, Backup { made: 100, bytes: 12, saves: 2, automatic: false, replaced: false, brought: false });
         assert_eq!(list_in(&other_pc), [brought]);
         assert_eq!(tree.read("other/100/00000001/BLES01234/DATA.BIN"), b"level 20");
         assert_eq!(tree.read("other/100/00000001/BLES01234-AUTO/deep/DATA.BIN"), b"auto");
@@ -1254,7 +1311,7 @@ mod tests {
         };
 
         let held = hold(tree.0.join("savedata/TWO/DATA.BIN"));
-        assert_eq!(swap_in(&tree.0.join("note.json"), vec![swap("ONE"), swap("TWO")]), Err(true));
+        assert_eq!(swap_in(&tree.0.join("note.json"), vec![swap("ONE"), swap("TWO")], &|| Ok(())), Err(true));
         drop(held);
 
         assert!(!tree.has("note.json"), "nothing is left to finish");
@@ -1486,7 +1543,7 @@ mod tests {
         tree.file("backups/100/00000001/BLES01234/DATA.BIN", b"level 20");
         tree.file("backups/100/omoio-automatic", b"");
         let backups = tree.0.join("backups");
-        assert_eq!(list_in(&backups), [Backup { made: 100, bytes: 8, saves: 1, automatic: true, replaced: false }]);
+        assert_eq!(list_in(&backups), [Backup { made: 100, bytes: 8, saves: 1, automatic: true, replaced: false, brought: false }]);
 
         // Put back, it isn't among the saves.
         let home = tree.0.join("savedata");

@@ -7,6 +7,7 @@ import {
   getSettings,
   goBackRpcs3,
   installCemu,
+  oldEmulators,
   openRetroAchievements,
   previousRpcs3,
   retroAchievements,
@@ -15,10 +16,10 @@ import {
   type Console,
   type EmulatorVersion,
 } from "../api";
+import { aboutOld, KEYS_ARE_FOR, openBringOver, pickOldEmulator } from "../components/bringOverSheet";
 import { installer } from "../components/emulatorInstall";
 import { updateEmulators } from "../components/emulatorUpdates";
 import { firmwareActions } from "../components/firmware";
-import { openOwnCemu } from "../components/ownCemuSheet";
 import { button, row, section, toggle, value } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
@@ -147,13 +148,10 @@ async function rpcs3Rows(): Promise<HTMLElement[]> {
 
 /// Cemu reads a Wii U disc image with that disc's key, from a keys file the
 /// user brings. Omoio adds the file's keys where Cemu looks and nothing more.
-/// Omoio's Cemu is its own, apart from any the user already has, so keys and
-/// saves in theirs don't show here until they are brought over.
+/// Omoio's Cemu is its own, apart from any the user already has, so keys in
+/// theirs don't show here until they are brought over.
 async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElement[]> {
-  const keys = row(
-    "Wii U disc keys",
-    "For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you."
-  );
+  const keys = row("Wii U disc keys", KEYS_ARE_FOR);
   const counted = (n: number) => (n === 0 ? "No keys added" : n === 1 ? "1 key" : `${n} keys`);
   const count = value(counted(await cemuKeys()));
   keys.right.append(
@@ -176,24 +174,6 @@ async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElem
     })
   );
 
-  const own = row("A Cemu of your own", "Copies its keys and saves over to the Cemu in Omoio.");
-  own.right.append(
-    button("Bring over keys and saves", async () => {
-      const picked = await open({
-        multiple: false,
-        directory: true,
-        title: "Choose the folder your Cemu.exe is in",
-      });
-      if (typeof picked !== "string") return;
-      try {
-        await openOwnCemu(picked, () => store.redraw());
-        own.say("");
-      } catch (err) {
-        own.say(typeof err === "string" ? err : "Couldn't read that folder.");
-      }
-    })
-  );
-
   // Omoio's own build of Cemu crashes as a game starts on some PCs, so the
   // official one can take its place. Updates leave that choice alone.
   const which = official
@@ -208,7 +188,7 @@ async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElem
   which.right.append(
     installer("wiiu", official ? "Switch to Omoio's Cemu" : "Switch to the official Cemu", "switch", () => installCemu(!official))
   );
-  return [keys.row, own.row, which.row, reinstallRow("wiiu")];
+  return [keys.row, which.row, reinstallRow("wiiu")];
 }
 
 /// Achievements for Wii and GameCube games are Dolphin's own, and so is the
@@ -281,11 +261,31 @@ async function updateRow(): Promise<HTMLElement> {
   return auto.row;
 }
 
+/// The way in for someone who played before Omoio.
+async function bringOverRow(): Promise<HTMLElement> {
+  const found = await oldEmulators().catch(() => []);
+  const bring = row("Bring over what you already have", aboutOld(found));
+  bring.right.append(
+    found.length > 0
+      ? button("Bring over", () => void openBringOver())
+      : button("Choose a folder", async () => {
+          try {
+            if (await pickOldEmulator()) await openBringOver();
+            bring.say("");
+          } catch (err) {
+            bring.say(typeof err === "string" ? err : "Couldn't read that folder.");
+          }
+        })
+  );
+  return bring.row;
+}
+
 export async function renderEmulators(): Promise<View> {
-  const versions = await emulatorVersions();
+  const [versions, bring] = await Promise.all([emulatorVersions(), bringOverRow()]);
   const installed = (runs?: Console) => versions.find((v) => v.console === runs && v.version);
   const content = document.createElement("div");
   content.className = "hw";
+  content.append(section(null, bring));
 
   const mine = EMULATORS.filter((emulator) => installed(emulator.runs));
   for (const emulator of mine) {

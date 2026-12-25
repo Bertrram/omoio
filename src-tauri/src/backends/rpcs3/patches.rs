@@ -17,8 +17,11 @@
 //! without being asked, once, with the reason shown. Every other patch waits
 //! for the user.
 
+use crate::backends::old_places::counted;
+use crate::backends::{Holds, OldPack};
 use crate::core::community::Pack;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 use yaml_rust2::{yaml::Hash, Yaml, YamlEmitter, YamlLoader};
@@ -437,6 +440,101 @@ fn switched_on(top: &Hash) -> Vec<[String; 5]> {
     on
 }
 
+/// A patch that was on elsewhere for one game: its name, the game's id, and
+/// each switch with where it sits.
+type OnElsewhere = (String, String, Vec<([String; 5], Hash)>);
+
+/// The switches on in another RPCS3 that Omoio's list has and that aren't on
+/// in Omoio's, and how many of its patches Omoio's list hasn't. A switch keeps
+/// the values the player chose in it (`Configurable Values`), which RPCS3
+/// saves beside `Enabled` (Utilities/bin_patch.cpp, `save_config`). Omoio's
+/// own fixes are left to Omoio, which has its own say in them.
+fn on_elsewhere(theirs: &Hash, list: &Hash, ours: &[[String; 5]]) -> (Vec<OnElsewhere>, usize) {
+    fn under<'a>(map: &'a Hash, path: &[&String]) -> Option<&'a Yaml> {
+        let (key, rest) = path.split_first()?;
+        let found = last(map, key)?;
+        if rest.is_empty() { Some(found) } else { under(found.as_hash()?, rest) }
+    }
+    let mut found: BTreeMap<(String, String), Vec<([String; 5], Hash)>> = BTreeMap::new();
+    let mut unknown = std::collections::BTreeSet::new();
+    for keys in switched_on(theirs) {
+        let [hash, name, game, serial, version] = &keys;
+        if super::fixes::patch_reason(serial, hash, name, true).is_some() {
+            continue;
+        }
+        let games = K_GAMES.to_string();
+        let versions = under(list, &[hash, name, &games, game, serial]).and_then(Yaml::as_vec);
+        let listed = versions.is_some_and(|all| all.iter().filter_map(scalar).any(|one| one == *version));
+        if serial == K_ALL || !listed {
+            unknown.insert((name.clone(), serial.clone()));
+        } else if !ours.contains(&keys) {
+            let mut switch = under(theirs, &[hash, name, game, serial, version]).and_then(Yaml::as_hash).cloned().unwrap_or_default();
+            switch.insert(Yaml::String(K_ENABLED.into()), Yaml::Boolean(true));
+            found.entry((name.clone(), serial.clone())).or_default().push((keys, switch));
+        }
+    }
+    (found.into_iter().map(|((name, serial), switches)| (name, serial, switches)).collect(), unknown.len())
+}
+
+/// How many patches are on, each counted once for a game however many of its
+/// versions it is on for.
+fn patches_on(config: &Hash) -> usize {
+    let named = switched_on(config).into_iter().map(|[_, name, _, serial, _]| (name, serial));
+    named.collect::<std::collections::BTreeSet<_>>().len()
+}
+
+/// Those on in Omoio that can't be on beside the patch at `keys`
+/// (`ruled_out`), by the group each has in Omoio's list.
+fn rivals(list: &Hash, ours: &[[String; 5]], keys: &[String; 5]) -> Vec<[String; 5]> {
+    let group = |[hash, name, ..]: &[String; 5]| {
+        let info = last(list, hash).and_then(Yaml::as_hash).and_then(|patches| last(patches, name)).and_then(Yaml::as_hash);
+        info.map(|info| text(info, K_GROUP)).unwrap_or_default()
+    };
+    let own = group(keys);
+    let beside = |on: &&[String; 5]| on[3..] == keys[3..] && on[1] != keys[1] && group(on) == own;
+    if own.is_empty() { Vec::new() } else { ours.iter().filter(beside).cloned().collect() }
+}
+
+/// The patches that were on in an old RPCS3, whose data is in `old`.
+pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
+    let Ok(Yaml::Hash(theirs)) = load(&old.join("config").join("patch_config.yml")) else { return };
+    let on = patches_on(&theirs);
+    let Ok(path) = config_path(app) else { return };
+    let Ok(Yaml::Hash(list)) = catalogue_path(app).and_then(|list| load(&list)) else {
+        holds.left.extend(counted(
+            on,
+            "1 patch was on in RPCS3. Download the packs under Community packs on a PS3 game's page, then look again.",
+            "{n} patches were on in RPCS3. Download the packs under Community packs on a PS3 game's page, then look again.",
+        ));
+        return;
+    };
+    let ours = read_enabled(app);
+    let (packs, unknown) = on_elsewhere(&theirs, &list, &ours);
+    holds.packs = packs
+        .into_iter()
+        .map(|(name, serial, switches)| {
+            let path = path.clone();
+            let off: Vec<_> = switches.iter().flat_map(|(keys, _)| rivals(&list, &ours, keys)).collect();
+            let switch_on = move |_: &AppHandle| {
+                change_file(&path, |root| {
+                    for keys in &off {
+                        switch(root, keys, false);
+                    }
+                    for (keys, switch) in &switches {
+                        *leaf(root, keys) = switch.clone();
+                    }
+                })
+            };
+            OldPack { id: format!("{serial}|{name}"), name, games: vec![serial], unsure: true, switch_on: Box::new(switch_on) }
+        })
+        .collect();
+    holds.stays.extend(counted(
+        unknown,
+        "1 patch that isn't in the list Omoio offers for a game.",
+        "{n} patches that aren't in the list Omoio offers for a game.",
+    ));
+}
+
 fn nested<'a>(map: &'a mut Hash, key: &str) -> &'a mut Hash {
     let key = Yaml::String(key.into());
     if !matches!(map.get(&key), Some(Yaml::Hash(_))) {
@@ -487,9 +585,18 @@ pub fn set_enabled(
     set_in_file(&config_path(app)?, &entry_keys(patch, title_id, app_version), on, &off)
 }
 
-/// A file that is there but can't be read is an error rather than no
-/// switches, or the one new switch would be written over all the others.
 fn set_in_file(path: &Path, keys: &[String; 5], on: bool, off: &[[String; 5]]) -> Result<(), String> {
+    change_file(path, |root| {
+        for other in off {
+            switch(root, other, false);
+        }
+        switch(root, keys, on);
+    })
+}
+
+/// A file that is there but can't be read is an error rather than no
+/// switches, or the new ones would be written over all the others.
+fn change_file(path: &Path, change: impl FnOnce(&mut Hash)) -> Result<(), String> {
     let cant_read = || {
         "Couldn't read which patches are on in RPCS3, so nothing was changed. Close RPCS3 and try again.".to_string()
     };
@@ -504,10 +611,7 @@ fn set_in_file(path: &Path, keys: &[String; 5], on: bool, off: &[[String; 5]]) -
         }
     };
 
-    for other in off {
-        switch(&mut root, other, false);
-    }
-    switch(&mut root, keys, on);
+    change(&mut root);
 
     if root.is_empty() {
         if path.exists() {
@@ -523,12 +627,15 @@ fn set_in_file(path: &Path, keys: &[String; 5], on: bool, off: &[[String; 5]]) -
     crate::core::files::replace(path, out).map_err(|e| e.to_string())
 }
 
+fn leaf<'a>(root: &'a mut Hash, [hash, name, game, serial, version]: &[String; 5]) -> &'a mut Hash {
+    nested(nested(nested(nested(nested(root, hash), name), game), serial), version)
+}
+
 /// Puts one patch's switch in under `keys` (`entry_keys`), or takes it out.
 fn switch(root: &mut Hash, keys: &[String; 5], on: bool) {
     let [hash, name, game, serial, version] = keys;
     if on {
-        let leaf = nested(nested(nested(nested(nested(root, hash), name), game), serial), version);
-        leaf.insert(Yaml::String(K_ENABLED.into()), Yaml::Boolean(true));
+        leaf(root, keys).insert(Yaml::String(K_ENABLED.into()), Yaml::Boolean(true));
     } else {
         let mut leaf = Some(&mut *root);
         for key in keys {
@@ -866,6 +973,40 @@ PPU-e4996b3dde924372f97b4f928771a2896aadf3b4:
 ";
 
     #[test]
+    fn patches_on_in_another_rpcs3_come_with_the_values_chosen_in_them() {
+        let list = "PPU-1:\n  60 FPS:\n    Games:\n      A Game:\n        BLES00001: [ \"01.00\", \"01.01\" ]\n";
+        let theirs = "PPU-1:\n  60 FPS:\n    A Game:\n      BLES00001:\n        \"01.00\":\n          Enabled: true\n          \
+                      Configurable Values:\n            Speed: 2\n        \"01.01\": true\n  Mine:\n    A Game:\n      \
+                      BLES00001:\n        \"01.00\":\n          Enabled: true\n";
+        let (list, theirs) = (parse(list).unwrap(), parse(theirs).unwrap());
+        let (list, theirs) = (list.as_hash().unwrap(), theirs.as_hash().unwrap());
+        let (found, unknown) = on_elsewhere(theirs, list, &[]);
+        assert_eq!((found.len(), unknown, patches_on(theirs)), (1, 1, 2));
+        let (name, serial, switches) = &found[0];
+        assert_eq!((name.as_str(), serial.as_str(), switches.len()), ("60 FPS", "BLES00001", 2));
+
+        let mut ours = Hash::new();
+        for (keys, switch) in switches {
+            *leaf(&mut ours, keys) = switch.clone();
+        }
+        assert_eq!(switched_on(&ours).len(), 2);
+        let first = leaf(&mut ours, &switches[0].0);
+        assert!(last(first, "Configurable Values").is_some());
+        assert!(on_elsewhere(theirs, list, &switched_on(&ours)).0.is_empty(), "on in Omoio already");
+        for (keys, _) in switches {
+            switch(&mut ours, keys, false);
+        }
+        assert_eq!(on_elsewhere(theirs, list, &switched_on(&ours)).0.len(), 1, "switched off by hand leaves no trace, hence `unsure`");
+
+        let mlaa = format!("{MESH_ON}      BLES01860:\n        \"01.01\":\n          Enabled: true\n");
+        let (mesh, on) = (parse(MESH).unwrap(), parse(&mlaa).unwrap());
+        let (found, unknown) = on_elsewhere(on.as_hash().unwrap(), mesh.as_hash().unwrap(), &[]);
+        assert_eq!((found.len(), unknown), (0, 0), "Omoio's own fix is Omoio's to switch");
+    }
+
+    const MESH_ON: &str = "PPU-e4996b3dde924372f97b4f928771a2896aadf3b4:\n  Disable mesh trimming:\n    Skylanders SWAP Force:\n";
+
+    #[test]
     fn a_fix_waiting_for_an_update_says_where_it_comes_from() {
         let list = parse(MESH).unwrap();
         let pack = |version: &str| as_pack(match_title(list.as_hash().unwrap(), "BLES01860", version, &[]).remove(0));
@@ -1002,6 +1143,11 @@ PPU-def:
             assert!(out("01.00", alone).is_empty());
         }
         assert!(out("01.01", "50 FPS").is_empty(), "30 FPS isn't for this version");
+        let at = |hash: &str, name: &str| [hash, name, "A game", "BLUS30847", "01.00"].map(str::to_string);
+        let ours = [at("PPU-def", "30 FPS"), at("PPU-abc", "No blur"), at("PPU-abc", "No fog")];
+        let beside = |name: &str| rivals(list.as_hash().unwrap(), &ours, &at("PPU-abc", name));
+        assert_eq!(beside("50 FPS"), ours[..1], "one from an old RPCS3 takes the other's place");
+        assert!(beside("No blur").is_empty() && beside("No fog").is_empty());
         let says = |version: &str| {
             let packs = patches(version).into_iter().map(as_pack);
             packs.filter(|pack| pack.about.contains("only one")).map(|pack| pack.name).collect::<Vec<_>>()

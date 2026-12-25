@@ -293,7 +293,7 @@ fn is_japanese(platform: Platform, region: Option<u32>, country: u8) -> bool {
     }
 }
 
-fn decode_title(bytes: &[u8], japanese: bool) -> String {
+pub(super) fn decode_title(bytes: &[u8], japanese: bool) -> String {
     let end = bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len());
     let encoding = if japanese { encoding_rs::SHIFT_JIS } else { encoding_rs::WINDOWS_1252 };
     let (text, _) = encoding.decode_without_bom_handling(&bytes[..end]);

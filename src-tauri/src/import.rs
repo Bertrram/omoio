@@ -894,7 +894,7 @@ pub(crate) mod tests {
 /// by region or letter. It is not an arbitrary tree, and walking a whole
 /// multi-terabyte drive to the bottom to find PARAM.SFO files would take
 /// minutes and turn up nothing extra.
-const SCAN_DEPTH: usize = 4;
+pub(crate) const SCAN_DEPTH: usize = 4;
 
 /// Windows' own folders at the top of a drive. A deleted game sits whole in
 /// the first until it is emptied, and was taken before the copy the player
@@ -916,8 +916,11 @@ pub fn in_recycle_bin(path: &Path) -> bool {
 ///
 /// Counts the archives it met outside a game as well. A scan opens none, and
 /// one of a folder full of zipped games said there were no games in it.
+///
+/// Folders are read `deep` levels down, 1 being the folder itself.
 pub fn find_dumps(
     root: &Path,
+    deep: usize,
     cancel: &std::sync::atomic::AtomicBool,
     found: &mut dyn FnMut(&Path),
 ) -> (Vec<PathBuf>, usize) {
@@ -936,7 +939,7 @@ pub fn find_dumps(
             dumps.push(dir);
             continue;
         }
-        if depth >= SCAN_DEPTH {
+        if depth >= deep {
             continue;
         }
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -1027,7 +1030,7 @@ mod scan_tests {
     }
 
     fn scan(root: &Path) -> Vec<PathBuf> {
-        find_dumps(root, &AtomicBool::new(false), &mut |_| {}).0
+        find_dumps(root, SCAN_DEPTH, &AtomicBool::new(false), &mut |_| {}).0
     }
 
     #[test]
@@ -1039,7 +1042,7 @@ mod scan_tests {
         for name in ["Game B.7z", "Wii/Game C.ZIP", "Wii/Game D.rar", "Wii/._Game C.ZIP", "Wii/notes.txt"] {
             std::fs::write(tree.0.join(name), b"x").unwrap();
         }
-        let (dumps, archives) = find_dumps(&tree.0, &AtomicBool::new(false), &mut |_| {});
+        let (dumps, archives) = find_dumps(&tree.0, SCAN_DEPTH, &AtomicBool::new(false), &mut |_| {});
         assert_eq!((dumps, archives), (vec![dump], 3), "a game's own file isn't one");
     }
 
@@ -1151,7 +1154,7 @@ mod scan_tests {
         tree.disc_dump("Game B");
 
         let cancel = AtomicBool::new(true);
-        assert!(find_dumps(&tree.0, &cancel, &mut |_| {}).0.is_empty());
+        assert!(find_dumps(&tree.0, SCAN_DEPTH, &cancel, &mut |_| {}).0.is_empty());
     }
 
     #[test]

@@ -54,7 +54,7 @@ import { PLAY, startsWith } from "./startGame";
 import { hasTrophies, TROPHIES_UNREAD, trophyNote, trophyPicture, trophyProgress } from "../trophies";
 import { openToyGuide } from "./toyGuide";
 import { openUpdates } from "./updatesSheet";
-import { playTimeText, whenLabel, whenText } from "../playTime";
+import { playTimeText, lastLabel, whenLabel, whenText } from "../playTime";
 import { fileSize, sizeText } from "../sizeText";
 import { isStarting } from "../starts";
 import { store, type AppState } from "../state";
@@ -265,9 +265,9 @@ export function renderGamePage(): HTMLElement {
 
 function showPlayed(body: HTMLElement, game: Game): void {
   const last = body.querySelector<HTMLElement>("#detail-last .fact-v")!;
-  last.textContent = game.last_played ? whenLabel(game.last_played) : "Not yet";
+  last.textContent = lastLabel(game, "Not yet");
   const time = body.querySelector<HTMLElement>("#detail-time")!;
-  time.classList.toggle("gone", !game.last_played);
+  time.classList.toggle("gone", !game.last_played && game.played_seconds < 60);
   time.querySelector(".fact-v")!.textContent = playTimeText(game.played_seconds);
 }
 

@@ -3,6 +3,7 @@ pub mod covers;
 mod auto_saves;
 mod backends;
 mod big_picture;
+mod bring_over;
 mod collection;
 mod commands;
 mod controllers;
@@ -280,6 +281,10 @@ pub fn run() {
             commands::refresh_community,
             commands::cancel_community,
             commands::scan_folder,
+            bring_over::old_emulators,
+            bring_over::choose_old_emulator,
+            bring_over::look_over,
+            bring_over::bring_over,
             commands::game_updates,
             commands::install_update,
             commands::cancel_update,
@@ -335,9 +340,6 @@ pub fn run() {
             commands::cemu_keys,
             commands::add_cemu_keys,
             commands::use_opengl,
-            commands::look_at_own_cemu,
-            commands::bring_own_cemu,
-            commands::replace_with_own_save,
             commands::emulator_updates,
             commands::pad_input,
             commands::portal_figures,

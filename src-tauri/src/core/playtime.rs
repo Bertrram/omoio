@@ -21,6 +21,11 @@ pub struct Played {
     pub seconds: u64,
     /// The last moment it was open, in Unix seconds.
     pub last: u64,
+    /// How much of `seconds` was played in an emulator from before Omoio
+    /// (bring_over.rs). In the same file, so the time is never there without
+    /// it and never added twice.
+    #[serde(default)]
+    pub brought: u64,
 }
 
 /// By title id, which names a game's library entry too.
@@ -62,6 +67,21 @@ pub fn add(data: &Path, title_id: &str, seconds: u64, at: u64) -> Result<(), Str
     let mut totals = open(data)?;
     count(&mut totals, title_id, seconds, at);
     save(data, &totals)
+}
+
+/// Adds what a game was played before Omoio, `played` seconds in all, less
+/// what of it came over earlier. `false` when nothing is new. When it was last
+/// played stays: not every emulator says.
+pub fn bring(data: &Path, title_id: &str, played: u64) -> Result<bool, String> {
+    let _writer = WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut totals = open(data)?;
+    let game = totals.entry(title_id.to_string()).or_default();
+    if played <= game.brought {
+        return Ok(false);
+    }
+    game.seconds += played - game.brought;
+    game.brought = played;
+    save(data, &totals).map(|()| true)
 }
 
 fn count(totals: &mut Totals, title_id: &str, seconds: u64, at: u64) {
@@ -145,17 +165,17 @@ mod tests {
             &[("BLES01689", "300", 60, "closed"), ("BLES01689", "100", 40, "crashed"), ("SSPP52", "200", 9, "refused")],
         );
         let first = read(&dir).unwrap();
-        assert_eq!(first["BLES01689"], Played { seconds: 100, last: 300 });
+        assert_eq!(first["BLES01689"], Played { seconds: 100, last: 300, brought: 0 });
         assert!(!first.contains_key("SSPP52"), "a refused start is no play time");
         assert_eq!(read(&dir).unwrap(), first, "never seeded twice");
 
         // The next session goes into the logs after it is added here.
         add(&dir, "BLES01689", 5, 400).unwrap();
         sessions(&dir, &[("BLES01689", "400", 5, "closed")]);
-        assert_eq!(read(&dir).unwrap()["BLES01689"], Played { seconds: 105, last: 400 });
+        assert_eq!(read(&dir).unwrap()["BLES01689"], Played { seconds: 105, last: 400, brought: 0 });
 
         std::fs::remove_dir_all(dir.join("logs")).unwrap();
-        assert_eq!(read(&dir).unwrap()["BLES01689"], Played { seconds: 105, last: 400 });
+        assert_eq!(read(&dir).unwrap()["BLES01689"], Played { seconds: 105, last: 400, brought: 0 });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -178,8 +198,8 @@ mod tests {
         for _ in 0..2 {
             catch_up(&dir).unwrap();
             let totals = read(&dir).unwrap();
-            assert_eq!(totals["SSPP52"], Played { seconds: 60, last: 300 });
-            assert_eq!(totals["BLES01689"], Played { seconds: 45, last: 200 });
+            assert_eq!(totals["SSPP52"], Played { seconds: 60, last: 300, brought: 0 });
+            assert_eq!(totals["BLES01689"], Played { seconds: 45, last: 200, brought: 0 });
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -195,7 +215,7 @@ mod tests {
         assert!(read(&dir).is_err() && add(&dir, "SSPP52", 10, 200).is_err());
         assert!(!dir.join("playtime.json").exists());
         drop(locked);
-        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 40, last: 100 });
+        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 40, last: 100, brought: 0 });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -203,7 +223,7 @@ mod tests {
     fn a_kept_session_that_cant_be_read_costs_only_itself() {
         let dir = data("odd");
         sessions(&dir, &[("SSPP52", "100", 40, "closed"), ("SSPP52", "200", 5, "an ending of another version")]);
-        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 40, last: 100 });
+        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 40, last: 100, brought: 0 });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -212,7 +232,7 @@ mod tests {
         let dir = data("first");
         sessions(&dir, &[("SSPP52", "100", 40, "closed")]);
         add(&dir, "SSPP52", 10, 200).unwrap();
-        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 50, last: 200 });
+        assert_eq!(read(&dir).unwrap()["SSPP52"], Played { seconds: 50, last: 200, brought: 0 });
         let _ = std::fs::remove_dir_all(&dir);
     }
 

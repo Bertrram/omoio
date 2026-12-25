@@ -266,7 +266,11 @@ fn built_on(file: &Path) -> bool {
 
 /// Not `made-figures.json`, which is the Skylanders menu's.
 fn known_file(app: &AppHandle, toy: Toy) -> Result<PathBuf, String> {
-    Ok(crate::portal_menu::data_dir(app)?.join(format!("known-{}.json", key(&toy))))
+    Ok(known_in(&crate::portal_menu::data_dir(app)?, toy))
+}
+
+fn known_in(data: &Path, toy: Toy) -> PathBuf {
+    data.join(format!("known-{}.json", key(&toy)))
 }
 
 fn read_known(file: &Path) -> Known {
@@ -287,8 +291,14 @@ fn known(app: &AppHandle, toy: Toy) -> Known {
 /// Forgets which figure the file of this name was, as when it is gone or
 /// another has come in its place.
 pub fn forget(app: &AppHandle, toy: Toy, file: &Path) {
-    if let (Ok(record), Some(name)) = (known_file(app, toy), file.file_name()) {
-        change_known(&record, |known| known.forget(&name.to_string_lossy()));
+    if let Ok(data) = crate::portal_menu::data_dir(app) {
+        forget_in(&data, toy, file);
+    }
+}
+
+pub fn forget_in(data: &Path, toy: Toy, file: &Path) {
+    if let Some(name) = file.file_name() {
+        change_known(&known_in(data, toy), |known| known.forget(&name.to_string_lossy()));
     }
 }
 

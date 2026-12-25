@@ -10,6 +10,7 @@
 
 pub mod controllers;
 pub mod install;
+pub(crate) mod old;
 pub mod release;
 pub mod saves;
 pub mod settings;
@@ -19,13 +20,14 @@ pub use install::install;
 
 use crate::core::console::{Console, Features};
 use crate::core::ctr;
-use crate::core::library::Game;
+use crate::core::library::{Game, Library};
 use crate::core::pad_layout::{Pad, Player};
 use crate::prepared_graphics::{files_where, Prepared};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 pub struct Azahar;
 
@@ -255,6 +257,20 @@ impl super::EmulatorBackend for Azahar {
 
     fn is_save_of(&self, game: &Game, kept_as: &str, save: &Path) -> bool {
         saves::is_save_of(&game.path, kept_as, save)
+    }
+
+    fn old_copies(&self, app: &AppHandle) -> Vec<super::OldCopy> {
+        old::copies(app)
+    }
+
+    fn old_copy(&self, app: &AppHandle, picked: &Path) -> Option<Result<super::OldCopy, String>> {
+        old::picked(picked, app.path().data_dir().ok().as_deref())
+    }
+
+    fn look_through(&self, app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
+        let library = Library::load(&crate::commands::library_path(app)?);
+        let games = library.games().iter().filter(|game| game.console == Console::N3ds).map(|game| game.path.clone());
+        old::look(old, &games.collect::<Vec<_>>(), cancel)
     }
 
     fn missing_file(&self, game: &Game) -> Option<String> {

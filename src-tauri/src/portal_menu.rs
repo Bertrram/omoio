@@ -720,48 +720,75 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies figure files the user picked into the figures folder, and a
-/// Disney Infinity figure or a LEGO Dimensions tag into its toy's own folder
-/// inside it, told by its size (`toy_menu::toy_of_file`), so the Skylanders
-/// menu never lists it. A file of the same name already where it goes is
-/// kept, and a toy's file is called as `toy_menu::name_in` says. A figure
-/// Omoio lent for a duel is turned away, and nothing is added then. Returns
-/// how many were added.
+/// Copies figure files the user picked into the figures folder (`add_one`).
+/// A figure Omoio lent for a duel is turned away, and nothing is added then.
+/// Returns how many were added.
 pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
     paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
-    let dir = folder(app)?;
-    std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make the figures folder.".to_string())?;
-    let mut added = 0;
-    for path in paths {
-        let from = Path::new(path);
-        let Some(name) = from.file_name() else {
-            continue;
-        };
-        if !is_figure(from) {
-            continue;
-        }
-        let toy = crate::toy_menu::toy_of_file(from);
-        let to = match toy {
-            Some(toy) => {
-                let toys = crate::toy_menu::folder(app, toy)?;
-                std::fs::create_dir_all(&toys).map_err(|_| "Couldn't make the figures folder.".to_string())?;
-                toys.join(crate::toy_menu::name_in(&toys, from))
-            }
-            None => dir.join(name),
-        };
-        if to.exists() {
-            continue;
-        }
-        std::fs::copy(from, &to).map_err(|_| "Couldn't copy that figure file.".to_string())?;
-        // What was noted of a file of this name that is gone isn't this one's.
-        if let Some(toy) = toy {
-            crate::toy_menu::forget(app, toy, &to);
-        } else {
-            let _ = change_list(&made_file(app)?, |made: &mut Numbers| made.remove(name.to_string_lossy().as_ref()).is_some());
-        }
-        added += 1;
+    let data = data_dir(app)?;
+    let figures = paths.iter().map(Path::new).filter(|path| is_figure(path));
+    figures.map(|figure| add_one(&data, figure).map(usize::from)).sum()
+}
+
+/// Copies one figure file into the figures folder in `data`, Omoio's own
+/// folder, and a Disney Infinity figure or a LEGO Dimensions tag into its
+/// toy's own folder inside it, told by its size (`toy_menu::toy_of_file`), so
+/// the Skylanders menu never lists it. There it is called as
+/// `toy_menu::name_in` says. The same figure at another level can have the
+/// name already, so one with other bytes gets a free name beside it. `false`
+/// when it is there already.
+pub(crate) fn add_one(data: &Path, figure: &Path) -> Result<bool, String> {
+    let toy = crate::toy_menu::toy_of_file(figure).and_then(|toy| Some((toy, toy.folder()?)));
+    let figures = data.join("figures");
+    let into = toy.map_or_else(|| figures.clone(), |(_, folder)| figures.join(folder));
+    std::fs::create_dir_all(&into).map_err(|_| "Couldn't make the figures folder.".to_string())?;
+    let held = std::fs::read(figure).map_err(|_| "Couldn't copy that figure file.".to_string())?;
+    let part = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let first = if toy.is_some() { crate::toy_menu::name_in(&into, figure) } else { part(figure.file_name()) };
+    let first = Path::new(&first);
+    // Called something else there, a name that is taken is this figure's own,
+    // which a game may have written to since.
+    if !part(first.extension()).eq_ignore_ascii_case(&part(figure.extension())) && into.join(first).exists() {
+        return Ok(false);
     }
-    Ok(added)
+    let (name, ending) = (part(first.file_stem()), part(first.extension()));
+    let names = (1..).map(|n| if n == 1 { format!("{name}.{ending}") } else { format!("{name} {n}.{ending}") });
+    for name in names {
+        let to = into.join(&name);
+        if !to.exists() {
+            replace(&to, &held).map_err(|_| "Couldn't copy that figure file.".to_string())?;
+            // What was noted of a file of this name that is gone isn't this one's.
+            match toy {
+                Some((toy, _)) => crate::toy_menu::forget_in(data, toy, &to),
+                None => {
+                    let _ = change_list(&made_in(data), |made: &mut Numbers| made.remove(&name).is_some());
+                }
+            }
+            return Ok(true);
+        }
+        if std::fs::read(&to).is_ok_and(|there| there == held) {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+/// The files in a folder that are a whole figure by name and size, and with
+/// `deeper` those in the folders in it.
+pub(crate) fn figure_files(folder: &Path, deeper: bool) -> Vec<PathBuf> {
+    /// `SKY_FIGURE_SIZE`, Core/IOS/USB/Emulated/Skylanders/SkylanderFigure.h
+    /// lines 56 to 58, Dolphin 2609a.
+    const SKYLANDER: u64 = 1024;
+    let entries = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect::<Vec<_>>();
+    let mut found = entries(folder);
+    if deeper {
+        let inside: Vec<PathBuf> = found.iter().filter(|path| path.is_dir()).flat_map(|path| entries(path)).collect();
+        found.extend(inside);
+    }
+    let whole = |path: &Path| path.metadata().is_ok_and(|file| file.is_file() && file.len() == SKYLANDER);
+    found.retain(|path| is_figure(path) && (whole(path) || crate::toy_menu::toy_of_file(path).is_some()));
+    found.sort();
+    found
 }
 
 /// How many copies of one figure are kept, the newest. A copy is 1 KB. A

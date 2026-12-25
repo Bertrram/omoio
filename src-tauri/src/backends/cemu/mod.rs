@@ -10,7 +10,7 @@ pub mod extras;
 pub mod game_profile;
 pub mod infinity;
 pub mod keys;
-pub mod own_cemu;
+pub(crate) mod old;
 pub mod packs;
 pub mod portal;
 pub mod release;
@@ -858,7 +858,7 @@ fn save_folders_in(mlc: &Path, title_id: &str) -> Vec<super::SaveFolder> {
     let Some(save) = title_save(mlc, title_id) else {
         return Vec::new();
     };
-    if !own_cemu::has_files(&save) {
+    if !old::has_files(&save) {
         return Vec::new();
     }
     let inside = |dir: &Path| -> Vec<PathBuf> {
@@ -1488,6 +1488,20 @@ impl super::EmulatorBackend for Cemu {
 
     fn is_game_folder(&self, folder: &Path) -> bool {
         is_game_folder(folder)
+    }
+
+    fn old_copies(&self, app: &AppHandle) -> Vec<super::OldCopy> {
+        old::copies(app)
+    }
+
+    fn old_copy(&self, app: &AppHandle, picked: &Path) -> Option<Result<super::OldCopy, String>> {
+        old::picked(picked, old::appdata(app).as_deref())
+    }
+
+    fn look_through(&self, app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
+        let mut holds = old::look(old, &install_dir(app)?.join("portable"), cancel)?;
+        packs::from_old(app, &old.data, &mut holds);
+        Ok(holds)
     }
 
     /// A disc image goes by its file's name, which may have been changed as

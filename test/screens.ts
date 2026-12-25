@@ -611,6 +611,47 @@ test("Set-up can be answered with the games to play", async () => {
   await until(() => !document.querySelector(".setup-h"), "set-up closing");
 });
 
+test("Set-up asks once for each thing and leaves out the first game when games came over", async () => {
+  answer("needs_setup", () => true);
+  answer("emulator_versions", () => [{ console: "ps3", version: "0.0.40", chosen: false, official: true }]);
+  answer("toy_versions", () => []);
+  answer("get_firmware_version", () => null);
+  answer("get_account", () => ({ username: "User", region: "eu-en" }));
+  answer("list_regions", () => [{ id: "eu-en", name: "Europe", language: "English" }]);
+  answer("set_username", ({ name }) => name);
+  answer("set_region", () => null);
+  answer("old_emulators", () => [{ copy: 0, name: "RPCS3", console: "ps3", folder: "D:\\rpcs3" }]);
+  const nothing = { keys: [], games: [], saves: [], trophies: [], both_trophies: [], figures: [], time: [], packs: [], users: [], user: null };
+  const row = (id: number, name: string, bytes: number) => ({ id, key: String(id), name, place: null, bytes, changed: 0, ours: null, unlocked: null, seconds: 0, before: false, unsure: false });
+  const card = { copy: 0, name: "RPCS3", console: "ps3", folder: "D:\\rpcs3", installed: true, portal: true, knows_figures: false, no_figures: false, refused: [], left: [], stays: [], problems: [] };
+  answer("look_over", () => ({ open: null, cards: [{ ...card, ...nothing, games: [row(0, "A Game", 5)], saves: [row(1, "A Game", 5)] }], drive: "C:", free: 2 ** 40 }));
+  answer("bring_over", () => ({ open: null, keys: 0, games: 1, saves: 1, kept: 0, trophies: 0, figures: 0, time: 0, packs: 0, ps3_saves: true, failed: [], stopped: false, why: null, inside: [] }));
+  answer("list_games", () => []);
+  answer("finish_setup", () => null);
+  void openSetupIfNeeded();
+  const says = (heading: string) => until(() => document.querySelector(".setup-h")?.textContent === heading, heading);
+  const steps = () => [...document.querySelectorAll(".setup-steps li > span:nth-child(2)")].map((step) => step.textContent).join(", ");
+
+  await says("What do you want to play?");
+  check(steps() === "What you play, Emulators, PS3 firmware, Name and region, Controller, Bring over, First game", steps());
+  buttonSaying("Continue").click();
+  await says("PS3 firmware");
+  buttonSaying("Skip for now").click();
+  await says("Name and region");
+  buttonSaying("Continue").click();
+  await says("Press a button on your controller");
+  buttonSaying("Skip for now").click();
+  await says("Bring over what you have");
+  buttonSaying("Bring over").click();
+  const sheet = () => document.querySelector<HTMLElement>(".sheet.wide")!;
+  await until(() => sheet()?.textContent!.includes("1 game's saves"), "the list");
+  buttonSaying("Bring over", sheet()).click();
+  await until(() => sheet().textContent!.includes("1 game added."), "the summary");
+  check(!sheet().textContent!.includes("Sony's firmware"), "the firmware skipped a moment ago is asked for again");
+  buttonSaying("Done", sheet()).click();
+  await until(() => !document.querySelector(".setup-h"), "set-up closing without asking for a first game");
+});
+
 /// The portal menu over a game, open. Its page is loaded with the first of
 /// these, since it draws in a place of its own, and opens by itself then.
 async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[]): Promise<HTMLElement> {

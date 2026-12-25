@@ -30,20 +30,30 @@ export function whenLabel(seconds: number): string {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-/// "4 Nov, 22:43": a session or a copy among others of the same day.
+/// "4 Nov, 22:43": a session or a copy among others of the same day, with
+/// the year when it isn't this one.
 export function momentText(seconds: number): string {
   if (Number.isNaN(seconds)) return "";
-  return new Date(seconds * 1000).toLocaleString("en-GB", {
+  const then = new Date(seconds * 1000);
+  return then.toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
+    year: then.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
 }
 
-/// `null` for a game never played in Omoio.
+/// When a game was last played, standing on its own. Play time brought over
+/// from an old emulator comes without a day.
+export function lastLabel(game: Game, never: string): string {
+  if (game.last_played) return whenLabel(game.last_played);
+  return game.played_seconds >= 60 ? "Before Omoio" : never;
+}
+
+/// `null` for a game never played.
 export function playedText(game: Game): string | null {
-  if (!game.last_played) return null;
+  if (!game.last_played) return game.played_seconds >= 60 ? `Play time ${playTimeText(game.played_seconds)}` : null;
   return `Play time ${playTimeText(game.played_seconds)} · Last played ${whenText(new Date(game.last_played * 1000))}`;
 }
 

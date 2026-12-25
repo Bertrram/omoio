@@ -69,7 +69,7 @@ export interface Game {
   /// The version the emulator runs, read from its own files, so an update
   /// put in outside Omoio counts. The one patches are matched against.
   running_version: string | null;
-  /// How long it has been played in Omoio, and when it was last, in Unix
+  /// How long it has been played, and when it was last in Omoio, in Unix
   /// seconds. 0 for never.
   played_seconds: number;
   last_played: number;
@@ -953,6 +953,129 @@ export function scanFolder(path: string): Promise<ScanResult> {
   return invoke("scan_folder", { path });
 }
 
+/// A copy of an emulator the player had before Omoio.
+export interface OldEmulator {
+  copy: number;
+  name: string;
+  console: Console;
+  folder: string;
+}
+
+/// Those Windows knows of, and any picked since Omoio started. Reads nothing
+/// in them.
+export function oldEmulators(): Promise<OldEmulator[]> {
+  return invoke("old_emulators");
+}
+
+export function chooseOldEmulator(path: string): Promise<OldEmulator> {
+  return invoke("choose_old_emulator", { path });
+}
+
+/// One thing that can come over, by the number `bringOver` takes. That number
+/// is another after the next look, and `key` stays: the same game's saves in
+/// two old copies have the same.
+export interface OldRow {
+  id: number;
+  key: string;
+  name: string;
+  /// Where in the old copy a save is, such as "slot B", when that has to be
+  /// told.
+  place: string | null;
+  bytes: number;
+  /// When a save was last changed, and Omoio's own for the same game.
+  changed: number;
+  ours: number | null;
+  /// How many trophies are unlocked in the old set and in Omoio's, where
+  /// both have some.
+  unlocked: [number, number] | null;
+  /// How much longer a game was played than what came over before.
+  seconds: number;
+  /// Brought over once already, and Omoio's is another now.
+  before: boolean;
+  /// A pack for a game Omoio has, where it may have been switched off.
+  unsure: boolean;
+}
+
+export interface OldCard extends OldEmulator {
+  installed: boolean;
+  users: [string, string][];
+  user: string | null;
+  keys: OldRow[];
+  games: OldRow[];
+  saves: OldRow[];
+  trophies: OldRow[];
+  both_trophies: OldRow[];
+  figures: OldRow[];
+  time: OldRow[];
+  packs: OldRow[];
+  /// Whether figures are played with in this emulator at all.
+  portal: boolean;
+  /// Whether the emulator remembers where figures are.
+  knows_figures: boolean;
+  /// The folder picked last for them has none.
+  no_figures: boolean;
+  /// Games that can't be added, each with why.
+  refused: [string, string][];
+  /// Saves and games of the player's that stay, and what else does.
+  left: string[];
+  stays: string[];
+  problems: string[];
+}
+
+/// `open` is an old emulator that has to be closed first.
+export interface OldLook {
+  open: string | null;
+  cards: OldCard[];
+  drive: string;
+  free: number | null;
+}
+
+/// Whose saves to look at and which folders to look for figures in, where
+/// that was chosen.
+export interface OldChoice {
+  copy: number;
+  user: string | null;
+  figures: string[];
+}
+
+export function lookOver(choices: OldChoice[]): Promise<OldLook> {
+  return invoke("look_over", { choices });
+}
+
+export interface Brought {
+  open: string | null;
+  keys: number;
+  games: number;
+  saves: number;
+  kept: number;
+  trophies: number;
+  figures: number;
+  /// Games whose play time came over, and packs that are now on.
+  time: number;
+  packs: number;
+  ps3_saves: boolean;
+  failed: [string, string][];
+  stopped: boolean;
+  why: string | null;
+  inside: [string, number][];
+}
+
+/// Brings what was picked over, with the old save in use for the games in
+/// `useTheirs`. `cancelImport` stops it after the thing it is on.
+export function bringOver(picked: number[], useTheirs: number[]): Promise<Brought> {
+  return invoke("bring_over", { picked, useTheirs });
+}
+
+export interface BringOverProgress {
+  stage: "reading" | "games" | "saves" | "trophies" | "figures" | "rest";
+  done: number;
+  total: number;
+}
+
+export function onBringOverProgress(handler: (progress: BringOverProgress) => void): Promise<UnlistenFn> {
+  return listen<BringOverProgress>("bring-over-progress", (event) => handler(event.payload));
+}
+
 export function onScanProgress(handler: (progress: ScanProgress) => void): Promise<UnlistenFn> {
   return listen<ScanProgress>("scan-progress", (event) => handler(event.payload));
 }
@@ -1012,6 +1135,8 @@ export interface SaveBackup {
   automatic: boolean;
   /// What the game had before another copy was put back.
   replaced: boolean;
+  /// From the emulator the player had before Omoio.
+  brought: boolean;
 }
 
 /// Whether the game has saved anything, the copies kept, and why Omoio took
@@ -2073,41 +2198,6 @@ export function cemuKeys(): Promise<number> {
 /// Resolves to how many of the file's keys were new.
 export function addCemuKeys(path: string): Promise<number> {
   return invoke("add_cemu_keys", { path });
-}
-
-/// A game's save in the user's own Cemu, and whether Omoio's Cemu has one:
-/// none yet, the same files, or a save of its own.
-export interface OwnCemuSave {
-  title_id: string;
-  name: string | null;
-  state: "new" | "same" | "differs";
-}
-
-/// What the user's own Cemu has to bring over to Omoio's.
-export interface OwnCemu {
-  /// The folder its keys and saves were found in.
-  folder: string;
-  /// Keys Omoio's Cemu doesn't have yet.
-  keys: number;
-  keys_problem: string | null;
-  saves: OwnCemuSave[];
-}
-
-/// Only reads the folder picked.
-export function lookAtOwnCemu(path: string): Promise<OwnCemu> {
-  return invoke("look_at_own_cemu", { path });
-}
-
-/// Copies the keys, and the saves of games Omoio's Cemu has none for.
-/// Overwrites nothing. Resolves to how many of each were copied.
-export function bringOwnCemu(path: string): Promise<{ keys: number; saves: number }> {
-  return invoke("bring_own_cemu", { path });
-}
-
-/// Puts the user's save for one game in place of Omoio's, which is moved
-/// aside first.
-export function replaceWithOwnSave(path: string, titleId: string): Promise<void> {
-  return invoke("replace_with_own_save", { path, titleId });
 }
 
 export function onCemuInstallProgress(handler: (progress: InstallProgress) => void): Promise<UnlistenFn> {

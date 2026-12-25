@@ -11,7 +11,7 @@ import { button, row, section } from "../components/settingRow";
 import { PLAY, startsWith } from "../components/startGame";
 import { openJoin } from "../coop/screen";
 import { JOIN } from "../coop/words";
-import { playTimeText, whenLabel, whenText } from "../playTime";
+import { playTimeText, lastLabel, whenText } from "../playTime";
 import { isStarting, whileStarting } from "../starts";
 import { store } from "../state";
 import { emptyState, type View } from "./view";
@@ -92,7 +92,7 @@ function gameCard(game: Game, mixed: boolean): HTMLElement {
     </div>
     <div class="card-name"></div>
     <div class="card-facts">
-      <span class="card-when">${game.last_played ? whenLabel(game.last_played) : "Not played yet"}</span>
+      <span class="card-when">${lastLabel(game, "Not played yet")}</span>
       ${playedFor(game) && `<span class="card-time">· ${playedFor(game)}</span>`}
     </div>
   `;

@@ -967,7 +967,7 @@ mod tests {
         }
         zip.finish().unwrap();
         let games = dir.join("games");
-        let found = || crate::import::find_dumps(&games, &AtomicBool::new(false), &mut |_| {}).0;
+        let found = || crate::import::find_dumps(&games, crate::import::SCAN_DEPTH, &AtomicBool::new(false), &mut |_| {}).0;
         let cancel = Arc::new(AtomicBool::new(false));
         let note = dir.join("unpacking.txt");
 

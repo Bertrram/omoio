@@ -49,7 +49,7 @@ import * as friend from "../coop/session";
 import { rawgCredit } from "../components/rawgCredit";
 import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
 import { friendScreen, type FriendAround } from "./friend";
-import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
+import { byPlay, LIBRARY_SORTS, playedText, playTimeText, lastLabel, whenText, type LibrarySort } from "../playTime";
 import { isStarting, whileStarting } from "../starts";
 import { PAUSES_THE_OTHER } from "../components/modesSheet";
 import { MODE_KEEPS, MODES } from "../modes/names";
@@ -1062,9 +1062,8 @@ function tile(game: Game, group: string, withMeta: boolean): HTMLButtonElement {
   if (mixed) art.append(h("span", `console-tag ${game.console}`, CONSOLE_SHORT[game.console]));
   card.append(art, h("span", "bp-tile-name", game.title));
   if (withMeta) {
-    const played = game.last_played
-      ? [whenLabel(game.last_played), playTimeText(game.played_seconds)]
-      : [game.set_up ? "Not played yet" : ""];
+    const played = [lastLabel(game, game.set_up ? "Not played yet" : "")];
+    if (game.last_played || game.played_seconds >= 60) played.push(playTimeText(game.played_seconds));
     const meta = [mixed ? "" : CONSOLE_SHORT[game.console], ...played].filter(Boolean).join(" · ");
     card.append(h("span", "bp-tile-meta", meta));
   }
@@ -1197,7 +1196,7 @@ function emptyLibrary(): HTMLElement {
     h(
       "div",
       "bp-empty-text",
-      "Games are added from the desktop: drop a game onto Omoio's window, or use Import game."
+      "Games are added from the desktop: drop a game onto Omoio's window, or use Import game. Played with RPCS3, Dolphin, Cemu, Azahar or Citra before? Use Bring over there, in Settings, under Emulators."
     ),
     exit
   );

@@ -23,6 +23,8 @@
 //! Every other pack waits for the user, and one of Omoio's own that the user
 //! switches off in Omoio stays off.
 
+use crate::backends::old_places::counted;
+use crate::backends::{Holds, OldPack};
 use crate::core::community::{is_more_frames, Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
 use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes, Smooth, SmoothNow};
 use crate::core::types::Progress;
@@ -1276,6 +1278,68 @@ pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<
     Ok(())
 }
 
+/// The packs on in another Cemu, by its settings.xml, that Omoio has in its
+/// download and nobody has had a say in there, each with the choices made in
+/// it, and how many Omoio's download hasn't. Older Cemus name a pack by its
+/// whole path (Cafe/GraphicPack/GraphicPack2.cpp lines 90 to 97).
+fn on_elsewhere<'a>(
+    theirs: &str,
+    packs: &'a [(String, Rules)],
+    kept: &BTreeMap<String, Kept>,
+    ours: &str,
+) -> (Vec<(&'a str, &'a Rules, BTreeMap<String, String>)>, usize) {
+    let ours = entries(ours);
+    let (mut found, mut unknown) = (Vec::new(), 0);
+    for entry in entries(theirs).into_iter().filter(|entry| !entry.disabled) {
+        let name = entry.filename.replace('/', "\\");
+        let inside = |key: &str| {
+            let start = name.len().checked_sub(key.len()).filter(|start| *start == 0 || name[..*start].ends_with('\\'));
+            start.is_some_and(|start| name[start..].eq_ignore_ascii_case(key))
+        };
+        let Some((key, rules)) = packs.iter().find(|(key, _)| inside(key)) else {
+            unknown += 1;
+            continue;
+        };
+        let touched = kept_for(kept, key, rules).is_some() || ours.iter().any(|entry| same_file(&entry.filename, key));
+        if own(rules).is_none() && !rules.default_on && !touched {
+            found.push((key.as_str(), rules, entry.choices));
+        }
+    }
+    (found, unknown)
+}
+
+/// The packs that were on in an old Cemu, whose data is in `old`.
+pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
+    let theirs = std::fs::read_to_string(old.join("settings.xml")).unwrap_or_default();
+    if installed(app).is_none() {
+        holds.left.extend(counted(
+            entries(&theirs).iter().filter(|entry| !entry.disabled).count(),
+            "1 community pack was on in Cemu. Download the packs under Community packs on a Wii U game's page, then look again.",
+            "{n} community packs were on in Cemu. Download the packs under Community packs on a Wii U game's page, then look again.",
+        ));
+        return;
+    }
+    let ours = data_dir(app).and_then(|data| std::fs::read_to_string(data.join("settings.xml")).map_err(|e| e.to_string()));
+    let packs = all_packs(app);
+    let (found, unknown) = on_elsewhere(&theirs, &packs, &load_kept(app), &ours.unwrap_or_default());
+    for (key, rules, choices) in found {
+        let Some(title) = rules.title_ids.first().cloned() else { continue };
+        let change = PackChange { id: key.to_string(), on: true, choices };
+        holds.packs.push(OldPack {
+            id: key.to_string(),
+            name: rules.name.clone(),
+            games: rules.title_ids.clone(),
+            unsure: false,
+            switch_on: Box::new(move |app: &AppHandle| set(app, Some(&title), &change)),
+        });
+    }
+    holds.stays.extend(counted(
+        unknown,
+        "1 community pack that isn't in the download Omoio uses.",
+        "{n} community packs that aren't in the download Omoio uses.",
+    ));
+}
+
 /// Whether Skylanders Imaginators takes the figures Cemu's figure maker
 /// makes, which needs the Signature Patch on in the game that runs.
 pub fn signature_patch(app: &AppHandle) -> MadeFigures {
@@ -1756,6 +1820,32 @@ $shadows = 2
 
     fn has_on(text: &str, key: &str) -> bool {
         entries(text).iter().any(|entry| same_file(&entry.filename, key) && !entry.disabled)
+    }
+
+    #[test]
+    fn packs_on_in_another_cemu_come_unless_somebody_chose_in_omoio() {
+        let packs = three_packs();
+        let entry = |key: &str, rest: &str| format!("<Entry filename=\"{key}\"{rest}");
+        let theirs = |entries: &[String]| format!("<content><GraphicPack>{}</GraphicPack></content>", entries.concat());
+        let chosen = "><Preset><category>Speed</category><preset>60</preset></Preset></Entry>";
+        // An older Cemu's whole path, with the other separators.
+        let all = theirs(&[
+            entry(&format!("D:/Cemu/{}", A.replace('\\', "/")), chosen),
+            entry(B, "/>"),
+            entry(SIGNATURE_KEY, "/>"),
+            entry("graphicPacks\\Mine\\rules.txt", "/>"),
+        ]);
+        let mut kept = BTreeMap::new();
+        let found = |theirs: &str, kept: &BTreeMap<String, Kept>, ours: &str| {
+            let (found, unknown) = on_elsewhere(theirs, &packs, kept, ours);
+            (found.into_iter().map(|(key, _, choices)| (key.to_string(), choices)).collect::<Vec<_>>(), unknown)
+        };
+        let speed = BTreeMap::from([("Speed".to_string(), "60".to_string())]);
+        assert_eq!(found(&all, &kept, ""), (vec![(A.to_string(), speed)], 1));
+        assert_eq!(found(&theirs(&[entry(A, " disabled=\"true\"/>")]), &kept, ""), (vec![], 0));
+        assert!(found(&all, &kept, &theirs(&[entry(A, " disabled=\"true\"/>")])).0.is_empty());
+        kept.insert(A.to_string(), Kept::default());
+        assert!(found(&all, &kept, "").0.is_empty(), "switched off in Omoio");
     }
 
     #[test]

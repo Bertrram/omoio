@@ -27,14 +27,14 @@ use std::path::{Path, PathBuf};
 
 /// The two kinds of Wii title a disc game's data can be under: a game, and
 /// a game that also installs a channel (`disc::nand_title_folder`).
-const WII_TITLE_KINDS: [&str; 2] = ["00010000", "00010004"];
+pub(super) const WII_TITLE_KINDS: [&str; 2] = ["00010000", "00010004"];
 
 /// The folders Dolphin keeps each region's GameCube memory cards in, by the
 /// names it gives them unless told otherwise (Common/CommonPaths.h;
 /// Core/Config/MainSettings.cpp, GetDirectoryForRegion). A Korean game uses
 /// the Japanese one, and a disc of no region the one for the region
 /// Dolphin falls back to, so every one is looked in.
-const GAMECUBE_REGIONS: [&str; 3] = ["USA", "EUR", "JAP"];
+pub(super) const GAMECUBE_REGIONS: [&str; 3] = ["USA", "EUR", "JAP"];
 
 /// Where a GameCube save names its game, its maker and itself: the game
 /// code in its first four bytes, the maker's two after it, and its own name
@@ -124,7 +124,7 @@ fn card_folder(user: &Path, region: &str) -> PathBuf {
 /// ends in `.gci`, in any case (Common/FileSearch.cpp, DoFileSearch). A
 /// save the game deleted is renamed to end in `.gci.deleted`
 /// (GCMemcardDirectory::FlushToFile) and is no longer one.
-fn is_save_file(path: &Path) -> bool {
+pub(super) fn is_save_file(path: &Path) -> bool {
     path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("gci"))
 }
 
@@ -144,7 +144,7 @@ fn identity(path: &Path) -> Option<Vec<u8>> {
     Some([&header[GAME_CODE], &header[MAKER_CODE], name].concat())
 }
 
-fn has_files(dir: &Path) -> bool {
+pub(super) fn has_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
         let path = entry.path();
         path.is_file() || (path.is_dir() && has_files(&path))

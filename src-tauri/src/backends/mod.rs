@@ -8,6 +8,7 @@ pub mod azahar;
 pub mod cemu;
 pub mod dolphin;
 pub mod friend;
+pub mod old_places;
 pub mod portal_ipc;
 pub mod processes;
 pub mod qt;
@@ -720,6 +721,24 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
+    /// The copies of this emulator the player had before Omoio, where it is
+    /// known to be put. Looks only whether they are there. Dolphin's Wii half
+    /// answers for both of its consoles.
+    fn old_copies(&self, _app: &AppHandle) -> Vec<OldCopy> {
+        Vec::new()
+    }
+
+    /// The copy in a folder the player picked, or why it can't be used.
+    /// `None` when it isn't this emulator's.
+    fn old_copy(&self, _app: &AppHandle, _picked: &Path) -> Option<Result<OldCopy, String>> {
+        None
+    }
+
+    /// Everything in it that can come over to Omoio's (bring_over.rs).
+    fn look_through(&self, _app: &AppHandle, _old: &OldCopy, _cancel: &AtomicBool) -> Result<Holds, String> {
+        Err("Omoio can't bring anything over from this emulator yet.".to_string())
+    }
+
     /// The game's trophies and which are unlocked. None at all for an
     /// emulator whose games have none.
     fn trophies(&self, _app: &AppHandle, _game: &Game) -> Trophies {
@@ -857,6 +876,127 @@ pub struct SaveFolder {
     pub path: PathBuf,
     /// The game's saves in it, files or folders, each copied whole.
     pub saves: Vec<PathBuf>,
+}
+
+/// A copy of an emulator the player had before Omoio. It is only ever read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OldCopy {
+    /// Whose backend answers for it.
+    pub console: Console,
+    /// What it is called, which isn't always Omoio's: Citra became Azahar.
+    pub name: &'static str,
+    pub data: PathBuf,
+    /// Its program. Not known when only its data was found.
+    pub program: Option<PathBuf>,
+    /// What the program can be called, such as "rpcs3.exe".
+    pub exes: &'static [&'static str],
+    /// Whose saves and trophies to bring, for one with several users.
+    pub user: Option<String>,
+}
+
+/// What an old copy has, and where in Omoio's each thing goes.
+#[derive(Default)]
+pub struct Holds {
+    /// Everyone in it with saves or trophies, by id and name, and whose the
+    /// rest of this is. Empty for an emulator without users.
+    pub users: Vec<(String, String)>,
+    pub user: Option<String>,
+    /// Each is asked of `identify`, as in a scan.
+    pub games: Vec<PathBuf>,
+    /// Games and folders of them on a drive that isn't connected.
+    pub away: Vec<PathBuf>,
+    pub saves: Vec<OldSaves>,
+    pub trophies: Vec<OldSet>,
+    /// `None` when the emulator doesn't remember where its figures are.
+    pub figures: Option<PathBuf>,
+    pub keys: Option<OldKeys>,
+    /// How long each game was played, by its id, in seconds.
+    pub time: Vec<(String, u64)>,
+    /// Community packs that were switched on.
+    pub packs: Vec<OldPack>,
+    /// Saves and games of the player's that stay behind, each with why. Gone
+    /// with the old copy, should it be deleted.
+    pub left: Vec<String>,
+    /// What else stays, each with why. Omoio has its own of these.
+    pub stays: Vec<String>,
+    /// What couldn't be read.
+    pub problems: Vec<String>,
+}
+
+/// One game's saves in an old copy.
+#[derive(Default)]
+pub struct OldSaves {
+    pub console: Console,
+    /// What `save_id` starts with for the game.
+    pub id: String,
+    /// The game's name, when its saves say it.
+    pub name: Option<String>,
+    /// `kept_as` is what Omoio's own emulator keeps them under.
+    pub theirs: Vec<SaveFolder>,
+    /// What a part that other games can have too is kept as. Omoio having
+    /// that alone doesn't mean it has a save of this game.
+    pub shared: Option<&'static str>,
+    /// The game's own file, for an emulator that has to read there which
+    /// saves are its.
+    pub game: Option<PathBuf>,
+    /// Where in the old copy they are, when a game can have saves in two
+    /// places of it.
+    pub place: Option<&'static str>,
+    /// The files `theirs` were read out of, as they were then. Empty when
+    /// they are the old copy's own.
+    pub read_from: Vec<Stamp>,
+    /// Changes a copy of them, laid out as a backup in the folder given, so
+    /// Omoio's emulator finds them.
+    pub adapt: Option<Adapt>,
+}
+
+/// A file as it was when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub changed: Option<std::time::SystemTime>,
+}
+
+impl Stamp {
+    pub fn of(path: &Path) -> std::io::Result<Self> {
+        let about = path.metadata()?;
+        Ok(Self { path: path.to_path_buf(), bytes: about.len(), changed: about.modified().ok() })
+    }
+}
+
+pub type Adapt = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
+/// One trophy set in an old copy, with something unlocked in it.
+pub struct OldSet {
+    pub id: String,
+    pub name: Option<String>,
+    pub folder: PathBuf,
+    /// Its place in Omoio's.
+    pub into: PathBuf,
+}
+
+/// Handed the app rather than holding one: a test that can let go of an app
+/// needs more of Windows than it has, and wouldn't start.
+pub type SwitchOn = Box<dyn Fn(&AppHandle) -> Result<(), String> + Send + Sync>;
+
+/// A community pack that was on in an old copy and isn't in Omoio's.
+pub struct OldPack {
+    pub id: String,
+    pub name: String,
+    /// The ids of the games it is for.
+    pub games: Vec<String>,
+    /// Omoio's emulator keeps no trace of a pack that was switched off, so
+    /// for a game Omoio has the player may have done that.
+    pub unsure: bool,
+    pub switch_on: SwitchOn,
+}
+
+/// The disc keys an old copy has that Omoio's lacks.
+pub struct OldKeys {
+    pub new: usize,
+    pub problem: Option<String>,
+    pub add: Box<dyn Fn() -> Result<usize, String> + Send + Sync>,
 }
 
 /// Whether a file is there with something in it. `None` when Windows won't

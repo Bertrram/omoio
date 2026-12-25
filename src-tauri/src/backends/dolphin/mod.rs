@@ -11,6 +11,7 @@
 //! and never decrypts anything itself.
 
 pub mod achievements;
+pub(crate) mod card;
 pub mod compat;
 pub mod controllers;
 pub mod copy;
@@ -22,6 +23,7 @@ pub mod ini;
 pub mod install;
 pub mod log;
 pub mod mods;
+pub(crate) mod old;
 pub mod packs;
 pub mod portal;
 pub mod release;
@@ -682,6 +684,20 @@ impl super::EmulatorBackend for Dolphin {
             Console::GameCube => saves::gamecube_folder(&user, kept_as),
             _ => saves::wii_folder(&user, &game.title_id, kept_as),
         }
+    }
+
+    fn old_copies(&self, app: &AppHandle) -> Vec<super::OldCopy> {
+        if self.console == Console::Wii { old::copies(app) } else { Vec::new() }
+    }
+
+    fn old_copy(&self, app: &AppHandle, picked: &Path) -> Option<Result<super::OldCopy, String>> {
+        if self.console == Console::Wii { old::picked(picked, &old::Pc::this(app)) } else { None }
+    }
+
+    fn look_through(&self, app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
+        let mut holds = old::look(old, &crate::bring_over::read_out(app)?, cancel)?;
+        packs::from_old(app, &old.data, &mut holds);
+        Ok(holds)
     }
 
     /// A GameCube save is known by what it holds, and a file of the same
