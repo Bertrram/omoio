@@ -492,8 +492,8 @@ behind, and so do PS3 games installed inside RPCS3.
 
 From Sony. Omoio looks for `PS3UPDAT.PUP` in your Downloads folder and installs it.
 If it isn't there, Omoio opens Sony's official firmware page, you download the file,
-and Omoio installs it when it is finished. If you saved it somewhere else, choose the file yourself. Omoio never
-downloads the firmware.
+and Omoio installs it when it is finished. If you saved it somewhere else, choose the
+file yourself. Omoio never downloads the firmware.
 
 </details>
 

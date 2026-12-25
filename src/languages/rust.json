@@ -486,6 +486,8 @@
   "Omoio can switch it to a driver that comes with Windows, so your games can use it. Other programs may not find it until you put Windows' driver back. Windows asks for permission first, and says the publisher is unknown, because Omoio isn't code signed yet.": {},
   "Omoio can't bring anything over from this emulator yet.": {},
   "Omoio can't make {name} again.": {},
+  "Omoio can't open your Downloads folder. Once you have the file, choose it yourself.": {},
+  "Omoio can't open {name} in your Downloads folder. Check that no other program is using it.": {},
   "Omoio can't reach this emulator's Toy Pad yet.": {},
   "Omoio can't reach this emulator's base yet.": {},
   "Omoio can't reach this emulator's portal yet.": {},
@@ -904,7 +906,7 @@
   "The newest RPCS3 release has no Windows build yet. Try again in a while.": {},
   "The newest graphic packs have no download.": {},
   "The old save is under Saved games on the game's page, and can be put back there.": {},
-  "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, except in Skylanders Trap Team, where nobody does because its language screen doesn't answer the GamePad's buttons. If a game doesn't answer a player, try another.": {},
+  "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, except in Skylanders Trap Team, where nobody does because its language screen doesn't answer the GamePad's buttons. Leave it so there: player 2 joins with the right-hand button when the game shows Join Game. If another game doesn't answer a player, try another.": {},
   "The pack is off.": {},
   "The patch list arrived damaged. Try again.": {},
   "The patch list came back empty.": {},
@@ -1315,6 +1317,10 @@
   },
   "{name} has been on the portal in this game. Close the game, start it again and pick Start over before {name} goes on.": {},
   "{name} has changed on this PC since it went, so it stays as it is. What it did in {1}'s game is in its earlier copies.": {},
+  "{name} in your Downloads folder is cut short, so its download didn't finish. Download it again on Sony's page.": {},
+  "{name} in your Downloads folder is version {version}, and the newest is {newest}. Download it on Sony's page.": {},
+  "{name} in your Downloads folder isn't PS3 firmware. Download it on Sony's page.": {},
+  "{name} in your Downloads folder may be damaged. Download it again on Sony's page.": {},
   "{name} is gone.": {
     "as": "person"
   },
