@@ -20,7 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsHungAppWindow,
-    IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
+    IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
     GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, SHOW_WINDOW_CMD, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNA, WS_CAPTION, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU,
     WS_THICKFRAME, WS_VISIBLE,
@@ -63,6 +63,32 @@ pub fn find_window(pid: u32, is_game: &dyn Fn(&str) -> bool) -> Option<isize> {
     let mut search = Search { pid, is_game, found: None };
     let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut search as *mut Search as isize)) };
     search.found.map(|hwnd| hwnd.0 as isize)
+}
+
+/// Whether the process has a game window with nobody to play in it: one that
+/// shows, or one an Omoio that crashed left hidden behind Big Picture. A
+/// hidden one counts only when the emulator shows no window by which it could
+/// be closed: with one of its own up, Dolphin and Azahar can keep a hidden
+/// window called like the game's with no game running.
+pub fn has_game_window(pid: u32, is_game: &dyn Fn(&str) -> bool) -> bool {
+    use crate::backends::qt::{all_windows, owned_by, title, visible};
+    let windows: Vec<(bool, bool)> = all_windows(pid)
+        .into_iter()
+        .filter(|&window| !owned_by(pid, window))
+        .map(|window| {
+            // One minimised is far off the screen as well, and can be opened.
+            let in_sight = unsafe { IsIconic(window) }.as_bool() || !off_screen(window.0 as isize);
+            (is_game(&title(window)), visible(window) && in_sight)
+        })
+        .collect();
+    game_among(&windows)
+}
+
+/// `has_game_window` by whether each window is called like the game's, and
+/// whether it shows.
+fn game_among(windows: &[(bool, bool)]) -> bool {
+    let nothing_shows = !windows.iter().any(|&(_, shows)| shows);
+    windows.iter().any(|&(game, shows)| game && (shows || nothing_shows))
 }
 
 /// Takes the frame off the game window and makes Omoio its owner, so it rides
@@ -343,6 +369,14 @@ mod tests {
         assert!(!covered(true, "Shell_TrayWnd", true), "above everything already");
         assert!(!covered(false, "Chrome_WidgetWin_1", false), "on the other screen");
         assert!(!covered(false, "Progman", true) && !covered(false, "WorkerW", true), "the desktop");
+    }
+
+    #[test]
+    fn a_hidden_game_counts_only_with_nothing_else_showing() {
+        assert!(game_among(&[(true, true), (false, false)]));
+        assert!(game_among(&[(false, false), (true, false)]), "left behind Big Picture");
+        assert!(!game_among(&[(false, true), (true, false)]), "the emulator is open with no game in it");
+        assert!(!game_among(&[(false, true)]) && !game_among(&[]));
     }
 
     #[test]

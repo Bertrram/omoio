@@ -911,7 +911,7 @@ pub fn game_left_open(app: &AppHandle, starting: &dyn EmulatorBackend, known: Op
             && copying != Some(backend.name())
             && backend.exe(app).is_ok_and(|exe| {
                 processes::copies(&exe).1.iter().map(|pid| pid.as_u32()).any(|pid| {
-                    Some(pid) != known && rpcs3::overlay::find_window(pid, &|title| backend.is_game_window(title)).is_some()
+                    Some(pid) != known && rpcs3::overlay::has_game_window(pid, &|title| backend.is_game_window(title))
                 })
             })
     })

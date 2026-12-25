@@ -12,7 +12,9 @@ import { afterUndo, takeAllOff, tileOf } from "./run";
 /// How a run went: who stood, who fell and where, how far it got, and what
 /// to do with it.
 
-export function showResult(id: string) {
+/// `again` for one that ended before the menu was last closed, which going
+/// back leaves too, so the menu isn't on it every time it opens.
+export function showResult(id: string, again = false) {
   const find = (): Run | undefined => [here.run, ...here.others].find((run): run is Run => run?.id === id);
   const first = find();
   if (!first) return;
@@ -29,7 +31,7 @@ export function showResult(id: string) {
     if (!run.own && !run.kept && run.members.some((one) => one.state !== "hidden")) all.push(["Keep these Skylanders", () => keep(run)]);
     if (run.id === here.run?.id) {
       if (run.undo) all.push(["Undo last", undo]);
-      all.push(["Done", done]);
+      all.push([`Leave ${run.title}`, done]);
     } else all.push(["Delete", () => remove(run)]);
     return all;
   };
@@ -80,26 +82,30 @@ export function showResult(id: string) {
     }
   }
 
-  /// The game goes back to ordinary play, and the run is under Your runs.
+  /// The game goes back to ordinary play, and the run is under Game modes.
   async function done() {
     try {
       if (!(await takeAllOff())) return;
       await does("pause");
       turnTo(null);
+      host.showOwn();
     } catch (err) {
-      notify(problem(err, "Couldn't close this run. Try again."));
+      notify(problem(err, "Couldn't leave this game mode. Try again."));
     }
   }
 
   async function remove(run: Run) {
-    const sure = await ask(`Delete this run of ${run.title}?`, run.own ? "It goes to the Recycle Bin, or is gone for good if yours is off. Your saved figures stay as they are." : "It goes to the Recycle Bin with the figures it was played with, or is gone for good if yours is off.", ["No", "Delete it"], "Choose");
+    const what = run.own
+      ? "How it went goes to the Recycle Bin, or is gone for good if yours is off. Your game and your saved figures stay as they are."
+      : "How it went goes to the Recycle Bin with the figures it was played with, or is gone for good if yours is off. Your game stays as it is.";
+    const sure = await ask(`Delete this ${run.title}?`, what, ["No", "Delete it"], "Choose");
     if (sure !== 1) return;
     try {
       await runDelete(run.id);
       await reload();
       turnTo(null);
     } catch (err) {
-      notify(problem(err, "Couldn't delete that run."));
+      notify(problem(err, "Couldn't delete that."));
     }
   }
 
@@ -133,7 +139,7 @@ export function showResult(id: string) {
       );
       parts.middle.replaceChildren(line, ...(run.rule ? [node("p", "modes-rule", RULES[run.rule])] : []), team, row);
       team.scrollTop = scrolled;
-      parts.hints([["South", all[at][0]], ["East", run.id === here.run?.id ? "Close" : "Back"]]);
+      parts.hints([["South", all[at][0]], ["East", run.id !== here.run?.id ? "Back" : again ? `Leave ${run.title}` : "Close"]]);
     },
     press(input) {
       const run = find();
@@ -145,7 +151,7 @@ export function showResult(id: string) {
       else if (move === "right") at = Math.min(all.length - 1, at + 1);
       else if (move) return team.scrollBy({ top: move === "down" ? 240 : -240 });
       else if (input === "South") return void act(all[at][1]);
-      else if (input === "East") return run.id === here.run?.id ? host.close() : turnTo(null);
+      else if (input === "East") return run.id !== here.run?.id ? turnTo(null) : again ? void act(done) : host.close();
       page.refresh();
     },
   };

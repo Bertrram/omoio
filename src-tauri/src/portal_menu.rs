@@ -614,7 +614,7 @@ pub(crate) fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, St
 pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
     let path = saved(app, figure)?;
     crate::coop::away::is_here(app, path)?;
-    delete_in(path, &backups(app)?, to_recycle_bin)?;
+    delete_in(path, &backups(app)?, ("figure", "the portal"), to_recycle_bin)?;
     let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Ok(());
     };
@@ -626,12 +626,18 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
 /// its `backups` is the figure as it is now: a drive can have its Recycle Bin
 /// switched off, where Windows deletes for good and says all went well, and
 /// the copy taken as the figure went on knows nothing of what it did since.
-pub(crate) fn delete_in(figure: &Path, backups: &Path, bin: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
-    if !crate::figure_notes::is_free(figure).map_err(|_| "Couldn't open that figure's file, so it wasn't deleted.".to_string())? {
-        return Err("Take it off the portal first, then delete it.".to_string());
+/// `noun` is what the game calls the figure, and `on` where it goes on.
+pub(crate) fn delete_in(
+    figure: &Path,
+    backups: &Path,
+    (noun, on): (&str, &str),
+    bin: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    if !crate::figure_notes::is_free(figure).map_err(|_| format!("Couldn't open that {noun}'s file, so it wasn't deleted."))? {
+        return Err(format!("Take it off {on} first, then delete it."));
     }
     if !copy_kept(figure, backups) {
-        return Err("Couldn't keep a copy of that figure, so it wasn't deleted. Check that the drive has room.".to_string());
+        return Err(format!("Couldn't keep a copy of that {noun}, so it wasn't deleted. Check that the drive has room."));
     }
     bin(figure)
 }
@@ -687,7 +693,8 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
         if !is_figure(from) {
             continue;
         }
-        let to = match crate::toy_menu::toy_of_file(from) {
+        let toy = crate::toy_menu::toy_of_file(from);
+        let to = match toy {
             Some(toy) => {
                 let toys = crate::toy_menu::folder(app, toy)?;
                 std::fs::create_dir_all(&toys).map_err(|_| "Couldn't make the figures folder.".to_string())?;
@@ -700,7 +707,9 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
         }
         std::fs::copy(from, &to).map_err(|_| "Couldn't copy that figure file.".to_string())?;
         // What was noted of a file of this name that is gone isn't this one's.
-        if to.parent() == Some(dir.as_path()) {
+        if let Some(toy) = toy {
+            crate::toy_menu::forget(app, toy, &to);
+        } else {
             let _ = change_list(&made_file(app)?, |made: &mut Numbers| made.remove(name.to_string_lossy().as_ref()).is_some());
         }
         added += 1;
@@ -2089,12 +2098,13 @@ mod tests {
         // On the portal, and with nowhere for the copy to go: it stays.
         let never = |_: &Path| -> Result<(), String> { panic!("not without a copy") };
         let on = std::fs::OpenOptions::new().read(true).write(true).open(&figure).unwrap();
-        assert!(delete_in(&figure, &backups, never).is_err());
+        let tag = ("tag", "the Toy Pad");
+        assert_eq!(delete_in(&figure, &backups, tag, never).unwrap_err(), "Take it off the Toy Pad first, then delete it.");
         drop(on);
-        assert!(delete_in(&figure, &figure, never).is_err());
+        assert!(delete_in(&figure, &figure, tag, never).unwrap_err().contains("a copy of that tag"));
         // Windows, with the Recycle Bin switched off.
         let for_good = |file: &Path| std::fs::remove_file(file).map_err(|e| e.to_string());
-        delete_in(&figure, &backups, for_good).unwrap();
+        delete_in(&figure, &backups, tag, for_good).unwrap();
         assert!(!figure.exists());
         let newest = copies_in(&backups.join("King Pen.sky")).pop().unwrap();
         assert_eq!(std::fs::read(newest).unwrap(), played(2));

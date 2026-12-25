@@ -11,6 +11,7 @@
 
 use crate::backends::{EmulatorBackend, SaveFolder};
 use crate::core::files::{self, free_space};
+use crate::core::library::Library;
 use crate::saves::{self, Backup};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -179,7 +180,12 @@ pub fn take_owed(app: &AppHandle, patient: bool) {
     };
     for title_id in std::mem::take(&mut *locked(&OWED)) {
         let Ok((backend, game)) = crate::commands::game_and_emulator(app, &title_id) else {
-            done(&title_id);
+            // Noted still when the list couldn't be opened, for the next Omoio.
+            if crate::commands::library_path(app).is_ok_and(|file| Library::load(&file).lacks(&title_id)) {
+                done(&title_id);
+            } else {
+                crate::omoio_log::line(&format!("no copy of the saves of {title_id}: the game list couldn't be opened"));
+            }
             continue;
         };
         // One the player opened by itself counts as well: it could write at

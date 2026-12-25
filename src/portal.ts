@@ -2693,7 +2693,7 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
     done = await change(
       { kind: "working", title: `Putting ${own.name} on the portal…`, picture },
       () => modes.putOther(own, slot),
-      (names) => ({ kind: "done", title: `${names[slot] || own.name} is on the portal`, detail: detail ?? "The run has its own. Your saved ones stay as they are.", picture })
+      (names) => ({ kind: "done", title: `${names[slot] || own.name} is on the portal`, detail: detail ?? "This game mode has its own. Your saved ones stay as they are.", picture })
     );
   } else if (figure) {
     const called = fileName(figure.path);
@@ -2864,7 +2864,9 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
   };
   if (!(await swap())) {
     const why = notice;
-    const alone = (together || off.length > 0) && filled().find(({ slot }) => !before.has(slot));
+    // Only a half put on here: another player may have put one on meanwhile.
+    const alone =
+      (together || off.length > 0) && filled().find((on) => !before.has(on.slot) && !guests.has(on.slot) && halves.some((half) => half.name === on.name));
     if (alone) await takeOffSlot(alone.slot, alone.name);
     // What made way goes back.
     const gone: string[] = [];
@@ -3003,7 +3005,7 @@ async function chooseVillain() {
   const slot = trapSlot(villain);
   if (slot >= 0) return already(slot);
   if (modes.bringsOwn(trapFigure(villain)?.id)) {
-    return notify({ kind: "info", title: `${villain.name} is in your own trap`, detail: "This run has traps of its own. Put one on from Traps.", picture: [villainPicture(villain)] });
+    return notify({ kind: "info", title: `${villain.name} is in your own trap`, detail: "This game mode has traps of its own. Put one on from Traps.", picture: [villainPicture(villain)] });
   }
   await putOn(trapName(villain), trapFigure(villain), undefined);
 }
@@ -3133,22 +3135,27 @@ async function loadOffers() {
   } finally {
     asking = false;
     buildTabs();
-    // With nothing saved yet, open on the first element, not an empty tab.
-    // In SuperChargers that isn't the garage, the second tab there: a
-    // vehicle needs a Skylander on the portal to drive it (Stevivor's review
-    // of the game, read 7 October 2026), so a Skylander comes first. Nothing
-    // found says what Imaginators asks for first, a Skylander, a Sensei or a
-    // crystal, so it opens there too. So does SWAP Force, as it did before
-    // its swappers moved next to Saved: a swapper takes two places on the
-    // portal and a pick of each half (`putSwapper`), a Skylander of an
-    // element one place and one press.
-    const firstElement = tabs.findIndex((each) => each.element);
-    // The special editions come before the elements, and aren't where anyone
-    // starts either.
-    const elementFirst = game === "superchargers" || game === "imaginators" || game === "swapforce" || tabs[1]?.mark === "special";
-    if (mine.length === 0 && tab === 0 && offers.length > 0 && !tabs[0].modes) tab = elementFirst && firstElement > 0 ? firstElement : 1;
+    if (tab === 0 && !tabs[0].modes) tab = firstTab();
     render();
   }
+}
+
+/// The tab the menu opens on. With nothing saved yet that is the first
+/// element, not an empty tab. In SuperChargers that isn't the garage, the
+/// second tab there: a vehicle needs a Skylander on the portal to drive it
+/// (Stevivor's review of the game, read 7 October 2026), so a Skylander comes
+/// first. Nothing found says what Imaginators asks for first, a Skylander, a
+/// Sensei or a crystal, so it opens there too. So does SWAP Force, as it did
+/// before its swappers moved next to Saved: a swapper takes two places on the
+/// portal and a pick of each half (`putSwapper`), a Skylander of an element
+/// one place and one press.
+function firstTab(): number {
+  if (mine.length > 0 || offers.length === 0) return 0;
+  const firstElement = tabs.findIndex((each) => each.element);
+  // The special editions come before the elements, and aren't where anyone
+  // starts either.
+  const elementFirst = game === "superchargers" || game === "imaginators" || game === "swapforce" || tabs[1]?.mark === "special";
+  return elementFirst && firstElement > 0 ? firstElement : 1;
 }
 
 /// Reads what is on the portal, after any change under way. Usually quick,
@@ -3547,6 +3554,15 @@ function showModes() {
   render();
 }
 
+/// Where the menu opens with no mode on.
+function showOwn() {
+  buildTabs();
+  tab = firstTab();
+  at = 0;
+  zone = "grid";
+  render();
+}
+
 /// Whether a Skylander that plays is in `slot`, and not one that follows.
 function playsIn(slot: number): boolean {
   const kind = offers.find((offer) => offer.name === onPortal[slot])?.class ?? null;
@@ -3600,6 +3616,7 @@ modes.borrow({
     const names = await inTurn(portalFigures).catch(() => null);
     if (names) readPortal(names);
   },
+  portalKnown,
   putSaved,
   emblem,
   drawing: (element) => drawing(element, null),
@@ -3610,6 +3627,7 @@ modes.borrow({
     render();
   },
   show: showModes,
+  showOwn,
   close: () => void closePortalMenu(),
 });
 
@@ -3649,6 +3667,7 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
+    const wasOn = modes.running();
     await modes.load();
     made = await portalMadeFigures().catch(() => null);
     await skipHeld();
@@ -3666,6 +3685,8 @@ async function show() {
       }))
       .catch(() => null);
     if (modes.running()) showModes();
+    // Left from the game's page meanwhile.
+    else if (wasOn) showOwn();
     await refresh();
     await loadOffers();
     await modes.opened();

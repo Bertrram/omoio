@@ -1266,8 +1266,8 @@ pub fn launch_warning(app: AppHandle, title_id: String) -> Option<LaunchWarning>
 }
 
 /// How long an emulator has to have been open to count as left behind.
-/// Asking RPCS3 for its version takes less.
-const LEFT_OPEN: u64 = 10;
+/// Longer than RPCS3 gets to say its version, which Omoio asks by starting it.
+const LEFT_OPEN: u64 = rpcs3::VERSION_LIMIT.as_secs() + 5;
 
 /// Whether a copy of the emulator runs that this Omoio didn't start a game
 /// in: one an Omoio that crashed left behind, or one opened by itself.
@@ -1718,10 +1718,10 @@ pub fn list_sessions(app: AppHandle, title_id: Option<String>) -> Result<Vec<Pla
 }
 
 /// Omoio's own log (omoio_log.rs), for the Logs page to copy.
-#[tauri::command]
-pub fn read_omoio_log() -> Result<String, String> {
+#[tauri::command(async)]
+pub fn read_omoio_log(app: AppHandle) -> Result<String, String> {
     crate::omoio_log::read()
-        .map(|log| crate::report::without_addresses(&log))
+        .map(|log| crate::report::without_whose(&app, &log))
         .ok_or_else(|| "Omoio hasn't written anything in its log yet.".to_string())
 }
 
