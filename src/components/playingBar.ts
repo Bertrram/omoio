@@ -166,7 +166,7 @@ function followFriend(bar: HTMLElement, playing: Playing): void {
     name.textContent = on ? friendName(now) : inviting ? buttonLine(now) : INVITE;
     const words = on ? `${sessionLine(now, friend.secondsLeft())}. ${lineWords(now)}.` : inviting ? `${sessionLine(now)}.` : gone;
     card.title = words;
-    card.setAttribute("aria-label", on ? `${friendName(now)}. ${words}` : inviting ? words : `${gone} ${INVITE}`.trim());
+    card.setAttribute("aria-label", on ? `${friendName(now)}. ${words}` : inviting ? `${buttonLine(now)}. ${words}` : `${gone} ${INVITE}`.trim());
     // The desktop's screen for it is behind the game, so Big Picture's is
     // where another code is made and seen.
     card.onclick = () => {
