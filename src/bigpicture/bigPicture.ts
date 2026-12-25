@@ -466,8 +466,8 @@ async function askThenBegin(game: Game, launch?: () => Promise<void>): Promise<v
   const warning = await launchWarning(game.title_id).catch(() => null);
   if (!warning) return begin(game, launch);
   ask({
-    title: warning.title,
-    text: warning.text,
+    title: said(warning.title),
+    text: said(warning.text),
     confirm: t("Start anyway"),
     starts: true,
     run: () => void begin(game, launch),
@@ -840,6 +840,8 @@ function askWaiting(): void {
   if (!waiting || !showing || starting || modal || menuOpen || store.get().playing || !store.get().bigPicture) return;
   const next = waiting;
   waiting = null;
+  // What was said on the way here is over.
+  toast.classList.remove("on");
   ask(next);
   outside = dialogLayer.firstElementChild as HTMLElement;
 }
