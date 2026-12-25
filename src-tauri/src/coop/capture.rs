@@ -36,7 +36,8 @@ use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDe
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW,
+    GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongPtrW, GWL_EXSTYLE,
+    WS_EX_APPWINDOW,
 };
 
 /// Pictures a second. Windows' own encoder works on the processor, which the
@@ -617,7 +618,14 @@ impl Grab {
                 .cast()?;
 
         let item = capturable(window).map_err(failed("asking for the game's window"))?;
-        let size = item.Size()?;
+        let mut size = item.Size()?;
+        // Windows can say 0 by 0 of a window it has yet to draw, which is no
+        // size for a picture. `newest` puts right what is off in this one.
+        if size.Width < 1 || size.Height < 1 {
+            let mut whole = RECT::default();
+            let _ = unsafe { GetWindowRect(HWND(window as *mut _), &mut whole) };
+            size = SizeInt32 { Width: (whole.right - whole.left).max(1), Height: (whole.bottom - whole.top).max(1) };
+        }
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&for_capture, FORMAT, POOL, size).map_err(failed("making room for pictures"))?;
         let frame = Mutex::new(wake.clone());
         pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
