@@ -67,7 +67,7 @@ export function slowScreen(kit: Kit, game: Game, section: Section, openGame: (ti
         list.append(h("p", "bp-list-note", t("Changes take effect the next time the game starts.")));
       }
       list.append(h("p", "bp-list-note", t("Try one thing, play for a while, and come back if it didn't help.")));
-      list.append(h("p", "bp-list-note", slow.about));
+      list.append(row("slow:stutters", t("Short stutters"), "", undefined, slow.about));
       for (const each of slow.rows) {
         const line = row(`slow:${each.id}`, each.name, each.now || each.button, each.button ? () => void press(each) : undefined, each.text);
         // The button bar says what A does here.

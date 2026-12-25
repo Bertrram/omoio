@@ -1,6 +1,6 @@
 import { slowChange, slowSteps, type Slow } from "../api";
 import { store } from "../state";
-import { button, row } from "./settingRow";
+import { button, row, value } from "./settingRow";
 import { openSheet } from "./sheet";
 import { t } from "../language";
 
@@ -12,9 +12,8 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
   sheet.innerHTML = `
     <div class="sheet-h">${t("Runs slowly?")}</div>
     <div class="sheet-p">${t("Try one thing, play for a while, and come back if it didn't help.")}</div>
-    <div class="sheet-p" data-part="about"></div>
     <div class="sheet-p" data-part="running" hidden>${t("Changes take effect the next time the game starts.")}</div>
-    <div class="settings-scroll" data-part="rows"></div>
+    <div class="settings-scroll slow-rows" data-part="rows"></div>
     <div class="sheet-foot">
       <span class="setting-said" role="status"></span>
       <div class="sheet-actions"><button class="btn solid">${t("Done")}</button></div>
@@ -32,11 +31,11 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
 
   /// `pressed` is the row whose button had the focus before it was drawn anew.
   function draw({ about, rows, note }: Slow, pressed?: string): void {
-    part("about").textContent = about;
     part("running").hidden = store.get().playing?.title_id !== titleId;
     let next = done;
     const lines = rows.map((each) => {
-      const line = row(each.now ? `${each.name} · ${each.now}` : each.name, each.text);
+      const line = row(each.name, each.text);
+      if (each.now) line.right.append(value(each.now));
       if (each.button) {
         const does = button(each.button, () => press(each.id, each.opens));
         if (each.id === pressed) next = does;
@@ -47,7 +46,7 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
     const last = document.createElement("div");
     last.className = "sheet-p";
     last.textContent = note;
-    part("rows").replaceChildren(...lines, ...(note ? [last] : []));
+    part("rows").replaceChildren(row(t("Short stutters"), about).row, ...lines, ...(note ? [last] : []));
     if (pressed) next.focus();
   }
 

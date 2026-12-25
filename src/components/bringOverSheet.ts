@@ -22,12 +22,10 @@ import { firmwareActions } from "./firmware";
 import { icon } from "./icons";
 import { button, row, select } from "./settingRow";
 import { openSheet } from "./sheet";
-import { list, orList, said, t } from "../language";
+import { list, orList, plural, said, t } from "../language";
 
 /// Left free on the drive, as bring_over.rs has it.
 const KEPT_FREE = 1024 ** 3;
-
-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many.replace("{n}", String(n)));
 
 /// Under Cemu's keys, wherever they are added.
 export const KEYS_ARE_FOR =
