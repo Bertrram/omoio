@@ -456,7 +456,7 @@ export const OWN_PORTAL = "Controls\nPortal";
 
 /// The player's own Portal of Power (real_portal.rs).
 export interface RealPortal {
-  state: "not-plugged-in" | "needs-getting-ready" | "ready" | "replug" | "wrong-kind" | "game-runs";
+  state: "not-plugged-in" | "needs-getting-ready" | "ready" | "not-all-ready" | "replug" | "wrong-kind" | "game-runs";
   /// The state in a few words, and what to know about it.
   short: string;
   text: string;
@@ -477,6 +477,11 @@ export function getPortalReady(): Promise<RealPortal> {
 /// Gives it Windows' usual driver back, asked for in the same way.
 export function putPortalBack(): Promise<RealPortal> {
   return invoke("put_portal_back");
+}
+
+/// Windows got its yes, and the driver is being switched.
+export function onPortalSwitching(handler: () => void): Promise<UnlistenFn> {
+  return listen("portal-switching", () => handler());
 }
 
 export function portalNotNow(): Promise<void> {
