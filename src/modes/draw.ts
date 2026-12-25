@@ -192,10 +192,11 @@ export function startDraw(run: Run, who: RunMember[], plays: boolean, then: (pla
     element: parts.element,
     refresh() {
       const on: [string, string][] = plays ? [["South", "Play"], ["East", "See the team"]] : [["South", "Done"]];
-      parts.hints(over ? on : [["South", "Faster"], ...(who.length > 1 ? [["Start", "Show all"] as [string, string]] : [])]);
+      parts.hints(over ? on : [["South", "Faster"], ...(who.length > 1 ? [["Start", "Show all"] as [string, string]] : []), ["East", plays ? "See the team" : "Done"]]);
     },
     press(input) {
-      if (over) {
+      // Back goes on without watching the rest.
+      if (over || input === "East") {
         if (input !== "South" && input !== "East" && input !== "Start") return;
         turnTo(null);
         return then(plays && input === "South");

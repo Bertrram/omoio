@@ -2,7 +2,7 @@ import { modesOpening, modesSetup, onRunChanged, runMoveHere, runPutOther, type 
 import { lines } from "../components/icons";
 import { ask } from "../menu/ask";
 import { node } from "../menu/dom";
-import { MOVES, named } from "../menu/input";
+import { MOVES, named, type Hint } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { enterCode } from "./code";
@@ -11,7 +11,7 @@ import { counted, does, duration, forgetFaces, here, host, reload, shape, take, 
 import { GAME_NAMES, MODES } from "./names";
 import { openPack } from "./pack";
 import { showResult } from "./result";
-import { putOn, runBody, runHints, runPress, selectMember, tookOff } from "./run";
+import { leave, putOn, runBody, runHints, runPress, selectMember, tookOff } from "./run";
 import { setUp } from "./setup";
 
 /// The game modes' tab in the Skylanders menu: the run that is on, or the
@@ -38,7 +38,9 @@ export async function opened() {
   const asked = await modesOpening().catch(() => null);
   const run = here.run;
   if (duelWaits()) return showDuel();
-  if (asked?.mode) await begin(asked.mode);
+  // The question waits for its answer with the menu up.
+  if (asked?.leave && run && !run.ended) void act(leave);
+  else if (asked?.mode) await begin(asked.mode);
   else if (run?.ended) showResult(run.id, true);
   else if (run?.pack) openPack(false);
   if (asked) host.show();
@@ -148,7 +150,7 @@ export function body(): HTMLElement {
   return made;
 }
 
-export function hints(): [string, string][] {
+export function hints(): Hint[] {
   if (here.run) return runHints();
   return [["South", at < rows().length ? "Choose" : "Open"]];
 }
@@ -230,7 +232,7 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
   // Someone who is out or resting is no guest. One met before in a Surprise
   // lost nothing and may visit.
   if (!run.guests_allowed || (one && one.state !== "met")) {
-    notify({ kind: "info", title: `${name} can't play now`, detail: one?.words ?? `${run.title} takes no guests. Leave it under Game modes to play with your own.` });
+    notify({ kind: "info", title: `${name} can't play now`, detail: one?.words ?? `${run.title} takes no guests. Leave it under Game modes to play with anyone.` });
     return true;
   }
   const key = ids.join("-");

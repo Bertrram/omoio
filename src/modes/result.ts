@@ -21,8 +21,7 @@ export function showResult(id: string, again = false) {
   // What a fall said is for the run, and its buttons are gone.
   if (notice?.kind !== "problem") notify(null);
   const parts = frame(first.title, "modes-result");
-  // Someone who ended it by leaving wants out, so that is one press.
-  let at = first.id === here.run?.id && first.ended === "stopped" ? Infinity : 0;
+  let at = 0;
 
   const buttons = (run: Run): [string, () => Promise<unknown>][] => {
     const all: [string, () => Promise<unknown>][] = [
@@ -96,7 +95,10 @@ export function showResult(id: string, again = false) {
   }
 
   async function remove(run: Run) {
-    const sure = await ask(`Delete this game of ${run.title}?`, run.own ? "It goes to the Recycle Bin. Your saved figures stay as they are." : "It goes to the Recycle Bin, with the figures it was played with.", ["No", "Delete it"], "Choose");
+    const what = run.own
+      ? "How it went goes to the Recycle Bin. Your game and your saved figures stay as they are."
+      : "How it went goes to the Recycle Bin, with the figures it was played with. Your game stays as it is.";
+    const sure = await ask(`Delete this ${run.title}?`, what, ["No", "Delete it"], "Choose");
     if (sure !== 1) return;
     try {
       await runDelete(run.id);

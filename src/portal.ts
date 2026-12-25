@@ -3549,6 +3549,7 @@ modes.borrow({
     const names = await inTurn(portalFigures).catch(() => null);
     if (names) readPortal(names);
   },
+  portalKnown,
   putSaved,
   emblem,
   drawing: (element) => drawing(element, null),

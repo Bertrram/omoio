@@ -1,7 +1,7 @@
 import { runMakeAhead, runPutOn, runWentOn, type Run, type RunMember } from "../api";
 import { ask } from "../menu/ask";
 import { node } from "../menu/dom";
-import { MOVES } from "../menu/input";
+import { MOVES, named, opener, type Hint } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act, inTurn } from "../menu/turns";
 import { startDraw } from "./draw";
@@ -88,7 +88,7 @@ export function runBody(): HTMLElement {
       "modes-rule",
       run.guests_allowed
         ? `${run.title} is on, so these Skylanders play. Anyone else, in the tabs above, can join as a guest.`
-        : `${run.title} is on, so only these Skylanders play. Leave it to play with your own.`,
+        : `${run.title} is on, so only these Skylanders play. Leave it to play with anyone.`,
     ),
   );
   if (run.rule) body.appendChild(node("p", "modes-rule", RULES[run.rule]));
@@ -123,16 +123,21 @@ export function runBody(): HTMLElement {
   return body;
 }
 
-export function runHints(): [string, string][] {
+/// Leaving has a button of its own from anywhere on the page, unless that is
+/// the one that opens and closes the menu.
+const leaves = () => opener !== "LT" || named("LT") === "L";
+
+export function runHints(): Hint[] {
   const run = here.run!;
   const one = selected(run);
   const on = playing(run);
-  const hints: [string, string][] = [];
+  const hints: Hint[] = [];
   if (button !== null) hints.push(["South", buttons(run)[button]?.words ?? ""]);
   else if (one && slotsOf(one.id).length === 0 && one.state === "ready") hints.push(["South", "Put on"]);
   if (on.length > 0) hints.push(["West", "Take off"]);
   if (run.can_fall && on.length > 0) hints.push(["North", on.length === 1 ? `${on[0].name} fell` : "One fell"]);
   hints.push(["Start", onward(run).words]);
+  if (leaves()) hints.push(["LT", `Leave ${run.title}`, () => void act(leave)]);
   return hints;
 }
 
@@ -175,6 +180,7 @@ export function runPress(input: string) {
   } else if (input === "North") {
     if (run.can_fall) void act(fell);
   } else if (input === "Start") void act(onward(run).press);
+  else if (input === "LT" && leaves()) void act(leave);
 }
 
 // ---- the portal ----
@@ -264,8 +270,10 @@ export async function tookOff(slot: number, name: string) {
 const held = () => [...new Set(here.slots.map(([, id]) => id))];
 
 /// Takes all of the run's figures off. `false` when one didn't come off, and
-/// the notice says so.
+/// the notice says so. What is on has to be known, or none of them would seem
+/// to be there.
 export async function takeAllOff(): Promise<boolean> {
+  if (held().length > 0 && !(await host.portalKnown())) return false;
   for (const id of held()) if (!(await takeOff({ id }))) return false;
   return true;
 }
@@ -410,7 +418,7 @@ export async function afterUndo(before: Run) {
 async function more() {
   const run = here.run!;
   const one = selected(run);
-  const all: [string, () => Promise<unknown>][] = [["Finished the game", () => end("finished")]];
+  const all: [string, () => Promise<unknown>][] = [["Finished the game", finished]];
   if (run.can_redraw && one && slotsOf(one.id).length === 0) all.push([`Draw another for ${one.name}, once`, () => again(one)]);
   if (run.code) {
     const code = run.code;
@@ -426,25 +434,28 @@ async function again(one: RunMember) {
 }
 
 /// Out of the mode, with the one question whether it waits or is over.
-async function leave() {
+export async function leave() {
   const run = here.run!;
+  const stays = run.own ? "how it went stays there" : "how it went stays there, and its Skylanders can still be kept";
   const picked = await ask(
     `Leave ${run.title}?`,
-    "Its Skylanders come off the portal, and all your own can go on again. Pause it, and it waits under Game modes just as it is.",
+    `Its Skylanders come off the portal, and all your own can go on again. Pause it, and it waits under Game modes just as it is. End it, and you can't go on with it, but ${stays}.`,
     ["Pause it", "End it for good"],
     "Choose",
   );
-  if (picked === 0) await pause();
-  else if (picked === 1) await end("stopped");
-}
-
-async function pause() {
-  const { title } = here.run!;
-  if (!(await takeAllOff()) || !(await tell("pause"))) return;
-  notify({ kind: "done", title: `${title} is paused`, detail: "Your own Skylanders can go on. It waits under Game modes." });
+  if (picked === null || !(await takeAllOff())) return;
+  const ends = picked === 1;
+  if (ends && !(await tell({ end: "stopped" }))) return;
+  // One that has ended and couldn't be left is left from how it went.
+  if (!(await tell("pause"))) return ends ? showResult(run.id) : undefined;
+  notify(
+    ends
+      ? { kind: "done", title: `${run.title} is over`, detail: "Your own Skylanders can go on. How it went is under Game modes." }
+      : { kind: "done", title: `${run.title} is paused`, detail: "Your own Skylanders can go on. It waits under Game modes." },
+  );
   host.showOwn();
 }
 
-async function end(how: "finished" | "stopped") {
-  if ((await takeAllOff()) && (await tell({ end: how }))) showResult(here.run!.id);
+async function finished() {
+  if ((await takeAllOff()) && (await tell({ end: "finished" }))) showResult(here.run!.id);
 }

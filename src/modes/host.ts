@@ -37,6 +37,9 @@ export interface Host {
   /// Takes every Skylander off, or everything there is. `false` when one
   /// didn't come off.
   clearPortal(everything: boolean): Promise<boolean>;
+  /// Reads what the portal holds if that isn't known yet. `false` when it
+  /// can't be read, and the notice says so.
+  portalKnown(): Promise<boolean>;
   /// Reads again what the portal holds.
   read(): Promise<void>;
   emblem(into: HTMLElement, element: FigureElement | null, kind: FigureKind | null): void;
