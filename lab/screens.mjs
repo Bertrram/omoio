@@ -6,8 +6,8 @@ import { mkdirSync } from "node:fs";
 const [address, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const UNTRIED = "This hasn't been tried with a real portal yet.";
-const NEEDS = { state: "needs-getting-ready", short: "Needs getting ready", can: "get-ready", text: `Omoio can switch it to a driver that comes with Windows, so your games can use it. Windows asks for permission first. Other programs may stop finding the portal until you put Windows' usual driver back. ${UNTRIED}` };
-const READY = { state: "ready", short: "Ready", can: "put-back", text: `A game plays with it when Portal is set to My own portal in its settings. Keep to this USB port: in another one it has to be made ready again. ${UNTRIED}` };
+const NEEDS = { state: "needs-getting-ready", short: "Needs getting ready", can: "get-ready", text: `Omoio can switch it to a driver that comes with Windows, so your games can use it. Windows asks for permission first. ${UNTRIED}` };
+const READY = { state: "ready", short: "Ready", can: "put-back", text: `A game plays with it when Portal is set to My own portal in its settings. In another USB port it has to be made ready again. If another program can't find the portal, put Windows' driver back. ${UNTRIED}` };
 const XBOX = { state: "wrong-kind", short: "This portal won't work", can: null, text: "It is one for Xbox, or the one sold for PC and Mac with the first game. Games need a portal for PlayStation, Wii or Wii U." };
 
 const PLACES = ["South", "East", "West", "North", "LB", "RB", "LT", "RT", "Back", "Start", "Guide", "LS", "RS", "Up", "Down", "Left", "Right", "LS X-", "LS X+", "LS Y+", "LS Y-", "RS X-", "RS X+", "RS Y+", "RS Y-"];
@@ -25,7 +25,7 @@ const answers = (portal, big) => ({
   controller_view: { connected: [pad], players: [0, 1, 2, 3].map((at) => ({ pad, connected: at === 0, buttons: same, mouse: 100 })), pads: [pad], saved: true, own: false, made_in: null, inputs: PLACES, consoles: [{ console: "ps3", name: "PS3", buttons: same }], keyboard: { pad: { ...pad, device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard" }, defaults: {}, mouse_range: [25, 400] }, unread: 0, switch_2: false },
   game_settings: { emulator: "RPCS3", options: [{ key: "Controls\nPortal", group: "Controls", name: "Portal", label: "Portal", hint: "Left on default, it is Omoio's, which the portal menu fills. Your own has to be a portal for PlayStation, Wii or Wii U, made ready below and plugged in before the game starts. An Xbox portal won't work. While your own is plugged in, the game uses it whatever is chosen here, so unplug it to use Omoio's. This hasn't been tried with a real portal yet.", kind: "choice", choices: ["Omoio's portal", "My own portal"], default: "", min: 0, max: 0, common: true }], chosen: { "Controls\nPortal": "My own portal" }, reasons: {}, omoio_defaults: [], common_groups: ["Controls"], picture: null, smooth: null },
   pads_connected: [pad], pad_batteries: { low: [], news: [] }, pad_input: [], pads_held: [], portal_button: "Guide", get_rpcs3_version: "0.0.37", get_firmware_version: "4.92", emulator_versions: [], list_sessions: [], list_languages: [], list_regions: [], prepared_graphics: 0,
-  get_account: { username: "", region: "eu" }, game_saves: { copies: [] }, game_trophies: { sets: [] }, community_packs: { packs: [] }, coop_state: null, coop_waits: [], steam_running: false, pending_updates: [], skylanders_collection: [], game_modes: [],
+  get_account: { username: "", region: "eu" }, game_saves: [false, [], null], game_trophies: { sets: [], waiting: false, missing: false }, community_packs: { packs: [] }, coop_state: { step: "off" }, coop_waits: [], steam_running: false, pending_updates: [], skylanders_collection: [], game_modes: [],
 });
 
 const browser = await chromium.launch({ channel: "msedge" });
@@ -107,13 +107,23 @@ for (const [name, portal] of [["needs", NEEDS], ["ready", READY], ["xbox", XBOX]
 await tried("game settings", async () => {
   const page = await open(NEEDS);
   await page.locator(".real-portal").getByText("Not now").click();
-  await page.locator('.card[data-game="BLES01403"]').first().click();
+  await page.getByText("Open game page").click();
   await page.waitForTimeout(800);
   await shot(page, "game");
-  await page.locator("button:visible", { hasText: "Settings" }).last().click();
+  await page.locator("#detail-settings-top:visible, #detail-settings:visible").first().click();
   await page.waitForTimeout(800);
   must(await page.locator(".settings-scroll").getByText("Your own Skylanders portal").first().isVisible(), "no portal row");
   await shot(page, "game-settings");
+});
+await tried("play held up", async () => {
+  const page = await open(READY);
+  await page.evaluate(() => (window.known.launch_warning = { title: "Your own portal is plugged in", text: "The game takes it in place of Omoio's, so the portal menu won't work. Unplug it, or choose My own portal under Portal in this game's settings." }));
+  await page.getByText("Open game page").click();
+  await page.waitForTimeout(500);
+  await page.locator("button:visible", { hasText: "Play" }).first().click();
+  await page.waitForTimeout(800);
+  await shot(page, "play-held-up");
+  must(await page.getByText("Start anyway").first().isVisible(), "nothing is asked");
 });
 await tried("big picture", async () => {
   const page = await open(NEEDS, true);
