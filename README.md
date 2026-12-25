@@ -203,9 +203,11 @@ the Wii U games, as two players, your friend can also put their own Skylanders o
 your portal, and what they earn goes home with them. This has been tried in SWAP
 Force.
 
-In SWAP Force on Wii U you can also duel: best of three, with fully upgraded
-Skylanders that Omoio lends you both. They are gone after the duel, though the
-game may still count them in the host's collection.
+You can also duel: best of three, with fully upgraded Skylanders that Omoio
+lends you both. You fight in Spyro's Adventure on Wii, Giants on PS3 and SWAP
+Force on Wii U, and race in Imaginators on Wii U, in the game's own vehicles.
+They are gone after the duel, though the game may still count them in the host's
+collection. There are no duels in Trap Team or SuperChargers.
 
 A PS3 game needs a Windows driver on your PC, called ViGEmBus, so RPCS3 can see
 your friend's controller. Omoio downloads its makers' own installer when you
@@ -231,12 +233,12 @@ better than the others.
 
 | Game | Play this one | The others |
 |---|---|---|
-| Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
-| Giants | **PS3.** Played with the portal menu, and as both host and friend on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
+| Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
+| Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
 | SWAP Force | **Wii U.** Played with the portal menu, and as both host and friend, and in duels, on one PC. | PS3: played with the portal menu too. Wii: no menu yet. |
 | Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet. |
 | SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
-| Imaginators | **Wii U.** Played with the portal menu, a Sensei and new Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
+| Imaginators | **Wii U.** Played with the portal menu, a Sensei and new Creation Crystals, and in duels on one PC. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
 
 Omoio also says which version to play when you set it up, in the catalogue and
 on a game's page.
@@ -783,7 +785,6 @@ date.
 
 **Next**
 
-- Duels in more of the Skylanders games
 - The portal menu in the Skylanders versions that don't have it yet
 - The Disney Infinity and LEGO Dimensions menus on Wii U
 - A signed installer

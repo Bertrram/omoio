@@ -27,6 +27,7 @@ pub const TRIED: &[(Console, &str, Way, &str)] = &[
     (Console::Ps3, "Skylanders Giants", Way::Turns, "23 December 2026"),
     (Console::WiiU, "Skylanders Swap Force", Way::Two, "24 December 2026"),
     (Console::WiiU, "Skylanders Swap Force", Way::Turns, "23 December 2026"),
+    (Console::WiiU, "Skylanders Imaginators", Way::Two, "26 December 2026"),
     (Console::Wii, "Skylanders Spyro's Adventure", Way::Two, "23 December 2026"),
     (Console::Wii, "Skylanders Spyro's Adventure", Way::Turns, "23 December 2026"),
 ];
@@ -40,7 +41,16 @@ const OWN_FIGURES: &[Console] = &[Console::WiiU];
 /// duel has been fought in it: the game took the figures Omoio lends, gave
 /// each player their own, and they were off and gone after it. One line here
 /// switches a game on; what it needs is made for every game `Terms` takes.
-const DUELS: &[(Console, figures::Game)] = &[(Console::WiiU, figures::Game::SwapForce)];
+///
+/// SuperChargers isn't here: its Racing stays shut until some way into the
+/// story, so no race has been seen in it. In the story it gave both players'
+/// Skylanders to player 1 when they came 1.5 s apart (25 December 2026).
+const DUELS: &[(Console, figures::Game)] = &[
+    (Console::Ps3, figures::Game::Giants),
+    (Console::WiiU, figures::Game::SwapForce),
+    (Console::WiiU, figures::Game::Imaginators),
+    (Console::Wii, figures::Game::Spyro),
+];
 
 /// Shows every console and both ways in a debug build, to try one that isn't
 /// in `SHOWN` yet.
@@ -146,10 +156,18 @@ mod tests {
         if shows_all() {
             return;
         }
-        assert_eq!(duels(Console::WiiU, "Skylanders - Swap Force", Way::Two, true), Some(figures::Game::SwapForce));
+        for (console, title, game) in [
+            (Console::Ps3, "Skylanders Giants", figures::Game::Giants),
+            (Console::WiiU, "Skylanders - Swap Force", figures::Game::SwapForce),
+            (Console::WiiU, "Skylanders - Imaginators", figures::Game::Imaginators),
+            (Console::Wii, "Skylanders Spyro's Adventure", figures::Game::Spyro),
+        ] {
+            assert_eq!(duels(console, title, Way::Two, true), Some(game));
+        }
         assert_eq!(duels(Console::WiiU, "Skylanders - Swap Force", Way::Turns, true), None);
         assert_eq!(duels(Console::Ps3, "Skylanders - Swap Force", Way::Two, true), None);
         assert_eq!(duels(Console::Wii, "Skylanders Giants", Way::Two, true), None);
+        assert_eq!(duels(Console::WiiU, "Skylanders - SuperChargers", Way::Two, true), None);
     }
 
     /// By what each game itself has and where its portal menu works.

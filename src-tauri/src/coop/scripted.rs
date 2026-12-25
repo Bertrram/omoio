@@ -15,6 +15,7 @@
 //! |---|---|
 //! | `A`, `BACK+START`, `RT 1500` | pressed for 200 ms, or for so many |
 //! | `stick 0 1 800`, `rstick -1 0 800` | a stick, right and up from -1 to 1, for so many ms |
+//! | `stick 0 1 800 RT+A` | the same with buttons held, and no rest after it, as in a race |
 //! | `wait 1000` | nothing held |
 //! | `silent 2000` | nothing is heard from the friend, as when the line is cut |
 //! | `turn friend`, `turn host` | who has the controller, when it is passed |
@@ -85,29 +86,36 @@ fn read_line(line: &str, steps: &mut Vec<Step>) -> Option<()> {
                 steps.extend_from_slice(&all);
             }
         }
-        [stick @ ("stick" | "rstick"), across, up, time] => {
+        [stick @ ("stick" | "rstick"), across, up, time, held @ ..] if held.len() <= 1 => {
             let pushed = |text: &str| {
                 let way: f32 = text.parse().ok()?;
                 (-1.0..=1.0).contains(&way).then_some((128.0 + way * 127.0).round() as u8)
             };
             let (across, up) = (pushed(across)?, pushed(up)?);
             let sticks = if *stick == "stick" { [across, up, 128, 128] } else { [128, 128, across, up] };
-            steps.push(Step::Hold(PadState { sticks, ..PadState::rest() }, ms(time)?));
-            steps.push(Step::Hold(PadState::rest(), BETWEEN));
+            let buttons = held.first().map_or(Some(PadState::rest()), |names| pressed(names))?;
+            steps.push(Step::Hold(PadState { sticks, ..buttons }, ms(time)?));
+            if held.is_empty() {
+                steps.push(Step::Hold(PadState::rest(), BETWEEN));
+            }
         }
         [names, time @ ..] if time.len() <= 1 => {
-            let mut buttons = 0;
-            for name in names.split('+') {
-                buttons |= 1 << BUTTONS.iter().position(|button| *button == name)?;
-            }
-            let full = |name| if names.split('+').any(|held| held == name) { 255 } else { 0 };
-            let state = PadState { buttons, triggers: [full("LT"), full("RT")], ..PadState::rest() };
-            steps.push(Step::Hold(state, time.first().map_or(Some(PRESS), |time| ms(time))?));
+            steps.push(Step::Hold(pressed(names)?, time.first().map_or(Some(PRESS), |time| ms(time))?));
             steps.push(Step::Hold(PadState::rest(), BETWEEN));
         }
         _ => return None,
     }
     Some(())
+}
+
+/// A pad with these buttons held, named as in `BACK+START`.
+fn pressed(names: &str) -> Option<PadState> {
+    let mut buttons = 0;
+    for name in names.split('+') {
+        buttons |= 1 << BUTTONS.iter().position(|button| *button == name)?;
+    }
+    let full = |name| if names.split('+').any(|held| held == name) { 255 } else { 0 };
+    Some(PadState { buttons, triggers: [full("LT"), full("RT")], ..PadState::rest() })
 }
 
 /// The steps as they are played.
@@ -247,8 +255,10 @@ mod tests {
         assert_eq!(steps[2], Step::Hold(PadState { sticks: [128, 255, 128, 128], ..REST }, 800));
         assert_eq!(steps[4], Step::Hold(PadState { buttons: 1 | 1 << 9, triggers: [0, 255], ..REST }, 50));
         assert_eq!(steps[6..], [Step::Silent(9), Step::Turn(Turn::Friend)]);
+        let driven = PadState { buttons: 1 << 9 | 1 << 14, sticks: [255, 128, 128, 128], triggers: [0, 255], ..REST };
+        assert_eq!(read("stick 1 0 700 RT+A").unwrap(), [Step::Hold(driven, 700)]);
         assert_eq!(read("turn friend; turn host; again 20").unwrap().len(), 40);
-        for wrong in ["GUIDE", "a", "stick 0 2 5", "stick 0 1", "turn", "wait", "A B", "A; again 99999", "A 1 2"] {
+        for wrong in ["GUIDE", "a", "stick 0 2 5", "stick 0 1", "stick 0 1 5 GUIDE", "turn", "wait", "A B", "A; again 99999", "A 1 2"] {
             assert!(read(wrong).is_err(), "{wrong}");
         }
         assert!(read("").unwrap().is_empty());
