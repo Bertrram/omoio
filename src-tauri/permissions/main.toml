@@ -15,6 +15,7 @@ commands.allow = [
     "previous_rpcs3",
     "go_back_rpcs3",
     "get_firmware_version",
+    "look_for_firmware",
     "install_firmware",
     "list_games",
     "library_notice",
