@@ -2,31 +2,32 @@ import type { Console } from "../api";
 import { NO_FILTER, store, type CatalogueChoice } from "../state";
 import { icon } from "./icons";
 import { select } from "./settingRow";
+import { t } from "../language";
 
 const REGIONS = [
-  { value: "", label: "Every region" },
-  { value: "EU", label: "Europe" },
-  { value: "US", label: "America" },
-  { value: "JP", label: "Japan" },
-  { value: "Asia", label: "Asia" },
-  { value: "KR", label: "Korea" },
+  { value: "", label: t("Every region") },
+  { value: "EU", label: t("Europe") },
+  { value: "US", label: t("America") },
+  { value: "JP", label: t("Japan") },
+  { value: "Asia", label: t("Asia") },
+  { value: "KR", label: t("Korea") },
 ];
 
 /// By tone rather than by each list's own words, since every emulator rates
 /// games on its own scale.
 const RUNS = [
-  { value: "", label: "Any result" },
-  { value: "go", label: "Plays well" },
-  { value: "warn", label: "With problems" },
-  { value: "bad", label: "Doesn't run" },
+  { value: "", label: t("Any result") },
+  { value: "go", label: t("Plays well") },
+  { value: "warn", label: t("With problems") },
+  { value: "bad", label: t("Doesn't run") },
 ];
 
 const SORTS = [
-  { value: "", label: "A to Z" },
-  { value: "runs", label: "Runs best" },
+  { value: "", label: t("A to Z") },
+  { value: "runs", label: t("Runs best") },
 ];
 
-const everyConsole = { value: "", label: "Every console" };
+const everyConsole = { value: "", label: t("Every console") };
 const consoles = select([everyConsole], "");
 
 /// The consoles with a list, which only the backend knows.
@@ -43,10 +44,10 @@ export function offerConsoles(known: { console: Console; name: string }[]): void
 export function renderCatalogueRail(): HTMLElement {
   const rail = document.createElement("nav");
   rail.className = "rail";
-  rail.setAttribute("aria-label", "Catalogue");
+  rail.setAttribute("aria-label", t("Catalogue"));
   rail.innerHTML = `
     <div class="rail-head">
-      <div class="search">${icon("search")}<input type="text" placeholder="Search every game" aria-label="Search every game" /></div>
+      <div class="search">${icon("search")}<input type="text" placeholder="${t("Search every game")}" aria-label="${t("Search every game")}" /></div>
     </div>
     <div class="rail-fields"></div>
   `;
@@ -69,20 +70,20 @@ export function renderCatalogueRail(): HTMLElement {
     fields.append(label);
     return list;
   };
-  field("Console", consoles, (value) => ({ console: (value || null) as Console | null }));
-  const region = field("Region", select(REGIONS, ""), (value) => ({ region: value }));
-  const runs = field("How it runs", select(RUNS, ""), (value) => ({ runs: value }));
-  const sort = field("Sort", select(SORTS, ""), (value) => ({ sort: value }));
+  field(t("Console"), consoles, (value) => ({ console: (value || null) as Console | null }));
+  const region = field(t("Region"), select(REGIONS, ""), (value) => ({ region: value }));
+  const runs = field(t("How it runs"), select(RUNS, ""), (value) => ({ runs: value }));
+  const sort = field(t("Sort"), select(SORTS, ""), (value) => ({ sort: value }));
 
   const demos = document.createElement("button");
   demos.className = "rail-switch";
   demos.setAttribute("role", "switch");
-  demos.innerHTML = `Hide demos<span class="switch"><span class="switch-dot"></span></span>`;
+  demos.innerHTML = `${t("Hide demos")}<span class="switch"><span class="switch-dot"></span></span>`;
   demos.onclick = () => store.setCatalogueFilter({ hideDemos: !store.get().catalogueFilter.hideDemos });
 
   const clear = document.createElement("button");
   clear.className = "link-btn";
-  clear.textContent = "Clear filters";
+  clear.textContent = t("Clear filters");
   clear.onclick = () => {
     store.setCatalogueFilter(NO_FILTER);
     consoles.focus();

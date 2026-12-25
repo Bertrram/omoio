@@ -29,6 +29,7 @@ import {
 import { store } from "../state";
 import type { CoopState, Driver, Place, Seat, Turn, Way } from "./types";
 import { goneLine, visitedLine } from "./words";
+import { t } from "../language";
 
 /// Playing with a friend as the desktop and Big Picture both show it: what
 /// Rust says of the session, and what the player has chosen on the way there.
@@ -336,7 +337,7 @@ async function look(): Promise<void> {
     asked.seat = seat;
   } catch (err) {
     if (hosting !== asked) return;
-    asked.refused = typeof err === "string" ? err : "Omoio couldn't see what your friend would play with.";
+    asked.refused = typeof err === "string" ? err : t("Omoio couldn't see what your friend would play with.");
   }
   tell();
 }
@@ -357,7 +358,7 @@ export async function invite(kind: "short" | "long" = "short"): Promise<void> {
   making = true;
   // The code there is stops working before there is another.
   if (isInviting()) await coopCancel().catch(() => {});
-  await run(() => (kind === "long" ? coopInvite : coopCode)(titleId, way, place), "Couldn't make a code. Try again.");
+  await run(() => (kind === "long" ? coopInvite : coopCode)(titleId, way, place), t("Couldn't make a code. Try again."));
   making = false;
 }
 
@@ -370,19 +371,19 @@ export function inviteOver(place: Place): Promise<void> {
 export function keepName(name: string): Promise<boolean> {
   return run(async () => {
     myName = await coopSetName(name.trim());
-  }, "Couldn't keep that name. Try another.");
+  }, t("Couldn't keep that name. Try another."));
 }
 
 export function pasteReply(): Promise<boolean> {
-  return run(coopPasteReply, "Couldn't read the code. Copy it once more, then paste it here.");
+  return run(coopPasteReply, t("Couldn't read the code. Copy it once more, then paste it here."));
 }
 
 export function letIn(): Promise<boolean> {
-  return run(coopLetIn, "Couldn't let your friend in. Try again.");
+  return run(coopLetIn, t("Couldn't let your friend in. Try again."));
 }
 
 export function dontLetIn(): Promise<boolean> {
-  return run(coopDont, "That didn't work. Try again.");
+  return run(coopDont, t("That didn't work. Try again."));
 }
 
 /// Ends a code, or a try to join, and goes back a step.
@@ -395,11 +396,11 @@ export async function cancel(): Promise<void> {
 }
 
 export function pass(to: Turn): Promise<boolean> {
-  return run(() => coopTurn(to), "Couldn't pass the controller. Try again.");
+  return run(() => coopTurn(to), t("Couldn't pass the controller. Try again."));
 }
 
 export function remove(): Promise<boolean> {
-  return run(coopRemove, "Couldn't remove your friend. Stop the game to end it.");
+  return run(coopRemove, t("Couldn't remove your friend. Stop the game to end it."));
 }
 
 // ---- the driver ----
@@ -428,11 +429,11 @@ window.setInterval(async () => {
 }, 3000);
 
 export function getDriver(): Promise<boolean> {
-  return run(driverInstall, "Couldn't start the download. Try again.");
+  return run(driverInstall, t("Couldn't start the download. Try again."));
 }
 
 export function stopDriver(): Promise<boolean> {
-  return run(driverCancel, "Couldn't stop the download.");
+  return run(driverCancel, t("Couldn't stop the download."));
 }
 
 // ---- the friend ----
@@ -455,11 +456,11 @@ export function join(): Promise<boolean> {
   return run(async () => {
     if (!myName) myName = await coopSetName(typed.name.trim());
     await coopJoin(typed.code.trim());
-  }, "Couldn't join. Try again.");
+  }, t("Couldn't join. Try again."));
 }
 
 export function leave(): Promise<boolean> {
-  return run(coopLeave, "Couldn't leave. Close the game's window.");
+  return run(coopLeave, t("Couldn't leave. Close the game's window."));
 }
 
 export function closeVisit(): void {

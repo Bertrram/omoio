@@ -7,12 +7,13 @@ import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { enterCode } from "./code";
 import { duelRow, duelWaits, loadDuel, showDuel } from "./duel";
-import { counted, does, duration, forgetFaces, here, host, reload, shape, take, turnTo } from "./host";
+import { does, duration, forgetFaces, here, host, reload, shape, take, turnTo } from "./host";
 import { GAME_NAMES, MODES } from "./names";
 import { openPack } from "./pack";
 import { showResult } from "./result";
 import { leave, putOn, runBody, runHints, runPress, selectMember, tookOff } from "./run";
 import { setUp } from "./setup";
+import { plural, said, saidAs, t } from "../language";
 
 /// The game modes' tab in the Skylanders menu: the run that is on, or the
 /// five modes to start one with and the runs from before.
@@ -57,7 +58,7 @@ async function begin(mode: Mode) {
   try {
     setUp(mode, await modesSetup());
   } catch (err) {
-    notify(problem(err, "Couldn't set that up. Try again."));
+    notify(problem(err, t("Couldn't set that up. Try again.")));
   }
 }
 
@@ -65,7 +66,7 @@ async function askForCode() {
   try {
     enterCode(await modesSetup(), null);
   } catch (err) {
-    notify(problem(err, "Couldn't open that. Try again."));
+    notify(problem(err, t("Couldn't open that. Try again.")));
   }
 }
 
@@ -80,18 +81,18 @@ function rows(): Row[] {
   return [
     ...duelRow(),
     ...MODES.map(({ mode, name, line, icon }) => ({ words: name, line, mark: lines(icon), press: () => begin(mode) })),
-    { words: "Enter a code", line: "Play the draw a friend is playing.", mark: lines("clipboard-paste"), press: askForCode },
+    { words: t("Enter a code"), line: t("Play the draw a friend is playing."), mark: lines("clipboard-paste"), press: askForCode },
   ];
 }
 
 function runLine(run: Run): string {
   const game = run.games[run.games.length - 1]?.game;
-  return [game && GAME_NAMES[game], run.count, duration(run.seconds), run.ended ? "Ended" : "Paused"].filter(Boolean).join(" · ");
+  return [game && GAME_NAMES[game], saidAs(run.count, "run"), duration(run.seconds), run.ended ? t("Ended") : t("Paused")].filter(Boolean).join(" · ");
 }
 
 async function openOther(run: Run) {
   if (run.ended) return showResult(run.id);
-  const picked = await ask(run.title, runLine(run), ["Go on in this game", "How it went"], "Choose");
+  const picked = await ask(said(run.title), runLine(run), [t("Go on in this game"), t("How it went")], t("Choose"));
   if (picked === 1) return showResult(run.id);
   if (picked !== 0) return;
   notify(null);
@@ -99,13 +100,13 @@ async function openOther(run: Run) {
     if (!(await host.clearPortal(!run.own))) return;
     let moved = await runMoveHere(run.id, false);
     if (!moved) {
-      const sure = await ask("Nobody in this game mode can play here", "They need a later game, and wait until you go on in one.", ["Leave it paused", "Go on anyway"], "Choose");
+      const sure = await ask(t("Nobody in this game mode can play here"), t("They need a later game, and wait until you go on in one."), [t("Leave it paused"), t("Go on anyway")], t("Choose"));
       if (sure !== 1) return;
       moved = await runMoveHere(run.id, true);
     }
     if (moved) take(moved);
   } catch (err) {
-    return notify(problem(err, "Couldn't go on with that game mode."));
+    return notify(problem(err, t("Couldn't go on with that game mode.")));
   }
   selectMember(null);
   host.show();
@@ -136,23 +137,27 @@ export function body(): HTMLElement {
     into.appendChild(button);
   };
   const duels = all.length - MODES.length - 1;
-  const start = column(duels > 0 ? "With a friend" : "Start a game mode");
+  const start = column(duels > 0 ? t("With a friend") : t("Start a game mode"));
   all.forEach((each, index) => {
-    if (duels > 0 && index === duels) start.appendChild(heading("Start a game mode"));
+    if (duels > 0 && index === duels) start.appendChild(heading(t("Start a game mode")));
     row(start, index, each.words, each.line, each.mark);
   });
-  const past = column("Paused and finished");
-  if (here.others.length === 0 && here.unread === 0) past.appendChild(node("p", "portal-quiet", "A game mode you pause or finish shows here."));
-  here.others.forEach((run, index) => row(past, all.length + index, run.title, runLine(run), null));
+  const past = column(t("Paused and finished"));
+  if (here.others.length === 0 && here.unread === 0) past.appendChild(node("p", "portal-quiet", t("A game mode you pause or finish shows here.")));
+  here.others.forEach((run, index) => row(past, all.length + index, said(run.title), runLine(run), null));
   if (here.unread > 0) {
-    past.appendChild(node("p", "portal-quiet", `${counted(here.unread, "game mode")} can't be read. A newer Omoio may have made ${here.unread === 1 ? "it" : "them"}. Nothing is deleted.`));
+    past.appendChild(node("p", "portal-quiet", plural(
+      here.unread,
+      "1 game mode can't be read. A newer Omoio may have made it. Nothing is deleted.",
+      "{n} game modes can't be read. A newer Omoio may have made them. Nothing is deleted."
+    )));
   }
   return made;
 }
 
 export function hints(): Hint[] {
   if (here.run) return runHints();
-  return [["South", at < rows().length ? "Choose" : "Open"]];
+  return [["South", at < rows().length ? t("Choose") : t("Open")]];
 }
 
 export function press(input: string) {
@@ -232,7 +237,7 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
   // Someone who is out or resting is no guest. One met before in a Surprise
   // lost nothing and may visit.
   if (!run.guests_allowed || (one && one.state !== "met")) {
-    notify({ kind: "info", title: `${name} can't play now`, detail: one?.words ?? `${run.title} takes no guests. Leave it under Game modes to play with anyone.` });
+    notify({ kind: "info", title: t("{name} can't play now", { name }), detail: (one?.words && saidAs(one.words, "run")) || t("{title} takes no guests. Leave it under Game modes to play with anyone.", { title: said(run.title) }) });
     return true;
   }
   const key = ids.join("-");
@@ -241,7 +246,7 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
     return run.setup.players === "one" && !(await host.clearPortal(false));
   }
   guest = key;
-  notify({ kind: "hint", title: `${name} isn't in ${run.title}`, detail: `${named(place)} again brings it as a guest.` });
+  notify({ kind: "hint", title: t("{name} isn't in {mode}", { name, mode: said(run.title) }), detail: t("{named} again brings it as a guest.", { named: named(place) }) });
   return true;
 }
 

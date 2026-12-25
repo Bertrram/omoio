@@ -1,6 +1,7 @@
 import { getPortalReady, getSettings, onPortalSwitching, portalNotNow, putPortalBack, realPortal, type RealPortal } from "../api";
 import { store } from "../state";
 import { button, row } from "./settingRow";
+import { said, t } from "../language";
 
 /// The player's own Portal of Power: a quiet card when one is found that
 /// games can't use yet, and the same state and buttons on the Controllers
@@ -9,11 +10,11 @@ import { button, row } from "./settingRow";
 
 const LOOK_EVERY_MS = 3_000;
 
-export const PORTAL_NAME = "Your own Skylanders portal";
+export const PORTAL_NAME = t("Your own Skylanders portal");
 const ASKING =
-  "Windows is asking for permission. It says the publisher is unknown, because Omoio isn't code signed yet. Say yes to go on. You need a mouse or keyboard for that.";
-const SWITCHING = "Switching the driver. This can take a few seconds. Leave the portal plugged in.";
-const DOES = { "get-ready": "Get it ready", "put-back": "Put Windows' driver back" };
+  t("Windows is asking for permission. It says the publisher is unknown, because Omoio isn't code signed yet. Say yes to go on. You need a mouse or keyboard for that.");
+const SWITCHING = t("Switching the driver. This can take a few seconds. Leave the portal plugged in.");
+const DOES = { "get-ready": t("Get it ready"), "put-back": t("Put Windows' driver back") };
 
 let now: RealPortal | null = null;
 /// Why the last press changed nothing, until the next one or until the
@@ -90,7 +91,7 @@ export async function changePortal(): Promise<void> {
     answered = true;
     waitsFor = now.state !== "replug" ? null : can === "get-ready" ? "ready" : "needs-getting-ready";
   } catch (err) {
-    went = typeof err === "string" ? err : "Couldn't change the portal's driver. Try again.";
+    went = typeof err === "string" ? err : t("Couldn't change the portal's driver. Try again.");
   }
   working = "";
   changed();
@@ -159,14 +160,14 @@ function renderCard(say: (words: string) => void): HTMLElement {
         open &&= answered;
       } else if (now.state === "needs-getting-ready") {
         open = !quiet;
-        if (open && bigPicture) say("Omoio found your Portal of Power. Get it ready in Settings, under Controllers.");
+        if (open && bigPicture) say(t("Omoio found your Portal of Power. Get it ready in Settings, under Controllers."));
       } else if (now.state === "ready" && last === "not-plugged-in" && asked) {
         open = true;
-        if (bigPicture) say("Your portal is ready.");
+        if (bigPicture) say(t("Your portal is ready."));
       } else if (now.state === "wrong-kind") {
         open = !localStorage.getItem(TOLD_WRONG_KIND);
         if (open && bigPicture) {
-          say("This Portal of Power won't work. Games need one for PlayStation, Wii or Wii U.");
+          say(t("This Portal of Power won't work. Games need one for PlayStation, Wii or Wii U."));
           localStorage.setItem(TOLD_WRONG_KIND, "yes");
         }
       }
@@ -174,15 +175,15 @@ function renderCard(say: (words: string) => void): HTMLElement {
     box.hidden = !open || !!playing || bigPicture;
     if (box.hidden || !now) return;
     const asks = now.can === "get-ready";
-    heading.textContent = asks ? "Omoio found your Portal of Power" : now.state === "ready" ? "Your portal is ready" : now.short;
+    heading.textContent = asks ? t("Omoio found your Portal of Power") : now.state === "ready" ? t("Your portal is ready") : said(now.short);
     words.textContent = portalWords();
-    if (asks && words.textContent === now.text) {
-      words.textContent += " You can also do this later in Settings, under Controllers.";
+    if (asks && words.textContent === said(now.text)) {
+      words.textContent += ` ${t("You can also do this later in Settings, under Controllers.")}`;
     }
     yes.textContent = DOES["get-ready"];
     yes.hidden = !asks;
     yes.disabled = no.disabled = working !== "";
-    no.textContent = asks ? "Not now" : "Close";
+    no.textContent = asks ? t("Not now") : t("Close");
   };
 
   yes.onclick = () => void changePortal();

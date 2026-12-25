@@ -5,13 +5,14 @@ import { openImportSheet } from "./importSheet";
 import { renderPlayingBar } from "./playingBar";
 import { isSettings } from "./sidebar";
 import { store, type ViewId } from "../state";
+import { t } from "../language";
 
 const PLACES: [ViewId, string][] = [
-  ["library", "Library"],
+  ["library", t("Library")],
   ["skylanders", "Skylanders"],
-  ["trophies", "Trophies"],
-  ["catalogue", "Catalogue"],
-  ["settings", "Settings"],
+  ["trophies", t("Trophies")],
+  ["catalogue", t("Catalogue")],
+  ["settings", t("Settings")],
 ];
 
 const PAD_CHECK_MS = 4000;
@@ -26,21 +27,21 @@ export function renderTitlebar(): HTMLElement {
   bar.innerHTML = `
     <div class="top-main" data-tauri-drag-region>
       <div class="wordmark" data-tauri-drag-region>${MARK}<span class="wide-only">Omoio</span></div>
-      <nav class="places" aria-label="Places"></nav>
+      <nav class="places" aria-label="${t("Places")}"></nav>
       <div class="top-actions" data-tauri-drag-region>
         <button class="top-pad" id="top-pad">${icon("gamepad-2")}<span class="wide-only top-pad-name"></span></button>
-        <button class="btn top-btn" id="import-game" aria-label="Import game" title="Import game">${icon("plus")}<span class="wide-only">Import game</span></button>
-        <button class="btn top-btn" id="tb-big-picture" aria-label="Big Picture" title="Big Picture: full screen, for a TV and a controller. View and Menu together open it too.">${icon("tv")}<span class="wide-only">Big Picture</span></button>
+        <button class="btn top-btn" id="import-game" aria-label="${t("Import game")}" title="${t("Import game")}">${icon("plus")}<span class="wide-only">${t("Import game")}</span></button>
+        <button class="btn top-btn" id="tb-big-picture" aria-label="${t("Big Picture")}" title="${t("Big Picture: full screen, for a TV and a controller. View and Menu together open it too.")}">${icon("tv")}<span class="wide-only">${t("Big Picture")}</span></button>
       </div>
     </div>
     <div class="top-win">
-      <button class="tb-btn" id="tb-minimize" aria-label="Minimize">
+      <button class="tb-btn" id="tb-minimize" aria-label="${t("Minimize")}">
         ${icon("minus")}
       </button>
-      <button class="tb-btn" id="tb-maximize" aria-label="Maximize">
+      <button class="tb-btn" id="tb-maximize" aria-label="${t("Maximize")}">
         ${icon("square")}
       </button>
-      <button class="tb-btn close" id="tb-close" aria-label="Close">
+      <button class="tb-btn close" id="tb-close" aria-label="${t("Close")}">
         ${icon("x")}
       </button>
     </div>
@@ -109,9 +110,9 @@ function watchPads(button: HTMLButtonElement): void {
   const name = button.querySelector<HTMLElement>(".top-pad-name")!;
   button.onclick = () => store.setView("controller");
   const show = (found: string | undefined) => {
-    const words = found ?? "No controller";
+    const words = found ?? t("No controller");
     name.textContent = words;
-    button.title = found ? `${found}. Opens Controllers.` : "No controller. Opens Controllers.";
+    button.title = found ? t("{found}. Opens Controllers.", { found }) : t("No controller. Opens Controllers.");
     button.setAttribute("aria-label", words);
     button.classList.toggle("none", !found);
   };

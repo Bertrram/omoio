@@ -17,6 +17,7 @@ import { openImportSheet } from "../components/importSheet";
 import { rawgCredit } from "../components/rawgCredit";
 import { CATALOGUE_PAGE, NO_FILTER, store } from "../state";
 import { emptyState, type View } from "./view";
+import { locale, plural, t } from "../language";
 
 function tag(className: string, text: string): HTMLElement {
   const span = document.createElement("span");
@@ -62,12 +63,12 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
     const menuNote = listing.portal_note ?? listing.toy_note;
     // A menu that is offered and still has a note is one nobody has tested.
     const mark = !works
-      ? tag("badge warn", "Not in Omoio yet")
+      ? tag("badge warn", t("Not in Omoio yet"))
       : listing.advice?.badge
         ? tag(`badge ${listing.advice.tone}`, listing.advice.badge)
         : menuNote
-          ? tag("badge", "Not tested yet")
-          : tag("badge go", "Works in Omoio");
+          ? tag("badge", t("Not tested yet"))
+          : tag("badge go", t("Works in Omoio"));
     const why = works && listing.advice?.badge ? listing.advice.problem || listing.advice.says : menuNote;
     if (why) mark.title = why;
     card.querySelector<HTMLElement>(".art")!.appendChild(mark);
@@ -87,7 +88,7 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   // Beside the list's rating, which stays. A tile has no room for all of it,
   // so the rest is the tag's title; the side panel says it in full.
   if (listing.tested) {
-    const played = tag("status go tiny played", "Played");
+    const played = tag("status go tiny played", t("Played"));
     played.title = `${listing.tested.label}. ${listing.tested.reason}`;
     meta.appendChild(played);
   }
@@ -118,10 +119,10 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
   const action = document.createElement("button");
   action.className = "small-btn wide";
   if (listing.owned) {
-    action.textContent = "In your library";
+    action.textContent = t("In your library");
     action.disabled = true;
   } else if (listing.releases.length > 0) {
-    action.textContent = "Add to library";
+    action.textContent = t("Add to library");
     const note = document.createElement("div");
     note.className = "note";
     note.setAttribute("role", "status");
@@ -132,16 +133,16 @@ function card(listing: Listing, covers: boolean, region: string, selected: boole
       note.textContent = "";
       try {
         await addListing(listing);
-        action.textContent = "In your library";
+        action.textContent = t("In your library");
       } catch (err) {
-        note.textContent = typeof err === "string" ? err : "Couldn't add that game.";
+        note.textContent = typeof err === "string" ? err : t("Couldn't add that game.");
         action.disabled = false;
       }
     };
   } else {
     // Without a title id there is nothing to note it down by, so the way in
     // is its own files.
-    action.textContent = "Import game";
+    action.textContent = t("Import game");
     action.onclick = (event) => {
       event.stopPropagation();
       openImportSheet();
@@ -185,7 +186,7 @@ function listGetter(label: string, console?: Console, start = false): HTMLElemen
   const bar = document.createElement("div");
   bar.className = "progress-row gone";
   bar.innerHTML = `
-    <div class="progress-label"><span>Getting the list…</span><span class="pct"></span></div>
+    <div class="progress-label"><span>${t("Getting the list…")}</span><span class="pct"></span></div>
     <div class="progress"><div class="progress-fill" style="width:0%"></div></div>
   `;
   const fill = bar.querySelector<HTMLElement>(".progress-fill")!;
@@ -193,7 +194,7 @@ function listGetter(label: string, console?: Console, start = false): HTMLElemen
 
   const stop = document.createElement("button");
   stop.className = "link-btn gone";
-  stop.textContent = "Stop";
+  stop.textContent = t("Stop");
   stop.onclick = () => void cancelCompatibility();
 
   function watch(job: Promise<void>) {
@@ -204,14 +205,14 @@ function listGetter(label: string, console?: Console, start = false): HTMLElemen
       const done =
         progress.total > 0 ? Math.min(100, Math.round((progress.bytes / progress.total) * 100)) : 0;
       fill.style.width = `${done}%`;
-      pct.textContent = `${done}%`;
+      pct.textContent = t("{done}%", { done });
     });
     void job
       .catch((err: unknown) => {
         bar.classList.add("gone");
         stop.classList.add("gone");
         get.classList.remove("gone");
-        get.textContent = err === "cancelled" ? label : "Couldn't get it. Try again";
+        get.textContent = err === "cancelled" ? label : t("Couldn't get it. Try again");
       })
       .finally(() => void unlisten.then((stopListening) => stopListening()));
   }
@@ -295,11 +296,11 @@ async function drawCatalogue(): Promise<View> {
 
   if (!view.have_list) {
     const content = emptyState(
-      "No list yet",
-      "The catalogue comes from each emulator's compatibility list. Omoio fetches them by itself, and after that it works offline."
+      t("No list yet"),
+      t("The catalogue comes from each emulator's compatibility list. Omoio fetches them by itself, and after that it works offline.")
     );
-    content.appendChild(listGetter("Get the lists", undefined, true));
-    return { title: "Catalogue", subtitle: "Nothing to browse yet", content };
+    content.appendChild(listGetter(t("Get the lists"), undefined, true));
+    return { title: t("Catalogue"), subtitle: t("Nothing to browse yet"), content };
   }
 
   const content = document.createElement("div");
@@ -312,8 +313,8 @@ async function drawCatalogue(): Promise<View> {
     const row = document.createElement("div");
     row.className = "missing-row";
     row.append(
-      tag("missing-text", `${name} games aren't in the catalogue yet.`),
-      listGetter(`Get the ${name} list`, console, true)
+      tag("missing-text", t("{name} games aren't in the catalogue yet.", { name })),
+      listGetter(t("Get the {name} list", { name }), console, true)
     );
     content.appendChild(row);
   }
@@ -322,18 +323,18 @@ async function drawCatalogue(): Promise<View> {
     if (waitingFor.length === 0) {
       const narrowed = choice.console || choice.region || choice.runs || choice.hideDemos;
       const none = query
-        ? emptyState(`No games match "${query}"`, narrowed ? "Try a different name, or clear the filters." : "Try a different name or title ID.")
-        : emptyState("No games match these filters", "Clear them to see every game.");
+        ? emptyState(t("No games match \"{query}\"", { query }), narrowed ? t("Try a different name, or clear the filters.") : t("Try a different name or title ID."))
+        : emptyState(t("No games match these filters"), t("Clear them to see every game."));
       if (narrowed) {
         const clear = document.createElement("button");
         clear.className = "btn";
-        clear.textContent = "Clear filters";
+        clear.textContent = t("Clear filters");
         clear.onclick = () => store.setCatalogueFilter(NO_FILTER);
         none.append(clear);
       }
       content.append(none);
     }
-    return { title: "Catalogue", subtitle: "No matches", content };
+    return { title: t("Catalogue"), subtitle: t("No matches"), content };
   }
 
   const grid = document.createElement("div");
@@ -349,7 +350,7 @@ async function drawCatalogue(): Promise<View> {
     row.className = "more-row";
     const more = document.createElement("button");
     more.className = "small-btn";
-    more.textContent = `Show ${Math.min(CATALOGUE_PAGE, view.total - view.shown.length)} more`;
+    more.textContent = t("Show {min} more", { min: Math.min(CATALOGUE_PAGE, view.total - view.shown.length) });
     more.onclick = () => {
       // The next Tab goes to the first of the new ones.
       (grid.lastElementChild as HTMLElement).focus({ preventScroll: true });
@@ -373,8 +374,8 @@ async function drawCatalogue(): Promise<View> {
 
   const subtitle =
     view.total > view.shown.length
-      ? `${view.shown.length} of ${view.total.toLocaleString()}`
-      : `${view.total.toLocaleString()} ${view.total === 1 ? "game" : "games"}`;
+      ? t("{n} of {all}", { n: view.shown.length, all: view.total.toLocaleString(locale) })
+      : plural(view.total, "1 game", "{n} games");
 
-  return { title: "Catalogue", subtitle, content };
+  return { title: t("Catalogue"), subtitle, content };
 }

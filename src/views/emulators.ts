@@ -33,6 +33,7 @@ import mgbaIcon from "../icons/emulators/mgba.png";
 import vita3kIcon from "../icons/emulators/vita3k.svg";
 import azaharIcon from "../icons/emulators/azahar.svg";
 import melondsIcon from "../icons/emulators/melonds.svg";
+import { plural, t } from "../language";
 
 type Emulator = {
   name: string;
@@ -59,13 +60,13 @@ type Emulator = {
 /// bought is locked to Sony's keys (Bertram dropped it, 2 October 2026).
 const EMULATORS: Emulator[] = [
   { name: "RPCS3", console: "PlayStation 3", icon: rpcs3Icon, runs: "ps3" },
-  { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, needs: "Your own BIOS" },
-  { name: "Dolphin", console: "Wii and GameCube", icon: dolphinIcon, runs: "wii" },
+  { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, needs: t("Your own BIOS") },
+  { name: "Dolphin", console: t("Wii and GameCube"), icon: dolphinIcon, runs: "wii" },
   { name: "PPSSPP", console: "PSP", icon: ppssppIcon },
-  { name: "DuckStation", console: "PlayStation", icon: duckstationIcon, needs: "Your own BIOS" },
+  { name: "DuckStation", console: "PlayStation", icon: duckstationIcon, needs: t("Your own BIOS") },
   { name: "Cemu", console: "Wii U", icon: cemuIcon, runs: "wiiu" },
   { name: "mGBA", console: "Game Boy Advance", icon: mgbaIcon },
-  { name: "Vita3K", console: "PS Vita", icon: vita3kIcon, needs: "Your own firmware" },
+  { name: t("Vita3K"), console: t("PS Vita"), icon: vita3kIcon, needs: t("Your own firmware") },
   { name: "melonDS", console: "Nintendo DS", icon: melondsIcon },
   { name: "Azahar", console: "Nintendo 3DS", icon: azaharIcon, runs: "n3ds" },
 ];
@@ -103,8 +104,8 @@ function text(emulator: Emulator): HTMLElement {
 
 function reinstallRow(kind: Console): HTMLElement {
   const name = EMULATOR_OF[kind];
-  const again = row(`Reinstall ${name}`, `Replaces ${name} itself. Your games, saves and settings stay as they are.`);
-  again.right.append(installer(kind, "Reinstall"));
+  const again = row(t("Reinstall {name}", { name }), t("Replaces {name} itself. Your games, saves and settings stay as they are.", { name }));
+  again.right.append(installer(kind, t("Reinstall")));
   return again.row;
 }
 
@@ -112,36 +113,36 @@ function reinstallRow(kind: Console): HTMLElement {
 /// back to an earlier RPCS3 for a game that got worse.
 async function rpcs3Rows(): Promise<HTMLElement[]> {
   const [{ hold_rpcs3 }, previous] = await Promise.all([getSettings(), previousRpcs3()]);
-  const held = row("Update RPCS3", "You went back to this version. It stays until you press Update.");
-  held.right.append(installer("ps3", "Update"));
+  const held = row(t("Update RPCS3"), t("You went back to this version. It stays until you press Update."));
+  held.right.append(installer("ps3", t("Update")));
   const again = hold_rpcs3 ? held.row : reinstallRow("ps3");
   const back = previous.map((version, at) => {
     const line = row(
-      at === 0 ? "Previous RPCS3" : "Older RPCS3",
+      at === 0 ? t("Previous RPCS3") : t("Older RPCS3"),
       at === 0
-        ? "For when a game got worse after an update. RPCS3 then stays at this version until you press Update."
-        : "For when the game was already worse in the previous one."
+        ? t("For when a game got worse after an update. RPCS3 then stays at this version until you press Update.")
+        : t("For when the game was already worse in the previous one.")
     );
     line.right.append(
       value(version),
-      button("Go back", async (b) => {
+      button(t("Go back"), async (b) => {
         b.disabled = true;
-        line.say("Going back…");
+        line.say(t("Going back…"));
         try {
           store.setRpcs3Version(await goBackRpcs3(version));
           store.setEmulators(await emulatorVersions());
         } catch (err) {
-          line.say(typeof err === "string" ? err : "Couldn't go back.");
+          line.say(typeof err === "string" ? err : t("Couldn't go back."));
           b.disabled = false;
         }
       })
     );
     return line.row;
   });
-  const firmware = row("PS3 firmware", "Sony publishes it free. Download it yourself, then choose the file here.");
+  const firmware = row(t("PS3 firmware"), t("Sony publishes it free. Download it yourself, then choose the file here."));
   const { firmwareVersion } = store.get();
   // Unknown for a moment at start, which isn't the same as missing.
-  if (firmwareVersion !== undefined) firmware.right.append(value(firmwareVersion ?? "Not installed"));
+  if (firmwareVersion !== undefined) firmware.right.append(value(firmwareVersion ?? t("Not installed")));
   firmware.right.append(firmwareActions());
   return [again, ...back, firmware.row];
 }
@@ -151,25 +152,25 @@ async function rpcs3Rows(): Promise<HTMLElement[]> {
 /// Omoio's Cemu is its own, apart from any the user already has, so keys in
 /// theirs don't show here until they are brought over.
 async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElement[]> {
-  const keys = row("Wii U disc keys", KEYS_ARE_FOR);
-  const counted = (n: number) => (n === 0 ? "No keys added" : n === 1 ? "1 key" : `${n} keys`);
+  const keys = row(t("Wii U disc keys"), KEYS_ARE_FOR);
+  const counted = (n: number) => (n === 0 ? t("No keys added") : plural(n, "1 key", "{n} keys"));
   const count = value(counted(await cemuKeys()));
   keys.right.append(
     count,
-    button("Add keys", async () => {
+    button(t("Add keys"), async () => {
       const picked = await open({
         multiple: false,
         directory: false,
-        title: "Choose your keys file",
-        filters: [{ name: "Keys file", extensions: ["txt", "key", "keys"] }],
+        title: t("Choose your keys file"),
+        filters: [{ name: t("Keys file"), extensions: ["txt", "key", "keys"] }],
       });
       if (typeof picked !== "string") return;
       try {
         const added = await addCemuKeys(picked);
         count.textContent = counted(await cemuKeys());
-        keys.say(added === 0 ? "Nothing new in that file." : "");
+        keys.say(added === 0 ? t("Nothing new in that file.") : "");
       } catch (err) {
-        keys.say(typeof err === "string" ? err : "Couldn't add those keys.");
+        keys.say(typeof err === "string" ? err : t("Couldn't add those keys."));
       }
     })
   );
@@ -178,15 +179,17 @@ async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElem
   // official one can take its place. Updates leave that choice alone.
   const which = official
     ? row(
-        "Using the official Cemu",
-        `${chosen ? "Omoio doesn't update it." : "Omoio puts its own in its place the next time it updates Cemu."} Your saves, keys and settings stay when you switch.`
+        t("Using the official Cemu"),
+        chosen
+          ? t("Omoio doesn't update it. Your saves, keys and settings stay when you switch.")
+          : t("Omoio puts its own in its place the next time it updates Cemu. Your saves, keys and settings stay when you switch.")
       )
     : row(
-        "Does every Wii U game crash as it starts?",
-        "Omoio normally uses its own version of Cemu. In the official one the portal menu is slower, Trap Team's portal makes no sound, and Imaginators' Mystery Chests and last two level pieces are missing. Your saves, keys and settings stay when you switch."
+        t("Does every Wii U game crash as it starts?"),
+        t("Omoio normally uses its own version of Cemu. In the official one the portal menu is slower, Trap Team's portal makes no sound, and Imaginators' Mystery Chests and last two level pieces are missing. Your saves, keys and settings stay when you switch.")
       );
   which.right.append(
-    installer("wiiu", official ? "Switch to Omoio's Cemu" : "Switch to the official Cemu", "switch", () => installCemu(!official))
+    installer("wiiu", official ? t("Switch to Omoio's Cemu") : t("Switch to the official Cemu"), "switch", () => installCemu(!official))
   );
   return [keys.row, which.row, reinstallRow("wiiu")];
 }
@@ -195,8 +198,8 @@ async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElem
 /// log in: Omoio opens Dolphin for it and never sees the password.
 async function dolphinRows(): Promise<HTMLElement[]> {
   const { on, logged_in } = await retroAchievements();
-  const failed = (err: unknown) => (typeof err === "string" ? err : "Couldn't reach Dolphin.");
-  const achievements = row("RetroAchievements", "Achievements for Wii and GameCube games.");
+  const failed = (err: unknown) => (typeof err === "string" ? err : t("Couldn't reach Dolphin."));
+  const achievements = row(t("RetroAchievements"), t("Achievements for Wii and GameCube games."));
   achievements.right.append(
     toggle(on, async (next) => {
       try {
@@ -211,12 +214,12 @@ async function dolphinRows(): Promise<HTMLElement[]> {
   if (!on) return [achievements.row, reinstallRow("wii")];
 
   const account = row(
-    "RetroAchievements account",
-    "You log in in Dolphin's own window, so Omoio never sees your password. Hardcore mode is on until you turn it off there, and with it most community packs do nothing."
+    t("RetroAchievements account"),
+    t("You log in in Dolphin's own window, so Omoio never sees your password. Hardcore mode is on until you turn it off there, and with it most community packs do nothing.")
   );
   account.right.append(
-    value(logged_in ? "Logged in" : "Not logged in"),
-    button(logged_in ? "Open in Dolphin" : "Log in with Dolphin", async (b) => {
+    value(logged_in ? t("Logged in") : t("Not logged in")),
+    button(logged_in ? t("Open in Dolphin") : t("Log in with Dolphin"), async (b) => {
       b.disabled = true;
       try {
         await openRetroAchievements();
@@ -242,17 +245,17 @@ const ROWS: Partial<Record<Console, (version: EmulatorVersion) => HTMLElement[] 
 async function updateRow(): Promise<HTMLElement> {
   const settings = await getSettings();
   const auto = row(
-    "Update emulators automatically",
-    "Installs new versions when Omoio starts. When off, only when you press Update now."
+    t("Update emulators automatically"),
+    t("Installs new versions when Omoio starts. When off, only when you press Update now.")
   );
   auto.right.append(
-    button("Update now", async (b) => {
+    button(t("Update now"), async (b) => {
       b.disabled = true;
-      auto.say("Checking…");
+      auto.say(t("Checking…"));
       try {
-        auto.say((await updateEmulators(true)) ? "" : "No newer versions found");
+        auto.say((await updateEmulators(true)) ? "" : t("No newer versions found"));
       } catch {
-        auto.say("Couldn't check for updates. Try again.");
+        auto.say(t("Couldn't check for updates. Try again."));
       }
       b.disabled = false;
     }),
@@ -264,16 +267,16 @@ async function updateRow(): Promise<HTMLElement> {
 /// The way in for someone who played before Omoio.
 async function bringOverRow(): Promise<HTMLElement> {
   const found = await oldEmulators().catch(() => []);
-  const bring = row("Bring over what you already have", aboutOld(found));
+  const bring = row(t("Bring over what you already have"), aboutOld(found));
   bring.right.append(
     found.length > 0
-      ? button("Bring over", () => void openBringOver())
-      : button("Choose a folder", async () => {
+      ? button(t("Bring over"), () => void openBringOver())
+      : button(t("Choose a folder"), async () => {
           try {
             if (await pickOldEmulator()) await openBringOver();
             bring.say("");
           } catch (err) {
-            bring.say(typeof err === "string" ? err : "Couldn't read that folder.");
+            bring.say(typeof err === "string" ? err : t("Couldn't read that folder."));
           }
         })
   );
@@ -297,14 +300,14 @@ export async function renderEmulators(): Promise<View> {
     head.append(badge(emulator), text(emulator), version);
     content.append(section(null, head, ...((await ROWS[emulator.runs!]?.(about)) ?? [])));
   }
-  if (mine.length > 0) content.append(section("Updates", await updateRow()));
+  if (mine.length > 0) content.append(section(t("Updates"), await updateRow()));
 
   // What isn't here yet. The first ones can be installed, the rest are to
   // come.
   const more = document.createElement("section");
   more.className = "set";
   more.innerHTML = `<h2></h2><div class="emu-grid"></div><div class="note plain"></div>`;
-  more.querySelector("h2")!.textContent = mine.length > 0 ? "More emulators" : "Install one to play games for its console";
+  more.querySelector("h2")!.textContent = mine.length > 0 ? t("More emulators") : t("Install one to play games for its console");
   const others = EMULATORS.filter((emulator) => !installed(emulator.runs));
   for (const emulator of [...others.filter((one) => one.runs), ...others.filter((one) => !one.runs)]) {
     const card = document.createElement("div");
@@ -312,21 +315,21 @@ export async function renderEmulators(): Promise<View> {
     const words = text(emulator);
     card.append(badge(emulator), words);
     if (emulator.runs) {
-      words.append(installer(emulator.runs, `Install ${emulator.name}`));
+      words.append(installer(emulator.runs, t("Install {name}", { name: emulator.name })));
     } else {
       // Each gets its Install button once its downloads and licence have been
       // checked. Until then it says so, rather than showing a button that
       // does nothing.
       const soon = document.createElement("span");
       soon.className = "emu-soon";
-      soon.textContent = "Coming";
+      soon.textContent = t("Coming");
       card.append(soon);
     }
     more.querySelector(".emu-grid")!.append(card);
   }
   more.querySelector(".note")!.textContent =
-    "Each one is added once its downloads and licence have been checked. The icons are the emulators' own, under their projects' licences.";
+    t("Each one is added once its downloads and licence have been checked. The icons are the emulators' own, under their projects' licences.");
   content.append(more);
 
-  return { title: "Emulators", subtitle: `${mine.length} installed`, content };
+  return { title: t("Emulators"), subtitle: `${mine.length} installed`, content };
 }

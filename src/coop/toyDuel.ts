@@ -4,6 +4,7 @@ import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "../menu/elements";
 import type { Duel, DuelCard, DuelPress } from "./types";
 import type { Strip } from "./words";
+import { list, plural, said, t } from "../language";
 
 /// A duel between two friends in a Skylanders game's own versus mode or race, as the
 /// host's menu and the friend's window both show it: what there is to choose
@@ -14,11 +15,19 @@ import type { Strip } from "./words";
 /// the games with fights.
 const BANNED = ELEMENTS.slice(0, 8);
 
-export const DUEL_LINE = "Best of three, with Skylanders Omoio lends you both.";
+export const DUEL_LINE = t("Best of three, with Skylanders Omoio lends you both.");
 
-export const FORMATS: { format: Duel["format"]; line: string }[] = [
-  { format: "two-random", line: "Two random Skylanders each" },
-  { format: "one-of-three", line: "Pick one of three before each match" },
+export const FORMATS: { format: Duel["format"]; line: string; offered: (name: string) => string }[] = [
+  {
+    format: "two-random",
+    line: t("Two random Skylanders each"),
+    offered: (name) => t("{name} wants a duel. Two random Skylanders each, best of three.", { name }),
+  },
+  {
+    format: "one-of-three",
+    line: t("Pick one of three before each match"),
+    offered: (name) => t("{name} wants a duel. Pick one of three before each match, best of three.", { name }),
+  },
 ];
 
 /// Where the game keeps its fights or races, and what makes one fair. From
@@ -26,27 +35,31 @@ export const FORMATS: { format: Duel["format"]; line: string }[] = [
 /// 360) have racing on the main menu too, and Activision's "Skylanders
 /// Imaginators Racing FAQ" has the split screen on every console.
 const PLACE: Record<Duel["game"], string> = {
-  spyro: "In the game, choose Battle Mode, then Arena Rumble. Turn Restore Health on and Fair Fight off.",
-  giants: "In the game, choose Battle Mode, then Arena Rumble. Turn Restore Health on and Fair Fight off.",
-  swapforce: "In the game, choose Arena Modes, then Battle Arena. Leave Fair Fight off.",
-  superchargers: "In the game, choose Racing, then Split Screen and Single Race.",
-  imaginators: "In the game, choose Racing from the main menu, then a single race on a split screen.",
+  spyro: t("In the game, choose Battle Mode, then Arena Rumble. Turn Restore Health on and Fair Fight off."),
+  giants: t("In the game, choose Battle Mode, then Arena Rumble. Turn Restore Health on and Fair Fight off."),
+  swapforce: t("In the game, choose Arena Modes, then Battle Arena. Leave Fair Fight off."),
+  superchargers: t("In the game, choose Racing, then Split Screen and Single Race."),
+  imaginators: t("In the game, choose Racing from the main menu, then a single race on a split screen."),
 };
 
 /// The two latest games have races between players and no fights.
 const races = (duel: Duel) => duel.game === "superchargers" || duel.game === "imaginators";
 
-const WHERE = { land: "on land", sea: "on the sea", sky: "in the sky" };
+const DRIVE = {
+  land: (vehicle: string) => t("You both drive {vehicle}, on land.", { vehicle }),
+  sea: (vehicle: string) => t("You both drive {vehicle}, on the sea.", { vehicle }),
+  sky: (vehicle: string) => t("You both drive {vehicle}, in the sky.", { vehicle }),
+};
 
 /// What this player has to do now, or null while it is the other's turn.
 /// `other` is the other player's name.
 export function asked(duel: Duel, other: string): string | null {
   const { me } = duel;
   const theirs = duel.answers[1 - me];
-  if (duel.stage === "banning" && !duel.banned[me]) return me === 1 ? `${other} wants a duel.` : "Ban an element for the duel.";
-  if (duel.stage === "picking" && !duel.picked[me]) return races(duel) ? "Choose who drives next." : "Choose who fights next.";
-  if (duel.stage === "placing" && me === 0 && !duel.placing) return "Put the Skylanders on when the game asks for them.";
-  if (duel.stage === "fighting" && theirs !== null && duel.answers[me] === null) return `${other} ${theirs === "won" ? "says they won" : "says it was a draw"}. Is that right?`;
+  if (duel.stage === "banning" && !duel.banned[me]) return me === 1 ? t("{other} wants a duel.", { other }) : t("Ban an element for the duel.");
+  if (duel.stage === "picking" && !duel.picked[me]) return races(duel) ? t("Choose who drives next.") : t("Choose who fights next.");
+  if (duel.stage === "placing" && me === 0 && !duel.placing) return t("Put the Skylanders on when the game asks for them.");
+  if (duel.stage === "fighting" && theirs !== null && duel.answers[me] === null) return theirs === "won" ? t("{other} says they won. Is that right?", { other }) : t("{other} says it was a draw. Is that right?", { other });
   return null;
 }
 
@@ -58,15 +71,16 @@ export function duelSays(was: Duel | null, now: Duel | null, other: string, open
   const ask = asked(now, other);
   if (ask) return { text: `${ask} ${open}`, stays: true };
   if (was === now || !was) return null;
-  if (now.stage === "over" && was.stage !== "over") return { text: `${endWords(now, other)}.`, stays: false };
+  if (now.stage === "over" && was.stage !== "over") return { text: endWords(now, other), stays: false };
   if (now.stage === "fighting") {
-    if (was.stage !== "fighting") return { text: races(now) ? "Race. Whoever finishes behind the other says so in the menu." : "Fight. Whoever loses says so in the menu.", stays: false };
-    if (now.asked > was.asked) return { text: `You don't agree on who won. Answer again. ${open}`, stays: false };
+    if (was.stage !== "fighting") return { text: races(now) ? t("Race. Whoever finishes behind the other says so in the menu.") : t("Fight. Whoever loses says so in the menu."), stays: false };
+    if (now.asked > was.asked) return { text: `${t("You don't agree on who won. Answer again.")} ${open}`, stays: false };
   }
   if (now.played.length > was.played.length) {
-    return { text: `${now.played[now.played.length - 1].winner === now.me ? "You" : other} won match ${now.played.length}.`, stays: false };
+    const n = now.played.length;
+    return { text: now.played[n - 1].winner === now.me ? t("You won match {n}.", { n }) : t("{other} won match {n}.", { other, n }), stays: false };
   }
-  if (now.startedOver && !was.startedOver) return { text: `Match ${now.round} starts over.`, stays: false };
+  if (now.startedOver && !was.startedOver) return { text: t("Match {n} starts over.", { n: now.round }), stays: false };
   return null;
 }
 
@@ -78,15 +92,15 @@ function score(duel: Duel): string {
 function endWords(duel: Duel, other: string): string {
   switch (duel.end) {
     case "won":
-      return duel.who === duel.me ? `You won ${score(duel)}` : `${other} won. It was ${score(duel)}`;
+      return duel.who === duel.me ? t("You won {score}.", { score: score(duel) }) : t("{other} won. It was {score}.", { other, score: score(duel) });
     case "left":
-      return duel.who === duel.me ? "You left the duel" : duel.hands === null ? `${other} said not now` : `${other} left. The score was ${score(duel)}`;
+      return duel.who === duel.me ? t("You left the duel.") : duel.hands === null ? t("{other} said not now.", { other }) : t("{other} left. The score was {score}.", { other, score: score(duel) });
     case "broken":
-      return "The roll didn't add up, so this duel doesn't count";
+      return t("The roll didn't add up, so this duel doesn't count.");
     case "lost":
-      return "No answer came in time, so the duel is over";
+      return t("No answer came in time, so the duel is over.");
     default:
-      return `Nobody won. The score was ${score(duel)}`;
+      return t("Nobody won. The score was {score}.", { score: score(duel) });
   }
 }
 
@@ -123,7 +137,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
   let now = first;
   let at = 0;
   let right = false;
-  let said = "";
+  let problem = "";
   let sure = false;
   let busy = false;
   let choices: Choice[] = [];
@@ -132,8 +146,8 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
   const box = node("div", "duel");
 
   const press = (what: DuelPress) => () => does.press(what);
-  const leave = (words: string): Choice => ({
-    words: sure ? `Sure? ${words}` : words,
+  const leave = (words = t("End the duel")): Choice => ({
+    words: sure ? t("Sure? End the duel") : words,
     run() {
       if (sure) return does.press("leave").then(does.close);
       sure = true;
@@ -143,19 +157,24 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
 
   function question(): { line: string; more?: string; choices: Choice[] } {
     const { me } = now;
-    const waits = `${other} is choosing.`;
-    const end = leave("End the duel");
+    const waits = t("{other} is choosing.", { other });
+    const end = leave();
     switch (now.stage) {
       case "banning": {
-        const offer = me === 1 ? `${other} wants a duel. ${FORMATS.find(({ format }) => format === now.format)?.line}, best of three. ` : "";
+        const offer = me === 1 ? `${FORMATS.find(({ format }) => format === now.format)?.offered(other) ?? ""} ` : "";
         if (now.banned[me]) return { line: waits, choices: [end] };
         return {
-          line: `${offer}Ban an element, and nobody gets a Skylander from it.`,
-          more: `Omoio lends you both the Skylanders, fully upgraded${races(now) ? ", and one vehicle you share" : ""}. They are gone after the duel, and your own aren't used.` + (me === 0 ? " The game may still count them in your collection." : ""),
+          line: offer + t("Ban an element, and nobody gets a Skylander from it."),
+          more: [
+            races(now)
+              ? t("Omoio lends you both the Skylanders, fully upgraded, and one vehicle you share. They are gone after the duel, and your own aren't used.")
+              : t("Omoio lends you both the Skylanders, fully upgraded. They are gone after the duel, and your own aren't used."),
+            me === 0 ? t("The game may still count them in your collection.") : "",
+          ].join(" ").trim(),
           choices: [
-            { words: "No ban", run: press({ ban: 0 }), first: true },
+            { words: t("No ban"), run: press({ ban: 0 }), first: true },
             ...BANNED.map(([element, words], index) => ({ words, element, run: press({ ban: index + 1 }) })),
-            me === 1 ? { words: "Not now", run: () => does.press("leave").then(does.close) } : end,
+            me === 1 ? { words: t("Not now"), run: () => does.press("leave").then(does.close) } : end,
           ],
         };
       }
@@ -163,7 +182,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
         if (now.picked[me]) return { line: waits, choices: [end] };
         const cards = now.hands?.[me] ?? [];
         return {
-          line: now.format === "two-random" && now.round === 1 ? (races(now) ? "Who drives first?" : "Who fights first?") : `Match ${now.round}. Pick one.`,
+          line: now.format === "two-random" && now.round === 1 ? (races(now) ? t("Who drives first?") : t("Who fights first?")) : t("Match {n}. Pick one.", { n: now.round }),
           choices: [
             ...cards.map((card, index) => ({ words: card.name, card, run: press({ pick: { card: index, path: right ? "right" : "left" } }) })),
             // The upgrades are for fights on foot.
@@ -171,7 +190,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
               ? []
               : [
                   {
-                    words: `Upgrades: ${right ? "right" : "left"} path`,
+                    words: right ? t("Upgrades: right path") : t("Upgrades: left path"),
                     run() {
                       right = !right;
                       draw();
@@ -184,43 +203,52 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
       }
       case "placing": {
         const race = races(now);
-        const champion = race || now.game === "spyro" ? "your Skylanders" : "a champion";
-        if (now.placing) return { line: "Putting the Skylanders on.", choices: [] };
-        if (me === 1) return { line: `${other} puts the Skylanders on when the game asks for them.`, choices: [end] };
+        if (now.placing) return { line: t("Putting the Skylanders on."), choices: [] };
+        if (me === 1) return { line: t("{other} puts the Skylanders on when the game asks for them.", { other }), choices: [end] };
         return {
           line: PLACE[now.game],
-          more: `When the game asks for ${champion}, open this menu again and put them on. ${race ? "Yours and the vehicle go" : "Yours goes"} first, then ${other}'s. Anything else comes off the portal. If the game asks for a Skylander from before, go to its main menu and start the ${race ? "race" : "fight"} again.${now.played.length > 0 ? ` Whoever lost the last match chooses the ${race ? "track" : "arena"}.` : ""}`,
+          more: [
+            race
+              ? t("When the game asks for your Skylanders, open this menu again and put them on. Yours and the vehicle go first, then {name}'s. Anything else comes off the portal.", { name: other })
+              : now.game === "spyro"
+                ? t("When the game asks for your Skylanders, open this menu again and put them on. Yours goes first, then {name}'s. Anything else comes off the portal.", { name: other })
+                : t("When the game asks for a champion, open this menu again and put them on. Yours goes first, then {name}'s. Anything else comes off the portal.", { name: other }),
+            race
+              ? t("If the game asks for a Skylander from before, go to its main menu and start the race again.")
+              : t("If the game asks for a Skylander from before, go to its main menu and start the fight again."),
+            now.played.length === 0 ? "" : race ? t("Whoever lost the last match chooses the track.") : t("Whoever lost the last match chooses the arena."),
+          ].join(" ").trim(),
           choices: [
-            { words: "Put them on", run: () => does.putOn?.(), first: true },
-            { words: "Back to the game", run: does.play },
+            { words: t("Put them on"), run: () => does.putOn?.(), first: true },
+            { words: t("Back to the game"), run: does.play },
             end,
           ],
         };
       }
       case "fighting": {
         const theirs = now.answers[1 - me];
-        if (now.answers[me] !== null) return { line: `You have answered. ${other} hasn't yet.`, choices: [end] };
-        const asks = theirs === "won" ? `${other} says they won. Is that right?` : theirs === "draw" ? `${other} says it was a draw. Is that right?` : "";
+        if (now.answers[me] !== null) return { line: t("You have answered. {other} hasn't yet.", { other }), choices: [end] };
+        const asks = theirs === "won" ? t("{other} says they won. Is that right?", { other }) : theirs === "draw" ? t("{other} says it was a draw. Is that right?", { other }) : "";
         // After a second time the match starts over, and there is nothing to
         // answer again. A race may have computer drivers in it, ahead of both.
-        const lost = races(now) ? "Whoever finished behind the other lost, and says so." : "Whoever lost says so.";
-        const line = asks || (now.asked === 1 ? "You don't agree. Talk it over, then answer again." : `Who won? ${lost}`);
-        const back: Choice = { words: "Back to the game", run: does.play };
-        const again: Choice[] = me === 0 ? [{ words: now.placing ? "Putting them on" : "Put them on again", run: () => does.putOn?.() }] : [];
+        const who = races(now) ? t("Who won? Whoever finished behind the other lost, and says so.") : t("Who won? Whoever lost says so.");
+        const line = asks || (now.asked === 1 ? t("You don't agree. Talk it over, then answer again.") : who);
+        const back: Choice = { words: t("Back to the game"), run: does.play };
+        const again: Choice[] = me === 0 ? [{ words: now.placing ? t("Putting them on") : t("Put them on again"), run: () => does.putOn?.() }] : [];
         return {
           line,
-          more: "The lent Skylanders come off after 15 minutes without an answer.",
-          choices: [...(asks ? [] : [back]), { words: "I lost", run: press({ answer: "lost" }) }, { words: "I won", run: press({ answer: "won" }) }, { words: "It was a draw", run: press({ answer: "draw" }) }, ...(asks ? [back] : []), ...again, end],
+          more: t("The lent Skylanders come off after 15 minutes without an answer."),
+          choices: [...(asks ? [] : [back]), { words: t("I lost"), run: press({ answer: "lost" }) }, { words: t("I won"), run: press({ answer: "won" }) }, { words: t("It was a draw"), run: press({ answer: "draw" }) }, ...(asks ? [back] : []), ...again, end],
         };
       }
       case "over": {
-        const close: Choice = { words: "Close", run: () => does.press("leave").then(does.close) };
+        const close: Choice = { words: t("Close"), run: () => does.press("leave").then(does.close) };
         const may = (now.end === "won" || now.end === "no-winner") && !now.left[1 - me];
-        const asked = now.rematch[1 - me] ? `${other} wants a rematch.` : now.left[1 - me] && now.end !== "left" ? `${other} has left the duel.` : "";
+        const asked = now.rematch[1 - me] ? t("{other} wants a rematch.", { other }) : now.left[1 - me] && now.end !== "left" ? t("{other} has left the duel.", { other }) : "";
         return {
-          line: `${endWords(now, other)}.`,
-          more: now.rematch[me] ? `Waiting for ${other}.` : asked,
-          choices: may && !now.rematch[me] ? [{ words: "Rematch", run: press("rematch") }, close] : [close],
+          line: endWords(now, other),
+          more: now.rematch[me] ? t("Waiting for {other}.", { other }) : asked,
+          choices: may && !now.rematch[me] ? [{ words: t("Rematch"), run: press("rematch") }, close] : [close],
         };
       }
     }
@@ -241,7 +269,7 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
     for (const who of [now.me, 1 - now.me]) {
       const side = node("div", "duel-side");
       const wins = now.played.filter((match) => match.winner === who).length;
-      side.append(node("b", "duel-name", who === now.me ? "You" : other), node("span", "duel-wins", `${wins} won`));
+      side.append(node("b", "duel-name", who === now.me ? t("You") : other), node("span", "duel-wins", plural(wins, "1 won", "{n} won")));
       const row = node("div", "duel-row");
       for (const card of now.hands[who]) {
         const each = node("div", `duel-card${now.fighters[who]?.id === card.id ? " fights" : ""}`);
@@ -274,11 +302,11 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
     const parts: HTMLElement[] = [words];
     if (more) parts.push(node("p", "duel-more", more));
     const bans = (now.bans ?? []).flatMap((ban) => (ban ? [ELEMENT_NAMES.get(ban)] : []));
-    if (bans.length > 0 && now.stage !== "over") parts.push(node("p", "duel-more", `Banned: ${[...new Set(bans)].join(" and ")}.`));
-    if (now.vehicle && now.stage !== "over") parts.push(node("p", "duel-more", `You both drive ${now.vehicle.name}, ${WHERE[now.vehicle.terrain]}.`));
-    const problem = said || now.said;
-    if (problem) {
-      const alert = node("p", "duel-said", problem);
+    if (bans.length > 0 && now.stage !== "over") parts.push(node("p", "duel-more", t("Banned: {elements}.", { elements: list([...new Set(bans)] as string[]) })));
+    if (now.vehicle && now.stage !== "over") parts.push(node("p", "duel-more", DRIVE[now.vehicle.terrain](now.vehicle.name)));
+    const wrong = problem || said(now.said ?? "");
+    if (wrong) {
+      const alert = node("p", "duel-said", wrong);
       alert.setAttribute("role", "alert");
       parts.push(alert);
     }
@@ -306,17 +334,17 @@ export function duelPage(first: Duel, other: string, does: Does): DuelPage {
     row.querySelector<HTMLElement>(".sel")?.focus({ preventScroll: true });
   }
 
-  const timeWords = () => (now.secondsLeft === null ? "" : `${now.secondsLeft} s left to choose`);
+  const timeWords = () => (now.secondsLeft === null ? "" : t("{secondsLeft} s left to choose", { secondsLeft: now.secondsLeft }));
 
   function run() {
     const choice = choices[at];
     if (!choice || busy) return;
-    said = "";
+    problem = "";
     const going = choice.run();
     if (!going) return;
     busy = true;
     going
-      .catch((why) => (said = typeof why === "string" ? why : "That didn't work. Try again."))
+      .catch((why) => (problem = typeof why === "string" ? why : t("That didn't work. Try again.")))
       .finally(() => {
         busy = false;
         draw();

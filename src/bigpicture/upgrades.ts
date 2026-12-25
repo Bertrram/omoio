@@ -1,6 +1,7 @@
 import type { UsedSkylander } from "../api";
 import { findUpgrades, upgradeLanded, upgradesPage, type Found } from "../components/upgrades";
 import { h, type Kit, type Screen } from "./kit";
+import { t } from "../language";
 
 /// A Skylander's upgrades across the screen, opened from its own page and
 /// used with the pad.
@@ -18,7 +19,7 @@ export function upgradesScreen(kit: Kit, figure: UsedSkylander): Screen {
     draw() {
       const page = h("div", "bp-screen bp-scroll bp-listpage");
       if (found) page.append(upgradesPage(found, find, true));
-      else page.append(h("div", "bp-quiet", "Reading…"));
+      else page.append(h("div", "bp-quiet", t("Reading…")));
       return page;
     },
     landed: upgradeLanded,

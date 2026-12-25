@@ -2,6 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { getSettings, portalButton, setToyGuideSeen, type Toy } from "../api";
 import { pressName } from "./padNames";
 import { openSheet } from "./sheet";
+import { t } from "../language";
 
 /// What a player needs to know before their first game of each toy, shown
 /// once as they press Play and again from the game's page. It comes before
@@ -10,7 +11,7 @@ import { openSheet } from "./sheet";
 
 const VIDEO = "https://www.youtube.com/watch?v=hGOlxon-QVM";
 
-const TAKE_OFF = "To take it off, go back to it in the menu. The line at the bottom says which button takes it off.";
+const TAKE_OFF = t("To take it off, go back to it in the menu. The line at the bottom says which button takes it off.");
 
 export interface ToyGuide {
   title: string;
@@ -18,35 +19,33 @@ export interface ToyGuide {
 }
 
 function guideFor(toy: Toy, button: string): ToyGuide {
-  const opens = (menu: string) =>
-    `Press ${button} on the controller, or Insert or Tab on the keyboard, to open the ${menu} over the game. The same closes it.`;
   switch (toy) {
     case "skylanders":
       return {
-        title: "You don't need the toys to play",
+        title: t("You don't need the toys to play"),
         steps: [
-          opens("portal menu"),
-          "Pick a character and it goes on the portal, with its progress saved. In a game mode, the menu shows the ones drawn for you.",
+          t("Press {button} on the controller, or Insert or Tab on the keyboard, to open the portal menu over the game. The same closes it.", { button }),
+          t("Pick a character and it goes on the portal, with its progress saved. In a game mode, the menu shows the ones drawn for you."),
           TAKE_OFF,
-          "For two players, have both controllers in before you press Play, then put a second figure on.",
+          t("For two players, have both controllers in before you press Play, then put a second figure on."),
         ],
       };
     case "infinity":
       return {
-        title: "You don't need the toys to play",
+        title: t("You don't need the toys to play"),
         steps: [
-          opens("base menu"),
-          "Pick a character, a play set or a power disc and it goes on the base, with its progress saved.",
+          t("Press {button} on the controller, or Insert or Tab on the keyboard, to open the base menu over the game. The same closes it.", { button }),
+          t("Pick a character, a play set or a power disc and it goes on the base, with its progress saved."),
           TAKE_OFF,
         ],
       };
     case "toypad":
       return {
-        title: "You don't need the toys to play",
+        title: t("You don't need the toys to play"),
         steps: [
-          opens("Toy Pad menu"),
-          "Pick a minifigure and the place it goes on. When the game asks, move it to another place from the same menu.",
-          "For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game.",
+          t("Press {button} on the controller, or Insert or Tab on the keyboard, to open the Toy Pad menu over the game. The same closes it.", { button }),
+          t("Pick a minifigure and the place it goes on. When the game asks, move it to another place from the same menu."),
+          t("For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game."),
           TAKE_OFF,
         ],
       };
@@ -118,13 +117,13 @@ export async function openToyGuide(toy: Toy, play?: () => void): Promise<void> {
   if (toy === "skylanders") {
     const watch = document.createElement("button");
     watch.className = "btn ghost";
-    watch.textContent = "Watch the guide";
+    watch.textContent = t("Watch the guide");
     watch.onclick = () => void openUrl(VIDEO);
     actions.append(watch);
   }
   const done = document.createElement("button");
   done.className = "btn solid";
-  done.textContent = play ? "Play" : "Done";
+  done.textContent = play ? t("Play") : t("Done");
   done.onclick = () => {
     close();
     toyGuideRead(toy);

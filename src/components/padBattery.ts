@@ -1,6 +1,7 @@
 import { padBatteries } from "../api";
 import { batteriesInBigPicture } from "../bigpicture/bigPicture";
 import { store } from "../state";
+import { t } from "../language";
 
 const LOOK_EVERY_MS = 60_000;
 
@@ -11,7 +12,7 @@ async function look(): Promise<void> {
   const { playing, suspended, bigPicture, notice } = store.get();
   if ((playing && !suspended) || (!bigPicture && notice)) return;
   const { low, news } = await padBatteries();
-  const words = news.map((name) => `${name} is low on battery.`).join(" ");
+  const words = news.map((name) => t("{name} is low on battery.", { name })).join(" ");
   if (store.get().bigPicture) batteriesInBigPicture(low, words);
   else if (words) store.setNotice(words);
 }

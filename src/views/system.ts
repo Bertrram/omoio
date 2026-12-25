@@ -1,6 +1,7 @@
 import { getHardwareInfo, getSettings, type HardwareInfo } from "../api";
 import { row, section, value } from "../components/settingRow";
 import type { View } from "./view";
+import { t } from "../language";
 
 function bytesToGB(bytes: number): number {
   return Math.round(bytes / 1024 ** 3);
@@ -14,22 +15,25 @@ function fact(label: string, what: string, detail = ""): HTMLElement {
 
 function hardware({ cpu, gpu, memory, display }: HardwareInfo): HTMLElement {
   return section(
-    "Hardware",
+    t("Hardware"),
     fact(
-      "Processor",
+      t("Processor"),
       cpu.brand,
-      cpu.physical_cores ? `${cpu.physical_cores} ${cpu.physical_cores === 1 ? "core" : "cores"} / ${cpu.logical_cores} threads` : `${cpu.logical_cores} threads`
+      cpu.physical_cores ? (cpu.physical_cores === 1
+            ? t("1 core / {threads} threads", { threads: cpu.logical_cores })
+            : t("{cores} cores / {threads} threads", { cores: cpu.physical_cores, threads: cpu.logical_cores }))
+        : t("{threads} threads", { threads: cpu.logical_cores })
     ),
     fact(
-      "Graphics card",
-      gpu?.name ?? "Not detected",
-      gpu ? `${bytesToGB(gpu.dedicated_memory_bytes)} GB` : ""
+      t("Graphics card"),
+      gpu?.name ?? t("Not detected"),
+      gpu ? t("{n} GB", { n: bytesToGB(gpu.dedicated_memory_bytes) }) : ""
     ),
-    fact("Memory", "", `${bytesToGB(memory.total_bytes)} GB`),
+    fact(t("Memory"), "", t("{n} GB", { n: bytesToGB(memory.total_bytes) })),
     fact(
-      "Display",
-      display ? `${display.width} × ${display.height}` : "Not detected",
-      display ? `${display.refresh_hz} Hz` : ""
+      t("Display"),
+      display ? t("{width} × {height}", { width: display.width, height: display.height }) : t("Not detected"),
+      display ? t("{refresh_hz} Hz", { refresh_hz: display.refresh_hz }) : ""
     )
   );
 }
@@ -38,13 +42,13 @@ function hardware({ cpu, gpu, memory, display }: HardwareInfo): HTMLElement {
 /// having happened behind the user's back.
 function picture(scale: number | null): HTMLElement {
   return section(
-    "Picture",
+    t("Picture"),
     fact(
-      "PS3 games",
+      t("PS3 games"),
       scale
-        ? `Drawn at ${scale}% of the PS3's 1280×720, to suit this display and graphics card.`
-        : "Set the first time a game starts, to suit this display and graphics card.",
-      scale ? `${scale}%` : "Not set yet"
+        ? t("Drawn at {scale}% of the PS3's 1280×720, to suit this display and graphics card.", { scale })
+        : t("Set the first time a game starts, to suit this display and graphics card."),
+      scale ? t("{scale}%", { scale }) : t("Not set yet")
     )
   );
 }
@@ -54,5 +58,5 @@ export async function renderSystem(): Promise<View> {
   const content = document.createElement("div");
   content.className = "hw";
   content.append(hardware(hw), picture(settings.tuned_scale));
-  return { title: "This computer", subtitle: "", content };
+  return { title: t("This computer"), subtitle: "", content };
 }

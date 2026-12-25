@@ -14,6 +14,7 @@ import {
   type Callout,
 } from "../components/padStage";
 import { h, listPage, navButton, row, type Choice, type Kit, type Screen } from "./kit";
+import { t } from "../language";
 
 function problem(err: unknown, fallback: string): string {
   return typeof err === "string" ? err : fallback;
@@ -51,7 +52,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
     const family = player.pad.family;
     const buttons = { ...player.buttons };
     const input = player.connected
-      ? await kit.record("Press a button", `On ${player.pad.name}, for ${meaning(known, place)}.`, player.pad.device)
+      ? await kit.record(t("Press a button"), t("On {name}, for {meaning}.", { name: player.pad.name, meaning: meaning(known, place) }), player.pad.device)
       : await kit.pick(
           meaning(known, place),
           known.inputs.map((each): Choice => ({ value: each, label: nameOf(family, each) })),
@@ -64,7 +65,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       // The players may have been read again meanwhile (`padsChanged`).
       view.players[at].buttons = buttons;
     } catch (err) {
-      kit.say(problem(err, "Couldn't save the controller settings."));
+      kit.say(problem(err, t("Couldn't save the controller settings.")));
     }
   }
 
@@ -77,7 +78,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       screen.left = undefined;
       kit.redraw(screen);
     },
-    tabName: () => "Player",
+    tabName: () => t("Player"),
     /// Read again under what is on show, which stays until it has been.
     padsChanged() {
       if (!view) return;
@@ -93,7 +94,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       const page = h("div", "bp-screen bp-scroll bp-padpage");
       const head = h("div", "bp-padpage-head");
       const titles = h("div");
-      titles.append(h("div", "bp-listpage-over", "Controllers"), h("h1", "bp-page-title", `Player ${shown + 1}`));
+      titles.append(h("div", "bp-listpage-over", t("Controllers")), h("h1", "bp-page-title", t("Player {shown}", { shown: shown + 1 })));
       head.append(titles);
       page.append(head);
       if (!view) {
@@ -104,10 +105,10 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
               view = found;
               layout = keys;
             })
-            .catch((err) => kit.say(problem(err, "Couldn't read the controller settings.")))
+            .catch((err) => kit.say(problem(err, t("Couldn't read the controller settings."))))
             .finally(() => kit.redraw(screen));
         }
-        page.append(h("div", "bp-quiet", "Reading…"));
+        page.append(h("div", "bp-quiet", t("Reading…")));
         return page;
       }
       const known = view;
@@ -122,7 +123,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       known.players.forEach((each, at) => {
         const tab = h("button", `bp-tab${at === shown ? " on" : ""}`);
         tab.tabIndex = -1;
-        tab.append(h("span", `bp-pad-dot${each.connected ? " on" : ""}`), `Player ${at + 1}`);
+        tab.append(h("span", `bp-pad-dot${each.connected ? " on" : ""}`), t("Player {n}", { n: at + 1 }));
         tab.onclick = () => {
           shown = at;
           screen.left = undefined;
@@ -137,21 +138,21 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       const which = navButton("bp-btn", "pad:which", async () => {
         const choices = known.pads.map((pad): Choice => {
           const isIn = known.connected.some((c) => c.device === pad.device);
-          return { value: pad.device, label: isIn ? `${pad.name} (plugged in)` : pad.name };
+          return { value: pad.device, label: isIn ? t("{name} (plugged in)", { name: pad.name }) : pad.name };
         });
-        const picked = await kit.pick(`Pad for player ${shown + 1}`, choices, player.pad.device);
+        const picked = await kit.pick(t("Pad for player {shown}", { shown: shown + 1 }), choices, player.pad.device);
         const pad = known.pads.find((each) => each.device === picked);
         if (!pad || pad.device === player.pad.device) return;
         try {
           await saveController("", shown + 1, pad, buttons);
           view = await controllerView("");
         } catch (err) {
-          kit.say(problem(err, "Couldn't save the controller settings."));
+          kit.say(problem(err, t("Couldn't save the controller settings.")));
         }
         kit.redraw(screen);
       });
-      which.dataset.hint = "Change";
-      const plugged = without() ? "" : ` · ${player.connected ? "Plugged in" : "Not plugged in"}`;
+      which.dataset.hint = t("Change");
+      const plugged = without() ? "" : ` · ${player.connected ? t("Plugged in") : t("Not plugged in")}`;
       which.append(h("span", `bp-pad-dot${player.connected ? " on" : ""}`), player.pad.name + plugged);
       bar.append(which);
       if (without()) {
@@ -159,7 +160,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
           h(
             "p",
             "bp-list-note bp-padpage-note",
-            `Player ${shown + 1} has no controller, so games see no one there. Pick a pad here to give them one.`
+            t("Player {shown} has no controller, so games see no one there. Pick a pad here to give them one.", { shown: shown + 1 })
           )
         );
         page.append(bar);
@@ -172,9 +173,9 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
       if (Object.entries(buttons).some(([place, input]) => place !== input)) {
         const reset = navButton("bp-btn", "pad:reset", () =>
           kit.ask({
-            title: "Reset this player's buttons?",
-            text: `Every button on ${player.pad.name} goes back to doing what is printed on it.`,
-            confirm: "Reset",
+            title: t("Reset this player's buttons?"),
+            text: t("Every button on {name} goes back to doing what is printed on it.", { name: player.pad.name }),
+            confirm: t("Reset"),
             run: async () => {
               const at = shown;
               const plain = Object.fromEntries(Object.keys(buttons).map((place) => [place, place]));
@@ -182,13 +183,13 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
                 await saveController("", at + 1, player.pad, plain);
                 (view ?? known).players[at].buttons = plain;
               } catch (err) {
-                kit.say(problem(err, "Couldn't save the controller settings."));
+                kit.say(problem(err, t("Couldn't save the controller settings.")));
               }
               kit.redraw(screen);
             },
           })
         );
-        reset.textContent = "Reset buttons";
+        reset.textContent = t("Reset buttons");
         bar.append(reset);
       }
       // Up here rather than under the drawing: on a small screen that is out
@@ -198,8 +199,8 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
           "p",
           "bp-list-note bp-padpage-note",
           player.connected
-            ? `Press anything on ${player.pad.name} and it lights up. Pick a label to give it another button.`
-            : `${player.pad.name} isn't plugged in. Labels choose from a list until it is.`
+            ? t("Press anything on {name} and it lights up. Pick a label to give it another button.", { name: player.pad.name })
+            : t("{name} isn't plugged in. Labels choose from a list until it is.", { name: player.pad.name })
         )
       );
       page.append(bar);
@@ -210,7 +211,7 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
           await change(key);
           kit.redraw(screen);
         });
-        line.dataset.hint = "Change";
+        line.dataset.hint = t("Change");
         line.dataset.part = partOf(buttons[key]);
         line.dataset.place = key;
         line.innerHTML = `<span class="cap">${capFace(family, buttons[key])}</span>`;
@@ -227,11 +228,11 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         const line = navButton("pad-group", `group:${group.key}`, () =>
           kit.open(directionsScreen(kit, () => view ?? known, shown, group, change))
         );
-        line.dataset.hint = "Open";
+        line.dataset.hint = t("Open");
         line.dataset.part = group.key;
         line.innerHTML = `<span class="cap">${capFace(family, group.key === "Dpad" ? "Dpad" : buttons[group.key])}</span>`;
         const words = h("span", "pad-words");
-        words.append(h("span", "pad-word", group.title), h("span", "pad-console", "Directions"));
+        words.append(h("span", "pad-word", group.title), h("span", "pad-console", t("Directions")));
         line.append(words);
         callouts.push({ key: group.key, at: group.key, side: group.side, rows: [line] });
       }
@@ -271,7 +272,7 @@ function keyList(known: ControllerView, index: number, layout: KeyLayout): HTMLE
     h(
       "p",
       "bp-list-note bp-padpage-note",
-      `Player ${index + 1} plays on the keyboard and mouse. Their keys are changed outside Big Picture, in Settings, under Controllers.`
+      t("Player {index} plays on the keyboard and mouse. Their keys are changed outside Big Picture, in Settings, under Controllers.", { index: index + 1 })
     )
   );
   for (const group of KEY_GROUPS) {
@@ -283,7 +284,7 @@ function keyList(known: ControllerView, index: number, layout: KeyLayout): HTMLE
         .join(", ");
       const label = DIRECTION[place] ? nameOf("keyboard", place) : on;
       const keys = keyNames(player.buttons[place] ?? "", layout);
-      list.append(row(`key:${place}`, label, keys.length > 0 ? keys.join(" or ") : "Nothing"));
+      list.append(row(`key:${place}`, label, keys.length > 0 ? keys.join(" or ") : t("Nothing")));
     }
   }
   return list;
@@ -303,7 +304,7 @@ function directionsScreen(
     section: "settings",
     first: () => `dir:${group.places[0]}`,
     draw() {
-      const { page, list } = listPage(`Player ${index + 1}`, group.title);
+      const { page, list } = listPage(t("Player {index}", { index: index + 1 }), group.title);
       const known = latest();
       const player = known.players[index];
       for (const place of group.places) {
@@ -321,7 +322,7 @@ function directionsScreen(
           await change(place);
           kit.redraw(screen);
         });
-        line.dataset.hint = "Change";
+        line.dataset.hint = t("Change");
         list.append(line);
       }
       return page;

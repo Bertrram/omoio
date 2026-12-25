@@ -30,6 +30,7 @@ import { helpFor, importHelp, onlyConsole } from "./importHelp";
 import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
 import { fileSize } from "../sizeText";
+import { number, plural, said, t } from "../language";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
@@ -65,12 +66,12 @@ export function importing(): boolean {
 }
 
 function formatGB(bytes: number): string {
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  return t("{n} GB", { n: number(bytes / 1024 ** 3, 1) });
 }
 
 /// Room there is, rounded down, where `gigabytes` rounds up what is needed.
 function wholeGB(bytes: number): string {
-  return `${Math.floor(bytes / 1024 ** 3)} GB`;
+  return t("{floor} GB", { floor: Math.floor(bytes / 1024 ** 3) });
 }
 
 export function openImportSheet(): void {
@@ -87,7 +88,7 @@ export function importDropped(paths: string[]): void {
 }
 
 function sheet(dropped?: string[]): void {
-  const { sheet, close: takeAway } = openSheet("Import a game", close, "import");
+  const { sheet, close: takeAway } = openSheet(t("Import a game"), close, "import");
 
   /// What was in the library before, which tells what came in.
   const before = new Set((store.get().games ?? []).map((game) => game.title_id));
@@ -114,11 +115,11 @@ function sheet(dropped?: string[]): void {
     const game = await firstToOffer(came);
     if (!game) return close();
     sheet.innerHTML = `
-      <div class="sheet-h">Get the figures' own pictures?</div>
-      <div class="sheet-p">Omoio reads them from your copy of <span class="offered-game"></span>. It downloads a small reader first. Without them the menu shows Omoio's own drawings.</div>
+      <div class="sheet-h">${t("Get the figures' own pictures?")}</div>
+      <div class="sheet-p">${t("Omoio reads them from your copy of")} <span class="offered-game"></span>${t(". It downloads a small reader first. Without them the menu shows Omoio's own drawings.")}</div>
       <div class="sheet-actions">
-        <button class="btn ghost" id="pictures-no">Not now</button>
-        <button class="btn solid" id="pictures-yes">Get pictures</button>
+        <button class="btn ghost" id="pictures-no">${t("Not now")}</button>
+        <button class="btn solid" id="pictures-yes">${t("Get pictures")}</button>
       </div>
     `;
     sheet.querySelector<HTMLElement>(".offered-game")!.textContent = game.title;
@@ -142,15 +143,15 @@ function sheet(dropped?: string[]): void {
   function showChoices(note?: string) {
     busy = false;
     sheet.innerHTML = `
-      <div class="sheet-h">Import a game</div>
-      ${note ? `<div class="notice" id="import-note"></div>` : `<div class="sheet-p">Pick a console to see what it takes, or choose right away. Omoio finds the console by itself.</div>`}
-      <div class="sheet-p" id="import-zip">A .zip or .7z with the game in it works for every console.</div>
+      <div class="sheet-h">${t("Import a game")}</div>
+      ${note ? `<div class="notice" id="import-note"></div>` : `<div class="sheet-p">${t("Pick a console to see what it takes, or choose right away. Omoio finds the console by itself.")}</div>`}
+      <div class="sheet-p" id="import-zip">${t("A .zip or .7z with the game in it works for every console.")}</div>
       <div class="sheet-actions">
-        <button class="btn solid" id="pick-archive"${note ? ` aria-describedby="import-note"` : ""}>Choose a file</button>
+        <button class="btn solid" id="pick-archive"${note ? ` aria-describedby="import-note"` : ""}>${t("Choose a file")}</button>
       </div>
       <div class="sheet-alt">
-        <button class="link-btn" id="pick-folder">Choose a folder</button>
-        <button class="link-btn" id="pick-scan">Scan a folder for games</button>
+        <button class="link-btn" id="pick-folder">${t("Choose a folder")}</button>
+        <button class="link-btn" id="pick-scan">${t("Scan a folder for games")}</button>
       </div>
     `;
     // It can hold a name out of the player's own files.
@@ -175,13 +176,15 @@ function sheet(dropped?: string[]): void {
         : null;
     const label =
       progress.stage === "identifying"
-        ? "Reading the game…"
+        ? t("Reading the game…")
         : progress.stage === "copying"
           ? progress.bytes > 0
-            ? `Copying… ${fileSize(progress.bytes)} of ${fileSize(progress.total)}`
-            : "Copying…"
-          : `${progress.stage === "checking" ? "Checking the files already unpacked" : "Unpacking"}… ${formatGB(progress.bytes)} of ${formatGB(progress.total)}`;
-    const title = counter ? `Importing ${counter}` : "Importing";
+            ? t("Copying… {done} of {total}", { done: fileSize(progress.bytes), total: fileSize(progress.total) })
+            : t("Copying…")
+          : progress.stage === "checking"
+              ? t("Checking the files already unpacked… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) })
+              : t("Unpacking… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) });
+    const title = counter ? t("Importing {counter}", { counter }) : t("Importing");
     showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : `${pct}%`, percent: pct }, () => void cancelImport());
   }
 
@@ -227,10 +230,10 @@ function sheet(dropped?: string[]): void {
   /// portal menu, one that may not run well, or, for Imaginators on the Wii U,
   /// only what its made figures need.
   function kicker(warnings: ImportWarning[]): string {
-    if (warnings.every((warning) => warning.portal)) return "No portal menu yet";
-    if (warnings.some((warning) => warning.rating || warning.problem)) return "May not run well";
-    if (warnings.some((warning) => warning.portal)) return "No portal menu yet";
-    return "Good to know";
+    if (warnings.every((warning) => warning.portal)) return t("No portal menu yet");
+    if (warnings.some((warning) => warning.rating || warning.problem)) return t("May not run well");
+    if (warnings.some((warning) => warning.portal)) return t("No portal menu yet");
+    return t("Good to know");
   }
 
   /// Asks before a game that may not run well, or a Skylanders game the
@@ -248,8 +251,8 @@ function sheet(dropped?: string[]): void {
       <div id="warn-said"></div>
       ${warning.better ? `<div class="warn-better"></div>` : ""}
       <div class="sheet-actions">
-        <button class="btn ghost" id="warn-cancel">Cancel</button>
-        <button class="btn solid" id="warn-import">Import anyway</button>
+        <button class="btn ghost" id="warn-cancel">${t("Cancel")}</button>
+        <button class="btn solid" id="warn-import">${t("Import anyway")}</button>
       </div>
     `;
     sheet.querySelector<HTMLElement>(".warn-kicker")!.textContent = kicker([warning]);
@@ -297,7 +300,7 @@ function sheet(dropped?: string[]): void {
       ${lines.length > 0 ? `<div class="sheet-p"></div>` : ""}
       <div class="warn-lists"></div>
       <div class="sheet-actions">
-        <button class="btn solid" id="warn-done">Done</button>
+        <button class="btn solid" id="warn-done">${t("Done")}</button>
       </div>
     `;
     sheet.querySelector<HTMLElement>(".sheet-h")!.textContent = heading;
@@ -313,7 +316,7 @@ function sheet(dropped?: string[]): void {
       all.append(...items);
       sheet.querySelector(".warn-lists")!.append(head, all);
     };
-    list("Not imported", missed.map(missedItem));
+    list(t("Not imported"), missed.map(missedItem));
     list(kicker(warnings), warnings.map(warningItem));
     const done = sheet.querySelector<HTMLButtonElement>("#warn-done")!;
     done.onclick = () => void offerPictures();
@@ -348,7 +351,7 @@ function sheet(dropped?: string[]): void {
   }
 
   async function pickFolder() {
-    const picked = await open({ directory: true, multiple: false, title: "Choose a game folder" });
+    const picked = await open({ directory: true, multiple: false, title: t("Choose a game folder") });
     if (typeof picked !== "string") return;
     await importOne(picked, "other");
   }
@@ -363,15 +366,15 @@ function sheet(dropped?: string[]): void {
     const chosen = await open({
       directory: true,
       multiple: false,
-      title: "Choose where to keep your games",
+      title: t("Choose where to keep your games"),
     });
-    if (typeof chosen !== "string") return "Nothing was imported. Omoio needs a folder to unpack games into.";
+    if (typeof chosen !== "string") return t("Nothing was imported. Omoio needs a folder to unpack games into.");
     busy = wasBusy;
     try {
       await setGamesFolder(chosen);
       return null;
     } catch (err) {
-      return typeof err === "string" ? err : "Couldn't save that folder.";
+      return typeof err === "string" ? err : t("Couldn't save that folder.");
     }
   }
 
@@ -381,11 +384,11 @@ function sheet(dropped?: string[]): void {
   function asksForGamesFolder(): Promise<boolean> {
     busy = false;
     sheet.innerHTML = `
-      <div class="sheet-h">Where should your games go?</div>
-      <div class="sheet-p">A .zip, .7z or .cia has to be unpacked before it can be played. Choose a folder with room for your games, and Omoio unpacks them there.</div>
+      <div class="sheet-h">${t("Where should your games go?")}</div>
+      <div class="sheet-p">${t("A .zip, .7z or .cia has to be unpacked before it can be played. Choose a folder with room for your games, and Omoio unpacks them there.")}</div>
       <div class="sheet-actions">
-        <button class="btn ghost" id="folder-no">Cancel</button>
-        <button class="btn solid" id="folder-yes">Choose a folder for your games</button>
+        <button class="btn ghost" id="folder-no">${t("Cancel")}</button>
+        <button class="btn solid" id="folder-yes">${t("Choose a folder for your games")}</button>
       </div>
     `;
     return new Promise((resolve) => {
@@ -404,11 +407,11 @@ function sheet(dropped?: string[]): void {
     const picked = await open({
       multiple: false,
       directory: false,
-      title: "Choose a game file",
+      title: t("Choose a game file"),
       filters: [
-        { name: "Games", extensions: ["7z", "zip", "cia", ...INSIDE_A_GAME, ...PLAYED_IN_PLACE] },
+        { name: t("Games"), extensions: ["7z", "zip", "cia", ...INSIDE_A_GAME, ...PLAYED_IN_PLACE] },
         // A file Omoio can't take gets its reason only once it is picked.
-        { name: "All files", extensions: ["*"] },
+        { name: t("All files"), extensions: ["*"] },
       ],
     });
     if (typeof picked === "string") await runDropped([picked]);
@@ -419,72 +422,92 @@ function sheet(dropped?: string[]): void {
     // folders found says something is happening before a total is knowable.
     const label =
       progress.stage === "looking"
-        ? `Looking for games… ${progress.done} found`
-        : `Reading ${progress.title}`;
+        ? t("Looking for games… {done} found", { done: progress.done })
+        : t("Reading {title}", { title: progress.title });
     const pct =
       progress.stage === "reading" && progress.total > 0
         ? Math.min(100, Math.round((progress.done / progress.total) * 100))
         : null;
     const far = pct === null ? "" : `${progress.done} of ${progress.total}`;
-    showRun(sheet, { title: "Scanning", doing: label, far, percent: pct }, () => void cancelImport());
+    showRun(sheet, { title: t("Scanning"), doing: label, far, percent: pct }, () => void cancelImport());
   }
 
   function showScanResult(result: ScanResult) {
     busy = false;
     const lines = [
-      result.added === 0
-        ? ""
-        : result.added === 1
-          ? "1 game added."
-          : `${result.added} games added.`,
-      result.found_again === 0
-        ? ""
-        : result.found_again === 1
-          ? "1 game found again."
-          : `${result.found_again} games found again.`,
-      result.already_there > 0 ? `${result.already_there} already in your library.` : "",
+      result.added === 0 ? "" : plural(result.added, "1 game added.", "{n} games added."),
+      result.found_again === 0 ? "" : plural(result.found_again, "1 game found again.", "{n} games found again."),
+      result.already_there > 0 ? plural(result.already_there, "1 already in your library.", "{n} already in your library.") : "",
       result.encrypted === 0
         ? ""
-        : `${result.encrypted === 1 ? "1 disc image was" : `${result.encrypted} disc images were`} left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.`,
+        : plural(
+            result.encrypted,
+            "1 disc image was left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.",
+            "{n} disc images were left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey."
+          ),
       result.without_keys === 0
         ? ""
-        : `${result.without_keys === 1 ? "1 Wii U disc image was" : `${result.without_keys} Wii U disc images were`} left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators.`,
+        : plural(
+            result.without_keys,
+            "1 Wii U disc image was left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators.",
+            "{n} Wii U disc images were left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators."
+          ),
       result.same_name === 0
         ? ""
-        : result.same_name === 1
-          ? "1 Wii U disc image was left out: another game's file has the same name. Rename it after its game, then scan again."
-          : `${result.same_name} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.`,
+        : plural(
+            result.same_name,
+            "1 Wii U disc image was left out: another game's file has the same name. Rename it after its game, then scan again.",
+            "{n} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again."
+          ),
       result.encrypted_3ds === 0
         ? ""
-        : `${result.encrypted_3ds === 1 ? "1 3DS game was" : `${result.encrypted_3ds} 3DS games were`} left out: encrypted, and Omoio takes only decrypted ones.`,
+        : plural(
+            result.encrypted_3ds,
+            "1 3DS game was left out: encrypted, and Omoio takes only decrypted ones.",
+            "{n} 3DS games were left out: encrypted, and Omoio takes only decrypted ones."
+          ),
       result.packages === 0
         ? ""
-        : `${result.packages === 1 ? "1 .cia file was" : `${result.packages} .cia files were`} left out: each has to be unpacked, so import them one at a time.`,
+        : plural(
+            result.packages,
+            "1 .cia file was left out: each has to be unpacked, so import them one at a time.",
+            "{n} .cia files were left out: each has to be unpacked, so import them one at a time."
+          ),
       result.compressed_3ds === 0
         ? ""
-        : `${result.compressed_3ds === 1 ? "1 3DS game was" : `${result.compressed_3ds} 3DS games were`} left out: compressed, and Omoio takes only uncompressed ones.`,
+        : plural(
+            result.compressed_3ds,
+            "1 3DS game was left out: compressed, and Omoio takes only uncompressed ones.",
+            "{n} 3DS games were left out: compressed, and Omoio takes only uncompressed ones."
+          ),
       result.archives === 0
         ? ""
-        : `${result.archives === 1 ? "1 .zip, .7z or .rar file wasn't" : `${result.archives} .zip, .7z or .rar files weren't`} opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.`,
+        : plural(
+            result.archives,
+            "1 .zip, .7z or .rar file wasn't opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.",
+            "{n} .zip, .7z or .rar files weren't opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first."
+          ),
       result.not_games === 0
         ? ""
-        : result.not_games === 1
-          ? "1 file or folder was left out. Import it by itself to add it or to see why it can't go in."
-          : `${result.not_games} files or folders were left out. Import them one at a time to add them or to see why they can't go in.`,
-      result.cancelled ? "Stopped early." : "",
-      result.added > 0 ? "Your games stay where they are." : "",
+        : plural(
+            result.not_games,
+            "1 file or folder was left out. Import it by itself to add it or to see why it can't go in.",
+            "{n} files or folders were left out. Import them one at a time to add them or to see why they can't go in."
+          ),
+      result.cancelled ? t("Stopped early.") : "",
+      result.added > 0 ? t("Your games stay where they are.") : "",
     ].filter(Boolean);
     if (result.warnings.length > 0) {
-      showDone("Games added", lines, result.warnings);
+      showDone(t("Games added"), lines, result.warnings);
       return;
     }
     sheet.innerHTML = `
-      <div class="sheet-h">${result.added > 0 ? "Games added" : result.found_again > 0 ? "Games found again" : "Nothing new"}</div>
+      <div class="sheet-h">${result.added > 0 ? t("Games added") : result.found_again > 0 ? t("Games found again") : t("Nothing new")}</div>
       <div class="sheet-p">${
-        lines.join(" ") || "No games were found in that folder."
+        lines.join(" ") || t("No games were found in that folder.")
       }</div>
       <div class="sheet-actions">
-        <button class="btn solid" id="scan-done">Done</button>
+        <button class="btn solid" id="scan-done">${t("Done")}</button>
       </div>
     `;
     sheet.querySelector<HTMLButtonElement>("#scan-done")!.onclick = () => void offerPictures();
@@ -494,7 +517,7 @@ function sheet(dropped?: string[]): void {
     const picked = await open({
       directory: true,
       multiple: false,
-      title: "Choose a folder to scan",
+      title: t("Choose a folder to scan"),
     });
     if (typeof picked !== "string") return;
 
@@ -507,7 +530,7 @@ function sheet(dropped?: string[]): void {
       showScanResult(result);
     } catch (err) {
       busy = false;
-      showChoices(typeof err === "string" ? err : "Couldn't scan that folder.");
+      showChoices(typeof err === "string" ? err : t("Couldn't scan that folder."));
     } finally {
       unlisten();
     }
@@ -531,7 +554,7 @@ function sheet(dropped?: string[]): void {
       if (added) {
         showDone(added.heading, added.said, []);
       } else if (warnings.length > 0) {
-        showDone("Game added", [], warnings);
+        showDone(t("Game added"), [], warnings);
       } else {
         await offerPictures();
       }
@@ -541,7 +564,7 @@ function sheet(dropped?: string[]): void {
       if (err === "cancelled") {
         showChoices();
       } else {
-        showChoices(typeof err === "string" ? err : "Couldn't import that game.");
+        showChoices(typeof err === "string" ? err : t("Couldn't import that game."));
       }
     } finally {
       unlisten();
@@ -553,11 +576,11 @@ function sheet(dropped?: string[]): void {
   function importsWhatFits(needed: number, free: number): Promise<boolean> {
     busy = false;
     sheet.innerHTML = `
-      <div class="sheet-h">Not enough room for all of them</div>
-      <div class="sheet-p">These games need ${gigabytes(needed)} unpacked, and <span class="short">${wholeGB(free)}</span> is free.</div>
+      <div class="sheet-h">${t("Not enough room for all of them")}</div>
+      <div class="sheet-p">${t("These games need {needed} unpacked, and {free} is free.", { needed: gigabytes(needed), free: `<span class="short">${wholeGB(free)}</span>` })}</div>
       <div class="sheet-actions">
-        <button class="btn ghost" id="room-back">Back</button>
-        <button class="btn solid" id="room-go">Import what fits</button>
+        <button class="btn ghost" id="room-back">${t("Back")}</button>
+        <button class="btn solid" id="room-go">${t("Import what fits")}</button>
       </div>
     `;
     return new Promise((resolve) => {
@@ -620,8 +643,8 @@ function sheet(dropped?: string[]): void {
     const free = room?.free ?? null;
     if (room && free !== null && room.needed > free && !(await importsWhatFits(room.needed, free))) return;
     busy = true;
-    const needs = !room || room.needed === 0 ? "" : `${gigabytes(room.needed)} needed${free === null ? "" : `, ${wholeGB(free)} free`}`;
-    const counter = (at: number) => `${at + 1} of ${paths.length}`;
+    const needs = !room || room.needed === 0 ? "" : free === null ? t("{size} needed", { size: gigabytes(room.needed) }) : t("{size} needed, {free} free", { size: gigabytes(room.needed), free: wholeGB(free) });
+    const counter = (at: number) => t("{n} of {all}", { n: at + 1, all: paths.length });
     let added = 0;
     const extras: NonNullable<Imported["added"]>[] = [];
     let stopped = false;
@@ -650,7 +673,7 @@ function sheet(dropped?: string[]): void {
         }
         // A drive's path ends in a slash: D:\ is named D:.
         const file = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!;
-        missed.push({ file, why: typeof err === "string" ? err : "Couldn't import that game." });
+        missed.push({ file, why: typeof err === "string" ? err : t("Couldn't import that game.") });
       } finally {
         unlisten();
       }
@@ -658,12 +681,12 @@ function sheet(dropped?: string[]): void {
 
     store.setGames(await listGames());
     busy = false;
-    if (added === 0 && extras.length === 0 && missed.length === 0) return showChoices("Nothing was imported.");
+    if (added === 0 && extras.length === 0 && missed.length === 0) return showChoices(t("Nothing was imported."));
     if (warnings.length === 0 && extras.length === 0 && missed.length === 0 && !stopped) return offerPictures();
-    const count = added === 0 ? "" : added === 1 ? "1 game added." : `${added} games added.`;
-    const heading = added === 0 ? (extras[0]?.heading ?? "Nothing was imported") : added === 1 ? "Game added" : "Games added";
-    const said = new Set(extras.flatMap((extra) => extra.said));
-    showDone(heading, [count, ...said, stopped ? "Stopped early." : ""].filter(Boolean), warnings, missed);
+    const count = added === 0 ? "" : plural(added, "1 game added.", "{n} games added.");
+    const heading = added === 0 ? (extras[0] ? said(extras[0].heading) : t("Nothing was imported")) : added === 1 ? t("Game added") : t("Games added");
+    const others = new Set(extras.flatMap((extra) => extra.said.map(said)));
+    showDone(heading, [count, ...others, stopped ? t("Stopped early.") : ""].filter(Boolean), warnings, missed);
   }
 
   if (dropped && dropped.length > 0) {

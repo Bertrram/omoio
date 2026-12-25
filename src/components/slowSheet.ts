@@ -2,21 +2,22 @@ import { slowChange, slowSteps, type Slow } from "../api";
 import { store } from "../state";
 import { button, row } from "./settingRow";
 import { openSheet } from "./sheet";
+import { t } from "../language";
 
 /// "Runs slowly?" on a game's page: what is set now, one button for each
 /// thing that can be lighter, and one that puts it back. What there is
 /// to say is worked out in Rust (src-tauri/src/slow.rs), for Big Picture too.
 export function openSlow(titleId: string, openSettings: () => void, onChanged: () => void): void {
-  const { sheet, close } = openSheet("Runs slowly?", () => close(), "wide");
+  const { sheet, close } = openSheet(t("Runs slowly?"), () => close(), "wide");
   sheet.innerHTML = `
-    <div class="sheet-h">Runs slowly?</div>
-    <div class="sheet-p">Try one thing, play for a while, and come back if it didn't help.</div>
+    <div class="sheet-h">${t("Runs slowly?")}</div>
+    <div class="sheet-p">${t("Try one thing, play for a while, and come back if it didn't help.")}</div>
     <div class="sheet-p" data-part="about"></div>
-    <div class="sheet-p" data-part="running" hidden>Changes take effect the next time the game starts.</div>
+    <div class="sheet-p" data-part="running" hidden>${t("Changes take effect the next time the game starts.")}</div>
     <div class="settings-scroll" data-part="rows"></div>
     <div class="sheet-foot">
       <span class="setting-said" role="status"></span>
-      <div class="sheet-actions"><button class="btn solid">Done</button></div>
+      <div class="sheet-actions"><button class="btn solid">${t("Done")}</button></div>
     </div>
   `;
   const part = (name: string) => sheet.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
@@ -65,16 +66,16 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
       say(slow.said);
       onChanged();
     } catch (err) {
-      say(typeof err === "string" ? err : "Couldn't change that. Try again.", true);
+      say(typeof err === "string" ? err : t("Couldn't change that. Try again."), true);
       for (const each of buttons) each.disabled = false;
     }
   }
 
-  say("Looking at this game…");
+  say(t("Looking at this game…"));
   slowSteps(titleId)
     .then((slow) => {
       draw(slow);
       say("");
     })
-    .catch((err) => say(typeof err === "string" ? err : "Couldn't read this game's settings.", true));
+    .catch((err) => say(typeof err === "string" ? err : t("Couldn't read this game's settings."), true));
 }

@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { figurePictures } from "../api";
 import { image, node } from "./dom";
+import { t } from "../language";
 
 /// The pictures of the running game's pieces for the Disney Infinity base
 /// menu and the LEGO Dimensions Toy Pad menu, read out of the player's own
@@ -27,7 +28,7 @@ export async function readPictures() {
 /// Picture's page for a game has no button for it.
 export function getPicturesLine(toGet = pictures?.toGet): HTMLElement | "" {
   if (!toGet) return "";
-  return node("p", "portal-get-pictures", "These are Omoio's own drawings. To see the game's pictures, close the game and press Get pictures on its page in Omoio, on the desktop.");
+  return node("p", "portal-get-pictures", t("These are Omoio's own drawings. To see the game's pictures, close the game and press Get pictures on its page in Omoio, on the desktop."));
 }
 
 /// A piece's own picture by its number, or `null` when Omoio has none.

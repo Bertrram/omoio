@@ -1,3 +1,5 @@
+import { t } from "../language";
+
 /// How far a run in a sheet has come, with its Cancel.
 export interface Run {
   title: string;
@@ -25,7 +27,7 @@ export function showRun(sheet: HTMLElement, run: Run, cancel: () => void): void 
       </div>
       <div class="note plain" id="run-left"></div>
       <div class="sheet-actions">
-        <button class="btn ghost" id="cancel-run">Cancel</button>
+        <button class="btn ghost" id="cancel-run">${t("Cancel")}</button>
       </div>
     `;
     sheet.querySelector<HTMLButtonElement>("#cancel-run")!.onclick = cancel;

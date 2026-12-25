@@ -6,9 +6,10 @@ import { noticeStarting } from "./playingBar";
 import { closeToyGuide, openToyGuide, toyGuideDue } from "./toyGuide";
 import { whileStarting } from "../starts";
 import { store } from "../state";
+import { said, t } from "../language";
 
 /// What goes inside every Play button.
-export const PLAY = `${icon("play")}<span>Play</span>`;
+export const PLAY = `${icon("play")}<span>${t("Play")}</span>`;
 
 /// The game being started, which can take a while with an emulator to set up,
 /// and every Play button there is. A page drawn again or left meanwhile has
@@ -19,7 +20,7 @@ let plays: WeakRef<HTMLButtonElement>[] = [];
 function showStarting(play: HTMLButtonElement): void {
   // One game at a time, so the others wait too.
   play.disabled = starting !== null || play.dataset.ready !== "true";
-  play.querySelector("span")!.textContent = starting === play.dataset.starts ? "Starting…" : (play.dataset.words ?? "Play");
+  play.querySelector("span")!.textContent = starting === play.dataset.starts ? t("Starting…") : (play.dataset.words ?? t("Play"));
 }
 
 function setStarting(titleId: string | null): void {
@@ -63,7 +64,7 @@ export function startsWith(
   const askForFirmware = () => {
     if (askedForFirmware) return;
     askedForFirmware = true;
-    note.textContent = "Add PS3 firmware first, then you can play. Sony publishes it free: download the file, then choose it here.";
+    note.textContent = t("Add PS3 firmware first, then you can play. Sony publishes it free: download the file, then choose it here.");
     note.after(firmwareActions());
   };
   const { rpcs3Version, firmwareVersion } = store.get();
@@ -81,7 +82,7 @@ export function startsWith(
     } catch (err) {
       // Stop was pressed on the game before it, which stops this one too.
       if (err === "cancelled") return;
-      const why = typeof err === "string" ? err : "Couldn't start this game.";
+      const why = typeof err === "string" ? err : t("Couldn't start this game.");
       note.textContent = why;
       if (!note.isConnected) store.setNotice(why);
       // The firmware can go missing or be removed outside Omoio, which leaves
@@ -113,7 +114,7 @@ export function startsWith(
     // and starts only if asked to.
     const warning = await launchWarning(game.title_id).catch(() => null);
     if (!warning) return start();
-    note.replaceChildren(warning.text, " ", choice("Start anyway", () => void whileStarting(start)));
+    note.replaceChildren(said(warning.text), " ", choice(t("Start anyway"), () => void whileStarting(start)));
     showStarting(play);
   };
 
@@ -124,14 +125,15 @@ export function startsWith(
     // Only once answered: a second press on Play asks again.
     const answered = () => picturesAnswered(game.title_id);
     note.replaceChildren(
-      "Get the figures' pictures first? Omoio reads them from your copy of the game. Without them the menu shows Omoio's own drawings. ",
-      choice("Get pictures", () => {
+      t("Get the figures' pictures first? Omoio reads them from your copy of the game. Without them the menu shows Omoio's own drawings."),
+      " ",
+      choice(t("Get pictures"), () => {
         answered();
         note.textContent = "";
         readOnPage(game.title_id);
       }),
       " ",
-      choice("Start without them", () => {
+      choice(t("Start without them"), () => {
         answered();
         void whileStarting(playNow);
       })

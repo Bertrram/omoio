@@ -19,13 +19,14 @@ import { capFace } from "./padArt";
 import * as friend from "../coop/session";
 import { buttonLine, friendName, INVITE_AGAIN, lineWords, sessionLine, turnWords } from "../coop/words";
 import { store } from "../state";
+import { t } from "../language";
 
 /// The button over a game whose toy's menu works, by the toy, and what it
 /// says when the menu won't open.
 const MENU_BUTTON: Record<Toy, { label: string; failed: string }> = {
-  skylanders: { label: "Portal menu", failed: "Couldn't open the portal menu." },
-  infinity: { label: "Base menu", failed: "Couldn't open the base menu." },
-  toypad: { label: "Toy Pad menu", failed: "Couldn't open the Toy Pad menu." },
+  skylanders: { label: t("Portal menu"), failed: t("Couldn't open the portal menu.") },
+  infinity: { label: t("Base menu"), failed: t("Couldn't open the base menu.") },
+  toypad: { label: t("Toy Pad menu"), failed: t("Couldn't open the Toy Pad menu.") },
 };
 
 /// What the bar at the top holds while a game is running. The game picture
@@ -44,12 +45,12 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
     <div class="playing-actions">
       <button class="btn playing-turn gone" id="friend-turn"><span class="long"></span><span class="short" aria-hidden="true"></span></button>
       <button class="btn playing-friend gone" id="friend-card"><span class="friend-dot"></span><span></span></button>
-      <button class="btn gone" id="open-portal" title="Insert or Tab on the keyboard opens and closes it too.">
-        ${icon("toy-brick")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">Insert</span>
+      <button class="btn gone" id="open-portal" title="${t("Insert or Tab on the keyboard opens and closes it too.")}">
+        ${icon("toy-brick")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">${t("Insert")}</span>
       </button>
-      <button class="btn" id="to-big-picture" aria-label="Big Picture" title="Big Picture, with the game still running. View and Menu together on the pad do the same.">${icon("tv")}<span class="wide-only">Big Picture</span></button>
+      <button class="btn" id="to-big-picture" aria-label="${t("Big Picture")}" title="${t("Big Picture, with the game still running. View and Menu together on the pad do the same.")}">${icon("tv")}<span class="wide-only">${t("Big Picture")}</span></button>
       <button class="btn" id="toggle-fullscreen"><span></span><span class="cap">F11</span></button>
-      <button class="btn danger" id="stop-game">Stop</button>
+      <button class="btn danger" id="stop-game">${t("Stop")}</button>
     </div>
   `;
   const name = bar.querySelector<HTMLElement>(".playing-name")!;
@@ -113,7 +114,7 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
     portalButton.classList.toggle("gone", !game?.toy_menu);
     // The key is on the button because once the picture covers the screen the
     // button is behind it, and F11 is then the only way back.
-    fullscreenLabel.textContent = gameFullscreen ? "Leave fullscreen" : "Fullscreen";
+    fullscreenLabel.textContent = gameFullscreen ? t("Leave fullscreen") : t("Fullscreen");
   });
 
   followFriend(bar, playing);
@@ -122,7 +123,7 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
   stopButton.onclick = async () => {
     // Dolphin takes a moment to close, as it writes out the figures first,
     // and Azahar as it shuts the game down.
-    stopButton.textContent = "Stopping…";
+    stopButton.textContent = t("Stopping…");
     await stopGame();
     store.setGameFullscreen(false);
     store.setPlaying(null);
@@ -153,7 +154,7 @@ function followFriend(bar: HTMLElement, playing: Playing): void {
       turn.querySelector(".short")!.textContent = pass.short;
       turn.setAttribute("aria-label", pass.label);
       turn.classList.toggle("solid", now.asked);
-      turn.onclick = () => void coopTurn(pass.to).catch((err) => failed(err, "Couldn't pass the controller."));
+      turn.onclick = () => void coopTurn(pass.to).catch((err) => failed(err, t("Couldn't pass the controller.")));
     }
 
     const inviting = friend.isInviting();
@@ -169,7 +170,7 @@ function followFriend(bar: HTMLElement, playing: Playing): void {
     // The desktop's screen for it is behind the game, so Big Picture's is
     // where another code is made and seen.
     card.onclick = () => {
-      if (on) return void coopCard(true).catch((err) => failed(err, "Couldn't open this."));
+      if (on) return void coopCard(true).catch((err) => failed(err, t("Couldn't open this.")));
       const game = store.get().games?.find((each) => each.title_id === playing.title_id);
       if (game) void friendAsked(game);
     };
@@ -226,7 +227,7 @@ export function dropFirstStart(): void {
 /// "24 min", then "1 h 5 min".
 function playedFor(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return minutes < 60 ? `${minutes} min` : t("{floor} h {minutes} min", { floor: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 /// The pad button that opens the menu, as it is printed on the pad in hand.

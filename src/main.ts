@@ -60,6 +60,7 @@ import { renderLogs } from "./views/logs";
 import { reopenAfterLanguage, renderSettings } from "./views/settings";
 import { renderSettingsSearch } from "./views/settingsSearch";
 import { emptyState, type View } from "./views/view";
+import { said, t } from "./language";
 
 /// Every view drawn afresh when something changes. Skylanders, trophies and
 /// playing with a friend are on screens of their own, which keep themselves
@@ -124,13 +125,13 @@ let beforeBigPicture: HTMLElement | null = null;
 /// A page that couldn't be drawn, with the way to try again.
 function failedPage({ view, settingsPage }: AppState): View {
   const entry = RAIL.flatMap(([, entries]) => entries).find((one) => one.view === view && (!one.page || one.page === settingsPage));
-  const content = emptyState("Couldn't show this page", "Something it needs didn't answer.");
+  const content = emptyState(t("Couldn't show this page"), t("Something it needs didn't answer."));
   const again = document.createElement("button");
   again.className = "btn";
-  again.textContent = "Try again";
+  again.textContent = t("Try again");
   again.onclick = () => store.redraw();
   content.append(again);
-  return { title: entry?.label ?? "Catalogue", subtitle: "", content };
+  return { title: entry?.label ?? t("Catalogue"), subtitle: "", content };
 }
 
 store.subscribe((state) => {
@@ -298,7 +299,7 @@ async function playAskedGame(): Promise<void> {
   try {
     titleId = await askedGame();
   } catch (err) {
-    problem = typeof err === "string" ? err : "Couldn't start that game.";
+    problem = typeof err === "string" ? err : t("Couldn't start that game.");
   }
   if (!titleId && !problem) return;
   if (store.get().bigPicture) return playAsked(titleId, problem);
@@ -309,19 +310,19 @@ async function playAskedGame(): Promise<void> {
     // The game running may hold progress nobody has saved, so it is never
     // ended for a shortcut.
     if (playing.title_id === titleId) return;
-    const title = games?.find((game) => game.title_id === titleId)?.title ?? "the other one";
+    const title = games?.find((game) => game.title_id === titleId)?.title;
     if (store.get().playing) {
       // The bar with the answer and Stop is behind a game that fills the
       // screen, and whether one started that way isn't told here.
       await setGameFullscreen(false);
       store.setGameFullscreen(false);
-      return showPlayingNote(problem || `Stop ${playing.title} first, then start ${title}.`);
+      return showPlayingNote(said(problem) || (title ? t("Stop {playing} first, then start {title}.", { playing: playing.title, title }) : t("Stop {playing} first, then start the other one.", { playing: playing.title })));
     }
     store.setView("library");
-    return noticeStarting(problem || `To play ${title} instead, stop ${playing.title} first.`);
+    return noticeStarting(said(problem) || (title ? t("To play {title} instead, stop {playing} first.", { title, playing: playing.title }) : t("To play the other one instead, stop {playing} first.", { playing: playing.title })));
   }
   store.setView("library");
-  if (!titleId) return store.setNotice(problem);
+  if (!titleId) return store.setNotice(said(problem));
   // Imported or added since the list was read.
   if (!games?.some((game) => game.title_id === titleId)) store.setGames(await listGames());
   store.setSelected(titleId);
@@ -370,7 +371,7 @@ onGameFullscreen((on) => store.setGameFullscreen(on));
 onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,
 // until the next game starts.
-onGameRefused(({ message, opengl }) => store.setNotice(message, opengl));
+onGameRefused(({ message, opengl }) => store.setNotice(said(message), opengl));
 onGameStopped((ended) => {
   // The game before this one, stopped to make room for it.
   const { playing } = store.get();

@@ -62,7 +62,7 @@ export function reopenAfterLanguage(): void {
 /// The language Omoio is in. The page has its texts from when it loaded, so
 /// it loads again.
 function omoiosLanguage(picked: string): SettingRow {
-  const made = row(t("Omoio's language"), t("For Omoio itself. Games have their own, below."), "language sprache");
+  const made = row(t("Omoio's language"), t("For Omoio itself. Games have their own, below."), searchWords("language ## search words"));
   // The page can be in English although another was picked (language.ts). The
   // list says so then, as a pick can't be picked again.
   if (picked in LANGUAGES) picked = language;
@@ -151,7 +151,7 @@ async function generalPage(): Promise<HTMLElement[]> {
 
   const region = row(t("Region"), t("For PS3 games. Also their language, unless you pick one below."));
   const regionField = select(
-    regions.map((choice) => ({ value: choice.id, label: `${said(choice.name)} · ${said(choice.language)}` })),
+    regions.map((choice) => ({ value: choice.id, label: t("{said} · {said2}", { said: said(choice.name), said2: said(choice.language) }) })),
     account.region
   );
   savesTo(region, regionField, () => setRegion(regionField.value), t("Couldn't change the region."));

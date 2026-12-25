@@ -1,6 +1,7 @@
 import type { FigureElement, Run, RunMember } from "../api";
-import { counted, duration, host } from "./host";
+import { duration, host } from "./host";
 import { dayWords, ENDS, RULES } from "./names";
+import { plural, said, saidAs, t } from "../language";
 
 /// The result as a picture to save or copy, drawn by Omoio: its own element
 /// drawings and plain facts, and nothing out of the game. Nothing is sent
@@ -42,11 +43,11 @@ export async function resultPicture(run: Run): Promise<Blob> {
   pen.fillStyle = colour("panel");
   pen.fillRect(0, 0, WIDE, HIGH);
 
-  write(run.title, EDGE, 116, 40, ink, 700);
+  write(said(run.title), EDGE, 116, 40, ink, 700);
   write(run.day !== null ? dayWords(run.day) : (run.games[run.games.length - 1]?.title ?? ""), EDGE, 164, 28, quiet);
-  write(run.count, EDGE, 292, 104, ink, 700);
-  const facts = [counted(run.chapters, "chapter"), duration(run.seconds)];
-  if (run.guests > 0) facts.push(counted(run.guests, "guest"));
+  write(saidAs(run.count, "run"), EDGE, 292, 104, ink, 700);
+  const facts = [plural(run.chapters, "1 chapter", "{n} chapters"), duration(run.seconds)];
+  if (run.guests > 0) facts.push(plural(run.guests, "1 guest", "{n} guests"));
   write(facts.join(" · "), EDGE, 350, 34, quiet);
   if (run.rule) write(RULES[run.rule], EDGE, 400, 28, quiet);
 
@@ -74,17 +75,17 @@ export async function resultPicture(run: Run): Promise<Blob> {
     pen.drawImage(await drawn(one.element, tint), x + (wide - size) / 2, y + (high - words * 3.4 - size) / 2 + 6, size, size);
     pen.globalAlpha = 1;
     write(one.name, x + 16, y + high - words * 1.9, words, lost ? quiet : ink, 650, wide - 32);
-    write(lost ? (one.words ?? "Out") : run.setup.mode === "surprise" ? "Met" : "Still in", x + 16, y + high - words * 0.7, words * 0.8, lost ? quiet : colour("go"), 400, wide - 32);
+    write(lost ? ((one.words && saidAs(one.words, "run")) || t("Out")) : run.setup.mode === "surprise" ? t("Met") : t("Still in"), x + 16, y + high - words * 0.7, words * 0.8, lost ? quiet : colour("go"), 400, wide - 32);
   };
   for (const [index, one] of shown.entries()) await tile(one, index);
   if (many) {
     const { x, y } = cell(shown.length);
-    write(`and ${run.members.length - shown.length} more`, x + 6, y + high / 2, 24, quiet, 400, wide - 12);
+    write(t("and {n} more", { n: run.members.length - shown.length }), x + 6, y + high / 2, 24, quiet, 400, wide - 12);
   }
 
   write(run.ended && run.ended !== "nobody_left" ? ENDS[run.ended] : "", EDGE, HIGH - 62, 28, ink, 650, 420);
-  const beside = run.practice ? "Practice" : run.code ? `Play the same draw: ${run.code}` : "";
+  const beside = run.practice ? t("Practice") : run.code ? t("Play the same draw: {code}", { code: run.code }) : "";
   pen.textAlign = "right";
-  write(beside ? `${beside} · Omoio` : "Omoio", WIDE - EDGE, HIGH - 62, 28, quiet, 400, 560);
+  write(beside ? t("{beside} · Omoio", { beside }) : "Omoio", WIDE - EDGE, HIGH - 62, 28, quiet, 400, 560);
   return new Promise((done, failed) => canvas.toBlob((blob) => (blob ? done(blob) : failed(new Error("no picture"))), "image/png"));
 }

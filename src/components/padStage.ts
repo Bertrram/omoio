@@ -1,6 +1,7 @@
 import type { PadFamily } from "../api";
 import { PAD_BOX, padArt, padSpots, partOf } from "./padArt";
 import { shownFamily } from "./padNames";
+import { t } from "../language";
 
 /// A label, or a box of labels, beside the drawing with one line to a place
 /// on it, or to each of the middle buttons where `at` is "Middle". Each row may carry `data-part`, the part of the drawing it lights
@@ -29,36 +30,36 @@ export const MIDDLE = ["Back", "Guide", "Start"];
 /// which are rarely changed. The right stick's goes under the pad, since the
 /// face buttons' box fills the side.
 export const GROUPS: { key: string; title: string; side: Callout["side"]; places: string[] }[] = [
-  { key: "Dpad", title: "D-pad", side: "left", places: ["Up", "Down", "Left", "Right"] },
-  { key: "LS", title: "Left stick", side: "left", places: ["LS", "LS Y+", "LS Y-", "LS X-", "LS X+"] },
-  { key: "RS", title: "Right stick", side: "below", places: ["RS", "RS Y+", "RS Y-", "RS X-", "RS X+"] },
+  { key: "Dpad", title: t("D-pad"), side: "left", places: ["Up", "Down", "Left", "Right"] },
+  { key: "LS", title: t("Left stick"), side: "left", places: ["LS", "LS Y+", "LS Y-", "LS X-", "LS X+"] },
+  { key: "RS", title: t("Right stick"), side: "below", places: ["RS", "RS Y+", "RS Y-", "RS X-", "RS X+"] },
 ];
 
 /// Every place as a list in groups, as the labels around the drawing group
 /// them, for a player on the keyboard, which has no drawing.
 export const KEY_GROUPS: { title: string; places: string[] }[] = [
-  { title: "Face buttons", places: FACE },
-  { title: "Shoulders and triggers", places: ["LB", "RB", "LT", "RT"] },
-  { title: "Middle buttons", places: MIDDLE },
+  { title: t("Face buttons"), places: FACE },
+  { title: t("Shoulders and triggers"), places: ["LB", "RB", "LT", "RT"] },
+  { title: t("Middle buttons"), places: MIDDLE },
   ...GROUPS.map(({ title, places }) => ({ title, places })),
 ];
 
 /// Within a group, the direction alone says enough.
 export const DIRECTION: Record<string, string> = {
-  Up: "Up",
-  Down: "Down",
-  Left: "Left",
-  Right: "Right",
-  LS: "Press",
-  RS: "Press",
-  "LS Y+": "Up",
-  "LS Y-": "Down",
-  "LS X-": "Left",
-  "LS X+": "Right",
-  "RS Y+": "Up",
-  "RS Y-": "Down",
-  "RS X-": "Left",
-  "RS X+": "Right",
+  Up: t("Up"),
+  Down: t("Down"),
+  Left: t("Left"),
+  Right: t("Right"),
+  LS: t("Press"),
+  RS: t("Press"),
+  "LS Y+": t("Up"),
+  "LS Y-": t("Down"),
+  "LS X-": t("Left"),
+  "LS X+": t("Right"),
+  "RS Y+": t("Up"),
+  "RS Y-": t("Down"),
+  "RS X-": t("Left"),
+  "RS X+": t("Right"),
 };
 
 /// Gives `place` this input. An input another place had is swapped over,

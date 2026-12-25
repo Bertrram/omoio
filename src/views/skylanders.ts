@@ -22,6 +22,7 @@ import { KIND_MARKS } from "../menu/kinds";
 import { playTimeText, whenText } from "../playTime";
 import { dayOf, SKYLANDER_GAMES as GAMES, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderSort } from "../skylanders";
 import { emptyState } from "./view";
+import { capital, locale, parts, plural, t } from "../language";
 
 /// Every Skylander there is, the ones the player has saved lit and with how
 /// far each has come, read from its own file. The files and pictures come
@@ -47,24 +48,24 @@ interface Entry {
 }
 
 const CLASSES: Record<FigureClass, string> = {
-  giant: "Giant",
-  trap_master: "Trap Master",
-  mini: "Mini",
-  supercharger: "SuperCharger",
-  sensei: "Sensei",
-  villain_sensei: "Villain Sensei",
+  giant: t("Giant"),
+  trap_master: t("Trap Master"),
+  mini: t("Mini"),
+  supercharger: t("SuperCharger"),
+  sensei: t("Sensei"),
+  villain_sensei: t("Villain Sensei"),
 };
 
 /// What is listed under "Also": what each is called in the rail, and one of
 /// them alone.
 const ALSO: [Exclude<FigureKind, "character"> | "villain", string, string][] = [
-  ["trap", "Traps", "Trap"],
-  ["villain", "Villains caught", "Villain"],
-  ["vehicle", "Vehicles", "Vehicle"],
-  ["item", "Items", "Item"],
-  ["adventure", "Adventure packs", "Adventure pack"],
-  ["trophy", "Racing trophies", "Racing trophy"],
-  ["crystal", "Creation Crystals", "Creation Crystal"],
+  ["trap", t("Traps"), t("Trap")],
+  ["villain", t("Villains caught"), t("Villain")],
+  ["vehicle", t("Vehicles"), t("Vehicle")],
+  ["item", t("Items"), t("Item")],
+  ["adventure", t("Adventure packs"), t("Adventure pack")],
+  ["trophy", t("Racing trophies"), t("Racing trophy")],
+  ["crystal", t("Creation Crystals"), t("Creation Crystal")],
 ];
 
 let collection: SkylandersCollection | null = null;
@@ -165,13 +166,13 @@ function lastUsed({ last_used: day }: UsedSkylander): string | null {
 /// "Level 12 · 2 h 5 min".
 function progressText(used: UsedSkylander): string {
   const time = used.seconds !== null && used.seconds >= 60 ? playTimeText(used.seconds) : null;
-  return [used.level && `Level ${used.level}`, time].filter(Boolean).join(" · ") || "Saved";
+  return [used.level && t("Level {level}", { level: used.level }), time].filter(Boolean).join(" · ") || t("Saved");
 }
 
 function tileFacts({ saved, used, villain }: Entry): string {
-  if (villain) return villain.trap ? `In ${villain.trap.name}` : villain.caught ? "Caught, not in a trap" : "Not caught yet";
-  if (!saved) return "Not saved yet";
-  return used[0] ? progressText(used[0]) : "Saved";
+  if (villain) return villain.trap ? t("In {name}", { name: villain.trap.name }) : villain.caught ? t("Caught, not in a trap") : t("Not caught yet");
+  if (!saved) return t("Not saved yet");
+  return used[0] ? progressText(used[0]) : t("Saved");
 }
 
 /// A swapper's bottom half has its top half's number and 1000 less.
@@ -228,19 +229,17 @@ function hero(entry: Entry): HTMLElement {
   const made = node("button", `fig-hero tint-${entry.tint}`);
   const words = node("span", "fig-hero-words");
   const facts = node("span", "fig-hero-facts");
-  const fact = (value: string, label: string) => {
-    const one = node("span", "", label);
-    one.prepend(node("b", "", value));
+  const fact = (pieces: (string | Node)[]) => {
+    const one = node("span", "");
+    one.append(...pieces.map((piece) => (typeof piece === "string" ? piece.trim() : piece)));
     facts.append(one);
   };
-  if (best.seconds !== null) fact(playTimeText(best.seconds), "played");
+  if (best.seconds !== null) fact(parts("{time} played", { time: node("b", "", playTimeText(best.seconds)) }));
   if (best.level !== null) {
-    const level = node("span", "", "Level");
-    level.append(node("b", "", String(best.level)));
-    facts.append(level);
+    fact(parts("Level {level}", { level: node("b", "", String(best.level)) }));
   }
-  if (best.gold !== null) fact(best.gold.toLocaleString(), "gold");
-  words.append(node("span", "fig-label", "Most played"), node("span", "fig-hero-name", best.nickname ?? entry.name), about(entry), facts);
+  if (best.gold !== null) fact(parts("{gold} gold", { gold: node("b", "", best.gold.toLocaleString(locale)) }));
+  words.append(node("span", "fig-label", t("Most played")), node("span", "fig-hero-name", best.nickname ?? entry.name), about(entry), facts);
   made.append(words, art(entry, "fig-hero-art"));
   made.onclick = () => show(entry);
   return made;
@@ -251,9 +250,9 @@ function about({ figure, villain, tint }: Entry): HTMLElement {
   const element = (figure ?? villain)?.element ?? null;
   const line = node("span", `fig-about tint-${tint}`);
   if (element) line.append(symbol(element), node("span", "fig-element", ELEMENT_NAMES.get(element)));
-  const kind = villain ? "Villain" : ALSO.find(([each]) => each === figure!.kind)?.[2];
-  const half = figure?.half && (figure.half === "top" ? "Top half" : "Bottom half");
-  const rest = [kind, figure?.class && CLASSES[figure.class], half, figure?.series && `Series ${figure.series}`].filter(Boolean);
+  const kind = villain ? t("Villain") : ALSO.find(([each]) => each === figure!.kind)?.[2];
+  const half = figure?.half && (figure.half === "top" ? t("Top half") : t("Bottom half"));
+  const rest = [kind, figure?.class && CLASSES[figure.class], half, figure?.series && t("Series {series}", { series: figure.series })].filter(Boolean);
   if (rest.length > 0) line.append(node("span", "", rest.join(" · ")));
   return line;
 }
@@ -276,7 +275,7 @@ function details(entry: Entry): HTMLElement[] {
   const other = otherHalf(entry);
   const close = node("button", "d-close");
   close.innerHTML = icon("x");
-  close.setAttribute("aria-label", "Close");
+  close.setAttribute("aria-label", t("Close"));
   close.onclick = () => show(null);
   top.append(close);
 
@@ -286,8 +285,8 @@ function details(entry: Entry): HTMLElement[] {
     const { trap } = villain;
     body.append(
       trap
-        ? facts([["Trap", trap.name], ...(trap.variant_form || trap.evolved ? [["Form", trap.evolved ? "Evolved" : "Variant"] as [string, string]] : [])])
-        : node("p", "fig-note", villain.caught ? "Caught before, and in none of your traps now." : "Not caught yet. Beat it in Trap Team with a trap of its element on the portal.")
+        ? facts([[t("Trap"), trap.name], ...(trap.variant_form || trap.evolved ? [[t("Form"), trap.evolved ? t("Evolved") : t("Variant")] as [string, string]] : [])])
+        : node("p", "fig-note", villain.caught ? t("Caught before, and in none of your traps now.") : t("Not caught yet. Beat it in Trap Team with a trap of its element on the portal."))
     );
     return [top, body];
   }
@@ -298,9 +297,9 @@ function details(entry: Entry): HTMLElement[] {
   if (used) {
     const stats = node("div", "fig-stats");
     for (const [label, value] of [
-      ["Level", used.level?.toString()],
-      ["Gold", used.gold?.toLocaleString()],
-      ["Played", used.seconds === null ? undefined : playTimeText(used.seconds)],
+      [t("Level"), used.level?.toString()],
+      [t("Gold"), used.gold?.toLocaleString(locale)],
+      [t("Played"), used.seconds === null ? undefined : playTimeText(used.seconds)],
     ]) {
       if (!value) continue;
       const stat = node("div", "");
@@ -308,27 +307,27 @@ function details(entry: Entry): HTMLElement[] {
       stats.append(stat);
     }
     if (stats.childElementCount > 0) body.append(stats);
-    body.append(node("p", "fig-note", skylanderNote(used) ?? "Read from its saved figure. Omoio never changes it."));
+    body.append(node("p", "fig-note", skylanderNote(used) ?? t("Read from its saved figure. Omoio never changes it.")));
     const path = upgradePath(used);
     if (path) {
-      const see = node("button", "small-btn wide", "Show upgrades");
+      const see = node("button", "small-btn wide", t("Show upgrades"));
       see.onclick = () => void openUpgrades(root, used);
-      body.append(node("h3", "", "Upgrade path"), path, see);
+      body.append(node("h3", "", t("Upgrade path")), path, see);
     }
-    const shown = new Set(["Level", "Gold", "Time played", "Last used"]);
+    const shown = new Set([t("Level"), t("Gold"), t("Time played"), t("Last used")]);
     const rest = skylanderFacts(used).filter(([label]) => !shown.has(label));
-    if (used.upgrades?.wow_pow) rest.push([figure!.class?.endsWith("sensei") ? "Sky-Chi" : "Wow Pow", "Bought"]);
+    if (used.upgrades?.wow_pow) rest.push([figure!.class?.endsWith("sensei") ? t("Sky-Chi") : "Wow Pow", t("Bought")]);
     const day = lastUsed(used);
-    if (day) rest.push(["Last on a portal", day[0].toUpperCase() + day.slice(1)]);
+    if (day) rest.push([t("Last on a portal"), capital(day)]);
     if (rest.length > 0) body.append(facts(rest));
   } else if (saved.length === 0) {
-    body.append(node("p", "fig-note", "Not saved yet. Pick it in the portal menu while a game that takes it is running, and it is saved here."));
+    body.append(node("p", "fig-note", t("Not saved yet. Pick it in the portal menu while a game that takes it is running, and it is saved here.")));
   } else if (figure!.kind === "character") {
-    body.append(node("p", "fig-note", "Its level and time played show here once a game has saved to it."));
+    body.append(node("p", "fig-note", t("Its level and time played show here once a game has saved to it.")));
   }
 
   if (other) {
-    const swap = node("button", "small-btn wide", figure!.half === "top" ? "Show the bottom half" : "Show the top half");
+    const swap = node("button", "small-btn wide", figure!.half === "top" ? t("Show the bottom half") : t("Show the top half"));
     swap.onclick = () => show(other);
     body.append(swap);
   }
@@ -337,7 +336,7 @@ function details(entry: Entry): HTMLElement[] {
     for (const one of saved) {
       const row = node("button", "fig-file");
       const far = entry.used.find(({ name }) => name === one.name);
-      row.append(node("span", "fig-file-name", one.name), node("span", "", [far?.level && `Level ${far.level}`, whenText(new Date(one.at * 1000))].filter(Boolean).join(" · ")));
+      row.append(node("span", "fig-file-name", one.name), node("span", "", [far?.level && t("Level {level}", { level: far.level }), whenText(new Date(one.at * 1000))].filter(Boolean).join(" · ")));
       row.disabled = saved.length === 1;
       if (saved.length > 1) row.setAttribute("aria-pressed", String(one === chosen));
       row.onclick = () => {
@@ -346,7 +345,7 @@ function details(entry: Entry): HTMLElement[] {
       };
       files.append(row);
     }
-    body.append(node("h3", "", saved.length === 1 ? "Saved figure" : "Saved figures"), files);
+    body.append(node("h3", "", saved.length === 1 ? t("Saved figure") : t("Saved figures")), files);
   }
   const works = node("div", "fig-games");
   for (const each of games) {
@@ -354,11 +353,11 @@ function details(entry: Entry): HTMLElement[] {
     const pill = node("span", mine ? "mine" : "", GAMES[each]);
     if (mine) {
       pill.insertAdjacentHTML("afterbegin", icon("check"));
-      pill.title = "In your library";
+      pill.title = t("In your library");
     }
     works.append(pill);
   }
-  body.append(node("h3", "", nintendo ? "Works in, on the Wii U only" : "Works in"), works);
+  body.append(node("h3", "", nintendo ? t("Works in, on the Wii U only") : t("Works in")), works);
   return [top, body];
 }
 
@@ -420,9 +419,9 @@ function drawRail(): void {
   }
   keepFocus(list, () =>
     list.replaceChildren(
-      ...item("every", icon("layout-grid"), "Every element"),
-      ...(elements.length > 0 ? [node("div", "rail-h", "Elements"), ...elements] : []),
-      ...(also.length > 0 ? [node("div", "rail-h", "Also"), ...also] : [])
+      ...item("every", icon("layout-grid"), t("Every element")),
+      ...(elements.length > 0 ? [node("div", "rail-h", t("Elements")), ...elements] : []),
+      ...(also.length > 0 ? [node("div", "rail-h", t("Also")), ...also] : [])
     )
   );
   stopInRail(list.querySelector<HTMLElement>("[aria-current]") ?? undefined);
@@ -445,13 +444,13 @@ function drawStage(top: boolean): void {
   // The Skylanders of the chosen game, whatever version of each was used.
   const count = section === "every" ? collection?.used.find((each) => each.game === game) : undefined;
   const said = words
-    ? `${shown.length} found`
-    : [here.length > 0 && `${saved} of ${here.length} ${section === "villain" ? "caught" : "saved"}`, count && `${count.used} of ${count.of} Skylanders used`, seconds >= 60 && `${playTimeText(seconds)} played`].filter(Boolean).join(" · ");
+    ? plural(shown.length, "1 found", "{n} found")
+    : [here.length > 0 && (section === "villain" ? t("{n} of {all} caught", { n: saved, all: here.length }) : t("{n} of {all} saved", { n: saved, all: here.length })), count && t("{n} of {all} Skylanders used", { n: count.used, all: count.of }), seconds >= 60 && t("{time} played", { time: playTimeText(seconds) })].filter(Boolean).join(" · ");
   const head = stageHead(title, said);
   // A villain and a piece keep no level or time to sort by.
   if (here.length > 0 && (section === "every" || ELEMENT_NAMES.has(section as FigureElement))) {
     head.append(
-      select("Sort", SKYLANDER_SORTS, sort, (next) => {
+      select(t("Sort"), SKYLANDER_SORTS, sort, (next) => {
         sort = next;
         drawStage(true);
       })
@@ -469,11 +468,11 @@ function drawStage(top: boolean): void {
   const parts: HTMLElement[] = [head];
   if (best && !words && kept !== "not" && best.used[0].seconds! >= 60) parts.push(hero(best));
   if (shown.length > 0) parts.push(grid);
-  else if (words) parts.push(emptyState(`No Skylanders match "${query}"`, section === "every" ? "Try a different name." : `This looks only under ${title}. Every element looks through them all.`));
-  else if (unread) parts.push(emptyState("Couldn't read your figures", "Go to another page and back to try again."));
+  else if (words) parts.push(emptyState(t("No Skylanders match \"{query}\"", { query }), section === "every" ? t("Try a different name.") : t("This looks only under {title}. Every element looks through them all.", { title })));
+  else if (unread) parts.push(emptyState(t("Couldn't read your figures"), t("Go to another page and back to try again.")));
   else if (saved === 0 && kept !== "not")
-    parts.push(emptyState("No figures saved yet", "Open the portal menu in a Skylanders game and pick a character. It is saved here."));
-  else parts.push(emptyState("Every one is saved", "There is nothing here you don't have."));
+    parts.push(emptyState(t("No figures saved yet"), t("Open the portal menu in a Skylanders game and pick a character. It is saved here.")));
+  else parts.push(emptyState(t("Every one is saved"), t("There is nothing here you don't have.")));
   keepFocus(stage, () => stage.replaceChildren(...parts));
   stage.scrollTop = top ? 0 : at;
 }
@@ -485,7 +484,7 @@ function drawGames(): void {
   gameSpot.replaceChildren();
   if (mine.length < 2) return;
   gameSpot.append(
-    select<SkylandersGame | "">("Game", [["", "Every game"], ...mine.map((each): [SkylandersGame, string] => [each, GAMES[each]])], game, (next) => {
+    select<SkylandersGame | "">(t("Game"), [["", t("Every game")], ...mine.map((each): [SkylandersGame, string] => [each, GAMES[each]])], game, (next) => {
       game = next;
       drawRail();
       drawStage(true);
@@ -495,14 +494,14 @@ function drawGames(): void {
 
 /// Which of them to show. A villain is caught rather than saved.
 function drawKept(): void {
-  const word = section === "villain" ? "caught" : "saved";
+  const villains = section === "villain";
   keptSpot.replaceChildren(
     segmented<Kept>(
-      "Show",
+      t("Show"),
       [
-        ["all", "All"],
-        ["saved", word === "caught" ? "Caught" : "Saved"],
-        ["not", `Not ${word}`],
+        ["all", t("All")],
+        ["saved", villains ? t("Caught") : t("Saved ## the figures you have")],
+        ["not", villains ? t("Not caught") : t("Not saved")],
       ],
       kept,
       (next) => {
@@ -541,7 +540,7 @@ const stopInRail = roving(list);
 const gameSpot = node("div", "rail-game");
 const keptSpot = node("div", "");
 head.append(
-  searchField("Search Skylanders", (text) => {
+  searchField(t("Search Skylanders"), (text) => {
     query = text;
     drawStage(true);
   }),

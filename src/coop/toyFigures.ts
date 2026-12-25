@@ -4,18 +4,19 @@ import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS } from "../menu/elements";
 import type { CoopState, ToPage } from "./types";
 import type { Visit } from "./visitWords";
+import { list, said, t } from "../language";
 
 /// A friend's own figures in the host's game: the portal menu in the window
 /// with the picture, and what the other screens say of them. The rest of
 /// playing with a friend speaks of any game.
 
-export const MENU = "Portal menu";
+export const MENU = t("Portal menu");
 
 /// Under the friend's own steps, while they wait for the game to start.
-export const BRING = "Your saved figures can come along. Once the game is on, open the menu in its window and choose Portal menu.";
+export const BRING = t("Your saved figures can come along. Once the game is on, open the menu in its window and choose Portal menu.");
 
 /// Added to the question whether to leave.
-export const HOME_FIRST = "Your figures come home first.";
+export const HOME_FIRST = t("Your figures come home first.");
 
 /// Whether this player can bring any, as the host has said.
 export function brings(state: CoopState): boolean {
@@ -29,9 +30,8 @@ export const NONE: Figures = { t: "figures", on: [], mine: [], said: null };
 /// What the host has on the portal, in a line.
 function hostHas(now: Figures, host: string): string {
   const names = now.on.filter((slot) => slot.owner === "host").map((slot) => slot.name);
-  if (names.length === 0) return `${host} puts a Skylander on first. Then yours can go on.`;
-  const last = names.pop()!;
-  return `${host} has ${names.length > 0 ? `${names.join(", ")} and ${last}` : last} on the portal.`;
+  if (names.length === 0) return t("{host} puts a Skylander on first. Then yours can go on.", { host });
+  return t("{host} has {names} on the portal.", { host, names: list(names) });
 }
 
 export interface FigureMenu {
@@ -46,29 +46,29 @@ export interface FigureMenu {
 /// The menu, with `now` in it. `drawn` is called when what the buttons do has
 /// changed.
 export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: () => void, failed: (words: string) => void): FigureMenu {
-  const host = visit.host ?? "Your friend";
+  const host = visit.host ?? t("Your friend");
   let now = first;
   let own: OwnFigure[] | null = null;
   let at = 0;
   const box = node("div", "visit-figures");
   const line = node("p", "visit-card-line");
-  const said = node("p", "visit-said");
-  said.setAttribute("role", "status");
+  const told = node("p", "visit-said");
+  told.setAttribute("role", "status");
   const grid = node("div", "visit-tiles");
-  box.append(line, said, grid);
+  box.append(line, told, grid);
 
   const outOf = (figure: OwnFigure | undefined) => now.mine.find((one) => one.path === figure?.path);
 
   function state(figure: OwnFigure): string {
     const out = outOf(figure);
     if (!out) return "";
-    if (out.leaving) return "Coming home";
-    return out.slot === null ? "Going on" : "On the portal";
+    if (out.leaving) return t("Coming home");
+    return out.slot === null ? t("Going on") : t("On the portal");
   }
 
   function draw() {
     line.textContent = hostHas(now, host);
-    said.textContent = now.said ?? "";
+    told.textContent = said(now.said ?? "");
     const tiles = (own ?? []).map((figure, index) => {
       const says = state(figure);
       const tile = node("button", `visit-tile${index === at ? " sel" : ""}${says ? " out" : ""}`);
@@ -84,9 +84,9 @@ export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: ()
       };
       return tile;
     });
-    if (own === null) grid.replaceChildren(node("p", "visit-card-line", "Reading your figures"));
+    if (own === null) grid.replaceChildren(node("p", "visit-card-line", t("Reading your figures")));
     else if (tiles.length === 0) {
-      grid.replaceChildren(node("p", "visit-card-line", `You have no saved figures for this game. ${host} can put one on for you.`));
+      grid.replaceChildren(node("p", "visit-card-line", t("You have no saved figures for this game. {host} can put one on for you.", { host })));
     } else grid.replaceChildren(...tiles);
     grid.querySelector<HTMLElement>(".sel")?.focus({ preventScroll: true });
     drawn();
@@ -116,7 +116,7 @@ export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: ()
     const out = outOf(figure);
     // On its way in or home: it says so, and there is nothing to add.
     if (out && (out.slot === null || out.leaving)) return;
-    (out ? visitOff : visitPut)(figure.path).catch(() => failed("Omoio couldn't do that. Try again."));
+    (out ? visitOff : visitPut)(figure.path).catch(() => failed(t("Omoio couldn't do that. Try again.")));
   }
 
   void visitFigures().then(
@@ -126,7 +126,7 @@ export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: ()
       own = [...figures.filter(isOut), ...figures.filter((figure) => !isOut(figure))];
       draw();
     },
-    () => failed("Omoio couldn't read your figures. Try again."),
+    () => failed(t("Omoio couldn't read your figures. Try again.")),
   );
   draw();
 
@@ -143,6 +143,6 @@ export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: ()
       now = message;
       draw();
     },
-    does: () => (outOf(own?.[at]) ? "Take off" : "Put on"),
+    does: () => (outOf(own?.[at]) ? t("Take off") : t("Put on")),
   };
 }

@@ -16,6 +16,7 @@ import { BRING, brings } from "./toyFigures";
 import { toyLine } from "./toy";
 import type { Way } from "./types";
 import * as w from "./words";
+import { t } from "../language";
 
 /// Playing with a friend on the desktop: five steps on one screen for the
 /// host, from how the two play to trying both controllers, and the friend's
@@ -113,7 +114,7 @@ function steps(list: Step[], at: number): HTMLElement {
     if (step.line && state !== "now") words.append(line(step.line));
     if (state === "now") words.append(...(step.body ?? []));
     item.append(mark, words);
-    if (state === "done" && step.change) item.append(link("Change", step.change));
+    if (state === "done" && step.change) item.append(link(t("Change"), step.change));
     made.append(item);
   });
   return made;
@@ -125,9 +126,9 @@ function copyButton(label: string, code: string): HTMLButtonElement {
     async (made) => {
       try {
         await navigator.clipboard.writeText(code);
-        made.lastChild!.textContent = "Copied";
+        made.lastChild!.textContent = t("Copied");
       } catch {
-        made.lastChild!.textContent = "Couldn't copy. Select it instead";
+        made.lastChild!.textContent = t("Couldn't copy. Select it instead");
       }
     },
     "solid",
@@ -139,7 +140,7 @@ function copyButton(label: string, code: string): HTMLButtonElement {
 /// selected.
 function codeBox(code: string): HTMLElement {
   const box = node("div", s.isLong(code) ? "fr-code long" : "fr-code", code);
-  box.setAttribute("aria-label", "The code");
+  box.setAttribute("aria-label", t("The code"));
   return box;
 }
 
@@ -184,7 +185,7 @@ const WAY_ICON: Record<Way, IconName> = { two: "gamepad-2", turns: "refresh-cw" 
 
 function wayBody(game: Game): HTMLElement[] {
   const friend = game.friend;
-  if (!friend) return [line("This game can't be played with a friend yet.")];
+  if (!friend) return [line(t("This game can't be played with a friend yet."))];
   const last = s.lastWay(game);
   const choices = node("div", "fr-ways");
   for (const way of friend.ways) {
@@ -207,36 +208,36 @@ function wayBody(game: Game): HTMLElement[] {
 function driverBody(): HTMLElement[] {
   const driver = s.hostingNow()!.driver!;
   const now = w.driverLine(driver);
-  const notNow = link("Not now", () => void s.changeWay());
+  const notNow = link(t("Not now"), () => void s.changeWay());
   if (driver.state === "fetching") {
     const track = node("div", "progress");
     const fill = node("div", "progress-fill");
     fill.style.width = `${driver.total ? (driver.done / driver.total) * 100 : 0}%`;
     track.append(fill);
-    return [line(now), track, actions(button("Cancel", s.stopDriver))];
+    return [line(now), track, actions(button(t("Cancel"), s.stopDriver))];
   }
   if (driver.state === "checking" || driver.state === "installing" || driver.state === "ready") return [working(now)];
-  if (driver.state === "restart") return [line(now, "fr-said"), actions(button("Close", () => store.setView("library")))];
+  if (driver.state === "restart") return [line(now, "fr-said"), actions(button(t("Close"), () => store.setView("library")))];
 
   const card = node("div", "fr-driver");
   card.append(node("h3", "", w.DRIVER.title), line(w.DRIVER.what), line(w.DRIVER.facts, "fr-line mono"), line(w.DRIVER.how), line(w.DRIVER.old), line(w.DRIVER.heard));
-  const get = button(driver.state === "missing" ? w.DRIVER.get : "Try again", s.getDriver, "solid", "download");
+  const get = button(driver.state === "missing" ? w.DRIVER.get : t("Try again"), s.getDriver, "solid", "download");
   return [...(now ? [line(now, "fr-said")] : []), card, ...saidLine(), actions(get, notNow)];
 }
 
 function seatBody(): HTMLElement[] {
   const plan = s.hostingNow()!;
   if (plan.refused) {
-    return [line(plan.refused, "fr-said"), actions(button("Look again", s.lookAgain, "solid"), link("Back", () => void s.changeWay()))];
+    return [line(plan.refused, "fr-said"), actions(button(t("Look again"), s.lookAgain, "solid"), link("Back", () => void s.changeWay()))];
   }
   if (plan.driver && plan.driver.state !== "ready") return driverBody();
-  if (!plan.seat) return [working("Looking at the controllers")];
+  if (!plan.seat) return [working(t("Looking at the controllers"))];
   return [
     line(plan.seat.plays_with),
     ...(plan.way === "two" && s.hasSecondPad() ? [line(w.SECOND_PAD)] : []),
     ...(plan.driver ? [line(w.DRIVER.heard)] : []),
     ...saidLine(),
-    actions(button("Invite a friend", () => s.invite(), "solid", "user-round")),
+    actions(button(t("Invite a friend"), () => s.invite(), "solid", "user-round")),
   ];
 }
 
@@ -247,7 +248,7 @@ function nameBody(): HTMLElement[] {
   return [
     field(w.NAME_ASK, s.typed.name, 24, (text) => (s.typed.name = text), () => void keep()),
     ...saidLine(),
-    actions(button("Continue", keep, "solid"), link("Cancel", () => void s.cancel())),
+    actions(button(t("Continue"), keep, "solid"), link(t("Cancel"), () => void s.cancel())),
   ];
 }
 
@@ -265,13 +266,13 @@ function problemButtons(can: readonly string[]): (HTMLElement | null)[] {
 function inviteBody(): HTMLElement[] {
   const now = s.session();
   const problem = s.problem();
-  const cancel = link("Cancel", () => void s.cancel());
+  const cancel = link(t("Cancel"), () => void s.cancel());
   if (problem) return [line(problem.text, "fr-said"), ...saidLine(), actions(...problemButtons(problem.can), cancel)];
   if (s.problemSaid() && !now.code && s.ownName()) {
-    return [...saidLine(), actions(button("Try again", () => s.invite(), "solid"), button(w.CAN.long, () => s.invite("long")), cancel)];
+    return [...saidLine(), actions(button(t("Try again"), () => s.invite(), "solid"), button(w.CAN.long, () => s.invite("long")), cancel)];
   }
   if (s.ownName() === null) return nameBody();
-  if (!now.code) return [working(w.GETTING_CODE), actions(button("Cancel", () => s.cancel()))];
+  if (!now.code) return [working(w.GETTING_CODE), actions(button(t("Cancel"), () => s.cancel()))];
 
   const place = s.hostingNow()?.place;
   const home = node("p", "fr-line");
@@ -284,10 +285,10 @@ function inviteBody(): HTMLElement[] {
       ...note,
       line(place === "home" ? w.LONG_NOTE_HOME : w.LONG_NOTE),
       codeBox(now.code),
-      actions(copyButton("Copy code", now.code), countdown()),
+      actions(copyButton(t("Copy code"), now.code), countdown()),
       line(w.LONG_BACK),
       ...saidLine(),
-      actions(button("Paste the code", s.pasteReply, "", "clipboard-paste"), cancel),
+      actions(button(t("Paste the code"), s.pasteReply, "", "clipboard-paste"), cancel),
       home,
       line(w.BETA_NOTE, "fr-line quiet"),
     ];
@@ -298,7 +299,7 @@ function inviteBody(): HTMLElement[] {
     ...note,
     row,
     line(w.SHORT_NOTE),
-    actions(copyButton("Copy code", now.code), button(w.CAN.long, () => s.invite("long")), cancel),
+    actions(copyButton(t("Copy code"), now.code), button(w.CAN.long, () => s.invite("long")), cancel),
     home,
     line(`${w.SERVER_NOTE} ${w.BETA_NOTE}`, "fr-line quiet"),
   ];
@@ -306,12 +307,12 @@ function inviteBody(): HTMLElement[] {
 
 function letInBody(): HTMLElement[] {
   const now = s.session();
-  const cancel = link("Cancel", () => void s.cancel());
-  if (now.step === "connecting") return [working(w.sessionLine(now)), actions(button("Cancel", () => s.cancel()))];
+  const cancel = link(t("Cancel"), () => void s.cancel());
+  if (now.step === "connecting") return [working(w.sessionLine(now)), actions(button(t("Cancel"), () => s.cancel()))];
   const [first, second] = w.asksLines(now);
   // The question comes by itself, so an Enter meant for something else must
   // not be the yes.
-  const dont = button("Don't let in", s.dontLetIn);
+  const dont = button(t("Don't let in"), s.dontLetIn);
   dont.dataset.first = "";
   const lead = line(first, "fr-lead");
   lead.setAttribute("role", "alert");
@@ -340,7 +341,7 @@ function ownPadState(): HTMLElement | string {
   if (s.holding() === "keys") return w.KEYS;
   if (s.holding() !== "none") return w.PRESS;
   const none = node("span", "", `${w.NO_PAD}. `);
-  none.append(link("Controllers", () => store.setView("controller")));
+  none.append(link(t("Controllers"), () => store.setView("controller")));
   return none;
 }
 
@@ -356,10 +357,10 @@ function startParts(game: Game): NonNullable<typeof starter> {
   note.setAttribute("role", "status");
   const says = node("div", "start-says");
   says.append(note);
-  const press = startsWith(play, note, game, false, { words: "Start game", launch: coopStartGame });
+  const press = startsWith(play, note, game, false, { words: t("Start game"), launch: coopStartGame });
   const { confirm, title } = w.removeAsk(s.session());
   const remove = node("button", "btn", confirm);
-  asksFirst(remove, title, "Removing…", async () => {
+  asksFirst(remove, title, t("Removing…"), async () => {
     if (!(await s.remove())) throw new Error("the friend is still here");
   });
   return (starter = { play, note: says, mode: modeLine(game, play, press), remove });
@@ -376,7 +377,7 @@ function padsBody(game: Game): HTMLElement[] {
   );
   const { play: start, note: says, mode, remove } = startParts(game);
   return [
-    line("Press a button on each. They light up here."),
+    line(t("Press a button on each. They light up here.")),
     pads,
     ...(now.way === "turns" ? w.turnsLines(now).map((each) => withButton(node("p", "fr-line"), each, menuFace)) : []),
     ...saidLine(),
@@ -421,7 +422,7 @@ function codeBody(): HTMLElement[] {
   const code = field(w.JOIN_ASK, s.typed.code, 4000, (text) => (s.typed.code = text), go);
   code.classList.add("fr-code-field");
   const input = code.querySelector("input")!;
-  input.placeholder = "KHQ-4MP-2X1";
+  input.placeholder = t("KHQ-4MP-2X1");
   input.dataset.first = "";
   // The field takes both kinds, and only the short one is big enough to read.
   const size = () => input.classList.toggle("long", s.typed.code.length > 16);
@@ -434,7 +435,7 @@ function codeBody(): HTMLElement[] {
     ...(s.problemSaid() ? saidLine() : problem ? [line(problem.text, "fr-said")] : []),
     ...waitsLine(),
     line(w.JOIN_NOTE),
-    actions(button("Join", go, "solid")),
+    actions(button(t("Join"), go, "solid")),
     line(`${w.SERVER_NOTE} ${w.BETA_NOTE}`, "fr-line quiet"),
   ];
 }
@@ -450,18 +451,18 @@ function friendSteps(): HTMLElement[] {
     done.append(node("h2", "", s.visitSaid()));
     if (problem) done.append(line(problem.text));
     done.append(...waitsLine());
-    done.append(actions(button(w.JOIN, s.closeVisit, "solid"), button("Close", () => (s.closeVisit(), store.setView("library")))));
+    done.append(actions(button(w.JOIN, s.closeVisit, "solid"), button(t("Close"), () => (s.closeVisit(), store.setView("library")))));
     return [done];
   }
-  const cancel = () => actions(button("Cancel", () => s.cancel()));
+  const cancel = () => actions(button(t("Cancel"), () => s.cancel()));
   const wait: HTMLElement[] = [];
   if (step === "waiting") wait.push(working(w.WAITING_IN), cancel());
   else if (now.code) {
     wait.push(
-      line("Send this code back in the same chat. The game goes on from there."),
+      line(t("Send this code back in the same chat. The game goes on from there.")),
       codeBox(now.code),
-      actions(copyButton("Copy code", now.code), button("Cancel", () => s.cancel())),
-      working(`Waiting for ${w.hostName(now)}`),
+      actions(copyButton(t("Copy code"), now.code), button(t("Cancel"), () => s.cancel())),
+      working(w.waitingFor(now)),
     );
   } else wait.push(working(w.sessionLine(now)), cancel());
 
@@ -471,24 +472,24 @@ function friendSteps(): HTMLElement[] {
   const pads = node("div", "fr-pads one");
   pads.append(
     padBox(
-      { name: s.ownName() || "You", line: now.way === "turns" ? "You take turns" : "Player 2" },
+      { name: s.ownName() || t("You"), line: now.way === "turns" ? t("You take turns") : t("Player 2") },
       now.friendPad,
       pressed || keys,
       pressed ? w.PAD_READY : keys ? w.KEYS : none ? w.NO_PAD : w.PRESS,
     ),
   );
   const list: Step[] = [
-    { title: "Type the code", body: step === "joining" ? [working("Joining"), cancel()] : codeBody() },
-    { title: now.name ? `Join ${now.name}` : "Wait to be let in", body: wait },
+    { title: t("Type the code"), body: step === "joining" ? [working(t("Joining")), cancel()] : codeBody() },
+    { title: now.name ? t("Join {name}", { name: now.name }) : t("Wait to be let in"), body: wait },
     {
-      title: "Try your controller",
+      title: t("Try your controller"),
       body: [
         line(none && !pressed ? w.PLUG_IN : keys ? w.TRY_KEYS : w.TRY_PAD),
         pads,
         ...(brings(now) ? [line(BRING, "fr-line quiet")] : []),
-        working(`Waiting for ${w.hostName(now)} to start the game`),
+        working(w.waitingFor(now, true)),
         ...saidLine(),
-        actions(button("Leave", s.leave)),
+        actions(button(t("Leave"), s.leave)),
       ],
     },
   ];
@@ -499,7 +500,7 @@ function friendSteps(): HTMLElement[] {
     made.push(invite);
   }
   made.push(steps(list, FRIEND_AT[step]));
-  if (step === "playing") made.push(line("The game is in a window of its own.", "fr-lead"), actions(button("Leave", s.leave)));
+  if (step === "playing") made.push(line(t("The game is in a window of its own."), "fr-lead"), actions(button(t("Leave"), s.leave)));
   return made;
 }
 
@@ -543,7 +544,7 @@ function drawSide(game: Game | undefined, title: string | undefined, words: stri
       side.insertAdjacentHTML("beforeend", MARK);
     }
     const under = node("div", "fr-side-words");
-    under.append(node("div", "fr-side-title", title ?? game?.title ?? "Play a friend's game"), node("p", "fr-side-line"));
+    under.append(node("div", "fr-side-title", title ?? game?.title ?? t("Play a friend's game")), node("p", "fr-side-line"));
     if (game?.cover_source === "rawg") under.append(rawgCredit());
     side.append(under);
   }
@@ -567,8 +568,8 @@ function draw(): void {
     game,
     joining ? now.title : game?.title,
     joining
-      ? `The game runs on ${now.name ? `${now.name}'s` : "your friend's"} PC. You see it here and play along.`
-      : "The game runs on this PC. Your friend sees it and plays along.",
+      ? (now.name ? t("The game runs on {name}'s PC. You see it here and play along.", { name: now.name }) : t("The game runs on your friend's PC. You see it here and play along."))
+      : t("The game runs on this PC. Your friend sees it and plays along."),
   );
 
   const step = joining ? s.friendStep() : s.hostStep();
@@ -576,14 +577,14 @@ function draw(): void {
   const head = node("header", "fr-head");
   const back = node("button", "fr-back");
   back.innerHTML = icon("arrow-left");
-  back.append(joining ? "Library" : "Back to the game's page");
+  back.append(joining ? t("Library") : t("Back to the game's page"));
   back.onclick = () => store.setView("library");
   const title = node("h1", "fr-title", joining ? w.JOIN : w.PLAY_WITH);
-  title.append(node("span", "fr-beta", "Beta"));
+  title.append(node("span", "fr-beta", t("Beta")));
   head.append(back, title);
-  if (joining) head.append(line("No account needed."));
+  if (joining) head.append(line(t("No account needed.")));
 
-  const body = joining ? friendSteps() : game ? hostSteps(game) : [line("This game isn't in your library any more.")];
+  const body = joining ? friendSteps() : game ? hostSteps(game) : [line(t("This game isn't in your library any more."))];
   // The code there, or what went wrong, asks for something else too.
   const asks = JSON.stringify([step, Boolean(now.code), s.problem()?.text]);
   const another = asks !== drawnAsks;

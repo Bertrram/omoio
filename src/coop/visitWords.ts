@@ -1,4 +1,5 @@
 import type { FromHost, Phase, Turn, Way, Why } from "./types";
+import { t } from "../language";
 
 /// What the friend's window knows of the game on the host's PC, and every
 /// sentence it says about it. Nothing in here touches the page.
@@ -46,7 +47,7 @@ export const start: Visit = {
 export function after(visit: Visit, word: FromHost): Visit {
   switch (word.t) {
     case "welcome":
-      return { ...visit, met: true, host: shownText(word.name, 24) || "Friend", title: shownText(word.title, 120) };
+      return { ...visit, met: true, host: shownText(word.name, 24) || t("Friend"), title: shownText(word.title, 120) };
     case "plays":
       return word.way === "two" || word.way === "turns" ? { ...visit, way: word.way, figures: word.figures === true } : visit;
     case "phase":
@@ -76,63 +77,63 @@ function shownText(text: unknown, most: number): string {
 export interface Over {
   title: string;
   line?: string;
-  button?: "Leave" | "Close";
+  button?: string;
 }
 
 export function over(visit: Visit): Over | null {
-  if (visit.ended) return { title: endedWords(visit.ended, visit.host), button: "Close" };
-  if (visit.back !== null) return { title: `Lost the connection. Trying again, ${visit.back} s`, button: "Leave" };
-  if (!visit.met) return { title: "Connecting" };
-  const host = visit.host;
-  if (visit.phase === "ending") return { title: `${host} is stopping the game` };
-  if (visit.phase === "waiting") return { title: `Waiting for ${host} to start the game`, line: placeWords(visit.way) };
-  if (!visit.picture) return { title: `${host} is starting the game`, line: placeWords(visit.way) };
-  if (!visit.front) return { title: "Click here to play" };
-  if (visit.phase === "menu") return { title: `${host} is in a menu` };
-  if (visit.phase === "hidden") return { title: `${host} has the game off the screen for now` };
-  if (visit.phase === "away") return { title: `${host} is in another window for now` };
-  if (!visit.pad) return { title: "Your controller is out. Plug it in again." };
+  if (visit.ended) return { title: endedWords(visit.ended, visit.host), button: t("Close") };
+  if (visit.back !== null) return { title: t("Lost the connection. Trying again, {back} s", { back: visit.back }), button: t("Leave") };
+  if (!visit.met) return { title: t("Connecting") };
+  const host = visit.host ?? t("Your friend");
+  if (visit.phase === "ending") return { title: t("{host} is stopping the game", { host }) };
+  if (visit.phase === "waiting") return { title: t("Waiting for {host} to start the game", { host }), line: placeWords(visit.way) };
+  if (!visit.picture) return { title: t("{host} is starting the game", { host }), line: placeWords(visit.way) };
+  if (!visit.front) return { title: t("Click here to play") };
+  if (visit.phase === "menu") return { title: t("{host} is in a menu", { host }) };
+  if (visit.phase === "hidden") return { title: t("{host} has the game off the screen for now", { host }) };
+  if (visit.phase === "away") return { title: t("{host} is in another window for now", { host }) };
+  if (!visit.pad) return { title: t("Your controller is out. Plug it in again.") };
   return null;
 }
 
 function endedWords(ended: Ended, host: string | null): string {
   switch (ended) {
     case "game-ended":
-      return `${host ?? "Your friend"} stopped the game.`;
+      return host ? t("{host} stopped the game.", { host }) : t("Your friend stopped the game.");
     case "failed":
-      return `The game stopped on ${host ?? "your friend"}'s PC.`;
+      return host ? t("The game stopped on {host}'s PC.", { host }) : t("The game stopped on your friend's PC.");
     case "lost":
-      return `Lost the connection to ${host ?? "your friend"}. Ask for a new code.`;
+      return host ? t("Lost the connection to {host}. Ask for a new code.", { host }) : t("Lost the connection to your friend. Ask for a new code.");
     case "stranger":
-      return "The PC that answered isn't your friend's. Ask for a new code.";
+      return t("The PC that answered isn't your friend's. Ask for a new code.");
     case "broken":
-      return "Omoio couldn't open the picture. Ask for a new code and join again.";
+      return t("Omoio couldn't open the picture. Ask for a new code and join again.");
     default:
-      return `${host ?? "Your friend"} ended your visit.`;
+      return host ? t("{host} ended your visit.", { host }) : t("Your friend ended your visit.");
   }
 }
 
 function placeWords(way: Way | null): string | undefined {
-  if (way === "two") return "You are player 2.";
-  if (way === "turns") return "You take turns with one controller.";
+  if (way === "two") return t("You are player 2.");
+  if (way === "turns") return t("You take turns with one controller.");
 }
 
 export function barWords(visit: Visit): string {
-  if (!visit.host) return "Playing on a friend's PC";
-  return `Playing on ${visit.host}'s PC${visit.title ? ` · ${visit.title}` : ""}`;
+  if (!visit.host) return t("Playing on a friend's PC");
+  return [t("Playing on {host}'s PC", { host: visit.host ?? t("Your friend") }), visit.title].filter(Boolean).join(" · ");
 }
 
 /// Whose turn it is, or which player this one is, once the game is there.
 export function turnWords(visit: Visit): string {
   if (visit.ended || visit.phase === "waiting" || visit.phase === "ending" || !visit.way) return "";
-  if (visit.way === "two") return "Player 2";
-  return visit.turn === "friend" ? "Your turn" : `${visit.host} has the controller`;
+  if (visit.way === "two") return t("Player 2");
+  return visit.turn === "friend" ? t("Your turn") : t("{host} has the controller", { host: visit.host ?? t("Your friend") });
 }
 
 /// What is said for a moment when the turn changes or play begins.
 export function turnNote(visit: Visit): string {
-  if (visit.way === "two") return "You are player 2. Press a button to join in.";
-  return visit.turn === "friend" ? "Your turn" : `${visit.host} has the controller.`;
+  if (visit.way === "two") return t("You are player 2. Press a button to join in.");
+  return visit.turn === "friend" ? t("Your turn") : t("{host} has the controller.", { host: visit.host ?? t("Your friend") });
 }
 
 /// Over this it is said, since it is felt.
@@ -140,7 +141,7 @@ export const SLOW = 100;
 
 export function delayWords(ms: number | null): string {
   if (ms === null) return "";
-  return ms > SLOW ? `Slow, ${ms} ms` : `${ms} ms`;
+  return ms > SLOW ? t("Slow, {ms} ms", { ms }) : `${ms} ms`;
 }
 
 export type Pick = "back" | "own" | "duel" | "ask" | "give" | "leave" | "stay";
@@ -150,11 +151,11 @@ export type Pick = "back" | "own" | "duel" | "ask" | "give" | "leave" | "stay";
 /// one is on.
 export function cardLines(visit: Visit, own: string, duel: string | null): [Pick, string][] {
   const lines: [Pick, string][] = [
-    ["back", "Back to the game"],
-    ["leave", "Leave"],
+    ["back", t("Back to the game")],
+    ["leave", t("Leave")],
   ];
   if (visit.way === "turns" && visit.phase !== "waiting") {
-    lines.unshift(visit.turn === "friend" ? ["give", "Give it back"] : ["ask", "Ask for the controller"]);
+    lines.unshift(visit.turn === "friend" ? ["give", t("Give it back")] : ["ask", t("Ask for the controller")]);
   }
   if (visit.figures && visit.phase !== "waiting") lines.unshift(["own", own]);
   if (duel && visit.phase !== "waiting") lines.unshift(["duel", duel]);

@@ -1,21 +1,22 @@
 import type { FigureElement } from "../api";
 import { lines } from "../components/icons";
+import { t } from "../language";
 
 /// The Skylanders elements as the portal menu and the Skylanders page both
 /// show them: in one order, with one name and one icon each. Their
 /// colours are the `tint-` classes in elements.css.
 
 export const ELEMENTS: [FigureElement, string][] = [
-  ["air", "Air"],
-  ["earth", "Earth"],
-  ["fire", "Fire"],
-  ["water", "Water"],
-  ["life", "Life"],
-  ["undead", "Undead"],
-  ["magic", "Magic"],
-  ["tech", "Tech"],
-  ["light", "Light"],
-  ["dark", "Dark"],
+  ["air", t("Air")],
+  ["earth", t("Earth")],
+  ["fire", t("Fire")],
+  ["water", t("Water")],
+  ["life", t("Life")],
+  ["undead", t("Undead")],
+  ["magic", t("Magic")],
+  ["tech", t("Tech")],
+  ["light", t("Light")],
+  ["dark", t("Dark")],
 ];
 
 /// Kaos is an element of his own in Imaginators, held by the Kaos Sensei

@@ -12,6 +12,7 @@ import {
 import { store } from "../state";
 import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
+import { t } from "../language";
 
 /// Whether version `a` comes after `b`, piece by piece as numbers, the same
 /// way the backend compares them: 01.10 comes after 01.09.
@@ -32,10 +33,10 @@ function timeLeft(startedAt: number, done: number, total: number): string {
   const seconds = (Date.now() - startedAt) / 1000;
   if (!startedAt || seconds < 5 || done <= 0) return "";
   const left = ((total - done) / done) * seconds;
-  if (left < 60) return "Less than a minute left";
+  if (left < 60) return t("Less than a minute left");
   const minutes = Math.round(left / 60);
-  if (minutes < 60) return `About ${minutes} min left`;
-  return `About ${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
+  if (minutes < 60) return t("About {minutes} min left", { minutes });
+  return t("About {hours} h {minutes} min left", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 export async function openUpdates(
@@ -50,7 +51,7 @@ export async function openUpdates(
   // The version the game's own files are, which is where a first update
   // starts from.
   const shipped = store.get().games?.find((g) => g.title_id === titleId)?.version ?? "";
-  const { sheet, close: takeAway } = openSheet("Official updates", close, "wide");
+  const { sheet, close: takeAway } = openSheet(t("Official updates"), close, "wide");
 
   let busy = false;
   let startedAt = 0;
@@ -65,17 +66,17 @@ export async function openUpdates(
         ? Math.min(100, Math.round((progress.bytes / progress.total) * 100))
         : 0;
     const about = !progress
-      ? "Working out which updates are needed…"
+      ? t("Working out which updates are needed…")
       : progress.steps > 1
-        ? `Update ${progress.step} of ${progress.steps}, version ${progress.version}. Each one needs the one before it.`
-        : `Version ${progress.version}.`;
+        ? t("Update {step} of {steps}, version {version}. Each one needs the one before it.", { step: progress.step, steps: progress.steps, version: progress.version })
+        : t("Version {version}.", { version: progress.version });
     const doing = !progress
       ? ""
       : progress.installing
-        ? `Installing version ${progress.version}…`
-        : `Downloading ${sizeText(progress.bytes)} of ${sizeText(progress.total)}`;
+        ? t("Installing version {version}…", { version: progress.version })
+        : t("Downloading {done} of {total}", { done: sizeText(progress.bytes), total: sizeText(progress.total) });
     const left = progress ? timeLeft(startedAt, progress.bytes, progress.total) : "";
-    const title = `Installing version ${target.version}`;
+    const title = t("Installing version {version}", { version: target.version });
     showRun(sheet, { title, about, doing, far: `${pct}%`, percent: pct, left }, () => void cancelUpdate());
   }
 
@@ -90,7 +91,7 @@ export async function openUpdates(
     });
     const unlistenCopy = await onSavesBackupFailed(() => {
       notCopied =
-        " Omoio couldn't copy your saved games first. Close the game, check that the drive has room, then press Back up now under Saved games before you play.";
+        t("Omoio couldn't copy your saved games first. Close the game, check that the drive has room, then press Back up now under Saved games before you play.");
     });
     try {
       await installUpdate(titleId, update);
@@ -98,7 +99,7 @@ export async function openUpdates(
       store.setGames(await listGames());
       busy = false;
       onChanged();
-      await show(`Version ${update.version} installed.${notCopied}`);
+      await show(`${t("Version {version} installed.", { version: update.version })} ${notCopied}`.trim());
     } catch (err) {
       busy = false;
       // Every update that finished before this one stays installed, and the
@@ -109,11 +110,11 @@ export async function openUpdates(
       onChanged();
       const message =
         err === "cancelled"
-          ? "Stopped. The updates that had finished stay installed."
+          ? t("Stopped. The updates that had finished stay installed.")
           : typeof err === "string"
             ? err
-            : "Couldn't install that update.";
-      await show(message + notCopied);
+            : t("Couldn't install that update.");
+      await show(`${message} ${notCopied}`.trim());
     } finally {
       unlisten();
       unlistenCopy();
@@ -122,20 +123,20 @@ export async function openUpdates(
 
   async function show(notice?: string) {
     sheet.innerHTML = `
-      <div class="sheet-h">Official updates</div>
+      <div class="sheet-h">${t("Official updates")}</div>
       <div class="sheet-p"></div>
       ${notice ? `<div class="notice" style="margin-top:14px"></div>` : ""}
       <div class="settings-scroll" id="update-list">
-        <div class="sheet-p">Checking with Sony…</div>
+        <div class="sheet-p">${t("Checking with Sony…")}</div>
       </div>
       <div class="sheet-foot">
         <span class="cfg-v" id="update-count"></span>
-        <div class="sheet-actions"><button class="btn solid" id="updates-done">Done</button></div>
+        <div class="sheet-actions"><button class="btn solid" id="updates-done">${t("Done")}</button></div>
       </div>
     `;
     sheet.querySelector<HTMLElement>(".sheet-p")!.textContent = installed
-      ? `${title} is on version ${installed}.`
-      : `${title} has no update installed.`;
+      ? t("{title} is on version {installed}.", { title, installed })
+      : t("{title} has no update installed.", { title });
     if (notice) sheet.querySelector<HTMLElement>(".notice")!.textContent = notice;
     sheet.querySelector<HTMLButtonElement>("#updates-done")!.onclick = close;
 
@@ -150,7 +151,7 @@ export async function openUpdates(
       const failed = document.createElement("div");
       failed.className = "sheet-p";
       failed.textContent =
-        typeof err === "string" ? err : "Couldn't reach Sony's update service.";
+        typeof err === "string" ? err : t("Couldn't reach Sony's update service.");
       list.appendChild(failed);
       return;
     }
@@ -159,12 +160,12 @@ export async function openUpdates(
     if (updates.length === 0) {
       const none = document.createElement("div");
       none.className = "sheet-p";
-      none.textContent = "Sony never published an update for this game.";
+      none.textContent = t("Sony never published an update for this game.");
       list.appendChild(none);
-      count.textContent = "None published";
+      count.textContent = t("None published");
       return;
     }
-    count.textContent = `${updates.length} published`;
+    count.textContent = t("{n} published", { n: updates.length });
 
     // RPCS3 installs no update older than the one a game has. Said once,
     // above the list, rather than on every row.
@@ -172,7 +173,7 @@ export async function openUpdates(
     warning.className = "notice";
     warning.style.marginBottom = "14px";
     warning.textContent =
-      "Each update needs the one before it, so installing one also installs any older ones still missing. RPCS3 can't go back to an older one afterwards.";
+      t("Each update needs the one before it, so installing one also installs any older ones still missing. RPCS3 can't go back to an older one afterwards.");
     list.appendChild(warning);
 
     const from = installed ?? shipped;
@@ -183,7 +184,7 @@ export async function openUpdates(
       const left = document.createElement("div");
       const name = document.createElement("div");
       name.className = "setting-k";
-      name.textContent = `Version ${update.version}`;
+      name.textContent = t("Version {version}", { version: update.version });
       const detail = document.createElement("div");
       detail.className = "setting-path";
       const needed = updates.filter(
@@ -191,8 +192,8 @@ export async function openUpdates(
       );
       detail.textContent =
         needed.length > 1
-          ? `${needed.length} updates to install, ${sizeText(needed.reduce((sum, u) => sum + u.size, 0))} in all · needs firmware ${update.firmware}`
-          : `${sizeText(update.size)} · needs firmware ${update.firmware}`;
+          ? t("{n} updates to install, {size} in all · needs firmware {firmware}", { n: needed.length, size: sizeText(needed.reduce((sum, u) => sum + u.size, 0)), firmware: update.firmware })
+          : t("{size} · needs firmware {firmware}", { size: sizeText(update.size), firmware: update.firmware });
       left.append(name, detail);
 
       const right = document.createElement("div");
@@ -200,12 +201,12 @@ export async function openUpdates(
       if (update.version === installed) {
         const mark = document.createElement("span");
         mark.className = "status go";
-        mark.textContent = "Installed";
+        mark.textContent = t("Installed");
         right.appendChild(mark);
       } else if (isNewer(update.version, from)) {
         const install = document.createElement("button");
         install.className = "small-btn";
-        install.textContent = "Install";
+        install.textContent = t("Install");
         install.onclick = () => run(update);
         right.appendChild(install);
       }

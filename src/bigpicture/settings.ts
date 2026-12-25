@@ -87,64 +87,87 @@ import { momentText } from "../playTime";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
+import { number, plural, said, t } from "../language";
 
 /// Settings in Big Picture: the ones a controller can change. Anything that
 /// needs typing, a folder or a file stays on the desktop, and says so rather
 /// than being left out without a word.
 
-/// Each toy's menu as the button setting names it, in the order they are
-/// named together. Skylanders' keeps the words it has always had.
-const TOY_MENUS: { toy: Toy; label: string; short: string; opens: string }[] = [
-  { toy: "skylanders", label: "Skylanders portal menu", short: "portal", opens: "the portal menu during a Skylanders game" },
-  { toy: "infinity", label: "Disney Infinity base menu", short: "base", opens: "the base menu during a Disney Infinity game" },
-  { toy: "toypad", label: "LEGO Dimensions Toy Pad menu", short: "Toy Pad", opens: "the Toy Pad menu during a LEGO Dimensions game" },
+/// What the button opens, for each toy, in the order they are named together.
+const TOY_MENUS: { toy: Toy; opens: string }[] = [
+  { toy: "skylanders", opens: t("It opens the portal menu during a Skylanders game.") },
+  { toy: "infinity", opens: t("It opens the base menu during a Disney Infinity game.") },
+  { toy: "toypad", opens: t("It opens the Toy Pad menu during a LEGO Dimensions game.") },
 ];
+
+/// The button setting's name, by the toys in the library.
+const MENUS_LABEL: Record<string, string> = {
+  skylanders: t("Skylanders portal menu"),
+  infinity: t("Disney Infinity base menu"),
+  toypad: t("LEGO Dimensions Toy Pad menu"),
+  "skylanders+infinity": t("Portal and base menus"),
+  "skylanders+toypad": t("Portal and Toy Pad menus"),
+  "infinity+toypad": t("Base and Toy Pad menus"),
+  "skylanders+infinity+toypad": t("Portal, base and Toy Pad menus"),
+};
 
 const TEXT_SIZES: Choice[] = [
-  { value: "standard", label: "Standard" },
-  { value: "large", label: "Large" },
-  { value: "larger", label: "Larger" },
+  { value: "standard", label: t("Standard") },
+  { value: "large", label: t("Large") },
+  { value: "larger", label: t("Larger") },
 ];
-
-/// "a", "a and b", "a, b and c".
-function together(parts: string[]): string {
-  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-}
 
 function problem(err: unknown, fallback: string): string {
   return typeof err === "string" ? err : fallback;
 }
 
 function gigabytes(bytes: number): string {
-  return `${Math.round(bytes / 1024 ** 3)} GB`;
+  return t("{n} GB", { n: number(bytes / 1024 ** 3) });
 }
 
 /// The language every game starts in, on the Settings screen and on a game's
 /// own. `settings` is the caller's copy, kept as it is saved.
 function languageRow(kit: Kit, screen: Screen, settings: Settings, languages: LanguageChoice[]): HTMLElement {
   const chosen = languages.find((choice) => choice.id === settings.game_language);
-  const unset = "As each emulator has it";
+  const unset = t("As each emulator has it");
   return row(
     "gen:language",
-    "Game language",
+    t("Game language"),
     chosen?.name ?? unset,
     async () => {
       const choices: Choice[] = [
         { value: "", label: unset },
         ...languages.map((choice) => ({ value: choice.id, label: choice.name })),
       ];
-      const picked = await kit.pick("Game language", choices, chosen?.id ?? "");
+      const picked = await kit.pick(t("Game language"), choices, chosen?.id ?? "");
       if (picked === null || picked === (chosen?.id ?? "")) return;
       try {
         await setGameLanguage(picked || null);
         settings.game_language = picked || undefined;
       } catch (err) {
-        kit.say(problem(err, "Couldn't change the game language."));
+        kit.say(problem(err, t("Couldn't change the game language.")));
       }
       kit.redraw(screen);
     },
-    `For PS3, Wii U, Wii and GameCube games, when your copy has it. A disc often has only the languages of the region it was sold in. 3DS games keep the language set in Azahar.${chosen?.note ? ` ${chosen.note}` : ""}`
+    [
+      t("For PS3, Wii U, Wii and GameCube games, when your copy has it. A disc often has only the languages of the region it was sold in. 3DS games keep the language set in Azahar."),
+      said(chosen?.note ?? ""),
+    ].join(" ").trim()
   );
+}
+
+/// By the source Rust gives, which stays English.
+function madeBy(source: string): string {
+  switch (source) {
+    case "the RPCS3 community":
+      return t("Fixes and changes to the game, made by the RPCS3 community.");
+    case "the Cemu community":
+      return t("Fixes and changes to the game, made by the Cemu community.");
+    case "the Dolphin community":
+      return t("Fixes and changes to the game, made by the Dolphin community.");
+    default:
+      return t("Fixes and changes to the game, made by the emulator's community.");
+  }
 }
 
 // ---- the Settings screen ----
@@ -152,9 +175,9 @@ function languageRow(kit: Kit, screen: Screen, settings: Settings, languages: La
 export type Category = "general" | "controllers" | "system";
 
 const CATEGORIES: [Category, string][] = [
-  ["general", "General"],
-  ["controllers", "Controllers"],
-  ["system", "System"],
+  ["general", t("General")],
+  ["controllers", t("Controllers")],
+  ["system", t("System")],
 ];
 
 interface General {
@@ -192,8 +215,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     draw() {
       const page = h("div", "bp-screen bp-settings");
       const cats = h("nav", "bp-cats");
-      cats.setAttribute("aria-label", "Settings");
-      cats.append(h("h1", "bp-page-title", "Settings"));
+      cats.setAttribute("aria-label", t("Settings"));
+      cats.append(h("h1", "bp-page-title", t("Settings")));
       for (const [id, label] of CATEGORIES) {
         const button = navButton(`bp-cat${id === category ? " on" : ""}`, `cat:${id}`, () => {}, "cats");
         button.textContent = label;
@@ -241,12 +264,12 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     if (!asked.has(which)) {
       asked.add(which);
       job()
-        .catch((err) => failed.set(which, problem(err, "Couldn't read these settings.")))
+        .catch((err) => failed.set(which, problem(err, t("Couldn't read these settings."))))
         .finally(() => kit.redraw(screen));
     }
     const why = failed.get(which);
     if (why) return [row("opt:none", why, "")];
-    return [h("div", "bp-quiet", "Reading…")];
+    return [h("div", "bp-quiet", t("Reading…"))];
   }
 
   function drawGeneral(): HTMLElement[] {
@@ -262,66 +285,66 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       });
     }
     const { settings, account, regions, languages } = general;
-    const rows: HTMLElement[] = [heading("Big Picture")];
+    const rows: HTMLElement[] = [heading(t("Big Picture"))];
     rows.push(
       switchRow(
         "gen:start",
-        "Open Omoio in Big Picture",
+        t("Open Omoio in Big Picture"),
         settings.start_in_big_picture,
         async (next) => {
           await setStartInBigPicture(next);
           settings.start_in_big_picture = next;
         },
-        "Starts on this screen, for a PC under a TV."
+        t("Starts on this screen, for a PC under a TV.")
       ),
       row(
         "gen:text",
-        "Text size",
+        t("Text size"),
         (TEXT_SIZES.find((size) => size.value === settings.big_picture_text) ?? TEXT_SIZES[0]).label,
         async () => {
-          const picked = await kit.pick("Text size", TEXT_SIZES, settings.big_picture_text);
+          const picked = await kit.pick(t("Text size"), TEXT_SIZES, settings.big_picture_text);
           if (picked === null || picked === settings.big_picture_text) return;
           try {
             await setBigPictureText(picked as BigPictureText);
             settings.big_picture_text = picked as BigPictureText;
             kit.resize(settings.big_picture_text);
           } catch (err) {
-            kit.say(problem(err, "Couldn't save that setting."));
+            kit.say(problem(err, t("Couldn't save that setting.")));
           }
           kit.redraw(screen);
         },
-        "For a small screen, or a TV far away."
+        t("For a small screen, or a TV far away.")
       )
     );
 
     rows.push(
-      heading("Games"),
+      heading(t("Games")),
       switchRow(
         "gen:copies",
-        "Copy saves after playing",
+        t("Copy saves after playing"),
         settings.copy_saves_after_play,
         async (next) => {
           await setCopySavesAfterPlay(next);
           settings.copy_saves_after_play = next;
         },
-        "Omoio keeps the newest 10 for each game. Copies you make yourself are never removed."
+        t("Omoio keeps the newest 10 for each game. Copies you make yourself are never removed.")
       ),
       switchRow(
         "gen:fps",
-        "Show frames per second",
+        t("Show frames per second"),
         settings.show_fps,
         async (next) => {
           await setShowFps(next);
           settings.show_fps = next;
         },
-        "A small counter in the corner of the game. Counts from the next start. Not for 3DS games."
+        t("A small counter in the corner of the game. Counts from the next start. Not for 3DS games.")
       )
     );
     if (settings.rawg_key) {
       rows.push(
         switchRow(
           "gen:covers",
-          "Real covers from RAWG",
+          t("Real covers from RAWG"),
           settings.covers,
           async (next) => {
             await setCovers(next);
@@ -329,48 +352,48 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
             if (next) await fetchCovers().catch(() => 0);
             store.setGames(await listGames());
           },
-          "A picture from RAWG in place of the game's own."
+          t("A picture from RAWG in place of the game's own.")
         )
       );
     } else {
       rows.push(
-        row("gen:covers", "Real covers from RAWG", "Off", undefined, "Needs a free RAWG key, added in Settings on the desktop.")
+        row("gen:covers", t("Real covers from RAWG"), t("Off"), undefined, t("Needs a free RAWG key, added in Settings on the desktop."))
       );
     }
     rows.push(
       switchRow(
         "gen:capture",
-        "Hide the figure menus from streams",
+        t("Hide the figure menus from streams"),
         settings.hide_menu_from_capture,
         async (next) => {
           await setHideMenuFromCapture(next);
           settings.hide_menu_from_capture = next;
         },
-        "Leaves the menus out of streams and recordings. Leave it off if you play this PC over a stream."
+        t("Leaves the menus out of streams and recordings. Leave it off if you play this PC over a stream.")
       )
     );
     const region = regions.find((choice) => choice.id === account.region);
     rows.push(
       row(
         "gen:region",
-        "Region",
-        region ? `${region.name} · ${region.language}` : "Not set",
+        t("Region"),
+        region ? `${region.name} · ${region.language}` : t("Not set"),
         async () => {
-          const choices: Choice[] = regions.map((choice) => ({ value: choice.id, label: `${choice.name} · ${choice.language}` }));
-          const picked = await kit.pick("Region", choices, account.region);
+          const choices: Choice[] = regions.map((choice) => ({ value: choice.id, label: t("{name} · {language}", { name: choice.name, language: choice.language }) }));
+          const picked = await kit.pick(t("Region"), choices, account.region);
           if (picked === null || picked === account.region) return;
           try {
             await setRegion(picked);
             account.region = picked;
           } catch (err) {
-            kit.say(problem(err, "Couldn't change the region."));
+            kit.say(problem(err, t("Couldn't change the region.")));
           }
           kit.redraw(screen);
         },
-        "The PS3's region, and the language its games start in unless a game language is picked."
+        t("The PS3's region, and the language its games start in unless a game language is picked.")
       ),
       languageRow(kit, screen, settings, languages),
-      row("gen:name", "Username", account.username || "Not set", undefined, "Changed in Settings on the desktop, where there is a keyboard.")
+      row("gen:name", t("Username"), account.username || t("Not set"), undefined, t("Changed in Settings on the desktop, where there is a keyboard."))
     );
     return rows;
   }
@@ -383,13 +406,13 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       });
     }
     const { view } = controllers;
-    const rows: HTMLElement[] = [heading("Players")];
+    const rows: HTMLElement[] = [heading(t("Players"))];
     view.players.forEach((player, at) => {
       const none = player.pad.handler === "None";
-      const state = h("span", `bp-row-value${player.connected ? " live" : ""}`, player.connected || none ? player.pad.name : "Not plugged in");
+      const state = h("span", `bp-row-value${player.connected ? " live" : ""}`, player.connected || none ? player.pad.name : t("Not plugged in"));
       const line = row(
         `pad:${at}`,
-        `Player ${at + 1}`,
+        t("Player {n}", { n: at + 1 }),
         state,
         // Read again on the way back, since the pad screen may change it.
         () => {
@@ -397,28 +420,28 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           asked.delete("controllers");
           kit.open(padScreen(kit, cap, at));
         },
-        none ? "Pick a pad" : player.connected ? "Buttons and pad" : `${player.pad.name}, buttons and pad`
+        none ? t("Pick a pad") : player.connected ? t("Buttons and pad") : t("{name}, buttons and pad", { name: player.pad.name })
       );
-      line.dataset.hint = "Open";
+      line.dataset.hint = t("Open");
       rows.push(line);
     });
 
-    rows.push(heading("Buttons"));
+    rows.push(heading(t("Buttons")));
     const buttons = controllers;
     rows.push(
       row(
         "pad:shown",
-        "Buttons shown as",
+        t("Buttons shown as"),
         BUTTONS_AS.find((each) => each.value === buttons.shownAs)?.label ?? BUTTONS_AS[0].label,
         async () => {
-          const picked = await kit.pick("Buttons shown as", BUTTONS_AS, buttons.shownAs);
+          const picked = await kit.pick(t("Buttons shown as"), BUTTONS_AS, buttons.shownAs);
           if (picked === null || picked === buttons.shownAs) return;
           try {
             await setButtonsShownAs(picked);
             buttons.shownAs = picked;
             showButtonsAs(picked);
           } catch (err) {
-            kit.say(problem(err, "Couldn't save that setting."));
+            kit.say(problem(err, t("Couldn't save that setting.")));
           }
           kit.redraw(screen);
         },
@@ -427,7 +450,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     );
     const chord = h("span", "bp-row-value bp-caps");
     chord.innerHTML = `${cap("Back")}<span>+</span>${cap("Start")}`;
-    rows.push(row("pad:chord", "Back to Big Picture from a game", chord, undefined, "Press both together while playing."));
+    rows.push(row("pad:chord", t("Back to Big Picture from a game"), chord, undefined, t("Press both together while playing.")));
 
     // One button opens every toy's menu, so the row names the menus of the
     // games in the library.
@@ -438,29 +461,28 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       const current = h("span", "bp-row-value bp-caps");
       current.innerHTML = cap(known.portal);
       // "Portal and base menus" for a library with more than one.
-      const names = together(menus.map((menu) => menu.short));
-      const label = menus.length === 1 ? menus[0].label : `${names.charAt(0).toUpperCase()}${names.slice(1)} menus`;
+      const label = MENUS_LABEL[menus.map((menu) => menu.toy).join("+")];
       rows.push(
         row("pad:portal", label, current, async () => {
           const pressed = await kit.record(
-            "Press a button",
-            `It opens ${together(menus.map((menu) => menu.opens))}. The Home button is the best choice, since games don't use it.`
+            t("Press a button"),
+            [...menus.map((menu) => menu.opens), t("The Home button is the best choice, since games don't use it.")].join(" ")
           );
           if (!pressed) return;
           try {
             await setPortalButton(pressed);
             known.portal = pressed;
           } catch (err) {
-            kit.say(problem(err, "Couldn't save that button."));
+            kit.say(problem(err, t("Couldn't save that button.")));
           }
           kit.redraw(screen);
-        }, "The button that opens it while playing. Insert or Tab on the keyboard does too.")
+        }, t("The button that opens it while playing. Insert or Tab on the keyboard does too."))
       );
     }
     if (store.get().showsSkylanders || !["not-plugged-in", undefined].includes(portalNow()?.state)) {
       rows.push(portalRow(kit, screen));
     }
-    rows.push(row("pad:games", "A game's own layout", "On the desktop", undefined, "Set in Settings, under Controllers, with Layout for."));
+    rows.push(row("pad:games", t("A game's own layout"), t("On the desktop"), undefined, t("Set in Settings, under Controllers, with Layout for.")));
     return rows;
   }
 
@@ -472,41 +494,41 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       });
     }
     const { hardware, emulators, version } = system;
-    const rows: HTMLElement[] = [heading("This computer")];
+    const rows: HTMLElement[] = [heading(t("This computer"))];
     const cores = hardware.cpu.physical_cores
-      ? `${hardware.cpu.physical_cores} cores, ${hardware.cpu.logical_cores} threads`
+      ? t("{physical_cores} cores, {logical_cores} threads", { physical_cores: hardware.cpu.physical_cores, logical_cores: hardware.cpu.logical_cores })
       : `${hardware.cpu.logical_cores} threads`;
     rows.push(
-      row("sys:cpu", "Processor", hardware.cpu.brand, undefined, cores),
+      row("sys:cpu", t("Processor"), hardware.cpu.brand, undefined, cores),
       row(
         "sys:gpu",
-        "Graphics",
-        hardware.gpu?.name ?? "Not detected",
+        t("Graphics"),
+        hardware.gpu?.name ?? t("Not detected"),
         undefined,
-        hardware.gpu ? `${gigabytes(hardware.gpu.dedicated_memory_bytes)} of its own memory` : undefined
+        hardware.gpu ? t("{gigabytes} of its own memory", { gigabytes: gigabytes(hardware.gpu.dedicated_memory_bytes) }) : undefined
       ),
-      row("sys:ram", "Memory", gigabytes(hardware.memory.total_bytes)),
+      row("sys:ram", t("Memory"), gigabytes(hardware.memory.total_bytes)),
       row(
         "sys:display",
-        "Display",
-        hardware.display ? `${hardware.display.width} × ${hardware.display.height}` : "Not detected",
+        t("Display"),
+        hardware.display ? `${hardware.display.width} × ${hardware.display.height}` : t("Not detected"),
         undefined,
-        hardware.display ? `${hardware.display.refresh_hz} Hz` : undefined
+        hardware.display ? t("{refresh_hz} Hz", { refresh_hz: hardware.display.refresh_hz }) : undefined
       )
     );
-    rows.push(heading("Emulators"));
+    rows.push(heading(t("Emulators")));
     // Dolphin answers for both of its consoles; it is one emulator.
     const listed = new Set<string>();
     for (const emulator of emulators) {
       const name = EMULATOR_OF[emulator.console];
       if (listed.has(name)) continue;
       listed.add(name);
-      rows.push(row(`sys:${emulator.console}`, name, emulator.version ?? "Not installed"));
+      rows.push(row(`sys:${emulator.console}`, name, emulator.version ?? t("Not installed")));
     }
-    rows.push(row("sys:firmware", "PS3 firmware", store.get().firmwareVersion ?? "Not installed"));
-    rows.push(heading("Omoio"), row("sys:omoio", "Version", version));
-    const news = row("sys:news", "What's new", "", () => kit.open(newsScreen()), "In this version of Omoio.");
-    news.dataset.hint = "Open";
+    rows.push(row("sys:firmware", t("PS3 firmware"), store.get().firmwareVersion ?? t("Not installed")));
+    rows.push(heading("Omoio"), row("sys:omoio", t("Version"), version));
+    const news = row("sys:news", t("What's new"), "", () => kit.open(newsScreen()), t("In this version of Omoio."));
+    news.dataset.hint = t("Open");
     rows.push(news);
     return rows;
   }
@@ -520,12 +542,12 @@ function portalRow(kit: Kit, screen: Screen): HTMLElement {
   const line = row(
     "portal:own",
     PORTAL_NAME,
-    portalNow()?.short ?? "",
+    said(portalNow()?.short ?? ""),
     label
       ? () =>
           kit.ask({
-            title: portalNow()?.can === "get-ready" ? "Get your portal ready?" : `${label}?`,
-            text: "Windows asks for permission first, and says the publisher is unknown. You need a mouse or keyboard for that.",
+            title: portalNow()?.can === "get-ready" ? t("Get your portal ready?") : `${label}?`,
+            text: t("Windows asks for permission first, and says the publisher is unknown. You need a mouse or keyboard for that."),
             confirm: label,
             run: () => void changePortal(),
           })
@@ -544,7 +566,7 @@ function newsScreen(): Screen {
     section: "settings",
     first: () => "news:0",
     draw() {
-      const { page, list } = listPage("Settings", WHATS_NEW.title);
+      const { page, list } = listPage(t("Settings"), WHATS_NEW.title);
       const rows = (name: string, lines: string[]) => lines.map((line, at) => row(`${name}:${at}`, line, ""));
       list.append(...rows("news", WHATS_NEW.lines), heading(NEW_BEFORE.title), ...rows("before", NEW_BEFORE.lines));
       return page;
@@ -576,7 +598,7 @@ function padFriendly(option: GameOption): boolean {
 
 function shown(option: GameOption, value: string | undefined, fallback: string): string {
   if (value === undefined) return fallback;
-  if (option.kind === "switch") return value === "true" ? "On" : "Off";
+  if (option.kind === "switch") return value === "true" ? t("On") : t("Off");
   return value;
 }
 
@@ -597,7 +619,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       return option ? `opt:${option.key}` : "opt:none";
     },
     draw() {
-      const { page, list } = listPage(game.title, "Settings");
+      const { page, list } = listPage(game.title, t("Settings"));
       if (failed) {
         list.append(row("opt:none", failed, ""));
         return page;
@@ -612,24 +634,24 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
               graphics = bytes;
               language = { settings, languages };
             })
-            .catch((err) => (failed = problem(err, "Couldn't read this game's settings.")))
+            .catch((err) => (failed = problem(err, t("Couldn't read this game's settings."))))
             .finally(() => kit.redraw(screen));
         }
-        list.append(h("div", "bp-quiet", "Reading…"));
+        list.append(h("div", "bp-quiet", t("Reading…")));
         return page;
       }
       const known = data;
       const options = common(known);
       if (options.length === 0) {
-        list.append(row("opt:none", "Nothing to change yet", "", undefined, "Start the game once and its settings appear here."));
+        list.append(row("opt:none", t("Nothing to change yet"), "", undefined, t("Start the game once and its settings appear here.")));
         return page;
       }
       if (settingsToCome(known)) {
-        list.append(h("p", "bp-list-note", "Start the game once and the rest of its settings appear here."));
+        list.append(h("p", "bp-list-note", t("Start the game once and the rest of its settings appear here.")));
       }
       const fallback = `${known.emulator} default`;
       if (store.get().playing?.title_id === game.title_id) {
-        list.append(h("p", "bp-list-note", "Changes take effect the next time the game starts."));
+        list.append(h("p", "bp-list-note", t("Changes take effect the next time the game starts.")));
       }
       if (language) list.append(languageRow(kit, screen, language.settings, language.languages));
       const picture = known.picture;
@@ -639,11 +661,11 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         list.append(
           row(
             "opt:picture",
-            "Picture",
+            t("Picture"),
             name,
             async () => {
               const choices = picture.choices.map(({ id, value, hint }) => ({ value, label: PICTURE_NAMES[id], about: hint }));
-              const picked = await kit.pick("Picture", choices, now);
+              const picked = await kit.pick(t("Picture"), choices, now);
               if (picked === null || picked === now) return;
               if (picture.key !== null) await save(known, picture.key, picked === picture.standard ? "" : picked);
               else await drawAt(picture, picked);
@@ -654,10 +676,10 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       }
       const smooth = known.smooth;
       if (smooth?.now === "own") {
-        list.append(row("opt:smooth", SIXTY, "Set in Community packs", () => kit.open(packsScreen(kit, game, section))));
+        list.append(row("opt:smooth", SIXTY, t("Set in Community packs"), () => kit.open(packsScreen(kit, game, section))));
       } else if (smooth) {
         const on = smooth.now === "on";
-        list.append(row("opt:smooth", SIXTY, on ? "On" : "Off", () => (on ? runAt(smooth, false) : askSixty(smooth))));
+        list.append(row("opt:smooth", SIXTY, on ? t("On") : t("Off"), () => (on ? runAt(smooth, false) : askSixty(smooth))));
       }
       let group = "";
       for (const option of options) {
@@ -673,7 +695,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
           option.label,
           shown(option, value, untouched),
           () => void change(known, option, untouched),
-          why ? `Omoio sets this for this game. ${why}` : option.hint || undefined
+          why ? t("Omoio sets this for this game. {why}", { why }) : option.hint || undefined
         );
         line.classList.toggle("changed", value !== undefined);
         list.append(line);
@@ -681,21 +703,21 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       }
       if (Object.keys(known.chosen).length > 0) {
         list.append(
-          row("opt:reset", `Put everything back to ${fallback}`, "", () =>
+          row("opt:reset", t("Put everything back to {fallback}", { fallback }), "", () =>
             kit.ask({
-              title: "Put every setting back?",
+              title: t("Put every setting back?"),
               text:
                 known.omoio_defaults.length > 0
-                  ? `${game.title} goes back to ${known.emulator}'s own settings and what Omoio sets for it.`
-                  : `${game.title} goes back to ${known.emulator}'s own settings.`,
-              confirm: "Put back",
+                  ? t("{title} goes back to {emulator}'s own settings and what Omoio sets for it.", { title: game.title, emulator: known.emulator })
+                  : t("{title} goes back to {emulator}'s own settings.", { title: game.title, emulator: known.emulator }),
+              confirm: t("Put back"),
               run: async () => {
                 try {
                   await setGameSettings(game.title_id, {});
                   known.chosen = {};
                   store.setGames(await listGames());
                 } catch (err) {
-                  kit.say(problem(err, "Couldn't put the settings back."));
+                  kit.say(problem(err, t("Couldn't put the settings back.")));
                 }
                 kit.redraw(screen);
               },
@@ -707,10 +729,10 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         list.append(
           row(
             "opt:graphics",
-            "Prepared graphics",
+            t("Prepared graphics"),
             fileSize(graphics),
             clearGraphics,
-            "Clear them if the picture is wrong or the game crashes while loading."
+            t("Clear them if the picture is wrong or the game crashes while loading.")
           )
         );
       }
@@ -720,15 +742,15 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
 
   function clearGraphics(): void {
     kit.ask({
-      title: "Clear prepared graphics?",
+      title: t("Clear prepared graphics?"),
       text: GRAPHICS_COME_BACK,
-      confirm: "Clear",
+      confirm: t("Clear"),
       run: async () => {
         try {
-          kit.say(`Cleared ${fileSize(await clearPreparedGraphics(game.title_id))}.`);
+          kit.say(t("Cleared {size}.", { size: fileSize(await clearPreparedGraphics(game.title_id)) }));
           graphics = 0;
         } catch (err) {
-          kit.say(problem(err, "Couldn't clear the prepared graphics."));
+          kit.say(problem(err, t("Couldn't clear the prepared graphics.")));
         }
         kit.redraw(screen);
       },
@@ -747,8 +769,8 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
     const values =
       option.kind === "switch"
         ? [
-            ["true", "On"],
-            ["false", "Off"],
+            ["true", t("On")],
+            ["false", t("Off")],
           ]
         : (option.kind === "choice" ? option.choices : numberChoices(option)).map((value) => [value, value]);
     const choices: Choice[] = [{ value: "", label: fallback }, ...values.map(([value, label]) => ({ value, label }))];
@@ -760,7 +782,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
 
   /// What its makers say goes wrong with it comes first.
   function askSixty(smooth: Smooth): void {
-    kit.ask({ title: `Run it at ${SIXTY}?`, text: smooth.about, confirm: "Switch on", run: () => runAt(smooth, true) });
+    kit.ask({ title: t("Run it at {sIXTY}?", { sIXTY: SIXTY }), text: smooth.about, confirm: t("Switch on"), run: () => runAt(smooth, true) });
   }
 
   async function runAt(smooth: Smooth, on: boolean): Promise<void> {
@@ -768,7 +790,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       await setSmooth(game.title_id, on);
       smooth.now = on ? "on" : "off";
     } catch (err) {
-      kit.say(problem(err, "Couldn't switch that pack."));
+      kit.say(problem(err, t("Couldn't switch that pack.")));
     }
     kit.redraw(screen);
   }
@@ -779,7 +801,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       await setPicture(game.title_id, value);
       picture.now = value;
     } catch (err) {
-      kit.say(problem(err, "Couldn't set the picture."));
+      kit.say(problem(err, t("Couldn't set the picture.")));
     }
     kit.redraw(screen);
   }
@@ -796,7 +818,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       // Which portal the game uses decides what its page says.
       store.setGames(await listGames());
     } catch (err) {
-      kit.say(problem(err, "Couldn't save that setting."));
+      kit.say(problem(err, t("Couldn't save that setting.")));
     }
     kit.redraw(screen);
   }
@@ -821,10 +843,10 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       return !found || found.with_emulator ? "pack:none" : "pack:get";
     },
     draw() {
-      const { page, list } = listPage(game.title, "Community packs");
+      const { page, list } = listPage(game.title, t("Community packs"));
       if (!found) {
         if (!asked) void read();
-        list.append(failed ? row("pack:none", failed, "") : h("div", "bp-quiet", "Reading…"));
+        list.append(failed ? row("pack:none", failed, "") : h("div", "bp-quiet", t("Reading…")));
         return page;
       }
       const { have_list, waiting, with_emulator, packs, source } = found;
@@ -832,24 +854,24 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
         h(
           "p",
           "bp-list-note",
-          `Fixes and changes to the game, made by ${source || "the emulator's community"}. Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.`
+          `${madeBy(source)} ${t("Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.")}`
         )
       );
       if (!have_list && with_emulator) {
-        list.append(row("pack:none", "Not installed", "", undefined, waiting ?? undefined));
+        list.append(row("pack:none", t("Not installed"), "", undefined, waiting ?? undefined));
       } else if (!have_list) {
-        list.append(row("pack:none", "Not downloaded yet", "", undefined, "Download them to see what has been made for this game."));
+        list.append(row("pack:none", t("Not downloaded yet"), "", undefined, t("Download them to see what has been made for this game.")));
       } else if (waiting) {
         list.append(row("pack:none", waiting, ""));
       } else if (packs.length === 0) {
-        list.append(row("pack:none", "No packs for this game", "", undefined, "Nobody has made one yet."));
+        list.append(row("pack:none", t("No packs for this game"), "", undefined, t("Nobody has made one yet.")));
       }
       const kinds = [...new Set(packs.map((pack) => pack.kind))];
       for (const kind of kinds) {
         if (kinds.length > 1) list.append(heading(kind));
         for (const pack of packs.filter((each) => each.kind === kind)) {
           if (!pack.applies) {
-            const line = row(`pack:${pack.id}`, pack.name, "Other version", undefined, pack.needs ?? undefined);
+            const line = row(`pack:${pack.id}`, pack.name, t("Other version"), undefined, pack.needs ?? undefined);
             line.classList.add("spare");
             list.append(line);
             continue;
@@ -864,7 +886,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
                 try {
                   await setCommunityPack(game.title_id, { id: pack.id, on: next, choices: picked });
                 } catch (err) {
-                  kit.say(problem(err, "Couldn't change that pack."));
+                  kit.say(problem(err, t("Couldn't change that pack.")));
                   throw err;
                 }
                 await read();
@@ -875,7 +897,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
           // A pack's own choices, such as its frame rate, while it is on.
           if (!pack.on) continue;
           for (const choice of pack.choices) {
-            const name = choice.name.replace(/:$/, "") || "Preset";
+            const name = choice.name.replace(/:$/, "") || t("Preset");
             const line = row(`pack:${pack.id}:${choice.name}`, name, choice.chosen, async () => {
               const options: Choice[] = choice.options.map((option) => ({ value: option, label: option }));
               const next = await kit.pick(`${pack.name}: ${name}`, options, choice.chosen);
@@ -883,7 +905,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
               try {
                 await setCommunityPack(game.title_id, { id: pack.id, on: true, choices: { ...picked, [choice.name]: next } });
               } catch (err) {
-                kit.say(problem(err, "Couldn't change that pack."));
+                kit.say(problem(err, t("Couldn't change that pack.")));
               }
               await read();
             });
@@ -897,38 +919,38 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       // Pressed again while it runs, it stops.
       const get = row(
         "pack:get",
-        have_list ? "Check for new packs" : "Download packs",
+        have_list ? t("Check for new packs") : t("Download packs"),
         getting ?? "",
         async () => {
           if (getting) {
             await cancelCommunity();
             return;
           }
-          getting = "Starting…";
+          getting = t("Starting…");
           kit.redraw(screen);
           const unlisten = onCommunityProgress((progress) => {
             getting =
               progress.stage === "downloading" && progress.total > 0
                 ? `${Math.min(100, Math.round((progress.bytes / progress.total) * 100))}%`
                 : progress.stage === "verifying"
-                  ? "Checking…"
+                  ? t("Checking…")
                   : progress.stage === "extracting"
-                    ? "Unpacking…"
-                    : "Starting…";
+                    ? t("Unpacking…")
+                    : t("Starting…");
             kit.redraw(screen);
           });
           try {
             await refreshCommunity(game.console);
             await read();
           } catch (err) {
-            if (err !== "cancelled") kit.say(problem(err, "Couldn't download the packs."));
+            if (err !== "cancelled") kit.say(problem(err, t("Couldn't download the packs.")));
           } finally {
             getting = null;
             void unlisten.then((stop) => stop());
             kit.redraw(screen);
           }
         },
-        getting ? "Press again to stop." : undefined
+        getting ? t("Press again to stop.") : undefined
       );
       list.append(get);
       return page;
@@ -943,7 +965,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       if (mine !== asked) return;
       found = packs;
     } catch (err) {
-      failed = problem(err, "Couldn't read this game's packs.");
+      failed = problem(err, t("Couldn't read this game's packs."));
       if (found) kit.say(failed);
     }
     kit.redraw(screen);
@@ -957,7 +979,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const mb = bytes / 1024 ** 2;
-  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+  return mb >= 1 ? t("{n} MB", { n: number(mb, 1) }) : t("{n} KB", { n: number(bytes / 1024) });
 }
 
 /// Reads the copies again on the screen that shows a game's.
@@ -980,9 +1002,9 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
     section,
     first: () => "save:now",
     draw() {
-      const { page, list } = listPage(game.title, "Saved games");
+      const { page, list } = listPage(game.title, t("Saved games"));
       if (unread) {
-        list.append(row("save:again", "Try again", "", again, unread));
+        list.append(row("save:again", t("Try again"), "", again, unread));
         return page;
       }
       if (!saves) {
@@ -990,7 +1012,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
           asked = true;
           void read();
         }
-        list.append(h("div", "bp-quiet", "Reading…"));
+        list.append(h("div", "bp-quiet", t("Reading…")));
         return page;
       }
       const [hasSaves, backups, notTaken] = saves;
@@ -998,47 +1020,47 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
         h("p", "bp-list-note", aboutCopies(EMULATOR_OF[game.console], game.features.updates, afterPlay))
       );
       if (notTaken) list.append(h("p", "bp-list-note", notTaken));
-      const now = row("save:now", "Back up now", working ? "Copying…" : "", async () => {
+      const now = row("save:now", t("Back up now"), working ? t("Copying…") : "", async () => {
         if (working) return;
         if (store.get().playing?.title_id === game.title_id) {
-          kit.say("Quit the game first, then back up.");
+          kit.say(t("Quit the game first, then back up."));
           return;
         }
         working = true;
         kit.redraw(screen);
         try {
           const made = await backUpSaves(game.title_id);
-          kit.say(made ? "Saves copied." : "Nothing new to copy.");
+          kit.say(made ? t("Saves copied.") : t("Nothing new to copy."));
           await read();
         } catch (err) {
-          kit.say(problem(err, "Couldn't copy the saves."));
+          kit.say(problem(err, t("Couldn't copy the saves.")));
         } finally {
           working = false;
           kit.redraw(screen);
         }
-      }, hasSaves ? undefined : "Omoio found no saves of this game yet.");
+      }, hasSaves ? undefined : t("Omoio found no saves of this game yet."));
       if (!hasSaves) now.setAttribute("aria-disabled", "true");
       list.append(now);
       if (hasSaves) {
         list.append(
-          row("save:over", "Start over", clearing ? "Clearing…" : "", () => {
+          row("save:over", t("Start over"), clearing ? t("Clearing…") : "", () => {
             if (clearing) return;
             if (store.get().playing?.title_id === game.title_id) {
-              kit.say("Quit the game first, then start over.");
+              kit.say(t("Quit the game first, then start over."));
               return;
             }
             kit.ask({
-              title: "Clear the saves?",
-              text: `${game.title} begins as new. Its saves are copied first, so you can put them back here.`,
-              confirm: "Clear the saves",
+              title: t("Clear the saves?"),
+              text: t("{title} begins as new. Its saves are copied first, so you can put them back here.", { title: game.title }),
+              confirm: t("Clear the saves"),
               run: async () => {
                 clearing = true;
                 kit.redraw(screen);
                 try {
                   const kept = await startSavesOver(game.title_id);
-                  kit.say(kept ? "Saves cleared. What you had is the newest copy." : "Omoio found no saves of this game yet.");
+                  kit.say(kept ? t("Saves cleared. What you had is the newest copy.") : t("Omoio found no saves of this game yet."));
                 } catch (err) {
-                  kit.say(problem(err, "Couldn't clear the saves."));
+                  kit.say(problem(err, t("Couldn't clear the saves.")));
                 } finally {
                   clearing = false;
                 }
@@ -1049,16 +1071,16 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
         );
       }
 
-      list.append(heading(backups.length === 1 ? "1 copy kept" : `${backups.length} copies kept`));
+      list.append(heading(plural(backups.length, "1 copy kept", "{n} copies kept")));
       for (const backup of backups) {
         list.append(
-          row(`save:${backup.made}`, momentText(backup.made), restoring === backup.made ? "Putting it back…" : `${formatBytes(backup.bytes)} · ${backup.saves === 1 ? "1 save" : `${backup.saves} saves`}`, async () => {
+          row(`save:${backup.made}`, momentText(backup.made), restoring === backup.made ? t("Putting it back…") : `${formatBytes(backup.bytes)} · ${plural(backup.saves, "1 save", "{n} saves")}`, async () => {
             if (restoring !== null) return;
             // One Omoio took can also be made the player's.
             if (backup.automatic) {
               const choices: Choice[] = [
-                { value: "back", label: "Put it back" },
-                { value: "keep", label: "Keep", about: "Omoio never removes it then." },
+                { value: "back", label: t("Put it back") },
+                { value: "keep", label: t("Keep"), about: t("Omoio never removes it then.") },
               ];
               const picked = await kit.pick(momentText(backup.made), choices, "");
               if (picked === null) return;
@@ -1066,27 +1088,27 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
                 try {
                   await keepBackup(game.title_id, backup.made);
                 } catch (err) {
-                  kit.say(problem(err, "Couldn't keep that copy."));
+                  kit.say(problem(err, t("Couldn't keep that copy.")));
                 }
                 return read();
               }
             }
             if (store.get().playing?.title_id === game.title_id) {
-              kit.say("Quit the game first, then put the copy back.");
+              kit.say(t("Quit the game first, then put the copy back."));
               return;
             }
             kit.ask({
-              title: "Put this copy back?",
-              text: `The saves ${game.title} has now are copied aside first, so nothing is lost.`,
-              confirm: "Put it back",
+              title: t("Put this copy back?"),
+              text: t("The saves {title} has now are copied aside first, so nothing is lost.", { title: game.title }),
+              confirm: t("Put it back"),
               run: async () => {
                 restoring = backup.made;
                 kit.redraw(screen);
                 try {
                   await restoreSaves(game.title_id, backup.made);
-                  kit.say("Saves put back.");
+                  kit.say(t("Saves put back."));
                 } catch (err) {
-                  kit.say(problem(err, "Couldn't put that copy back."));
+                  kit.say(problem(err, t("Couldn't put that copy back.")));
                 } finally {
                   restoring = null;
                 }
@@ -1117,7 +1139,7 @@ export function savesScreen(kit: Kit, game: Game, section: Section): Screen {
       afterPlay = settings.copy_saves_after_play;
       unread = "";
     } catch (err) {
-      unread = problem(err, "Couldn't read the saved games.");
+      unread = problem(err, t("Couldn't read the saved games."));
     }
     kit.redraw(screen);
   }
@@ -1136,7 +1158,7 @@ export function trophiesScreen(kit: Kit, game: Game, section: Section, trophies:
     section,
     first: () => groups[0] && keyOf(groups[0].set, groups[0].trophies[0].id),
     draw() {
-      const { page, list } = listPage(game.title, "Trophies");
+      const { page, list } = listPage(game.title, t("Trophies"));
       list.append(h("p", "bp-list-note", trophyNote(trophies)));
       if (groups.length > 0) {
         list.append(trophyBar(trophyProgress(trophies).percent), trophyGrades(trophies.sets.flatMap((set) => set.trophies)));

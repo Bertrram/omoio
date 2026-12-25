@@ -1,4 +1,5 @@
 import type { PadFamily } from "../api";
+import { t } from "../language";
 
 /// What each place on a pad is called on each kind of pad, for anything that
 /// names a button to the player. A place a kind does not name differently
@@ -13,24 +14,24 @@ export const FAMILY_NAMES: Record<PadFamily, Record<string, string>> = {
     RB: "RB",
     LT: "LT",
     RT: "RT",
-    Back: "View",
-    Start: "Menu",
-    Guide: "Home",
+    Back: t("View"),
+    Start: t("Menu"),
+    Guide: t("Home"),
   },
   playstation: {
-    South: "Cross",
-    East: "Circle",
-    West: "Square",
-    North: "Triangle",
+    South: t("Cross"),
+    East: t("Circle"),
+    West: t("Square"),
+    North: t("Triangle"),
     LB: "L1",
     RB: "R1",
     LT: "L2",
     RT: "R2",
     LS: "L3",
     RS: "R3",
-    Back: "Share",
-    Start: "Options",
-    Guide: "Home",
+    Back: t("Share"),
+    Start: t("Options"),
+    Guide: t("Home"),
   },
   nintendo: {
     South: "B",
@@ -41,22 +42,22 @@ export const FAMILY_NAMES: Record<PadFamily, Record<string, string>> = {
     RB: "R",
     LT: "ZL",
     RT: "ZR",
-    Back: "Minus",
-    Start: "Plus",
-    Guide: "Home",
+    Back: t("Minus"),
+    Start: t("Plus"),
+    Guide: t("Home"),
   },
   generic: {
-    South: "Bottom button",
-    East: "Right button",
-    West: "Left button",
-    North: "Top button",
-    LB: "Left bumper",
-    RB: "Right bumper",
-    LT: "Left trigger",
-    RT: "Right trigger",
-    Back: "Back",
-    Start: "Start",
-    Guide: "Home",
+    South: t("Bottom button"),
+    East: t("Right button"),
+    West: t("Left button"),
+    North: t("Top button"),
+    LB: t("Left bumper"),
+    RB: t("Right bumper"),
+    LT: t("Left trigger"),
+    RT: t("Right trigger"),
+    Back: t("Back"),
+    Start: t("Start"),
+    Guide: t("Home"),
   },
   // A keyboard player's places are named by what each console calls them,
   // so the keyboard has no names of its own.
@@ -64,31 +65,31 @@ export const FAMILY_NAMES: Record<PadFamily, Record<string, string>> = {
 };
 
 const COMMON: Record<string, string> = {
-  LS: "Left stick press",
-  RS: "Right stick press",
-  Up: "D-pad up",
-  Down: "D-pad down",
-  Left: "D-pad left",
-  Right: "D-pad right",
-  "LS Y+": "Left stick up",
-  "LS Y-": "Left stick down",
-  "LS X-": "Left stick left",
-  "LS X+": "Left stick right",
-  "RS Y+": "Right stick up",
-  "RS Y-": "Right stick down",
-  "RS X-": "Right stick left",
-  "RS X+": "Right stick right",
+  LS: t("Left stick press"),
+  RS: t("Right stick press"),
+  Up: t("D-pad up"),
+  Down: t("D-pad down"),
+  Left: t("D-pad left"),
+  Right: t("D-pad right"),
+  "LS Y+": t("Left stick up"),
+  "LS Y-": t("Left stick down"),
+  "LS X-": t("Left stick left"),
+  "LS X+": t("Left stick right"),
+  "RS Y+": t("Right stick up"),
+  "RS Y-": t("Right stick down"),
+  "RS X-": t("Right stick left"),
+  "RS X+": t("Right stick right"),
 };
 
 /// What the setting "Buttons shown as" offers, each value with its words.
 export const BUTTONS_AS: { value: string; label: string }[] = [
-  { value: "", label: "Automatic" },
+  { value: "", label: t("Automatic") },
   { value: "xbox", label: "Xbox" },
   { value: "playstation", label: "PlayStation" },
-  { value: "nintendo", label: "Nintendo" },
+  { value: "nintendo", label: t("Nintendo") },
 ];
 
-export const BUTTONS_AS_HELP = "Automatic goes by the controller Windows reports. DS4Windows and Steam report an Xbox one.";
+export const BUTTONS_AS_HELP = t("Automatic goes by the controller Windows reports. DS4Windows and Steam report an Xbox one.");
 
 let buttonsAs: PadFamily | null = null;
 
@@ -106,51 +107,51 @@ export function nameOf(family: PadFamily, input: string): string {
   return FAMILY_NAMES[shownFamily(family)][input] ?? COMMON[input] ?? input;
 }
 
-/// A pad's button as a sentence says to press it: "the home button", "the
-/// left stick". The menus' button is any pad's, so it has no kind of its own.
+/// A pad's button as a sentence says to press it. The menus' button is any
+/// pad's, so it has no kind of its own.
 export function pressName(input: string): string {
-  if (input === "Guide") return "the home button";
-  if (input === "LS") return "the left stick";
-  if (input === "RS") return "the right stick";
+  if (input === "Guide") return t("the home button ## after Press");
+  if (input === "LS") return t("the left stick ## after Press");
+  if (input === "RS") return t("the right stick ## after Press");
   return nameOf("generic", input);
 }
 
 /// What the keyboard's named keys and the mouse are called for people. The
 /// keys that print a character are named by it instead (`keyName`).
 const KEY_WORDS: Record<string, string> = {
-  Backspace: "Backspace",
+  Backspace: t("Backspace"),
   Tab: "Tab",
   Enter: "Enter",
-  ShiftLeft: "Left Shift",
-  ShiftRight: "Right Shift",
-  Space: "Space",
-  CapsLock: "Caps Lock",
-  NumpadMultiply: "Num *",
-  NumpadSubtract: "Num -",
-  NumpadAdd: "Num +",
-  NumpadDecimal: "Num .",
-  NumpadEnter: "Num Enter",
-  NumpadDivide: "Num /",
-  Home: "Home",
-  End: "End",
-  PageUp: "Page Up",
-  PageDown: "Page Down",
-  Delete: "Delete",
-  ArrowUp: "Up arrow",
-  ArrowDown: "Down arrow",
-  ArrowLeft: "Left arrow",
-  ArrowRight: "Right arrow",
-  MouseLeft: "Left click",
-  MouseRight: "Right click",
-  MouseMiddle: "Middle click",
-  MouseBack: "Mouse back button",
-  MouseForward: "Mouse forward button",
-  WheelUp: "Wheel up",
-  WheelDown: "Wheel down",
-  MouseMoveLeft: "Mouse left",
-  MouseMoveRight: "Mouse right",
-  MouseMoveUp: "Mouse up",
-  MouseMoveDown: "Mouse down",
+  ShiftLeft: t("Left Shift"),
+  ShiftRight: t("Right Shift"),
+  Space: t("Space"),
+  CapsLock: t("Caps Lock"),
+  NumpadMultiply: t("Num *"),
+  NumpadSubtract: t("Num -"),
+  NumpadAdd: t("Num +"),
+  NumpadDecimal: t("Num ."),
+  NumpadEnter: t("Num Enter"),
+  NumpadDivide: t("Num /"),
+  Home: t("Home"),
+  End: t("End"),
+  PageUp: t("Page Up"),
+  PageDown: t("Page Down"),
+  Delete: t("Delete"),
+  ArrowUp: t("Up arrow"),
+  ArrowDown: t("Down arrow"),
+  ArrowLeft: t("Left arrow"),
+  ArrowRight: t("Right arrow"),
+  MouseLeft: t("Left click"),
+  MouseRight: t("Right click"),
+  MouseMiddle: t("Middle click"),
+  MouseBack: t("Mouse back button"),
+  MouseForward: t("Mouse forward button"),
+  WheelUp: t("Wheel up"),
+  WheelDown: t("Wheel down"),
+  MouseMoveLeft: t("Mouse left"),
+  MouseMoveRight: t("Mouse right"),
+  MouseMoveUp: t("Mouse up"),
+  MouseMoveDown: t("Mouse down"),
 };
 
 /// What the keys that print a character print on a US keyboard, for when
@@ -194,7 +195,7 @@ export async function keyboardLayout(): Promise<KeyLayout> {
 export function keyName(input: string, layout: KeyLayout): string {
   const named = KEY_WORDS[input];
   if (named) return named;
-  if (input.startsWith("Numpad")) return `Num ${input.slice("Numpad".length)}`;
+  if (input.startsWith("Numpad")) return t("Num {key}", { key: input.slice("Numpad".length) });
   const printed = layout?.get(input);
   // A dead key, such as the accent key on many European keyboards, may come
   // back as nothing or as more than one character.

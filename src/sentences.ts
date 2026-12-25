@@ -6,11 +6,19 @@
 export type Words = Record<string, string | Record<string, string>>;
 
 /// The texts Rust makes that a player can see, by their English. A slot
-/// marked "phrase" holds words of Omoio's, which are translated too. Any
-/// other holds a name or a number and is never touched. "say" is a text only
-/// Windows or an offer shows, which Rust itself translates (own_language.rs),
-/// so it may be too short to be told from others.
-export type RustTexts = Record<string, Record<string, "phrase"> | "say">;
+/// marked "phrase" holds words of Omoio's, which are translated too, "list" is
+/// "A, B and C" and "size" is "1.5 GB". Any other holds a name or a number and
+/// is never touched. "say" is a text only Windows or an offer shows, which Rust
+/// itself translates (own_language.rs), so it may be too short to be told from
+/// others. So may one with a group in "as": it is looked for only by `saidAs`.
+export type RustTexts = Record<string, Record<string, string> | "say">;
+
+/// How the language writes what a marked slot holds.
+export interface Forms {
+  list: (names: string[]) => string;
+  size: (text: string) => string;
+}
+const AS_THEY_ARE: Forms = { list: (names) => names.join(", "), size: (text) => text };
 
 const SLOT = /\{(\w+)\}/g;
 
@@ -58,9 +66,10 @@ interface Fit {
 
 /// What says a finished English sentence in the language of `words`. Text it
 /// doesn't know comes back as it is.
-export function sayer(words: Words, rust: RustTexts): (text: string) => string {
-  const patterns = Object.keys(rust)
-    .filter((english) => rust[english] !== "say" && english.search(SLOT) >= 0)
+export function sayer(words: Words, rust: RustTexts, forms = AS_THEY_ARE, group?: string): (text: string) => string {
+  const patterns = Object.entries(rust)
+    .filter(([english, kinds]) => kinds !== "say" && kinds.as === group && english.search(SLOT) >= 0)
+    .map(([english]) => english)
     .sort((a, b) => ownLetters(b) - ownLetters(a))
     .map(pattern);
 
@@ -80,9 +89,15 @@ export function sayer(words: Words, rust: RustTexts): (text: string) => string {
     const translated = best && words[best.pattern.english];
     if (!best || typeof translated !== "string") return undefined;
     const { pattern, found, cost } = best;
-    const kinds = rust[pattern.english] as Record<string, "phrase">;
-    const values = pattern.names.map((name, at) => [name, kinds[name] === "phrase" ? say(found[at]) : found[at]]);
+    const kinds = rust[pattern.english] as Record<string, string>;
+    const values = pattern.names.map((name, at) => [name, inSlot(kinds[name], found[at])]);
     return { said: fill(translated, Object.fromEntries(values)), cost };
+  };
+
+  const inSlot = (kind: string | undefined, value: string): string => {
+    if (kind === "phrase") return say(value);
+    if (kind === "size") return forms.size(value);
+    return kind === "list" ? forms.list(value.split(/, | and /)) : value;
   };
 
   /// Rust puts sentences together, so when the text isn't one of the known

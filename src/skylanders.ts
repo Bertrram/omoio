@@ -3,6 +3,7 @@ import type { SkylandersGame, UsedSkylander } from "./api";
 import { centreHalf, image, node, svg } from "./menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { playTimeText, whenText } from "./playTime";
+import { locale, t } from "./language";
 
 /// What the desktop's Skylanders page and Big Picture's both show of the
 /// Skylanders the player has used.
@@ -19,11 +20,11 @@ export const SKYLANDER_GAMES: Record<SkylandersGame, string> = {
 export type SkylanderSort = "time" | "level" | "used" | "name" | "element";
 
 export const SKYLANDER_SORTS: [SkylanderSort, string][] = [
-  ["time", "Time played"],
-  ["level", "Level"],
-  ["used", "Last used"],
-  ["name", "Name"],
-  ["element", "Element"],
+  ["time", t("Time played")],
+  ["level", t("Level")],
+  ["used", t("Last used")],
+  ["name", t("Name")],
+  ["element", t("Element")],
 ];
 
 const ORDER = ELEMENTS.map(([element]) => element);
@@ -71,35 +72,35 @@ export function skylanderElement(figure: UsedSkylander): HTMLElement {
   } else {
     line.innerHTML = svg(ELEMENT_MARKS[figure.element ?? "figure"]);
   }
-  line.append(figure.element ? (ELEMENT_NAMES.get(figure.element) ?? "") : "No element");
+  line.append(figure.element ? (ELEMENT_NAMES.get(figure.element) ?? "") : t("No element"));
   return line;
 }
 
 /// Everything its own data says, a line each. What isn't known isn't there.
 export function skylanderFacts(figure: UsedSkylander): [string, string][] {
   const facts: [string, string | null][] = [
-    [figure.kind === "crystal" ? "Name" : "Nickname", figure.nickname],
-    ["Level", figure.level?.toString() ?? null],
-    ["Experience", figure.experience?.toLocaleString() ?? null],
-    ["Gold", figure.gold?.toLocaleString() ?? null],
-    ["Time played", figure.seconds === null ? null : playTimeText(figure.seconds)],
-    ["Last used", figure.last_used && whenText(dayOf(figure.last_used))],
-    ["Hat", figure.hat],
-    ["Hero points", figure.hero_points?.toString() ?? null],
+    [figure.kind === "crystal" ? t("Name") : t("Nickname"), figure.nickname],
+    [t("Level"), figure.level?.toString() ?? null],
+    [t("Experience"), figure.experience?.toLocaleString(locale) ?? null],
+    [t("Gold"), figure.gold?.toLocaleString(locale) ?? null],
+    [t("Time played"), figure.seconds === null ? null : playTimeText(figure.seconds)],
+    [t("Last used"), figure.last_used && whenText(dayOf(figure.last_used))],
+    [t("Hat"), figure.hat],
+    [t("Hero points"), figure.hero_points?.toString() ?? null],
   ];
   return facts.filter((fact): fact is [string, string] => fact[1] !== null);
 }
 
 /// Why something a player would look for isn't there.
 export function skylanderNote(figure: UsedSkylander): string | null {
-  if (figure.half === "bottom") return "A SWAP Force Skylander's level, gold and time are kept in its top half.";
-  if (figure.kind === "crystal") return "Omoio can't read an Imaginator's level or upgrades yet.";
+  if (figure.half === "bottom") return t("A SWAP Force Skylander's level, gold and time are kept in its top half.");
+  if (figure.kind === "crystal") return t("Omoio can't read an Imaginator's level or upgrades yet.");
   return null;
 }
 
-export const SKYLANDERS_UNREAD = "Couldn't read your Skylanders.";
+export const SKYLANDERS_UNREAD = t("Couldn't read your Skylanders.");
 
 export const NO_SKYLANDERS = [
-  "No Skylanders used yet",
-  "Start a Skylanders game and put one on the portal. It shows here once the game has saved to it.",
+  t("No Skylanders used yet"),
+  t("Start a Skylanders game and put one on the portal. It shows here once the game has saved to it."),
 ] as const;

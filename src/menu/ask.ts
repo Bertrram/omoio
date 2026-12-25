@@ -1,5 +1,6 @@
 import { node } from "./dom";
 import { hintRow, MOVES } from "./input";
+import { t } from "../language";
 
 /// A question over the menu with a list of answers to pick one from.
 
@@ -43,7 +44,7 @@ export function ask(title: string, note: string | null, answers: string[], picks
       hintRow(
         [
           ["South", picks],
-          ["East", "Cancel"],
+          ["East", t("Cancel")],
         ],
         false,
       ),

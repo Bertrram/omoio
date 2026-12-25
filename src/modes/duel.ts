@@ -6,6 +6,7 @@ import { friendName } from "../coop/words";
 import { lines } from "../components/icons";
 import { ask } from "../menu/ask";
 import { frame, host, page, turnTo, type Page } from "./host";
+import { t } from "../language";
 
 /// A duel with the friend who plays along, in the game modes' tab: its row,
 /// and its page over the menu.
@@ -26,15 +27,15 @@ export function duelWaits(): boolean {
 export function duelRow() {
   if (!state || !(state.duels || state.duel) || state.step !== "playing") return [];
   const name = friendName(state);
-  const line = state.duel ? (asked(state.duel, name) ?? "It is on.") : DUEL_LINE;
-  return [{ words: `Duel with ${name}`, line, mark: lines("swords"), press: openDuel }];
+  const line = state.duel ? (asked(state.duel, name) ?? t("It is on.")) : DUEL_LINE;
+  return [{ words: t("Duel with {name}", { name }), line, mark: lines("swords"), press: openDuel }];
 }
 
 async function openDuel() {
   if (!state) return;
   if (!state.duel) {
     const name = friendName(state);
-    const picked = await ask(`Duel with ${name}`, null, FORMATS.map(({ line }) => line), "Offer it");
+    const picked = await ask(t("Duel with {name}", { name }), null, FORMATS.map(({ line }) => line), t("Offer it"));
     if (picked === null) return;
     await coopDuel({ start: FORMATS[picked].format });
     await loadDuel();
@@ -45,7 +46,7 @@ async function openDuel() {
 export function showDuel() {
   if (!state?.duel || up) return;
   const name = friendName(state);
-  const { element, middle, hints } = frame(`Duel with ${name}`, "modes-duel");
+  const { element, middle, hints } = frame(t("Duel with {name}", { name }), "modes-duel");
   const duel = duelPage(state.duel, name, {
     press: coopDuel,
     putOn: coopDuelPutOn,
@@ -60,7 +61,7 @@ export function showDuel() {
   const made: Page = {
     element,
     press: (input) => (input === "East" ? turnTo(null) : duel.press(input)),
-    refresh: () => hints([["South", "Choose"], ["East", "Menu"]]),
+    refresh: () => hints([["South", t("Choose")], ["East", t("Menu")]]),
     left: () => (up = null),
   };
   up = { page: made, duel };

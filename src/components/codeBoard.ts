@@ -1,4 +1,5 @@
 import { h, navButton } from "../bigpicture/kit";
+import { t } from "../language";
 
 /// Codes as they are written and typed, and the letters to pick one from
 /// with a pad.
@@ -49,7 +50,7 @@ export function letterBoard(of: BoardOf): HTMLElement {
   const letters = h("div", "bp-letters");
   for (const letter of of.kind === "code" ? LETTERS : NAME_LETTERS) {
     const key = navButton("bp-letter", `${of.key}:${letter}`, () => add(of, letter));
-    key.dataset.hint = "Add";
+    key.dataset.hint = t("Add");
     key.textContent = letter;
     letters.append(key);
   }
@@ -63,7 +64,7 @@ export function letterBoard(of: BoardOf): HTMLElement {
   if (!of.value.trim()) enter.setAttribute("aria-disabled", "true");
   under.append(
     enter,
-    button("remove", "Remove a letter", () => of.change(without(of))),
+    button("remove", t("Remove a letter"), () => of.change(without(of))),
     ...(of.kind === "name" ? [button("space", "Space", () => add(of, " "))] : []),
   );
   element.append(h("div", "bp-board-label", of.label), field, letters, under);

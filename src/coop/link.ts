@@ -2,6 +2,7 @@ import { Delay } from "./delay";
 import type { Hand } from "./hand";
 import { hostSide, ownSide, type Open } from "./template";
 import type { FromFriend, FromHost } from "./types";
+import { t } from "../language";
 
 /// The friend's end of the connection: the picture and sound come in, the pad
 /// and the words go out. The host's end is src-tauri/src/coop/peer.rs, and
@@ -56,7 +57,7 @@ export interface Link {
 export function link(video: HTMLVideoElement, last: HTMLCanvasElement, audio: HTMLAudioElement, hand: Hand, hears: Hears): Link {
   // One for as long as the window is open: a connection made anew is still
   // the one the codes are about.
-  const certificate = RTCPeerConnection.generateCertificate({ name: "ECDSA", namedCurve: "P-256" } as EcKeyGenParams);
+  const certificate = RTCPeerConnection.generateCertificate({ name: t("ECDSA"), namedCurve: "P-256" } as EcKeyGenParams);
   const delay = new Delay();
   let connection: RTCPeerConnection | null = null;
   let pads: RTCDataChannel | null = null;

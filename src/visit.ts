@@ -13,6 +13,7 @@ import { link } from "./coop/link";
 import type { Duel, FromHost, ToPage } from "./coop/types";
 import { after, barWords, cardLines, delayWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
 import { node } from "./menu/dom";
+import { t } from "./language";
 
 /// The game on a friend's PC, in a window of its own: the picture under a bar
 /// that says whose PC it is and is always there, and a card with what the
@@ -74,7 +75,7 @@ const line = link(video, last, audio, hand, {
       change({ picture: true });
       note(turnNote(visit));
     }
-    if (now < height) note("Lower picture quality, to keep up");
+    if (now < height) note(t("Lower picture quality, to keep up"));
     height = now;
   },
 });
@@ -122,7 +123,7 @@ function told(message: ToPage) {
   }
 }
 
-const rival = () => visit.host ?? "Your friend";
+const rival = () => visit.host ?? t("Your friend");
 
 function toldDuel(now: Duel | null) {
   const was = duel;
@@ -137,7 +138,7 @@ function toldDuel(now: Duel | null) {
       if (was?.stage === "picking" && now.stage === "placing") closeCard();
     }
   } else if (card && !card.menu && !card.leaving && Boolean(was) !== Boolean(now)) openCard("back");
-  const says = duelSays(was, now, rival(), "Open the menu.");
+  const says = duelSays(was, now, rival(), t("Open the menu."));
   if (says && !(looks && card)) note(says.text);
 }
 
@@ -164,7 +165,7 @@ function change(what: Partial<Visit>) {
 /// The line that was gone is there again.
 function isBack() {
   if (visit.back === null) return;
-  note("Connected again");
+  note(t("Connected again"));
   change({ back: null });
 }
 
@@ -179,7 +180,7 @@ function end(why: NonNullable<Visit["ended"]>) {
 }
 
 function leave() {
-  visitLeave().catch(() => note("Omoio couldn't leave. Close this window instead."));
+  visitLeave().catch(() => note(t("Omoio couldn't leave. Close this window instead.")));
 }
 
 // ---- the page ----
@@ -189,7 +190,7 @@ const bar = {
   turn: node("span", "visit-turn"),
   delay: node("span", "visit-delay"),
   menu: node("button", "visit-button"),
-  leave: node("button", "visit-button", "Leave"),
+  leave: node("button", "visit-button", t("Leave")),
 };
 {
   const mark = node("span", "visit-mark");
@@ -215,7 +216,7 @@ function drawBar() {
     else cap.innerHTML = capFace(family, opener);
     bar.menu.append(cap);
   }
-  bar.menu.append("Menu");
+  bar.menu.append(t("Menu"));
 }
 
 let overNow = "";
@@ -267,19 +268,19 @@ function openCard(first?: Pick, leaving = false) {
   card?.box.remove();
   const lines: [Pick, string][] = leaving
     ? [
-        ["leave", "Leave"],
-        ["stay", "Cancel"],
+        ["leave", t("Leave")],
+        ["stay", t("Cancel")],
       ]
-    : cardLines(visit, MENU, duel ? `Duel with ${rival()}` : null);
+    : cardLines(visit, MENU, duel ? t("Duel with {rival}", { rival: rival() }) : null);
   const host = visit.host;
-  const title = leaving ? "Leave the game?" : host ? `On ${host}'s PC` : "On a friend's PC";
+  const title = leaving ? t("Leave the game?") : host ? t("On {host}'s PC", { host }) : t("On a friend's PC");
   const box = node("div", "visit-card-back");
   const inner = node("div", "visit-card");
   inner.setAttribute("role", "dialog");
   inner.setAttribute("aria-modal", "true");
   inner.setAttribute("aria-label", title);
   inner.append(node("h1", "visit-card-title", title));
-  if (leaving) inner.append(node("p", "visit-card-line", `${host ?? "Your friend"} plays on. You need a new code to come back.${figures.mine.length > 0 ? ` ${HOME_FIRST}` : ""}`));
+  if (leaving) inner.append(node("p", "visit-card-line", `${host ? t("{host} plays on. You need a new code to come back.", { host }) : t("Your friend plays on. You need a new code to come back.")}${figures.mine.length > 0 ? ` ${HOME_FIRST}` : ""}`));
   const rows = lines.map(([, words], at) => {
     const row = node("button", "visit-line", words);
     row.onclick = (event) => {
@@ -292,7 +293,7 @@ function openCard(first?: Pick, leaving = false) {
     return row;
   });
   const hints = node("p", "visit-hints");
-  hints.append(node("kbd", "visit-cap", named("South")), "Choose", node("kbd", "visit-cap", named("East")), leaving ? "Cancel" : "Close");
+  hints.append(node("kbd", "visit-cap", named("South")), t("Choose"), node("kbd", "visit-cap", named("East")), leaving ? t("Cancel") : t("Close"));
   inner.append(hints);
   box.append(inner);
   view.append(box);
@@ -314,7 +315,7 @@ function openMenu() {
   inner.setAttribute("aria-modal", "true");
   inner.setAttribute("aria-label", MENU);
   const does = node("span", "");
-  const menuDoes = () => card?.menu?.does() ?? "Put on";
+  const menuDoes = () => card?.menu?.does() ?? t("Put on");
   const menu = figureMenu(figures, visit, () => (does.textContent = menuDoes()), note);
   const hints = node("p", "visit-hints");
   hints.append(node("kbd", "visit-cap", named("South")), does, node("kbd", "visit-cap", named("East")), "Back");
@@ -332,7 +333,7 @@ function openMenu() {
 function openDuel() {
   if (!duel) return;
   card?.box.remove();
-  const title = `Duel with ${rival()}`;
+  const title = t("Duel with {rival}", { rival: rival() });
   const box = node("div", "visit-card-back");
   const inner = node("div", "visit-card wide");
   inner.setAttribute("role", "dialog");
@@ -349,7 +350,7 @@ function openDuel() {
     close: closeCard,
   });
   const hints = node("p", "visit-hints");
-  hints.append(node("kbd", "visit-cap", named("South")), "Choose", node("kbd", "visit-cap", named("East")), "Back");
+  hints.append(node("kbd", "visit-cap", named("South")), t("Choose"), node("kbd", "visit-cap", named("East")), "Back");
   inner.append(node("h1", "visit-card-title", title), page.box, hints);
   box.append(inner);
   view.append(box);
@@ -391,19 +392,19 @@ function pick() {
     return openDuel();
   }
   closeCard();
-  if (what === "give") visitGiveBack().catch(() => note("Omoio couldn't give it back. Try again."));
+  if (what === "give") visitGiveBack().catch(() => note(t("Omoio couldn't give it back. Try again.")));
   if (what === "ask") ask();
 }
 
 function ask() {
   const now = performance.now();
-  if (now - askedAt < ASK_AGAIN) return note(`Asked already. Give ${visit.host} a moment.`);
+  if (now - askedAt < ASK_AGAIN) return note(t("Asked already. Give {host} a moment.", { host: rival() }));
   askedAt = now;
   visitAskTurn().then(
-    () => note(`Asked. ${visit.host} decides.`),
+    () => note(t("Asked. {host} decides.", { host: rival() })),
     () => {
       askedAt = -Infinity;
-      note("Omoio couldn't ask. Try again.");
+      note(t("Omoio couldn't ask. Try again."));
     },
   );
 }
@@ -471,7 +472,7 @@ view.addEventListener("pointermove", () => {
 function look() {
   const now = performance.now();
   if (now > noteUntil) {
-    const waits = card || visit.ended ? null : duelSays(duel, duel, rival(), "Open the menu.");
+    const waits = card || visit.ended ? null : duelSays(duel, duel, rival(), t("Open the menu."));
     if (waits) note(waits.text);
     else noteBox.classList.remove("shown");
   }
@@ -493,14 +494,14 @@ window.setInterval(() => {
   bar.delay.classList.toggle("slow", delay !== null && delay > SLOW);
   if (delay === null) return;
   slowFor = delay > SLOW ? slowFor + 1 : 0;
-  if (slowFor === SLOW_FOR) note(`The connection is slow, ${delay} ms.`);
+  if (slowFor === SLOW_FOR) note(t("The connection is slow, {delay} ms.", { delay }));
   visitLine(delay).catch(() => {});
 }, 1000);
 
 window.setInterval(async () => {
   if (soundKnown || !firstPicture || performance.now() - firstPicture < SOUND_BY || visit.back !== null || visit.ended) return;
   soundKnown = true;
-  if (!(await line.sound().catch(() => true))) note("No sound from this game");
+  if (!(await line.sound().catch(() => true))) note(t("No sound from this game"));
 }, 1000);
 
 drawBar();

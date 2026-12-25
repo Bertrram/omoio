@@ -5,7 +5,8 @@ import { capFace } from "../components/padArt";
 import { withButton } from "./button";
 import type { CoopState } from "./types";
 import { duelSays } from "./toyDuel";
-import { BUTTON, friendName, stripSays, type Strip } from "./words";
+import { friendName, stripSays, type Strip } from "./words";
+import { t } from "../language";
 
 /// The line over the host's game: whose turn it is after a change, a friend
 /// who is lost or back, a slow line. It goes again after a moment, or once
@@ -25,7 +26,7 @@ let shows: Strip | null = null;
 const left = () => (until === undefined ? undefined : Math.max(0, Math.round((until - Date.now()) / 1000)));
 
 function says(was: CoopState, state: CoopState): Strip | null {
-  const duel = state.step === "playing" ? duelSays(was.duel ?? null, state.duel ?? null, friendName(state), `Press ${BUTTON}.`) : null;
+  const duel = state.step === "playing" ? duelSays(was.duel ?? null, state.duel ?? null, friendName(state), t("Press [button].")) : null;
   return stripSays(was, state, left()) ?? duel;
 }
 

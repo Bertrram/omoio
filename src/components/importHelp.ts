@@ -1,6 +1,7 @@
 import { getFirmwareVersion, type Console } from "../api";
 import { store } from "../state";
 import { EMULATORS } from "./emulatorInstall";
+import { t } from "../language";
 
 /// What each console's games look like on the disk, and what else they need.
 /// Omoio finds the console by itself, so this only helps the player choose.
@@ -8,41 +9,41 @@ const HELP: { console: Console; name: string; takes: string; more: string[]; fil
   {
     console: "ps3",
     name: "PS3",
-    takes: "A .iso file, or a folder with PS3_GAME in it",
+    takes: t("A .iso file, or a folder with PS3_GAME in it"),
     more: [
-      "The folder has PS3_DISC.SFB and PS3_GAME side by side. Choose PS3_DISC.SFB to pick the whole folder.",
-      "An encrypted .iso needs its .dkey file in the same folder, with the same name.",
+      t("The folder has PS3_DISC.SFB and PS3_GAME side by side. Choose PS3_DISC.SFB to pick the whole folder."),
+      t("An encrypted .iso needs its .dkey file in the same folder, with the same name."),
     ],
     files: /\.(dkey|pkg|rap|sfb|sfo)$/i,
   },
   {
     console: "wiiu",
     name: "Wii U",
-    takes: "A .wua, .wux or .wud file, or a folder with code, content and meta in it",
+    takes: t("A .wua, .wux or .wud file, or a folder with code, content and meta in it"),
     more: [
-      "To pick a folder, open its code folder and choose the file ending in .rpx.",
-      "A .wux or .wud needs your keys, which you add in Settings, under Emulators. A .wua or a folder needs none.",
-      "An update or add-ons come in a folder of their own. Import the game first, then press Choose a folder and pick that one.",
+      t("To pick a folder, open its code folder and choose the file ending in .rpx."),
+      t("A .wux or .wud needs your keys, which you add in Settings, under Emulators. A .wua or a folder needs none."),
+      t("An update or add-ons come in a folder of their own. Import the game first, then press Choose a folder and pick that one."),
     ],
     files: /\.(wua|wux|wud|rpx|tmd)$/i,
   },
   {
     console: "wii",
-    name: "Wii and GameCube",
-    takes: "A disc image, such as .rvz, .iso or .wbfs",
-    more: ["One file for the whole disc. These work too: .gcm, .gcz, .ciso, .wia and .tgc."],
+    name: t("Wii and GameCube"),
+    takes: t("A disc image, such as .rvz, .iso or .wbfs"),
+    more: [t("One file for the whole disc. These work too: .gcm, .gcz, .ciso, .wia and .tgc.")],
     files: /\.(rvz|wbfs|gcm|gcz|ciso|wia|tgc)$/i,
   },
   {
     console: "n3ds",
     name: "Nintendo 3DS",
-    takes: "A .3ds, .cci, .cxi, .cia or .3dsx file",
-    more: ["One file for the whole game. It has to be decrypted already, since Omoio can't read an encrypted one."],
+    takes: t("A .3ds, .cci, .cxi, .cia or .3dsx file"),
+    more: [t("One file for the whole game. It has to be decrypted already, since Omoio can't read an encrypted one.")],
     files: /\.(3ds|cci|cxi|cia|3dsx)$/i,
   },
 ];
 
-const FIRMWARE = "PS3 games also need Sony's firmware, which you add in Settings, under Emulators.";
+const FIRMWARE = t("PS3 games also need Sony's firmware, which you add in Settings, under Emulators.");
 
 /// The console a file is for, by its ending. A .iso or a .key can be more than
 /// one console's, so those say nothing.
@@ -61,7 +62,7 @@ export function importHelp(open: Console | undefined, picked: (kind: Console) =>
   const rows = document.createElement("div");
   rows.className = "import-help";
   rows.setAttribute("role", "radiogroup");
-  rows.setAttribute("aria-label", "What to choose for each console");
+  rows.setAttribute("aria-label", t("What to choose for each console"));
   for (const { console: kind, name, takes, more } of HELP) {
     const pick = document.createElement("label");
     pick.className = "pick";

@@ -2,6 +2,7 @@
 /// Big Picture around it.
 
 import type { BigPictureText } from "../api";
+import { t } from "../language";
 
 export type Section = "home" | "library" | "settings";
 
@@ -116,7 +117,7 @@ export function row(
 function toggle(on: boolean): HTMLElement {
   const track = h("span", `bp-switch${on ? " on" : ""}`);
   track.setAttribute("role", "img");
-  track.setAttribute("aria-label", on ? "On" : "Off");
+  track.setAttribute("aria-label", on ? t("On") : t("Off"));
   track.append(h("span", "bp-switch-dot"));
   return track;
 }
@@ -134,7 +135,7 @@ export function switchRow(
   const knob = toggle(on);
   const show = () => {
     knob.classList.toggle("on", state);
-    knob.setAttribute("aria-label", state ? "On" : "Off");
+    knob.setAttribute("aria-label", state ? t("On") : t("Off"));
   };
   return row(
     key,

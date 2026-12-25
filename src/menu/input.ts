@@ -1,6 +1,7 @@
 import { getSettings, padsConnected, padsHeld, portalButton, type Pad, type PadFamily } from "../api";
 import { nameOf, showButtonsAs } from "../components/padNames";
 import { node } from "./dom";
+import { t } from "../language";
 
 /// The keys and the pad in a menu over a game, the same in every menu: what
 /// each key does, how a held direction repeats, and the names the menu gives
@@ -27,7 +28,7 @@ export const HOLD = "North held";
 const KEYS: Record<string, string> = {
   South: "Enter",
   East: "Esc",
-  West: "Backspace",
+  West: t("Backspace"),
   North: "P",
   [HOLD]: "Y",
   LB: "Q",
@@ -35,7 +36,7 @@ const KEYS: Record<string, string> = {
   Start: "F2",
   RT: "F3",
   LT: "L",
-  Dpad: "Arrows",
+  Dpad: t("Arrows"),
 };
 
 /// A direction held down keeps moving after a pause, as on a console.
@@ -91,9 +92,9 @@ export let keyHeld = false;
 /// the key that does its job, or the button as printed on the pad.
 export function named(place: string): string {
   if (keysNamed) return KEYS[place] ?? place;
-  if (place === "Dpad") return "D-pad";
+  if (place === "Dpad") return t("D-pad");
   if (place === "Start" && opener === "Start") place = STAND_IN;
-  return nameOf(family ?? "generic", place === HOLD ? "North" : place);
+  return nameOf(family ?? "generic", place === HOLD ? t("North") : place);
 }
 
 /// Takes in what opened the menu, as Omoio tells it (`family` in
@@ -151,7 +152,7 @@ export function hintRow(hints: Hint[], closing: boolean): HTMLElement {
     // the pad's button does, and so does Insert (MENU_KEY and
     // SECOND_MENU_KEY in src-tauri/src/portal_menu.rs), for a player whose
     // pad Omoio can't read, so it is named where the menu says how to close.
-    if (input === "East" && closing) hint.append(node("span", "portal-or", "or"), node("kbd", "", MENU_KEY));
+    if (input === "East" && closing) hint.append(node("span", "portal-or", t("or ## between two keys")), node("kbd", "", MENU_KEY));
     hint.append(words);
     row.appendChild(hint);
   }

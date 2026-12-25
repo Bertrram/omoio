@@ -16,6 +16,8 @@ import { lines } from "../components/icons";
 import { image, node, svg } from "../menu/dom";
 import { hintRow } from "../menu/input";
 import type { Notice } from "../menu/notices";
+import { ELEMENT_NAMES } from "../menu/elements";
+import { t } from "../language";
 
 /// What the game modes borrow from the portal menu they are part of
 /// (src/portal.ts), and what their own pages share: the run that is on, its
@@ -144,7 +146,7 @@ export function elementLine(element: FigureElement | null): HTMLElement {
 }
 
 export function elementName(element: FigureElement): string {
-  return element[0].toUpperCase() + element.slice(1);
+  return ELEMENT_NAMES.get(element) ?? "";
 }
 
 // ---- the page up over the menu ----
@@ -193,11 +195,7 @@ export function frame(title: string, className: string) {
 /// "2 h 14 min".
 export function duration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
-export function counted(many: number, one: string): string {
-  return `${many} ${one}${many === 1 ? "" : "s"}`;
+  return minutes < 60 ? t("{n} min", { n: minutes }) : t("{hours} h {minutes} min", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 export const LOCK = lines("lock");
@@ -213,7 +211,7 @@ export function shape(className: string, path: string): HTMLElement {
 export function lockBadge(): HTMLElement {
   const badge = shape("modes-lock", LOCK);
   badge.setAttribute("role", "img");
-  badge.setAttribute("aria-label", "Not in this game mode");
+  badge.setAttribute("aria-label", t("Not in this game mode"));
   return badge;
 }
 

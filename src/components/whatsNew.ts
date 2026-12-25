@@ -12,7 +12,7 @@ import news from "../whats-new.json";
 export const WHATS_NEW = { title: t("New in Omoio {version}", { version: news.version }), lines: news.lines.map(said) };
 
 /// The version before, for someone who went past it.
-export const NEW_BEFORE = { title: `New in ${news.earlier.version}`, lines: news.earlier.lines };
+export const NEW_BEFORE = { title: t("New in {version}", { version: news.earlier.version }), lines: news.earlier.lines.map(said) };
 
 const RELEASES = "https://github.com/Bertrram/omoio/releases";
 
@@ -29,8 +29,8 @@ export function openWhatsNew(): void {
       <details class="more"><summary>${icon("chevron-right")}<span></span></summary><ul class="news"></ul></details>
     </div>
     <div class="sheet-actions">
-      <button class="btn ghost" id="whats-new-all">All releases</button>
-      <button class="btn solid" id="whats-new-done">Done</button>
+      <button class="btn ghost" id="whats-new-all">${t("All releases")}</button>
+      <button class="btn solid" id="whats-new-done">${t("Done")}</button>
     </div>
   `;
   sheet.querySelector(".sheet-h")!.textContent = WHATS_NEW.title;
@@ -63,6 +63,6 @@ export async function showWhatsNewOnce(say: (words: string) => void): Promise<vo
   if (!(await whatsNewDue().catch(() => false))) return;
   if (startWaits() || store.get().playing || (await playingGame().catch(() => null)) || document.querySelector(".scrim")) return;
   if (!store.get().bigPicture) return openWhatsNew();
-  say("Omoio is updated. See what's new under Settings, System.");
+  say(t("Omoio is updated. See what's new under Settings, System."));
   await whatsNewSeen().catch((err) => console.warn("Couldn't keep that the news was told:", err));
 }

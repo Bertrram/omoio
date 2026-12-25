@@ -2,6 +2,7 @@ import { renameToyFigure } from "../api";
 import { node } from "./dom";
 import { hintRow } from "./input";
 import { notify, problem } from "./notices";
+import { t } from "../language";
 
 /// The box a player names one of their own figure files in, over every toy's
 /// menu. The name is typed on the keyboard. A pad can't
@@ -19,7 +20,7 @@ interface Named {
 
 let open: {
   file: Named;
-  noun: string;
+  noun: "figure" | "tag";
   box: HTMLElement;
   field: HTMLInputElement;
   saving: boolean;
@@ -33,7 +34,7 @@ export function renaming(): boolean {
 
 /// Opens the box on `file`, its name typed in it and selected, so typing
 /// replaces it. `save` renames the file, and `saved` is given its new path.
-export function startRename(file: Named, noun: string, saved: (path: string) => Promise<void>, save = renameToyFigure) {
+export function startRename(file: Named, noun: "figure" | "tag", saved: (path: string) => Promise<void>, save = renameToyFigure) {
   // The box covers the menu, so a click can't change the menu beneath it
   // while a name is typed, nor take the keyboard out of the box.
   const box = node("div", "portal-rename");
@@ -42,13 +43,13 @@ export function startRename(file: Named, noun: string, saved: (path: string) => 
   });
   const card = node("div", "portal-rename-card");
   card.setAttribute("role", "dialog");
-  card.setAttribute("aria-label", `Rename ${file.name}`);
+  card.setAttribute("aria-label", t("Rename {name}", { name: file.name }));
   const field = node("input", "portal-rename-field");
   field.type = "text";
   field.value = file.name;
   field.maxLength = LONGEST;
   field.spellcheck = false;
-  field.setAttribute("aria-label", `New name for the ${noun}`);
+  field.setAttribute("aria-label", noun === "tag" ? t("New name for the tag") : t("New name for the figure"));
   field.addEventListener("keydown", (event) => {
     // The menu's own keys stay out of the box while it is typed in.
     event.stopPropagation();
@@ -62,13 +63,13 @@ export function startRename(file: Named, noun: string, saved: (path: string) => 
   });
   box.appendChild(card);
   card.append(
-    node("div", "portal-rename-title", `Rename ${file.name}`),
-    node("p", "portal-copies-note", "Type a name on the keyboard."),
+    node("div", "portal-rename-title", t("Rename {name}", { name: file.name })),
+    node("p", "portal-copies-note", t("Type a name on the keyboard.")),
     field,
     hintRow(
       [
-        ["South", "Save"],
-        ["East", "Cancel"],
+        ["South", t("Save")],
+        ["East", t("Cancel")],
       ],
       false,
     ),
@@ -110,7 +111,7 @@ async function saveRename() {
     await now.saved(path);
   } catch (err) {
     now.saving = false;
-    notify(problem(err, `Couldn't rename that ${now.noun}.`));
+    notify(problem(err, now.noun === "tag" ? t("Couldn't rename that tag.") : t("Couldn't rename that figure.")));
     if (open === now) now.field.focus();
   }
 }

@@ -13,13 +13,14 @@ import { segmented } from "./place";
 import { realPortalRow } from "./realPortal";
 import { asksFirst, row, toggle, value } from "./settingRow";
 import { openSheet } from "./sheet";
+import { t } from "../language";
 
 export const GROUP_TITLES: Record<string, string> = {
-  Video: "Picture",
-  Core: "Processor",
-  Audio: "Sound",
-  Graphics: "Picture",
-  CPU: "Processor",
+  Video: t("Picture"),
+  Core: t("Processor"),
+  Audio: t("Sound"),
+  Graphics: t("Picture"),
+  CPU: t("Processor"),
 };
 
 /// Every control offers the emulator's own default and starts there. Choosing
@@ -28,20 +29,20 @@ export const GROUP_TITLES: Record<string, string> = {
 const DEFAULT = "";
 
 /// "RPCS3 default", "Cemu default": named for the emulator of the open sheet.
-let defaultLabel = "Default";
+let defaultLabel = t("Default");
 
 /// The settings of the open sheet whose default is Omoio's (`omoio_defaults`).
 let omoioDefaults: string[] = [];
 
 /// What such a setting stands on while nothing is chosen for it.
-export const OMOIOS_CHOICE = "Omoio's choice";
+export const OMOIOS_CHOICE = t("Omoio's choice");
 
 /// Said where a game's prepared graphics are cleared.
-export const GRAPHICS_COME_BACK = "The game makes them again. It may stutter the first time you play each part.";
+export const GRAPHICS_COME_BACK = t("The game makes them again. It may stutter the first time you play each part.");
 
-export const SIXTY = "60 frames a second";
+export const SIXTY = t("60 frames a second");
 
-export const PICTURE_NAMES = { original: "Original", fits: "Fits your screen", best: "Best" };
+export const PICTURE_NAMES = { original: t("Original"), fits: t("Fits your screen"), best: t("Best") };
 
 /// What the picture stands on with these settings chosen, by its value.
 export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
@@ -54,7 +55,7 @@ export function pictureWords(picture: Picture, value: string): { name: string; h
   const choice = picture.choices.find((each) => each.value === value);
   if (choice) return { name: PICTURE_NAMES[choice.id], hint: choice.hint, what: choice.what };
   const size = value === picture.now ? `${picture.now_size}, a` : "A";
-  return { name: "Your own", hint: `${size} size you set yourself. It stays until you pick another.`, what: "" };
+  return { name: t("Your own"), hint: t("{size} size you set yourself. It stays until you pick another.", { size }), what: "" };
 }
 
 function control(
@@ -68,7 +69,7 @@ function control(
     const untouched = omoioDefaults.includes(option.key) ? OMOIOS_CHOICE : defaultLabel;
     const values: [string, string][] =
       option.kind === "switch"
-        ? [[DEFAULT, untouched], ["true", "On"], ["false", "Off"]]
+        ? [[DEFAULT, untouched], ["true", t("On")], ["false", t("Off")]]
         : [[DEFAULT, untouched], ...option.choices.map((c): [string, string] => [c, c])];
     for (const [value, label] of values) {
       const opt = document.createElement("option");
@@ -86,7 +87,7 @@ function control(
   input.value = current;
   // The emulator's own value, so leaving the field empty is visibly the same
   // as not setting it.
-  input.placeholder = option.default === "" ? "default" : option.default;
+  input.placeholder = option.default === "" ? t("Default ## one choice in a list") : option.default;
 
   if (option.kind === "number") {
     input.type = "number";
@@ -147,7 +148,7 @@ function settingRow(
   if (why) {
     const set = document.createElement("div");
     set.className = "setting-hint";
-    set.textContent = `Omoio sets this for this game. ${why}`;
+    set.textContent = t("Omoio sets this for this game. {why}", { why });
     left.appendChild(set);
   }
 
@@ -220,15 +221,15 @@ export async function openGameSettings(
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
 
-  const { sheet, close } = openSheet("Game settings", () => close(), "wide");
+  const { sheet, close } = openSheet(t("Game settings"), () => close(), "wide");
 
   const head = document.createElement("div");
   head.innerHTML = `
-    <div class="sheet-h">Game settings</div>
+    <div class="sheet-h">${t("Game settings")}</div>
     <div class="sheet-p"></div>
   `;
   head.querySelector<HTMLElement>(".sheet-p")!.textContent =
-    `Only for ${title}. Anything left on default is left to ${emulator}.`;
+    t("Only for {title}. Anything left on default is left to {emulator}.", { title, emulator });
   sheet.appendChild(head);
 
   const changedCount = document.createElement("span");
@@ -236,7 +237,7 @@ export async function openGameSettings(
   function refreshCount() {
     const picked = [sizePicked !== null && sizePicked !== picture?.now, smoothPicked !== null && smoothPicked !== (smooth?.now === "on")];
     const n = Object.keys(chosen).length + picked.filter(Boolean).length;
-    changedCount.textContent = n === 0 ? "Nothing changed" : `${n} changed`;
+    changedCount.textContent = n === 0 ? t("Nothing changed") : t("{n} changed", { n });
     showSize();
   }
 
@@ -245,7 +246,7 @@ export async function openGameSettings(
   let sizePicked: string | null = null;
   const sizeRow = document.createElement("div");
   sizeRow.className = "setting picture";
-  sizeRow.innerHTML = `<div><div class="setting-k">Picture</div><div class="setting-hint"></div><div class="setting-path"></div></div>`;
+  sizeRow.innerHTML = `<div><div class="setting-k">${t("Picture")}</div><div class="setting-hint"></div><div class="setting-path"></div></div>`;
   /// Follows the resolution when it is changed further down.
   function showSize() {
     if (!picture) return;
@@ -258,7 +259,7 @@ export async function openGameSettings(
     const had = sizeRow.querySelector<HTMLElement>(".seg");
     const focused = had?.contains(document.activeElement);
     had?.remove();
-    const choices = segmented("Picture", names, now, pickSize);
+    const choices = segmented(t("Picture"), names, now, pickSize);
     sizeRow.append(choices);
     // Drawn anew under the key that picked it.
     if (focused) choices.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
@@ -281,7 +282,7 @@ export async function openGameSettings(
     const frames = row(SIXTY, smooth.about);
     frames.right.append(
       smooth.now === "own"
-        ? value("Set in Community packs")
+        ? value(t("Set in Community packs"))
         : toggle(smooth.now === "on", async (on) => {
             smoothPicked = on;
             refreshCount();
@@ -296,10 +297,10 @@ export async function openGameSettings(
   tabs.className = "tabs";
   const commonTab = document.createElement("button");
   commonTab.className = "tab on";
-  commonTab.textContent = "Common";
+  commonTab.textContent = t("Common");
   const advancedTab = document.createElement("button");
   advancedTab.className = "tab";
-  advancedTab.textContent = `Advanced (${options.length})`;
+  advancedTab.textContent = t("Advanced ({n})", { n: options.length });
   tabs.append(commonTab, advancedTab);
   sheet.appendChild(tabs);
 
@@ -311,7 +312,7 @@ export async function openGameSettings(
   const search = document.createElement("input");
   search.type = "search";
   search.className = "text-in search";
-  search.placeholder = "Search all settings";
+  search.placeholder = t("Search all settings");
   search.spellcheck = false;
   const searchWrap = document.createElement("div");
   searchWrap.className = "sheet-search gone";
@@ -323,7 +324,7 @@ export async function openGameSettings(
   const common = common_groups.flatMap((group) => options.filter((o) => o.common && o.group === group));
   const noMatch = document.createElement("div");
   noMatch.className = "sheet-p gone";
-  noMatch.textContent = "No setting by that name.";
+  noMatch.textContent = t("No setting by that name.");
   let advanced: ReturnType<typeof groupInto> = [];
   /// Built again when the picture is picked above, so the resolution in
   /// them says the same.
@@ -333,7 +334,7 @@ export async function openGameSettings(
     if (settingsToCome(settings)) {
       const empty = document.createElement("div");
       empty.className = "sheet-p";
-      empty.textContent = "Start a game once and the full list of settings appears here.";
+      empty.textContent = t("Start a game once and the full list of settings appears here.");
       commonPane.appendChild(empty);
     }
     groupInto(commonPane, common, chosen, refreshCount, false, reasons);
@@ -375,16 +376,16 @@ export async function openGameSettings(
   actions.className = "sheet-actions";
   const reset = document.createElement("button");
   reset.className = "btn ghost";
-  reset.textContent = "Reset all";
-  asksFirst(reset, "Put every setting back?", "Resetting…", () => keep({}, "Couldn't reset these settings."));
+  reset.textContent = t("Reset all");
+  asksFirst(reset, t("Put every setting back?"), t("Resetting…"), () => keep({}, t("Couldn't reset these settings.")));
   const cancel = document.createElement("button");
   cancel.className = "btn ghost";
-  cancel.textContent = "Cancel";
+  cancel.textContent = t("Cancel");
   cancel.onclick = close;
   const save = document.createElement("button");
   save.className = "btn solid";
-  save.textContent = "Save";
-  save.onclick = () => void keep(chosen, "Couldn't save these settings.").catch(() => {});
+  save.textContent = t("Save");
+  save.onclick = () => void keep(chosen, t("Couldn't save these settings.")).catch(() => {});
 
   const failed = document.createElement("div");
   failed.className = "note gone";

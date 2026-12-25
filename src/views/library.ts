@@ -15,6 +15,7 @@ import { playTimeText, lastLabel, whenText } from "../playTime";
 import { isStarting, whileStarting } from "../starts";
 import { store } from "../state";
 import { emptyState, type View } from "./view";
+import { plural, t } from "../language";
 
 /// Under a minute is no play time worth a figure.
 function playedFor(game: Game): string {
@@ -25,14 +26,14 @@ function playedFor(game: Game): string {
 function openGlButton(titleId: string): HTMLButtonElement {
   const button = document.createElement("button");
   button.className = "link-btn";
-  button.textContent = "Try OpenGL";
+  button.textContent = t("Try OpenGL");
   button.onclick = async () => {
     button.disabled = true;
     try {
       await useOpenGl(titleId);
       await whileStarting(() => launchGame(titleId));
     } catch (err) {
-      if (err !== "cancelled") store.setNotice(typeof err === "string" ? err : "Couldn't start this game.");
+      if (err !== "cancelled") store.setNotice(typeof err === "string" ? err : t("Couldn't start this game."));
     }
   };
   return button;
@@ -41,7 +42,7 @@ function openGlButton(titleId: string): HTMLButtonElement {
 function closeButton(): HTMLButtonElement {
   const button = document.createElement("button");
   button.className = "link-btn";
-  button.textContent = "Close";
+  button.textContent = t("Close");
   button.onclick = () => store.setNotice(null);
   return button;
 }
@@ -50,10 +51,10 @@ function closeButton(): HTMLButtonElement {
 function stopButton(title: string): HTMLButtonElement {
   const button = document.createElement("button");
   button.className = "link-btn";
-  button.textContent = `Stop ${title}`;
+  button.textContent = t("Stop {title}", { title });
   button.onclick = () => {
     button.disabled = true;
-    button.textContent = "Stopping…";
+    button.textContent = t("Stopping…");
     void stopGame();
   };
   return button;
@@ -68,10 +69,10 @@ function gameCard(game: Game, mixed: boolean): HTMLElement {
   // is waiting to be imported; a game whose drive is out is fine and will come
   // back. Saying "Offline" for both would make the first look broken.
   const mark = !game.set_up
-    ? `<span class="badge">Not set up</span>`
+    ? `<span class="badge">${t("Not set up")}</span>`
     : game.available
       ? ""
-      : `<span class="badge warn">Offline</span>`;
+      : `<span class="badge warn">${t("Offline")}</span>`;
 
   // A game owned on two consoles is in twice, often under the same cover, so
   // the console goes on the picture in a colour of its own, where the eye
@@ -92,7 +93,7 @@ function gameCard(game: Game, mixed: boolean): HTMLElement {
     </div>
     <div class="card-name"></div>
     <div class="card-facts">
-      <span class="card-when">${lastLabel(game, "Not played yet")}</span>
+      <span class="card-when">${lastLabel(game, t("Not played yet"))}</span>
       ${playedFor(game) && `<span class="card-time">· ${playedFor(game)}</span>`}
     </div>
   `;
@@ -120,20 +121,20 @@ function hero(game: Game, setUp: boolean, waits: boolean): HTMLElement {
 
   const element = document.createElement("div");
   element.innerHTML = `
-    <section class="game-hero" aria-label="Carry on playing">
+    <section class="game-hero" aria-label="${t("Carry on playing")}">
       <div class="hero-behind"></div>
       <div class="hero-art">${pictureOf(game)}</div>
       <div class="hero-words">
-        <div class="hero-meta">Carry on playing</div>
+        <div class="hero-meta">${t("Carry on playing")}</div>
         <h2 class="hero-name"></h2>
         <div class="hero-meta">
           <span>${CONSOLE_SHORT[game.console]}</span>
-          <span>Played ${whenText(new Date(game.last_played * 1000))}</span>
+          <span>${t("Played {when}", { when: whenText(new Date(game.last_played * 1000)) })}</span>
           <span class="mono">${playedFor(game)}</span>
         </div>
         <div class="hero-go">
           <button class="play${waits ? " quiet" : ""}">${PLAY}</button>
-          <button class="btn hero-open">Open game page</button>
+          <button class="btn hero-open">${t("Open game page")}</button>
         </div>
       </div>
     </section>
@@ -168,16 +169,16 @@ function setUpCard(games: Game[], leads: boolean): HTMLElement | null {
   if (!emulators) return null;
   const rows: HTMLElement[] = [];
 
-  for (const { console: kind, games: what } of EMULATORS) {
+  for (const { console: kind, needIt } of EMULATORS) {
     const name = EMULATOR_OF[kind];
     if (installed(name) || !games.some((game) => EMULATOR_OF[game.console] === name)) continue;
-    const get = row(name, `Your ${what} need it.`);
-    get.right.append(installer(kind, "Install"));
+    const get = row(name, needIt);
+    get.right.append(installer(kind, t("Install")));
     rows.push(get.row);
   }
   if (games.length === 0 && !EMULATORS.some((one) => installed(EMULATOR_OF[one.console]))) {
-    const choose = row("An emulator", "Pick the consoles you want to play, and Omoio gets the emulator for each.");
-    choose.right.append(button("Choose emulators", () => store.setView("emulators")));
+    const choose = row(t("An emulator"), t("Pick the consoles you want to play, and Omoio gets the emulator for each."));
+    choose.right.append(button(t("Choose emulators"), () => store.setView("emulators")));
     rows.push(choose.row);
   }
   if (
@@ -185,21 +186,21 @@ function setUpCard(games: Game[], leads: boolean): HTMLElement | null {
     firmwareVersion === null &&
     (games.length === 0 || games.some((game) => game.console === "ps3"))
   ) {
-    const firmware = row("PS3 firmware", "PS3 games need it. Download it free from Sony, then choose the file here.");
+    const firmware = row(t("PS3 firmware"), t("PS3 games need it. Download it free from Sony, then choose the file here."));
     firmware.right.append(firmwareActions());
     rows.push(firmware.row);
   }
   // With only a game missing, the page itself says so.
   if (rows.length === 0) return null;
   if (games.length === 0) {
-    const first = row("Your first game", "A folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.");
-    first.right.append(button("Import game", openImportSheet));
+    const first = row(t("Your first game"), t("A folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive."));
+    first.right.append(button(t("Import game"), openImportSheet));
     rows.push(first.row);
   }
   // What comes first is the one to press.
   const next = rows[0].querySelector(".small-btn");
   if (next && leads) next.className = "btn solid";
-  const card = section("Finish setting up", ...rows);
+  const card = section(t("Finish setting up"), ...rows);
   card.classList.add("set-up");
   card.classList.toggle("alone", games.length === 0);
   return card;
@@ -235,7 +236,7 @@ export function renderLibrary(): View {
 function draw(): View {
   const { games, search, notice, noticeOpenGl, noticeStop } = store.get();
   const content = document.createElement("div");
-  const view: View = { title: "Library", subtitle: "", content, bare: true };
+  const view: View = { title: t("Library"), subtitle: "", content, bare: true };
 
   // The library has not been read yet. Showing "No games yet" here would tell
   // someone with a shelf full of games that they have none, for a moment, every
@@ -269,10 +270,10 @@ function draw(): View {
 
   if (games.length === 0) {
     if (setUp) return view;
-    const empty = emptyState("No games yet", "Import a game to add it to your library.");
+    const empty = emptyState(t("No games yet"), t("Import a game to add it to your library."));
     const first = document.createElement("button");
     first.className = "btn solid";
-    first.textContent = "Import game";
+    first.textContent = t("Import game");
     first.onclick = openImportSheet;
     empty.append(first);
     if (store.get().joining) {
@@ -287,16 +288,16 @@ function draw(): View {
     // It has the whole page above to itself.
     return view;
   } else if (shown.length === 0) {
-    page.append(emptyState(`No games match "${query}"`, "Try a different name or title ID."));
+    page.append(emptyState(t("No games match \"{query}\"", { query }), t("Try a different name or title ID.")));
   } else {
     const head = document.createElement("div");
     head.className = "library-h";
     head.innerHTML = `<h1></h1><span class="view-sub"></span>`;
-    head.querySelector("h1")!.textContent = only ? `${CONSOLE_SHORT[only]} games` : "All games";
+    head.querySelector("h1")!.textContent = only ? t("{only} games", { only: CONSOLE_SHORT[only] }) : t("All games");
     // What a game took before its files went is no room it takes now.
     const size = sizeText(shown.reduce((sum, game) => sum + (game.available || game.drive_away ? game.size_bytes : 0), 0));
     head.querySelector(".view-sub")!.textContent = [
-      query ? `${shown.length} ${shown.length === 1 ? "match" : "matches"}` : `${shown.length} ${shown.length === 1 ? "game" : "games"}`,
+      query ? plural(shown.length, "1 match", "{n} matches") : plural(shown.length, "1 game", "{n} games"),
       size,
     ]
       .filter(Boolean)

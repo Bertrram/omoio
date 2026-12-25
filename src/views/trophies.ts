@@ -19,6 +19,7 @@ import { node } from "../menu/dom";
 import { whenText } from "../playTime";
 import { store } from "../state";
 import { emptyState } from "./view";
+import { t } from "../language";
 
 /// The trophies of every PS3 game in the library, with each trophy's own
 /// picture out of the player's copy of the game.
@@ -149,13 +150,13 @@ function gameStage(row: Row): HTMLElement[] {
 
   const head = node("div", "tro-h");
   head.append(
-    node("h2", "", "Trophies"),
+    node("h2", "", t("Trophies")),
     segmented<Show>(
-      "Show",
+      t("Show"),
       [
-        ["all", "All"],
-        ["earned", "Earned"],
-        ["not", "Not earned"],
+        ["all", t("All")],
+        ["earned", t("Earned")],
+        ["not", t("Not earned")],
       ],
       shown,
       (next) => {
@@ -177,7 +178,7 @@ function gameStage(row: Row): HTMLElement[] {
     lists.replaceChildren(
       ...(parts.length > 0
         ? parts
-        : [shown === "earned" ? emptyState("None earned yet", "Play the game and they show up here.") : emptyState("Every one is earned", "There is nothing left to do in this game.")])
+        : [shown === "earned" ? emptyState(t("None earned yet"), t("Play the game and they show up here.")) : emptyState(t("Every one is earned"), t("There is nothing left to do in this game."))])
     );
   };
   fill();
@@ -187,9 +188,9 @@ function gameStage(row: Row): HTMLElement[] {
 function everyGame(): HTMLElement[] {
   const won = rows.flatMap(all);
   const earned = won.filter(({ trophy }) => trophy.unlocked).sort(newestFirst);
-  const head = stageHead("Trophies", !read ? READING : won.length > 0 ? `${earned.length} of ${won.length} earned` : "");
+  const head = stageHead(t("Trophies"), !read ? READING : won.length > 0 ? t("{n} of {all} earned", { n: earned.length, all: won.length }) : "");
   const parts: HTMLElement[] = [head, trophyGrades(won.map(({ trophy }) => trophy))];
-  if (earned.length > 0) parts.push(node("h2", "tro-h2", "Latest"), trophyList(earned.slice(0, 5), true));
+  if (earned.length > 0) parts.push(node("h2", "tro-h2", t("Latest")), trophyList(earned.slice(0, 5), true));
   const list = node("div", "tro-list");
   for (const row of [...rows].sort(inOrder)) {
     const line = node("button", "tro");
@@ -200,8 +201,8 @@ function everyGame(): HTMLElement[] {
       : row.trophies.sets.length === 0
         ? trophyNote(row.trophies)
         : last
-          ? `Last earned ${whenText(new Date(last * 1000))}`
-          : "None earned yet";
+          ? t("Last earned {when}", { when: whenText(new Date(last * 1000)) })
+          : t("None earned yet");
     words.append(node("b", "", row.game.title), node("span", "", said));
     line.append(cover(row.game, "tro-thumb"), words);
     if (row.trophies?.sets.length) line.append(trophyBar(percent(row)), node("span", "tro-when", trophyProgress(row.trophies).text));
@@ -209,7 +210,7 @@ function everyGame(): HTMLElement[] {
     line.onclick = () => openGame(row.game.title_id);
     list.append(line);
   }
-  parts.push(node("h2", "tro-h2", "Your PS3 games"), list);
+  parts.push(node("h2", "tro-h2", t("Your PS3 games")), list);
   return parts;
 }
 
@@ -232,11 +233,11 @@ function drawStage(top = true): void {
 function fillStage(): void {
   if (query) {
     const found = rows.flatMap(matches).sort(newestFirst);
-    stage.replaceChildren(stageHead("Trophies", read ? `${found.length} found` : READING));
+    stage.replaceChildren(stageHead(t("Trophies"), read ? `${found.length} found` : READING));
     if (found.length > 0) stage.append(trophyList(found.slice(0, foundShown), true));
-    else if (read) stage.append(emptyState(`No trophies match "${query}"`, "Try another word."));
+    else if (read) stage.append(emptyState(t("No trophies match \"{query}\"", { query }), t("Try another word.")));
     if (found.length > foundShown) {
-      const more = node("button", "small-btn", "Show more");
+      const more = node("button", "small-btn", t("Show more"));
       more.onclick = () => {
         foundShown += FOUND_AT_ONCE;
         drawStage(false);
@@ -244,8 +245,8 @@ function fillStage(): void {
       stage.append(more);
     }
   } else if (rows.length === 0) {
-    stage.replaceChildren(stageHead("Trophies", read ? "" : READING));
-    if (read) stage.append(emptyState("No trophies yet", "Play a PS3 game with trophies and they show up here."));
+    stage.replaceChildren(stageHead(t("Trophies"), read ? "" : READING));
+    if (read) stage.append(emptyState(t("No trophies yet"), t("Play a PS3 game with trophies and they show up here.")));
   } else {
     const row = rows.find(({ game }) => game.title_id === open);
     stage.replaceChildren(...(row ? gameStage(row) : everyGame()));
@@ -258,8 +259,8 @@ function drawRail(): void {
   const every = rows.flatMap(all);
   const total = `${every.filter(({ trophy }) => trophy.unlocked).length}/${every.length}`;
   const items = [
-    ...(rows.length > 0 ? [railItem(icon("trophy"), "Every game", total, open === null, () => openGame(null))] : []),
-    ...(some.length > 0 ? [node("div", "rail-h", "Your PS3 games")] : []),
+    ...(rows.length > 0 ? [railItem(icon("trophy"), t("Every game"), total, open === null, () => openGame(null))] : []),
+    ...(some.length > 0 ? [node("div", "rail-h", t("Your PS3 games"))] : []),
     ...some.map((row) =>
       railItem(cover(row.game, "thumb"), row.game.title, count(row), row.game.title_id === open, () => openGame(row.game.title_id))
     ),
@@ -281,7 +282,7 @@ function openGame(titleId: string | null): void {
   if (document.activeElement === document.body) list.querySelector<HTMLElement>("[aria-current]")?.focus();
 }
 
-const READING = "Reading trophies…";
+const READING = t("Reading trophies…");
 /// How often the page is drawn again while games answer the first time.
 const DRAW_EVERY = 400;
 
@@ -336,24 +337,24 @@ function hide(): void {
   drawStage(false);
 }
 
-const { root, head, list, stage } = place("trophies", "Trophies", () => void arrived(), hide);
+const { root, head, list, stage } = place("trophies", t("Trophies"), () => void arrived(), hide);
 const foot = node("div", "rail-foot gone");
 foot.append(rawgCredit());
 list.after(foot);
 const stopInRail = roving(list);
 head.append(
-  searchField("Search trophies", (text) => {
+  searchField(t("Search trophies"), (text) => {
     query = text;
     foundShown = FOUND_AT_ONCE;
     drawRail();
     drawStage();
   }),
   select<Sort>(
-    "Sort",
+    t("Sort"),
     [
-      ["last", "Last earned"],
-      ["closest", "Closest to done"],
-      ["name", "Name"],
+      ["last", t("Last earned")],
+      ["closest", t("Closest to done")],
+      ["name", t("Name")],
     ],
     sort,
     (next) => {

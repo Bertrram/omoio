@@ -1,6 +1,7 @@
 import type { UsedSkylander } from "../api";
 import { node } from "../menu/dom";
 import { lines } from "./icons";
+import { t } from "../language";
 
 /// A Skylander's upgrades as the path they are: what every one can buy
 /// along the top, then the way it took, to the left or the right as the
@@ -44,7 +45,7 @@ function links(at: number[], y: number, bought: boolean[]): string {
 
 /// "2 of 3".
 function share(bought: boolean[]): string {
-  return `${bought.filter(Boolean).length} of ${bought.length}`;
+  return t("{n} of {all}", { n: bought.filter(Boolean).length, all: bought.length });
 }
 
 /// Left out for a figure whose upgrades couldn't be read.
@@ -79,11 +80,15 @@ export function upgradePath({ upgrades, path }: UsedSkylander): HTMLElement | nu
     ["left", left],
     ["right", right],
   ] as const) {
-    const name = node("span", path === side ? "on" : "", side === "left" ? "Left path" : "Right path");
+    const name = node("span", path === side ? "on" : "", side === "left" ? t("Left path") : t("Right path"));
     if (path === side) name.append(node("b", "", share(bought)));
     names.append(name);
   }
-  const said = [`${share(basic)} upgrades`, path ? null : "no path chosen yet", `Soul Gem ${gem ? "bought" : "not bought"}`];
+  const said = [
+    t("{n} of {all} upgrades", { n: basic.filter(Boolean).length, all: basic.length }),
+    path ? null : t("no path chosen yet"),
+    gem ? t("Soul Gem bought") : t("Soul Gem not bought"),
+  ];
   box.append(node("p", "path-said", said.filter(Boolean).join(" · ")));
   return box;
 }

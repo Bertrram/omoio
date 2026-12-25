@@ -6,19 +6,20 @@ import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { frame, turnTo, type Page } from "./host";
 import { setUp } from "./setup";
+import { t } from "../language";
 
 /// Entering a friend's code: typed or pasted, or picked letter by letter
 /// with the pad.
 
 /// `back` is the page to go back to without a code.
 export function enterCode(facts: ModesSetup, back: Page | null) {
-  const parts = frame("Enter a code", "modes-code");
+  const parts = frame(t("Enter a code"), "modes-code");
   const field = node("input", "modes-code-field");
   field.type = "text";
   field.spellcheck = false;
   field.autocomplete = "off";
-  field.placeholder = "562-001-6JP";
-  field.setAttribute("aria-label", "The code");
+  field.placeholder = t("562-001-6JP");
+  field.setAttribute("aria-label", t("The code"));
   let at = 0;
   const grid = node("div", "modes-letters");
   const keys = [...LETTERS].map((letter, index) => {
@@ -44,7 +45,7 @@ export function enterCode(facts: ModesSetup, back: Page | null) {
         notify(null);
         setUp(setup.mode, facts, setup);
       } catch (err) {
-        notify(problem(err, "That code isn't right. Check it once more."));
+        notify(problem(err, t("That code isn't right. Check it once more.")));
       }
     });
 
@@ -66,8 +67,8 @@ export function enterCode(facts: ModesSetup, back: Page | null) {
       keys.forEach((key, index) => key.classList.toggle("sel", !typing && index === at));
       parts.hints(
         typing
-          ? [["South", "Read the code"], ["East", "Back"]]
-          : [["South", "Add"], ["West", "Remove"], ["Start", "Read the code"], ["East", "Back"]]
+          ? [["South", t("Read the code")], ["East", t("Back")]]
+          : [["South", t("Add")], ["West", t("Remove")], ["Start", t("Read the code")], ["East", t("Back")]]
       );
       requestAnimationFrame(() => field.focus());
     },

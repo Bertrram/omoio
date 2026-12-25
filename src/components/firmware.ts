@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { cancelRpcs3Install, installFirmware, onRpcs3InstallProgress, type InstallProgress } from "../api";
 import { store } from "../state";
 import { percentOf } from "./emulatorInstall";
+import { t } from "../language";
 
 /// Sony publishes the firmware free but we never fetch it: the user downloads
 /// the PUP from here themselves and points us at it, as RPCS3 has them do.
@@ -26,8 +27,8 @@ export async function chooseFirmware(started: () => void): Promise<boolean> {
   const picked = await open({
     multiple: false,
     directory: false,
-    title: "Choose the PS3 firmware file",
-    filters: [{ name: "PS3 firmware", extensions: ["pup"] }],
+    title: t("Choose the PS3 firmware file"),
+    filters: [{ name: t("PS3 firmware"), extensions: ["pup"] }],
   });
   if (typeof picked !== "string" || installing) return false;
   installing = true;
@@ -48,10 +49,10 @@ export async function chooseFirmware(started: () => void): Promise<boolean> {
     installing = false;
     failed =
       err === "cancelled"
-        ? "Stopped. The firmware wasn't installed."
+        ? t("Stopped. The firmware wasn't installed.")
         : typeof err === "string"
           ? err
-          : "Couldn't install that firmware.";
+          : t("Couldn't install that firmware.");
     // A prompt drawn while this one was installing shows the reason too.
     store.redraw();
     return false;
@@ -73,10 +74,10 @@ export function firmwareBar(): HTMLElement {
   bar.innerHTML = `
     <div class="progress-label"><span class="stage"></span><span class="pct"></span></div>
     <div class="progress"><div class="progress-fill"></div></div>
-    <button class="link-btn">Stop</button>
+    <button class="link-btn">${t("Stop")}</button>
   `;
   const stop = bar.querySelector("button")!;
-  stop.setAttribute("aria-label", "Stop installing the firmware");
+  stop.setAttribute("aria-label", t("Stop installing the firmware"));
   stop.onclick = () => void cancelRpcs3Install();
   drawBar(bar);
   return bar;
@@ -85,9 +86,9 @@ export function firmwareBar(): HTMLElement {
 function drawBar(bar: HTMLElement): void {
   const percent = runtime ? percentOf(runtime) : null;
   bar.querySelector(".stage")!.textContent = runtime
-    ? "Installing Microsoft's Visual C++ runtime first. Windows asks for permission."
-    : "Installing firmware…";
-  bar.querySelector(".pct")!.textContent = percent === null ? "" : `${percent}%`;
+    ? t("Installing Microsoft's Visual C++ runtime first. Windows asks for permission.")
+    : t("Installing firmware…");
+  bar.querySelector(".pct")!.textContent = percent === null ? "" : t("{percent}%", { percent });
   const fill = bar.querySelector<HTMLElement>(".progress-fill")!;
   fill.classList.toggle("indeterminate", percent === null);
   fill.style.width = percent === null ? "" : `${percent}%`;
@@ -106,8 +107,8 @@ export function firmwareActions(): HTMLElement {
       return;
     }
     actions.innerHTML = `
-      <button class="small-btn" data-firmware="sony">Open Sony's page</button>
-      <button class="small-btn" data-firmware="pick">Choose the file</button>
+      <button class="small-btn" data-firmware="sony">${t("Open Sony's page")}</button>
+      <button class="small-btn" data-firmware="pick">${t("Choose the file")}</button>
       <div class="progress-error" role="status"></div>
     `;
     // Set through textContent, so the reason given is never treated as markup.

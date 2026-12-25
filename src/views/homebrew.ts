@@ -9,6 +9,7 @@ import {
 import { button, confirming, factRow, row, section } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
+import { t } from "../language";
 
 function packageRow(installed: InstalledPackage): HTMLElement {
   const line = factRow(
@@ -19,12 +20,12 @@ function packageRow(installed: InstalledPackage): HTMLElement {
   );
   line.right.append(
     // It isn't kept anywhere, so it asks first.
-    confirming("Remove", "Delete for good?", "Removing…", async () => {
+    confirming(t("Remove"), t("Delete for good?"), t("Removing…"), async () => {
       try {
         await removePackage(installed.folder);
         store.redraw();
       } catch (err) {
-        line.say(typeof err === "string" ? err : "Couldn't remove that.");
+        line.say(typeof err === "string" ? err : t("Couldn't remove that."));
         throw err;
       }
     })
@@ -33,7 +34,7 @@ function packageRow(installed: InstalledPackage): HTMLElement {
 }
 
 // Players took this for something their games needed.
-const NOT_NEEDED = "You don't need this to play your games. It installs PS3 packages you already have.";
+const NOT_NEEDED = t("You don't need this to play your games. It installs PS3 packages you already have.");
 
 /// An install goes on while the page is left or drawn again, so what the
 /// page says of it is kept here.
@@ -42,13 +43,13 @@ let said = "";
 
 async function install(path: string): Promise<void> {
   installing = true;
-  said = "This takes a few seconds.";
+  said = t("This takes a few seconds.");
   redraw();
   try {
     await installPackage(path);
     said = "";
   } catch (err) {
-    said = typeof err === "string" ? err : "Couldn't install that package.";
+    said = typeof err === "string" ? err : t("Couldn't install that package.");
   }
   installing = false;
   redraw();
@@ -64,12 +65,12 @@ export async function renderHomebrew(): Promise<View> {
 
   const content = document.createElement("div");
   content.className = "hw";
-  const line = row("PS3 packages", `${NOT_NEEDED} Homebrew, demos and add-ons come as a .pkg file.`);
-  const pick = button(installing ? "Installing…" : "Install a package", async () => {
+  const line = row(t("PS3 packages"), t("{nOT_NEEDED} Homebrew, demos and add-ons come as a .pkg file.", { nOT_NEEDED: NOT_NEEDED }));
+  const pick = button(installing ? t("Installing…") : t("Install a package"), async () => {
     const picked = await open({
       multiple: false,
       directory: false,
-      filters: [{ name: "PS3 package", extensions: ["pkg"] }],
+      filters: [{ name: t("PS3 package"), extensions: ["pkg"] }],
     });
     if (typeof picked === "string" && !installing) await install(picked);
   });
@@ -79,11 +80,11 @@ export async function renderHomebrew(): Promise<View> {
   if (!installing) said = "";
   line.right.append(pick);
   content.append(section(null, line.row));
-  if (packages.length === 0) return { title: "Homebrew", subtitle: "Nothing installed", content };
+  if (packages.length === 0) return { title: t("Homebrew"), subtitle: t("Nothing installed"), content };
 
-  content.append(section("Installed", ...packages.map(packageRow)));
+  content.append(section(t("Installed"), ...packages.map(packageRow)));
 
   const total = packages.reduce((sum, one) => sum + one.size_bytes, 0);
   const subtitle = `${packages.length} installed${total > 0 ? ` · ${sizeText(total)}` : ""}`;
-  return { title: "Homebrew", subtitle, content };
+  return { title: t("Homebrew"), subtitle, content };
 }

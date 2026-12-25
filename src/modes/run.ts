@@ -5,11 +5,12 @@ import { MOVES, named, opener, type Hint } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act, inTurn } from "../menu/turns";
 import { startDraw } from "./draw";
-import { counted, does, duration, elementLine, face, here, host, layers, LOCK, MOON, shape, slotsOf, take } from "./host";
+import { does, duration, elementLine, face, here, host, layers, LOCK, MOON, shape, slotsOf, take } from "./host";
 import { RULES } from "./names";
 import { showFall } from "./fall";
 import { openPack } from "./pack";
 import { showResult } from "./result";
+import { plural, said, saidAs, t } from "../language";
 
 /// The run that is on: its Skylanders, who is on the portal, who is out,
 /// and the buttons for what no emulator tells Omoio, that one fell or that
@@ -53,33 +54,33 @@ export function tileOf(one: RunMember, plain = false): HTMLElement {
   if (one.state === "rests") art.appendChild(shape("modes-moon", MOON));
   if (one.state === "later" || one.state === "waits") art.appendChild(shape("modes-moon", LOCK));
   tile.append(art, node("span", "portal-name", one.name));
-  tile.appendChild(one.words && one.state !== "met" && !(plain && one.on) ? node("span", "modes-state", one.words) : elementLine(one.element));
+  tile.appendChild(one.words && one.state !== "met" && !(plain && one.on) ? node("span", "modes-state", saidAs(one.words, "run")) : elementLine(one.element));
   return tile;
 }
 
 /// What moves the run on: the chapter, or the pack it opened that was put
 /// aside to see the team.
 function onward(run: Run): { words: string; press: () => Promise<unknown> } {
-  return run.pack ? { words: "Open the pack", press: async () => openPack(false) } : { words: "Chapter done", press: chapter };
+  return run.pack ? { words: t("Open the pack"), press: async () => openPack(false) } : { words: t("Chapter done"), press: chapter };
 }
 
 /// The buttons under the team, with what each does.
 function buttons(run: Run): { words: string; press: () => Promise<unknown>; off?: boolean }[] {
   return [
-    ...(run.can_fall ? [{ words: "It fell", press: fell }] : []),
+    ...(run.can_fall ? [{ words: t("It fell"), press: fell }] : []),
     onward(run),
-    { words: "Undo last", press: undo, off: !run.undo },
-    { words: "More", press: more },
-    { words: `Leave ${run.title}`, press: leave },
+    { words: t("Undo last"), press: undo, off: !run.undo },
+    { words: t("More"), press: more },
+    { words: t("Leave {title}", { title: said(run.title) }), press: leave },
   ];
 }
 
 export function runBody(): HTMLElement {
   const run = here.run!;
   const body = node("div", "portal-body modes-run");
-  const facts = [run.title, `Chapter ${run.chapters + 1}`, duration(run.seconds)];
-  if (run.guests > 0) facts.push(counted(run.guests, "guest"));
-  const line = node("div", "modes-count", run.count);
+  const facts = [said(run.title), t("Chapter {n}", { n: run.chapters + 1 }), duration(run.seconds)];
+  if (run.guests > 0) facts.push(plural(run.guests, "1 guest", "{n} guests"));
+  const line = node("div", "modes-count", saidAs(run.count, "run"));
   line.appendChild(node("small", "", facts.join(" · ")));
   body.appendChild(line);
   body.appendChild(
@@ -87,8 +88,8 @@ export function runBody(): HTMLElement {
       "p",
       "modes-rule",
       run.guests_allowed
-        ? `${run.title} is on, so these Skylanders play. Anyone else, in the tabs above, can join as a guest.`
-        : `${run.title} is on, so only these Skylanders play. Leave it to play with anyone.`,
+        ? t("{title} is on, so these Skylanders play. Anyone else, in the tabs above, can join as a guest.", { title: said(run.title) })
+        : t("{title} is on, so only these Skylanders play. Leave it to play with anyone.", { title: said(run.title) }),
     ),
   );
   if (run.rule) body.appendChild(node("p", "modes-rule", RULES[run.rule]));
@@ -98,7 +99,7 @@ export function runBody(): HTMLElement {
   rows.dataset.scroll = "team";
   all.forEach((one, index) => {
     if (rows.classList.contains("two") && index % (all.length / 2) === 0) {
-      rows.appendChild(node("b", "modes-player", `Player ${(one.seat ?? 0) + 1}`));
+      rows.appendChild(node("b", "modes-player", t("Player {seat}", { seat: (one.seat ?? 0) + 1 })));
     }
     const tile = tileOf(one);
     if (one === picked && button === null) tile.classList.add("sel");
@@ -133,11 +134,11 @@ export function runHints(): Hint[] {
   const on = playing(run);
   const hints: Hint[] = [];
   if (button !== null) hints.push(["South", buttons(run)[button]?.words ?? ""]);
-  else if (one && slotsOf(one.id).length === 0 && one.state === "ready") hints.push(["South", "Put on"]);
-  if (on.length > 0) hints.push(["West", "Take off"]);
-  if (run.can_fall && on.length > 0) hints.push(["North", on.length === 1 ? `${on[0].name} fell` : "One fell"]);
+  else if (one && slotsOf(one.id).length === 0 && one.state === "ready") hints.push(["South", t("Put on")]);
+  if (on.length > 0) hints.push(["West", t("Take off")]);
+  if (run.can_fall && on.length > 0) hints.push(["North", on.length === 1 ? t("{name} fell", { name: on[0].name }) : t("One fell")]);
   hints.push(["Start", onward(run).words]);
-  if (leaves()) hints.push(["LT", `Leave ${run.title}`, () => void act(leave)]);
+  if (leaves()) hints.push(["LT", t("Leave {title}", { title: said(run.title) }), () => void act(leave)]);
   return hints;
 }
 
@@ -191,18 +192,18 @@ export async function putOn(one: RunMember): Promise<boolean> {
   const run = here.run!;
   const picture = layers(one);
   if (slotsOf(one.id).length > 0) {
-    notify({ kind: "done", title: `${one.name} is already on the portal`, picture });
+    notify({ kind: "done", title: t("{name} is already on the portal", { name: one.name }), picture });
     return true;
   }
   if (one.state !== "ready") {
-    notify({ kind: "info", title: `${one.name} can't go on now`, detail: one.words ?? undefined, picture });
+    notify({ kind: "info", title: t("{name} can't go on now", { name: one.name }), detail: (one.words ? saidAs(one.words, "run") : undefined), picture });
     return false;
   }
   const on = playing(run);
   const alone = run.setup.players === "one";
   let leaving = alone ? on : one.seat === null ? [] : on.filter((each) => each.seat === one.seat);
   if (run.setup.players === "one_team" && on.length > 1) {
-    const which = await ask(`Who comes off for ${one.name}?`, null, on.map((each) => each.name), "Take off");
+    const which = await ask(t("Who comes off for {name}?", { name: one.name }), null, on.map((each) => each.name), t("Take off"));
     if (which === null) return false;
     leaving = [on[which]];
   }
@@ -221,20 +222,20 @@ export async function putOn(one: RunMember): Promise<boolean> {
   const names = host.names();
   const free = names.length === 0 ? [0, 1] : names.flatMap((name, slot) => (name ? [] : [slot]));
   if (free.length < needs) {
-    notify({ kind: "problem", title: "The portal is full", detail: "Take a figure off first." });
+    notify({ kind: "problem", title: t("The portal is full"), detail: t("Take a figure off first.") });
     return false;
   }
   const slots = free.slice(0, needs);
   let note: string | null = null;
   const done = await host.change(
-    { kind: "working", title: `Putting ${one.name} on the portal…`, picture },
+    { kind: "working", title: t("Putting {name} on the portal…", { name: one.name }), picture },
     async () => {
       const put = await runPutOn(run.id, one.id, seat, slots);
       take(put.here);
       note = put.note;
       return put;
     },
-    () => ({ kind: "done", title: `${one.name} is on the portal`, detail: note ?? undefined, picture }),
+    () => ({ kind: "done", title: t("{name} is on the portal", { name: one.name }), detail: note ?? undefined, picture }),
   );
   if (done) {
     chosen = one.id;
@@ -261,7 +262,7 @@ export async function tookOff(slot: number, name: string) {
   else if (await host.takeOffSlot(other, host.names()[other])) {
     // Both halves are off, so it says the Skylander's name and not a half's.
     const one = here.run.members.find((each) => each.id === id);
-    if (one) notify({ kind: "done", title: `${one.name} is off the portal`, picture: layers(one) });
+    if (one) notify({ kind: "done", title: t("{name} is off the portal", { name: one.name }), picture: layers(one) });
   }
   host.draw();
 }
@@ -295,7 +296,7 @@ async function tell(action: Parameters<typeof does>[0]): Promise<Run | null> {
   try {
     return await does(action);
   } catch (err) {
-    notify(problem(err, "That didn't work. Try again."));
+    notify(problem(err, t("That didn't work. Try again.")));
     return null;
   }
 }
@@ -305,27 +306,28 @@ async function fell() {
   const on = playing(run);
   let who: RunMember | undefined = on.length > 0 ? on.find((one) => on.length === 1 || one.id === chosen) : selected(run);
   if (!who) {
-    const which = await ask("Who fell?", null, on.map((one) => one.name), "It fell");
+    const which = await ask(t("Who fell?"), null, on.map((one) => one.name), t("It fell"));
     if (which === null) return;
     who = on[which];
   }
-  if (who.state !== "ready") return notify({ kind: "info", title: "Pick the one who fell", detail: "Then say it fell." });
+  if (who.state !== "ready") return notify({ kind: "info", title: t("Pick the one who fell"), detail: t("Then say it fell.") });
   const before = await tell({ fell: { id: who.id } });
   if (!before) return;
   const now = here.run!.members.find((one) => one.id === who.id);
   if (now?.state === "ready" && run.setup.mode === "daily") {
-    notify({ kind: "info", title: `${who.name} gets a second chance`, detail: "The first fall doesn't count." });
+    notify({ kind: "info", title: t("{name} gets a second chance", { name: who.name }), detail: t("The first fall doesn't count.") });
     return host.draw();
   }
   const seen = now?.state === "out" || now?.state === "rests" ? showFall(here.run!, now) : null;
   const swept = await sweep();
   await seen;
   selectMember(null);
-  const words = now?.state === "out" ? "is out" : now?.state === "rests" ? "rests until the next chapter" : "fell";
+  const { name } = who;
+  const title = now?.state === "out" ? t("{name} is out", { name }) : now?.state === "rests" ? t("{name} rests until the next chapter", { name }) : t("{name} fell", { name });
   notify(
     swept
-      ? { kind: "info", title: `${who.name} ${words}`, detail: `${here.run!.count}. Undo last takes it back.`, picture: layers(who) }
-      : { kind: "problem", title: `${who.name} is still on the portal`, detail: "The fall counts. Take it off before you play on.", picture: layers(who) },
+      ? { kind: "info", title, detail: t("{count}. Undo last takes it back.", { count: saidAs(here.run!.count, "run") }), picture: layers(who) }
+      : { kind: "problem", title: t("{name} is still on the portal", { name: who.name }), detail: t("The fall counts. Take it off before you play on."), picture: layers(who) },
   );
   await after(before);
 }
@@ -342,7 +344,7 @@ async function chapter() {
     return openPack(true);
   }
   const quiet = run.setup.mode === "unboxing" && run.members.length === before.members.length;
-  if (swept) notify({ kind: "done", title: `Chapter ${run.chapters} is done`, detail: quiet ? "There is no pack this time." : undefined });
+  if (swept) notify({ kind: "done", title: t("Chapter {chapters} is done", { chapters: run.chapters }), detail: quiet ? t("There is no pack this time.") : undefined });
   await after(before);
 }
 
@@ -389,13 +391,13 @@ export async function getAhead(play: boolean): Promise<boolean> {
   const run = here.run;
   if (!run || run.setup.minutes === null) return true;
   const slot = Math.max(0, host.names().indexOf(""));
-  notify({ kind: "working", title: "Getting the next ones ready…" });
+  notify({ kind: "working", title: t("Getting the next ones ready…") });
   try {
     await inTurn(() => runMakeAhead(run.id, slot));
-    notify(play ? null : { kind: "done", title: "Ready", detail: "Put the first one on, and close the menu." });
+    notify(play ? null : { kind: "done", title: t("Ready"), detail: t("Put the first one on, and close the menu.") });
     return true;
   } catch (err) {
-    notify(problem(err, "Couldn't make the next ones ahead. Someone new still comes after a chapter or a fall."));
+    notify(problem(err, t("Couldn't make the next ones ahead. Someone new still comes after a chapter or a fall.")));
     return false;
   }
 }
@@ -408,8 +410,8 @@ async function undo() {
 export async function afterUndo(before: Run) {
   const swept = await sweep();
   selectMember(null);
-  const words = { fall: "The fall is undone", chapter: "The chapter is undone", pick: "The pick is undone", end: "The game mode goes on" };
-  if (swept) notify({ kind: "done", title: words[before.undo!], detail: here.run?.count });
+  const words = { fall: t("The fall is undone"), chapter: t("The chapter is undone"), pick: t("The pick is undone"), end: t("The game mode goes on") };
+  if (swept) notify({ kind: "done", title: words[before.undo!], detail: saidAs(here.run?.count ?? "", "run") });
   if (here.run?.ended) return showResult(here.run.id);
   if (here.run?.pack) return openPack(false);
   host.draw();
@@ -418,13 +420,13 @@ export async function afterUndo(before: Run) {
 async function more() {
   const run = here.run!;
   const one = selected(run);
-  const all: [string, () => Promise<unknown>][] = [["Finished the game", finished]];
-  if (run.can_redraw && one && slotsOf(one.id).length === 0) all.push([`Draw another for ${one.name}, once`, () => again(one)]);
+  const all: [string, () => Promise<unknown>][] = [[t("Finished the game"), finished]];
+  if (run.can_redraw && one && slotsOf(one.id).length === 0) all.push([t("Draw another for {name}, once", { name: one.name }), () => again(one)]);
   if (run.code) {
     const code = run.code;
-    all.push(["Show the code", async () => void (await ask(code, "Anyone with Omoio 0.5.0 or later can play the same draw with it, in this game or a later one.", ["Close"], "Close"))]);
+    all.push([t("Show the code"), async () => void (await ask(code, t("Anyone with Omoio 0.5.0 or later can play the same draw with it, in this game or a later one."), [t("Close")], t("Close")))]);
   }
-  const picked = await ask(run.title, null, all.map(([words]) => words), "Choose");
+  const picked = await ask(said(run.title), null, all.map(([words]) => words), t("Choose"));
   if (picked !== null) await all[picked][1]();
 }
 
@@ -436,12 +438,13 @@ async function again(one: RunMember) {
 /// Out of the mode, with the one question whether it waits or is over.
 export async function leave() {
   const run = here.run!;
-  const stays = run.own ? "how it went stays there" : "how it went stays there, and its Skylanders can still be kept";
   const picked = await ask(
-    `Leave ${run.title}?`,
-    `Its Skylanders come off the portal, and all your own can go on again. Pause it, and it waits under Game modes just as it is. End it, and you can't go on with it, but ${stays}.`,
-    ["Pause it", "End it for good"],
-    "Choose",
+    t("Leave {title}?", { title: said(run.title) }),
+    run.own
+      ? t("Its Skylanders come off the portal, and all your own can go on again. Pause it, and it waits under Game modes just as it is. End it, and you can't go on with it, but how it went stays there.")
+      : t("Its Skylanders come off the portal, and all your own can go on again. Pause it, and it waits under Game modes just as it is. End it, and you can't go on with it, but how it went stays there, and its Skylanders can still be kept."),
+    [t("Pause it"), t("End it for good")],
+    t("Choose"),
   );
   if (picked === null || !(await takeAllOff())) return;
   const ends = picked === 1;
@@ -450,8 +453,8 @@ export async function leave() {
   if (!(await tell("pause"))) return ends ? showResult(run.id) : undefined;
   notify(
     ends
-      ? { kind: "done", title: `${run.title} is over`, detail: "Your own Skylanders can go on. How it went is under Game modes." }
-      : { kind: "done", title: `${run.title} is paused`, detail: "Your own Skylanders can go on. It waits under Game modes." },
+      ? { kind: "done", title: t("{title} is over", { title: said(run.title) }), detail: t("Your own Skylanders can go on. How it went is under Game modes.") }
+      : { kind: "done", title: t("{title} is paused", { title: said(run.title) }), detail: t("Your own Skylanders can go on. It waits under Game modes.") },
   );
   host.showOwn();
 }

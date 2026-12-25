@@ -60,6 +60,7 @@ import { isStarting } from "../starts";
 import { store, type AppState } from "../state";
 import { openGameLanguage } from "../views/settings";
 import { openTrophies } from "../views/trophies";
+import { plural, said, t } from "../language";
 
 /// Both parts come from lists off the internet, so never through innerHTML.
 function row(label: string, value: string): HTMLElement {
@@ -123,32 +124,35 @@ function adviceNotes({ pick, badge, tone, problem, says }: Advice): HTMLElement[
 
 /// The words of a game's toy menu card, by its toy. `pick` is the last of its
 /// three steps and `about` the rest of what there is to know.
-const MENU_CARD: Record<Toy, { name: string; pick: string; about: string; pictures: string }> = {
+const MENU_CARD: Record<Toy, { name: string; more: string; pick: string; about: string; pictures: string }> = {
   skylanders: {
-    name: "portal menu",
-    pick: "Pick a Skylander. It goes on the portal and is saved.",
-    pictures: "Each figure's own picture, read from your copy of the game",
+    name: t("Portal menu"),
+    more: t("More about the portal menu"),
+    pick: t("Pick a Skylander. It goes on the portal and is saved."),
+    pictures: t("Each figure's own picture, read from your copy of the game"),
     about:
-      "Skylanders games need a toy portal, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Portal menu in the bar over the game. Characters are under their element, with items and adventure packs beside them. What you pick keeps its progress, and several can be on at once. For two players, have both controllers in before you press Play, then put a second figure on for player 2. It all works with the pad. The home button is the best choice, since games don't use it.",
+      t("Skylanders games need a toy portal, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Portal menu in the bar over the game. Characters are under their element, with items and adventure packs beside them. What you pick keeps its progress, and several can be on at once. For two players, have both controllers in before you press Play, then put a second figure on for player 2. It all works with the pad. The home button is the best choice, since games don't use it."),
   },
   infinity: {
-    name: "base menu",
-    pick: "Pick a character, a play set or a power disc. It goes where it fits on the base and is saved.",
-    pictures: "Each character's and Power Disc's own picture, read from your copy of the game",
+    name: t("Base menu"),
+    more: t("More about the base menu"),
+    pick: t("Pick a character, a play set or a power disc. It goes where it fits on the base and is saved."),
+    pictures: t("Each character's and Power Disc's own picture, read from your copy of the game"),
     about:
-      "Disney Infinity games need an Infinity Base, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Base menu in the bar over the game. What you pick keeps its progress. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it.",
+      t("Disney Infinity games need an Infinity Base, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Base menu in the bar over the game. What you pick keeps its progress. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it."),
   },
   toypad: {
-    name: "Toy Pad menu",
-    pick: "Pick a minifigure and the place it goes on. Move it to another pad when the game asks.",
-    pictures: "Each minifigure's and vehicle's own picture, read from your copy of the game",
+    name: t("Toy Pad menu"),
+    more: t("More about the Toy Pad menu"),
+    pick: t("Pick a minifigure and the place it goes on. Move it to another pad when the game asks."),
+    pictures: t("Each minifigure's and vehicle's own picture, read from your copy of the game"),
     about:
-      "LEGO Dimensions games need a Toy Pad, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Toy Pad menu in the bar over the game. For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game, which writes it to the tag. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it.",
+      t("LEGO Dimensions games need a Toy Pad, and the emulator pretends one is plugged in. Tab on the keyboard opens and closes the menu too, and so does Toy Pad menu in the bar over the game. For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game, which writes it to the tag. It all works with the pad. The same button opens the portal menu in a Skylanders game. The home button is the best choice, since games don't use it."),
   },
 };
 
 /// What to press when a Wii game asks you to move the remote.
-const WII_MOVES = "When a Wii game asks you to move the remote, press the right bumper to shake it or the right trigger to push it forward. If a game is played with the remote alone, held sideways, or by shaking the Nunchuk, choose that in Game settings.";
+const WII_MOVES = t("When a Wii game asks you to move the remote, press the right bumper to shake it or the right trigger to push it forward. If a game is played with the remote alone, held sideways, or by shaking the Nunchuk, choose that in Game settings.");
 
 /// The library game whose page is open, if one is.
 export function gameOnPage({ view, selected, playing, games }: AppState): Game | undefined {
@@ -167,7 +171,7 @@ export async function playSelected(): Promise<void> {
   if (!on) return pressPlay();
   const asks = document.createElement("span");
   asks.dataset.startWaits = "";
-  asks.textContent = `Press Play ${on.title} to go on with it, or Play normally.`;
+  asks.textContent = t("Press Play {title} to go on with it, or Play normally.", { title: on.title });
   document.getElementById("detail-note")!.replaceChildren(asks);
   document.getElementById("detail-play")!.focus();
 }
@@ -265,7 +269,7 @@ export function renderGamePage(): HTMLElement {
 
 function showPlayed(body: HTMLElement, game: Game): void {
   const last = body.querySelector<HTMLElement>("#detail-last .fact-v")!;
-  last.textContent = lastLabel(game, "Not yet");
+  last.textContent = lastLabel(game, t("Not yet"));
   const time = body.querySelector<HTMLElement>("#detail-time")!;
   time.classList.toggle("gone", !game.last_played && game.played_seconds < 60);
   time.querySelector(".fact-v")!.textContent = playTimeText(game.played_seconds);
@@ -289,18 +293,18 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   words.querySelector<HTMLElement>("#detail-id")!.textContent = game.title_id;
   // A game without an update list has its version nowhere else.
   words.querySelector<HTMLElement>("#detail-version")!.textContent =
-    !offers.updates && game.running_version ? `version ${game.running_version}` : "";
+    !offers.updates && game.running_version ? t("version {running_version}", { running_version: game.running_version }) : "";
 
   body.innerHTML = `
     <div class="playbar">
       <button class="play" id="detail-play">${PLAY}</button>
-      <div class="fact" id="detail-last"><span class="fact-k">Last played</span><span class="fact-v"></span></div>
-      <div class="fact" id="detail-time"><span class="fact-k">Play time</span><span class="fact-v mono"></span></div>
-      <div class="fact gone" id="detail-trophies-fact"><span class="fact-k">Trophies</span><span class="fact-v mono"></span></div>
+      <div class="fact" id="detail-last"><span class="fact-k">${t("Last played")}</span><span class="fact-v"></span></div>
+      <div class="fact" id="detail-time"><span class="fact-k">${t("Play time")}</span><span class="fact-v mono"></span></div>
+      <div class="fact gone" id="detail-trophies-fact"><span class="fact-k">${t("Trophies")}</span><span class="fact-v mono"></span></div>
       <button class="btn gone" id="detail-friend">${icon("user-round")}<span>${PLAY_WITH}</span></button>
       <div class="playbar-end">
-        <button class="btn" id="detail-settings-top">${icon("settings-2")}Game settings</button>
-        <button class="btn" id="detail-controls">${icon("gamepad-2")}Controls</button>
+        <button class="btn" id="detail-settings-top">${icon("settings-2")}${t("Game settings")}</button>
+        <button class="btn" id="detail-controls">${icon("gamepad-2")}${t("Controls")}</button>
       </div>
     </div>
     <div class="start-says"><div class="note" id="detail-note" role="status"></div></div>
@@ -312,42 +316,42 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           <div class="note plain gone" id="detail-figures"></div>
           <div class="gone" id="detail-menu">
             <ol class="steps">
-              <li>Press Play and wait for the game to ask for a figure.</li>
-              <li>Press <span class="d-key menu-key"></span> on the pad, or <span class="d-key">Insert</span> on the keyboard.</li>
+              <li>${t("Press Play and wait for the game to ask for a figure.")}</li>
+              <li>${t("Press")} <span class="d-key menu-key"></span> ${t("on the pad, or")} <span class="d-key">${t("Insert")}</span> ${t("on the keyboard.")}</li>
               <li id="detail-portal-pick"></li>
             </ol>
             <div class="d-list">
               <button class="d-row gone" id="detail-modes">
-                ${icon("dices", "d-ico")}${rowWords("Game modes", "Play with Skylanders drawn for you")}${icon("chevron-right", "d-chev")}
+                ${icon("dices", "d-ico")}${rowWords(t("Game modes"), t("Play with Skylanders drawn for you"))}${icon("chevron-right", "d-chev")}
               </button>
-              ${listRow("toy-guide", "circle-question-mark", "How to play without the toys")}
+              ${listRow("toy-guide", "circle-question-mark", t("How to play without the toys"))}
               <button class="d-row" id="detail-portal-button">
-                ${icon("gamepad-2")}${rowWords("Button that opens it", "The same one in every toy game. Press here, then the button you want.")}<span class="d-key menu-key"></span>
+                ${icon("gamepad-2")}${rowWords(t("Button that opens it"), t("The same one in every toy game. Press here, then the button you want."))}<span class="d-key menu-key"></span>
               </button>
               <button class="d-row" id="detail-pictures">
-                ${icon("image", "d-ico")}${rowWords("Figure pictures", " ")}<span class="d-row-v"></span>
+                ${icon("image", "d-ico")}${rowWords(t("Figure pictures"), " ")}<span class="d-row-v"></span>
                 <span class="d-row-bar gone"><span class="d-row-fill"></span></span>
               </button>
             </div>
             <div class="note plain" id="detail-pictures-note" role="status"></div>
-            <div class="note plain gone" id="detail-game-bar">If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.</div>
+            <div class="note plain gone" id="detail-game-bar">${t("If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.")}</div>
             <details class="more"><summary>${icon("chevron-right")}<span></span></summary><p id="detail-portal-about"></p></details>
           </div>
         </section>
         <section class="set-card" id="detail-list-card">
-          <h2 class="card-h">This game</h2>
+          <h2 class="card-h">${t("This game")}</h2>
           <div class="d-list" id="detail-list">
-            ${listRow("settings", "settings-2", "Game settings", "Picture, sound and speed, for this game only")}
-            ${listRow("slow", "gauge", "Runs slowly?", "What can make it lighter on this PC")}
-            ${listRow("language", "languages", "Game language", "One choice for every game, in Settings")}
-            ${listRow("packs", "puzzle", "Community packs", "Fixes and extras other players made")}
-            ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
+            ${listRow("settings", "settings-2", t("Game settings"), t("Picture, sound and speed, for this game only"))}
+            ${listRow("slow", "gauge", t("Runs slowly?"), t("What can make it lighter on this PC"))}
+            ${listRow("language", "languages", t("Game language"), t("One choice for every game, in Settings"))}
+            ${listRow("packs", "puzzle", t("Community packs"), t("Fixes and extras other players made"))}
+            ${listRow("update", "refresh-cw", t("Game version"), t("Look for official updates"))}
             <div class="d-row still gone" id="detail-extras">
-              ${icon("download", "d-ico")}${rowWords("Updates and add-ons", "Kept in the emulator's storage. A save made with an update may not load without it")}<span class="d-row-v"></span>
+              ${icon("download", "d-ico")}${rowWords(t("Updates and add-ons"), t("Kept in the emulator's storage. A save made with an update may not load without it"))}<span class="d-row-v"></span>
             </div>
-            ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
+            ${listRow("saves", "save", t("Saved games"), t("Copy them, or put a copy back"))}
             <div class="d-row still gone" id="detail-prepared">
-              ${icon("brush-cleaning", "d-ico")}${rowWords("Prepared graphics", "Clear them if the picture is wrong or the game crashes while loading")}<span class="d-row-v"></span>
+              ${icon("brush-cleaning", "d-ico")}${rowWords(t("Prepared graphics"), t("Clear them if the picture is wrong or the game crashes while loading"))}<span class="d-row-v"></span>
             </div>
           </div>
           <div class="note plain" id="detail-list-note" role="status"></div>
@@ -355,7 +359,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       </div>
       <div>
         <section class="set-card gone" id="detail-runs">
-          <h2 class="card-h">How well it runs</h2>
+          <h2 class="card-h">${t("How well it runs")}</h2>
           <div class="card-b">
             <div class="note plain gone" id="detail-compat">
               <span id="detail-compat-note"></span>
@@ -365,14 +369,14 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           </div>
         </section>
         <section class="set-card gone" id="detail-trophies">
-          <h2 class="card-h"><span>Trophies</span><button class="link-btn" id="detail-trophies-all">See all</button></h2>
+          <h2 class="card-h"><span>${t("Trophies")}</span><button class="link-btn" id="detail-trophies-all">${t("See all")}</button></h2>
           <div class="card-b"></div>
         </section>
         <section class="set-card">
           <div class="d-list">
-            <button class="d-row" id="detail-reveal">${icon("folder-open", "d-ico")}${rowWords("Show files")}</button>
-            <button class="d-row" id="detail-shortcut">${icon("external-link", "d-ico")}${rowWords("Make a desktop shortcut", "Starts this game straight from the desktop")}</button>
-            <button class="d-row" id="detail-remove">${icon("trash-2", "d-ico")}${rowWords("Remove from library", game.set_up ? "The game's files stay where they are" : "")}</button>
+            <button class="d-row" id="detail-reveal">${icon("folder-open", "d-ico")}${rowWords(t("Show files"))}</button>
+            <button class="d-row" id="detail-shortcut">${icon("external-link", "d-ico")}${rowWords(t("Make a desktop shortcut"), t("Starts this game straight from the desktop"))}</button>
+            <button class="d-row" id="detail-remove">${icon("trash-2", "d-ico")}${rowWords(t("Remove from library"), game.set_up ? t("The game's files stay where they are") : "")}</button>
           </div>
         </section>
       </div>
@@ -417,10 +421,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   if (!game.set_up) {
     // Noted from the catalogue and never imported. It says what to do and
     // gives you the way to do it, rather than reporting a fault.
-    note.textContent = "Import this game's files to play it.";
+    note.textContent = t("Import this game's files to play it.");
     const importIt = document.createElement("button");
     importIt.className = "btn solid";
-    importIt.textContent = "Import game";
+    importIt.textContent = t("Import game");
     importIt.onclick = openImportSheet;
     note.after(importIt);
 
@@ -435,23 +439,23 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     // they knew of, so the page says where Omoio looked, and takes the game
     // where it is now instead of a second import.
     note.textContent = !game.looked_in
-      ? "Omoio can't find this game. Reconnect its drive, or show Omoio where the game is now."
+      ? t("Omoio can't find this game. Reconnect its drive, or show Omoio where the game is now.")
       : game.drive_away
-        ? `Omoio can't find this game on ${game.looked_in}. Reconnect that drive, or show Omoio where the game is now.`
-        : `Omoio can't find this game on ${game.looked_in}. If you moved it, show Omoio where it is now.`;
+        ? t("Omoio can't find this game on {looked_in}. Reconnect that drive, or show Omoio where the game is now.", { looked_in: game.looked_in })
+        : t("Omoio can't find this game on {looked_in}. If you moved it, show Omoio where it is now.", { looked_in: game.looked_in });
     reveal.classList.add("gone");
     const findIt = document.createElement("button");
     findIt.className = "btn solid";
-    findIt.textContent = "Find game";
+    findIt.textContent = t("Find game");
     findIt.onclick = async () => {
-      const picked = await open({ directory: !isOneFile(game.path), multiple: false, title: "Show Omoio where this game is" });
+      const picked = await open({ directory: !isOneFile(game.path), multiple: false, title: t("Show Omoio where this game is") });
       if (typeof picked !== "string") return;
       findIt.disabled = true;
       try {
         await findGame(game.title_id, picked);
         store.setGames(await listGames());
       } catch (err) {
-        note.textContent = typeof err === "string" ? err : "Couldn't find this game there.";
+        note.textContent = typeof err === "string" ? err : t("Couldn't find this game there.");
         findIt.disabled = false;
       }
     };
@@ -474,7 +478,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     try {
       await revealFolder(game.path);
     } catch {
-      listNote.textContent = "Couldn't open the game's folder.";
+      listNote.textContent = t("Couldn't open the game's folder.");
     }
   };
 
@@ -484,16 +488,16 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     const says = shortcut.querySelector<HTMLElement>(".d-row-h")!;
     try {
       await makeShortcut(game.title_id);
-      says.textContent = "Shortcut made";
+      says.textContent = t("Shortcut made");
     } catch (err) {
-      says.textContent = typeof err === "string" ? err : "Couldn't put a shortcut on the desktop.";
+      says.textContent = typeof err === "string" ? err : t("Couldn't put a shortcut on the desktop.");
     }
   };
 
   // The toy's own card: how its menu is used, or why there is none.
   const card = body.querySelector<HTMLElement>("#detail-portal")!;
   const menu = MENU_CARD[game.toy ?? "skylanders"];
-  body.querySelector<HTMLElement>("#detail-portal-h")!.textContent = menu.name[0].toUpperCase() + menu.name.slice(1);
+  body.querySelector<HTMLElement>("#detail-portal-h")!.textContent = menu.name;
 
   // A game played with a toy says when the toy's menu doesn't work in it,
   // and which version it works in, since without figures on the toy it
@@ -520,7 +524,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     body.querySelector("#detail-menu")!.classList.remove("gone");
     body.querySelector<HTMLElement>("#detail-portal-pick")!.textContent = menu.pick;
     body.querySelector<HTMLElement>("#detail-portal-about")!.textContent = menu.about;
-    body.querySelector<HTMLElement>("#detail-menu summary span")!.textContent = `More about the ${menu.name}`;
+    body.querySelector<HTMLElement>("#detail-menu summary span")!.textContent = menu.more;
     body.querySelector<HTMLButtonElement>("#detail-toy-guide")!.onclick = () => void openToyGuide(game.toy ?? "skylanders");
     const keyRow = body.querySelector<HTMLButtonElement>("#detail-portal-button")!;
     const key = keyRow.querySelector<HTMLElement>(".d-key")!;
@@ -558,7 +562,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             if (mode === undefined) return;
             if (!(await startModes(game.title_id, mode))) await pressPlay();
           } catch (err) {
-            note.textContent = typeof err === "string" ? err : "Couldn't open the game modes.";
+            note.textContent = typeof err === "string" ? err : t("Couldn't open the game modes.");
           }
         };
       })
@@ -590,18 +594,18 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       picturesBar.classList.toggle("gone", !read.running);
       picturesFill.style.width = `${read.percent}%`;
       picturesValue.className = read.running || (count > 0 && !offered) ? "d-row-v" : "d-row-v ask";
-      picturesValue.textContent = offered ? "Make a copy" : count > 0 ? `${count} pictures` : "Get pictures";
-      pictures.title = count > 0 && !read.running && !offered ? "Read them again" : "";
+      picturesValue.textContent = offered ? t("Make a copy") : count > 0 ? t("{count} pictures", { count }) : t("Get pictures");
+      pictures.title = count > 0 && !read.running && !offered ? t("Read them again") : "";
       picturesNote.textContent = read.said;
       if (read.running) {
-        picturesValue.innerHTML = `<span class="pct">${read.percent}%</span><span class="d-key">Stop</span>`;
+        picturesValue.innerHTML = `<span class="pct">${read.percent}%</span><span class="d-key">${t("Stop")}</span>`;
         picturesNote.textContent =
-          read.step === "copy" ? `${copier} is making a temporary copy of the game…` : "Reading the pictures from your game…";
+          read.step === "copy" ? t("{copier} is making a temporary copy of the game…", { copier }) : t("Reading the pictures from your game…");
       } else if (read.copy) {
         const [need, free] = [gigabytes(read.copy.need), gigabytes(read.copy.free)];
         picturesNote.textContent = offered
-          ? `One more step. The pictures are packed inside the disc image, so ${copier} copies out what holds them first. The copy needs ${need} for a few minutes, and ${free} is free. Omoio deletes it afterwards, and your game stays as it is. Press Make a copy to go on.`
-          : `Reading the pictures needs ${need} free for a few minutes, and ${free} is free. Free some room first.`;
+          ? t("One more step. The pictures are packed inside the disc image, so {copier} copies out what holds them first. The copy needs {need} for a few minutes, and {free} is free. Omoio deletes it afterwards, and your game stays as it is. Press Make a copy to go on.", { copier, need, free })
+          : t("Reading the pictures needs {need} free for a few minutes, and {free} is free. Free some room first.", { need, free });
       }
     };
     followRead(pictures, draw);
@@ -621,12 +625,12 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const running = game.running_version;
   const updateValue = valueOf("update");
   updateValue.classList.add("mono");
-  updateValue.textContent = running ?? "unknown";
+  updateValue.textContent = running ?? t("Unknown");
   if (offers.updates) {
     void pendingUpdates()
       .then(([, waiting]) => {
         const newer = waiting.find((each) => each.title_id === game.title_id);
-        if (newer && !left()) body.querySelector("#detail-update .d-row-h")!.textContent = `Version ${newer.newest} is out`;
+        if (newer && !left()) body.querySelector("#detail-update .d-row-h")!.textContent = t("Version {newest} is out", { newest: newer.newest });
       })
       .catch(() => {});
   }
@@ -642,14 +646,12 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     if (left()) return;
     const [hasSaves, backups] = found ?? [true, []];
     valueOf("saves").textContent = !found
-      ? "Couldn't be read"
+      ? t("Couldn't be read")
       : !hasSaves
-      ? "None yet"
+      ? t("None yet")
       : backups.length === 0
-        ? "Not backed up"
-        : backups.length === 1
-          ? "1 copy"
-          : `${backups.length} copies`;
+        ? t("Not backed up")
+        : plural(backups.length, "1 copy", "{n} copies");
   };
   if (offers.saves && game.set_up) void showSaves();
   copiesChanged = { titleId: game.title_id, show: () => void showSaves() };
@@ -665,24 +667,24 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     extras.querySelector(".d-row-v")!.textContent = fileSize(there.bytes);
     const files = body.querySelector<HTMLElement>("#detail-remove .d-row-h")!;
     if (there.elsewhere) {
-      extras.querySelector(".d-row-h")!.textContent = there.elsewhere;
-      files.textContent = "The game's files, updates and add-ons stay where they are";
+      extras.querySelector(".d-row-h")!.textContent = said(there.elsewhere);
+      files.textContent = t("The game's files, updates and add-ons stay where they are");
       return;
     }
     const plain = files.textContent;
-    files.textContent = "The game's files stay where they are, and so do its updates and add-ons. Remove those first if you don't want them";
-    const remove = button("Remove", () => {});
-    remove.setAttribute("aria-label", "Remove updates and add-ons");
-    asksFirst(remove, "Delete them for good?", "Removing…", async () => {
+    files.textContent = t("The game's files stay where they are, and so do its updates and add-ons. Remove those first if you don't want them");
+    const remove = button(t("Remove"), () => {});
+    remove.setAttribute("aria-label", t("Remove updates and add-ons"));
+    asksFirst(remove, t("Delete them for good?"), t("Removing…"), async () => {
       try {
         await removeExtras(game.title_id);
         extras.classList.add("gone");
         files.textContent = plain;
         await reload();
         // The page may have been drawn anew with the version it runs now.
-        if (!left()) body.querySelector("#detail-list-note")!.textContent = "Removed. The game runs as you imported it.";
+        if (!left()) body.querySelector("#detail-list-note")!.textContent = t("Removed. The game runs as you imported it.");
       } catch (err) {
-        listNote.textContent = typeof err === "string" ? err : "Couldn't remove them. Restart Omoio, then try again.";
+        listNote.textContent = typeof err === "string" ? err : t("Couldn't remove them. Restart Omoio, then try again.");
         throw err;
       }
     });
@@ -697,15 +699,15 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     if (left() || bytes === 0) return;
     prepared.classList.remove("gone");
     prepared.querySelector(".d-row-v")!.textContent = fileSize(bytes);
-    const clear = button("Clear", () => {});
-    clear.setAttribute("aria-label", "Clear prepared graphics");
-    asksFirst(clear, "Click again to clear", "Clearing…", async () => {
+    const clear = button(t("Clear"), () => {});
+    clear.setAttribute("aria-label", t("Clear prepared graphics"));
+    asksFirst(clear, t("Click again to clear"), t("Clearing…"), async () => {
       try {
         const cleared = await clearPreparedGraphics(game.title_id);
-        listNote.textContent = `Cleared ${fileSize(cleared)}. ${GRAPHICS_COME_BACK}`;
+        listNote.textContent = t("Cleared {size}. {gRAPHICS_COME_BACK}", { size: fileSize(cleared), gRAPHICS_COME_BACK: GRAPHICS_COME_BACK });
         prepared.classList.add("gone");
       } catch (err) {
-        listNote.textContent = typeof err === "string" ? err : "Couldn't clear the prepared graphics.";
+        listNote.textContent = typeof err === "string" ? err : t("Couldn't clear the prepared graphics.");
         throw err;
       }
     });
@@ -748,7 +750,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       inside.append(line);
     }
     if (earned.length === 0) {
-      inside.insertAdjacentHTML("beforeend", `<div class="note plain">None earned yet. Play the game and they show up here.</div>`);
+      inside.insertAdjacentHTML("beforeend", `<div class="note plain">${t("None earned yet. Play the game and they show up here.")}</div>`);
     }
   };
   if (game.set_up) void showTrophies();
@@ -760,26 +762,26 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const showCompat = async () => {
     const result = await gameCompatibility(game.title_id);
     if (left()) return;
-    badge.textContent = result.label;
+    badge.textContent = said(result.label);
     badge.className = `status ${result.tone}`;
     compat.classList.remove("gone");
     runs.classList.remove("gone");
-    compatNote.textContent = result.explanation;
-    if (result.checked) compatNote.append(` Last reported ${reportedOn(result.checked)}.`);
+    compatNote.textContent = said(result.explanation);
+    if (result.checked) compatNote.append(` ${t("Last reported {date}.", { date: reportedOn(result.checked) })}`);
     // Only offered when it would do something: the list is missing, or old
     // enough that a game's result may have moved on.
     getList.classList.toggle("gone", !result.stale);
-    getList.textContent = result.have_list ? "Check for newer results" : "Get the list";
+    getList.textContent = result.have_list ? t("Check for newer results") : t("Get the list");
   };
   getList.onclick = async () => {
     getList.disabled = true;
-    getList.textContent = "Getting…";
+    getList.textContent = t("Getting…");
     try {
       await refreshCompatibility(game.console);
       await showCompat();
     } catch (err) {
       compatNote.textContent =
-        typeof err === "string" ? err : "Couldn't get the compatibility list.";
+        typeof err === "string" ? err : t("Couldn't get the compatibility list.");
     } finally {
       getList.disabled = false;
     }
@@ -808,7 +810,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     // Packs that come with the emulator can't be downloaded on their own.
     const offer = !packs.have_list && !packs.with_emulator;
     value.classList.toggle("ask", offer);
-    value.textContent = offer ? "Download" : packCount(packs);
+    value.textContent = offer ? t("Download") : packCount(packs);
   };
   if (offers.packs && game.set_up) void showPackCount();
   body.querySelector<HTMLButtonElement>("#detail-packs")!.onclick = () =>
@@ -821,14 +823,14 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       if (left()) return;
       const changed = Object.keys(chosen).length;
       settingsRow.disabled = settingsTop.disabled = false;
-      valueOf("settings").textContent = changed === 0 ? "Default" : `${changed} changed`;
+      valueOf("settings").textContent = changed === 0 ? t("Default") : t("{changed} changed", { changed });
     } catch (err) {
       if (left()) return;
       // A Wii U disc image's settings are filed under an id only known once
       // the game has run, which the message says.
       settingsRow.disabled = settingsTop.disabled = true;
       valueOf("settings").textContent = "";
-      listNote.textContent = typeof err === "string" ? err : "Couldn't read this game's settings.";
+      listNote.textContent = typeof err === "string" ? err : t("Couldn't read this game's settings.");
     }
   };
   if (offers.settings && game.set_up) void showSettingsCount();
@@ -848,7 +850,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const showLanguage = async () => {
     const [{ game_language }, languages] = await Promise.all([getSettings(), listLanguages()]);
     if (left()) return;
-    valueOf("language").textContent = languages.find((choice) => choice.id === game_language)?.name ?? "Default";
+    valueOf("language").textContent = languages.find((choice) => choice.id === game_language)?.name ?? t("Default");
   };
   if (offers.language && game.set_up) void showLanguage();
   body.querySelector<HTMLButtonElement>("#detail-language")!.onclick = openGameLanguage;
@@ -862,7 +864,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       const says =
         remove.querySelector<HTMLElement>(".d-row-h") ??
         remove.querySelector(".d-words")!.appendChild(Object.assign(document.createElement("span"), { className: "d-row-h" }));
-      says.textContent = typeof err === "string" ? err : "Couldn't remove this game from the library.";
+      says.textContent = typeof err === "string" ? err : t("Couldn't remove this game from the library.");
       return;
     } finally {
       remove.disabled = false;
@@ -888,23 +890,23 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
     <button class="play" id="listing-add"></button>
     <div class="note" id="listing-note"></div>
     <div class="sec">
-      <div class="sec-h">How well it runs</div>
+      <div class="sec-h">${t("How well it runs")}</div>
       <div class="compat"><span class="status" id="listing-compat"></span></div>
       <div class="note plain" id="listing-compat-note"></div>
       <div class="note plain gone" id="listing-no-portal"></div>
       <div class="note plain gone" id="listing-figures"></div>
     </div>
     <div class="sec gone" id="listing-updates-sec">
-      <div class="sec-h">Official updates</div>
-      <button class="small-btn wide" id="listing-updates">Check for updates</button>
+      <div class="sec-h">${t("Official updates")}</div>
+      <button class="small-btn wide" id="listing-updates">${t("Check for updates")}</button>
       <div class="note plain" id="listing-updates-note"></div>
     </div>
     <div class="sec gone" id="listing-packs-sec">
-      <div class="sec-h">Community packs</div>
+      <div class="sec-h">${t("Community packs")}</div>
       <div class="note plain" id="listing-packs"></div>
     </div>
     <div class="sec gone" id="listing-releases">
-      <div class="sec-h">Releases</div>
+      <div class="sec-h">${t("Releases")}</div>
       <div id="listing-releases-rows"></div>
     </div>
   `;
@@ -923,33 +925,33 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   // The release a region filter picked, or else the first one listed.
   const release = listing.releases[0];
   if (listing.owned) {
-    add.textContent = "In your library";
+    add.textContent = t("In your library");
     add.disabled = true;
   } else if (release) {
-    add.textContent = "Add to library";
+    add.textContent = t("Add to library");
     add.onclick = async () => {
       add.disabled = true;
       try {
         await addListing(listing);
-        add.textContent = "In your library";
-        note.textContent = "Import its files from the library to play it.";
+        add.textContent = t("In your library");
+        note.textContent = t("Import its files from the library to play it.");
       } catch (err) {
-        note.textContent = typeof err === "string" ? err : "Couldn't add that game.";
+        note.textContent = typeof err === "string" ? err : t("Couldn't add that game.");
         add.disabled = false;
       }
     };
   } else {
     // Without a title id there is nothing to note it down by, so the way in is
     // its own files.
-    add.textContent = "Import game";
+    add.textContent = t("Import game");
     add.onclick = () => openImportSheet();
   }
 
   const badge = body.querySelector<HTMLElement>("#listing-compat")!;
   const compatNote = body.querySelector<HTMLElement>("#listing-compat-note")!;
-  badge.textContent = listing.status.label || "No result";
+  badge.textContent = listing.status.label || t("No result");
   badge.className = `status ${listing.status.tone || "mute"}`;
-  compatNote.textContent = listing.status.explanation || "Nobody has reported on this game yet.";
+  compatNote.textContent = listing.status.explanation || t("Nobody has reported on this game yet.");
   if (listing.tested) compatNote.after(playedNote(listing.tested));
   const menuNote = listing.portal_note ?? listing.toy_note;
   if (menuNote) {
@@ -968,7 +970,7 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   if (release && listing.features.compatibility) {
     void gameCompatibility(release.title_id).then((compat) => {
       if (compat.checked && compat.label === listing.status.label) {
-        compatNote.textContent = `${listing.status.explanation} Last reported ${reportedOn(compat.checked)}.`;
+        compatNote.textContent = t("{explanation} Last reported {reportedOn}.", { explanation: listing.status.explanation, reportedOn: reportedOn(compat.checked) });
       }
     });
   }
@@ -981,20 +983,20 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
     const updatesNote = body.querySelector<HTMLElement>("#listing-updates-note")!;
     updates.onclick = async () => {
       updates.disabled = true;
-      updates.textContent = "Checking…";
+      updates.textContent = t("Checking…");
       try {
         const found = await gameUpdates(release.title_id);
         updatesNote.textContent =
           found.length === 0
-            ? "Sony never published an update for this game."
+            ? t("Sony never published an update for this game.")
             : found.length === 1
-              ? `Sony published one update, version ${found[0].version}.`
-              : `Sony published ${found.length} updates, up to version ${found[0].version}.`;
+              ? t("Sony published one update, version {version}.", { version: found[0].version })
+              : t("Sony published {n} updates, up to version {version}.", { n: found.length, version: found[0].version });
       } catch (err) {
-        updatesNote.textContent = typeof err === "string" ? err : "Couldn't reach Sony's update service.";
+        updatesNote.textContent = typeof err === "string" ? err : t("Couldn't reach Sony's update service.");
       } finally {
         updates.disabled = false;
-        updates.textContent = "Check for updates";
+        updates.textContent = t("Check for updates");
       }
     };
   }
@@ -1004,21 +1006,21 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
     const packsNote = body.querySelector<HTMLElement>("#listing-packs")!;
     void communityPacks(release.title_id, listing.console).then(({ have_list, waiting, packs }) => {
       packsNote.textContent = !have_list
-        ? (waiting ?? "Not downloaded yet. Open the game from your library to get them.")
+        ? (waiting ? said(waiting) : t("Not downloaded yet. Open the game from your library to get them."))
         : waiting
-          ? waiting
+          ? said(waiting)
           : packs.length === 0
-            ? "Nobody has made one for this game yet."
+            ? t("Nobody has made one for this game yet.")
             : packs.length === 1
-              ? "One made for this game."
-              : `${packs.length} made for this game.`;
+              ? t("One made for this game.")
+              : t("{n} made for this game.", { n: packs.length });
     });
   }
 
   if (listing.releases.length > 0) {
     body.querySelector("#listing-releases")!.classList.remove("gone");
     const rows = body.querySelector<HTMLElement>("#listing-releases-rows")!;
-    rows.replaceChildren(...listing.releases.map((r) => row(r.region || "Other", r.title_id)));
+    rows.replaceChildren(...listing.releases.map((r) => row(r.region || t("Other"), r.title_id)));
   }
 }
 
@@ -1029,7 +1031,7 @@ export function renderDetail(): HTMLElement {
   detail.innerHTML = `
     <div class="d-hero">
       <div class="d-art"></div>
-      <button class="d-close" aria-label="Close">
+      <button class="d-close" aria-label="${t("Close")}">
         ${icon("x")}
       </button>
     </div>
@@ -1064,7 +1066,7 @@ export function renderDetail(): HTMLElement {
       const { owned, releases } = state.catalogueSelected.listing;
       if (owned || state.games?.some((game) => releases.some((release) => release.title_id === game.title_id))) {
         const add = body.querySelector<HTMLButtonElement>("#listing-add")!;
-        add.textContent = "In your library";
+        add.textContent = t("In your library");
         add.disabled = true;
       }
       return;

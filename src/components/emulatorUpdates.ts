@@ -2,6 +2,7 @@ import { emulatorUpdates, getSettings, playingGame, type EmulatorUpdate, type In
 import { startWaits } from "../starts";
 import { store } from "../state";
 import { INSTALL, isReason, percentOf, STAGE } from "./emulatorInstall";
+import { t } from "../language";
 
 /// Updates the emulators without asking, once each time Omoio starts, unless
 /// Settings says not to.
@@ -48,23 +49,23 @@ async function updateOne(update: EmulatorUpdate): Promise<"no runtime" | void> {
   box.innerHTML = `
     <div class="progress-label"><span class="stage"></span><span class="pct"></span></div>
     <div class="progress"><div class="progress-fill indeterminate"></div></div>
-    <button class="link-btn">Stop</button>
+    <button class="link-btn">${t("Stop")}</button>
   `;
   const stage = box.querySelector<HTMLElement>(".stage")!;
   const pct = box.querySelector<HTMLElement>(".pct")!;
   const fill = box.querySelector<HTMLElement>(".progress-fill")!;
   box.querySelector<HTMLButtonElement>(".link-btn")!.onclick = () => void how.cancel();
-  stage.textContent = `Updating ${update.name}`;
+  stage.textContent = t("Updating {name}", { name: update.name });
   document.body.appendChild(box);
 
   let last = "checking" as InstallProgress["stage"];
   const unlisten = await how.progress((progress) => {
     last = progress.stage;
-    stage.textContent = `Updating ${update.name} · ${STAGE[progress.stage]}`;
+    stage.textContent = t("Updating {name} · {stage}", { name: update.name, stage: STAGE[progress.stage] });
     const percent = percentOf(progress);
     fill.classList.toggle("indeterminate", percent === null);
     fill.style.width = percent === null ? "" : `${percent}%`;
-    pct.textContent = percent === null ? "" : `${percent}%`;
+    pct.textContent = percent === null ? "" : t("{percent}%", { percent });
   });
 
   let said: string;
@@ -72,7 +73,7 @@ async function updateOne(update: EmulatorUpdate): Promise<"no runtime" | void> {
   try {
     const version = await how.install();
     if (update.console === "ps3") store.setRpcs3Version(version);
-    said = `${update.name} is updated to ${version}.`;
+    said = t("{name} is updated to {version}.", { name: update.name, version });
     store.redraw();
   } catch (err) {
     console.warn(`Couldn't update ${update.name}:`, err);
@@ -80,8 +81,8 @@ async function updateOne(update: EmulatorUpdate): Promise<"no runtime" | void> {
     // A stop comes during the download, before anything is replaced.
     said =
       err === "cancelled"
-        ? `Stopped. ${update.name} stays as it was.`
-        : `Couldn't update ${update.name}. ${isReason(err) ? err : "Omoio tries again next time it starts."}`;
+        ? t("Stopped. {name} stays as it was.", { name: update.name })
+        : `${t("Couldn't update {name}.", { name: update.name })} ${isReason(err) ? err : t("Omoio tries again next time it starts.")}`;
   } finally {
     unlisten();
   }

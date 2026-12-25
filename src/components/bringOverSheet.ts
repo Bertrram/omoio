@@ -22,6 +22,7 @@ import { firmwareActions } from "./firmware";
 import { icon } from "./icons";
 import { button, row, select } from "./settingRow";
 import { openSheet } from "./sheet";
+import { list, orList, said, t } from "../language";
 
 /// Left free on the drive, as bring_over.rs has it.
 const KEPT_FREE = 1024 ** 3;
@@ -30,7 +31,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many.r
 
 /// Under Cemu's keys, wherever they are added.
 export const KEYS_ARE_FOR =
-  "For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you.";
+  t("For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you.");
 
 /// The emulators things can be brought over from.
 export const BRINGABLE: Console[] = ["ps3", "wii", "wiiu", "n3ds"];
@@ -40,16 +41,16 @@ export const BRINGABLE: Console[] = ["ps3", "wii", "wiiu", "n3ds"];
 export function aboutOld(found: OldEmulator[], kinds = BRINGABLE): string {
   const missing = kinds
     .filter((kind) => !found.some((one) => one.console === kind))
-    .flatMap((kind) => (kind === "n3ds" ? [EMULATOR_OF[kind], "Citra"] : EMULATOR_OF[kind]));
-  const either = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(missing);
+    .flatMap((kind) => (kind === "n3ds" ? [EMULATOR_OF[kind], t("Citra")] : EMULATOR_OF[kind]));
+  const either = orList(missing);
   if (found.length === 0) {
     return kinds === BRINGABLE
-      ? `Played with ${either} before? Choose the folder it is in.`
-      : `If you played with ${either} before, Omoio can copy your saves and more, and add your games from where they are. If not, skip this.`;
+      ? t("Played with {either} before? Choose the folder it is in.", { either })
+      : t("If you played with {either} before, Omoio can copy your saves and more, and add your games from where they are. If not, skip this.", { either });
   }
-  const names = new Intl.ListFormat("en-GB").format(new Set(found.map((one) => one.name)));
-  const can = `Omoio found ${names} on this PC. It can copy your saves and more, and add your games from where they are.`;
-  return missing.length > 0 && kinds !== BRINGABLE ? `${can} Had ${either} too? Choose its folder once the list is open.` : can;
+  const names = list([...new Set(found.map((one) => one.name))]);
+  const can = t("Omoio found {names} on this PC. It can copy your saves and more, and add your games from where they are.", { names });
+  return missing.length > 0 && kinds !== BRINGABLE ? `${can} ${t("Had {either} too? Choose its folder once the list is open.", { either })}` : can;
 }
 
 /// Set while things are looked through or copied, which shares its Cancel
@@ -62,7 +63,7 @@ export function bringingOver(): boolean {
 
 /// Asks for the folder of an old emulator. `null` when none was picked.
 export async function pickOldEmulator(): Promise<OldEmulator | null> {
-  const picked = await open({ multiple: false, directory: true, title: "Choose the folder your old emulator is in" });
+  const picked = await open({ multiple: false, directory: true, title: t("Choose the folder your old emulator is in") });
   return typeof picked === "string" ? chooseOldEmulator(picked) : null;
 }
 
@@ -75,22 +76,22 @@ interface Line {
 }
 
 const linesOf = (card: OldCard): Line[] => [
-  { rows: card.keys, title: () => "Wii U disc keys", about: `${card.keys[0]?.name}. ${KEYS_ARE_FOR}` },
-  { rows: card.games, title: (n) => plural(n, "1 game", "{n} games"), about: "Added from where they are" },
+  { rows: card.keys, title: () => t("Wii U disc keys"), about: `${card.keys[0]?.name}. ${KEYS_ARE_FOR}` },
+  { rows: card.games, title: (n) => plural(n, "1 game", "{n} games"), about: t("Added from where they are") },
   { rows: card.saves, title: (n) => plural(n, "1 game's saves", "{n} games' saves") },
   { rows: card.trophies, title: (n) => plural(n, "Trophies from 1 game", "Trophies from {n} games") },
   { rows: card.figures, title: (n) => plural(n, "1 figure", "{n} figures") },
   {
     rows: card.time,
     title: (n) => plural(n, "Play time for 1 game", "Play time for {n} games"),
-    about: "Added to the time Omoio has counted",
+    about: t("Added to the time Omoio has counted"),
   },
   {
     rows: card.packs,
     title: (n) => plural(n, "1 community pack", "{n} community packs"),
     about: card.packs.some((one) => one.unsure && !one.before)
-      ? `Switched on, as in ${card.name}. Not ticked where you may have switched them off in Omoio.`
-      : `Switched on, as in ${card.name}`,
+      ? t("Switched on, as in {name}. Not ticked where you may have switched them off in Omoio.", { name: card.name })
+      : t("Switched on, as in {name}", { name: card.name }),
   },
 ];
 
@@ -118,7 +119,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
     let brought = false;
     let nothingNew = false;
     let gone = false;
-    const { sheet, close: takeAway } = openSheet("Bring over", close, "wide");
+    const { sheet, close: takeAway } = openSheet(t("Bring over"), close, "wide");
 
     function close() {
       if (busy) return;
@@ -178,7 +179,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       `;
       const fill = line.querySelector<HTMLElement>(".progress-fill")!;
       const show = ({ stage, done, total }: BringOverProgress) => {
-        line.querySelector(".stage")!.textContent = total > 0 ? `${says[stage]} ${done} of ${total}` : says[stage];
+        line.querySelector(".stage")!.textContent = total > 0 ? t("{stage} {done} of {total}", { stage: says[stage], done, total }) : says[stage];
         fill.classList.toggle("indeterminate", total === 0);
         fill.style.width = total > 0 ? `${Math.round((done / total) * 100)}%` : "";
       };
@@ -186,7 +187,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       page(heading, "", [line], [
         action(stop, "ghost", (b) => {
           b.disabled = true;
-          b.textContent = "Stopping…";
+          b.textContent = t("Stopping…");
           void cancelImport();
         }),
       ]);
@@ -200,9 +201,9 @@ export function openBringOver(inSetup = false): Promise<boolean> {
     }
 
     function closeFirst(name: string): void {
-      page(`Close ${name} first`, `${name} is open outside Omoio, and could be writing a save. Close it, then look again.`, [], [
-        action("Cancel", "ghost", close),
-        action("Look again", "solid", () => void look()),
+      page(t("Close {name} first", { name }), t("{name} is open outside Omoio, and could be writing a save. Close it, then look again.", { name }), [], [
+        action(t("Cancel"), "ghost", close),
+        action(t("Look again"), "solid", () => void look()),
       ]);
     }
 
@@ -213,9 +214,9 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         user: users.get(copy) ?? null,
         figures: figures.get(copy) ?? [],
       }));
-      const says = { reading: "Reading your games…", saves: "Looking for saved games…", games: "", trophies: "", figures: "", rest: "" };
+      const says = { reading: t("Reading your games…"), saves: t("Looking for saved games…"), games: "", trophies: "", figures: "", rest: "" };
       try {
-        const found = await working("Looking at what you have", "Cancel", says, () => lookOver(choices));
+        const found = await working(t("Looking at what you have"), t("Cancel"), says, () => lookOver(choices));
         if (gone) return;
         if (found.open) closeFirst(found.open);
         else {
@@ -223,7 +224,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
           if (inSetup) {
             for (const card of cards.filter((one) => one.keys.length > 0)) {
               card.keys = [];
-              card.left.push("Your Wii U disc keys. Bring them over in Settings, under Emulators.");
+              card.left.push(t("Your Wii U disc keys. Bring them over in Settings, under Emulators."));
             }
           }
           list(found.drive, found.free, said);
@@ -231,9 +232,9 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       } catch (err) {
         if (err === "cancelled") return close();
         console.error("Couldn't look through the old emulators:", err);
-        page("Bring over", typeof err === "string" ? err : "Couldn't look through your old emulator.", [], [
-          action("Close", "ghost", close),
-          action("Look again", "solid", () => void look()),
+        page(t("Bring over"), typeof err === "string" ? err : t("Couldn't look through your old emulator."), [], [
+          action(t("Close"), "ghost", close),
+          action(t("Look again"), "solid", () => void look()),
         ]);
       }
     }
@@ -270,7 +271,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       nothingNew = !isNew && cards.length > 0 && cards.every((card) => card.installed && card.problems.length === 0);
       const ticked = () => all.filter(({ card, one }) => isOn(card, one));
       const note = el("cfg-v");
-      const go = action("Bring over", "solid", () => void bring(ticked().map(({ one }) => one.id)));
+      const go = action(t("Bring over"), "solid", () => void bring(ticked().map(({ one }) => one.id)));
 
       /// Everything drawn from the ticks.
       const shows: (() => void)[] = [];
@@ -287,23 +288,23 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         go.disabled = ticked().length === 0 || !fits;
         note.textContent =
           ticked().length === 0 && !isNew
-            ? "Nothing new to bring over."
+            ? t("Nothing new to bring over.")
             : bytes === 0 || free === null
               ? ""
               : fits
-                ? `${fileSize(bytes)} to copy · ${fileSize(free)} free`
+                ? t("{size} to copy · {free} free", { size: fileSize(bytes), free: fileSize(free) })
                 : free > KEPT_FREE
-                  ? `${fileSize(needed)} needed, and Omoio leaves 1 GB free. Drive ${drive} has ${fileSize(free)}. Untick something or make room.`
-                  : `${fileSize(needed)} needed, and Omoio leaves 1 GB free. Drive ${drive} has ${fileSize(free)}. Make room, then look again.`;
+                  ? t("{size} needed, and Omoio leaves 1 GB free. Drive {drive} has {free}. Untick something or make room.", { size: fileSize(needed), drive, free: fileSize(free) })
+                  : t("{size} needed, and Omoio leaves 1 GB free. Drive {drive} has {free}. Make room, then look again.", { size: fileSize(needed), drive, free: fileSize(free) });
         note.className = fits ? "cfg-v" : "sheet-p";
       };
 
-      const missing = row("Is one missing?", "Choose the folder your other old emulator is in.");
-      const another = button("Choose a folder", async () => {
+      const missing = row(t("Is one missing?"), t("Choose the folder your other old emulator is in."));
+      const another = button(t("Choose a folder"), async () => {
         try {
           if (await pickOldEmulator()) await look();
         } catch (err) {
-          saying.textContent = typeof err === "string" ? err : "Couldn't read that folder.";
+          saying.textContent = typeof err === "string" ? err : t("Couldn't read that folder.");
           saying.classList.remove("gone");
         }
       });
@@ -313,10 +314,10 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       const saying = el(said ? "notice" : "notice gone", said);
       saying.setAttribute("role", "status");
       page(
-        "Bring over",
-        "Your games stay where they are, and the rest is copied. Nothing in your old emulators is changed.",
+        t("Bring over"),
+        t("Your games stay where they are, and the rest is copied. Nothing in your old emulators is changed."),
         [saying, both, ...cards.map((card) => cardOf(card, shows, refresh)), others],
-        [action("Close", "ghost", close), action("Look again", "ghost", () => void look()), go],
+        [action(t("Close"), "ghost", close), action(t("Look again"), "ghost", () => void look()), go],
         note
       );
       refresh();
@@ -333,16 +334,16 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       if (!card.installed) {
         // Citra's things go to Azahar.
         const ours = EMULATOR_OF[card.console];
-        const need = row(`Install ${ours} in Omoio first, then your things can be copied to it.`);
-        need.right.append(installer(card.console, `Install ${ours}`));
+        const need = row(t("Install {ours} in Omoio first, then your things can be copied to it.", { ours }));
+        need.right.append(installer(card.console, t("Install {ours}", { ours })));
         box.append(need.row);
         return box;
       }
 
       if (card.users.length > 1) {
-        const who = row(`${card.name} has saves for more than one user. Bring over:`);
+        const who = row(t("{name} has saves for more than one user. Bring over:", { name: card.name }));
         const field = select(card.users.map(([value, label]) => ({ value, label })), card.user ?? "");
-        field.setAttribute("aria-label", `Whose saves to bring from ${card.name}`);
+        field.setAttribute("aria-label", t("Whose saves to bring from {name}", { name: card.name }));
         field.onchange = () => {
           users.set(card.copy, field.value);
           // Those were about the other user's saves.
@@ -358,7 +359,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         .map((line) => ({ ...line, rows: line.rows.filter((one) => !one.before) }))
         .filter((line) => line.rows.length > 0);
       for (const line of fresh) box.append(lineOf(card, line, shows, refresh));
-      if (fresh.length === 0 && card.problems.length === 0) box.append(row("Nothing new to bring over from here.").row);
+      if (fresh.length === 0 && card.problems.length === 0) box.append(row(t("Nothing new to bring over from here.")).row);
       if (card.both_trophies.length > 0) {
         const choice = opened("", () => trophyChoices(card, refresh));
         const title = choice.querySelector("summary span")!;
@@ -368,49 +369,49 @@ export function openBringOver(inSetup = false): Promise<boolean> {
           title.textContent =
             plural(all, "1 game has trophies in both places.", "{n} games have trophies in both places.") +
             " " +
-            (kept === all ? "Omoio's stay." : kept === 0 ? `The ones from ${card.name} replace them.` : `Omoio's stay in ${kept}.`);
+            (kept === all ? t("Omoio's stay.") : kept === 0 ? t("The ones from {name} replace them.", { name: card.name }) : t("Omoio's stay in {n}.", { n: kept }));
         });
         box.append(choice);
       }
       const before = lines.flatMap((line) => line.rows.filter((one) => one.before));
       if (before.length > 0) {
         box.append(
-          opened("Brought over before", () => [
-            el("", "Omoio's have changed since, or were taken away. Tick one to bring it over again.", "p"),
+          opened(t("Brought over before"), () => [
+            el("", t("Omoio's have changed since, or were taken away. Tick one to bring it over again."), "p"),
             ...ticksOf(card, before, shows, refresh),
           ])
         );
       }
 
       if (card.portal) box.append(figuresRow(card));
-      box.append(...card.problems.map((problem) => el("note", problem)));
+      box.append(...card.problems.map((problem) => el("note", said(problem))));
       if (card.refused.length > 0) {
         const title = plural(card.refused.length, "1 game can't be added", "{n} games can't be added");
-        box.append(opened(title, () => card.refused.map(([name, why]) => row(name, why).row)));
+        box.append(opened(title, () => card.refused.map(([name, why]) => row(name, said(why)).row)));
       }
       if (card.left.length > 0) {
-        const stay = row(`Stays in your old ${card.name}`).row;
-        stay.firstElementChild!.append(...card.left.map((one) => el("setting-hint", one)));
+        const stay = row(t("Stays in your old {name}", { name: card.name })).row;
+        stay.firstElementChild!.append(...card.left.map((one) => el("setting-hint", said(one))));
         box.append(stay);
       }
       if (card.stays.length > 0) {
-        box.append(opened(`What ${card.left.length > 0 ? "else " : ""}stays in ${card.name}`, () => card.stays.map((stay) => el("", stay, "p"))));
+        box.append(opened(card.left.length > 0 ? t("What else stays in {name}", { name: card.name }) : t("What stays in {name}", { name: card.name }), () => card.stays.map((stay) => el("", said(stay), "p"))));
       }
       return box;
     }
 
     function figuresRow(card: OldCard): HTMLElement {
       const ask = row(
-        card.knows_figures ? "More figures" : "Figures",
+        card.knows_figures ? t("More figures") : t("Figures"),
         card.no_figures
-          ? "No figure files in that folder. Choose the one they are in."
+          ? t("No figure files in that folder. Choose the one they are in.")
           : card.knows_figures
-            ? `Kept some in another folder? ${card.name} only remembers one.`
-            : `${card.name} doesn't remember where yours are.`
+            ? t("Kept some in another folder? {name} only remembers one.", { name: card.name })
+            : t("{name} doesn't remember where yours are.", { name: card.name })
       );
       ask.right.append(
-        button("Choose their folder", async () => {
-          const picked = await open({ multiple: false, directory: true, title: "Choose the folder your figures are in" });
+        button(t("Choose their folder"), async () => {
+          const picked = await open({ multiple: false, directory: true, title: t("Choose the folder your figures are in") });
           if (typeof picked !== "string") return;
           figures.set(card.copy, [...(figures.get(card.copy) ?? []).filter((one) => one !== picked), picked]);
           await look();
@@ -475,7 +476,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       };
       const line = el("old-line");
       line.append(whole.label);
-      if (rows.length > 1) line.append(opened("Choose which", () => ticksOf(card, rows, shows, refresh)));
+      if (rows.length > 1) line.append(opened(t("Choose which"), () => ticksOf(card, rows, shows, refresh)));
       return line;
     }
 
@@ -483,15 +484,15 @@ export function openBringOver(inSetup = false): Promise<boolean> {
     function trophyChoices(card: OldCard, refresh: () => void): HTMLElement[] {
       const rows = card.both_trophies.map((one) => {
         const [theirs, ours] = one.unlocked!;
-        const line = row(one.name, `Omoio ${ours} unlocked · ${card.name} ${theirs} unlocked`);
+        const line = row(one.name, t("Omoio {ours} unlocked · {name} {theirs} unlocked", { ours, name: card.name, theirs }));
         const field = select(
           [
-            { value: KEEP, label: "Keep Omoio's" },
-            { value: "old", label: `Use the ones from ${card.name}` },
+            { value: KEEP, label: t("Keep Omoio's") },
+            { value: "old", label: t("Use the ones from {name}", { name: card.name }) },
           ],
           isOn(card, one) ? "old" : KEEP
         );
-        field.setAttribute("aria-label", `Which trophies of ${one.name} to keep`);
+        field.setAttribute("aria-label", t("Which trophies of {name} to keep", { name: one.name }));
         field.onchange = () => {
           ticks.set(tag(card, one), field.value !== KEEP);
           refresh();
@@ -499,7 +500,7 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         line.right.append(field);
         return line.row;
       });
-      return [el("", "Omoio's stay unless you choose the others, which then replace them. This can't be undone in Omoio.", "p"), ...rows];
+      return [el("", t("Omoio's stay unless you choose the others, which then replace them. This can't be undone in Omoio."), "p"), ...rows];
     }
 
     /// The games with a save in more than one place, and which to play on
@@ -507,33 +508,33 @@ export function openBringOver(inSetup = false): Promise<boolean> {
     function drawChoices(box: HTMLElement): void {
       const games = choices();
       box.classList.toggle("gone", games.length === 0);
-      const head = row("Saves in more than one place", "The ones you don't use are kept under Saved games on the game's page.");
+      const head = row(t("Saves in more than one place"), t("The ones you don't use are kept under Saved games on the game's page."));
       const fields = games.map((game) => {
         const { key, ours, old } = game;
         const same = new Set(old.map(({ card, one }) => nameOf(card, one))).size < old.length;
         const dates = old.map(({ card, one }) => `${nameOf(card, one)} ${momentText(one.changed)}`);
-        const line = row(old[0].one.name, [...(ours === null ? [] : [`Omoio ${momentText(ours)}`]), ...dates].join(" · "));
+        const line = row(old[0].one.name, [...(ours === null ? [] : [t("Omoio {momentText}", { momentText: momentText(ours) })]), ...dates].join(" · "));
         if (same) {
           const folders = old.map(({ card, one }) => el("setting-path", `${momentText(one.changed)} · ${card.folder}`));
           line.row.firstElementChild!.append(...folders);
         }
         const field = select(
           [
-            ...(ours === null ? [] : [{ value: KEEP, label: "Keep Omoio's in use" }]),
+            ...(ours === null ? [] : [{ value: KEEP, label: t("Keep Omoio's in use") }]),
             ...old.map(({ card, one }) => ({
               value: from(card, one),
-              label: `Use the one from ${same ? `${nameOf(card, one)}, ${momentText(one.changed)}` : nameOf(card, one)}`,
+              label: t("Use the one from {name}", { name: same ? `${nameOf(card, one)}, ${momentText(one.changed)}` : nameOf(card, one) }),
             })),
           ],
           chosen(game)
         );
-        field.setAttribute("aria-label", `Which save of ${old[0].one.name} to use`);
+        field.setAttribute("aria-label", t("Which save of {name} to use", { name: old[0].one.name }));
         field.onchange = () => use.set(key, field.value);
         line.right.append(field);
         return { game, field, row: line.row };
       });
       head.right.append(
-        button("Use the newest of each", () => {
+        button(t("Use the newest of each"), () => {
           for (const { game, field } of fields) {
             field.value = newestOf(game);
             use.set(game.key, field.value);
@@ -549,22 +550,22 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       );
       useTheirs.push(...cards.flatMap((card) => card.both_trophies.filter((one) => isOn(card, one)).map((one) => one.id)));
       const says = {
-        reading: "Getting ready…",
-        games: "Adding your games…",
-        saves: "Copying saved games…",
-        trophies: "Copying trophies…",
-        figures: "Copying figures…",
-        rest: "Adding play time and community packs…",
+        reading: t("Getting ready…"),
+        games: t("Adding your games…"),
+        saves: t("Copying saved games…"),
+        trophies: t("Copying trophies…"),
+        figures: t("Copying figures…"),
+        rest: t("Adding play time and community packs…"),
       };
       try {
-        const done = await working("Bringing over", "Stop", says, () => bringOver(picked, useTheirs));
+        const done = await working(t("Bringing over"), t("Stop"), says, () => bringOver(picked, useTheirs));
         if (done.open) return closeFirst(done.open);
         brought = true;
         store.setGames(await listGames());
         summary(done);
       } catch (err) {
         console.error("Couldn't bring things over:", err);
-        await look(typeof err === "string" ? err : "Couldn't bring your things over. Nothing in your old emulator was changed.");
+        await look(typeof err === "string" ? err : t("Couldn't bring your things over. Nothing in your old emulator was changed."));
       }
     }
 
@@ -584,11 +585,11 @@ export function openBringOver(inSetup = false): Promise<boolean> {
         done.time > 0 && plural(done.time, "Play time added for 1 game.", "Play time added for {n} games."),
         done.packs > 0 && plural(done.packs, "1 community pack switched on.", "{n} community packs switched on."),
       ].filter((line): line is string => Boolean(line));
-      const middle = said.length > 0 ? said.map((line) => el("sheet-p", line)) : [el("sheet-p", "Nothing was copied.")];
+      const middle = said.length > 0 ? said.map((line) => el("sheet-p", line)) : [el("sheet-p", t("Nothing was copied."))];
       if (done.why) middle.push(el("notice", done.why));
-      if (done.stopped) middle.push(el("notice", "What was copied is in place. Press Look again for the rest."));
+      if (done.stopped) middle.push(el("notice", t("What was copied is in place. Press Look again for the rest.")));
       if (done.failed.length > 0) {
-        middle.push(el("sheet-k", "Not brought over"), ...done.failed.map(([name, why]) => row(name, why).row));
+        middle.push(el("sheet-k", t("Not brought over")), ...done.failed.map(([name, why]) => row(name, why).row));
       }
       const stay = new Map<string, string[]>();
       const stays = (name: string, lines: string[]) => stay.set(name, [...(stay.get(name) ?? []), ...lines]);
@@ -622,21 +623,21 @@ export function openBringOver(inSetup = false): Promise<boolean> {
       }
       for (const [name, lines] of stay) {
         if (lines.length > 0) {
-          middle.push(el("sheet-k", `Before you delete your old ${name}`), ...lines.map((line) => el("sheet-p", line)));
+          middle.push(el("sheet-k", t("Before you delete your old {name}", { name })), ...lines.map((line) => el("sheet-p", line)));
         }
       }
       if (done.ps3_saves) {
-        middle.push(el("sheet-k", "Next"));
+        middle.push(el("sheet-k", t("Next")));
         if (!inSetup && store.get().firmwareVersion === null) {
-          const firmware = row("PS3 games need Sony's firmware.");
+          const firmware = row(t("PS3 games need Sony's firmware."));
           firmware.right.append(firmwareActions());
           middle.push(firmware.row);
         }
-        middle.push(el("sheet-p", "Some games may have updates. See Settings, under Game updates."));
+        middle.push(el("sheet-p", t("Some games may have updates. See Settings, under Game updates.")));
       }
       const isAll = !done.stopped && done.why === null && done.failed.length === 0;
-      const heading = done.stopped ? "Stopped" : isAll ? "Brought over" : "Not everything came over";
-      page(heading, "", middle, [...(!isAll ? [action("Look again", "ghost", () => void look())] : []), action("Done", "solid", close)]);
+      const heading = done.stopped ? t("Stopped") : isAll ? t("Brought over") : t("Not everything came over");
+      page(heading, "", middle, [...(!isAll ? [action(t("Look again"), "ghost", () => void look())] : []), action(t("Done"), "solid", close)]);
     }
 
     void look();

@@ -9,6 +9,7 @@ import { act } from "../menu/turns";
 import { MENU, openToyMenu, toyMenu } from "./toy";
 import type { CoopState } from "./types";
 import { asksLines, CANCEL_INVITE, lineWords, PLAY_WITH, removeAsk, sessionLine, STEP, turnWords } from "./words";
+import { t } from "../language";
 
 /// The card over the host's game: passing the controller, and what else there
 /// is to do about a friend. The controller comes first, so the menu button
@@ -43,10 +44,10 @@ const then = (key: string, words: string, what: () => Promise<unknown>): Line =>
 });
 
 function lines(state: CoopState): Line[] {
-  const back: Line = { key: "back", words: "Back to the game", run: close };
+  const back: Line = { key: "back", words: t("Back to the game"), run: close };
   // Nobody is in the game yet. Letting someone in is never what is chosen
   // to begin with.
-  if (state.step === "asked") return [then("let-in", STEP.letIn(state), coopLetIn), then("dont", "Don't let in", coopDont), back];
+  if (state.step === "asked") return [then("let-in", STEP.letIn(state), coopLetIn), then("dont", t("Don't let in"), coopDont), back];
   const menu: Line[] = toy ? [{ key: "toy", words: MENU[toy], run: openToyMenu }] : [];
   if (state.step === "inviting" || state.step === "connecting") return [back, ...menu, then("cancel", CANCEL_INVITE, coopCancel)];
   const turn = turnWords(state);
@@ -59,7 +60,7 @@ function lines(state: CoopState): Line[] {
       key: "remove",
       words: removing.confirm,
       run: async () => {
-        const picked = await ask(removing.title, removing.text, ["Cancel", removing.confirm], "Select");
+        const picked = await ask(removing.title, removing.text, [t("Cancel"), removing.confirm], t("Select"));
         if (picked !== 1) return;
         await coopRemove();
         await close();
@@ -76,7 +77,7 @@ async function press(line: Line): Promise<void> {
 }
 
 function failed(err: unknown): void {
-  said = typeof err === "string" ? err : "That didn't work. Try again.";
+  said = typeof err === "string" ? err : t("That didn't work. Try again.");
   render();
 }
 
@@ -86,7 +87,7 @@ function render(): void {
   if (!list.some(({ key }) => key === chosen)) chosen = now.step === "asked" ? "back" : list[0].key;
   const card = node("div", "fr-card");
   card.setAttribute("role", "dialog");
-  const title = now.step === "playing" || now.step === "waiting" ? `Playing with ${now.name || "your friend"}` : PLAY_WITH;
+  const title = now.step === "playing" || now.step === "waiting" ? (now.name ? t("Playing with {name}", { name: now.name }) : t("Playing with your friend")) : PLAY_WITH;
   card.setAttribute("aria-label", title);
   card.append(node("h1", "fr-card-title", title));
   if (now.step === "asked") card.append(...asksLines(now).map((each) => node("p", "fr-card-now", each)));
@@ -114,7 +115,7 @@ function render(): void {
     problem.setAttribute("role", "alert");
     card.append(problem);
   }
-  card.append(hintRow([["South", "Select"], ["East", "Back to the game"]], true));
+  card.append(hintRow([["South", t("Select")], ["East", t("Back to the game")]], true));
   root.replaceChildren(card);
   attachAsk(root);
 }

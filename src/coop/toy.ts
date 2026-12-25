@@ -1,19 +1,29 @@
 import { openPortalMenu, portalGame, portalMenuNote, toyGame, type Game, type Toy } from "../api";
 import type { Way, WithFriend } from "./types";
+import { t } from "../language";
 
 /// What playing with a friend says and does only in a game with a toy: the
 /// Skylanders portal, the Infinity Base or the Toy Pad. Every other file for
 /// it speaks of any game.
 
-const WHERE: Record<Toy, string> = { skylanders: "the portal", infinity: "the base", toypad: "the Toy Pad" };
+const TURNS: Record<Toy, string> = {
+  skylanders: t("You choose the figures. Your friend plays with what is on the portal."),
+  infinity: t("You choose the figures. Your friend plays with what is on the base."),
+  toypad: t("You choose the figures. Your friend plays with what is on the Toy Pad."),
+};
+const THEIR_OWN: Record<Toy, string> = {
+  skylanders: t("Your friend can put their own figures on the portal."),
+  infinity: t("Your friend can put their own figures on the base."),
+  toypad: t("Your friend can put their own figures on the Toy Pad."),
+};
 
-export const MENU: Record<Toy, string> = { skylanders: "Portal menu", infinity: "Base menu", toypad: "Toy Pad menu" };
+export const MENU: Record<Toy, string> = { skylanders: t("Portal menu"), infinity: t("Base menu"), toypad: t("Toy Pad menu") };
 
 /// Who puts the figures on, under each way to play.
 export function toyLine(game: Game, friend: WithFriend, way: Way): string {
   if (!game.toy || !game.toy_menu) return "";
-  if (way === "turns") return `You choose the figures. Your friend plays with what is on ${WHERE[game.toy]}.`;
-  return friend.figures ? `Your friend can put their own figures on ${WHERE[game.toy]}.` : `You put on the figures for both of you.`;
+  if (way === "turns") return TURNS[game.toy];
+  return friend.figures ? THEIR_OWN[game.toy] : t("You put on the figures for both of you.");
 }
 
 /// The toy whose menu works over the running game, if one does.

@@ -8,6 +8,7 @@ import { startDraw } from "./draw";
 import { elementName, frame, here, host, take, turnTo, type Page } from "./host";
 import { GAME_NAMES, MODES, RULES } from "./names";
 import { getAhead, playNow, starters } from "./run";
+import { locale, parts, plural, t } from "../language";
 
 /// Setting a run up: one sentence that says what will happen, whose words
 /// can be changed.
@@ -51,40 +52,41 @@ function choice<K extends keyof Draft>(draft: Draft, key: K, options: [Draft[K],
 
 /// The sentence of a mode, in plain words and choices.
 function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice)[] {
-  const players = (two: [Players, string][]) => choice(draft, "players", [["one", "One player"], ...two]);
+  const pick = (options: [Players, string][]) => choice(draft, "players", [["one", t("One player")], ...options]);
   const short = (needsSaved(mode, draft) ?? 0) > facts.saved;
-  const own = choice(draft, "own", short ? [[false, "new at level 1"]] : [[false, "new at level 1"], [true, "your saved ones"]]);
-  const guests = choice(draft, "guests", [[true, "Guests are allowed"], [false, "No guests"]]);
-  const together: [Players, string][] = [["one_team", "Two players together"]];
+  const fresh: [boolean, string] = [false, t("new at level 1 ## after They are")];
+  const own = choice(draft, "own", short ? [fresh] : [fresh, [true, t("your saved ones ## after They are")]]);
+  const guests = choice(draft, "guests", [[true, t("Guests are allowed")], [false, t("No guests")]]);
+  const together: [Players, string][] = [["one_team", t("Two players together")]];
   switch (mode) {
-    case "last_standing":
-      return [
-        "Draw", choice(draft, "team", [[6, "six Skylanders"], [3, "three Skylanders"], [1, "one Skylander"]]), ". Whoever falls is out.",
-        players([["one_team", "Two players, one team"], ["team_each", "Two players, a team each"]]), ". They are", own, ".", guests, ".",
-      ];
-    case "unboxing":
-      return [
-        "Start with three. Each chapter opens a pack, and",
-        choice(draft, "picks", [["you", "you pick"], ["friend", "a friend picks"], ["luck", "luck picks"]]),
-        "one more. Whoever falls", choice(draft, "falls", [["rests", "rests until the next chapter"], ["out", "is out"]]), ".",
-        players(together), ".", guests, ".",
-      ];
-    case "surprise":
-      return [
-        "One Skylander at a time. Someone new comes after a chapter or a fall",
-        facts.timed && !draft.own
-          ? choice(draft, "minutes", [[null, "and only then"], [3, "and every 3 minutes"], [5, "and every 5 minutes"], [10, "and every 10 minutes"]])
-          : "",
-        ".", players([["team_each", "Two players, one each"]]), ". They are", own, ".", guests, ".",
-      ];
-    case "one_element":
-      return [
-        "Play with",
-        choice(draft, "element", [[null, "the element you draw"], ...facts.elements.map((each): [FigureElement, string] => [each, `${elementName(each)} only`])]),
-        ".", choice(draft, "falls", [["nothing", "Nothing happens to whoever falls"], ["out", "Whoever falls is out"]]), ".", players(together), ". They are", own, ".", guests, ".",
-      ];
+    case "last_standing": {
+      const team = choice(draft, "team", [[6, t("six Skylanders")], [3, t("three Skylanders")], [1, t("one Skylander")]]);
+      const players = pick([["one_team", t("Two players, one team")], ["team_each", t("Two players, a team each")]]);
+      return parts("Draw {team}. Whoever falls is out. {players}. They are {own}. {guests}.", { team, players, own, guests });
+    }
+    case "unboxing": {
+      const picks = choice(draft, "picks", [["you", t("you pick")], ["friend", t("a friend picks")], ["luck", t("luck picks")]]);
+      const falls = choice(draft, "falls", [["rests", t("rests until the next chapter")], ["out", t("is out")]]);
+      return parts("Start with three. Each chapter opens a pack, and {picks} one more. Whoever falls {falls}. {players}. {guests}.", { picks, falls, players: pick(together), guests });
+    }
+    case "surprise": {
+      const players = pick([["team_each", t("Two players, one each")]]);
+      if (!facts.timed || draft.own) {
+        return parts("One Skylander at a time. Someone new comes after a chapter or a fall. {players}. They are {own}. {guests}.", { players, own, guests });
+      }
+      const minutes = choice(draft, "minutes", [[null, t("and only then")], [3, t("and every 3 minutes")], [5, t("and every 5 minutes")], [10, t("and every 10 minutes")]]);
+      return parts("One Skylander at a time. Someone new comes after a chapter or a fall {minutes}. {players}. They are {own}. {guests}.", { minutes, players, own, guests });
+    }
+    case "one_element": {
+      const element = choice(draft, "element", [
+        [null, t("the element you draw")],
+        ...facts.elements.map((each): [FigureElement, string] => [each, t("{element} only ## in the middle of a sentence, after Play with", { element: elementName(each) })]),
+      ]);
+      const falls = choice(draft, "falls", [["nothing", t("Nothing happens to whoever falls")], ["out", t("Whoever falls is out")]]);
+      return parts("Play with {element}. {falls}. {players}. They are {own}. {guests}.", { element, falls, players: pick(together), own, guests });
+    }
     case "daily":
-      return ["Three Skylanders, the same for everyone today. Whoever falls is out.", RULES[facts.daily.rule], players(together), "."];
+      return parts("Three Skylanders, the same for everyone today. Whoever falls is out. {rule} {players}.", { rule: RULES[facts.daily.rule], players: pick(together) });
   }
 }
 
@@ -92,7 +94,7 @@ function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice
 /// is said and can't be changed.
 export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) {
   const about = MODES.find((each) => each.mode === mode)!;
-  const parts = frame(about.name, "modes-setup");
+  const panel = frame(about.name, "modes-setup");
   const draft: Draft = { ...DEFAULTS, own: mode === "one_element" };
   if (mode === "unboxing") draft.falls = "rests";
   if (mode === "one_element") draft.falls = "nothing";
@@ -134,7 +136,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
         if (now.daily.day !== facts.daily.day) {
           facts = now;
           page.refresh();
-          return notify({ kind: "info", title: "A new day has begun", detail: "This is its rule, with another three." });
+          return notify({ kind: "info", title: t("A new day has begun"), detail: t("This is its rule, with another three.") });
         }
       }
       // Before the run starts, so nobody left on is taken for one of its own.
@@ -142,7 +144,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
       if (!(await host.clearPortal(!draft.own))) return;
       take(await runStart(setup, draft.picks, draft.own, draft.guests));
     } catch (err) {
-      return notify(problem(err, "Couldn't start that. Try again."));
+      return notify(problem(err, t("Couldn't start that. Try again.")));
     }
     notify(null);
     host.show();
@@ -158,18 +160,15 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
   }
 
   const page: Page = {
-    element: parts.element,
+    element: panel.element,
     refresh() {
       const text = node("p", "modes-sentence");
       const selected = choices()[at()]?.key;
       for (const each of sentence(mode, draft, facts)) {
         if (typeof each === "string") {
-          // A full stop sits against the word before it.
-          if (each && !each.startsWith(".")) text.append(" ");
           text.append(each);
           continue;
         }
-        text.append(" ");
         if (settled(each)) {
           text.append(node("b", "", each.now));
           continue;
@@ -186,29 +185,29 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
       const notes = node("div", "modes-notes");
       if (mode === "daily") {
         const next = new Date(facts.daily.next_at);
-        const time = next.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-        if (facts.daily.tried) notes.append(node("p", "", "You have played today's. This one is practice."));
-        notes.append(node("p", "", `The next three come at ${time}.`));
+        const time = next.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+        if (facts.daily.tried) notes.append(node("p", "", t("You have played today's. This one is practice.")));
+        notes.append(node("p", "", t("The next three come at {time}.", { time })));
       } else {
         const needs = needsSaved(mode, draft);
         if (needs !== null && needs > facts.saved) {
-          notes.append(node("p", "", `You have ${facts.saved} saved. Playing with your saved ones needs ${needs}.`));
+          notes.append(node("p", "", plural(facts.saved, "You have 1 saved. Playing with your saved ones needs {needed}.", "You have {n} saved. Playing with your saved ones needs {needed}.", { needed: needs })));
         }
-        if (code) notes.append(node("p", "", `From a code, with the Skylanders of ${GAME_NAMES[code.game]}.`));
-        else if (facts.never_senseis) notes.append(node("p", "", "Senseis made in an emulator don't work in the PS3 version."));
-        else if (facts.without_senseis) notes.append(node("p", "", "Senseis need the Signature Patch. See Community packs."));
+        if (code) notes.append(node("p", "", t("From a code, with the Skylanders of {game}.", { game: GAME_NAMES[code.game] })));
+        else if (facts.never_senseis) notes.append(node("p", "", t("Senseis made in an emulator don't work in the PS3 version.")));
+        else if (facts.without_senseis) notes.append(node("p", "", t("Senseis need the Signature Patch. See Community packs.")));
       }
       notes.append(
-        node("p", "", "Its Skylanders play until you leave it, which you can do in this menu whenever you like."),
-        node("p", "", "Begin a new save in the game to play it from the start."),
+        node("p", "", t("Its Skylanders play until you leave it, which you can do in this menu whenever you like.")),
+        node("p", "", t("Begin a new save in the game to play it from the start.")),
       );
-      const button = node("button", "modes-go", mode === "one_element" && draft.element ? "Start" : "Draw");
+      const button = node("button", "modes-go", mode === "one_element" && draft.element ? t("Start ## begin a game mode") : t("Draw ## draw lots, begins a game mode"));
       button.onclick = () => void act(begin);
-      parts.middle.replaceChildren(text, button, notes);
+      panel.middle.replaceChildren(text, button, notes);
       const hints: [string, string][] = [["South", button.textContent!]];
-      if (choices().length > 0) hints.push(["Dpad", "Change the words"]);
-      if (mode !== "daily" && !code) hints.push(["North", "Enter a code"]);
-      parts.hints([...hints, ["East", "Back"]]);
+      if (choices().length > 0) hints.push(["Dpad", t("Change the words")]);
+      if (mode !== "daily" && !code) hints.push(["North", t("Enter a code")]);
+      panel.hints([...hints, ["East", t("Back")]]);
     },
     press(input) {
       const move = MOVES[input];

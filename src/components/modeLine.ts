@@ -3,6 +3,7 @@ import { MODE_KEEPS } from "../modes/names";
 import { store } from "../state";
 import { icon } from "./icons";
 import { saysOn } from "./startGame";
+import { t } from "../language";
 
 /// The line under a Play button that says a game mode is on, and starts the
 /// game without it. It comes with every Play button of a Skylanders game,
@@ -40,13 +41,13 @@ export function modeLine(game: Game, play: HTMLButtonElement, press: () => Promi
     const { on, paused } = await gameModes(game.title_id).catch(() => ({ on: null, paused: null }));
     const mode = on ?? (offersBack ? paused : null);
     line.classList.toggle("gone", !mode);
-    if (!own) saysOn(play, on ? `Play ${on.title}` : "Play");
+    if (!own) saysOn(play, on ? t("Play {title}", { title: on.title }) : t("Play"));
     if (!mode) return line.replaceChildren();
     line.innerHTML = `${icon("dices", "d-ico")}<span class="d-words"><b class="d-row-k"></b><span class="d-row-h"></span></span><button class="btn"></button>`;
-    line.querySelector(".d-row-k")!.textContent = on ? `Starts in the game mode ${mode.title}` : `${mode.title} is paused`;
-    line.querySelector(".d-row-h")!.textContent = on ? MODE_KEEPS : "Play starts the game normally.";
+    line.querySelector(".d-row-k")!.textContent = on ? t("Starts in the game mode {title}", { title: mode.title }) : t("{title} is paused", { title: mode.title });
+    line.querySelector(".d-row-h")!.textContent = on ? MODE_KEEPS : t("Play starts the game normally.");
     const other = line.querySelector<HTMLButtonElement>(".btn")!;
-    other.textContent = on ? "Play normally" : `Play ${mode.title}`;
+    other.textContent = on ? t("Play normally") : t("Play {title}", { title: mode.title });
     other.onclick = async () => {
       // A start is under way already.
       if (play.disabled) return;
@@ -55,7 +56,7 @@ export function modeLine(game: Game, play: HTMLButtonElement, press: () => Promi
         await setModeOn(game.title_id, !on);
       } catch (err) {
         other.disabled = false;
-        line.querySelector(".d-row-h")!.textContent = typeof err === "string" ? err : "Couldn't change the game mode. Try again.";
+        line.querySelector(".d-row-h")!.textContent = typeof err === "string" ? err : t("Couldn't change the game mode. Try again.");
         return;
       }
       await showAll();

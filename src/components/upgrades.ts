@@ -13,6 +13,7 @@ import { playTimeText } from "../playTime";
 import { skylanderElement, skylanderPicture } from "../skylanders";
 import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
 import { icon } from "./icons";
+import { locale, said, t } from "../language";
 
 /// A Skylander's upgrades as a page of their own, as the game's upgrade menu
 /// has them: what every one can buy on top, the Wow Pow and the Soul Gem to
@@ -28,11 +29,11 @@ const about = new WeakMap<HTMLElement, SkylanderUpgrade>();
 /// The one the page opens on.
 const FIRST = ".every .up-one";
 
-const KINDS = { soul_gem: "Soul Gem", wow_pow: "Wow Pow" };
+const KINDS = { soul_gem: t("Soul Gem"), wow_pow: "Wow Pow" };
 
 /// A Sensei's goes by a name of its own.
 function powName(figure: UsedSkylander): string {
-  return figure.class?.endsWith("sensei") ? "Sky-Chi" : KINDS.wow_pow;
+  return figure.class?.endsWith("sensei") ? t("Sky-Chi") : KINDS.wow_pow;
 }
 
 /// The upgrades by number, from what the figure's own file says.
@@ -50,11 +51,11 @@ function numbered(figure: UsedSkylander): SkylanderUpgrades {
     bought,
   });
   const on = (side: Side) =>
-    chosen.map((has, at) => one("path", `Upgrade ${at + 1}`, path === side ? has : path !== null && other[at] === true, at + 1, side));
+    chosen.map((has, at) => one("path", t("Upgrade {n}", { n: at + 1 }), path === side ? has : path !== null && other[at] === true, at + 1, side));
   return {
-    paths: ["Left path", "Right path"].map((name) => ({ name, description: "" })),
+    paths: [t("Left path"), t("Right path")].map((name) => ({ name, description: "" })),
     upgrades: [
-      ...basic.map((has, at) => one("basic", `Upgrade ${at + 1}`, has, at + 1)),
+      ...basic.map((has, at) => one("basic", t("Upgrade {n}", { n: at + 1 }), has, at + 1)),
       ...on("left"),
       ...on("right"),
       one("soul_gem", KINDS.soul_gem, gem),
@@ -66,7 +67,7 @@ function numbered(figure: UsedSkylander): SkylanderUpgrades {
 }
 
 function gold(price: number): string {
-  return `${price.toLocaleString()} gold`;
+  return t("{gold} gold", { gold: price.toLocaleString(locale) });
 }
 
 /// A text with the pad's buttons as keys, by what they do: which button is
@@ -75,7 +76,7 @@ function worded(text: string): (Node | string)[] {
   return text.split(/(\{(?:attack[123]|jump)\}|\n)/).map((part) => {
     if (part === "\n") return node("br", "");
     const button = /^\{(?:attack(\d)|jump)\}$/.exec(part);
-    return button ? node("kbd", "up-key", button[1] ? `Attack ${button[1]}` : "Jump") : part;
+    return button ? node("kbd", "up-key", button[1] ? t("Attack {n}", { n: button[1] }) : t("Jump")) : part;
   });
 }
 
@@ -104,7 +105,7 @@ function card(one: SkylanderUpgrade, nav: boolean): HTMLButtonElement {
   mark.innerHTML = icon(one.bought ? "check" : "lock");
   spot.append(mark);
   const name = one.kind === "wow_pow" ? powOwnName(one.name) : one.name;
-  const state = one.bought ? "Bought" : one.price === null ? "Not bought" : gold(one.price);
+  const state = one.bought ? t("Bought") : one.price === null ? t("Not bought") : gold(one.price);
   made.append(spot, node("b", "", name), node("small", "", state));
   about.set(made, one);
   return made;
@@ -119,11 +120,11 @@ export function upgradeLanded(el: HTMLElement): void {
   if (!one || !page) return;
   page.querySelector(".up-one.shown")?.classList.remove("shown");
   el.classList.add("shown");
-  const kind = one.kind === "basic" ? "Basic upgrade" : el.closest(".up-group")!.querySelector("h2")!.textContent!;
+  const kind = one.kind === "basic" ? t("Basic upgrade") : el.closest(".up-group")!.querySelector("h2")!.textContent!;
   const head = node("p", "up-say-h");
   head.append(node("b", "", one.name));
   if (kind !== one.name) head.append(node("span", "", kind));
-  head.append(node("span", one.bought ? "on" : "", one.bought ? "Bought" : one.price === null ? "Not bought" : `Not bought, ${gold(one.price)}`));
+  head.append(node("span", one.bought ? "on" : "", one.bought ? t("Bought") : one.price === null ? t("Not bought") : t("Not bought, {gold}", { gold: gold(one.price) })));
   const text = node("p", "");
   text.append(...worded(one.description));
   page.querySelector(".up-say")!.replaceChildren(head, ...(one.description ? [text] : []));
@@ -142,13 +143,19 @@ function offer({ title_id: id, title, again: older }: NonNullable<SkylanderUpgra
     const read = figureRead(id);
     if (read.got !== null && was === null) return again();
     was = read.got;
-    const label = older ? "Get pictures again" : "Get pictures";
-    button.textContent = read.running ? "Stop" : copyOffered(read) ? "Make a copy" : label;
+    const label = older ? t("Get pictures again") : t("Get pictures");
+    button.textContent = read.running ? t("Stop") : copyOffered(read) ? t("Make a copy") : label;
     words.textContent = read.running
-      ? `${read.step === "copy" ? "Making a temporary copy of the game…" : "Reading the pictures from your game…"} ${read.percent}%`
+      ? read.step === "copy"
+        ? t("Making a temporary copy of the game… {percent}%", { percent: read.percent })
+        : t("Reading the pictures from your game… {percent}%", { percent: read.percent })
       : read.copy
-        ? `The pictures can't be read from the game as it's stored. A temporary copy needs ${gigabytes(read.copy.need)} for a few minutes, and ${gigabytes(read.copy.free)} is free.`
-        : read.said || `Get the pictures from ${title}${older ? " again" : ""} to see what these upgrades are.`;
+        ? t("The pictures can't be read from the game as it's stored. A temporary copy needs {need} for a few minutes, and {free} is free.", { need: gigabytes(read.copy.need), free: gigabytes(read.copy.free) })
+        : read.said
+          ? said(read.said)
+          : older
+            ? t("Get the pictures from {title} again to see what these upgrades are.", { title })
+            : t("Get the pictures from {title} to see what these upgrades are.", { title });
   });
   button.onclick = () => void (figureRead(id).running ? stopFigurePictures() : readFigures(id));
   return line;
@@ -182,7 +189,7 @@ export async function findUpgrades(figure: UsedSkylander): Promise<Found | null>
 /// their names have been read from a game, to find and draw them anew.
 export function upgradesPage({ figure, known }: Found, again: () => void, nav = false): HTMLElement {
   const page = node("section", "up");
-  page.setAttribute("aria-label", `${figure.name}'s upgrades`);
+  page.setAttribute("aria-label", t("{name}'s upgrades", { name: figure.name }));
   const of = (kind: SkylanderUpgrade["kind"], side: Side | null = null) => known.upgrades.filter((one) => one.kind === kind && one.path === side);
   const { path } = figure;
 
@@ -191,14 +198,14 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   const head = node("header", "up-head");
   const words = node("div", "up-title");
   const line = skylanderElement(figure);
-  if (figure.half && !figure.name.toLowerCase().includes(figure.half)) line.append(node("span", "up-half", figure.half === "top" ? "Top half" : "Bottom half"));
+  if (figure.half && !figure.name.toLowerCase().includes(figure.half)) line.append(node("span", "up-half", figure.half === "top" ? t("Top half") : t("Bottom half")));
   words.append(node("h1", "", figure.name), line);
   const facts = node("dl", "up-facts");
   for (const [label, value] of [
-    ["Level", figure.level?.toString()],
-    ["Gold", figure.gold?.toLocaleString()],
-    ["Played", figure.seconds === null ? undefined : playTimeText(figure.seconds)],
-    ["Upgrades", `${its.filter((one) => one.bought).length} of ${its.length}`],
+    [t("Level"), figure.level?.toString()],
+    [t("Gold"), figure.gold?.toLocaleString(locale)],
+    [t("Played"), figure.seconds === null ? undefined : playTimeText(figure.seconds)],
+    [t("Upgrades"), t("{n} of {all}", { n: its.filter((one) => one.bought).length, all: its.length })],
   ]) {
     if (!value) continue;
     const fact = node("div", "");
@@ -219,7 +226,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   const top = node("div", "up-top");
   // An empty place keeps the rest in the middle.
   const side = (kind: "wow_pow" | "soul_gem") => (of(kind).length > 0 ? group("", kind === "wow_pow" ? powName(figure) : KINDS[kind], of(kind)) : node("div", ""));
-  top.append(side("wow_pow"), group("every", "Basic upgrades", of("basic")), side("soul_gem"));
+  top.append(side("wow_pow"), group("every", t("Basic upgrades"), of("basic")), side("soul_gem"));
 
   const fork = node("div", "up-fork");
   const ways = node("div", "up-ways");
@@ -229,7 +236,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
     const all = of("path", which);
     const has = all.filter((one) => one.bought).length;
     const box = group(`up-way-card ${which}${chosen ? " on" : ""}`, known.paths[at].name, all);
-    const state = [chosen ? "Chosen path" : path ? "Not chosen" : "Not chosen yet", chosen || has > 0 ? `${has} of ${all.length}` : ""];
+    const state = [chosen ? t("Chosen path") : path ? t("Not chosen") : t("Not chosen yet"), chosen || has > 0 ? `${has} of ${all.length}` : ""];
     box.querySelector("h2")!.after(node("span", "up-chosen", state.filter(Boolean).join(", ")));
     ways.append(box);
   }
@@ -273,7 +280,7 @@ export async function openUpgrades(over: HTMLElement, figure: UsedSkylander): Pr
   const sheet = node("div", "up-over");
   const back = node("button", "up-back");
   back.innerHTML = icon("x");
-  back.setAttribute("aria-label", "Close the upgrades");
+  back.setAttribute("aria-label", t("Close the upgrades"));
 
   const draw = (next: Found) => {
     sheet.replaceChildren(

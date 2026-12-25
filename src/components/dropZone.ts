@@ -3,6 +3,7 @@ import { bringingOver } from "./bringOverSheet";
 import { icon } from "./icons";
 import { importDropped, importing } from "./importSheet";
 import { store } from "../state";
+import { t } from "../language";
 
 /// Files dragged onto the window import the same way the Import button does.
 ///
@@ -15,8 +16,8 @@ export async function watchForDroppedGames(): Promise<void> {
   overlay.innerHTML = `
     <div class="drop-card">
       ${icon("download")}
-      <div class="drop-t">Drop to import</div>
-      <div class="drop-s">A game folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.</div>
+      <div class="drop-t">${t("Drop to import")}</div>
+      <div class="drop-s">${t("A game folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.")}</div>
     </div>
   `;
   document.body.appendChild(overlay);

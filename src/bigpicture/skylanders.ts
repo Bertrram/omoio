@@ -15,6 +15,7 @@ import {
 } from "../skylanders";
 import { upgradesScreen } from "./upgrades";
 import { h, listPage, navButton, row, type Kit, type Screen } from "./kit";
+import { locale, parts, t } from "../language";
 
 /// The Skylanders the player has used, and each one's own page.
 
@@ -54,12 +55,12 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
     draw() {
       const { page, list } = listPage("", "Skylanders");
       if (state === "failed") {
-        list.append(row("sky:none", SKYLANDERS_UNREAD, "Try again", () => void find()));
+        list.append(row("sky:none", SKYLANDERS_UNREAD, t("Try again"), () => void find()));
         return page;
       }
       if (!all) {
         if (!state) void find();
-        list.append(h("div", "bp-quiet", "Reading…"));
+        list.append(h("div", "bp-quiet", t("Reading…")));
         return page;
       }
       if (all.length === 0) {
@@ -77,7 +78,7 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
       tabs.insertAdjacentHTML("beforeend", cap("RB"));
       const head = page.querySelector(".bp-listpage-head")!;
       head.classList.add("bp-library-head");
-      head.append(h("span", "bp-count", count ? `${count.used} of the ${count.of} in ${SKYLANDER_GAMES[count.game]} used` : `${all.length} used`), tabs);
+      head.append(h("span", "bp-count", count ? t("{used} of the {count} in {game} used", { used: count.used, count: count.of, game: SKYLANDER_GAMES[count.game] }) : t("{n} used", { n: all.length })), tabs);
 
       const grid = h("div", "bp-figs");
       grid.append(...sortSkylanders(all, sort).map((figure) => tile(kit, figure)));
@@ -90,20 +91,20 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
       const at = SKYLANDER_SORTS.findIndex(([id]) => id === sort);
       show(SKYLANDER_SORTS[(at + step + SKYLANDER_SORTS.length) % SKYLANDER_SORTS.length][0]);
     },
-    tabName: () => (all?.length ? "Sort" : null),
+    tabName: () => (all?.length ? t("Sort") : null),
   };
   return screen;
 }
 
 function opens(className: string, key: string, kit: Kit, figure: UsedSkylander): HTMLButtonElement {
   const made = navButton(`${className} tint-${figure.element ?? "none"}`, key, () => kit.open(skylanderScreen(kit, figure)), "sky");
-  made.dataset.hint = "Open";
+  made.dataset.hint = t("Open");
   return made;
 }
 
 function tile(kit: Kit, figure: UsedSkylander): HTMLElement {
   const made = opens("bp-fig", `sky:${figure.name}`, kit, figure);
-  const far = [figure.level === null ? "" : `Level ${figure.level}`, figure.seconds === null ? "" : playTimeText(figure.seconds)];
+  const far = [figure.level === null ? "" : t("Level {level}", { level: figure.level }), figure.seconds === null ? "" : playTimeText(figure.seconds)];
   made.append(skylanderPicture(figure), h("span", "bp-tile-name", figure.name), h("span", "bp-tile-meta", far.filter(Boolean).join(" · ")));
   return made;
 }
@@ -112,28 +113,29 @@ function tile(kit: Kit, figure: UsedSkylander): HTMLElement {
 function hero(kit: Kit, figure: UsedSkylander): HTMLElement {
   const made = opens("bp-fig-hero", "sky:most", kit, figure);
   const words = h("span", "bp-fig-hero-words");
-  words.append(h("span", "bp-fig-label", "Most played"), h("span", "bp-spot-title", figure.nickname ?? figure.name), skylanderElement(figure), stats(figure));
+  words.append(h("span", "bp-fig-label", t("Most played")), h("span", "bp-spot-title", figure.nickname ?? figure.name), skylanderElement(figure), stats(figure));
   made.append(words, skylanderPicture(figure));
   return made;
 }
 
 function stats(figure: UsedSkylander): HTMLElement {
   const made = h("span", "bp-fig-stats");
-  for (const [before, value, after] of [
-    ["", figure.seconds === null ? null : playTimeText(figure.seconds), "played"],
-    ["Level", figure.level?.toString(), ""],
-    ["", figure.gold?.toLocaleString(), "gold"],
+  const bold = (value: string | number) => h("b", "", String(value));
+  for (const pieces of <((string | Node)[] | false | null | 0)[]>[
+    figure.seconds !== null && parts("{time} played", { time: bold(playTimeText(figure.seconds)) }),
+    figure.level && parts("Level {level}", { level: bold(figure.level) }),
+    figure.gold && parts("{gold} gold", { gold: bold(figure.gold.toLocaleString(locale)) }),
   ]) {
-    if (!value) continue;
+    if (!pieces) continue;
     const one = h("span");
-    one.append(before!, h("b", "", value), after!);
+    one.append(...pieces.map((piece) => (typeof piece === "string" ? piece.trim() : piece)));
     made.append(one);
   }
   return made;
 }
 
 function skylanderScreen(kit: Kit, figure: UsedSkylander): Screen {
-  const facts = skylanderFacts(figure).filter(([label]) => !["Level", "Gold", "Time played"].includes(label));
+  const facts = skylanderFacts(figure).filter(([label]) => ![t("Level"), t("Gold"), t("Time played")].includes(label));
   const path = upgradePath(figure);
   return {
     section: "home",
@@ -146,8 +148,8 @@ function skylanderScreen(kit: Kit, figure: UsedSkylander): Screen {
       if (note) side.append(h("p", "bp-list-note", note));
       if (path) {
         const open = navButton("bp-btn", "upgrades", () => kit.open(upgradesScreen(kit, figure)));
-        open.textContent = "Show upgrades";
-        open.dataset.hint = "Open";
+        open.textContent = t("Show upgrades");
+        open.dataset.hint = t("Open");
         side.append(path, open);
       }
       const list = h("div", "bp-list");

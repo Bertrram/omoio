@@ -17,6 +17,7 @@ import {
   type InstallProgress,
 } from "../api";
 import { store } from "../state";
+import { t } from "../language";
 
 /// Dolphin runs both of its consoles from one install.
 const dolphin = { install: installDolphin, progress: onDolphinInstallProgress, cancel: cancelDolphinInstall, runtime: true };
@@ -41,12 +42,12 @@ export const INSTALL: Record<
 };
 
 export const STAGE: Record<InstallProgress["stage"], string> = {
-  checking: "Starting",
-  runtime: "Installing Microsoft's Visual C++ runtime",
-  downloading: "Downloading",
-  verifying: "Checking the download",
-  extracting: "Unpacking",
-  done: "Done",
+  checking: t("Starting"),
+  runtime: t("Installing Microsoft's Visual C++ runtime"),
+  downloading: t("Downloading"),
+  verifying: t("Checking the download"),
+  extracting: t("Unpacking"),
+  done: t("Done"),
 };
 
 /// How far a download has come, in percent, or null where nobody knows.
@@ -63,11 +64,11 @@ export function isReason(err: unknown): err is string {
 
 /// The emulators Omoio installs, by the console each is known by, and what
 /// they are for.
-export const EMULATORS: { console: Console; games: string }[] = [
-  { console: "ps3", games: "PS3 games" },
-  { console: "wiiu", games: "Wii U games" },
-  { console: "wii", games: "Wii and GameCube games" },
-  { console: "n3ds", games: "Nintendo 3DS games" },
+export const EMULATORS: { console: Console; games: string; needIt: string }[] = [
+  { console: "ps3", games: t("PS3 games"), needIt: t("Your PS3 games need it.") },
+  { console: "wiiu", games: t("Wii U games"), needIt: t("Your Wii U games need it.") },
+  { console: "wii", games: t("Wii and GameCube games"), needIt: t("Your Wii and GameCube games need it.") },
+  { console: "n3ds", games: t("Nintendo 3DS games"), needIt: t("Your Nintendo 3DS games need it.") },
 ];
 
 /// Cemu can also change to the other of its two builds, which is an install
@@ -122,11 +123,11 @@ export async function installEmulator(kind: Console, job: Job = "install", insta
     said =
       err === "cancelled"
         ? had
-          ? `Stopped. ${EMULATOR_OF[kind]} stays as it was.`
-          : "Stopped. Nothing was installed."
+          ? t("Stopped. {emulator} stays as it was.", { emulator: EMULATOR_OF[kind] })
+          : t("Stopped. Nothing was installed.")
         : isReason(err)
           ? err
-          : `Couldn't install ${EMULATOR_OF[kind]}. Restart Omoio and try again.`;
+          : t("Couldn't install {emulator}. Restart Omoio and try again.", { emulator: EMULATOR_OF[kind] });
   } finally {
     unlisten();
     changed(kind, { running: false, job, stage: "", percent: null, said });
@@ -149,7 +150,7 @@ export function installer(
     <div class="install-bar">
       <div class="progress-label"><span class="stage"></span><span class="pct"></span></div>
       <div class="progress"><div class="progress-fill"></div></div>
-      <button class="link-btn">Stop</button>
+      <button class="link-btn">${t("Stop")}</button>
     </div>
     <div class="install-said" role="status"></div>
   `;
@@ -162,7 +163,7 @@ export function installer(
     stop.focus();
   };
   stop.onclick = () => void INSTALL[kind].cancel();
-  stop.setAttribute("aria-label", `Stop getting ${EMULATOR_OF[kind]}`);
+  stop.setAttribute("aria-label", t("Stop getting {emulator}", { emulator: EMULATOR_OF[kind] }));
 
   let seen = false;
   const refresh = () => {
@@ -175,11 +176,11 @@ export function installer(
     start.disabled = isInstalling(kind);
     start.classList.toggle("gone", running);
     bar.classList.toggle("gone", !running);
-    start.textContent = install?.said ? "Try again" : label;
+    start.textContent = install?.said ? t("Try again") : label;
     box.querySelector(".install-said")!.textContent = install?.said ?? "";
     box.querySelector(".stage")!.textContent = install?.stage ?? "";
     const percent = install?.percent ?? null;
-    box.querySelector(".pct")!.textContent = percent === null ? "" : `${percent}%`;
+    box.querySelector(".pct")!.textContent = percent === null ? "" : t("{percent}%", { percent });
     fill.classList.toggle("indeterminate", percent === null);
     fill.style.width = percent === null ? "" : `${percent}%`;
   };

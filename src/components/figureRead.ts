@@ -1,5 +1,6 @@
 import { figurePictures, getFigurePictures, onFigurePictures, type Game } from "../api";
 import { store } from "../state";
+import { t } from "../language";
 
 /// How far reading a game's figure pictures has come, or how the last read
 /// ended. Kept here rather than with a button, since a read goes on while
@@ -30,7 +31,7 @@ export function copyOffered({ copy }: FigureRead): boolean {
 }
 
 export function gigabytes(bytes: number): string {
-  return `${Math.ceil(bytes / 2 ** 30)} GB`;
+  return t("{ceil} GB", { ceil: Math.ceil(bytes / 2 ** 30) });
 }
 
 /// Draws `el` now and at every step of a read, for as long as it is on the
@@ -104,7 +105,7 @@ export async function readFigures(titleId: string): Promise<void> {
     const got = await getFigurePictures(titleId, copy);
     change("pictures" in got ? { got: got.pictures } : { copy: got.copy });
   } catch (err) {
-    change({ said: typeof err === "string" ? err : "Couldn't read the pictures. Try again." });
+    change({ said: typeof err === "string" ? err : t("Couldn't read the pictures. Try again.") });
   } finally {
     void unlisten.then((stop) => stop());
   }

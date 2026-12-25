@@ -5,6 +5,7 @@ import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { does, elementLine, face, frame, getFaces, here, host, still, turnTo, type Page } from "./host";
 import { afterUndo, selectMember } from "./run";
+import { saidAs, t } from "../language";
 
 /// A pack of three: the cards come up face down with large numbers on them,
 /// so a friend across the room can say which, and turn over one by one.
@@ -17,7 +18,7 @@ const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 export function openPack(fresh: boolean) {
   const run = here.run!;
   const { cards } = run.pack!;
-  const parts = frame(`Chapter ${run.chapters} done`, "modes-pack");
+  const parts = frame(t("Chapter {chapters} done", { chapters: run.chapters }), "modes-pack");
   const row = node("div", "modes-cards");
   let at = 0;
   let turned = !fresh;
@@ -75,7 +76,7 @@ export function openPack(fresh: boolean) {
       turnTo(null);
       await afterUndo(before);
     } catch (err) {
-      notify(problem(err, "That didn't work. Try again."));
+      notify(problem(err, t("That didn't work. Try again.")));
     }
   }
 
@@ -84,13 +85,13 @@ export function openPack(fresh: boolean) {
     try {
       await does({ pick: { id: card.id } });
     } catch (err) {
-      return notify(problem(err, "That didn't work. Try again."));
+      return notify(problem(err, t("That didn't work. Try again.")));
     }
     if (here.run?.pack) {
       at = cards.findIndex((each) => !here.run!.pack!.picked.includes(each.id));
       return page.refresh();
     }
-    notify({ kind: "done", title: `${card.name} is in`, detail: here.run?.count });
+    notify({ kind: "done", title: t("{name} is in", { name: card.name }), detail: saidAs(here.run?.count ?? "", "run") });
     selectMember(card.id);
     turnTo(null);
   }
@@ -99,14 +100,14 @@ export function openPack(fresh: boolean) {
     element: parts.element,
     refresh() {
       const pack = here.run?.pack;
-      const who = run.setup.players !== "one" ? `Player ${(pack?.seat ?? 0) + 1} picks one` : run.picks === "friend" ? "A friend picks one" : "Pick one";
+      const who = run.setup.players !== "one" ? t("Player {n} picks one", { n: (pack?.seat ?? 0) + 1 }) : run.picks === "friend" ? t("A friend picks one") : t("Pick one");
       parts.beside.textContent = turned ? who : "";
       tiles.forEach((tile, index) => {
         tile.classList.toggle("sel", turned && index === at);
         tile.classList.toggle("gone", Boolean(pack?.picked.includes(cards[index].id)));
       });
-      const undoes = here.run?.undo === "pick" ? "Undo pick" : "Undo chapter";
-      parts.hints(turned ? [["South", `Pick ${cards[at]?.name ?? ""}`], ["North", undoes], ["East", "See the team"]] : []);
+      const undoes = here.run?.undo === "pick" ? t("Undo pick") : t("Undo chapter");
+      parts.hints(turned ? [["South", cards[at] ? t("Pick {name}", { name: cards[at].name }) : t("Pick one")], ["North", undoes], ["East", t("See the team")]] : []);
     },
     press(input) {
       if (input === "East") return turnTo(null);
