@@ -12,7 +12,7 @@ use crate::core::dimensions::is_dimensions;
 use crate::core::figures::menu_untried;
 use crate::core::infinity::InfinityGame;
 use crate::core::problems::{self, Problem};
-use crate::core::toys::{has_menu, Toy};
+use crate::core::toys::{has_menu, menu_elsewhere, Toy};
 use serde::Serialize;
 
 #[derive(Debug)]
@@ -35,7 +35,7 @@ pub const PICKS: [Pick; 8] = [
         name: "Skylanders Spyro's Adventure",
         console: Console::Wii,
         tried: true,
-        why: "It doesn't have the PS3 version's freeze, and the portal menu works in it.",
+        why: "The portal menu works in it, and the PS3 version can freeze.",
         source: "The PS3's freeze in problems.rs. A player who had it moved to the Wii version, which ran \
                  much better (support ticket, 2026). Others don't say so, which is why the reason is the \
                  freeze and not how it runs: on Discord, one found the Wii version worse, with lag, lines \
@@ -180,7 +180,8 @@ pub fn advice(console: Console, title_id: &str, title: &str) -> Option<Advice> {
 /// The same for a game in the library, where somebody with a good version
 /// has nothing to be told, and somebody with an untested one isn't sent to a
 /// version with a known fault. Playing on a portal of your own, only the
-/// fault is left: the advice is about Omoio's menu too.
+/// fault is left: the advice is about Omoio's menu too. Where the menu works
+/// in one other version, its own line right above names that one.
 pub fn of_owned(console: Console, title_id: &str, title: &str, own_portal: bool) -> Option<Advice> {
     let mut advice = advice(console, title_id, title)?;
     let pick = PICKS.iter().find(|pick| pick.is(console, title_id, title))?;
@@ -188,7 +189,8 @@ pub fn of_owned(console: Console, title_id: &str, title: &str, own_portal: bool)
     let good = has_menu(pick.toy, console, title_id, title)
         && advice.problem.is_empty()
         && (!untried || pick.problem().is_some());
-    if advice.pick || own_portal || good {
+    let named = menu_elsewhere(pick.toy, console, title_id, title) == [pick.console];
+    if advice.pick || own_portal || good || named {
         advice.says.clear();
     }
     (!advice.says.is_empty() || !advice.problem.is_empty()).then_some(advice)
@@ -287,7 +289,7 @@ mod tests {
         assert_eq!(spyro.problem, "In RPCS3 the picture can freeze at random while the sound plays on.");
         assert_eq!(
             spyro.says,
-            "Omoio recommends the Wii version. It doesn't have the PS3 version's freeze, and the portal menu works in it."
+            "Omoio recommends the Wii version. The portal menu works in it, and the PS3 version can freeze."
         );
         assert_eq!(known(Ps3, "Skylanders Trap Team").badge, "Wii U recommended");
     }
@@ -346,6 +348,9 @@ mod tests {
         let infinity = owned(Ps3, "Disney Infinity 3.0", false).unwrap();
         assert!(infinity.problem.contains("blocky squares") && infinity.says.is_empty());
         assert!(!owned(Wii, "Skylanders Trap Team", false).unwrap().says.is_empty());
+        // Their menu's line names the one version already.
+        assert_eq!(owned(Ps3, "Skylanders Imaginators", false), None);
+        assert_eq!(owned(WiiU, "LEGO Dimensions", false), None);
 
         let own_portal = owned(Ps3, "Skylanders Spyro's Adventure", true).unwrap();
         assert!(!own_portal.problem.is_empty() && own_portal.says.is_empty());

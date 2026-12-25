@@ -39,7 +39,7 @@ pub const PROBLEMS: &[Problem] = &[
     Problem {
         console: Console::Ps3,
         title: "Skylanders Giants",
-        says: "The PS3 version can get stuck while it loads or after changing figures.",
+        says: "It can get stuck while it loads or after changing figures.",
         source: "RPCS3 issue 20142, github.com/RPCS3/rpcs3/issues/20142, \"Skylanders Giants Hangs while \
                  Loading\", opened on 22 November 2026 and still open on 25 December: loading a save or \
                  swapping a figure sometimes never ends, while the music plays on. Players say the same \

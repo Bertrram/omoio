@@ -263,7 +263,7 @@ pub fn page_note(console: Console, title_id: &str, title: &str) -> Option<String
 /// That the toy's menu doesn't work in this game, and where it does.
 fn not_here(toy: Toy, console: Console, title_id: &str, title: &str) -> String {
     let menu = if toy == Toy::ToyPad { "The Toy Pad menu" } else { "The base menu" };
-    let elsewhere = elsewhere(toy, console, title_id, title);
+    let elsewhere = menu_elsewhere(toy, console, title_id, title);
     if elsewhere.is_empty() {
         format!("{menu} doesn't work in this game yet.")
     } else {
@@ -274,7 +274,7 @@ fn not_here(toy: Toy, console: Console, title_id: &str, title: &str) -> String {
 /// The other consoles whose version of the game has the menu, for a game
 /// whose own version doesn't. None where its version has it, and the
 /// emulator is what can't fill the toy.
-fn elsewhere(toy: Toy, console: Console, title_id: &str, title: &str) -> Vec<Console> {
+pub fn menu_elsewhere(toy: Toy, console: Console, title_id: &str, title: &str) -> Vec<Console> {
     if has_menu(toy, console, title_id, title) {
         return Vec::new();
     }
@@ -286,7 +286,7 @@ fn elsewhere(toy: Toy, console: Console, title_id: &str, title: &str) -> Vec<Con
             Console::ALL.into_iter().filter(|&other| INFINITY_MENU.contains(&(other, game))).collect()
         }
         Toy::ToyPad => Console::ALL.into_iter().filter(|other| TOYPAD_MENU.contains(other)).collect(),
-        Toy::Skylanders => Vec::new(),
+        Toy::Skylanders => figures::portal_menu_elsewhere(console, title).unwrap_or_default(),
     }
 }
 
