@@ -45,7 +45,7 @@ pub struct Lighter {
 }
 
 /// Everything the settings sheet needs for one game.
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct GameSettings {
     /// The emulator's name, for "Cemu default" and the like.
     pub emulator: String,

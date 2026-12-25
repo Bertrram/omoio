@@ -1724,7 +1724,11 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<crate::core::game_settings::GameSettings, String> {
-        let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
+        let Some(title_id) = title_id_for(app, game) else {
+            // None yet, as RPCS3 before its first start. Omoio's own choice
+            // of portal goes in beside them all the same.
+            return Ok(crate::core::game_settings::GameSettings { emulator: "Cemu".to_string(), ..Default::default() });
+        };
         let mut options = game_profile::options();
         // Nobody else can have the GamePad where it is the only controller.
         let one_player = gamepad_only(app, game);
@@ -1763,7 +1767,9 @@ impl super::EmulatorBackend for Cemu {
         game: &Game,
         chosen: &crate::core::game_settings::Chosen,
     ) -> Result<(), String> {
-        let title_id = title_id_for(app, game).ok_or(NOT_PLAYED_YET)?;
+        let Some(title_id) = title_id_for(app, game) else {
+            return if chosen.is_empty() { Ok(()) } else { Err(NOT_PLAYED_YET.to_string()) };
+        };
         let mut chosen = chosen.clone();
         let aim = chosen
             .remove(MOUSE_AIM)
