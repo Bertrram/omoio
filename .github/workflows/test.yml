@@ -50,3 +50,24 @@ jobs:
       - run: npm run build
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       - run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
+
+  # The Windows 10 family, which lets fewer windows be captured. Only the test
+  # of the game's window as it is when a friend plays along.
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib a_game_that_omoio_owns -- --ignored --nocapture

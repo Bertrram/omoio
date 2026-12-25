@@ -1178,6 +1178,27 @@ mod tests {
         assert_eq!(kept.views(), [View::Sent, View::Hidden, View::Sent, View::Ended(Trouble::GameClosed)]);
     }
 
+    /// Omoio owns the game's window (`overlay::attach`), and Windows offers no
+    /// owned window for capture. The other scenes here have no owner, so none
+    /// of them showed it.
+    #[test]
+    #[ignore = "opens windows"]
+    fn a_game_that_omoio_owns_is_captured_and_left_as_it_was() {
+        let omoio = Scene::open(LOOK, || 0);
+        let game = Scene::open(Look { framed: false, ..LOOK }, || 0xFFFF_0000);
+        let window = HWND(game.window as *mut _);
+        crate::backends::rpcs3::overlay::attach(game.window, omoio.window);
+        let is = || unsafe { (GetWindowLongPtrW(window, GWL_EXSTYLE), GetWindow(window, GW_OWNER).unwrap().0 as isize) };
+        let before = is();
+        assert_eq!(before.1, omoio.window);
+        let (wake, _woken) = channel();
+        let mut grab = Grab::start(game.window, wake).unwrap();
+        assert_eq!(is(), before);
+        patches_are_right(&seen(&mut grab, 3));
+        // The owner goes with its windows, so the game's goes first.
+        drop((grab, game));
+    }
+
     /// A minimised window is a title bar to Windows, and drawing that brings
     /// pictures of it.
     #[test]
