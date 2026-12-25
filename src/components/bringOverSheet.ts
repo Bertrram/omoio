@@ -33,7 +33,7 @@ export const KEYS_ARE_FOR =
   "For Wii U disc images from discs you own. Omoio doesn't supply keys or say where to find them, and pirated or unlicensed games don't belong here. Keeping your copies legal is up to you.";
 
 /// The emulators things can be brought over from.
-export const BRINGABLE: Console[] = ["ps3", "wii", "wiiu"];
+export const BRINGABLE: Console[] = ["ps3", "wii", "wiiu", "n3ds"];
 
 /// What bringing over is, by which of `kinds` were found.
 export function aboutOld(found: OldEmulator[], kinds = BRINGABLE): string {
@@ -294,8 +294,10 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
       box.append(head);
 
       if (!card.installed) {
-        const need = row(`Install ${card.name} in Omoio first, then your things can be copied to it.`);
-        need.right.append(installer(card.console, `Install ${card.name}`));
+        // Citra's things go to Azahar.
+        const ours = EMULATOR_OF[card.console];
+        const need = row(`Install ${ours} in Omoio first, then your things can be copied to it.`);
+        need.right.append(installer(card.console, `Install ${ours}`));
         box.append(need.row);
         return box;
       }
@@ -330,6 +332,22 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         );
       }
 
+      if (card.portal) box.append(figuresRow(card));
+      box.append(...card.problems.map((problem) => el("note", problem)));
+      if (card.refused.length > 0) {
+        const title = plural(card.refused.length, "1 game can't be added", "{n} games can't be added");
+        box.append(opened(title, () => card.refused.map(([name, why]) => row(name, why).row)));
+      }
+      if (card.left.length > 0) {
+        box.append(row(`Stays in your old ${card.name}`).row, ...card.left.map((one) => el("note plain", one)));
+      }
+      if (card.stays.length > 0) {
+        box.append(opened(`What else stays in ${card.name}`, () => card.stays.map((stay) => el("", stay, "p"))));
+      }
+      return box;
+    }
+
+    function figuresRow(card: OldCard): HTMLElement {
       const ask = row(
         "Figures",
         card.no_figures
@@ -346,18 +364,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
           await look();
         })
       );
-      box.append(ask.row, ...card.problems.map((problem) => el("note", problem)));
-      if (card.refused.length > 0) {
-        const title = plural(card.refused.length, "1 game can't be added", "{n} games can't be added");
-        box.append(opened(title, () => card.refused.map(([name, why]) => row(name, why).row)));
-      }
-      if (card.left.length > 0) {
-        box.append(row(`Stays in your old ${card.name}`).row, ...card.left.map((one) => el("note plain", one)));
-      }
-      if (card.stays.length > 0) {
-        box.append(opened(`What else stays in ${card.name}`, () => card.stays.map((stay) => el("", stay, "p"))));
-      }
-      return box;
+      return ask.row;
     }
 
     /// A line that opens, and draws what is in it only then.

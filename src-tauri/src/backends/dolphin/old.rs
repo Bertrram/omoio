@@ -66,7 +66,7 @@ pub fn copies(app: &AppHandle) -> Vec<OldCopy> {
 
 /// A folder with Dolphin in it, or its user folder.
 pub fn picked(folder: &Path, pc: &Pc) -> Option<Result<OldCopy, String>> {
-    let copy = |data: PathBuf, program: Option<PathBuf>| OldCopy { console: Console::Wii, data, program, exe: EXE, user: None };
+    let copy = |data: PathBuf, program: Option<PathBuf>| OldCopy { console: Console::Wii, name: "Dolphin", data, program, exes: &[EXE], user: None };
     if is_user(folder) {
         let beside = folder.parent().map(|parent| parent.join(EXE)).filter(|program| program.is_file());
         return Some(Ok(copy(folder.to_path_buf(), beside)));

@@ -18,9 +18,10 @@ const SAVE: &str = "save";
 const DATA: &str = "data";
 const EXTRA_DATA: &str = "extra data";
 
-fn card(user: &Path) -> PathBuf {
+/// The console's part of the SD card in `sdmc`.
+pub(super) fn card(sdmc: &Path) -> PathBuf {
     let zeros = "0".repeat(32);
-    user.join("sdmc").join("Nintendo 3DS").join(&zeros).join(&zeros)
+    sdmc.join("Nintendo 3DS").join(&zeros).join(&zeros)
 }
 
 /// The title id's two halves, as the card's folders are named.
@@ -41,7 +42,7 @@ fn extra_data(game: &Path) -> Option<u64> {
     ctr::read(&mut std::fs::File::open(game).ok()?).ok()?.extra_data
 }
 
-fn has_files(dir: &Path) -> bool {
+pub(super) fn has_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
         let path = entry.path();
         path.is_file() || (path.is_dir() && has_files(&path))
@@ -49,14 +50,19 @@ fn has_files(dir: &Path) -> bool {
 }
 
 pub fn folders(user: &Path, library_id: &str, game: &Path) -> Vec<SaveFolder> {
+    folders_on(&card(&user.join("sdmc")), library_id, game)
+}
+
+/// The same on any `card`.
+pub(super) fn folders_on(card: &Path, library_id: &str, game: &Path) -> Vec<SaveFolder> {
     let kept = |kept_as: &str, path: Option<PathBuf>, inside: Option<String>| {
         let path = path?;
         let saves = path.join(inside?);
         has_files(&saves).then(|| SaveFolder { kept_as: kept_as.to_string(), path, saves: vec![saves] })
     };
     [
-        kept(SAVE, folder(user, library_id, game, SAVE), Some(DATA.to_string())),
-        kept(EXTRA_DATA, folder(user, library_id, game, EXTRA_DATA), extra_data(game).map(|id| halves(id).1)),
+        kept(SAVE, folder_on(card, library_id, game, SAVE), Some(DATA.to_string())),
+        kept(EXTRA_DATA, folder_on(card, library_id, game, EXTRA_DATA), extra_data(game).map(|id| halves(id).1)),
     ]
     .into_iter()
     .flatten()
@@ -66,12 +72,16 @@ pub fn folders(user: &Path, library_id: &str, game: &Path) -> Vec<SaveFolder> {
 /// The folder a backup's part goes back into. The extra data's number is
 /// read from the game, so its folder is known only while the game is there.
 pub fn folder(user: &Path, library_id: &str, game: &Path, kept_as: &str) -> Option<PathBuf> {
+    folder_on(&card(&user.join("sdmc")), library_id, game, kept_as)
+}
+
+fn folder_on(card: &Path, library_id: &str, game: &Path, kept_as: &str) -> Option<PathBuf> {
     match kept_as {
         SAVE => {
             let (upper, lower) = halves(title_id(library_id)?);
-            Some(card(user).join("title").join(upper).join(lower))
+            Some(card.join("title").join(upper).join(lower))
         }
-        EXTRA_DATA => Some(card(user).join("extdata").join(halves(extra_data(game)?).0)),
+        EXTRA_DATA => Some(card.join("extdata").join(halves(extra_data(game)?).0)),
         _ => None,
     }
 }

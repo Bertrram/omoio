@@ -41,7 +41,8 @@ fn holds_data(dir: &Path) -> bool {
 pub fn picked(folder: &Path, appdata: Option<&Path>) -> Option<Result<OldCopy, String>> {
     let program = folder.join(EXE);
     let copy = |data: PathBuf, program: PathBuf| {
-        Ok(OldCopy { console: Console::WiiU, data, program: Some(program).filter(|file| file.is_file()), exe: EXE, user: None })
+        let program = Some(program).filter(|file| file.is_file());
+        Ok(OldCopy { console: Console::WiiU, name: "Cemu", data, program, exes: &[EXE], user: None })
     };
     let portable = folder.join("portable");
     if program.is_file() && portable.is_dir() {

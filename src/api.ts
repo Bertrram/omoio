@@ -876,6 +876,8 @@ export interface OldCard extends OldEmulator {
   saves: OldRow[];
   trophies: OldRow[];
   figures: OldRow[];
+  /// Whether figures are played with in this emulator at all.
+  portal: boolean;
   /// Whether the emulator remembers where figures are.
   knows_figures: boolean;
   /// The folder picked last for them has none.

@@ -47,7 +47,9 @@ impl App {
     /// Saves are found by the game's id alone, whether it is in the library
     /// or not.
     fn emulator(saves: &OldSaves) -> Option<(&'static dyn EmulatorBackend, Game)> {
-        Some((for_console(saves.console)?, Game::not_set_up(saves.console, saves.id.clone(), String::new())))
+        let mut game = Game::not_set_up(saves.console, saves.id.clone(), String::new());
+        game.path = saves.game.clone().unwrap_or_default();
+        Some((for_console(saves.console)?, game))
     }
 }
 
@@ -307,6 +309,8 @@ pub struct Card {
     saves: Vec<Row>,
     trophies: Vec<Row>,
     figures: Vec<Row>,
+    /// Whether figures are played with in this emulator at all.
+    portal: bool,
     /// The emulator remembers where figures are, though not every toy's.
     knows_figures: bool,
     /// The folder picked last for them has none.
@@ -379,7 +383,7 @@ fn look(
             }
         };
         // A folder on Dolphin's list can hold other consoles' games too.
-        if for_console(game.console).is_none_or(|backend| backend.name() != card.name) {
+        if for_console(game.console).map(|backend| backend.name()) != for_console(card.console).map(|backend| backend.name()) {
             continue;
         }
         let found = items.iter().filter_map(|item| if let Thing::Game(game, _) = &item.thing { Some(game) } else { None });
@@ -819,7 +823,7 @@ fn bring(
             Thing::Game(..) | Thing::Keys(_) => Ok(()),
         };
         if let Err(why) = done {
-            let name = emulator_name(&copies[item.copy]);
+            let name = copies[item.copy].name;
             if let Some(why) = must_stop(name, &from, omoio, item.bytes) {
                 brought.why = Some(why);
                 break;
@@ -835,17 +839,13 @@ fn bring(
     Ok(brought)
 }
 
-fn emulator_name(copy: &OldCopy) -> &'static str {
-    for_console(copy.console).map_or("", |backend| backend.name())
-}
-
 /// How many of the library's games are in the folders of each old emulator.
 fn games_inside(copies: &[OldCopy], library: &Library) -> Vec<(&'static str, usize)> {
     let mut inside: BTreeMap<&'static str, usize> = BTreeMap::new();
     for copy in copies {
         let folders = [Some(copy.data.as_path()), copy.program.as_deref().and_then(Path::parent)];
         let is_in = |game: &&Game| game.is_set_up() && folders.iter().flatten().any(|folder| is_inside(&game.path, folder));
-        *inside.entry(emulator_name(copy)).or_default() += library.games().iter().filter(is_in).count();
+        *inside.entry(copy.name).or_default() += library.games().iter().filter(is_in).count();
     }
     inside.into_iter().filter(|(_, count)| *count > 0).collect()
 }
@@ -880,7 +880,7 @@ fn note(copies: &mut Vec<OldCopy>, copy: OldCopy) -> usize {
 }
 
 fn shown(at: usize, copy: &OldCopy) -> OldEmulator {
-    OldEmulator { copy: at, name: emulator_name(copy), console: copy.console, folder: copy.data.to_string_lossy().into_owned() }
+    OldEmulator { copy: at, name: copy.name, console: copy.console, folder: copy.data.to_string_lossy().into_owned() }
 }
 
 /// The emulators the player had before, where Windows says they are. Reads
@@ -913,7 +913,7 @@ pub async fn choose_old_emulator(app: AppHandle, path: String) -> Result<OldEmul
             let at = note(&mut old.copies, copy?);
             return Ok(shown(at, &old.copies[at]));
         }
-        Err("This doesn't look like RPCS3, Dolphin or Cemu. Choose the folder the program is in.".to_string())
+        Err("This doesn't look like RPCS3, Dolphin, Cemu or Azahar. Choose the folder the program is in.".to_string())
     })
     .await?
 }
@@ -938,10 +938,14 @@ pub struct Look {
     free: Option<u64>,
 }
 
-/// Whether one of these running programs of the old emulator's name isn't
-/// Omoio's. Any such could be using its data: two Dolphins share a folder
+/// Whether a program of the old emulator's name that isn't Omoio's is
+/// running. Any such could be using its data: two Dolphins share a folder
 /// unless told otherwise.
-fn is_open(running: &[PathBuf], own: &Path) -> bool {
+fn is_open(copy: &OldCopy, own: &Path) -> bool {
+    copy.exes.iter().any(|exe| any_outside(&processes::named(exe), own))
+}
+
+fn any_outside(running: &[PathBuf], own: &Path) -> bool {
     running.iter().any(|program| !is_inside(program, own))
 }
 
@@ -977,8 +981,8 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
             (old.copies.clone(), std::mem::take(&mut old.read))
         };
         let copies: Vec<(usize, OldCopy)> = copies.into_iter().enumerate().filter(|(_, copy)| copy.data.exists()).collect();
-        if let Some((_, copy)) = copies.iter().find(|(_, copy)| is_open(&processes::named(copy.exe), &own)) {
-            return Ok(Look { open: Some(emulator_name(copy)), ..Look::default() });
+        if let Some((_, copy)) = copies.iter().find(|(_, copy)| is_open(copy, &own)) {
+            return Ok(Look { open: Some(copy.name), ..Look::default() });
         }
         let _ = std::fs::remove_dir_all(read_out(&app)?);
         let library = Library::load(&commands::library_path(&app)?);
@@ -991,10 +995,11 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
             copy.user = choice.and_then(|choice| choice.user.clone());
             let mut card = Card {
                 copy: at,
-                name: backend.name(),
+                name: copy.name,
                 console: copy.console,
                 folder: copy.data.to_string_lossy().into_owned(),
                 installed: backend.detect_version(&app).is_some(),
+                portal: backend.features().portal,
                 ..Card::default()
             };
             if !card.installed {
@@ -1055,8 +1060,8 @@ pub async fn bring_over(app: AppHandle, picked: HashSet<usize>, use_theirs: Hash
         let items: Vec<(usize, Item)> = items.into_iter().enumerate().filter(|(id, _)| picked.contains(id)).collect();
         let used: BTreeSet<usize> = items.iter().map(|(_, item)| item.copy).collect();
         let used: Vec<OldCopy> = used.into_iter().map(|at| copies[at].clone()).collect();
-        if let Some(copy) = used.iter().find(|copy| is_open(&processes::named(copy.exe), &own)) {
-            return Ok(Brought { open: Some(emulator_name(copy)), ..Brought::default() });
+        if let Some(copy) = used.iter().find(|copy| is_open(copy, &own)) {
+            return Ok(Brought { open: Some(copy.name), ..Brought::default() });
         }
         for backend in used.iter().filter_map(|copy| for_console(copy.console)) {
             commands::refuse_while_open(&app, backend)?;
@@ -1089,7 +1094,7 @@ pub async fn bring_over(app: AppHandle, picked: HashSet<usize>, use_theirs: Hash
 mod tests {
     use super::*;
     use crate::backends::old_places::tests::Folder;
-    use crate::backends::{cemu, dolphin, rpcs3};
+    use crate::backends::{azahar, cemu, dolphin, rpcs3};
     use crate::core::trophies::tests::tropusr;
 
     /// An Omoio made of folders: `omoio` for its own things and
@@ -1198,6 +1203,7 @@ mod tests {
         match old.console {
             Console::Ps3 => rpcs3::old::look(old, &omoio.join("home"), true),
             Console::WiiU => cemu::old::look(old, &omoio.join("cemu"), &cancel),
+            Console::N3ds => azahar::old::look(old, &[], &cancel),
             _ => dolphin::old::look(old, &omoio.join(READ_OUT), &cancel),
         }
         .unwrap()
@@ -1214,7 +1220,7 @@ mod tests {
         let library = Library::load(&here.0.join("library.json"));
         let mut cards = Vec::new();
         for (copy, old) in copies.iter().enumerate() {
-            let card = Card { copy, name: emulator_name(old), console: old.console, ..Card::default() };
+            let card = Card { copy, name: old.name, console: old.console, ..Card::default() };
             let mut read = |path: &Path, _: bool| Ok((a_game(path), false));
             let holds = held_by(old, &here.0);
             cards.push(
@@ -1649,8 +1655,8 @@ mod tests {
         let at = Folder::new("bring-open");
         let own = at.0.join("Omoio");
         let (ours, other) = (at.file("Omoio/dolphin/Dolphin.exe", b""), at.file("D/Dolphin.exe", b""));
-        assert!(!is_open(&[], &own) && !is_open(&[ours.clone()], &own));
-        assert!(is_open(&[ours, other], &own));
+        assert!(!any_outside(&[], &own) && !any_outside(&[ours.clone()], &own));
+        assert!(any_outside(&[ours, other], &own));
     }
 
     /// `adapt` runs once the copy is made, so it stands in for the old

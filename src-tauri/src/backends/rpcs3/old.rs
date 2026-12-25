@@ -38,7 +38,7 @@ pub fn copies(app: &AppHandle) -> Vec<OldCopy> {
 /// A folder with RPCS3 in it, or the data folder of one.
 pub fn picked(folder: &Path, config_dir: Option<&Path>) -> Option<Result<OldCopy, String>> {
     let program = folder.join(EXE);
-    let copy = |data: PathBuf, program: Option<PathBuf>| OldCopy { console: Console::Ps3, data, program, exe: EXE, user: None };
+    let copy = |data: PathBuf, program: Option<PathBuf>| OldCopy { console: Console::Ps3, name: "RPCS3", data, program, exes: &[EXE], user: None };
     if program.is_file() {
         let data = data_of(folder, config_dir);
         return Some(if holds_data(&data) { Ok(copy(data, Some(program))) } else { Err(NOTHING_YET.to_string()) });

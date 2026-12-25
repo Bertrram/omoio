@@ -782,11 +782,13 @@ pub struct SaveFolder {
 pub struct OldCopy {
     /// Whose backend answers for it.
     pub console: Console,
+    /// What it is called, which isn't always Omoio's: Citra became Azahar.
+    pub name: &'static str,
     pub data: PathBuf,
     /// Its program. Not known when only its data was found.
     pub program: Option<PathBuf>,
-    /// What the program is called, such as "rpcs3.exe".
-    pub exe: &'static str,
+    /// What the program can be called, such as "rpcs3.exe".
+    pub exes: &'static [&'static str],
     /// Whose saves and trophies to bring, for one with several users.
     pub user: Option<String>,
 }
@@ -826,6 +828,9 @@ pub struct OldSaves {
     pub name: Option<String>,
     /// `kept_as` is what Omoio's own emulator keeps them under.
     pub theirs: Vec<SaveFolder>,
+    /// The game's own file, for an emulator that has to read there which
+    /// saves are its.
+    pub game: Option<PathBuf>,
     /// Where in the old copy they are, when a game can have saves in two
     /// places of it.
     pub place: Option<&'static str>,
