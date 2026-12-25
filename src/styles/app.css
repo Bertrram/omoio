@@ -894,6 +894,12 @@ body.bp-on .scrim {
 .import-help .pick {
   padding: var(--s2) var(--s3);
 }
+.import-help + .sheet-p {
+  margin-top: var(--s3);
+}
+.sheet.import .sheet-alt {
+  gap: var(--s4);
+}
 .sheet-h + .notice {
   margin-top: var(--s3);
 }
