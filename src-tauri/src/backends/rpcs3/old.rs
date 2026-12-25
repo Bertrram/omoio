@@ -264,8 +264,8 @@ pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Result<Hold
     let left = [
         old_places::counted(
             installed,
-            "1 game installed in RPCS3. Playing it from there would change your old RPCS3.",
-            "{n} games installed in RPCS3. Playing them from there would change your old RPCS3.",
+            "1 game is installed in RPCS3 itself. Playing it from there would change your old RPCS3.",
+            "{n} games are installed in RPCS3 itself. Playing them from there would change your old RPCS3.",
         ),
         old_places::counted(unknown, "1 save Omoio can't match to a game.", "{n} saves Omoio can't match to a game."),
     ];

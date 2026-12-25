@@ -442,7 +442,7 @@ pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
         .into_iter()
         .map(|(name, serial, switches)| {
             let path = path.clone();
-            let switch_on = move || {
+            let switch_on = move |_: &AppHandle| {
                 change_file(&path, |root| {
                     for (keys, switch) in &switches {
                         *leaf(root, keys) = switch.clone();

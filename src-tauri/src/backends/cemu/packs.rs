@@ -1275,12 +1275,12 @@ pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
     let (found, unknown) = on_elsewhere(&theirs, &packs, &load_kept(app), &ours.unwrap_or_default());
     for (key, rules, choices) in found {
         let Some(title) = rules.title_ids.first().cloned() else { continue };
-        let (app, change) = (app.clone(), PackChange { id: key.to_string(), on: true, choices });
+        let change = PackChange { id: key.to_string(), on: true, choices };
         holds.packs.push(OldPack {
             id: key.to_string(),
             name: rules.name.clone(),
             games: rules.title_ids.clone(),
-            switch_on: Box::new(move || set(&app, Some(&title), &change)),
+            switch_on: Box::new(move |app: &AppHandle| set(app, Some(&title), &change)),
         });
     }
     holds.stays.extend(counted(

@@ -44,6 +44,7 @@ trait Omoio {
     /// Where the copies of the game's saves are kept.
     fn backups(&self, game: &Game) -> Result<PathBuf, String>;
     fn restore(&self, game: &Game, made: u64) -> Result<(), String>;
+    fn switch_on(&self, pack: &OldPack) -> Result<(), String>;
 }
 
 struct App(AppHandle);
@@ -84,6 +85,10 @@ impl Omoio for App {
     fn restore(&self, game: &Game, made: u64) -> Result<(), String> {
         let backend = for_console(game.console).ok_or("No emulator runs this game.")?;
         saves::restore(&self.0, backend, game, made)
+    }
+
+    fn switch_on(&self, pack: &OldPack) -> Result<(), String> {
+        (pack.switch_on)(&self.0)
     }
 }
 
@@ -788,7 +793,7 @@ fn no_room(omoio: &dyn Omoio, items: &[(usize, Item)]) -> Option<String> {
     needs.into_iter().find_map(|(drive, (into, needed))| {
         let free = free_space(&into)?;
         (free < needed + KEPT_FREE).then(|| {
-            let (needed, free) = (size(needed), size(free));
+            let (needed, free) = (size(needed + KEPT_FREE), size(free));
             format!("{needed} needed, {free} free on drive {drive}. Untick something or make room.")
         })
     })
@@ -808,8 +813,9 @@ fn must_stop(name: &str, from: &Path, omoio: &dyn Omoio, bytes: u64) -> Option<S
 
 /// Brings `items` over, each with the number the screen has for it. The old
 /// saves in `use_theirs` are the ones to play on with, and of a game Omoio has
-/// no save for, the one changed last when none is chosen. `may_go` is asked before each
-/// thing is copied. Looks at `cancel` between them, so each is whole.
+/// no save for, the one changed last when none is chosen. `may_go` is asked
+/// before each thing is copied. Looks at `cancel` between them, so each is
+/// whole.
 fn bring(
     omoio: &dyn Omoio,
     copies: &[OldCopy],
@@ -918,7 +924,7 @@ fn bring(
             }
             Thing::Pack(pack) => {
                 from.clone_from(&copies[item.copy].data);
-                (pack.switch_on)().map(|()| {
+                omoio.switch_on(pack).map(|()| {
                     memory.add(&item.key, "on");
                     brought.packs += 1;
                 })
@@ -1266,6 +1272,10 @@ mod tests {
             let folder = |kept_as: &str| Some(place.join(kept_as));
             let note = self.0.join("moving-saves.json");
             saves::restore_in(&note, &self.backups(game)?, made, &now, &folder, &|_, _| false, &|_, _| true)
+        }
+
+        fn switch_on(&self, pack: &OldPack) -> Result<(), String> {
+            std::fs::write(self.0.join("on"), &pack.id).map_err(|why| why.to_string())
         }
     }
 
@@ -1843,7 +1853,6 @@ mod tests {
 
     #[test]
     fn a_pack_is_switched_on_for_a_game_omoio_has_and_not_again_unasked() {
-        static ON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let at = Folder::new("bring-packs");
         let here = Here::new(&at);
         let old = [rpcs3(&at)];
@@ -1853,10 +1862,7 @@ mod tests {
                 id: id.to_string(),
                 name: "60 FPS".to_string(),
                 games: vec![game.to_string()],
-                switch_on: Box::new(|| {
-                    ON.fetch_add(1, Ordering::Relaxed);
-                    Ok(())
-                }),
+                switch_on: Box::new(|_: &AppHandle| Ok(())),
             };
             let holds = Holds { packs: vec![pack("one", GAME), pack("another", "BLUS30968")], ..Holds::default() };
             let card = Card { name: "RPCS3", console: Console::Ps3, ..Card::default() };
@@ -1871,7 +1877,8 @@ mod tests {
         let items = items.into_iter().enumerate().collect();
         let nobody = HashSet::new();
         let brought = bring(&here, &old, items, &nobody, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
-        assert_eq!((brought.packs, ON.load(Ordering::Relaxed)), (1, 1));
+        assert_eq!(brought.packs, 1);
+        assert_eq!(std::fs::read_to_string(here.0.join("on")).unwrap(), "one");
         assert!(looked().0.packs[0].before, "switched off in Omoio since");
     }
 

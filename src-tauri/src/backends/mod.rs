@@ -872,13 +872,17 @@ pub struct OldSet {
     pub into: PathBuf,
 }
 
+/// Handed the app rather than holding one: a test that can let go of an app
+/// needs more of Windows than it has, and wouldn't start.
+pub type SwitchOn = Box<dyn Fn(&AppHandle) -> Result<(), String> + Send + Sync>;
+
 /// A community pack that was on in an old copy and isn't in Omoio's.
 pub struct OldPack {
     pub id: String,
     pub name: String,
     /// The ids of the games it is for.
     pub games: Vec<String>,
-    pub switch_on: Box<dyn Fn() -> Result<(), String> + Send + Sync>,
+    pub switch_on: SwitchOn,
 }
 
 /// The disc keys an old copy has that Omoio's lacks.

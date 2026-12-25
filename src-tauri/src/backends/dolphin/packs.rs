@@ -428,13 +428,13 @@ pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
         let (Ok(theirs), Ok(ours)) = (load_from(&shipped, old, id, None), load(app, id, None)) else { continue };
         own += usize::from(codes(&theirs).iter().any(|code| !code.shipped));
         for pack in on_elsewhere(&theirs, &ours) {
-            let (app, game) = (app.clone(), id.to_string());
+            let game = id.to_string();
             let change = PackChange { id: pack.id, on: true, ..PackChange::default() };
             holds.packs.push(OldPack {
                 id: format!("{id}|{}", change.id),
                 name: pack.name,
                 games: vec![id.to_string()],
-                switch_on: Box::new(move || set(&app, &game, None, &change)),
+                switch_on: Box::new(move |app: &AppHandle| set(app, &game, None, &change)),
             });
         }
     }
