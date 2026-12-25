@@ -810,10 +810,11 @@ fn unreadable_archive(why: String) -> String {
 
 /// What `identify` said of an archive's unpacked folder, said of the archive
 /// the player picked: the folder was Omoio's own, and is gone by now.
-fn for_an_archive(said: &str) -> String {
+pub(crate) fn for_an_archive(said: &str) -> String {
     if said == crate::backends::SEVERAL_GAMES {
         return "This archive holds more than one game, or a game with its update or add-ons. Unpack it, then \
-                import the game's own folder or use Scan a folder for games."
+                import the game by itself first and the folder with its update or add-ons after it. For several \
+                games, use Scan a folder for games."
             .to_string();
     }
     if said == crate::import::Error::EncryptedImage.to_string() {
@@ -1146,6 +1147,12 @@ pub async fn import_check(app: AppHandle, path: String, state: State<'_, Install
         // The import that follows says it was stopped.
         None => Ok(ImportCheck { checked: true, warning: None }),
     }
+}
+
+/// The console a refused file or folder is for (`backends::console_of`).
+#[tauri::command(async)]
+pub fn import_console(app: AppHandle, path: PathBuf) -> Option<Console> {
+    crate::backends::console_of(&app, &path)
 }
 
 /// The same warning for a game already in the library, for an archive that

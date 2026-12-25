@@ -9,7 +9,7 @@ import {
   gameSaves,
   gameSettings,
   clearPreparedGraphics,
-  extrasSize,
+  extrasThere,
   removeExtras,
   preparedGraphics,
   gameTrophies,
@@ -323,7 +323,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
             ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
             ${listRow("saves", "save", "Saved games", "Copy them, or put a copy back")}
             <div class="d-row still gone" id="detail-extras">
-              ${icon("download", "d-ico")}${rowWords("Updates and add-ons", "The ones you added. A save made with an update may not load without it")}<span class="d-row-v"></span>
+              ${icon("download", "d-ico")}${rowWords("Updates and add-ons", "Kept in the emulator's storage. A save made with an update may not load without it")}<span class="d-row-v"></span>
             </div>
             <div class="d-row still gone" id="detail-prepared">
               ${icon("brush-cleaning", "d-ico")}${rowWords("Prepared graphics", "Clear them if the picture is wrong or the game crashes while loading")}<span class="d-row-v"></span>
@@ -637,19 +637,28 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   // Out until some were added.
   const extras = body.querySelector<HTMLElement>("#detail-extras")!;
   const showExtras = async () => {
-    const bytes = await extrasSize(game.title_id).catch(() => 0);
-    if (left() || bytes === 0) return;
+    const there = await extrasThere(game.title_id).catch(() => null);
+    if (left() || !there) return;
     extras.classList.remove("gone");
-    extras.querySelector(".d-row-v")!.textContent = fileSize(bytes);
+    extras.querySelector(".d-row-v")!.textContent = fileSize(there.bytes);
+    const files = body.querySelector<HTMLElement>("#detail-remove .d-row-h")!;
+    if (there.elsewhere) {
+      extras.querySelector(".d-row-h")!.textContent = there.elsewhere;
+      files.textContent = "The game's files, updates and add-ons stay where they are";
+      return;
+    }
+    const plain = files.textContent;
+    files.textContent = "The game's files stay where they are, and so do its updates and add-ons. Remove those first if you don't want them";
     const remove = button("Remove", () => {});
     remove.setAttribute("aria-label", "Remove updates and add-ons");
-    asksFirst(remove, "Click again to remove", "Removing…", async () => {
+    asksFirst(remove, "Delete them for good?", "Removing…", async () => {
       try {
         await removeExtras(game.title_id);
         extras.classList.add("gone");
+        files.textContent = plain;
         await reload();
         // The page may have been drawn anew with the version it runs now.
-        if (!left()) body.querySelector("#detail-list-note")!.textContent = "Removed. The game is back on the version you imported.";
+        if (!left()) body.querySelector("#detail-list-note")!.textContent = "Removed. The game runs as you imported it.";
       } catch (err) {
         listNote.textContent = typeof err === "string" ? err : "Couldn't remove them. Restart Omoio, then try again.";
         throw err;

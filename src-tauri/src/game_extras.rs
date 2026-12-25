@@ -10,7 +10,7 @@ use crate::commands::{self, InstallState};
 use crate::core::files::{free_space, move_folder};
 use crate::core::library::{Game, Library};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
@@ -78,7 +78,11 @@ pub fn check_archive(app: &AppHandle, source: &Path) -> Result<(), String> {
         return Ok(());
     };
     let names = archive::names(source, kind).unwrap_or_default();
-    let Some((backend, extra)) = crate::backends::extra_packed(&names, &|name| archive::read_small(source, kind, name)) else {
+    let read = |name: &str| archive::read_small(source, kind, name);
+    if crate::backends::several_packed(&names, &read) {
+        return Err(commands::for_an_archive(crate::backends::SEVERAL_GAMES));
+    }
+    let Some((backend, extra)) = crate::backends::extra_packed(&names, &read) else {
         return Ok(());
     };
     let (_, place) = target(app, backend, &extra)?;
@@ -105,6 +109,9 @@ pub fn add(
         crate::omoio_log::line(&format!("couldn't back up the saves of {} before its update: {why}", game.title_id));
     }
 
+    // Copying them can take a while, and doesn't look for a Cancel.
+    not_cancelled(cancel)?;
+
     let note = commands::unpacking_note(app)?;
     let part = archive::partial(&place);
     let parent = place.parent().ok_or_else(|| not_added("no folder to put it in"))?;
@@ -118,6 +125,7 @@ pub fn add(
     .and_then(|()| {
         let _turn = commands::nothing_starts();
         refuse_while_open(app, backend)?;
+        not_cancelled(cancel)?;
         swap(&part, &place, &note).map_err(|why| not_added(&why.to_string()))
     });
     crate::leftovers::remove(&note, &part);
@@ -125,6 +133,13 @@ pub fn add(
         let added = words(extra, &game.title, saves.is_ok());
         (game, added)
     })
+}
+
+fn not_cancelled(cancel: &AtomicBool) -> Result<(), String> {
+    match cancel.load(Ordering::Relaxed) {
+        true => Err("cancelled".to_string()),
+        false => Ok(()),
+    }
 }
 
 /// Fills `part` with the three folders Cemu copies too, and no other.
@@ -216,14 +231,24 @@ pub fn extras_last(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
     paths
 }
 
-/// How much room a game's updates and add-ons take, 0 with none.
+/// A game's updates and add-ons, for its page.
+#[derive(serde::Serialize)]
+pub struct ExtrasThere {
+    /// How much room they take.
+    bytes: u64,
+    /// Why they can't be removed here, when they can't.
+    elsewhere: Option<&'static str>,
+}
+
+/// `None` with none.
 #[tauri::command(async)]
-pub fn extras_size(app: AppHandle, title_id: String) -> u64 {
-    let Ok((backend, game)) = commands::game_and_emulator(&app, &title_id) else {
-        return 0;
-    };
-    // One byte for a damaged one with nothing in it, which can still go.
-    backend.extras(&app, &game).iter().map(|extra| crate::import::directory_size(&extra.root).max(1)).sum()
+pub fn extras_there(app: AppHandle, title_id: String) -> Option<ExtrasThere> {
+    let (backend, game) = commands::game_and_emulator(&app, &title_id).ok()?;
+    let extras = backend.extras(&app, &game);
+    (!extras.is_empty()).then(|| ExtrasThere {
+        bytes: extras.iter().map(|extra| crate::import::directory_size(&extra.root)).sum(),
+        elsewhere: backend.extras_elsewhere(&app),
+    })
 }
 
 /// Takes them out, once the saves are copied: one from the newer version may
@@ -231,6 +256,9 @@ pub fn extras_size(app: AppHandle, title_id: String) -> u64 {
 #[tauri::command]
 pub async fn remove_extras(app: AppHandle, title_id: String, state: State<'_, InstallState>) -> Result<(), String> {
     let _importing = state.begin_importing()?;
+    if let Some(why) = commands::game_and_emulator(&app, &title_id)?.0.extras_elsewhere(&app) {
+        return Err(why.to_string());
+    }
     commands::back_up_saves(app.clone(), title_id.clone()).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let (backend, game) = commands::game_and_emulator(&app, &title_id)?;
@@ -245,12 +273,17 @@ pub async fn remove_extras(app: AppHandle, title_id: String, state: State<'_, In
             })?;
             crate::leftovers::add(&note, &part);
             crate::leftovers::remove(&note, &part);
-            // A disc image's version is the one its last play ran, which was
-            // the update's. The next play tells it anew.
-            if extra.kind == ExtraKind::Update && extra.version.map(|v| v.to_string()) == game.version {
+            backend.extra_removed(&app, &extra);
+            // A disc image's version is the one a play ran, which can be an
+            // update's. Back to what the file itself says, which is nothing
+            // until the next play tells it anew.
+            if extra.kind == ExtraKind::Update && game.path.is_file() {
+                let Ok(own) = backend.identify(&game.path) else {
+                    continue;
+                };
                 Library::edit(&commands::library_path(&app)?, |library| {
                     if let Some(game) = library.get_mut(&title_id) {
-                        game.version = None;
+                        game.version = own.version;
                     }
                     Ok(())
                 })?;
@@ -265,7 +298,6 @@ pub async fn remove_extras(app: AppHandle, title_id: String, state: State<'_, In
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("omoio-game-extras-{}-{name}", std::process::id()));
@@ -322,6 +354,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         cancel.store(true, Ordering::Relaxed);
         assert_eq!(fill(&from, &part, false, &cancel, &mut |_, _| {}).unwrap_err(), "cancelled");
+        assert_eq!(not_cancelled(&cancel).unwrap_err(), "cancelled");
 
         std::fs::remove_dir_all(&part).unwrap();
         assert!(swap(&part, &place, &note).is_err(), "nothing to put there");

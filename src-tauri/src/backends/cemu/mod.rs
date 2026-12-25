@@ -1527,6 +1527,9 @@ impl super::EmulatorBackend for Cemu {
     /// A readable copy first: an unpacked folder, then a .wua, and a disc
     /// image only when there is neither.
     fn identify(&self, path: &Path) -> Result<Game, String> {
+        if extras::beside_a_game(path) {
+            return Err(super::SEVERAL_GAMES.to_string());
+        }
         if find_root(path).is_some() {
             return identify(path);
         }
@@ -1551,12 +1554,24 @@ impl super::EmulatorBackend for Cemu {
         extras::find_packed(names, read)
     }
 
+    fn several_packed(&self, names: &[String], read: &dyn Fn(&str) -> Option<Vec<u8>>) -> bool {
+        extras::several_packed(names, read)
+    }
+
     fn extra_target(&self, app: &AppHandle, extra: &super::Extra, library: &[Game]) -> Result<(Game, PathBuf), String> {
         extras::target(app, extra, library)
     }
 
     fn extras(&self, app: &AppHandle, game: &Game) -> Vec<super::Extra> {
         extras::added(app, game)
+    }
+
+    fn extras_elsewhere(&self, app: &AppHandle) -> Option<&'static str> {
+        extras::elsewhere(app)
+    }
+
+    fn extra_removed(&self, app: &AppHandle, extra: &super::Extra) {
+        extras::forget(app, extra)
     }
 
     fn running_version(&self, app: &AppHandle, game: &Game) -> Option<String> {

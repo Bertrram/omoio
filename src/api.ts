@@ -228,6 +228,12 @@ export function importCheck(path: string): Promise<ImportCheck> {
   return invoke("import_check", { path });
 }
 
+/// The console something that couldn't be imported is for. Null when nothing
+/// says.
+export function importConsole(path: string): Promise<Console | null> {
+  return invoke("import_console", { path });
+}
+
 /// The same warning for a game already in the library.
 export function gameWarning(titleId: string): Promise<ImportWarning | null> {
   return invoke("game_warning", { titleId });
@@ -674,10 +680,16 @@ export function extrasLast(paths: string[]): Promise<string[]> {
   return invoke("extras_last", { paths });
 }
 
-/// How many bytes a game's updates and add-ons take in its emulator, 0 with
-/// none.
-export function extrasSize(titleId: string): Promise<number> {
-  return invoke("extras_size", { titleId });
+/// The updates and add-ons in a game's emulator, in bytes. `elsewhere` says
+/// why they can't be removed from here, when they can't.
+export interface ExtrasThere {
+  bytes: number;
+  elsewhere: string | null;
+}
+
+/// Null with none.
+export function extrasThere(titleId: string): Promise<ExtrasThere | null> {
+  return invoke("extras_there", { titleId });
 }
 
 export function removeExtras(titleId: string): Promise<void> {
