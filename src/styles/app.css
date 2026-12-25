@@ -1187,6 +1187,42 @@ body.bp-on .scrim {
   flex: none;
   margin: var(--s3) 0;
 }
+/* A kind of thing with its tick, and beside it what opens the list. */
+.old-card > * {
+  border-top: 1px solid var(--line);
+}
+.old-card > .setting,
+.old-line > .setting {
+  border-bottom: none;
+}
+.old-card > :first-child {
+  border-top: none;
+}
+.old-card .setting-hint {
+  max-width: none;
+}
+.old-line {
+  position: relative;
+}
+.old-line > .more {
+  border-top: none;
+}
+.old-line > .more > summary {
+  position: absolute;
+  top: var(--s3);
+  right: 0;
+}
+.old-line > .more > .setting {
+  min-height: 0;
+  padding: var(--s2) var(--s4) var(--s2) 48px;
+  border-bottom: none;
+}
+.old-line > .more > .setting:last-child {
+  padding-bottom: var(--s4);
+}
+.sheet-foot.apart {
+  margin-top: var(--s4);
+}
 .setting.ticked {
   justify-content: flex-start;
   gap: var(--s3);
