@@ -11,10 +11,16 @@
 //! - A pad has to be ready before it is used or taken out again. Asked to
 //!   wait for that, the driver gives up after a second
 //!   (`WaitDeviceReadyCompletionWorkerRoutine`, EmulationTargetPDO.cpp).
-//! - Which of Windows' four XInput slots a pad got is only in what the
-//!   driver tells of the pad's lights and rumble, as the number of the light
-//!   that is on. The call for asking after the slot never fills it in
-//!   (`Bus_XusbGetUserIndexHandler`, Queue.cpp).
+//! - Which of Windows' four XInput slots a pad got can't be asked. The call
+//!   for it never fills it in (`Bus_XusbGetUserIndexHandler`, Queue.cpp), and
+//!   the light the driver tells of is only the first one Windows' own driver
+//!   gave the pad (`UsbBulkOrInterruptTransfer`, XusbPdo.cpp, keeps commands 2
+//!   to 5). XInput gives a pad whose light says a taken slot the lowest free
+//!   one, and then sends command 6 to 9, which ViGEmBus passes over
+//!   (`ProcessEnumeratedDevice` in OpenXinput, which rebuilds xinput1_4.dll).
+//!   With an Xbox pad on Bluetooth in slot 1 the light said 1 too, 33 times
+//!   of 33, while the pad came and went in 2 (a player's log, 24 December
+//!   2026). So the pad is known by the slot that follows what is sent to it.
 //! - A state is refused when Windows hasn't asked the pad for one since the
 //!   last, and is lost then (`SubmitReportImpl`, XusbPdo.cpp). One that is
 //!   the same as the last does nothing. So each is sent until it is taken.
@@ -77,10 +83,17 @@ const LATE_AFTER: Duration = Duration::from_secs(20);
 /// How often the pad's state is sent, as the pad server does (dsu.rs).
 const EVERY: Duration = Duration::from_millis(4);
 
-/// Two pulls on the left trigger to know the pad by. Both are less than
-/// Windows takes for a pull (`XINPUT_GAMEPAD_TRIGGER_THRESHOLD` is 30), so
-/// no program does anything on them.
-const PULLS: [u8; 2] = [11, 23];
+/// How long the pad gets to be told from the others.
+const FOUND_WITHIN: Duration = Duration::from_secs(3);
+
+/// Pulls on the left trigger to know the pad by. All are less than Windows
+/// takes for a pull (`XINPUT_GAMEPAD_TRIGGER_THRESHOLD` is 30), so no program
+/// does anything on them. Up and down again, so that a host who pulls their
+/// own trigger just then isn't taken for the friend.
+const PULLS: [u8; 3] = [11, 23, 17];
+
+/// How far the left trigger is pulled in each slot, `None` with no pad in it.
+type Triggers = [Option<u8>; SLOTS];
 
 /// The pad as it is plugged in, out again when this is dropped.
 struct Plug {
@@ -125,8 +138,9 @@ impl Plug {
         }
     }
 
-    /// The slot whose light is on. The driver kept what Windows has told the
-    /// pad since it was plugged in, and answers with that first.
+    /// The slot whose light Windows' driver put on first, which may not be the
+    /// one the pad is in. The driver kept what Windows has told the pad since
+    /// it was plugged in, and answers with that first.
     fn light(&self) -> Option<usize> {
         let until = Instant::now() + SHOWS_WITHIN;
         while let Some(left) = until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) {
@@ -156,14 +170,12 @@ impl Plug {
         shows(|| self.send(state))
     }
 
-    /// Whether the pad in `slot`, and no other, is this one.
-    fn is_in(&self, slot: usize) -> bool {
-        let seen = PULLS.map(|pull| {
-            let taken = self.send_until_taken(&PadState { triggers: [pull, 0], ..PadState::rest() });
-            let shown = || left_triggers().get(slot).copied().flatten() == Some(pull);
-            if taken && shows(shown) { left_triggers() } else { [None; SLOTS] }
-        });
-        self.send_until_taken(&PadState::rest()) && only_in(slot, &seen)
+    /// The slot this pad is in, or what every slot showed if that can't be
+    /// told.
+    fn find(&self) -> Result<usize, String> {
+        let pull = |pull| self.send_until_taken(&PadState { triggers: [pull, 0], ..PadState::rest() });
+        let found = following(pull, left_triggers, FOUND_WITHIN);
+        if self.send_until_taken(&PadState::rest()) { found } else { Err("it couldn't be put to rest".to_string()) }
     }
 }
 
@@ -182,6 +194,12 @@ impl Slot {
     fn keep(slot: usize) -> Slot {
         pads::keep_apart(Some(slot));
         Slot(slot)
+    }
+
+    /// The pad turned out to be in `slot`.
+    fn correct(&mut self, slot: usize) {
+        pads::keep_apart(Some(slot));
+        self.0 = slot;
     }
 }
 
@@ -213,13 +231,13 @@ impl Pad {
             NO_DRIVER.to_string()
         })?;
         let plug = Plug::plug_in(bus)?;
-        let slot = plug.light().ok_or_else(|| failed("got no slot", "its light never came on"))?;
+        let light = plug.light();
         // From here on, before it does anything: it is the friend's.
-        let pad = Pad { plug, slot: Slot::keep(slot), beside };
-        if !pad.plug.is_in(slot) {
-            return Err(failed("isn't where its light says", format!("slot {}", slot + 1)));
-        }
-        omoio_log::line(&format!("The friend's controller is in, in slot {}", slot + 1));
+        let mut pad = Pad { plug, slot: Slot::keep(likely(light, beside)), beside };
+        let knew = format!("its light says {}, in use before it came: {}", number(light), numbers(beside));
+        let slot = pad.plug.find().map_err(|why| failed("can't be told from the others", format!("{why}; {knew}")))?;
+        pad.slot.correct(slot);
+        omoio_log::line(&format!("The friend's controller is in, in slot {}; {knew}", slot + 1));
         Ok(pad)
     }
 }
@@ -415,7 +433,7 @@ unsafe extern "system" fn on_power(
 
 /// How far the left trigger is pulled in each of XInput's slots, `None` for
 /// one with no pad in it.
-fn left_triggers() -> [Option<u8>; SLOTS] {
+fn left_triggers() -> Triggers {
     use windows::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
     [0, 1, 2, 3].map(|slot| {
         let mut state = XINPUT_STATE::default();
@@ -429,11 +447,64 @@ fn in_use() -> [bool; SLOTS] {
     left_triggers().map(|pad| pad.is_some())
 }
 
-/// Whether, at both of `PULLS`, the pad in `slot` showed what was sent and no
-/// other did both times.
-fn only_in(slot: usize, seen: &[[Option<u8>; SLOTS]; 2]) -> bool {
-    let shows_both = |at: usize| seen.iter().zip(PULLS).all(|(seen, pull)| seen.get(at).copied().flatten() == Some(pull));
-    (0..SLOTS).all(|at| shows_both(at) == (at == slot))
+/// The slot to keep apart until the pad is known: the light's, unless a pad
+/// of the host's was there already, and then the lowest free one, as XInput
+/// picks. The host's own is never the one kept from them.
+fn likely(light: Option<usize>, beside: [bool; SLOTS]) -> usize {
+    let free = |slot: &usize| beside.get(*slot) == Some(&false);
+    light.filter(free).or_else(|| (0..SLOTS).find(free)).unwrap_or_default()
+}
+
+/// Sends `PULLS` until one slot, and no other, has followed them all. An
+/// error is what the slots showed the last time.
+fn following(send: impl Fn(u8) -> bool, read: impl Fn() -> Triggers, within: Duration) -> Result<usize, String> {
+    let until = Instant::now() + within;
+    loop {
+        let seen = PULLS.map(|pull| {
+            let before = read();
+            let mut after = before;
+            let taken = send(pull);
+            if taken {
+                shows(|| {
+                    after = read();
+                    after.iter().zip(before).any(|(now, was)| *now == Some(pull) && was != Some(pull))
+                });
+            }
+            (taken, before, after)
+        });
+        if let Some(slot) = the_one(&seen.map(|(_, before, after)| (before, after))) {
+            return Ok(slot);
+        }
+        if Instant::now() >= until {
+            let round = PULLS.iter().zip(seen).map(|(pull, (taken, _, after))| {
+                format!("{pull} {} and showed {after:?}", if taken { "was taken" } else { "wasn't taken" })
+            });
+            return Err(round.collect::<Vec<_>>().join(", "));
+        }
+    }
+}
+
+/// The only slot that came to show each of `PULLS` as it was sent, from what
+/// all showed before and after each.
+fn the_one(seen: &[(Triggers, Triggers); PULLS.len()]) -> Option<usize> {
+    let followed = |at: usize| {
+        seen.iter().zip(PULLS).all(|((before, after), pull)| {
+            let shown = |triggers: &Triggers| triggers.get(at).copied().flatten() == Some(pull);
+            !shown(before) && shown(after)
+        })
+    };
+    let mut all = (0..SLOTS).filter(|&at| followed(at));
+    all.next().filter(|_| all.next().is_none())
+}
+
+/// A slot as the log has it, counted from one.
+fn number(slot: Option<usize>) -> String {
+    slot.map_or("nothing".to_string(), |slot| (slot + 1).to_string())
+}
+
+fn numbers(slots: [bool; SLOTS]) -> String {
+    let taken: Vec<String> = slots.iter().zip(1..).filter(|(taken, _)| **taken).map(|(_, at): (_, usize)| at.to_string()).collect();
+    if taken.is_empty() { "none".to_string() } else { taken.join(", ") }
 }
 
 /// Whether `what` comes true within `SHOWS_WITHIN`.
@@ -470,17 +541,60 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::process::{Child, Command, Stdio};
 
+    /// What the slots show from one pull to the next, starting at rest.
+    fn rounds(shown: [Triggers; 4]) -> [(Triggers, Triggers); 3] {
+        [(shown[0], shown[1]), (shown[1], shown[2]), (shown[2], shown[3])]
+    }
+
     #[test]
-    fn a_pad_is_in_its_slot_only_when_no_other_shows_the_same() {
-        let [low, high] = PULLS.map(Some);
+    fn the_friends_pad_is_the_only_one_that_follows_every_pull() {
+        let [low, high, mid] = PULLS.map(Some);
         let away = None;
         let rest = Some(0);
-        assert!(only_in(1, &[[rest, low, away, away], [rest, high, away, away]]));
-        assert!(only_in(1, &[[low, low, away, away], [low, high, away, away]]), "the host's worn trigger rests there");
-        assert!(only_in(2, &[[rest, away, low, away], [rest, rest, high, away]]), "the host's came in between");
-        assert!(!only_in(0, &[[rest, low, away, away], [rest, high, away, away]]), "the light says another");
-        assert!(!only_in(1, &[[low, low, away, away], [high, high, away, away]]), "two show it");
-        assert!(!only_in(1, &[[rest, low, away, away], [rest, away, away, away]]), "it went away");
+        let host_first = [[rest, rest, away, away], [rest, low, away, away], [rest, high, away, away], [rest, mid, away, away]];
+        assert_eq!(the_one(&rounds(host_first)), Some(1));
+        let no_other = [[rest, away, away, away], [low, away, away, away], [high, away, away, away], [mid, away, away, away]];
+        assert_eq!(the_one(&rounds(no_other)), Some(0), "the host's is a PlayStation pad, which XInput hasn't got");
+        let worn = [[low, rest, away, away], [low, low, away, away], [low, high, away, away], [low, mid, away, away]];
+        assert_eq!(the_one(&rounds(worn)), Some(1), "the host's worn trigger rests there");
+        let arrives = [[rest, away, away, away], [rest, away, low, away], [rest, rest, high, away], [rest, rest, mid, away]];
+        assert_eq!(the_one(&rounds(arrives)), Some(2), "the host's second came in between");
+        let pulled = [[rest, away, away, away], [low, away, away, away], [high, away, away, away], [Some(40), away, away, away]];
+        assert_eq!(the_one(&rounds(pulled)), None, "the host pulls their own");
+        let two = [[rest, rest, away, away], [low, low, away, away], [high, high, away, away], [mid, mid, away, away]];
+        assert_eq!(the_one(&rounds(two)), None, "two follow");
+        let leaves = [[rest, rest, away, away], [rest, low, away, away], [rest, away, away, away], [rest, away, away, away]];
+        assert_eq!(the_one(&rounds(leaves)), None, "it went away");
+    }
+
+    #[test]
+    fn a_pad_that_shows_late_is_found_and_a_copied_one_is_not() {
+        use std::cell::Cell;
+        let host = Some(0);
+        let (sent, looks) = (Cell::new(0), Cell::new(0));
+        let send = |pull| {
+            sent.set(pull);
+            true
+        };
+        let late = || {
+            looks.set(looks.get() + 1);
+            [host, (looks.get() > 20).then_some(sent.get()), None, None]
+        };
+        assert_eq!(following(send, late, FOUND_WITHIN), Ok(1));
+        let copied = || [host, Some(sent.get()), Some(sent.get()), None];
+        let why = following(send, copied, Duration::ZERO).unwrap_err();
+        assert!(why.starts_with("11 was taken and showed [Some(0), Some(11), Some(11), None]"), "{why}");
+        assert!(following(|_| false, || [host, None, None, None], Duration::ZERO).unwrap_err().contains("wasn't taken"));
+    }
+
+    #[test]
+    fn the_hosts_slot_is_never_the_one_kept_for_the_friend() {
+        let alone = [true, false, false, false];
+        assert_eq!(likely(Some(0), alone), 1, "the light says the host's own, as with a pad on Bluetooth");
+        assert_eq!(likely(Some(1), alone), 1, "the light is right");
+        assert_eq!(likely(Some(0), [false; SLOTS]), 0, "the host's is a PlayStation pad, or none");
+        assert_eq!(likely(None, [true, true, false, false]), 2);
+        assert_eq!((number(Some(0)), numbers(alone), numbers([false; SLOTS])), ("1".into(), "1".into(), "none".into()));
     }
 
     #[test]

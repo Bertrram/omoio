@@ -268,7 +268,8 @@ pad, and choose Earlier copies to put one back.
 
 The same list makes a figure a favourite, which puts it first in Saved, renames
 it, makes another of the same Skylander, or starts it over as a new one. The old
-figure then goes to the Recycle Bin. L, or the left trigger on the pad, brings
+figure then goes to the Recycle Bin, and a copy stays in Backups, as it does for
+a figure you delete. L, or the left trigger on the pad, brings
 back the Skylander that was on the portal before this one.
 
 In Spyro's Adventure on Wii, the menu works Dolphin's own Skylanders Manager out
@@ -510,7 +511,8 @@ PS5 and PS4 controllers (DualSense, DualSense Edge and DualShock 4), without
 DS4Windows, over a cable or Bluetooth, and the Switch Pro Controller. An 8BitDo
 pad works set to its XInput mode, and in RPCS3 and Cemu set to its Switch mode
 too. Other pads work in RPCS3 and Azahar through SDL, but not in Cemu or
-Dolphin yet. A Switch Pro Controller works in Omoio's menus with Steam running
+Dolphin yet. Switch 2 controllers don't work yet, and Omoio says so when one is
+plugged in. A Switch Pro Controller works in Omoio's menus with Steam running
 too. Plug a pad in before you press Play, since Omoio tells Cemu and Dolphin
 about the pads it finds then. A 3DS game takes one plugged in later too. A
 PlayStation or Switch pad on its own is player 1 without being picked. You set
@@ -667,8 +669,11 @@ games, Cemu's graphic packs for Wii U games, such as a sharper picture or
 60 fps, and the patches and cheat codes that come with Dolphin for Wii and
 GameCube games. Open a game and choose Community packs. For PS3 and Wii U
 games, press Download packs. They come from RPCS3's and Cemu's own sources, and
-Cemu's are checked against the checksum GitHub publishes. Dolphin's come with
-Dolphin, so there's nothing to download. A pack stays off until you turn it on,
+Cemu's are checked against the checksum GitHub publishes. When one of Omoio's own
+fixes for a PS3 game is a patch, Omoio fetches RPCS3's list by itself. Dolphin's
+come with Dolphin, so there's nothing to download, apart from one small patch for
+Skylanders SWAP Force on the Wii, which Omoio gets from Dolphin's source the first
+time you play it. A pack stays off until you turn it on,
 unless it's a fix or Dolphin has it on for that game, and then it says why it's
 on.
 

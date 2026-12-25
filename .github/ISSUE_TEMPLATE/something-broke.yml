@@ -31,7 +31,7 @@ body:
     id: version
     attributes:
       label: Omoio version
-      description: Under Settings, About and updates, such as 0.5.0.
+      description: Under Settings, About and updates, such as 0.5.1.
   - type: textarea
     id: log
     attributes:

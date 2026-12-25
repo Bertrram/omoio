@@ -3258,7 +3258,7 @@ pub fn figures(app: AppHandle, playable: Option<bool>) -> Vec<crate::portal_menu
 
 /// Trap Team's villains: which the user has caught, and the trap holding each.
 #[tauri::command]
-pub fn villains(app: AppHandle) -> Vec<crate::portal_menu::VillainState> {
+pub async fn villains(app: AppHandle) -> Vec<crate::portal_menu::VillainState> {
     crate::portal_menu::villains(&app)
 }
 

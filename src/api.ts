@@ -1496,6 +1496,8 @@ export interface Villain {
     element: FigureElement | null;
     variant_form: boolean;
     evolved: boolean;
+    /// A trap of the game mode that is on, not one of the saved ones.
+    of_run: boolean;
   } | null;
 }
 

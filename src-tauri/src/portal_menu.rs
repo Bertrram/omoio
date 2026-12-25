@@ -26,7 +26,7 @@ use crate::session::Session;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -251,8 +251,25 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
     if !id.is_some_and(figure_data::is_trap) {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-    figure_data::trapped(&<[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).ok()?)
+    let read = std::fs::read(path).map_err(|e| format!("couldn't be read: {e}"));
+    let figure = read.and_then(|bytes| {
+        <[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).map_err(|_| format!("is {} bytes, not a figure's size", bytes.len()))
+    });
+    say_once(path, id, figure.as_ref().map_or_else(String::clone, figure_data::trap_in_log));
+    figure_data::trapped(&figure.ok()?)
+}
+
+/// Writes in Omoio's log what a trap's file said, once until it says
+/// something else: the menu reads every trap twice each time it opens. A
+/// player's villain wasn't listed though the game had it in the trap
+/// (Discord, 25 December 2026), and nothing told whether it was in the file.
+fn say_once(path: &Path, id: Option<u16>, said: String) {
+    static SAID: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+    let mut last = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.get(path) != Some(&said) {
+        crate::omoio_log::line(&format!("Trap {}: {said}", id.unwrap_or_default()));
+        last.insert(path.to_path_buf(), said);
+    }
 }
 
 /// The id and variant of the figure in a file the user brought. A file that
@@ -545,6 +562,8 @@ pub struct HeldIn {
     /// The villain's variant form, such as Outlaw Brawl and Chain.
     pub variant_form: bool,
     pub evolved: bool,
+    /// A trap of the game mode that is on, not one of the player's saved ones.
+    pub of_run: bool,
 }
 
 /// Which villains Omoio has seen in a trap. Kept, so a villain stays caught
@@ -554,10 +573,18 @@ fn caught_file(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Every Trap Team villain: which ones the user has caught and which saved
-/// trap holds each now. One in several traps is there once for each.
+/// trap holds each now. One in several traps is there once for each. A game
+/// mode has traps of its own, kept with it (runs.rs): a villain caught in one
+/// counts, and its trap shows while that mode is on (a player's Gulper was
+/// missing, Discord, 25 December 2026).
 pub fn villains(app: &AppHandle) -> Vec<VillainState> {
-    let traps: Vec<Figure> = list(app).into_iter().filter(|figure| figure.holds.is_some()).collect();
-    let mut caught: BTreeSet<u16> = traps.iter().filter_map(|trap| trap.holds.map(|holds| holds.villain)).collect();
+    let mut traps: Vec<Trap> = list(app).into_iter().map(|figure| Trap { figure, of_run: false }).collect();
+    let mut caught = held_in(&traps);
+    let (on, off): (Vec<_>, Vec<_>) = crate::runs::figures_of_runs(app).into_iter().partition(|(_, on)| *on);
+    let of_runs = |files: Vec<(PathBuf, bool)>| files.iter().map(|(file, _)| trap_of_run(file)).collect::<Vec<Trap>>();
+    traps.extend(of_runs(on));
+    caught.append(&mut held_in(&traps));
+    caught.append(&mut held_in(&of_runs(off)));
     if let Ok(file) = caught_file(app) {
         let _ = change_list(&file, |known: &mut BTreeSet<u16>| {
             let before = known.len();
@@ -569,12 +596,31 @@ pub fn villains(app: &AppHandle) -> Vec<VillainState> {
     VILLAINS.iter().flat_map(|&villain| states(villain, caught.contains(&villain.id), &traps)).collect()
 }
 
+struct Trap {
+    figure: Figure,
+    of_run: bool,
+}
+
+/// A game mode's figure, called as the emulator calls it: its file's name
+/// begins with its id and variant (`runs::run_put_other`).
+fn trap_of_run(file: &Path) -> Trap {
+    let mut figure = described(file, brought(file));
+    if let Some(name) = figure.name.splitn(3, ' ').nth(2) {
+        figure.name = name.to_string();
+    }
+    Trap { figure, of_run: true }
+}
+
+fn held_in(traps: &[Trap]) -> BTreeSet<u16> {
+    traps.iter().filter_map(|trap| trap.figure.holds.map(|holds| holds.villain)).collect()
+}
+
 /// A villain in each trap that holds it, its variant form under its own
 /// name, or once in no trap.
-fn states(villain: Villain, caught: bool, traps: &[Figure]) -> Vec<VillainState> {
+fn states(villain: Villain, caught: bool, traps: &[Trap]) -> Vec<VillainState> {
     let mut found: Vec<VillainState> = traps
         .iter()
-        .filter_map(|trap| {
+        .filter_map(|Trap { figure: trap, of_run }| {
             let holds = trap.holds.filter(|holds| holds.villain == villain.id)?;
             let name = holds.variant.then(|| variant_name(villain.id)).flatten().unwrap_or(villain.name);
             let held = HeldIn {
@@ -585,6 +631,7 @@ fn states(villain: Villain, caught: bool, traps: &[Figure]) -> Vec<VillainState>
                 element: trap.element,
                 variant_form: holds.variant,
                 evolved: holds.evolved,
+                of_run: *of_run,
             };
             Some(VillainState { villain: Villain { name, ..villain }, caught, trap: Some(held) })
         })
@@ -1793,9 +1840,12 @@ mod tests {
 
     #[test]
     fn a_villain_in_two_traps_is_shown_in_each_and_a_variant_by_its_name() {
-        let trap = |file: &str, villain, variant| Figure {
-            holds: Some(Trapped { villain, variant, evolved: false }),
-            ..described(Path::new(file), Some([211, 0x3002]))
+        let trap = |file: &str, villain, variant| Trap {
+            figure: Figure {
+                holds: Some(Trapped { villain, variant, evolved: false }),
+                ..described(Path::new(file), Some([211, 0x3002]))
+            },
+            of_run: false,
         };
         let traps = [trap("One.sky", 1016, false), trap("Two.sky", 1016, true), trap("Three.sky", 1009, false)];
         let brawl = states(VILLAINS[15], true, &traps);
@@ -1803,6 +1853,20 @@ mod tests {
         assert_eq!(shown, [("Brawl and Chain", "One"), ("Outlaw Brawl and Chain", "Two")]);
         let loose = states(VILLAINS[0], true, &traps);
         assert_eq!((loose.len(), loose[0].trap.is_none(), loose[0].caught), (1, true, true));
+    }
+
+    #[test]
+    fn a_villain_in_a_game_modes_trap_is_caught() {
+        let folder = scratch("run-trap");
+        let file = folder.join("211 300b Aqua Axe.sky");
+        std::fs::write(&file, figure_data::tests::trap(211, 0x300B, 9, false, false)).unwrap();
+        let traps = [trap_of_run(&file)];
+        assert_eq!(held_in(&traps), BTreeSet::from([1009]));
+        let gulper = states(VILLAINS[8], true, &traps);
+        let held = gulper[0].trap.as_ref().unwrap();
+        assert_eq!((gulper[0].villain.name, held.name.as_str(), held.of_run), ("The Gulper", "Aqua Axe", true));
+        assert_eq!((held.id, held.variant), (211, 0x300B));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

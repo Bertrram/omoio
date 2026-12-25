@@ -1,14 +1,15 @@
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "lines": [
-    "Play with a friend on another PC, in beta. The game runs on yours and they play along in their Omoio. PS3, Wii U and Wii games.",
-    "In Wii U Skylanders games, a friend can bring their own Skylanders and take home what they earn.",
-    "Duels in SWAP Force on the Wii U, with Skylanders Omoio lends you both.",
-    "A new look. Your games, Skylanders and trophies each have their own place at the top.",
-    "PS3 trophies, on each game's page and all together.",
-    "Every Skylander you have played with, and how far it has come.",
-    "Game modes for Skylanders games, such as a team drawn for you.",
-    "3DS games, played in Azahar.",
-    "Your saves are copied after you play, so you can put an earlier one back."
+    "More than 100 fixes, many of them for things you reported.",
+    "New figures in PS3 Skylanders games go on the portal the first time, and a new swapper gets both halves.",
+    "Changing figures quickly no longer puts one figure's progress in another's file.",
+    "The home button opens the portal menu more reliably, and a controller on its own plays as player 1.",
+    "A crash that closed Cemu as a Wii U game started should be gone.",
+    "Lines across the cutscenes of Spyro's Adventure, Giants and Trap Team on the Wii should be gone on NVIDIA and Intel graphics cards with more than 3 GB of memory.",
+    "Leave a game mode from its own page and pause it or end it, or play normally for a while and go back to it.",
+    "Shutting down Windows during a game keeps your play time and a copy of your saves.",
+    "A deleted figure leaves a copy in your figures folder, under Backups.",
+    "A disc image made to do harm could write files outside Omoio's folder when figure pictures were read from it. That is fixed."
   ]
 }
