@@ -737,9 +737,9 @@ body.bp-on .scrim {
   grid-template-columns: 220px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 760px;
-  /* As tall as its tallest step, four emulators downloading, so it stays still
-     from one to the next. */
-  height: 500px;
+  /* As tall as its tallest step, the keys to play with, so it stays still from
+     one to the next. */
+  height: 580px;
   max-height: calc(100vh - 48px);
   padding: 0;
   overflow: hidden;
@@ -799,6 +799,7 @@ body.bp-on .scrim {
   flex-direction: column;
   padding: var(--s5);
   overflow-y: auto;
+  scroll-padding-bottom: 80px;
 }
 .setup-h {
   font-size: 20px;
@@ -869,8 +870,12 @@ body.bp-on .scrim {
   display: flex;
   justify-content: flex-end;
   gap: var(--s2);
-  margin-top: auto;
-  padding-top: var(--s5);
+  /* In sight when a step is taller than the sheet. */
+  position: sticky;
+  bottom: calc(-1 * var(--s5));
+  margin: auto 0 calc(-1 * var(--s5));
+  padding: var(--s4) 0 var(--s5);
+  background: var(--panel);
 }
 .setup-foot .btn {
   min-width: 120px;

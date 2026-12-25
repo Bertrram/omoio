@@ -27,7 +27,7 @@ export const SWITCH_2 =
   "Your Switch 2 controller is plugged in, but Omoio doesn't support Switch 2 controllers yet. Use another controller or the keyboard and mouse.";
 
 const PAD_LATER =
-  "To play on a controller later, open Settings, Controllers and choose Set up by pressing a button.";
+  "To play on a controller later, open Settings, Controllers, and choose Set up by pressing a button.";
 
 /// Whether a Switch 2 controller is all there is. Steam can stand an Xbox
 /// pad in for one, and that pad plays.
@@ -124,9 +124,11 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     let words = "";
     if (failed) words = failed;
     else if (!full() && !inFront()) words = "Omoio listens only while its window is in front. Click it, then press a button.";
-    else if (tookLayout) words = "This replaced the keys or buttons you had changed. Start over brings them back.";
     else if (pads === 2) words = TWO_PLAYERS;
+    // A pad plugged in later never takes a place from the keyboard by itself.
+    else if (seats[0] && isKeyboard(seats[0])) words = PAD_LATER;
     else if (pads === 1) words = "Have the controller plugged in or switched on before you press Play.";
+    if (tookLayout) words = `This replaced the keys or buttons you had changed. Start over brings them back. ${words}`;
     write(said, words);
     said.classList.toggle("gone", !said.textContent);
 
@@ -380,16 +382,10 @@ function keyRows(
     menus.querySelector(".row-k")!.append("Portal, base and Toy Pad menus");
     rows.push(menus);
   }
-  const note = (words: string) => {
-    const line = document.createElement("div");
-    line.className = "sheet-p";
-    line.textContent = words;
-    return line;
-  };
-  rows.push(note("The other keys are in Settings, under Controllers. You can change them there."));
-  // A pad plugged in later never takes a place from the keyboard by itself.
-  if (isKeyboard(view.players[0].pad)) rows.push(note(PAD_LATER));
-  return rows;
+  const more = document.createElement("div");
+  more.className = "sheet-p";
+  more.textContent = "The other keys are in Settings, under Controllers. You can change them there.";
+  return [...rows, more];
 }
 
 /// The same step from the Controllers page, for later.
