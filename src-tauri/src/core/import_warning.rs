@@ -17,6 +17,7 @@ use crate::core::figures::{self, has_portal_menu, portal_menu_elsewhere, portal_
 use crate::core::library::Game;
 use crate::core::problems;
 use crate::core::tested::tested;
+use crate::core::which_version;
 use serde::Serialize;
 
 /// A game as far as the check needs to know it. An archive's game is known
@@ -151,14 +152,14 @@ pub struct Warning {
     pub rating: String,
     /// A problem the game is known to have on this console, from its public
     /// report: "In RPCS3 the picture can freeze at random while the sound
-    /// plays on. The Wii version runs better." Said after the rating. Empty
-    /// for a game with none.
+    /// plays on." Said after the rating. Empty for a game with none.
     pub problem: String,
     /// "The Wii U version is rated Playable in Cemu.", or "The Wii U version
     /// runs well in Omoio." for one on the tested list. With a portal
     /// warning, where the menu works instead: "The portal menu works in the
-    /// Wii U version." Empty when there is no such version, and beside a
-    /// known problem, whose own words name the version that does better.
+    /// Wii U version." For a game Omoio recommends a version of
+    /// (`which_version`), that version alone, or that this is the one. Empty
+    /// when there is no such version.
     pub better: String,
     /// For Imaginators: "Senseis and Creation Crystals made in an emulator
     /// don't work in the PS3 version. ..." (`figures::made_figures_note`),
@@ -172,7 +173,12 @@ pub struct Warning {
 /// playing well. `None` when none of these: it plays well, has been played
 /// in Omoio, or nobody has rated it.
 pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
-    let portal = portal_warning(game);
+    // Without a word for the version to play, its warning reads as having
+    // brought the wrong one.
+    let recommended = which_version::advice(game.console, &game.title_id, &game.title).map(|advice| {
+        if advice.pick { "This is still the version Omoio recommends.".to_string() } else { advice.says }
+    });
+    let portal = portal_warning(game, recommended.as_deref().unwrap_or_default());
     let rated = rated(game, lists);
     let figures = figures::made_figures_note(game.console, &game.title).unwrap_or_default();
     let problem = problems::known(game.console, &game.title).map_or("", |known| known.says);
@@ -180,14 +186,18 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
         return None;
     }
     let (rating, better) = rated.unwrap_or_default();
-    // A known problem names the version that does better itself, and the
-    // lists' line beside it named a second one, or the same one again
-    // (Bertram, 27 October 2026).
-    let better = if problem.is_empty() { better } else { String::new() };
+    // One version is named, Omoio's own pick where it has one: the lists'
+    // line named a second one, or the same one again (Bertram, 27 October
+    // 2026), or one no figure can be used in, as the Wii's Disney Infinity.
+    let better = match recommended {
+        Some(_) if rating.is_empty() && problem.is_empty() => String::new(),
+        Some(recommended) => recommended,
+        None => better,
+    };
     // Where the menu works is the version to point to. One the lists rate
     // well may have no menu at all.
     let (portal, better) = match portal {
-        Some((portal, works)) => (portal, works),
+        Some(found) => found,
         None => (String::new(), better),
     };
     Some(Warning {
@@ -203,8 +213,8 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
 }
 
 /// Why a Skylanders game can't be played in Omoio on this console, and
-/// where it can.
-fn portal_warning(game: &Imported) -> Option<(String, String)> {
+/// where it can. Of several versions, the one to play is `recommended`.
+fn portal_warning(game: &Imported, recommended: &str) -> Option<(String, String)> {
     let elsewhere = portal_menu_elsewhere(game.console, &game.title)?;
     let name = figures::game_from_title(&game.title).map_or("this game", figures::Game::name);
     Some(if elsewhere.is_empty() {
@@ -218,7 +228,11 @@ fn portal_warning(game: &Imported) -> Option<(String, String)> {
                 "Omoio's portal menu doesn't work in {name} on the {}, so you can't put figures on the portal.",
                 game.console.short()
             ),
-            format!("The portal menu works in {}.", versions(&elsewhere)),
+            if elsewhere.len() > 1 && !recommended.is_empty() {
+                format!("The portal menu works in {}. {recommended}", versions(&elsewhere))
+            } else {
+                format!("The portal menu works in {}.", versions(&elsewhere))
+            },
         )
     })
 }
@@ -393,7 +407,10 @@ mod tests {
             "Omoio's portal menu doesn't work in Skylanders SWAP Force on the Wii, so you can't put figures on the portal."
         );
         assert_eq!(swap.rating, "", "Dolphin rates it Perfect");
-        assert_eq!(swap.better, "The portal menu works in the PS3 and Wii U versions.");
+        assert_eq!(
+            swap.better,
+            "The portal menu works in the PS3 and Wii U versions. Omoio recommends the Wii U version."
+        );
 
         let imaginators = warning(&ps3_game("BLES02240", "Skylanders Imaginators"), &[]).unwrap();
         assert_eq!(imaginators.rating, "", "no lists yet");
@@ -416,9 +433,10 @@ mod tests {
     fn every_version_with_the_portal_menu_is_named() {
         let wii = |title: &str| Imported { console: Console::Wii, title_id: "SVXP52".into(), title: title.into() };
         let swap_force = warning(&wii("Skylanders SWAP Force"), &[]).unwrap();
-        assert_eq!(swap_force.better, "The portal menu works in the PS3 and Wii U versions.");
+        let both = "The portal menu works in the PS3 and Wii U versions. Omoio recommends the Wii U version.";
+        assert_eq!(swap_force.better, both);
         let trap_team = warning(&wii("Skylanders Trap Team"), &[]).unwrap();
-        assert_eq!(trap_team.better, "The portal menu works in the PS3 and Wii U versions.");
+        assert_eq!(trap_team.better, both);
 
         // Spyro's Adventure came out on the Wii U in Japan, where the menu is
         // offered untested, and Cemu rates it Perfect.
@@ -439,7 +457,7 @@ mod tests {
     fn a_skylanders_game_with_the_portal_menu_gets_no_portal_warning() {
         assert_eq!(warning(&ps3_game("BLES02055", "Skylanders Trap Team"), &lists()).unwrap().portal, "");
         assert_eq!(warning(&wii_u_game("Skylanders SuperChargers"), &lists()), None);
-        assert_eq!(warning(&ps3_game("BLES01689", "Skylanders Giants"), &[]), None);
+        assert_eq!(warning(&ps3_game("BLES01860", "Skylanders SWAP Force"), &[]), None);
         // Spyro's Adventure on the PS3 has the menu, and is warned of its
         // rating alone.
         let spyro = warning(&ps3_game("BLES01272", "Skylanders Spyro's Adventure"), &lists()).unwrap();
@@ -453,8 +471,11 @@ mod tests {
     fn trap_team_on_the_ps3_is_warned_as_rpcs3_rates_it_and_names_the_wii_u_version() {
         let trap_team = warning(&ps3_game("BLES02055", "Skylanders Trap Team"), &lists()).unwrap();
         assert_eq!(trap_team.rating, "RPCS3 rates it Ingame: it starts, but you may hit problems before the end.");
+        assert_eq!(trap_team.problem, "The PS3 version can lag, and dark bars can show on the ground.");
+        assert!(trap_team.better.starts_with("Omoio recommends the Wii U version."), "{}", trap_team.better);
+        let game = ps3_game("BLES02055", "Skylanders Trap Team");
         assert_eq!(
-            trap_team.better,
+            lists_line(&game, &lists()),
             "The Wii U version is rated Playable in Cemu, and the portal menu works in it."
         );
         assert!(has_portal_menu(Console::Ps3, "Skylanders Trap Team"));
@@ -464,14 +485,13 @@ mod tests {
             List::new(Console::Ps3, "RPCS3", vec![ps3("BLES02055", "Skylanders Trap Team", "Ingame")]),
             List::new(Console::WiiU, "Cemu", vec![wii_u("Skylanders: Trap Team", "", &[])]),
         ];
-        let unrated = warning(&ps3_game("BLES02055", "Skylanders Trap Team"), &lists).unwrap();
-        assert_eq!(unrated.better, "The Wii U version runs well in Omoio, and the portal menu works in it.");
+        assert_eq!(lists_line(&game, &lists), "The Wii U version runs well in Omoio, and the portal menu works in it.");
     }
 
     /// RPCS3 issue 13844: Spyro's Adventure freezes at random on the PS3.
     #[test]
     fn a_known_problem_is_said_with_the_rest_of_the_warning() {
-        let freezes = "In RPCS3 the picture can freeze at random while the sound plays on. The Wii version runs better.";
+        let freezes = "In RPCS3 the picture can freeze at random while the sound plays on.";
         let spyro = warning(&ps3_game("BLUS30779", "Skylanders Spyro's Adventure"), &lists()).unwrap();
         assert!(spyro.rating.starts_with("RPCS3 rates it Ingame"));
         assert_eq!(spyro.problem, freezes);
@@ -481,7 +501,40 @@ mod tests {
         // The Wii's has none, and neither has any other game.
         let wii = Imported { console: Console::Wii, title_id: "SSPP52".into(), title: "Skylanders Spyro's Adventure".into() };
         assert_eq!(warning(&wii, &lists()), None);
-        assert_eq!(warning(&ps3_game("BLES02055", "Skylanders Trap Team"), &lists()).unwrap().problem, "");
+        assert_eq!(warning(&ps3_game("BLES02240", "Skylanders Imaginators"), &lists()).unwrap().problem, "");
+    }
+
+    /// Rated Playable, but players get stuck in it, and it is still the one
+    /// set-up told them to play.
+    #[test]
+    fn giants_on_the_ps3_says_it_can_get_stuck() {
+        let giants = warning(&ps3_game("BLES01689", "Skylanders Giants"), &lists()).unwrap();
+        assert!(giants.problem.contains("get stuck"));
+        assert_eq!((giants.portal.as_str(), giants.rating.as_str()), ("", ""));
+        assert_eq!(giants.better, "This is still the version Omoio recommends.");
+    }
+
+    /// The ratings of both lists on 25 December 2026. The Wii's is rated
+    /// better, but the base menu doesn't work there.
+    #[test]
+    fn disney_infinity_on_the_ps3_never_points_to_a_version_without_the_menu() {
+        let lists = vec![
+            List::new(Console::Ps3, "RPCS3", vec![ps3("BLES01842", "Disney Infinity", "Ingame")]),
+            List::new(Console::Wii, "Dolphin", vec![entry(Console::Wii, "SQIP4Q", "Disney Infinity", "Playable")]),
+        ];
+        let game = ps3_game("BLES01842", "Disney Infinity");
+        assert_eq!(lists_line(&game, &lists), "The Wii version is rated Playable in Dolphin.");
+        let infinity = warning(&game, &lists).unwrap();
+        assert!(infinity.rating.starts_with("RPCS3 rates it Ingame"));
+        assert!(infinity.problem.contains("blocky squares"));
+        assert_eq!(infinity.better, "This is still the version Omoio recommends.");
+
+        // Rated poorly itself, the Wii U's names the PS3's alone.
+        let lists = vec![
+            List::new(Console::WiiU, "Cemu", vec![wii_u("Disney Infinity", "Runs", &[])]),
+            List::new(Console::Wii, "Dolphin", vec![entry(Console::Wii, "SQIP4Q", "Disney Infinity", "Playable")]),
+        ];
+        assert_eq!(warning(&wii_u_game("Disney Infinity"), &lists).unwrap().better, "Omoio recommends the PS3 version.");
     }
 
     /// The version the lists point to, before the warning weighs it.
@@ -489,8 +542,8 @@ mod tests {
         super::rated(game, lists).map(|(_, better)| better).unwrap_or_default()
     }
 
-    /// The freeze line says the Wii version runs better, and the lists'
-    /// line beside it named the Wii U's, or the Wii's again.
+    /// The lists' line beside the freeze named the Wii U's, or the Wii's
+    /// again.
     #[test]
     fn a_known_problem_names_the_better_version_alone() {
         let mut lists = lists();
@@ -504,12 +557,9 @@ mod tests {
             let game = ps3_game(title_id, "Skylanders Spyro's Adventure");
             assert_ne!(lists_line(&game, &lists), "", "{title_id}: the lists name a version");
             let warning = warning(&game, &lists).unwrap();
-            assert!(warning.problem.ends_with("The Wii version runs better."), "{title_id}");
-            assert_eq!(warning.better, "", "{title_id}");
+            assert!(warning.better.starts_with("Omoio recommends the Wii version."), "{title_id}");
+            assert!(!warning.better.contains("Dolphin"), "{title_id}: {}", warning.better);
         }
-        // A game with no known problem keeps the lists' line.
-        let trap_team = warning(&ps3_game("BLES02055", "Skylanders Trap Team"), &lists).unwrap();
-        assert_ne!(trap_team.better, "");
     }
 
     #[test]
@@ -524,10 +574,10 @@ mod tests {
 
     #[test]
     fn a_game_that_plays_well_or_has_no_rating_gets_no_warning() {
-        assert_eq!(warning(&ps3_game("BLES01689", "Skylanders Giants"), &lists()), None);
+        assert_eq!(warning(&ps3_game("BLES01784", "Batman: Arkham Origins"), &lists()), None);
         assert_eq!(warning(&ps3_game("BLES00001", "Unrated Game"), &lists()), None);
         assert_eq!(warning(&ps3_game("BLES99999", "A Game Nobody Listed"), &lists()), None);
-        assert_eq!(warning(&ps3_game("BLES02055", "Skylanders Trap Team"), &[]), None, "no lists yet");
+        assert_eq!(warning(&wii_u_game("Batman: Arkham Origins"), &[]), None, "no lists yet");
     }
 
     #[test]
@@ -613,9 +663,9 @@ mod tests {
             List::new(Console::Ps3, "RPCS3", vec![entry(Console::Ps3, "BLES01689", "Skylanders Giants", "Nothing")]),
             List::new(Console::WiiU, "Cemu", vec![entry(Console::WiiU, "", "Skylanders: Giants", "Playable")]),
         ];
-        let warning = warning(&ps3_game("BLES01689", "Skylanders Giants"), &lists).unwrap();
-        assert_eq!(warning.rating, "RPCS3 rates it Nothing: it doesn't start.");
-        assert_eq!(warning.better, "The Wii U version is rated Playable in Cemu.");
+        let giants = ps3_game("BLES01689", "Skylanders Giants");
+        assert_eq!(warning(&giants, &lists).unwrap().rating, "RPCS3 rates it Nothing: it doesn't start.");
+        assert_eq!(lists_line(&giants, &lists), "The Wii U version is rated Playable in Cemu.");
         assert_eq!(portal_note(Console::Wii, "Skylanders SWAP Force"), "");
     }
 }

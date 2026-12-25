@@ -143,6 +143,23 @@ export interface Game {
   /// For a game played in Omoio, what its pages say beside the list's
   /// rating. Null for any other game.
   tested: Played | null;
+  /// What this version of a toy game is known to do wrong, and the version to
+  /// play instead. Null where there is nothing to tell.
+  advice: Advice | null;
+}
+
+/// What Omoio says of one console's version of a toy game. The same list is
+/// behind set-up, the catalogue, the pages and the import warning.
+export interface Advice {
+  /// The version to play.
+  pick: boolean;
+  /// For its tile in the catalogue, or empty.
+  badge: string;
+  tone: string;
+  /// What it is known to do wrong, or empty.
+  problem: string;
+  /// Why it is the one to play, or which one is. May be empty.
+  says: string;
 }
 
 /// "Played in Omoio" and what was seen, for a game on Omoio's own short
@@ -199,12 +216,12 @@ export interface ImportWarning {
   /// end." Empty when only the portal is warned about.
   rating: string;
   /// A problem the game is known to have on this console: "In RPCS3 the
-  /// picture can freeze at random while the sound plays on. The Wii version
-  /// runs better." Empty for a game with none.
+  /// picture can freeze at random while the sound plays on." Empty for a game with none.
   problem: string;
   /// "The Wii U version is rated Playable in Cemu.", or with a portal
-  /// warning "The portal menu works in the Wii U version." Empty when there
-  /// is no such version.
+  /// warning "The portal menu works in the Wii U version." For a toy game,
+  /// the version Omoio recommends, or that this is it. Empty when there is no
+  /// such version.
   better: string;
   /// For Imaginators, what works of the Senseis and Creation Crystals an
   /// emulator makes. Empty for any other game.
@@ -1011,6 +1028,18 @@ export function finishSetup(): Promise<void> {
   return invoke("finish_setup");
 }
 
+/// A toy game set-up can be answered with, and the version to play.
+export interface ToyVersion {
+  name: string;
+  console: Console;
+  console_name: string;
+  why: string;
+}
+
+export function toyVersions(): Promise<ToyVersion[]> {
+  return invoke("toy_versions");
+}
+
 export interface PendingUpdate {
   title_id: string;
   title: string;
@@ -1073,9 +1102,9 @@ export interface Listing {
   /// For a game played in Omoio, what its card and page say beside `status`,
   /// which stays the list's own. Null for any other game.
   tested: Played | null;
-  /// What this version is known to do wrong, and in a few words the version
-  /// that does better.
-  problem: { says: string; badge: string } | null;
+  /// Whether this is the version of a toy game to play. Null for any other
+  /// game.
+  advice: Advice | null;
 }
 
 export interface CatalogueFilter {

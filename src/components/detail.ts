@@ -26,6 +26,7 @@ import {
   CONSOLE_SHORT,
   EMULATOR_OF,
   type Game,
+  type Advice,
   type Played,
   type Toy,
 } from "../api";
@@ -90,13 +91,31 @@ function listRow(id: string, name: IconName, label: string, hint?: string): stri
 /// stays, since anyone can look it up; this says why it plays well all the
 /// same. The same on a library game's page and a catalogue listing's.
 function playedNote(played: Played): HTMLElement {
+  return markedNote(played.label, "go", played.reason);
+}
+
+function markedNote(label: string, tone: string, says: string): HTMLElement {
   const note = document.createElement("div");
   note.className = "note plain";
   const mark = document.createElement("span");
-  mark.className = "status go tiny";
-  mark.textContent = played.label;
-  note.append(mark, " ", played.reason);
+  mark.className = `status ${tone} tiny`;
+  mark.textContent = label;
+  note.append(mark, " ", says);
   return note;
+}
+
+/// What a toy game's version is known to do wrong, and whether it is the one
+/// to play. The same on a library game's page and a catalogue listing's.
+function adviceNotes({ pick, badge, tone, problem, says }: Advice): HTMLElement[] {
+  const plain = (text: string): HTMLElement => {
+    const note = document.createElement("div");
+    note.className = "note plain";
+    note.textContent = text;
+    return note;
+  };
+  const notes = problem ? [plain(problem)] : [];
+  if (says) notes.push(pick ? markedNote(badge, tone || "mute", says) : plain(says));
+  return notes;
 }
 
 /// The words of a game's toy menu card, by its toy. `pick` is the last of its
@@ -726,6 +745,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   if (offers.compatibility) void showCompat();
   // Said whether or not the page shows a rating. Only RPCS3's shows here, so
   // a Wii U game played in Omoio has this line on its own.
+  if (game.advice) {
+    compat.after(...adviceNotes(game.advice));
+    runs.classList.remove("gone");
+  }
   if (game.tested) {
     compat.after(playedNote(game.tested));
     runs.classList.remove("gone");
@@ -816,7 +839,6 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
       <div class="sec-h">How well it runs</div>
       <div class="compat"><span class="status" id="listing-compat"></span></div>
       <div class="note plain" id="listing-compat-note"></div>
-      <div class="note plain gone" id="listing-problem"></div>
       <div class="note plain gone" id="listing-no-portal"></div>
       <div class="note plain gone" id="listing-figures"></div>
     </div>
@@ -877,17 +899,14 @@ function fillListing(body: HTMLElement, hero: HTMLElement, { listing }: Catalogu
   badge.className = `status ${listing.status.tone || "mute"}`;
   compatNote.textContent = listing.status.explanation || "Nobody has reported on this game yet.";
   if (listing.tested) compatNote.after(playedNote(listing.tested));
-  if (listing.problem) {
-    const problem = body.querySelector<HTMLElement>("#listing-problem")!;
-    problem.textContent = listing.problem.says;
-    problem.classList.remove("gone");
-  }
   const menuNote = listing.portal_note ?? listing.toy_note;
   if (menuNote) {
     const noPortal = body.querySelector<HTMLElement>("#listing-no-portal")!;
     noPortal.textContent = menuNote;
     noPortal.classList.remove("gone");
   }
+  // After the menu's line, which is the reason to play another version.
+  if (listing.advice) body.querySelector("#listing-no-portal")!.after(...adviceNotes(listing.advice));
   if (listing.figures_note) {
     const figures = body.querySelector<HTMLElement>("#listing-figures")!;
     figures.textContent = listing.figures_note;

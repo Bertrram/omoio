@@ -65,6 +65,7 @@ commands.allow = [
     "finish_setup",
     "pending_updates",
     "catalogue",
+    "toy_versions",
     "add_to_library",
     "installed_packages",
     "install_package",

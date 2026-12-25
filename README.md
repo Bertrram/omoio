@@ -224,10 +224,13 @@ better than the others.
 |---|---|---|
 | Spyro's Adventure | **Wii.** Rated Perfect in Dolphin, and the portal menu works. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, and the menu is not tested. |
 | Giants | **PS3.** Rated Playable in RPCS3, and the portal menu works. Some players have got stuck after a level or after changing figures. | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
-| SWAP Force | **Wii U or PS3.** Both tested in Omoio with the portal menu. | Wii: no menu yet. |
+| SWAP Force | **Wii U.** Tested in Omoio with the portal menu, and you can duel a friend in it. | PS3: tested with the portal menu too. Wii: no menu yet. |
 | Trap Team | **Wii U.** Tested in Omoio with the portal menu and its villains. | PS3: the menu works, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet. |
 | SuperChargers | **Wii U.** Rated Perfect in Cemu, and the portal menu works. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
 | Imaginators | **Wii U.** Tested in Omoio with the portal menu, Senseis and Creation Crystals. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
+
+Omoio names the same versions when you set it up, in the catalogue and on a
+game's page.
 
 <sub>Tested means that version was played in Omoio. The other ratings come from the emulators' own compatibility lists.</sub>
 

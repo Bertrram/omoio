@@ -12,6 +12,7 @@ import { renderDetail } from "../src/components/detail";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { importDropped, openImportSheet } from "../src/components/importSheet";
 import { openSaves } from "../src/components/savesSheet";
+import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { renderTitlebar } from "../src/components/titlebar";
 import { openUpdates } from "../src/components/updatesSheet";
 import { store } from "../src/state";
@@ -494,6 +495,50 @@ test("Saved games never says there are none when they couldn't be read", async (
   answer("game_saves", () => [true, [], null]);
   buttonSaying("Try again", sheet).click();
   await until(() => !buttonSaying("Back up now", sheet).disabled, "the saves once they can be read");
+});
+
+test("Set-up can be answered with the games to play", async () => {
+  answer("needs_setup", () => true);
+  answer("emulator_versions", () => []);
+  answer("toy_versions", () => [
+    { name: "Skylanders Giants", console: "ps3", console_name: "PS3", why: "It is tested." },
+    { name: "Skylanders Trap Team", console: "wiiu", console_name: "Wii U", why: "It is tested." },
+  ]);
+  answer("finish_setup", () => null);
+  void openSetupIfNeeded();
+  const says = (heading: string) => until(() => document.querySelector(".setup-h")?.textContent === heading, heading);
+  const boxes = () => [...document.querySelectorAll<HTMLInputElement>(".pick input")];
+
+  await says("What do you want to play?");
+  boxes()[2].click();
+  buttonSaying("Choose by game").click();
+  await says("Which games do you want to play?");
+  check(buttonSaying("Continue").disabled, "it goes on without a game");
+  buttonSaying("Back").click();
+  check(boxes()[2].checked, "the console chosen before is still chosen");
+  boxes()[2].click();
+  // Guessed wrong before asking which version to play.
+  boxes()[0].click();
+
+  buttonSaying("Choose by game").click();
+  check(document.querySelectorAll(".pick")[0].textContent!.includes("firmware"), "a PS3 game says it needs firmware");
+  boxes()[0].click();
+  boxes()[1].click();
+  buttonSaying("Back").click();
+  buttonSaying("Choose by game").click();
+  check(boxes()[0].checked && boxes()[1].checked && !buttonSaying("Continue").disabled, "the ticked games are still ticked");
+  boxes()[0].click();
+  buttonSaying("Continue").click();
+  await says("Getting the emulator");
+  const sheet = document.querySelector(".setup")!.textContent!;
+  check(sheet.includes("For Wii U games") && !sheet.includes("For PS3 games"), "it gets the console of the game left ticked");
+  check(!sheet.includes("PS3 firmware"), "it asks for firmware nobody needs");
+
+  await until(() => document.querySelector(".setup-foot button")?.textContent === "Continue", "the download ending");
+  buttonSaying("Continue").click();
+  await says("Your first game");
+  buttonSaying("Skip for now").click();
+  await until(() => !document.querySelector(".setup-h"), "set-up closing");
 });
 
 const results: { name: string; failed?: string }[] = [];

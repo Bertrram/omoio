@@ -738,9 +738,9 @@ body.bp-on .scrim {
   grid-template-columns: 220px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 760px;
-  /* As tall as its tallest step, four emulators downloading, so it stays still
-     from one to the next. */
-  height: 500px;
+  /* As tall as its first step, the consoles, so it stays still from one to the
+     next. Only the list of games is longer. */
+  height: 590px;
   max-height: calc(100vh - 48px);
   padding: 0;
   overflow: hidden;
@@ -798,8 +798,12 @@ body.bp-on .scrim {
 .setup-body {
   display: flex;
   flex-direction: column;
-  padding: var(--s5);
+  padding: var(--s5) var(--s5) 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+  /* The buttons that stay at the bottom never cover what Tab moves to. */
+  scroll-padding: var(--s5) 0 100px;
 }
 .setup-h {
   font-size: 20px;
@@ -833,8 +837,11 @@ body.bp-on .scrim {
   display: flex;
   justify-content: flex-end;
   gap: var(--s2);
+  position: sticky;
+  bottom: 0;
   margin-top: auto;
-  padding-top: var(--s5);
+  padding: var(--s4) 0 var(--s5);
+  background: var(--panel);
 }
 .setup-foot .btn {
   min-width: 120px;
