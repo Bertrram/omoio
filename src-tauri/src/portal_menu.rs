@@ -953,8 +953,8 @@ pub(crate) fn move_backups(backups: &Path, old: &str, new: &str, same_file: bool
 /// A list kept by Omoio 0.3.5 or before doesn't say, so it is read once more.
 ///
 /// `all_answered` says the read counted as whole only when every question
-/// it asked was answered, as reads have since 0.4.0. Dolphin's maker is
-/// asked about each figure one by one, and up to 0.3.6 its read was kept as
+/// it asked was answered, as reads have since 0.4.0. Up to 0.3.6 Dolphin's
+/// maker was asked about each figure one by one, and its read was kept as
 /// whole even when some questions went wrong, so a Dolphin list kept
 /// without it is read once more (backends/dolphin/portal.rs, `characters`).
 /// The other makers list their figures at once and are read as before.
@@ -981,10 +981,10 @@ impl Kept {
 /// with a new emulator. An emulator whose maker doesn't list them with
 /// their numbers gets those Omoio read from the others.
 /// The emulator, by process, whose figure list was read during this game.
-/// A list that still isn't whole is read again only once a game: Dolphin's
-/// read asks about some ninety figures through its windows, and doing that
-/// at every opening of the menu, for a figure that never answers, made the
-/// menu slow to open every time.
+/// A list that still isn't whole is read again only once a game: where
+/// Dolphin's list isn't the one Omoio knows, its read asks about some ninety
+/// figures through its windows, and doing that at every opening of the menu,
+/// for a figure that never answers, made the menu slow to open every time.
 static READ_FOR: Mutex<Option<u32>> = Mutex::new(None);
 
 pub fn characters(
@@ -997,7 +997,7 @@ pub fn characters(
     let own = figures::characters_file_for(console, game);
     let version = backend.detect_version(app).unwrap_or_default();
     let file = data_dir(app)?.join(&own);
-    let lists = backend.lists_characters();
+    let lists = backend.lists_characters(game);
     let read_already = *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(pid);
     let kept = std::fs::read_to_string(&file)
         .ok()
@@ -1017,7 +1017,7 @@ pub fn characters(
             let _ = replace(&file, text);
         }
     }
-    if backend.lists_characters() {
+    if lists {
         return listed;
     }
     // A maker that names only some of its figures with their numbers, as
@@ -1032,7 +1032,9 @@ pub fn characters(
 }
 
 /// The characters kept from every other emulator's maker, each once by its
-/// number, in the order of the files' names.
+/// number, in the order of the files' names. Dolphin's whole list counts only
+/// where neither Cemu's nor RPCS3's is there: it has the same figures under
+/// names of its own, and a few under other numbers, which would show twice.
 pub(crate) fn from_the_others(data: &Path, own: &str) -> Result<Vec<Character>, String> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(data)
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
@@ -1042,6 +1044,10 @@ pub(crate) fn from_the_others(data: &Path, own: &str) -> Result<Vec<Character>, 
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with("characters-") && name.ends_with(".json") && name != own)
     });
+    let others = [Console::Ps3, Console::WiiU].map(figures::characters_file);
+    if files.iter().any(|file| others.iter().any(|other| file.ends_with(other))) {
+        files.retain(|file| !file.ends_with(figures::WII_WHOLE_LIST));
+    }
     files.sort();
     let lists = files
         .iter()
@@ -1904,6 +1910,22 @@ mod tests {
         // Let go: nothing, even with a note still there.
         assert!(!key_went_down(true, false, true));
         assert!(!key_went_down(false, false, false));
+    }
+
+    #[test]
+    fn dolphins_whole_list_counts_only_where_no_other_is() {
+        let data = std::env::temp_dir().join(format!("omoio-whole-list-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        let list = |file: &str, name: &str| {
+            let text = format!(r#"{{"version":"1","characters":[{{"name":"{name}","id":212,"variant":12302}}]}}"#);
+            std::fs::write(data.join(file), text).unwrap();
+        };
+        let names = || -> Vec<String> { from_the_others(&data, "").unwrap().into_iter().map(|c| c.name).collect() };
+        list(figures::WII_WHOLE_LIST, "Air Hourglass");
+        assert_eq!(names(), ["Air Hourglass"]);
+        list("characters-wiiu.json", "Tempest Timer");
+        assert_eq!(names(), ["Tempest Timer"]);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

@@ -300,7 +300,7 @@ pub trait EmulatorBackend: Sync {
     /// from any numbers but names them alone gives `portal_characters` only
     /// the figures Omoio could learn from it, and is offered the characters
     /// Omoio read from the other emulators' makers beside them.
-    fn lists_characters(&self) -> bool {
+    fn lists_characters(&self, _game: Option<crate::core::figures::Game>) -> bool {
         true
     }
 

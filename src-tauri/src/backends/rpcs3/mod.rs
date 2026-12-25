@@ -589,6 +589,14 @@ impl super::EmulatorBackend for Rpcs3 {
         portal::clear(pid, slot)
     }
 
+    /// Imaginators turns away the Senseis and Creation Crystals RPCS3 makes,
+    /// and RPCS3 has nothing that lets them in (`figures::made_figures_note`).
+    fn made_figures(&self, _app: &AppHandle, title: &str) -> crate::core::community::MadeFigures {
+        use crate::core::{community::{Check, MadeFigures}, console::Console, figures};
+        let never = figures::turns_away_made(Console::Ps3, figures::game_from_title(title));
+        MadeFigures { check: if never { Check::Never } else { Check::None }, ..Default::default() }
+    }
+
     fn portal_characters(&self, pid: u32, _game: Option<crate::core::figures::Game>) -> Result<super::Listed<crate::core::figures::Character>, String> {
         portal::characters(pid)
     }

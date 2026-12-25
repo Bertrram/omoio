@@ -174,6 +174,14 @@ pub fn completed(mut characters: Vec<Character>, game: Option<Game>) -> Vec<Char
     characters
 }
 
+/// The SuperChargers figures the Wii's SuperChargers Racing doesn't have: the
+/// ones the tablet versions gave out, which Dolphin's list calls Instant,
+/// Virtual or Mobile, and the Hot Streak given out at E3 (the Skylanders
+/// wiki's page for the game, revision 174858, read 25 December 2026).
+pub fn not_in_racing(id: u16, variant: u16) -> bool {
+    (variant >> 12 == 4 && matches!(variant & 0x00FF, 0x000F | 0x001F)) || (id, variant) == (3224, 0x4004)
+}
+
 /// Why a figure is a special edition, or `None` for an ordinary one. Traps
 /// and Creation Crystals have tabs of their own, and a trap's variant is its
 /// shape.
@@ -231,8 +239,16 @@ mod tests {
         let superchargers = made(Game::SuperChargers);
         assert!(superchargers.contains(&(3406, 0x410E)) && superchargers.contains(&(3224, INSTANT)));
         assert!(!superchargers.contains(&(3237, INSTANT)));
-        let imaginators = made(Game::Imaginators);
+        let imaginators = offered(Vec::new(), Game::Imaginators, Console::WiiU);
         assert!(imaginators.contains(&(3237, INSTANT)) && imaginators.contains(&(608, 0x5004)));
+    }
+
+    #[test]
+    fn racing_has_none_of_the_tablets_figures() {
+        let racing = offered(Vec::new(), Game::SuperChargers, Console::Wii);
+        assert!(racing.contains(&(3406, 0x410E)), "Snow-Brite Stormblade");
+        assert!(!racing.contains(&(3224, INSTANT)) && !racing.contains(&(3412, 0x450F)));
+        assert!(not_in_racing(3224, 0x4004) && not_in_racing(462, 0x450F) && !not_in_racing(220, 0x351F), "Ultimate Kaos is a trap");
     }
 
     #[test]

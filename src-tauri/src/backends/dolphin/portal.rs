@@ -22,6 +22,7 @@ use crate::backends::qt::{
     self, all_windows, arrives, class, gone, hide, key, name, open_menus, out_of_sight, owned_by, process_of,
     showing, soon, title, value, visible, Automation as Qt, WAIT,
 };
+use super::figure_list;
 use crate::backends::Listed;
 use crate::core::figures::{self, Character};
 use std::path::Path;
@@ -29,12 +30,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, UIA_ButtonControlTypeId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
-    UIA_GroupControlTypeId, UIA_RadioButtonControlTypeId,
+    IUIAutomationElement, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
+    UIA_GroupControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_RadioButtonControlTypeId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE, VK_LMENU,
-    VK_RETURN,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE, VK_HOME,
+    VK_LMENU, VK_NEXT, VK_RETURN, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, SetForegroundWindow, WM_CLOSE};
 
@@ -72,6 +73,7 @@ const FILE_NAME: &str = "QFileDialog.fileNameEdit";
 const LOOKS_DIFFERENT: &str = "Dolphin's portal looks different from what Omoio knows.";
 const NOT_READY: &str = "Dolphin's portal isn't ready yet. Try again in a moment.";
 const LOAD_FAILED: &str = "Dolphin couldn't put that figure on the portal. It may be on it already.";
+const NO_LIST: &str = "Couldn't read Dolphin's list of characters. Close this menu and open it again to try once more.";
 const MAKE_FAILED: &str = "Dolphin couldn't make that figure. Try again.";
 
 /// How long Dolphin may take to show its main window after it starts.
@@ -368,19 +370,52 @@ fn check(slot: usize) -> Result<(), String> {
 /// A slot's name as the menu knows it: empty for none, and for one of the
 /// figures whose variant Dolphin's list has wrong, or one no list has, the
 /// figure's name where Dolphin says "Unknown (Id:212 Var:12302)"
-/// (`UpdateSlotNames`).
+/// (`UpdateSlotNames`). Cemu and RPCS3 make most plain figures with variant
+/// 0, which Dolphin doesn't know either: such a one has Dolphin's own name
+/// for the plain figure.
 fn shown(name: &str) -> String {
     if name == "None" || name.is_empty() {
         return String::new();
     }
-    let named = unknown(name).and_then(|(id, variant)| figures::unlisted_name(id, variant));
-    match named.as_deref() {
-        // Dolphin's own list writes two of Giants' with a hyphen
-        // (`list_skylanders`, Skylander.cpp lines 139 and 191, 2609a), and
-        // the menu finds a figure by that name.
-        Some("Jet Vac") => "Jet-Vac".to_string(),
-        Some("Eye Brawl") => "Eye-Brawl".to_string(),
-        _ => named.unwrap_or_else(|| name.to_string()),
+    let Some((id, variant)) = unknown(name) else { return name.to_string() };
+    let names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    plain_name(&names, id, variant).or_else(|| figures::unlisted_name(id, variant).map(as_dolphin_writes)).unwrap_or_else(|| name.to_string())
+}
+
+/// Dolphin's own list writes two of Giants' with a hyphen (`list_skylanders`,
+/// Skylander.cpp lines 139 and 191, 2609a), and the menu finds a figure by
+/// that name. Needed until the list has been read, as `plain_name` comes
+/// first.
+fn as_dolphin_writes(name: String) -> String {
+    match name.as_str() {
+        "Jet Vac" => "Jet-Vac".to_string(),
+        "Eye Brawl" => "Eye-Brawl".to_string(),
+        _ => name,
+    }
+}
+
+/// Dolphin's figures by name, for `shown`.
+static NAMES: Mutex<Vec<Character>> = Mutex::new(Vec::new());
+
+fn plain_name(names: &[Character], id: u16, variant: u16) -> Option<String> {
+    let plain = figures::plain_variant(id).filter(|_| variant == 0x0000)?;
+    names.iter().find(|figure| (figure.id, figure.variant) == (id, plain)).map(|figure| figure.name.clone())
+}
+
+fn know_names(read: &Listed<Character>) {
+    *NAMES.lock().unwrap_or_else(PoisonError::into_inner) = read.items.clone();
+}
+
+/// Takes Dolphin's names from the list the portal menu keeps of them
+/// (`portal_menu::characters`), as a game starts: the menu reads the list
+/// itself only the first time.
+pub fn know_kept_names(file: &Path) {
+    #[derive(serde::Deserialize)]
+    struct Kept {
+        characters: Vec<Character>,
+    }
+    if let Some(kept) = std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str::<Kept>(&text).ok()) {
+        know_names(&Listed::whole(kept.characters));
     }
 }
 
@@ -603,8 +638,14 @@ fn make(automation: &Automation, pid: u32, maker: HWND, character: &Character, f
 /// the element or the kind of (`first_game_figures`). Later games' figures
 /// carry a variant for each release, which nothing in Dolphin's windows
 /// shows without making the figure, so for Giants Omoio asks about the
-/// numbers in Dolphin's own list (`GIANTS_FIGURES`), and the rest come from
+/// numbers in Dolphin's own list (figure_list.rs), and the rest come from
 /// the other emulators' makers (portal_menu.rs, `characters`).
+///
+/// All of that is the way round: the list itself is read first
+/// (`whole_list`), with its numbers from figure_list.rs, and takes a quarter
+/// of a second where asking about fifty figures took fifteen (25 December
+/// 2026). Asking is left for a list Omoio doesn't know, and never for the
+/// games after Giants, which have too many figures to ask about.
 ///
 /// The menu waits for this while it says it is getting the characters, so
 /// it is done once for each Dolphin version (portal_menu.rs keeps the list).
@@ -618,9 +659,89 @@ fn make(automation: &Automation, pid: u32, maker: HWND, character: &Character, f
 /// figures going wrong in a row means Dolphin's windows aren't as expected,
 /// and asking on would only add waits.
 pub fn characters(pid: u32, game: Option<figures::Game>) -> Result<Listed<Character>, String> {
+    let read = match whole_list(pid) {
+        Err(_) if !figures::read_whole_on_wii(game) => asked_about(pid, game),
+        Ok(list) if !figures::read_whole_on_wii(game) => Ok(those_read_by(game.unwrap_or(figures::Game::Spyro), list)),
+        list => list,
+    }?;
+    know_names(&read);
+    Ok(read)
+}
+
+/// The first two games' lists hold their own figures alone, as when they were
+/// asked about: Omoio puts them together with the other emulators' lists
+/// (`portal_menu::characters`), which have the later games' under names of
+/// their own.
+fn those_read_by(game: figures::Game, mut list: Listed<Character>) -> Listed<Character> {
+    list.items.retain(|figure| figures::reads(game, figure.id, figure.variant));
+    list
+}
+
+/// Every figure in the manager's list, which shows all of them until one of
+/// its filters is used, and Omoio uses none. Qt tells only of the rows in
+/// sight, so the list is gone through a page at a time.
+fn whole_list(pid: u32) -> Result<Listed<Character>, String> {
+    let _turn = turn();
+    let automation = Automation::new()?;
+    let window = manager(&automation, pid)?;
+    put_away_leftovers(&automation, pid);
+    let widgets = automation.window(window)?;
+    let list = automation.0.child(&widgets, UIA_ListControlTypeId, None).ok_or(LOOKS_DIFFERENT)?;
+    let before = automation
+        .0
+        .child(&widgets, UIA_GroupControlTypeId, Some(BEFORE_THE_LIST))
+        .and_then(|group| automation.0.of_kind(&group, UIA_CheckBoxControlTypeId).into_iter().next())
+        .ok_or(LOOKS_DIFFERENT)?;
+    // The list takes no focus from UI Automation, as Qt gives it no actions
+    // (`QWindowsUiaMainProvider::SetFocus`, qwindowsuiamainprovider.cpp lines
+    // 749 to 763, Qt 6.8.3), but Tab does go on to it.
+    unsafe { before.SetFocus() }.map_err(|_| LOOKS_DIFFERENT)?;
+    key(window, VK_TAB);
+    let names = page_through(&automation, window, &list);
+    figure_list::paired(&names).map(Listed::whole).ok_or_else(|| {
+        crate::omoio_log::line(&format!("Dolphin's figure list: {} names, not the list Omoio knows", names.len()));
+        NO_LIST.to_string()
+    })
+}
+
+/// The group whose one box, "Only Show Collection", comes right before the
+/// list as Tab goes round the manager (`CreateFinderLayout`; tried on
+/// Dolphin 2609a, 25 December 2026).
+const BEFORE_THE_LIST: &str = "Other";
+
+/// The names in the list, which has the keyboard, from its first row to its
+/// last, each once: no two figures there have the same. Stops where a page
+/// doesn't come, and the names are then too few to be taken for the list
+/// (figure_list.rs, `paired`). A page moves the picked row down by at most
+/// the height of the list and brings it into sight, so no row is passed
+/// over.
+fn page_through(automation: &Automation, window: HWND, list: &IUIAutomationElement) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    key(window, VK_HOME);
+    if soon(WAIT, || (qt::picked(list) == figure_list::FIRST).then_some(())).is_none() {
+        return names;
+    }
+    loop {
+        for name in automation.0.child_names(list, UIA_ListItemControlTypeId) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let was = qt::picked(list);
+        if was == figure_list::LAST {
+            return names;
+        }
+        key(window, VK_NEXT);
+        if soon(WAIT, || (qt::picked(list) != was).then_some(())).is_none() {
+            return names;
+        }
+    }
+}
+
+fn asked_about(pid: u32, game: Option<figures::Game>) -> Result<Listed<Character>, String> {
     let mut asked = first_game_figures();
     if game == Some(figures::Game::Giants) {
-        asked.extend_from_slice(&GIANTS_FIGURES);
+        asked.extend(figure_list::of_giants());
     }
     let read = read_all(asked, |id, variant| name_for(pid, id, variant), || {
         std::thread::sleep(ASK_AGAIN_AFTER)
@@ -642,7 +763,7 @@ pub fn characters(pid: u32, game: Option<figures::Game>) -> Result<Listed<Charac
         ));
     }
     if read.found.is_empty() {
-        Err("Couldn't read Dolphin's list of characters.".to_string())
+        Err(NO_LIST.to_string())
     } else {
         Ok(Listed { whole: read.missed.is_empty() && !read.stopped, items: read.found })
     }
@@ -716,31 +837,6 @@ fn first_game_figures() -> Vec<(u16, u16)> {
         .collect()
 }
 
-/// Every figure that came out with Giants, by id and variant, as Dolphin's
-/// own list has them (`list_skylanders`, Source/Core/Core/IOS/USB/Emulated/
-/// Skylanders/Skylander.cpp, Dolphin 2609a, read 9 December 2026): the
-/// variants of the Giants year (top four bits 1, core/figures.rs,
-/// `variant_game`) and the four sidekicks Giants gave out with variant 0.
-/// Only the numbers: the names are Dolphin's answers. Asked about while
-/// Giants runs, after the first game's (`characters`).
-const GIANTS_FIGURES: [(u16, u16); 94] = [
-    (0, 0x1801), (0, 0x1812), (0, 0x1C02), (1, 0x1801), (1, 0x1811), (1, 0x1813), (3, 0x1801),
-    (3, 0x1814), (4, 0x1801), (5, 0x1801), (7, 0x1206), (7, 0x1214), (7, 0x1801), (9, 0x1206), (9, 0x1801),
-    (9, 0x1814), (10, 0x1801), (10, 0x1C03), (11, 0x1801), (11, 0x1802), (12, 0x1801), (14, 0x1801),
-    (14, 0x1817), (15, 0x1801), (15, 0x1C03), (16, 0x1801), (18, 0x1801), (18, 0x1C02),
-    (19, 0x1801), (20, 0x1206), (20, 0x1801), (21, 0x1801), (23, 0x1801), (23, 0x1814), (25, 0x1801),
-    (25, 0x1812), (26, 0x1801), (26, 0x1C03), (27, 0x1801), (27, 0x1814), (29, 0x1206),
-    (29, 0x1801), (30, 0x1801), (30, 0x1804), (32, 0x1801), (32, 0x1811), (100, 0x1000),
-    (100, 0x1206), (100, 0x1403), (101, 0x1206), (102, 0x1206), (102, 0x1602), (103, 0x1000),
-    (103, 0x1402), (104, 0x1206), (104, 0x1213), (105, 0x1000), (105, 0x1015), (105, 0x1402),
-    (106, 0x1000), (106, 0x1206), (106, 0x1603), (107, 0x1206), (108, 0x1000), (108, 0x1206),
-    (108, 0x1402), (109, 0x1206), (109, 0x1602), (110, 0x1206), (110, 0x1603), (111, 0x1000),
-    (111, 0x1013), (112, 0x1206), (112, 0x1602), (113, 0x1000), (113, 0x1017), (113, 0x1206),
-    (114, 0x1206), (114, 0x1214), (114, 0x1215), (115, 0x1000), (115, 0x1011), (115, 0x1015), (208, 0x1206),
-    (208, 0x1602), (209, 0x1206), (505, 0x0000), (514, 0x0000), (519, 0x0000), (526, 0x0000),
-    (540, 0x1000), (541, 0x1000), (542, 0x1000), (543, 0x1000),
-];
-
 /// The name a file window offered for a figure, as its name box holds it:
 /// the list's name, or `None` for numbers the list doesn't have. Dolphin
 /// offers the entry's name with ".sky" after it, and for numbers not in its
@@ -810,15 +906,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn giants_figures_are_giants_own_and_asked_about_once() {
-        let mut seen = std::collections::HashSet::new();
-        for (id, variant) in GIANTS_FIGURES {
-            assert!(seen.insert((id, variant)), "{id} {variant:#06x} twice");
-            assert!(figures::reads(figures::Game::Giants, id, variant), "{id} {variant:#06x}");
-            assert!(!figures::reads(figures::Game::Spyro, id, variant), "{id} {variant:#06x} is the first game's");
-        }
-        assert!(GIANTS_FIGURES.contains(&(112, 0x1206)), "Tree Rex");
-        assert!(!first_game_figures().iter().any(|figure| GIANTS_FIGURES.contains(figure)));
+    fn no_figure_is_asked_about_twice() {
+        let first = first_game_figures();
+        assert!(!figure_list::of_giants().any(|figure| first.contains(&figure)));
+    }
+
+    #[test]
+    fn the_first_games_get_the_figures_they_were_asked_about() {
+        let all = |game| {
+            let named = |(id, variant)| Character { name: format!("{id} {variant}"), id, variant };
+            let list = Listed::whole(figure_list::offered().map(named).collect());
+            let own = those_read_by(game, list);
+            assert!(own.whole);
+            own.items.iter().map(|c| (c.id, c.variant)).collect::<std::collections::BTreeSet<_>>()
+        };
+        let first: std::collections::BTreeSet<_> = first_game_figures().into_iter().collect();
+        assert_eq!(all(figures::Game::Spyro), first);
+        assert_eq!(all(figures::Game::Giants), first.into_iter().chain(figure_list::of_giants()).collect());
+    }
+
+    #[test]
+    fn a_plain_figure_another_emulator_made_has_dolphins_name() {
+        let named = |name: &str, id, variant| Character { name: name.into(), id, variant };
+        let names = [named("Jet-Vac", 100, 0x1000), named("Boom Jet (Top)", 2000, 0x2000), named("Whirlwind", 0, 0)];
+        assert_eq!(plain_name(&names, 100, 0x0000).as_deref(), Some("Jet-Vac"));
+        assert_eq!(plain_name(&names, 2000, 0x0000).as_deref(), Some("Boom Jet (Top)"));
+        assert_eq!(plain_name(&names, 100, 0x1602), None, "another look, which isn't the plain one");
+        assert_eq!(plain_name(&names, 450, 0x0000), None, "not in the list read so far");
+        assert_eq!(plain_name(&names, 3302, 0x0000), None, "a piece does nothing with 0, so it isn't called the right one");
     }
 
     #[test]
@@ -937,6 +1052,48 @@ mod tests {
         assert_eq!(shown("Unknown (Id:100 Var:0)"), "Jet-Vac");
         assert_eq!(shown("Unknown (Id:114 Var:0)"), "Eye-Brawl");
         assert_eq!(unknown("Unknown (Id:16 Var:6145)"), Some((16, 0x1801)));
+    }
+
+    /// Reads the whole list and makes a swapper's halves, a trap, a vehicle
+    /// and a plain figure numbered as Cemu numbers it. Needs a Dolphin
+    /// running as the test below does, but no figure and no game, with its
+    /// portal switched on in Dolphin.ini, so it runs only by hand:
+    /// `OMOIO_DOLPHIN_PID=<pid> cargo test whole_list_of_a_running_dolphin -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs a running Dolphin"]
+    fn whole_list_of_a_running_dolphin() {
+        use std::time::Instant;
+        let pid: u32 = std::env::var("OMOIO_DOLPHIN_PID").unwrap().parse().unwrap();
+        ready(pid);
+        // The second time from wherever the first one left the list.
+        for _ in 0..2 {
+            let started = Instant::now();
+            let read = characters(pid, Some(figures::Game::TrapTeam)).unwrap();
+            println!("{} figures in {:?}", read.items.len(), started.elapsed());
+        }
+        assert_eq!(characters(pid, Some(figures::Game::Spyro)).unwrap().items.len(), first_game_figures().len());
+        let list = characters(pid, Some(figures::Game::SwapForce)).unwrap().items;
+        let folder = std::env::temp_dir().join(format!("omoio-dolphin-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let wanted = [
+            (2015, 0x2000, "Wash Buckler (Top)"),
+            (1015, 0x2402, "Wash Buckler (Dark) (Bottom)"),
+            (212, 0x300E, "Air Hourglass"),
+            (3233, 0x4000, "Clown Cruiser"),
+            (485, 0x3000, "Blackout"),
+        ];
+        for (slot, (id, variant, name)) in wanted.into_iter().enumerate() {
+            let listed = list.iter().find(|c| (c.id, c.variant) == (id, variant)).unwrap();
+            assert_eq!(listed.name, name);
+            let started = Instant::now();
+            let after = create(pid, slot, listed, &folder.join(format!("{slot}.sky"))).unwrap();
+            println!("{name} took {:?}", started.elapsed());
+            assert_eq!(after[slot], name);
+        }
+        let plain = Character { name: "Jet-Vac".into(), id: 100, variant: 0x0000 };
+        assert_eq!(create(pid, 5, &plain, &folder.join("plain.sky")).unwrap()[5], "Jet-Vac");
+        assert!(clear(pid, 0).unwrap()[0].is_empty());
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     /// Needs a Dolphin running with its main window there, started with

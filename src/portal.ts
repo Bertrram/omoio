@@ -18,6 +18,7 @@ import {
   notePair,
   onCommunityProgress,
   onPortalMenu,
+  playingGame,
   portalClear,
   portalCreate,
   onPortalGuests,
@@ -337,6 +338,9 @@ const root = document.getElementById("portal")!;
 
 /// The game running, which decides the order of the tabs.
 let game: SkylandersGame | null = null;
+/// Whether the game is SuperChargers Racing, the game SuperChargers is on
+/// the Wii.
+let racing = false;
 let shown = false;
 let asking = false;
 let onPortal: string[] = [];
@@ -760,8 +764,9 @@ function buildTabs() {
   };
   trophies.entries.sort((a, b) => races(a) - races(b));
   // Imaginators' crystals: the user's own, the one used last first, then
-  // the blank ones, a row to each element.
-  const crystalTab: Tab = {
+  // the blank ones, a row to each element. A version that turns away every
+  // made one has none to make, and the user's own are under Saved.
+  const crystalTab: Tab | null = made?.check === "never" ? null : {
     label: "Imaginators",
     mark: "crystal",
     crystals: true,
@@ -819,10 +824,10 @@ function buildTabs() {
   const order: (Tab | null)[] = (game && orders[game]) || usual;
   tabs = [saved, ...order.filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
   // Last, out of the way of everyone who doesn't use them, and first while
-  // a run is on.
+  // a run is on. The modes go by chapters, and Racing has none.
   const modesTab: Tab = { label: "Game modes", mark: "modes", entries: [], modes: true };
   if (modes.running()) tabs.unshift(modesTab);
-  else if (game) tabs.push(modesTab);
+  else if (game && !racing) tabs.push(modesTab);
   if (searching) {
     // Everything the menu can put on, and the user's files that no character
     // stands for: one they brought goes by the name they gave it, and a
@@ -863,6 +868,7 @@ function wordsOf(entry: Entry): (string | null | undefined)[] {
   const moves = entry.swap?.bottom.movement;
   return [
     entry.name,
+    entry.offer?.box_name,
     entry.element && ELEMENT_NAMES.get(entry.element),
     entry.kind && KIND_NAMES[entry.kind],
     kind && CLASSES[kind].words,
@@ -1235,6 +1241,18 @@ function doesInSuperChargers(entry: Entry): string[] {
   return words ? [words] : [];
 }
 
+/// What a trophy or a trap does in SuperChargers Racing, which has no story,
+/// Academy or Skystones, and where three of the trophies' villains are
+/// others, so none are named. Its Kaos Trophy does what it does in
+/// SuperChargers (the Skylanders wiki's "Trap", revision 170825, and
+/// "Trophies", revision 157833).
+function doesInRacing(entry: Entry): string[] {
+  const kind = entry.offer?.kind ?? entry.figure?.kind;
+  if (kind === "trap") return ["Gives your vehicle a boost"];
+  if (kind !== "trophy") return [];
+  return terrainOf(entry) ? ["Opens a new tour with two more tracks"] : doesInSuperChargers(entry);
+}
+
 /// What a piece from an earlier game does in SuperChargers. A magic item and
 /// an adventure pack's pieces each add a Legendary Treasure to Skylanders
 /// Academy (Activision's "Characters and Magic Items Issues FAQ", question
@@ -1277,7 +1295,7 @@ function doesInImaginators(entry: Entry): string[] {
 /// What an older piece does in the game running, in the games where it does
 /// something else than in its own.
 const NOTES: Partial<Record<SkylandersGame, (entry: Entry) => string[]>> = {
-  superchargers: doesInSuperChargers,
+  superchargers: (entry) => (racing ? doesInRacing(entry) : doesInSuperChargers(entry)),
   imaginators: doesInImaginators,
 };
 
@@ -1435,7 +1453,9 @@ function renderBody(): HTMLElement {
             ? field.value.trim()
               ? "No figure found. Try fewer letters."
               : "Type a name, an element or an occasion, such as Christmas."
-            : "No saved figures yet. Choose a character under its element and it is saved here."
+            : offers.length === 0
+              ? "No saved figures yet."
+              : "No saved figures yet. Choose a character under its element and it is saved here."
       )
     );
     return body;
@@ -1941,6 +1961,11 @@ function patchWords(): { title: string; detail: string } | null {
       return {
         title: `The ${pack} counts from the next start`,
         detail: "Close the game and start it again, then make Senseis and crystals here.",
+      };
+    case "never":
+      return {
+        title: "Imaginators might turn this one away",
+        detail: "Senseis and Creation Crystals made in an emulator don't work in the PS3 version. The game checks for a factory signature only real figures have.",
       };
     default:
       return null;
@@ -3667,6 +3692,7 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
+    racing = game === "superchargers" && (await playingGame().catch(() => null))?.console === "wii";
     const wasOn = modes.running();
     await modes.load();
     made = await portalMadeFigures().catch(() => null);

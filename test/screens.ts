@@ -3,7 +3,7 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Game, Listing } from "../src/api";
+import type { Figure, Game, Listing, Offer } from "../src/api";
 import { renderBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
@@ -605,9 +605,68 @@ test("Set-up can be answered with the games to play", async () => {
 
   await until(() => document.querySelector(".setup-foot button")?.textContent === "Continue", "the download ending");
   buttonSaying("Continue").click();
+  await says("Press a button on your controller");
+  buttonSaying("Skip for now").click();
   await says("Your first game");
   buttonSaying("Skip for now").click();
   await until(() => !document.querySelector(".setup-h"), "set-up closing");
+});
+
+/// The portal menu over a game, open. Its page is loaded with the first of
+/// these, since it draws in a place of its own, and opens by itself then.
+async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[]): Promise<HTMLElement> {
+  answer("portal_menu_family", () => "keyboard");
+  answer("pads_held", () => []);
+  answer("portal_menu_note", () => null);
+  answer("portal_game", () => game);
+  answer("playing_game", () => ({ console }));
+  answer("portal_made_figures", () => ({ check, pack: "" }));
+  answer("portal_figures", () => ["", ""]);
+  answer("figures", () => saved);
+  answer("figure_characters", () => offers);
+  let root = document.getElementById("portal");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "portal";
+    document.body.append(root);
+    await import("../src/portal");
+  } else {
+    send("portal-menu", { open: false, family: "keyboard" });
+    send("portal-menu", { open: true, family: "keyboard" });
+  }
+  await until(() => called.includes("modes_opening"), "the menu");
+  return root;
+}
+
+const tabsOf = (menu: HTMLElement) => [...menu.querySelectorAll(".portal-tab")].map((tab) => tab.textContent);
+
+test("Imaginators on the PS3 keeps a saved crystal under Saved and says why the game turns it away", async () => {
+  const crystal = { name: "My knight", path: "C:/My knight.sky", id: 681, variant: 0x5003, kind: "crystal", element: "fire", brought: false } as const;
+  const menu = await portalMenu("imaginators", "ps3", "never", [crystal], []);
+  check(tabsOf(menu).join() === "Saved,Game modes", tabsOf(menu).join());
+  answer("portal_load", () => ["My knight", ""]);
+  menu.querySelector<HTMLButtonElement>(".portal-item")!.click();
+  await until(() => document.querySelector(".portal-notice")!.textContent!.includes("don't work in the PS3 version"), "the reason");
+});
+
+test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
+  const menu = await portalMenu("superchargers", "wii", "none", [], [
+    { name: "Fiesta", id: 3400, variant: 0x4100, kind: "character", element: "undead", class: "supercharger" },
+    { name: "Air Hourglass", box_name: "Tempest Timer", id: 212, variant: 0x300e, kind: "trap", element: "air" },
+    { name: "Land Trophy", id: 3501, variant: 0x4000, kind: "trophy", terrain: "land", unlocks: { villains: ["Someone"], tracks: ["Somewhere"] } },
+  ]);
+  check(!tabsOf(menu).includes("Game modes"), tabsOf(menu).join());
+  const under = (tab: string) => {
+    [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === tab)!.click();
+    return menu.querySelector(".portal-item")!.textContent!;
+  };
+  check(under("Traps").includes("Gives your vehicle a boost"), under("Traps"));
+  check(under("Trophies").includes("Opens a new tour with two more tracks") && !under("Trophies").includes("Someone"), under("Trophies"));
+  menu.querySelector<HTMLButtonElement>(".portal-search-open")!.click();
+  const field = menu.querySelector<HTMLInputElement>(".portal-search-field")!;
+  field.value = "tempest";
+  field.dispatchEvent(new Event("input"));
+  check(menu.querySelector(".portal-item")?.textContent?.includes("Air Hourglass") === true, "a trap is found by the name on its box");
 });
 
 const results: { name: string; failed?: string }[] = [];
