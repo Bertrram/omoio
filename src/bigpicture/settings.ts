@@ -510,7 +510,7 @@ function portalRow(kit: Kit, screen: Screen): HTMLElement {
     label
       ? () =>
           kit.ask({
-            title: `${label}?`,
+            title: portalNow()?.can === "get-ready" ? "Get your portal ready?" : `${label}?`,
             text: "Windows asks for permission first. You need a mouse or keyboard for that.",
             confirm: label,
             run: () => void changePortal(),
