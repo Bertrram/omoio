@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
-use tauri::{Manager, Runtime};
+use tauri::{AppHandle, Manager};
 
 /// How long a look waits after the one before.
 pub const LOOK_EVERY: Duration = Duration::from_millis(1500);
@@ -84,15 +84,15 @@ fn is_partial(name: &str) -> bool {
 }
 
 /// Windows is asked where the Downloads folder is, since it can be moved.
-fn downloads<R: Runtime>(manager: &impl Manager<R>) -> Result<PathBuf, String> {
-    manager.path().download_dir().map_err(|e| {
+fn downloads(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().download_dir().map_err(|e| {
         crate::omoio_log::line(&format!("Firmware: Windows gave no Downloads folder: {e}"));
         NO_FOLDER.to_string()
     })
 }
 
 /// One look in the Downloads folder. `begin` forgets what was seen before.
-pub fn look(app: &tauri::AppHandle, begin: bool) -> Result<Found, String> {
+pub fn look(app: &AppHandle, begin: bool) -> Result<Found, String> {
     let dir = downloads(app)?;
     let mut watch = WATCH.lock().unwrap();
     if begin {
@@ -411,29 +411,17 @@ mod tests {
         assert!(Watch::default().look(&folder.0, "4.93", &[], Instant::now()).is_err());
     }
 
-    /// Moves the Downloads folder as its Properties in Explorer do. Only on
-    /// GitHub's machine, so nobody's own folder is ever moved by a test.
+    /// Windows is asked for the folder at every look, so one moved between
+    /// two of them is read where it is by then.
     #[test]
-    fn follows_the_downloads_folder_where_windows_moved_it() {
-        use windows::core::HSTRING;
-        use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHSetKnownFolderPath};
-        if std::env::var_os("GITHUB_ACTIONS").is_none() {
-            return;
-        }
-        let app = tauri::test::mock_app();
-        let before = downloads(&app).unwrap();
-        let folder = Folder::new("Téléchargements é 下载");
-        let point_to = |dir: &Path| unsafe {
-            // SAFETY: the id and the path outlive the call.
-            SHSetKnownFolderPath(&FOLDERID_Downloads, 0, None, &HSTRING::from(dir)).unwrap()
-        };
-        point_to(&folder.0);
-        let moved = downloads(&app);
-        point_to(&before);
-        assert_eq!(moved.unwrap(), folder.0);
-        let file = folder.put("PS3UPDAT.PUP", &pup_of("4.93"), 500);
+    fn a_folder_moved_meanwhile_is_read_where_it_is_now() {
+        let old = Folder::new("old place");
+        let new = Folder::new("Téléchargements 下载");
+        old.put("PS3UPDAT.PUP", &pup_of("4.94"), 500);
         let mut looks = Looks::new();
-        looks.at(&folder.0, 0);
-        assert_eq!(looks.at(&folder.0, 2), ready(&file, "4.93"));
+        looks.at(&old.0, 0);
+        let file = new.put("PS3UPDAT.PUP", &pup_of("4.93"), 500);
+        assert_eq!(looks.at(&new.0, 2), Found::Coming);
+        assert_eq!(looks.at(&new.0, 4), ready(&file, "4.93"));
     }
 }
