@@ -212,6 +212,25 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
     })
 }
 
+/// The version of a game to try where this one runs slowly, in the lists' or
+/// the tested games' words. `None` when none of them names a version.
+///
+/// Not a known problem's: Spyro's Adventure on the PS3 is there for freezing,
+/// and three players found its Wii version slow (Discord, November and
+/// December 2026). Never the PS3 version either: its rating says how far the
+/// game gets, and nothing says it is the lighter one.
+pub fn better_version(game: &Imported, lists: &[List]) -> Option<(String, Console)> {
+    if problems::known(game.console, &game.title).is_some() {
+        return None;
+    }
+    let (_, says) = rated(game, lists)?;
+    let named = |console: &Console| {
+        ![game.console, Console::Ps3].contains(console) && says.contains(&format!("The {} version", console.short()))
+    };
+    let console = Console::ALL.into_iter().find(named)?;
+    Some((says, console))
+}
+
 /// Why a Skylanders game can't be played in Omoio on this console, and
 /// where it can. Of several versions, the one to play is `recommended`.
 fn portal_warning(game: &Imported, recommended: &str) -> Option<(String, String)> {
@@ -415,6 +434,24 @@ mod tests {
         let imaginators = warning(&ps3_game("BLES02240", "Skylanders Imaginators"), &[]).unwrap();
         assert_eq!(imaginators.rating, "", "no lists yet");
         assert_eq!(imaginators.better, "The portal menu works in the Wii U version.");
+    }
+
+    #[test]
+    fn a_better_version_is_named_with_its_console() {
+        let better = |id, title| better_version(&ps3_game(id, title), &lists());
+        let (says, console) = better("BLES02055", "Skylanders Trap Team").unwrap();
+        assert_eq!(says, "The Wii U version is rated Playable in Cemu, and the portal menu works in it.");
+        assert_eq!(console, Console::WiiU);
+        // Known for freezing, which says nothing of speed.
+        assert_eq!(better("BLES01272", "Skylanders Spyro's Adventure"), None);
+        // The PS3 version is rated Playable, which doesn't make it lighter.
+        let batman = wii_u_game("Batman: Arkham Origins");
+        assert!(warning(&batman, &lists()).unwrap().better.starts_with("The PS3 version"));
+        assert_eq!(better_version(&batman, &lists()), None);
+        // Rated well, played in Omoio, and rated by nobody.
+        assert_eq!(better("BLES01784", "Batman: Arkham Origins"), None);
+        assert_eq!(better("BLES01860", "Skylanders SWAP Force"), None);
+        assert_eq!(better("BLES00001", "Unrated Game"), None);
     }
 
     #[test]

@@ -156,6 +156,8 @@ commands.allow = [
     "pads_to_press",
     "set_picture",
     "set_smooth",
+    "slow_steps",
+    "slow_change",
     "game_trophies",
     "keep_backup",
     "prepared_graphics",

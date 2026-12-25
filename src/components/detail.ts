@@ -47,6 +47,7 @@ import { modeLine } from "./modeLine";
 import { pickMode } from "./modesSheet";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
+import { openSlow } from "./slowSheet";
 import { PLAY, startsWith } from "./startGame";
 import { hasTrophies, TROPHIES_UNREAD, trophyNote, trophyPicture, trophyProgress } from "../trophies";
 import { openToyGuide } from "./toyGuide";
@@ -335,6 +336,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           <h2 class="card-h">This game</h2>
           <div class="d-list" id="detail-list">
             ${listRow("settings", "settings-2", "Game settings", "Picture, sound and speed, for this game only")}
+            ${listRow("slow", "gauge", "Runs slowly?", "What can make it lighter on this PC")}
             ${listRow("language", "languages", "Game language", "One choice for every game, in Settings")}
             ${listRow("packs", "puzzle", "Community packs", "Fixes and extras other players made")}
             ${listRow("update", "refresh-cw", "Game version", "Look for official updates")}
@@ -388,6 +390,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     [offers.updates, "update"],
     [offers.saves, "saves"],
     [offers.settings, "settings"],
+    [offers.settings, "slow"],
     [offers.packs, "packs"],
     [offers.language, "language"],
   ] as const) {
@@ -786,11 +789,17 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     }
   };
   if (offers.settings && game.set_up) void showSettingsCount();
-  settingsRow.onclick = settingsTop.onclick = () => openGameSettings(game.title_id, game.title, async () => {
+  const openSettings = () => openGameSettings(game.title_id, game.title, async () => {
     void showSettingsCount();
     // Which portal the game uses decides what its page says.
     store.setGames(await listGames());
   });
+  settingsRow.onclick = settingsTop.onclick = openSettings;
+  body.querySelector<HTMLButtonElement>("#detail-slow")!.onclick = () =>
+    openSlow(game.title_id, openSettings, () => {
+      void showSettingsCount();
+      if (offers.packs) void showPackCount();
+    });
 
   // One choice for every game, so the row shows it and opens it in Settings.
   const showLanguage = async () => {

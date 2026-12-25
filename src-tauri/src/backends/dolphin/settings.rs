@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn the_three_sizes_go_by_the_screen_and_the_card() {
         let at = |width, height, gib: u64| {
-            let choices = sizes(&Screen { width, height, graphics_memory: gib * GB }).choices().unwrap_or_default();
+            let choices = sizes(&Screen { width, height, graphics_memory: gib * GB }).choices();
             choices.into_iter().map(|choice| choice.value).collect::<Vec<_>>().join(" ")
         };
         assert_eq!(at(1280, 720, 16), "1x 2x 4x");

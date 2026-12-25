@@ -490,6 +490,38 @@ export function setSmooth(titleId: string, on: boolean): Promise<void> {
   return invoke("set_smooth", { titleId, on });
 }
 
+/// One row of "Runs slowly?" (src-tauri/src/slow.rs).
+export interface SlowRow {
+  id: string;
+  name: string;
+  /// What it is set to now, or empty.
+  now: string;
+  text: string;
+  /// Empty for a row that only tells.
+  button: string;
+  /// What the button opens in place of changing something: "settings", or
+  /// another game by its title id.
+  opens: string;
+}
+
+export interface Slow {
+  about: string;
+  rows: SlowRow[];
+  /// Said below the rows, or empty.
+  note: string;
+  /// How the change just made went.
+  said: string;
+}
+
+export function slowSteps(titleId: string): Promise<Slow> {
+  return invoke("slow_steps", { titleId });
+}
+
+/// Does what the button of that row says.
+export function slowChange(titleId: string, id: string): Promise<Slow> {
+  return invoke("slow_change", { titleId, id });
+}
+
 /// How many bytes of the graphics made ready for a game can be cleared.
 export function preparedGraphics(titleId: string): Promise<number> {
   return invoke("prepared_graphics", { titleId });

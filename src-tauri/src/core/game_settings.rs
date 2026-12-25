@@ -28,6 +28,22 @@ pub struct Setting {
 /// represented.
 pub type Chosen = BTreeMap<String, String>;
 
+/// One setting that can make a game lighter, and what "Runs slowly?" says
+/// of it (crate::slow).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lighter {
+    pub id: &'static str,
+    pub key: String,
+    /// The choice that is lighter.
+    pub to: &'static str,
+    pub name: &'static str,
+    pub now: &'static str,
+    pub text: &'static str,
+    pub button: &'static str,
+    /// Said once it is changed.
+    pub done: &'static str,
+}
+
 /// Everything the settings sheet needs for one game.
 #[derive(Serialize)]
 pub struct GameSettings {

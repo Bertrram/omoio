@@ -125,7 +125,7 @@ mod tests {
         let at = |height, gib: u64| {
             let screen = Screen { width: height * 16 / 9, height, graphics_memory: gib * GIB };
             let values: Vec<String> =
-                sizes(&screen).choices().unwrap_or_default().into_iter().map(|choice| choice.value).collect();
+                sizes(&screen).choices().into_iter().map(|choice| choice.value).collect();
             values.join(" ")
         };
         assert_eq!(at(720, 16), "100 200");
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(at(1440, 8), "100 200");
         assert_eq!(at(1440, 4), "100 150");
         assert_eq!(at(1080, 8), "100 150 200");
-        assert_eq!(at(2160, 2), "", "nothing larger for this card");
+        assert_eq!(at(2160, 2), "100", "nothing larger for this card");
     }
 
     #[test]

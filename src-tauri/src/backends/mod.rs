@@ -13,11 +13,11 @@ pub mod processes;
 pub mod qt;
 pub mod rpcs3;
 
-use crate::core::community::{MadeFigures, PackChange, Packs};
+use crate::core::community::{is_more_frames, MadeFigures, Pack, PackChange, Packs};
 use crate::core::console::{Console, Features};
 use crate::core::coop::turns::Way;
 use crate::core::dimensions::PadLight;
-use crate::core::game_settings::{Chosen, GameSettings};
+use crate::core::game_settings::{Chosen, GameSettings, Lighter};
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
 use crate::core::figures::Character;
@@ -589,6 +589,25 @@ pub trait EmulatorBackend: Sync {
     /// the emulator's own settings.
     fn set_game_settings(&self, _app: &AppHandle, _game: &Game, _chosen: &Chosen) -> Result<(), String> {
         Err("This emulator has no settings of its own for a game.".to_string())
+    }
+
+    /// Settings of its own that can make this game lighter, as it is set
+    /// now, for "Runs slowly?" (crate::slow). Only what its makers say costs
+    /// speed or stops stutter, and only where it would change something.
+    fn lighter(&self, _app: &AppHandle, _settings: &GameSettings) -> Vec<Lighter> {
+        Vec::new()
+    }
+
+    /// A pack that is on and runs this game at more frames a second than it
+    /// was made for: its name, and the pack as it is now. Never one that is
+    /// on without the player asking.
+    fn faster_pack(&self, app: &AppHandle, game: &Game) -> Option<(String, PackChange)> {
+        let packs = self.community_packs(app, &game.title_id, Some(game)).packs;
+        let faster = |pack: &Pack| pack.on && pack.applies && pack.on_because.is_none() && is_more_frames(&pack.name);
+        packs.into_iter().find(faster).map(|pack| {
+            let choices = pack.choices.into_iter().map(|choice| (choice.name, choice.chosen)).collect();
+            (pack.name, PackChange { id: pack.id, on: true, choices })
+        })
     }
 
     /// The folders in the emulator's storage that hold this game's saves
