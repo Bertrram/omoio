@@ -254,12 +254,13 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
 }
 
 /// The id and variant of the figure in a file the user brought. A file that
-/// isn't a figure's size isn't opened.
+/// isn't a figure's size isn't opened, and one Dolphin has on the portal is
+/// told by its newest copy (`as_it_was`).
 fn brought(path: &Path) -> Option<[u16; 2]> {
     if path.metadata().ok()?.len() != figure_data::SIZE as u64 {
         return None;
     }
-    figure_in(&std::fs::read(path).ok()?)
+    figure_in(&as_it_was(path)?)
 }
 
 /// A figure's id and variant, read from its first two blocks, which no game
@@ -288,10 +289,21 @@ pub(crate) fn made_list(app: &AppHandle) -> Numbers {
     made_file(app).ok().and_then(|file| read_list(&file).ok()).unwrap_or_default()
 }
 
+/// Which character Omoio had `figure` made as, by the list of them. `None`
+/// when the file itself says it is another: the player has put a figure of
+/// their own there under the name. One that can't be read, as while Dolphin
+/// has it on the portal, is what the list says. So is one Omoio made with a
+/// wrong variant, put back from a copy taken before `correct`.
+pub(crate) fn made_as(made: &Numbers, figure: &Path) -> Option<[u16; 2]> {
+    let noted = *made.get(figure.file_name()?.to_string_lossy().as_ref())?;
+    let own = std::fs::read(figure).ok().and_then(|bytes| figure_in(&bytes));
+    own.is_none_or(|[id, variant]| noted == [id, variant] || noted == [id, figures::right_variant(id, variant).unwrap_or(variant)])
+        .then_some(noted)
+}
+
 /// Which character a saved figure is, as `list` tells it.
 pub(crate) fn character_of(app: &AppHandle, figure: &Path) -> Option<[u16; 2]> {
-    let file = figure.file_name()?.to_string_lossy();
-    made_list(app).get(file.as_ref()).copied().or_else(|| brought(figure))
+    made_as(&made_list(app), figure).or_else(|| brought(figure))
 }
 
 /// A saved figure as a log names it: by its number, since its file's name
@@ -430,12 +442,9 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
                 .flatten()
                 .map(|entry| entry.path())
                 .filter(|path| path.is_file() && is_figure(path))
-                .map(|path| {
-                    let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    match made.get(&file) {
-                        Some(&character) => described(&path, Some(character)),
-                        None => Figure { brought: true, ..described(&path, brought(&path)) },
-                    }
+                .map(|path| match made_as(&made, &path) {
+                    Some(character) => described(&path, Some(character)),
+                    None => Figure { brought: true, ..described(&path, brought(&path)) },
                 })
                 .collect()
         })
@@ -660,8 +669,9 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
 /// Disney Infinity figure or a LEGO Dimensions tag into its toy's own folder
 /// inside it, told by its size (`toy_menu::toy_of_file`), so the Skylanders
 /// menu never lists it. A file of the same name already where it goes is
-/// kept. A figure Omoio lent for a duel is turned away, and nothing is added
-/// then. Returns how many were added.
+/// kept, and a toy's file is called as `toy_menu::name_in` says. A figure
+/// Omoio lent for a duel is turned away, and nothing is added then. Returns
+/// how many were added.
 pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
     paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
     let dir = folder(app)?;
@@ -675,19 +685,22 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
         if !is_figure(from) {
             continue;
         }
-        let into = match crate::toy_menu::toy_of_file(from) {
+        let to = match crate::toy_menu::toy_of_file(from) {
             Some(toy) => {
                 let toys = crate::toy_menu::folder(app, toy)?;
                 std::fs::create_dir_all(&toys).map_err(|_| "Couldn't make the figures folder.".to_string())?;
-                toys
+                toys.join(crate::toy_menu::name_in(&toys, from))
             }
-            None => dir.clone(),
+            None => dir.join(name),
         };
-        let to = into.join(name);
         if to.exists() {
             continue;
         }
         std::fs::copy(from, &to).map_err(|_| "Couldn't copy that figure file.".to_string())?;
+        // What was noted of a file of this name that is gone isn't this one's.
+        if to.parent() == Some(dir.as_path()) {
+            let _ = change_list(&made_file(app)?, |made: &mut Numbers| made.remove(name.to_string_lossy().as_ref()).is_some());
+        }
         added += 1;
     }
     Ok(added)
@@ -767,7 +780,7 @@ pub(crate) fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: 
 
 /// What tells a figure from every other: the first 16 bytes of its file,
 /// which carry the serial number in all three toys and which no game writes.
-fn serial(figure: &[u8]) -> &[u8] {
+pub(crate) fn serial(figure: &[u8]) -> &[u8] {
     &figure[..figure.len().min(16)]
 }
 
@@ -1704,6 +1717,12 @@ mod tests {
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&figure).unwrap();
         assert_eq!(as_it_was(&figure).unwrap()[0], 2);
         drop(held);
+        // So one the player brought keeps its picture while it is on.
+        std::fs::write(&figure, made_figure(16, 0)).unwrap();
+        back_up_into(&figure, &root.join("Backups"), 3).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&figure).unwrap();
+        assert_eq!(brought(&figure), Some([16, 0]));
+        drop(held);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1857,6 +1876,38 @@ mod tests {
         let crc = figure_data::crc16(&figure[..0x1E]);
         figure[0x1E..0x20].copy_from_slice(&crc.to_le_bytes());
         figure
+    }
+
+    #[test]
+    fn a_file_put_under_a_made_figures_name_is_what_it_says_it_is() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = scratch("made-as");
+        let figure = root.join("Spyro.sky");
+        let made = Numbers::from([("Spyro.sky".to_string(), [16, 0x0000])]);
+        std::fs::write(&figure, made_figure(16, 0x0000)).unwrap();
+        assert_eq!(made_as(&made, &figure), Some([16, 0x0000]));
+        // While Dolphin has it on the portal.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&figure).unwrap();
+        assert_eq!(made_as(&made, &figure), Some([16, 0x0000]));
+        drop(held);
+        // Another variant and another character under the name.
+        for (id, variant) in [(16, 0x1801), (18, 0x0000)] {
+            std::fs::write(&figure, made_figure(id, variant)).unwrap();
+            assert_eq!(made_as(&made, &figure), None);
+            assert_eq!(brought(&figure), Some([id, variant]));
+        }
+        // One whose number doesn't check out says nothing.
+        std::fs::write(&figure, [7u8; figure_data::SIZE]).unwrap();
+        assert_eq!(made_as(&made, &figure), Some([16, 0x0000]));
+        assert_eq!(made_as(&made, &root.join("Eruptor.sky")), None);
+        // A trap put back from the copy taken before its variant was put right.
+        let made = Numbers::from([("Tech Totem.sky".to_string(), [214, 0x3001])]);
+        let trap = root.join("Tech Totem.sky");
+        std::fs::write(&trap, made_figure(214, 0x3000)).unwrap();
+        assert_eq!(made_as(&made, &trap), Some([214, 0x3001]));
+        std::fs::write(&trap, made_figure(214, 0x3002)).unwrap();
+        assert_eq!(made_as(&made, &trap), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

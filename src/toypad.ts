@@ -65,7 +65,7 @@ const BLANK_LINE = "The game writes a vehicle or gadget to a Blank Tag on the ce
 
 /// Said over the list's vehicle tiles: players looked for a car by its name.
 const VEHICLES_LINE =
-  "No vehicle is listed by name. Put a Blank Tag on the centre pad and build the vehicle or gadget in the game. The game writes it to the tag, which is then under Yours.";
+  "No vehicle is listed by name. Put a Blank Tag on the centre pad and build the vehicle or gadget in the game. The game writes it to the tag, which is then under Yours and shows its name the next time it goes on.";
 
 /// The centre pad's one place.
 const CENTRE = 1;
@@ -304,9 +304,11 @@ function buildGroups() {
 
 /// One of the player's tags. A Blank Tag the game has written a vehicle or
 /// gadget to is called by what it holds, with its file's name under it,
-/// until the player names it themselves.
+/// until the player names it themselves. RPCS3 says what that is only once
+/// the tag goes on again.
 function yourEntry(file: ToyFile): Entry {
   const piece = filePiece(file);
+  if (file.built) return { name: file.name, piece: "vehicle", holds: "Built on. Put it on again to see what it is.", file };
   if (piece === "vehicle" && file.figure && !file.named) {
     return { name: file.figure.name, piece, holds: file.name, file };
   }
@@ -1015,7 +1017,7 @@ async function choose() {
   if (!entry || lifted) return;
   if (entry.vehicles) {
     if (pieceOn(CENTRE) === "blank_tag") {
-      return notify({ kind: "info", title: "A Blank Tag is already on the centre pad", detail: "Build a vehicle or gadget in the game, and the game writes it to the tag." });
+      return notify({ kind: "info", title: "A Blank Tag is already on the centre pad", detail: "Build a vehicle or gadget in the game. Built on it already? Take it off or move it, then make a new one." });
     }
     showPlace(CENTRE);
   }

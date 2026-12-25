@@ -3375,10 +3375,14 @@ pub async fn toy_places(app: AppHandle) -> Result<Vec<String>, String> {
 /// remembered as used, so the menu lists it first next time.
 #[tauri::command]
 pub async fn toy_load(app: AppHandle, place: usize, path: String) -> Result<Vec<String>, String> {
-    let crate::toy_menu::Running { backend, pid, game } = crate::toy_menu::running(&app)?;
+    let running = crate::toy_menu::running(&app)?;
+    let (backend, pid, game) = (running.backend, running.pid, running.game.clone());
     crate::toy_menu::before_load(&app, &game, place, Path::new(&path))?;
-    let (toy, file) = (game.toy, PathBuf::from(&path));
-    let places = tauri::async_runtime::spawn_blocking(move || backend.toy_load(pid, toy, place, &file)).await;
+    let (toy, file, handle) = (game.toy, PathBuf::from(&path), app.clone());
+    let places = tauri::async_runtime::spawn_blocking(move || {
+        crate::toy_menu::put_on(&handle, &running, place, || backend.toy_load(pid, toy, place, &file))
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let places = places.map_err(|e| e.to_string())??;
@@ -3391,7 +3395,12 @@ pub async fn toy_load(app: AppHandle, place: usize, path: String) -> Result<Vec<
 pub async fn toy_remove(app: AppHandle, place: usize) -> Result<Vec<String>, String> {
     let crate::toy_menu::Running { backend, pid, game } = crate::toy_menu::running(&app)?;
     let toy = game.toy;
-    let places = tauri::async_runtime::spawn_blocking(move || backend.toy_remove(pid, toy, place)).await;
+    let places = tauri::async_runtime::spawn_blocking(move || {
+        let places = backend.toy_remove(pid, toy, place);
+        came_off();
+        places
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let places = places.map_err(|e| e.to_string())??;
@@ -3422,10 +3431,14 @@ pub async fn toy_create(
     number: u32,
     series: Option<u8>,
 ) -> Result<crate::toy_menu::ToyMade, String> {
-    let crate::toy_menu::Running { backend, pid, game } = crate::toy_menu::running(&app)?;
+    let running = crate::toy_menu::running(&app)?;
+    let (backend, pid, game) = (running.backend, running.pid, running.game.clone());
     let (figure, file) = crate::toy_menu::before_create(&app, &game, place, number, series)?;
-    let (toy, made, path) = (game.toy, figure.clone(), file.clone());
-    let places = tauri::async_runtime::spawn_blocking(move || backend.toy_create(pid, toy, place, &made, &path)).await;
+    let (toy, made, path, handle) = (game.toy, figure.clone(), file.clone(), app.clone());
+    let places = tauri::async_runtime::spawn_blocking(move || {
+        crate::toy_menu::put_on(&handle, &running, place, || backend.toy_create(pid, toy, place, &made, &path))
+    })
+    .await;
     // Even when the errand panicked, so the game is let hear again.
     crate::portal_menu::take_front(&app);
     let places = places.map_err(|e| e.to_string())?;

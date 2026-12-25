@@ -263,6 +263,8 @@ fn read_sfo(bytes: &[u8]) -> Result<(String, String, Option<String>, bool), Erro
         .title()
         .map(str::to_string)
         .unwrap_or_else(|| title_id.clone());
+    // The Japanese Spyro's Adventure goes by its English name, as on the Wii U.
+    let title = crate::core::figures::english_name(Console::Ps3, &title_id, &title).map_or(title, str::to_string);
     Ok((title_id, title, sfo.app_version().map(str::to_string), category == Some(Category::Disc)))
 }
 
@@ -730,6 +732,11 @@ pub(crate) mod tests {
                 title: "Skylanders Trap Team".to_string(),
             })
         );
+
+        let japanese = sfo(&[("CATEGORY", "DG"), ("TITLE", "スカイランダーズ"), ("TITLE_ID", "BLJM61044")]);
+        let read = |name: &str| (name == "PARAM.SFO").then(|| japanese.clone());
+        let found = identify_packed(&names(&["USRDIR/EBOOT.BIN", "PARAM.SFO"]), &read).unwrap();
+        assert_eq!(found.title, "Skylanders Spyro's Adventure");
 
         // A PSN title at the top, with Windows separators.
         let read = |name: &str| (name == "PARAM.SFO").then(|| bytes.clone());

@@ -278,8 +278,8 @@ fn parse(bytes: &[u8]) -> Option<Library> {
             // One kept with an id no game has, from before that was checked
             // on import, isn't shown and stays in the file.
             Ok(mut game) if is_plain_id(&game.title_id) => {
-                // A Wii U Skylanders game imported under a name that doesn't
-                // say so, before Omoio knew it by its title id, takes its
+                // A Skylanders game imported under a name that doesn't say
+                // so, before Omoio knew it by its title id, takes its
                 // English name, so it gets its portal without being imported
                 // again (`figures::english_name`).
                 if let Some(name) = crate::core::figures::english_name(game.console, &game.title_id, &game.title) {
