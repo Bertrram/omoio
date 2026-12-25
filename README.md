@@ -583,10 +583,10 @@ stays in the game, and a pad plugged in goes to the next player.
 
 On one PC, with up to four players. Plug both pads in before you press Play, or
 set one player to Keyboard and mouse under Controllers in Settings. In a Skylanders
-game, open the portal menu and put a second figure on the portal for player 2. A
-player reported that the second player doesn't work in Trap Team on Wii U
-([issue 25](https://github.com/Bertrram/omoio/issues/25)), and that isn't fixed
-yet. Another choice for Who has the GamePad, in the game's settings, may help.
+game, open the portal menu and put a second figure on the portal for player 2. In
+Trap Team on Wii U, player 2 joins first: when the game shows Join Game, press B
+on an Xbox controller, or Circle on a PlayStation one, and then put the second
+figure on. Leave Who has the GamePad, in the game's settings, on its default there.
 
 </details>
 
@@ -724,7 +724,6 @@ date.
 **Being worked on**
 
 - Playing with a friend, which is in beta
-- A second player in Trap Team on Wii U
 - The fault in Giants on PS3 that leaves some players stuck
 
 **Next**

@@ -43,7 +43,7 @@
 ## What isn't working, and what to do
 
 - Giants on PS3: some players get stuck after a level or after changing figures. The cause isn't known yet. Close the game and start it again, and if the save won't load, put back an older copy under Saved games.
-- Trap Team on Wii U: a player reported that player 2 doesn't work. Try Player 1 and then Player 2 under Who has the GamePad, in the game's settings.
+- In Trap Team on Wii U, player 2 joins with a button first: when the game shows Join Game, press B on an Xbox controller, or Circle on a PlayStation one, and then put the second figure on. Leave Who has the GamePad on its default there.
 - Giants on Wii U: it closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but nobody has tried it yet.
 - Wii U games that crash as they start: players reported that Cemu closed. 0.5.1 has a new build of Cemu, and the crash should be gone, but it couldn't be made to happen on the maker's own PC to check. If a Wii U game still crashes, switch to the official Cemu under Emulators in Settings. Saves stay. The portal menu is slower there, Trap Team's portal is silent, Imaginators lacks its Mystery Chests and last two level pieces, and Wii U games can't be played with a friend.
 - Lines across the cutscenes of Spyro's Adventure, Giants and Trap Team on Wii: they should be gone with 0.5.1 on NVIDIA and Intel graphics cards with more than 3 GB of memory. Otherwise turn on Manual texture sampling in the game's settings. It can cost some speed.
@@ -58,7 +58,7 @@
 - Two players makes the friend player 2, in games with two players on one TV. Take turns passes one controller, which works in one-player games too.
 - For PS3, Wii U and Wii games, not GameCube or 3DS. It doesn't use the games' own online play.
 - Played both ways in SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3, with two copies of Omoio on one PC. The connection was tested over the internet with a test picture. The maker hasn't played a whole game between two homes yet.
-- Not tried with a friend yet: Trap Team, SuperChargers and Imaginators. In Trap Team on Wii U player 2 may not work, so use Take turns.
+- Not tried with a friend yet: Trap Team, SuperChargers and Imaginators. In Trap Team on Wii U the friend has to press the Join Game button first.
 - On Wii U, as two players, the friend can bring their own Skylanders, and what they earn goes home with them. This was tried in SWAP Force. Duels are in SWAP Force on Wii U only.
 - A PS3 game needs the ViGEmBus driver on the host's PC. Omoio gets it from its makers when the host presses the button.
 - The two players see each other's internet address. Details: https://omoio.app/privacy#friend
