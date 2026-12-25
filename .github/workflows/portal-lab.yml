@@ -110,8 +110,9 @@ jobs:
           $omoio = Ends "$PWD\beside\omoio.exe" '--portal-get-ready'
           # Made of the same code and linked without the flag.
           $tests = Ends "$PWD\beside\tests.exe" '--list'
-          "omoio ended with $omoio, the tests with $tests"
-          if ($omoio -ne 0x100000 -or $tests -eq 0) { exit 1 }
+          $elsewhere = Ends "$PWD\tests.exe" '--list'
+          "omoio ended with $omoio, the tests with $tests, and with $elsewhere where there are none"
+          if ($omoio -ne 0x100000 -or $tests -eq 0 -or $elsewhere -ne 0) { exit 1 }
       - name: Fetch the USB/IP client and libusb
         run: |
           function Fetch($url, $file, $sha) {
@@ -217,11 +218,13 @@ jobs:
           .\lab\state.ps1 HidUsb; Must 'the first port is put back too'
           .\lab\omoio.ps1 needs-getting-ready; Must 'and Omoio sees it'
       - name: Another program's driver for the portal is left on the PC
+        # Its certificate commands and the signing one don't fit together in 7.
+        shell: powershell
         run: |
           mkdir left
           copy lab\left.inf left\
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Portal lab' -CertStoreLocation Cert:\LocalMachine\My
-          Export-Certificate $cert -FilePath lab.cer
+          Export-Certificate -Cert $cert -FilePath lab.cer
           'Root', 'TrustedPublisher' | ForEach-Object { Import-Certificate lab.cer -CertStoreLocation "Cert:\LocalMachine\$_" }
           New-FileCatalog -Path left\left.inf -CatalogFilePath left\left.cat -CatalogVersion 2.0
           Set-AuthenticodeSignature left\left.cat $cert -HashAlgorithm SHA256
