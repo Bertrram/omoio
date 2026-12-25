@@ -42,8 +42,10 @@ jobs:
           $dolphin.Refresh()
           "Dolphin: $($dolphin.HasExited) '$($dolphin.MainWindowTitle)'"
           $env:OMOIO_DOLPHIN_PID = $dolphin.Id
-          cargo test --manifest-path src-tauri/Cargo.toml whole_list_of_a_running_dolphin -- --ignored --nocapture
+          cargo test --manifest-path src-tauri/Cargo.toml whole_list_of_a_running_dolphin -- --ignored --nocapture 2>&1 | Tee-Object lab.txt
           $code = $LASTEXITCODE
+          $said = (Get-Content lab.txt | Select-String "figures in|took|panicked|value|left|right|result|error" -Context 0,2 | Out-String).Replace("%", "%25").Replace("`r", "").Replace("`n", "%0A")
+          "::notice::$said"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
