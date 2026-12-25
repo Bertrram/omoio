@@ -216,12 +216,12 @@ export interface ImportWarning {
   /// end." Empty when only the portal is warned about.
   rating: string;
   /// A problem the game is known to have on this console: "In RPCS3 the
-  /// picture can freeze at random while the sound plays on. The Wii version
-  /// runs better." Empty for a game with none.
+  /// picture can freeze at random while the sound plays on." Empty for a game with none.
   problem: string;
   /// "The Wii U version is rated Playable in Cemu.", or with a portal
-  /// warning "The portal menu works in the Wii U version." Empty when there
-  /// is no such version.
+  /// warning "The portal menu works in the Wii U version." For a toy game,
+  /// the version Omoio recommends, or that this is it. Empty when there is no
+  /// such version.
   better: string;
   /// For Imaginators, what works of the Senseis and Creation Crystals an
   /// emulator makes. Empty for any other game.

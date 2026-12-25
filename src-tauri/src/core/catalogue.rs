@@ -524,10 +524,10 @@ mod tests {
             listings.iter().find(|l| l.console == console && l.name == name).unwrap().advice.clone().unwrap()
         };
         let on_ps3 = advice(Console::Ps3, "Skylanders: Spyro's Adventure");
-        assert_eq!(on_ps3.badge, "Runs better on Wii");
+        assert_eq!(on_ps3.badge, "Wii recommended");
         assert!(on_ps3.problem.contains("freeze"));
         assert!(advice(Console::Wii, "Skylanders: Spyro's Adventure").pick);
-        assert_eq!(advice(Console::Ps3, "Skylanders Trap Team").badge, "Runs better on Wii U");
+        assert_eq!(advice(Console::Ps3, "Skylanders Trap Team").badge, "Wii U recommended");
     }
 
     #[test]

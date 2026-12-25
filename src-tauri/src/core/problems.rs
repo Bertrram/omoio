@@ -8,6 +8,7 @@
 
 use crate::core::catalogue::same_game;
 use crate::core::console::Console;
+use crate::core::infinity::InfinityGame;
 
 #[derive(Debug)]
 pub struct Problem {
@@ -53,11 +54,21 @@ pub const PROBLEMS: &[Problem] = &[
                  drops on a Ryzen 7 5800X and an RTX 4060 with a clean log (reported on Discord, October \
                  2026).",
     },
+    Problem {
+        console: Console::Ps3,
+        title: "Disney Infinity",
+        says: "In RPCS3 the picture can show blocky squares.",
+        source: "RPCS3 issue 14572, github.com/RPCS3/rpcs3/issues/14572, \"Disney Infinity series - \
+                 Graphical issue with blocky artifacts\", opened on 28 August 2023 and still open on 25 \
+                 December 2026. It names all three games; a player found 1.0 mostly fine in July 2026, \
+                 with settings of their own.",
+    },
 ];
 
-/// The problem this game is known to have on this console, if any.
+/// The problem this game is known to have on this console, if any. The three
+/// Disney Infinity games share theirs, whatever a release calls itself.
 pub fn known(console: Console, title: &str) -> Option<&'static Problem> {
-    let key = same_game(title);
+    let key = same_game(InfinityGame::of(console, "", title).map_or(title, |_| InfinityGame::One.name()));
     PROBLEMS
         .iter()
         .find(|problem| problem.console == console && !key.is_empty() && same_game(problem.title) == key)
@@ -83,5 +94,9 @@ mod tests {
         assert!(known(Console::Wii, "Skylanders Spyro's Adventure").is_none());
         assert!(known(Console::Ps3, "Skylanders SWAP Force").is_none());
         assert!(known(Console::Ps3, "").is_none());
+        for title in ["Disney INFINITY", "Disney Infinity: Marvel Super Heroes", "Disney Infinity 3.0"] {
+            assert!(known(Console::Ps3, title).is_some(), "{title}");
+            assert!(known(Console::Wii, title).is_none(), "{title}");
+        }
     }
 }

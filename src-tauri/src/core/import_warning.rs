@@ -157,9 +157,9 @@ pub struct Warning {
     /// "The Wii U version is rated Playable in Cemu.", or "The Wii U version
     /// runs well in Omoio." for one on the tested list. With a portal
     /// warning, where the menu works instead: "The portal menu works in the
-    /// Wii U version." Beside a known problem, and where the menu works in
-    /// more versions than one, the version Omoio recommends
-    /// (`which_version`). Empty when there is no such version.
+    /// Wii U version." For a game Omoio recommends a version of
+    /// (`which_version`), that version alone, or that this is the one. Empty
+    /// when there is no such version.
     pub better: String,
     /// For Imaginators: "Senseis and Creation Crystals made in an emulator
     /// don't work in the PS3 version. ..." (`figures::made_figures_note`),
@@ -173,11 +173,12 @@ pub struct Warning {
 /// playing well. `None` when none of these: it plays well, has been played
 /// in Omoio, or nobody has rated it.
 pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
-    let recommended = which_version::advice(game.console, &game.title_id, &game.title)
-        .filter(|advice| !advice.pick)
-        .map(|advice| advice.says)
-        .unwrap_or_default();
-    let portal = portal_warning(game, &recommended);
+    // Without a word for the version to play, its warning reads as having
+    // brought the wrong one.
+    let recommended = which_version::advice(game.console, &game.title_id, &game.title).map(|advice| {
+        if advice.pick { "This is still the version Omoio recommends.".to_string() } else { advice.says }
+    });
+    let portal = portal_warning(game, recommended.as_deref().unwrap_or_default());
     let rated = rated(game, lists);
     let figures = figures::made_figures_note(game.console, &game.title).unwrap_or_default();
     let problem = problems::known(game.console, &game.title).map_or("", |known| known.says);
@@ -185,10 +186,14 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
         return None;
     }
     let (rating, better) = rated.unwrap_or_default();
-    // Beside a known problem one version is named, Omoio's own pick: the
-    // lists' line named a second one, or the same one again (Bertram, 27
-    // October 2026).
-    let better = if problem.is_empty() { better } else { recommended };
+    // One version is named, Omoio's own pick where it has one: the lists'
+    // line named a second one, or the same one again (Bertram, 27 October
+    // 2026), or one no figure can be used in, as the Wii's Disney Infinity.
+    let better = match recommended {
+        Some(_) if rating.is_empty() && problem.is_empty() => String::new(),
+        Some(recommended) => recommended,
+        None => better,
+    };
     // Where the menu works is the version to point to. One the lists rate
     // well may have no menu at all.
     let (portal, better) = match portal {
@@ -499,13 +504,37 @@ mod tests {
         assert_eq!(warning(&ps3_game("BLES02240", "Skylanders Imaginators"), &lists()).unwrap().problem, "");
     }
 
-    /// Rated Playable, but players get stuck in it, and no version does
-    /// better, so none is named.
+    /// Rated Playable, but players get stuck in it, and it is still the one
+    /// set-up told them to play.
     #[test]
     fn giants_on_the_ps3_says_it_can_get_stuck() {
         let giants = warning(&ps3_game("BLES01689", "Skylanders Giants"), &lists()).unwrap();
         assert!(giants.problem.contains("get stuck"));
-        assert_eq!((giants.portal.as_str(), giants.rating.as_str(), giants.better.as_str()), ("", "", ""));
+        assert_eq!((giants.portal.as_str(), giants.rating.as_str()), ("", ""));
+        assert_eq!(giants.better, "This is still the version Omoio recommends.");
+    }
+
+    /// The ratings of both lists on 25 December 2026. The Wii's is rated
+    /// better, but the base menu doesn't work there.
+    #[test]
+    fn disney_infinity_on_the_ps3_never_points_to_a_version_without_the_menu() {
+        let lists = vec![
+            List::new(Console::Ps3, "RPCS3", vec![ps3("BLES01842", "Disney Infinity", "Ingame")]),
+            List::new(Console::Wii, "Dolphin", vec![entry(Console::Wii, "SQIP4Q", "Disney Infinity", "Playable")]),
+        ];
+        let game = ps3_game("BLES01842", "Disney Infinity");
+        assert_eq!(lists_line(&game, &lists), "The Wii version is rated Playable in Dolphin.");
+        let infinity = warning(&game, &lists).unwrap();
+        assert!(infinity.rating.starts_with("RPCS3 rates it Ingame"));
+        assert!(infinity.problem.contains("blocky squares"));
+        assert_eq!(infinity.better, "This is still the version Omoio recommends.");
+
+        // Rated poorly itself, the Wii U's names the PS3's alone.
+        let lists = vec![
+            List::new(Console::WiiU, "Cemu", vec![wii_u("Disney Infinity", "Runs", &[])]),
+            List::new(Console::Wii, "Dolphin", vec![entry(Console::Wii, "SQIP4Q", "Disney Infinity", "Playable")]),
+        ];
+        assert_eq!(warning(&wii_u_game("Disney Infinity"), &lists).unwrap().better, "Omoio recommends the PS3 version.");
     }
 
     /// The version the lists point to, before the warning weighs it.
