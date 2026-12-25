@@ -1239,7 +1239,14 @@ mod tests {
         let (wake, _woken) = channel();
         let mut grab = Grab::start(game.window, wake).unwrap();
         assert_eq!(is(), before);
-        patches_are_right(&seen(&mut grab, 3));
+        let picture = shot(&mut grab, 3);
+        assert_eq!((picture.part.right - picture.part.left, picture.part.bottom - picture.part.top), LOOK.size);
+        // GitHub's PCs have no graphics card to turn its colours.
+        match grab.device.cast::<ID3D11VideoDevice>() {
+            Ok(_) => patches_are_right(&grab.read(&picture, SHAPE).unwrap().read()),
+            Err(_) => println!("no graphics card, so the colours weren't looked at"),
+        }
+        drop(picture);
         // The owner goes with its windows, so the game's goes first.
         drop((grab, game));
     }
