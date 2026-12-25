@@ -149,15 +149,14 @@ async function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<End
 
     const byGame = () => {
       const next = action("Continue", "solid", () => {
-        // Only what the ticked games need. A console guessed before asking
-        // here would be downloaded with nothing on this list saying so.
-        for (const kind of [...chosen]) if (!installed(kind)) chosen.delete(kind);
         for (const game of games) chosen.add(game.console);
         done("done");
       });
       next.disabled = games.size === 0;
+      // Downloaded too, so it is said here. Back unticks them.
+      const also = EMULATORS.filter((one) => chosen.has(one.console) && !installed(one.console)).map((one) => one.games);
       const picks = toys.map((game) =>
-        tick(`${game.name} · ${game.console_name}`, game.console === "ps3" ? `${game.why} ${FIRMWARE}` : game.why, games.has(game), (on) => {
+        tick(`${game.name} · ${game.console_name}`, game.why, games.has(game), (on) => {
           if (on) games.add(game);
           else games.delete(game);
           next.disabled = games.size === 0;
@@ -166,7 +165,8 @@ async function whatYouPlay(body: HTMLElement, chosen: Set<Console>): Promise<End
       show(
         body,
         "Which games do you want to play?",
-        "Omoio gets the emulators for the games you tick. Each is listed with the version it recommends. Your figures go in from a menu in Omoio, which doesn't work in every version.",
+        "Omoio gets the emulators for the games you tick. Each is listed with the version it recommends. Your figures go in from a menu in Omoio, which doesn't work in every version. PS3 games also need Sony's firmware, two steps on." +
+          (also.length > 0 ? ` You also chose: ${also.join(", ")}.` : ""),
         picks,
         [action("Back", "ghost", byConsole), next]
       );

@@ -585,12 +585,11 @@ test("Set-up can be answered with the games to play", async () => {
   check(buttonSaying("Continue").disabled, "it goes on without a game");
   buttonSaying("Back").click();
   check(boxes()[2].checked, "the console chosen before is still chosen");
-  boxes()[2].click();
-  // Guessed wrong before asking which version to play.
-  boxes()[0].click();
 
   buttonSaying("Choose by game").click();
-  check(document.querySelectorAll(".pick")[0].textContent!.includes("firmware"), "a PS3 game says it needs firmware");
+  const line = document.querySelector(".setup-body .sheet-p")!.textContent!;
+  check(line.includes("Sony's firmware"), "it says that PS3 games need firmware");
+  check(line.endsWith("You also chose: Wii and GameCube games."), "a console ticked before isn't dropped without a word");
   boxes()[0].click();
   boxes()[1].click();
   buttonSaying("Back").click();
@@ -598,9 +597,9 @@ test("Set-up can be answered with the games to play", async () => {
   check(boxes()[0].checked && boxes()[1].checked && !buttonSaying("Continue").disabled, "the ticked games are still ticked");
   boxes()[0].click();
   buttonSaying("Continue").click();
-  await says("Getting the emulator");
+  await says("Getting the emulators");
   const sheet = document.querySelector(".setup")!.textContent!;
-  check(sheet.includes("For Wii U games") && !sheet.includes("For PS3 games"), "it gets the console of the game left ticked");
+  check(sheet.includes("For Wii U games") && sheet.includes("For Wii and GameCube games") && !sheet.includes("For PS3 games"), "it gets what was left ticked");
   check(!sheet.includes("PS3 firmware"), "it asks for firmware nobody needs");
 
   await until(() => document.querySelector(".setup-foot button")?.textContent === "Continue", "the download ending");

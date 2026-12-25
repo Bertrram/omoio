@@ -128,6 +128,8 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     // A pad plugged in later never takes a place from the keyboard by itself.
     else if (seats[0] && isKeyboard(seats[0])) words = PAD_LATER;
     else if (pads === 1) words = "Have the controller plugged in or switched on before you press Play.";
+    // The pads that light up here don't press this page's buttons.
+    if (pads > 0 && !seats.some((pad) => pad && isKeyboard(pad))) words += " Use the mouse to go on.";
     if (tookLayout) words = `This replaced the keys or buttons you had changed. Start over brings them back. ${words}`;
     write(said, words);
     said.classList.toggle("gone", !said.textContent);
