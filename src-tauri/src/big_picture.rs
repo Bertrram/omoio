@@ -11,7 +11,8 @@ use crate::backends::rpcs3::overlay;
 use crate::core::settings::Settings;
 use crate::session::Session;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -105,6 +106,23 @@ pub fn start(app: &AppHandle) {
     watch(app.clone());
 }
 
+/// When a page last asked for a press of any button.
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// How long one asking counts. The controller step asks every second for as
+/// long as it is on the page, so nothing has to say that it has gone.
+const ASKED_FOR: Duration = Duration::from_secs(3);
+
+/// Keeps the two buttons from opening Big Picture over a page that asks for a
+/// press of any button. During a game they work as always.
+pub fn any_button_asked_for() {
+    *ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
+}
+
+fn asked_lately() -> bool {
+    ASKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_some_and(|at| at.elapsed() < ASKED_FOR)
+}
+
 fn is_chord(held: &[&str]) -> bool {
     CHORD.iter().all(|button| held.contains(button))
 }
@@ -117,7 +135,7 @@ fn pressed(app: &AppHandle) {
     if playing && session.is_hidden() {
         crate::pads::until_let_go(&CHORD);
         resume(app);
-    } else if playing || !is_on() {
+    } else if playing || !(is_on() || asked_lately()) {
         let _ = set(app, true);
     }
 }

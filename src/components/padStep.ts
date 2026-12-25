@@ -1,4 +1,15 @@
-import { controllerView, padInput, padsConnected, saveController, steamRunning, type Console, type ControllerView, type Pad } from "../api";
+import {
+  controllerView,
+  padInput,
+  padsToPress,
+  saveController,
+  steamRunning,
+  undoControllers,
+  type Console,
+  type ControllerView,
+  type Pad,
+  type PlayerSetup,
+} from "../api";
 import { store } from "../state";
 import { capFace } from "./padArt";
 import { PadJoin, isPress } from "./padJoin";
@@ -11,9 +22,12 @@ export const PAD_STEP_LINE = "It becomes player 1. The next controller you press
 
 export const TWO_PLAYERS =
   "For two players, have both controllers in before you press Play. In a Skylanders game, player 2 joins once a second figure is on the portal.";
-export const STEAM = "Steam is open and can keep a controller to itself. Close Steam, then try again.";
+export const STEAM = "Steam is open and can keep a controller to itself. In Steam, choose Steam, then Exit, and try again. Closing its window leaves it running.";
 export const SWITCH_2 =
   "Your Switch 2 controller is plugged in, but Omoio doesn't support Switch 2 controllers yet. Use another controller or the keyboard and mouse.";
+
+const PAD_LATER =
+  "To play on a controller later, open Settings, Controllers and choose Set up by pressing a button.";
 
 /// Whether a Switch 2 controller is all there is. Steam can stand an Xbox
 /// pad in for one, and that pad plays.
@@ -33,7 +47,7 @@ const TOY_CONSOLES: Console[] = ["ps3", "wiiu", "wii"];
 
 /// Players one and two, each given the pad that is pressed or the keyboard,
 /// with what to try when no pad is heard. `consoles` are the ones the keys
-/// are named for. `changed` is told whether anyone is in. It listens for as
+/// are named for, every one when it is empty. `changed` is told whether anyone is in. It listens for as
 /// long as it is on the page.
 export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolean) => void): HTMLElement {
   const step = document.createElement("div");
@@ -43,13 +57,14 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     <div class="sheet-p gone" role="status"></div>
     <div class="row-actions">
       <button class="small-btn">Use keyboard and mouse</button>
+      <button class="small-btn gone" aria-expanded="false">Controller not showing?</button>
       <button class="small-btn gone">Start over</button>
     </div>
     <div class="pad-keys gone"></div>
     <div class="pad-help gone" role="status"></div>
   `;
   const said = step.querySelector<HTMLElement>(".sheet-p")!;
-  const [useKeys, startOver] = step.querySelectorAll<HTMLButtonElement>("button");
+  const [useKeys, notShowing, startOver] = step.querySelectorAll<HTMLButtonElement>("button");
   const keys = step.querySelector<HTMLElement>(".pad-keys")!;
   const help = step.querySelector<HTMLElement>(".pad-help")!;
 
@@ -78,9 +93,19 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
   let plugged: Pad[] = [];
   let saving = false;
   let failed = "";
+  /// The players as they were before anyone was given a place here, for
+  /// starting over.
+  let had: PlayerSetup[] | null = null;
+  /// Whether that took keys or buttons a player had changed.
+  let tookLayout = false;
+  /// Whether help was asked for with someone in already.
+  let asked = false;
 
-  const isKeyboard = (pad: Pad) => pad.handler === "Keyboard";
   const anyone = () => seats.some((pad) => pad);
+  const full = () => !seats.includes(null);
+  /// Whether a press is meant for this page. In a game, or in Big Picture
+  /// over the page, it is not.
+  const inFront = () => document.hasFocus() && !store.get().bigPicture;
   /// Only writes what is new, so a screen reader hears a change once.
   const write = (el: HTMLElement, words: string) => {
     if (el.textContent !== words) el.textContent = words;
@@ -88,18 +113,21 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
 
   const draw = () => {
     const waiting =
-      plugged.length === 1 ? `${plugged[0].name} is plugged in. Press any button on it.` : "Waiting for a button";
-    write(cards[0].pad, seats[0]?.name ?? waiting);
-    write(cards[1].pad, seats[1]?.name ?? "Waiting for a second controller");
+      plugged.length === 1 ? `${nameOf(plugged[0])} is plugged in. Press any button on it.` : "Waiting for a button";
+    write(cards[0].pad, seats[0] ? nameOf(seats[0]) : waiting);
+    write(cards[1].pad, seats[1] ? nameOf(seats[1]) : "Waiting for a second controller");
     cards.forEach(({ cap }, at) => {
       if (!seats[at] || isKeyboard(seats[at])) cap.classList.add("gone");
     });
 
     const pads = seats.filter((pad) => pad && !isKeyboard(pad)).length;
-    write(
-      said,
-      failed || (pads === 2 ? TWO_PLAYERS : pads === 1 ? "Have the controller plugged in or switched on before you press Play." : "")
-    );
+    let words = "";
+    if (failed) words = failed;
+    else if (!full() && !inFront()) words = "Omoio listens only while its window is in front. Click it, then press a button.";
+    else if (tookLayout) words = "This replaced the keys or buttons you had changed. Start over brings them back.";
+    else if (pads === 2) words = TWO_PLAYERS;
+    else if (pads === 1) words = "Have the controller plugged in or switched on before you press Play.";
+    write(said, words);
     said.classList.toggle("gone", !said.textContent);
 
     const keyboardIn = seats.some((pad) => pad && isKeyboard(pad));
@@ -108,26 +136,30 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
       if (hidden && button === document.activeElement) button.closest<HTMLElement>(".sheet")?.focus({ preventScroll: true });
       button.classList.toggle("gone", hidden);
     };
-    hide(useKeys, keyboardIn || !seats.includes(null));
+    write(useKeys, seats[0] ? "Keyboard and mouse for player 2" : "Use keyboard and mouse");
+    hide(useKeys, keyboardIn || full());
+    hide(notShowing, !anyone() || full());
+    notShowing.setAttribute("aria-expanded", String(asked));
     hide(startOver, !anyone());
     keys.classList.toggle("gone", !keyboardIn);
-    if (anyone()) help.classList.add("gone");
+    if (full() || (anyone() && !asked)) help.classList.add("gone");
   };
 
-  /// Gives `pad` the next free place, and keeps that unless the player has it
-  /// already. Resolves to the layout as it is then, or null when it couldn't
+  /// Gives `pad` the next free place and keeps that, though the player seems
+  /// to have it already: a lone PlayStation pad is only shown as player 1
+  /// until then (controllers.rs, `current`). Resolves to the layout as it is then, or null when it couldn't
   /// be kept.
   const seat = async (pad: Pad): Promise<ControllerView | null> => {
     const at = seats.indexOf(null);
     saving = true;
     try {
-      let view = await controllerView("");
-      const player = view.players[at];
-      if (!view.saved || player.pad.device !== pad.device) {
-        await saveController("", at + 1, pad, player.buttons);
-        view = await controllerView("");
-      }
+      const { players } = await controllerView("");
+      had ??= players;
+      await saveController("", at + 1, pad, players[at].buttons);
+      const view = await controllerView("");
+      tookLayout = had.some((player) => isChanged(player, view) && !view.players.some((now) => sameLayout(now, player)));
       seats[at] = pad;
+      asked = false;
       failed = "";
       return view;
     } catch (err) {
@@ -147,7 +179,7 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
       const [view, layout] = await Promise.all([controllerView(""), keyboardLayout()]);
       const kept = saving || !seats.includes(null) ? null : await seat(view.keyboard.pad);
       const player = kept?.players.find((one) => isKeyboard(one.pad));
-      if (kept && player) keys.replaceChildren(...keyRows(kept, player.buttons, layout, consoles));
+      if (kept && player) keys.replaceChildren(...keyRows(kept, player, layout, consoles));
     } catch {
       failed = "Couldn't save the controller settings.";
       draw();
@@ -156,33 +188,54 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     }
   };
 
-  startOver.onclick = () => {
+  startOver.onclick = async () => {
     if (saving) return;
-    seats = [null, null];
-    failed = "";
-    join.startOver();
-    quietSince = Date.now();
+    saving = true;
+    try {
+      if (had) await undoControllers(had);
+      had = null;
+      tookLayout = false;
+      asked = false;
+      seats = [null, null];
+      failed = "";
+      join.startOver();
+      quietSince = Date.now();
+    } catch {
+      failed = "Couldn't save the controller settings.";
+    } finally {
+      saving = false;
+      draw();
+      changed(anyone());
+    }
+  };
+
+  notShowing.onclick = () => {
+    asked = !asked;
+    helpAt = 0;
     draw();
-    changed(false);
   };
 
   let quietSince = Date.now();
   let helpAt = 0;
   const showHelp = async () => {
     const [view, steam] = await Promise.all([controllerView(""), steamRunning().catch(() => false)]);
-    if (anyone() || Date.now() - quietSince < QUIET_MS) return;
-    const switch2 = onlySwitch2(view);
+    if (full() || (anyone() && !asked)) return;
+    // With someone in and Steam open, their pad may be Steam's for it.
+    const switch2 = anyone() ? view.switch_2 && !steam : onlySwitch2(view);
+    const quiet = anyone() || Date.now() - quietSince >= QUIET_MS;
+    // A Switch 2 controller is never heard, so that is said at once.
+    if (!quiet && !switch2) return;
     const lines = [
-      view.connected.length === 0 && view.unread > 0
-        ? "Windows has a controller Omoio can't read. Omoio's log on the Logs page says which."
+      view.unread > 0
+        ? "Windows has a controller Omoio can't read. Try another controller, or use the keyboard and mouse."
         : "",
       switch2 ? SWITCH_2 : "",
       // A Switch 2 controller plays only through Steam, so Steam stays.
-      steam && !view.switch_2 ? STEAM : "",
-      "If DS4Windows or another controller program is open, close it and try again.",
-      "On a cable, try another cable or Bluetooth. On Bluetooth, try a cable.",
+      quiet && steam && !view.switch_2 ? STEAM : "",
+      quiet ? "If DS4Windows or another controller program is open, close it and try again." : "",
+      quiet ? "On a cable, try another cable or Bluetooth. On Bluetooth, try a cable." : "",
       // The Switch 2 line says so already.
-      switch2 ? "" : "You can also play on keyboard and mouse, and change to a controller later.",
+      switch2 || anyone() ? "" : `You can also play on keyboard and mouse. ${PAD_LATER}`,
     ].filter((line) => line);
     help.classList.remove("gone");
     const shown = [...help.querySelectorAll("li")].map((line) => line.textContent);
@@ -202,14 +255,15 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     const now = Date.now();
     if (now - padsAt >= PADS_MS) {
       padsAt = now;
-      plugged = await padsConnected();
+      plugged = await padsToPress();
       draw();
     }
     const heard = await Promise.all(plugged.map(async (pad) => ({ pad, held: await padInput(pad.device) })));
     const answering = heard.flatMap(({ pad, held }) => (held ? [{ device: pad.device, held }] : []));
 
-    // With both places taken a press only lights its card.
-    const joining = !saving && seats.includes(null) ? join.look(answering, Date.now()) : null;
+    // With both places taken a press only lights its card. Seen as unplugged
+    // while the page isn't in front, a pad has to let go of what is held then.
+    const joining = !saving && !full() ? join.look(inFront() ? answering : [], Date.now()) : null;
     const pad = plugged.find((one) => one.device === joining);
     if (pad && !(await seat(pad))) join.leave(pad.device);
 
@@ -225,7 +279,7 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
       cap.classList.remove("gone");
     });
 
-    if (!anyone() && now - quietSince >= QUIET_MS && now - helpAt >= HELP_MS) {
+    if (!full() && (asked || !anyone()) && now - helpAt >= HELP_MS) {
       helpAt = now;
       await showHelp();
     }
@@ -249,14 +303,39 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
   return step;
 }
 
+function isKeyboard(pad: Pad): boolean {
+  return pad.handler === "Keyboard";
+}
+
+/// An Xbox-style pad is known only by its slot, "Controller 2", which beside
+/// "Player 1" would say two things.
+function nameOf(pad: Pad): string {
+  return pad.handler === "XInput" ? "Xbox-style controller" : pad.name;
+}
+
+/// Whether the player has keys, buttons or a mouse speed of their own.
+function isChanged({ pad, buttons, mouse }: PlayerSetup, view: ControllerView): boolean {
+  const starts = (place: string) => (isKeyboard(pad) ? view.keyboard.defaults[place] : place);
+  return (isKeyboard(pad) && mouse !== 100) || Object.entries(buttons).some(([place, input]) => input !== starts(place));
+}
+
+function sameLayout(a: PlayerSetup, b: PlayerSetup): boolean {
+  return (
+    isKeyboard(a.pad) === isKeyboard(b.pad) &&
+    (!isKeyboard(a.pad) || a.mouse === b.mouse) &&
+    Object.entries(a.buttons).every(([place, input]) => b.buttons[place] === input)
+  );
+}
+
 /// The keys to start a game with. The rest are on the Controllers page.
 function keyRows(
   view: ControllerView,
-  buttons: Record<string, string>,
+  player: PlayerSetup,
   layout: KeyLayout,
   consoles: ReadonlySet<Console>
 ): HTMLElement[] {
-  const named = view.consoles.filter((one) => consoles.has(one.console));
+  const { buttons } = player;
+  const named = view.consoles.filter((one) => consoles.size === 0 || consoles.has(one.console));
   const row = (words: string | HTMLElement, inputs: string[]) => {
     const line = document.createElement("div");
     line.className = "row";
@@ -294,17 +373,23 @@ function keyRows(
 
   const rows = [
     row("Move", ["LS Y+", "LS X-", "LS Y-", "LS X+"].flatMap((way) => keyNames(buttons[way] ?? "", layout))),
-    ...["South", "East", "Start"].map(place),
+    ...["South", "West", "North", "East", "Start"].map(place),
   ];
-  if (TOY_CONSOLES.some((one) => consoles.has(one))) {
+  if (named.some((one) => TOY_CONSOLES.includes(one.console))) {
     const menus = either(["Insert", "Tab"]);
     menus.querySelector(".row-k")!.append("Portal, base and Toy Pad menus");
     rows.push(menus);
   }
-  const more = document.createElement("div");
-  more.className = "sheet-p";
-  more.textContent = "The other keys are in Settings, under Controllers. You can change them there.";
-  return [...rows, more];
+  const note = (words: string) => {
+    const line = document.createElement("div");
+    line.className = "sheet-p";
+    line.textContent = words;
+    return line;
+  };
+  rows.push(note("The other keys are in Settings, under Controllers. You can change them there."));
+  // A pad plugged in later never takes a place from the keyboard by itself.
+  if (isKeyboard(view.players[0].pad)) rows.push(note(PAD_LATER));
+  return rows;
 }
 
 /// The same step from the Controllers page, for later.

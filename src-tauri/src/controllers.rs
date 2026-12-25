@@ -151,6 +151,17 @@ pub fn save_player(
     keep(app, title_id, &players)
 }
 
+/// Gives all four players of every game back what they had, for a change that
+/// is undone. One at a time through `save_player` they could swap on the way.
+pub fn undo(app: &AppHandle, players: Vec<Player>) -> Result<(), String> {
+    if players.len() != PLAYERS {
+        return Err(COULDNT_SAVE.to_string());
+    }
+    let players: Vec<Player> =
+        players.into_iter().map(|had| Player::with_buttons(had.pad, had.buttons).with_mouse(had.mouse)).collect();
+    keep(app, "", &players)
+}
+
 /// Gives all four players their pad's own layout, pads plugged in first.
 pub fn restore_defaults(app: &AppHandle, title_id: &str) -> Result<(), String> {
     let connected = crate::pads::connected();

@@ -401,7 +401,21 @@ pub fn switch_2s(connected: &[Pad]) -> Vec<Pad> {
 }
 
 fn may_seat(pad: &Seen, xinput: bool) -> bool {
-    !(pad.is_switch_2() || is_virtual_joystick(pad.vendor, pad.product) || (xinput && pad.hid_only))
+    has_a_press(pad) && !(xinput && pad.hid_only)
+}
+
+/// The pads plugged in that the player can be asked to press a button on: all
+/// but one Omoio can't read and a joystick no hand holds. Wider than
+/// `seatable`, since pressing a pad is choosing it.
+pub fn to_press() -> Vec<Pad> {
+    let mut connected = connected();
+    let seen = seen().lock().unwrap();
+    connected.retain(|pad| !seen.iter().flatten().any(|s| s.pad.device == pad.device && !has_a_press(s)));
+    connected
+}
+
+fn has_a_press(pad: &Seen) -> bool {
+    !(pad.is_switch_2() || is_virtual_joystick(pad.vendor, pad.product))
 }
 
 /// Whether a controller made for the Switch 2 is plugged in, so the
@@ -1293,6 +1307,15 @@ mod tests {
     fn a_switch_2_controller_is_never_seated_by_itself() {
         assert!(!may_seat(&gilrs_listed("Switch 2 Pro Controller", 0, NINTENDO, 0x2069), false));
         assert!(may_seat(&gilrs_listed("Nintendo Switch Pro Controller", 0, NINTENDO, PRO_CONTROLLER), true));
+    }
+
+    #[test]
+    fn a_press_is_asked_only_of_a_pad_that_can_answer() {
+        assert!(!has_a_press(&gilrs_listed("Switch 2 Pro Controller", 0, NINTENDO, 0x2069)));
+        assert!(!has_a_press(&gilrs_listed("vJoy Device", 0, 0x1234, 0xBEAD)));
+        // Never seated by itself beside an Xbox pad, but it can be pressed.
+        let sony = Seen { hid_only: true, ..gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6) };
+        assert!(has_a_press(&sony) && !may_seat(&sony, true));
     }
 
     #[test]

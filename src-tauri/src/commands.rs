@@ -366,6 +366,14 @@ pub fn pads_connected() -> Vec<crate::core::pad_layout::Pad> {
     crate::pads::connected()
 }
 
+/// The pads the controller step listens to. Asking also keeps Big Picture's
+/// two buttons from opening it over the step.
+#[tauri::command]
+pub fn pads_to_press() -> Vec<crate::core::pad_layout::Pad> {
+    crate::big_picture::any_button_asked_for();
+    crate::pads::to_press()
+}
+
 #[tauri::command]
 pub fn set_keep_sessions(app: AppHandle, keep: usize) -> Result<(), String> {
     let file = settings_path(&app)?;
@@ -2614,6 +2622,12 @@ pub fn save_controller(
         crate::core::pad_layout::Player::with_buttons(pad, buttons),
         mouse,
     )
+}
+
+/// Every game's four players, back as `controller_view` showed them.
+#[tauri::command]
+pub fn undo_controllers(app: AppHandle, players: Vec<crate::core::pad_layout::Player>) -> Result<(), String> {
+    crate::controllers::undo(&app, players)
 }
 
 #[tauri::command]

@@ -754,6 +754,21 @@ mod tests {
     }
 
     #[test]
+    fn a_player_sent_to_the_screen_and_back_is_the_same() {
+        let keys = BTreeMap::from([("South".to_string(), "KeyG".to_string()), ("East".to_string(), String::new())]);
+        let pad_buttons = BTreeMap::from([("South".to_string(), "East".to_string())]);
+        let players = [
+            Player::with_buttons(Pad::keyboard(), keys).with_mouse(150),
+            Player::with_buttons(pad("XInput Pad #2"), pad_buttons),
+            Player::on(Pad::none()),
+        ];
+        for player in players {
+            let back = Player::with_buttons(player.pad.clone(), player.all_buttons()).with_mouse(player.mouse);
+            assert_eq!(back, player);
+        }
+    }
+
+    #[test]
     fn the_mouse_speed_is_kept_only_when_changed() {
         let player = Player::on(Pad::keyboard()).with_mouse(1000);
         assert_eq!(player.mouse, keys::MOUSE_RANGE.1);
