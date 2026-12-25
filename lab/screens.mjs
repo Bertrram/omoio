@@ -6,9 +6,12 @@ import { mkdirSync } from "node:fs";
 const [address, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const UNTRIED = "This hasn't been tried with a real portal yet.";
-const NEEDS = { state: "needs-getting-ready", short: "Needs getting ready", can: "get-ready", text: `Omoio can switch it to a driver that comes with Windows, so your games can use it. Windows asks for permission first. ${UNTRIED}` };
-const READY = { state: "ready", short: "Ready", can: "put-back", text: `A game plays with it when Portal is set to My own portal in its settings. In another USB port it has to be made ready again. If another program can't find the portal, put Windows' driver back. ${UNTRIED}` };
+const NEEDS = { state: "needs-getting-ready", short: "Needs getting ready", can: "get-ready", text: `Omoio can switch it to a driver that comes with Windows, so your games can use it. Other programs may not find it until you put Windows' driver back. Windows asks for permission first, and says the publisher is unknown, because Omoio isn't code signed yet. ${UNTRIED}` };
+const READY = { state: "ready", short: "Ready", can: "put-back", text: `A game that takes this portal plays with it when Portal is set to My own portal in its settings. Switch a wireless one on first. In another USB port it has to be made ready again. Other programs may not find it until you put Windows' driver back, so do that before you remove Omoio. ${UNTRIED}` };
 const XBOX = { state: "wrong-kind", short: "This portal won't work", can: null, text: "It is one for Xbox, or the one sold for PC and Mac with the first game. Games need a portal for PlayStation, Wii or Wii U." };
+
+const GONE = { state: "not-plugged-in", short: "Not plugged in", text: "x", can: null };
+const REPLUG = { state: "replug", short: "Unplug it and plug it in again", text: "Windows isn't done with its driver.", can: null };
 
 const PLACES = ["South", "East", "West", "North", "LB", "RB", "LT", "RT", "Back", "Start", "Guide", "LS", "RS", "Up", "Down", "Left", "Right", "LS X-", "LS X+", "LS Y+", "LS Y-", "RS X-", "RS X+", "RS Y+", "RS Y-"];
 const same = Object.fromEntries(PLACES.map((place) => [place, place]));
@@ -46,6 +49,7 @@ async function open(portal, big = false) {
         if (command === "plugin:event|listen") window.heard[args.event] = handlers[args.handler];
         window.asked.push(command);
         if (command.startsWith("plugin:")) return command.includes("|listen") ? ++id : null;
+        if (window.holds === command) await new Promise((go) => (window.goOn = go));
         if (window.fails?.[command]) throw window.fails[command];
         return window.known[command] ?? null;
       },
@@ -79,6 +83,55 @@ await tried("card", async () => {
   await card.getByText("Close").click();
   must(!(await card.isVisible()), "Close leaves it");
 });
+await tried("while it is switched, and plugged in again", async () => {
+  const page = await open(NEEDS);
+  const card = page.locator(".real-portal");
+  const says = async (words) => must((await card.isVisible()) && (await card.innerText()).includes(words), `not said: ${words}`);
+  await says("under Controllers");
+  await says("publisher is unknown");
+  await page.evaluate((replug) => { window.holds = "get_portal_ready"; window.known.get_portal_ready = replug; }, REPLUG);
+  await card.getByText("Get it ready").click();
+  await page.waitForTimeout(200);
+  await says("Windows is asking");
+  await page.evaluate(() => window.heard["portal-switching"]({ payload: null }));
+  await page.waitForTimeout(200);
+  await says("Switching the driver");
+  await shot(page, "card-switching");
+  await page.evaluate(() => window.goOn());
+  // Windows still says it is on the usual driver, look after look.
+  await page.waitForTimeout(7000);
+  await says("Unplug it and plug it in again");
+  must(!(await card.getByText("Get it ready").isVisible()), "offered again");
+  await shot(page, "card-replug");
+  await page.evaluate((gone) => (window.known.real_portal = gone), GONE);
+  await page.waitForTimeout(3500);
+  must(!(await card.isVisible()), "a card with no portal");
+  await page.evaluate((ready) => (window.known.real_portal = ready), READY);
+  await page.waitForTimeout(3500);
+  await says("Your portal is ready");
+});
+await tried("unplugged in the middle", async () => {
+  const page = await open(NEEDS);
+  const card = page.locator(".real-portal");
+  await page.evaluate((gone) => { window.known.get_portal_ready = { ...gone, text: "The portal was unplugged. Plug it in and try again." }; window.known.real_portal = gone; }, GONE);
+  await card.getByText("Get it ready").click();
+  await page.waitForTimeout(7000);
+  must((await card.isVisible()) && (await card.innerText()).includes("was unplugged"), "gone after a look");
+  await page.evaluate((needs) => (window.known.real_portal = needs), NEEDS);
+  await page.waitForTimeout(3500);
+  must(await card.getByText("Get it ready").isVisible(), "not offered again");
+});
+await tried("one that won't work", async () => {
+  const page = await open(XBOX);
+  const card = page.locator(".real-portal");
+  must((await card.innerText()).includes("won't work"), "not said");
+  must(!(await card.getByText("Get it ready").isVisible()), "offered");
+  await shot(page, "card-xbox");
+  await card.getByText("Close").click();
+  await page.reload();
+  await page.waitForTimeout(2500);
+  must(!(await card.isVisible()), "said again");
+});
 await tried("not now, unplugged and back", async () => {
   const page = await open(NEEDS);
   const card = page.locator(".real-portal");
@@ -98,7 +151,7 @@ await tried("not now, unplugged and back", async () => {
 for (const [name, portal] of [["needs", NEEDS], ["ready", READY], ["xbox", XBOX]]) {
   await tried(`controllers ${name}`, async () => {
     const page = await open(portal);
-    if (name === "needs") await page.locator(".real-portal").getByText("Not now").click();
+    if (name !== "ready") await page.locator(".real-portal").getByText(name === "needs" ? "Not now" : "Close").click();
     await page.keyboard.press("Control+,");
     await page.getByText("Controllers", { exact: true }).first().click();
     await page.waitForTimeout(800);

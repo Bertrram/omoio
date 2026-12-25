@@ -96,6 +96,22 @@ jobs:
           # The first step, finding the portal, with no error of Windows'.
           if ($LASTEXITCODE -ne 0x100000) { exit 1 }
           exit 0
+      - name: Omoio loads no DLL from beside it
+        run: |
+          mkdir beside
+          copy omoio.exe, tests.exe beside
+          'hid', 'cfgmgr32', 'dwmapi', 'dxgi', 'newdev', 'setupapi' | ForEach-Object { 'not a DLL' > "beside\$_.dll" }
+          function Ends($file, $arguments) {
+            $p = Start-Process $file $arguments -PassThru -WindowStyle Hidden
+            $null = $p.Handle
+            if ($p.WaitForExit(30000)) { return $p.ExitCode }
+            $p.Kill(); 'never'
+          }
+          $omoio = Ends "$PWD\beside\omoio.exe" '--portal-get-ready'
+          # Made of the same code and linked without the flag.
+          $tests = Ends "$PWD\beside\tests.exe" '--list'
+          "omoio ended with $omoio, the tests with $tests"
+          if ($omoio -ne 0x100000 -or $tests -eq 0) { exit 1 }
       - name: Fetch the USB/IP client and libusb
         run: |
           function Fetch($url, $file, $sha) {
@@ -175,6 +191,68 @@ jobs:
           .\lab\omoio.ps1 needs-getting-ready --portal-usual-driver
           if ($LASTEXITCODE) { exit 1 }
           .\lab\state.ps1 HidUsb
+      - name: Two portals, and the port the portal was in before
+        run: |
+          $usbip = 'C:\Program Files\USBip\usbip.exe'
+          function Must($what) { if ($LASTEXITCODE) { throw $what } }
+          function Known { Get-PnpDevice -InstanceId 'USB\VID_1430&PID_0150\*' | Format-Table Present, Service, InstanceId | Out-String }
+          .\lab\omoio.ps1 ready --portal-get-ready; Must 'the first'
+          & $usbip attach -r 127.0.0.2 -b 1-1; Must 'attaching a second'
+          & $usbip port
+          Start-Sleep 5
+          .\lab\omoio.ps1 not-all-ready; Must 'one of two is ready'
+          .\lab\omoio.ps1 needs-getting-ready --portal-usual-driver; Must 'the one put back beside the other'
+          .\lab\omoio.ps1 ready --portal-get-ready; Must 'both at once'
+          Known
+          & $usbip detach --port 1; Must 'taking the first out'
+          Start-Sleep 3
+          .\lab\omoio.ps1 ready; Must 'the second alone'
+          Known
+          .\lab\omoio.ps1 needs-getting-ready --portal-usual-driver; Must 'the second put back'
+          Known
+          & $usbip detach --all
+          Start-Sleep 3
+          & $usbip attach -r 127.0.0.1 -b 1-1; Must 'back in the first port'
+          & $usbip port
+          .\lab\state.ps1 HidUsb; Must 'the first port is put back too'
+          .\lab\omoio.ps1 needs-getting-ready; Must 'and Omoio sees it'
+      - name: Another program's driver for the portal is left on the PC
+        run: |
+          mkdir left
+          copy lab\left.inf left\
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Portal lab' -CertStoreLocation Cert:\LocalMachine\My
+          Export-Certificate $cert -FilePath lab.cer
+          'Root', 'TrustedPublisher' | ForEach-Object { Import-Certificate lab.cer -CertStoreLocation "Cert:\LocalMachine\$_" }
+          New-FileCatalog -Path left\left.inf -CatalogFilePath left\left.cat -CatalogVersion 2.0
+          Set-AuthenticodeSignature left\left.cat $cert -HashAlgorithm SHA256
+          pnputil /add-driver left\left.inf
+          if ($LASTEXITCODE) { Get-Content C:\Windows\INF\setupapi.dev.log -Tail 60; exit 1 }
+          .\lab\state.ps1 HidUsb
+      - name: Omoio's way there and back still ends on Windows' own drivers
+        run: |
+          function Must($what) { if ($LASTEXITCODE) { throw $what } }
+          .\lab\omoio.ps1 ready --portal-get-ready; Must 'ready'
+          .\lab\state.ps1 WINUSB winusb.inf; Must 'on winusb.inf'
+          .\lab\omoio.ps1 needs-getting-ready --portal-usual-driver; Must 'put back'
+          .\lab\state.ps1 HidUsb input.inf; Must 'on input.inf'
+          $usbip = 'C:\Program Files\USBip\usbip.exe'
+          & $usbip detach --all
+          Start-Sleep 3
+          & $usbip attach -r 127.0.0.1 -b 1-1
+          .\lab\state.ps1 HidUsb input.inf; Must 'and after it is plugged in again'
+      - name: Where Windows would have gone by itself
+        run: |
+          function Must($what) { if ($LASTEXITCODE) { throw $what } }
+          .\lab\omoio.ps1 ready --portal-get-ready; Must 'ready'
+          python lab\switch.py usual
+          Start-Sleep 5
+          $portal = Get-PnpDevice -PresentOnly -InstanceId 'USB\VID_1430&PID_0150\*'
+          $inf = (Get-PnpDeviceProperty $portal.InstanceId DEVPKEY_Device_DriverInfPath).Data
+          "Windows chose $inf, service $($portal.Service)"
+          .\lab\omoio.ps1 ready --portal-usual-driver; Must 'another program''s driver is left alone'
+          Get-WindowsDriver -Online | Where-Object ProviderName -eq 'Portal lab' | ForEach-Object { pnputil /delete-driver $_.Driver /uninstall /force }
+          pnputil /scan-devices
+          .\lab\state.ps1 HidUsb input.inf
       - name: Through Windows' question for permission, both ways
         run: |
           $env:OMOIO_EXE = "$PWD\omoio.exe"

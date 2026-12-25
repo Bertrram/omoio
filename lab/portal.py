@@ -143,7 +143,7 @@ def client(link):
 
 
 if __name__ == "__main__":
-    server = socket.create_server(("127.0.0.1", 3240))
+    server = socket.create_server(("", 3240))
     print("portal ready", flush=True)
     while True:
         threading.Thread(target=client, args=(server.accept()[0],), daemon=True).start()
