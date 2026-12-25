@@ -15,7 +15,7 @@
 ## When it doesn't fit
 
 - Xbox 360 games, the Xbox 360 versions of Skylanders included. Omoio doesn't run them.
-- Mac, Linux and the Steam Deck's own system. Omoio runs on Windows only.
+- Mac, Linux and the Steam Deck's own system. Omoio runs on Windows only for now. A Linux version is being worked on, and Mac comes after it.
 - A real Portal of Power. There is a setting for one, but we haven't tested it with a real portal yet.
 - Better speed. The emulators do the emulation, so Omoio doesn't make a game run faster.
 

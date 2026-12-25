@@ -701,7 +701,8 @@ in Settings and add a free RAWG key, and Omoio shows RAWG's pictures instead.
 <summary>Does it run on Mac or Linux?</summary>
 <br>
 
-No, only on Windows. That includes the Steam Deck's own system.
+Not yet, only on Windows. That includes the Steam Deck's own system. A Linux version
+is being worked on, and Mac comes after it. There is no date for either.
 
 </details>
 
@@ -724,6 +725,7 @@ date.
 **Being worked on**
 
 - Playing with a friend, which is in beta
+- A Linux version
 - The fault in Giants on PS3 that leaves some players stuck
 
 **Next**
@@ -732,12 +734,12 @@ date.
 - The portal menu in the Skylanders versions that don't have it yet
 - The Disney Infinity and LEGO Dimensions menus on Wii U
 - A signed installer
+- A Mac version, after Linux
 - More emulators: PS2, PSP, PS1, Game Boy Advance, PS Vita and DS
 
 **Not planned**
 
 - PS4 games, which are locked to Sony's keys
-- Mac and Linux
 - Downloading games, or helping anyone find them
 
 ## Build
