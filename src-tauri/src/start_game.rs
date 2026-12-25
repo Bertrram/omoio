@@ -153,7 +153,7 @@ pub fn file_name(title: &str) -> String {
 }
 
 /// Windows' own shortcut files, through the shell's IShellLink.
-mod shortcut {
+pub(crate) mod shortcut {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::{Path, PathBuf};

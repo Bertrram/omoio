@@ -883,7 +883,7 @@ pub(crate) mod tests {
 /// by region or letter. It is not an arbitrary tree, and walking a whole
 /// multi-terabyte drive to the bottom to find PARAM.SFO files would take
 /// minutes and turn up nothing extra.
-const SCAN_DEPTH: usize = 4;
+pub(crate) const SCAN_DEPTH: usize = 4;
 
 /// Every dump under a folder, found by walking rather than by asking the user
 /// to point at each one: folders an emulator takes as a game, and files one
@@ -892,8 +892,11 @@ const SCAN_DEPTH: usize = 4;
 ///
 /// A folder that is itself a dump is not descended into: a game contains no
 /// other game, and `PS3_GAME` sitting inside would otherwise be offered twice.
+///
+/// Folders are read `deep` levels down, 1 being the folder itself.
 pub fn find_dumps(
     root: &Path,
+    deep: usize,
     cancel: &std::sync::atomic::AtomicBool,
     found: &mut dyn FnMut(&Path),
 ) -> Vec<PathBuf> {
@@ -911,7 +914,7 @@ pub fn find_dumps(
             dumps.push(dir);
             continue;
         }
-        if depth >= SCAN_DEPTH {
+        if depth >= deep {
             continue;
         }
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -994,7 +997,7 @@ mod scan_tests {
     }
 
     fn scan(root: &Path) -> Vec<PathBuf> {
-        find_dumps(root, &AtomicBool::new(false), &mut |_| {})
+        find_dumps(root, SCAN_DEPTH, &AtomicBool::new(false), &mut |_| {})
     }
 
     #[test]
@@ -1094,7 +1097,7 @@ mod scan_tests {
         tree.disc_dump("Game B");
 
         let cancel = AtomicBool::new(true);
-        assert!(find_dumps(&tree.0, &cancel, &mut |_| {}).is_empty());
+        assert!(find_dumps(&tree.0, SCAN_DEPTH, &cancel, &mut |_| {}).is_empty());
     }
 
     #[test]

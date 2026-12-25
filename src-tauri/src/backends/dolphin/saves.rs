@@ -27,14 +27,14 @@ use std::path::{Path, PathBuf};
 
 /// The two kinds of Wii title a disc game's data can be under: a game, and
 /// a game that also installs a channel (`disc::nand_title_folder`).
-const WII_TITLE_KINDS: [&str; 2] = ["00010000", "00010004"];
+pub(super) const WII_TITLE_KINDS: [&str; 2] = ["00010000", "00010004"];
 
 /// The folders Dolphin keeps each region's GameCube memory cards in, by the
 /// names it gives them unless told otherwise (Common/CommonPaths.h;
 /// Core/Config/MainSettings.cpp, GetDirectoryForRegion). A Korean game uses
 /// the Japanese one, and a disc of no region the one for the region
 /// Dolphin falls back to, so every one is looked in.
-const GAMECUBE_REGIONS: [&str; 3] = ["USA", "EUR", "JAP"];
+pub(super) const GAMECUBE_REGIONS: [&str; 3] = ["USA", "EUR", "JAP"];
 
 /// Where a GameCube save names its game, its maker and itself: the game
 /// code in its first four bytes, the maker's two after it, and its own name
@@ -98,6 +98,12 @@ pub fn is_gamecube_save_of(title_id: &str, path: &Path) -> bool {
     code.is_some_and(|code| is_save_file(path) && header(path).is_some_and(|h| h[GAME_CODE] == *code.as_bytes()))
 }
 
+/// The game code in a save file Dolphin loads.
+pub(super) fn gamecube_code(path: &Path) -> Option<String> {
+    let code = header(path).filter(|_| is_save_file(path))?[GAME_CODE].to_vec();
+    String::from_utf8(code).ok().filter(|code| code.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+}
+
 /// The card folder of the region `kept_as`, that a backup's saves go back
 /// into.
 pub fn gamecube_folder(user: &Path, kept_as: &str) -> Option<PathBuf> {
@@ -144,7 +150,7 @@ fn identity(path: &Path) -> Option<Vec<u8>> {
     Some([&header[GAME_CODE], &header[MAKER_CODE], name].concat())
 }
 
-fn has_files(dir: &Path) -> bool {
+pub(super) fn has_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
         let path = entry.path();
         path.is_file() || (path.is_dir() && has_files(&path))

@@ -437,7 +437,7 @@ pub(crate) fn part_named(backups: &Path, made: u64) -> PathBuf {
 const COULDNT_COPY: &str =
     "Couldn't copy the saves. Close the game, check that the drive isn't full, then try again.";
 
-fn fill(folders: &[SaveFolder], into: &Path) -> Result<u64, String> {
+pub(crate) fn fill(folders: &[SaveFolder], into: &Path) -> Result<u64, String> {
     let mut bytes = 0;
     for folder in folders {
         for save in &folder.saves {
@@ -830,6 +830,37 @@ mod tests {
 
     fn by_name(_: &Path, _: &Path) -> bool {
         false
+    }
+
+    #[test]
+    fn several_saves_go_in_together_or_not_at_all() {
+        let tree = Tree::new("all-in");
+        tree.file("old/ONE/data", b"one");
+        tree.file("old/TWO/data", b"two");
+        tree.file("place/ONE/data", b"had");
+        let at = |inside: &str| tree.0.join(inside);
+        let both = [(at("old/ONE"), at("place/ONE")), (at("old/TWO"), at("place/TWO"))];
+        let gone = [(at("old/ONE"), at("place/ONE")), (at("old/THREE"), at("place/THREE"))];
+        assert_eq!(put_all_in(&tree.0, &both, &|| Err("changed".to_string())), Err(true));
+        assert_eq!(put_all_in(&tree.0, &gone, &|| Ok(())), Err(true));
+        assert_eq!(tree.read("place/ONE/data"), b"had");
+        assert_eq!(std::fs::read_dir(at("place")).unwrap().count(), 1, "nothing is left beside it");
+
+        assert_eq!(put_all_in(&tree.0, &both, &|| Ok(())), Ok(()));
+        assert_eq!((tree.read("place/ONE/data"), tree.read("place/TWO/data")), (b"one".to_vec(), b"two".to_vec()));
+        assert_eq!(std::fs::read_dir(at("place")).unwrap().count(), 2);
+        assert_eq!(std::fs::read_dir(&tree.0).unwrap().count(), 2, "no note is left");
+    }
+
+    #[test]
+    fn a_copy_brought_over_says_so() {
+        let tree = Tree::new("brought");
+        tree.file("saves/ONE/data", b"one");
+        let folders = [tree.folder("user", "saves", &["ONE"])];
+        let backups = tree.0.join("backups");
+        let kept = take_as(&folders, &backups, Some(BROUGHT), &|| Ok(())).unwrap();
+        assert!(kept.brought && list_in(&backups)[0].brought && !kept.automatic);
+        assert_eq!(list_in(&backups)[0].saves, 1);
     }
 
     fn any(_: &str, _: &Path) -> bool {

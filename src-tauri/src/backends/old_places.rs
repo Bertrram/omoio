@@ -1,0 +1,173 @@
+//! Where Windows itself says a player's own copy of an emulator is: a program
+//! running now, a shortcut in the Start menu, or what its installer wrote to
+//! the registry. No drive and no folder of the player's is looked through.
+
+use super::processes;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
+use windows::core::HSTRING;
+use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::System::Registry::{
+    RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+};
+
+/// What stays behind in every emulator, and why.
+pub const CONTROLLERS: &str = "Controllers. Omoio sets yours up itself.";
+pub const SETTINGS: &str = "Settings. Omoio keeps its own, and you can change them on each game's page.";
+pub const SAVE_STATES: &str =
+    "Save states. They only work in the version that made them. Your saved games come over.";
+
+/// Said when a drive with an old emulator's saves on it is away. Its usual
+/// folder isn't looked in instead, as it may hold older ones.
+pub fn saves_away(emulator: &str, place: &Path) -> String {
+    let drive = drive(place);
+    format!("{emulator} keeps its saves on drive {drive}, which isn't connected. Connect it, then look again.")
+}
+
+/// "E:", or a share's name.
+pub fn drive(path: &Path) -> String {
+    match path.components().next() {
+        Some(std::path::Component::Prefix(prefix)) => prefix.as_os_str().to_string_lossy().trim_start_matches(r"\\?\").to_string(),
+        _ => String::new(),
+    }
+}
+
+pub fn unknown_saves(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 save Omoio can't match to a game.".to_string()),
+        _ => Some(format!("{count} saves Omoio can't match to a game.")),
+    }
+}
+
+/// The programs called `exe`, such as "rpcs3.exe". A shortcut is opened only
+/// when it, or the folder it is in, has `name` in its own name.
+pub fn programs(app: &AppHandle, exe: &str, name: &str) -> Vec<PathBuf> {
+    let menus = [app.path().data_dir().ok(), std::env::var_os("ProgramData").map(PathBuf::from)];
+    let menus = menus.into_iter().flatten().map(|data| data.join(r"Microsoft\Windows\Start Menu\Programs"));
+    let mut found = processes::named(exe);
+    found.extend(menus.flat_map(|menu| in_menu(&menu, exe, name)));
+    found.extend([HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().filter_map(|root| {
+        let key = format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
+        Some(PathBuf::from(registry_text(root, &key, "")?.trim_matches('"')))
+    }));
+    found.retain(|program| program.is_file());
+    found
+}
+
+fn in_menu(menu: &Path, exe: &str, name: &str) -> Vec<PathBuf> {
+    let entries = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    let shortcut = |path: &PathBuf| path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("lnk"));
+    let target = |path: PathBuf| {
+        let (target, _) = crate::start_game::shortcut::read(&path)?;
+        target.file_name().is_some_and(|file| file.eq_ignore_ascii_case(exe)).then_some(target)
+    };
+    let named = |path: &PathBuf| {
+        path.file_name().is_some_and(|file| file.to_string_lossy().to_lowercase().contains(&name.to_lowercase()))
+    };
+    entries(menu)
+        .filter(named)
+        .filter_map(|path| match path.is_dir() {
+            // One can hold a shortcut for each game, all to the same program.
+            true => entries(&path).filter(shortcut).find_map(target),
+            false => Some(path).filter(shortcut).and_then(target),
+        })
+        .collect()
+}
+
+/// A text in the registry. An empty `value` is the key's own.
+pub fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
+    let mut text = [0u16; 1024];
+    let mut size = std::mem::size_of_val(&text) as u32;
+    // Fills in the buffer handed over, of the size given.
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            &HSTRING::from(key),
+            &HSTRING::from(value),
+            RRF_RT_REG_SZ,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    let held = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
+    (status == ERROR_SUCCESS && !held.is_empty()).then(|| String::from_utf16_lossy(held))
+}
+
+pub fn registry_number(root: HKEY, key: &str, value: &str) -> Option<u32> {
+    let mut number = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // Fills in the u32 handed over, of the size given.
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            &HSTRING::from(key),
+            &HSTRING::from(value),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut number as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    (status == ERROR_SUCCESS).then_some(number)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A folder of its own for a test, gone when it ends.
+    pub(crate) struct Folder(pub PathBuf);
+
+    impl Folder {
+        pub(crate) fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("omoio-old-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            Folder(root)
+        }
+
+        pub(crate) fn file(&self, at: &str, bytes: &[u8]) -> PathBuf {
+            let path = self.0.join(at);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+            path
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn only_shortcuts_with_the_emulators_name_are_followed() {
+        let dir = std::env::temp_dir().join(format!("omoio-old-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (menu, program) = (dir.join("Programs"), dir.join("D").join("rpcs3.exe"));
+        for folder in [menu.join("RPCS3"), menu.join("Private"), dir.join("D")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(&program, "").unwrap();
+        std::fs::write(dir.join("D").join("notes.exe"), "").unwrap();
+        let link = |at: &str, to: &Path| crate::start_game::shortcut::write(&menu.join(at), to, "", "").unwrap();
+        link(r"Private\A game.lnk", &program);
+        assert!(in_menu(&menu, "rpcs3.exe", "rpcs3").is_empty());
+        link("RPCS3 notes.lnk", &dir.join("D").join("notes.exe"));
+        assert!(in_menu(&menu, "rpcs3.exe", "rpcs3").is_empty());
+        link(r"RPCS3\A game.lnk", &program);
+        let found = in_menu(&menu, "rpcs3.exe", "rpcs3");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].canonicalize().unwrap(), program.canonicalize().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_the_registry_lacks_is_none() {
+        assert!(registry_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "SystemRoot").is_some());
+        assert_eq!(registry_text(HKEY_CURRENT_USER, r"Software\Omoio has no such key", ""), None);
+        assert_eq!(registry_number(HKEY_CURRENT_USER, r"Software\Omoio has no such key", "Any"), None);
+    }
+}

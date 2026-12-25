@@ -126,7 +126,7 @@ fn refuse_while_playing(app: &AppHandle, emulator: &dyn crate::backends::Emulato
 /// Saves aren't copied or replaced while the emulator is open, whoever
 /// opened it: a game may be in the middle of writing them, or hold them in
 /// memory and write them over the backup when it next saves.
-fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
+pub(crate) fn refuse_while_open(app: &AppHandle, emulator: &dyn crate::backends::EmulatorBackend) -> Result<(), String> {
     let name = emulator.name();
     if is_playing_on(app, emulator) {
         return Err(format!("Close the game first. Saves can't be copied or put back while {name} runs one."));
@@ -938,7 +938,7 @@ pub fn catalogue(
 /// it. A drive that is asleep can take many seconds to answer, and one on the
 /// network that is gone longer, so it is never done on the window's thread,
 /// nor on the few threads the running game's watcher shares with the rest.
-async fn off_the_window<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+pub(crate) async fn off_the_window<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(job).await.map_err(|e| e.to_string())
 }
 
@@ -1184,7 +1184,7 @@ static STARTING_OR_MOVING_SAVES: std::sync::Mutex<()> = std::sync::Mutex::new(()
 
 /// Off the window's thread: saves can be large, and moving one waits for a
 /// program that has it open.
-async fn move_saves<T: Send + 'static>(
+pub(crate) async fn move_saves<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -1231,8 +1231,10 @@ pub fn finish_moving_saves(app: &AppHandle) {
     });
 }
 
-/// Waits until no saves are being moved, for closing Omoio.
+/// Waits until no saves are being moved, for closing Omoio. Bringing many
+/// over stops after the game it is on.
 pub fn wait_for_saves(app: &AppHandle) {
+    app.state::<InstallState>().cancel_import.store(true, Ordering::Relaxed);
     while app.state::<InstallState>().is_moving_saves() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
@@ -1867,7 +1869,7 @@ pub struct ScanResult {
 
 /// What the library has of a game a scan found.
 #[derive(Debug, PartialEq)]
-enum Known {
+pub(crate) enum Known {
     New,
     /// Its files are gone from where they were, or it was only noted from
     /// the catalogue and never had any.
@@ -1878,7 +1880,7 @@ enum Known {
     Another,
 }
 
-fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known {
+pub(crate) fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known {
     match library.find(|had| had.title_id == found.title_id) {
         None => Known::New,
         Some(had) if !crate::backends::for_console(had.console).is_some_and(|backend| backend.is_same_game(had, found)) => {
@@ -1887,6 +1889,23 @@ fn known<'a>(mut library: impl Iterator<Item = &'a Game>, found: &Game) -> Known
         Some(had) if had.is_set_up() && had.path.exists() => Known::Here,
         Some(_) => Known::Lost,
     }
+}
+
+/// Puts games found where they lie in the library, each that is new or whose
+/// files were gone, and says how many that were.
+pub(crate) fn add_found(library_file: &Path, found: Vec<Game>) -> Result<usize, String> {
+    Library::edit(library_file, |library| {
+        let mut added = 0;
+        for mut game in found {
+            if matches!(known(library.games().iter(), &game), Known::New | Known::Lost) {
+                // Omoio's own note, which the game's files don't hold.
+                game.update_version = library.get_mut(&game.title_id).and_then(|had| had.update_version.clone());
+                library.upsert(game);
+                added += 1;
+            }
+        }
+        Ok(added)
+    })
 }
 
 /// How many of the files a scan left out are written to Omoio's log, so a
@@ -1927,7 +1946,7 @@ pub async fn scan_folder(
         }
 
         let mut seen = 0usize;
-        let dumps = import::find_dumps(&root, &cancel, &mut |_| {
+        let dumps = import::find_dumps(&root, import::SCAN_DEPTH, &cancel, &mut |_| {
             seen += 1;
             let _ = app.emit(
                 "scan-progress",
@@ -2017,16 +2036,7 @@ pub async fn scan_folder(
         }
 
         if !found.is_empty() {
-            Library::edit(&library_file, |library| {
-                for mut game in found {
-                    if matches!(known(library.games().iter(), &game), Known::New | Known::Lost) {
-                        // Omoio's own note, which the game's files don't hold.
-                        game.update_version = library.get_mut(&game.title_id).and_then(|had| had.update_version.clone());
-                        library.upsert(game);
-                    }
-                }
-                Ok(())
-            })?;
+            add_found(&library_file, found)?;
             crate::own_folders::mark(&app);
             let lists = compat_lists(&app);
             result.warnings = added.iter().filter_map(|game| import_warning::warning(game, &lists)).collect();
@@ -2793,45 +2803,6 @@ pub fn cemu_keys(app: AppHandle) -> usize {
 #[tauri::command]
 pub fn add_cemu_keys(app: AppHandle, path: String) -> Result<usize, String> {
     crate::backends::cemu::keys::add(&app, Path::new(&path))
-}
-
-/// What the user's own Cemu, in the folder they picked, has to bring over to
-/// Omoio's. Only reads that folder. A save that doesn't name its game is
-/// named from the library when the game is there.
-#[tauri::command]
-pub fn look_at_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Found, String> {
-    let mut found = crate::backends::cemu::own_cemu::look(&app, &path)?;
-    let library = library_path(&app).map(|file| Library::load(&file)).unwrap_or_default();
-    for save in found.saves.iter_mut().filter(|save| save.name.is_none()) {
-        save.name = library
-            .games()
-            .iter()
-            .find(|game| game.title_id.eq_ignore_ascii_case(&save.title_id))
-            .map(|game| game.title.clone());
-    }
-    Ok(found)
-}
-
-/// Copies the user's keys, and the saves of games Omoio's Cemu has none for,
-/// into Omoio's Cemu. Overwrites nothing.
-#[tauri::command]
-pub async fn bring_own_cemu(app: AppHandle, path: String) -> Result<crate::backends::cemu::own_cemu::Brought, String> {
-    move_saves(app.clone(), move || {
-        refuse_while_open(&app, &crate::backends::cemu::Cemu)?;
-        crate::backends::cemu::own_cemu::bring_over(&app, &path)
-    })
-    .await
-}
-
-/// Puts the user's save for one game in place of Omoio's, once they have
-/// said so. Omoio's is moved aside first.
-#[tauri::command]
-pub async fn replace_with_own_save(app: AppHandle, path: String, title_id: String) -> Result<(), String> {
-    move_saves(app.clone(), move || {
-        refuse_while_open(&app, &crate::backends::cemu::Cemu)?;
-        crate::backends::cemu::own_cemu::replace_save(&app, &path, &title_id)
-    })
-    .await
 }
 
 #[tauri::command]

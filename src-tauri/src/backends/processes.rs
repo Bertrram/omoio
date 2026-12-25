@@ -33,6 +33,15 @@ pub fn copies(exe: &Path) -> (System, Vec<Pid>) {
     (system, ours)
 }
 
+/// Where every running program called `exe` was started from.
+pub fn named(exe: &str) -> Vec<std::path::PathBuf> {
+    let mut system = System::new();
+    let with_exe = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, with_exe);
+    let programs = system.processes().values().filter_map(|process| process.exe());
+    programs.filter(|own| own.file_name().is_some_and(|name| name.eq_ignore_ascii_case(exe))).map(Path::to_path_buf).collect()
+}
+
 /// Whether this is the only Omoio running. A second one, opened by mistake
 /// while the first works, must leave the first one's half made folders alone.
 pub fn only_omoio() -> bool {

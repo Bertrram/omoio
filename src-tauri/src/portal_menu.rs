@@ -634,41 +634,56 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies figure files the user picked into the figures folder, and a
-/// Disney Infinity figure or a LEGO Dimensions tag into its toy's own folder
-/// inside it, told by its size (`toy_menu::toy_of_file`), so the Skylanders
-/// menu never lists it. A file of the same name already where it goes is
-/// kept. A figure Omoio lent for a duel is turned away, and nothing is added
-/// then. Returns how many were added.
+/// Copies figure files the user picked into the figures folder (`add_one`).
+/// A figure Omoio lent for a duel is turned away, and nothing is added then.
+/// Returns how many were added.
 pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
     paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
     let dir = folder(app)?;
-    std::fs::create_dir_all(&dir).map_err(|_| "Couldn't make the figures folder.".to_string())?;
-    let mut added = 0;
-    for path in paths {
-        let from = Path::new(path);
-        let Some(name) = from.file_name() else {
-            continue;
-        };
-        if !is_figure(from) {
-            continue;
+    let figures = paths.iter().map(Path::new).filter(|path| is_figure(path));
+    figures.map(|figure| add_one(&dir, figure).map(usize::from)).sum()
+}
+
+/// Copies one figure file into `figures`, and a Disney Infinity figure or a
+/// LEGO Dimensions tag into its toy's own folder inside it, told by its size
+/// (`toy_menu::toy_of_file`), so the Skylanders menu never lists it. The same
+/// figure at another level can have the name already, so one with other bytes
+/// gets a free name beside it. `false` when it is there already.
+pub(crate) fn add_one(figures: &Path, figure: &Path) -> Result<bool, String> {
+    let toy = crate::toy_menu::toy_of_file(figure).and_then(|toy| toy.folder());
+    let into = toy.map_or_else(|| figures.to_path_buf(), |toy| figures.join(toy));
+    std::fs::create_dir_all(&into).map_err(|_| "Couldn't make the figures folder.".to_string())?;
+    let held = std::fs::read(figure).map_err(|_| "Couldn't copy that figure file.".to_string())?;
+    let part = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let (name, ending) = (part(figure.file_stem()), part(figure.extension()));
+    let names = (1..).map(|n| if n == 1 { format!("{name}.{ending}") } else { format!("{name} {n}.{ending}") });
+    for to in names.map(|name| into.join(name)) {
+        if !to.exists() {
+            return replace(&to, &held).map(|()| true).map_err(|_| "Couldn't copy that figure file.".to_string());
         }
-        let into = match crate::toy_menu::toy_of_file(from) {
-            Some(toy) => {
-                let toys = crate::toy_menu::folder(app, toy)?;
-                std::fs::create_dir_all(&toys).map_err(|_| "Couldn't make the figures folder.".to_string())?;
-                toys
-            }
-            None => dir.clone(),
-        };
-        let to = into.join(name);
-        if to.exists() {
-            continue;
+        if std::fs::read(&to).is_ok_and(|there| there == held) {
+            return Ok(false);
         }
-        std::fs::copy(from, &to).map_err(|_| "Couldn't copy that figure file.".to_string())?;
-        added += 1;
     }
-    Ok(added)
+    Ok(false)
+}
+
+/// The files in a folder that are a whole figure by name and size, and with
+/// `deeper` those in the folders in it.
+pub(crate) fn figure_files(folder: &Path, deeper: bool) -> Vec<PathBuf> {
+    /// `SKY_FIGURE_SIZE`, Core/IOS/USB/Emulated/Skylanders/SkylanderFigure.h
+    /// lines 56 to 58, Dolphin 2609a.
+    const SKYLANDER: u64 = 1024;
+    let entries = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect::<Vec<_>>();
+    let mut found = entries(folder);
+    if deeper {
+        let inside: Vec<PathBuf> = found.iter().filter(|path| path.is_dir()).flat_map(|path| entries(path)).collect();
+        found.extend(inside);
+    }
+    let whole = |path: &Path| path.metadata().is_ok_and(|file| file.is_file() && file.len() == SKYLANDER);
+    found.retain(|path| is_figure(path) && (whole(path) || crate::toy_menu::toy_of_file(path).is_some()));
+    found.sort();
+    found
 }
 
 /// How many copies of one figure are kept, the newest. A copy is 1 KB. A

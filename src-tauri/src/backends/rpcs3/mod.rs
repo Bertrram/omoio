@@ -21,6 +21,7 @@ pub mod patches;
 #[cfg(windows)]
 pub mod portal;
 pub mod portal_ipc;
+pub(crate) mod old;
 mod previous;
 pub mod saves;
 mod trophies;
@@ -742,6 +743,19 @@ impl super::EmulatorBackend for Rpcs3 {
 
     fn is_game_folder(&self, folder: &Path) -> bool {
         crate::import::is_dump(folder)
+    }
+
+    fn old_copies(&self, app: &AppHandle) -> Vec<super::OldCopy> {
+        old::copies(app)
+    }
+
+    fn old_copy(&self, _app: &AppHandle, picked: &Path) -> Option<Result<super::OldCopy, String>> {
+        old::picked(picked, old::config_dir().as_deref())
+    }
+
+    fn look_through(&self, app: &AppHandle, old: &super::OldCopy, _cancel: &AtomicBool) -> Result<super::Holds, String> {
+        let home = install_dir(app)?.join("dev_hdd0").join("home").join(account::USER);
+        Ok(old::look(old, &home, firmware::detect_version(app).is_some()))
     }
 
     fn trophies(&self, app: &AppHandle, game: &crate::core::library::Game) -> crate::core::trophies::Trophies {
