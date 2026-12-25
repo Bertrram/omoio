@@ -375,7 +375,7 @@ pub(crate) mod tests {
         assert_eq!(holds.saves[0].name.as_deref(), Some("A Game"));
         assert_eq!(holds.saves[0].theirs[0].kept_as, USER, "Omoio plays as one user");
         let said = [holds.stays, holds.left].concat().join("\n");
-        for part in ["3 games installed", "Game updates and installed data", "firmware", "1 save Omoio can't match"] {
+        for part in ["3 games are installed", "Game updates and installed data", "firmware", "1 save Omoio can't match"] {
             assert!(said.contains(part), "{part}");
         }
         assert!(!said.to_lowercase().contains("exdata") && !said.contains("licence"));

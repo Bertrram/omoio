@@ -17,7 +17,7 @@ const SAYS: &str = "There are games of yours in this folder, so uninstalling Omo
 /// The folders the uninstaller deletes with everything in them, in
 /// %LOCALAPPDATA%\Omoio and in %APPDATA%\Omoio.
 const LOCAL: [&str; 6] = ["rpcs3", "cemu", "dolphin", "azahar", "tools", "picture-copy"];
-const ROAMING: [&str; 6] = ["covers", "figure-pictures", "figures", "logs", "runs", "saves"];
+const ROAMING: [&str; 8] = ["covers", "figure-pictures", "figures", "logs", "old-cards", "runs", "saves", "trophies-before"];
 
 /// The part of RPCS3's folder that holds games without being marked: what
 /// is installed into its storage goes with it, as its saves do, and the

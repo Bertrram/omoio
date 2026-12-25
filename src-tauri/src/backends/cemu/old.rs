@@ -314,7 +314,7 @@ pub(crate) mod tests {
 
     #[test]
     fn time_played_is_read_as_the_wii_u_keeps_it() {
-        let words = [2u32, 0x0005_0000, 0x1017_2700, 90, 4, 1, 2, 0x0005_0000, 0x1010_1c00, 3, 1, 1, 1];
+        let words = [2u32, 0x0005_0000, 0x1017_2700, 90, 4, 1, 0x0005_0000, 0x1010_1c00, 3, 1, 1];
         let held: Vec<u8> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
         let played = [(GAME.to_string(), 5400), ("0005000010101c00".to_string(), 180)];
         assert_eq!(time_played(&held), played);

@@ -1830,7 +1830,7 @@ mod tests {
         let played = at.file("omoio/home/trophy/NPWR00002_00/TROPUSR.DAT", &tropusr(&[(0, None), (1, Some(9))]));
         let mine = std::fs::read(&played).unwrap();
         let both = |cards: &[Card]| cards[0].both_trophies.iter().map(|row| (row.id, row.unlocked)).collect::<Vec<_>>();
-        assert_eq!(both(&look_at(&here, &old).0), [(2, Some((1, 1)))]);
+        assert_eq!(both(&look_at(&here, &old).0), [(3, Some((1, 1)))]);
         assert_eq!(bring_all(&at, &here, &old, false).trophies, 1);
         assert_eq!(std::fs::read(here.0.join("home/trophy/NPWR00001_00/TROPUSR.DAT")).unwrap(), theirs);
         assert_eq!(std::fs::read(&played).unwrap(), mine);
