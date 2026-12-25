@@ -18,9 +18,17 @@ const LOCALES: Record<LanguageId, string> = { en: "en-GB", de: "de-DE" };
 
 const FILES = import.meta.glob<Words>("./languages/??.json", { import: "default" });
 
+interface Read {
+  language: LanguageId;
+  words: Words;
+  rust: RustTexts;
+}
+
+const ENGLISH: Read = { language: "en", words: {}, rust: {} };
+
 /// English when Omoio doesn't answer or the file doesn't load, never an
 /// empty window.
-async function read(): Promise<{ language: LanguageId; words: Words; rust: RustTexts }> {
+async function read(): Promise<Read> {
   try {
     const language = await invoke<LanguageId>("language");
     if (language !== "en") {
@@ -30,10 +38,15 @@ async function read(): Promise<{ language: LanguageId; words: Words; rust: RustT
   } catch (err) {
     console.warn("Couldn't read Omoio's language:", err);
   }
-  return { language: "en", words: {}, rust: {} };
+  return ENGLISH;
 }
 
-const { language, words, rust } = await read();
+const WAIT_MS = 3_000;
+
+const { language, words, rust } = await Promise.race([
+  read(),
+  new Promise<Read>((resolve) => setTimeout(resolve, WAIT_MS, ENGLISH)),
+]);
 document.documentElement.lang = language;
 
 const numbers = new Intl.NumberFormat(LOCALES[language]);
@@ -56,7 +69,7 @@ export function t<S extends string>(text: S, ...[values]: Values<S>): string {
 /// "1 game" or "4 games". It is looked up by `other`.
 export function plural(n: number, one: string, other: string, values: Record<string, string | number> = {}): string {
   const known = words[other];
-  const forms = typeof known === "object" ? known : { one, other };
+  const forms = typeof known === "object" ? known : { one, other: shown(other) };
   return fill(forms[counting.select(n)] ?? forms.other, { n: numbers.format(n), ...values });
 }
 
@@ -69,3 +82,11 @@ export function searchWords(text: string): string {
 /// A text that came from Rust as a finished sentence. Never for a title or
 /// a name.
 export const said: (text: string) => string = language === "en" ? (text) => text : sayer(words, rust);
+
+/// The sentences of a text from a newer Omoio that this one has a
+/// translation for. The whole text in English.
+export function saidIfKnown(text: string): string {
+  if (language === "en") return text;
+  const known = text.split(/(?<=[.!?…])\s+/).map((sentence) => words[sentence]);
+  return known.filter((sentence) => typeof sentence === "string").join(" ");
+}

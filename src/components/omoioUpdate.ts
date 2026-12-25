@@ -1,6 +1,6 @@
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getSettings, playingGame, restartBlocked } from "../api";
-import { said, t } from "../language";
+import { said, saidIfKnown, t } from "../language";
 import { store } from "../state";
 
 /// Omoio's own updates. GitHub is asked a little after the library loads and
@@ -29,6 +29,10 @@ function setPhase(next: UpdatePhase): void {
   phase = next;
   changed();
 }
+
+/// What the release says of itself. It is written in English, after this
+/// Omoio was made.
+const news = () => saidIfKnown(ready?.body ?? "");
 
 /// The update downloaded and waiting for a restart, if there is one.
 export function readyUpdate(): Update | null {
@@ -122,7 +126,7 @@ function renderPrompt(): HTMLElement {
     if (ready && ready.version !== showing) {
       showing = ready.version;
       heading.textContent = t("Omoio {version} is ready", { version: ready.version });
-      notes.textContent = ready.body ?? "";
+      notes.textContent = news();
     }
   };
 
@@ -130,7 +134,7 @@ function renderPrompt(): HTMLElement {
     restart.disabled = dismiss.disabled = true;
     restart.textContent = t("Restarting…");
     try {
-      notes.textContent = (await restartToUpdate()) || (ready?.body ?? "");
+      notes.textContent = (await restartToUpdate()) || news();
     } catch (err) {
       console.warn("Couldn't install the update:", err);
       notes.textContent = COULD_NOT_INSTALL;
