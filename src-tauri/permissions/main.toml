@@ -238,6 +238,7 @@ commands.allow = [
     "coop_join",
     "coop_joining",
     "coop_restarts",
+    "coop_for_friends",
     "coop_make_room",
     "coop_open_invite",
     "coop_again",

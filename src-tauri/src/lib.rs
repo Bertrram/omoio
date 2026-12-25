@@ -247,6 +247,7 @@ pub fn run() {
             coop::commands::coop_join,
             coop::commands::coop_joining,
             coop::commands::coop_restarts,
+            coop::commands::coop_for_friends,
             coop::commands::coop_make_room,
             coop::commands::coop_open_invite,
             coop::commands::coop_again,

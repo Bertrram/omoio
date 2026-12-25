@@ -72,6 +72,12 @@ pub async fn coop_restarts(app: AppHandle, title_id: String, way: Way) -> Result
     aside(move || super::has_to_restart(&app, &title_id, way)).await
 }
 
+/// Whether a friend can play in the running game, for the menus over it.
+#[tauri::command]
+pub async fn coop_for_friends(app: AppHandle) -> Result<bool, String> {
+    aside(move || Ok(super::is_for_friends(&app))).await
+}
+
 /// Keeps a place for a friend in the next start of this game.
 #[tauri::command]
 pub async fn coop_make_room(app: AppHandle, title_id: String, way: Way) -> Result<(), String> {

@@ -537,6 +537,15 @@ fn has_to_restart(app: &AppHandle, title_id: &str, way: Way) -> Result<bool, Str
     Ok(!has_a_place && free_place(app, backend, way).is_none())
 }
 
+/// Whether the running game is one a friend can play in.
+fn is_for_friends(app: &AppHandle) -> bool {
+    app.state::<Session>().playing().is_some_and(|running| {
+        crate::commands::game_and_emulator(app, &running.title_id).is_ok_and(|(backend, game)| {
+            shown::with_friend(game.console, &game.title, crate::commands::has_portal_menu(app, backend, &game)).is_some()
+        })
+    })
+}
+
 /// Keeps a place for a friend in this game's next start, which comes next.
 fn make_room(app: &AppHandle, title_id: &str, way: Way) -> Result<(), String> {
     let (backend, game) = crate::commands::game_and_emulator(app, title_id)?;
@@ -558,10 +567,6 @@ fn sit_down(app: &AppHandle, title_id: &str, slot: usize) -> Result<(Sitting, No
         Some(Seated { game, waits_on: Some(slot), ..Seated::new(title_id, place.clone()) });
     strip::open(app);
     crate::portal_menu::listen_for_friend(app, pid);
-    // A picture over the whole screen leaves room for the strip.
-    if let Some(main) = app.get_webview_window("main") {
-        crate::session::place(&main, &session);
-    }
     Ok((place, game))
 }
 
@@ -573,20 +578,19 @@ fn plug_in_now(app: &AppHandle, title_id: String, seating: Seating, slot: usize)
         let plugged = xbox_pad::XboxPad::for_running(&seating, slot);
         let coop = app.state::<Coop>();
         let mut on = hold(&coop.on);
-        match (plugged, on.seat.as_mut()) {
-            (Ok(pad), Some(seat)) if seat.title_id == title_id && Arc::ptr_eq(&seat.place.pad, &seating.friend) => {
-                seat.plugged = Some(pad);
-            }
-            (Err(_), Some(_)) => {
+        let seat = on.seat.as_mut().filter(|seat| seat.title_id == title_id && Arc::ptr_eq(&seat.place.pad, &seating.friend));
+        // Without a seat the game has stopped meanwhile. Taking the pad out
+        // again waits, so it goes after the lock.
+        let left = match (seat, plugged) {
+            (Some(seat), Ok(pad)) => seat.plugged.replace(pad),
+            (Some(_), Err(_)) => {
                 let _ = on.tell_host(host::Told::PadOut(Some(xbox_pad::Out::Gone)));
+                None
             }
-            // The game has stopped meanwhile. Taking the pad out waits, so not
-            // with the lock.
-            (plugged, _) => {
-                drop(on);
-                drop(plugged);
-            }
-        }
+            (None, plugged) => plugged.ok(),
+        };
+        drop(on);
+        drop(left);
     });
 }
 
