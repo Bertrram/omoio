@@ -84,17 +84,20 @@ const OFFERED: [Offered; 6] = [
     // Texture Sampling ticked is `FastTextureSampling = False`, and "can fix
     // graphical issues in some games on certain GPUs, most commonly vertical
     // lines on FMVs" (DolphinQt/Config/Graphics/AdvancedWidget.cpp lines 226
-    // and 383). NVIDIA's and Intel's cards draw them in the Wii Skylanders
-    // games (pull request 12059 to Dolphin).
+    // and 383). NVIDIA's and Intel's cards draw them in Trap Team and Spyro's
+    // Adventure (pull request 12059 to Dolphin).
     //
-    // Only ever the player's choice. 0.5.1 had it on for those games, and a
-    // player's Spyro's Adventure crawled on an RTX 5060. Each shader then
-    // holds the whole sampling written out (VideoCommon/PixelShaderGen.cpp
-    // from line 471), which takes Windows' compiler some 30 times as long,
-    // and Dolphin makes them as they are needed, with the game waiting
-    // (`GetPipelineForUid`, VideoCommon/ShaderCache.cpp). That player's log
-    // has over 1200 of them in seven minutes. A faster graphics card doesn't
-    // help with that.
+    // Only ever the player's choice. 0.5.1 had it on for the Wii Skylanders
+    // games, and a player's Spyro's Adventure crawled on an RTX 5060. Each
+    // shader then holds the whole sampling written out (VideoCommon/
+    // PixelShaderGen.cpp from line 471), which took Windows' compiler 25 times
+    // as long or more in shaders written after Dolphin's, and about 10 times
+    // or more at 1x, where Dolphin writes a shorter one
+    // (`ManualTextureSamplingWithCustomTextureSizes`, VideoCommon/
+    // VideoConfig.h). A shader that isn't ready as it is needed keeps the game
+    // waiting (`GetPipelineForUid`, VideoCommon/ShaderCache.cpp), however fast
+    // the graphics card. That player's log has over 1200 made in seven minutes,
+    // some of which may have been made in the background.
     Offered {
         section: "Video_Hacks",
         keys: &["FastTextureSampling"],
@@ -290,6 +293,9 @@ mod tests {
             let shipped = source.split("#[cfg(test)]").next().unwrap();
             assert!(!shipped.contains("\"Graphics."), "one is given to Dolphin as a game starts");
         }
+        // Nor through the file every game reads.
+        let every_game = super::super::settings::EVERY_GAME_GRAPHICS;
+        assert!(every_game.iter().all(|(_, key, _)| !OFFERED.iter().any(|offered| offered.keys.contains(key))));
     }
 
     #[test]
