@@ -2162,6 +2162,7 @@
   "Shader mode": "Modalità shader",
   "Shake": "Scuoti",
   "Share": "Share",
+  "Sharpens ground and walls seen at an angle. It does nothing while Manual texture sampling is on. If something in the picture looks wrong with it, go back to default.": "Rende più nitidi terreno e muri visti di lato. Non fa nulla se Campionamento manuale texture è attivo. Se qualcosa nell'immagine appare sbagliato, torna al valore predefinito.",
   "Sharpens textures seen at an angle. 0 leaves it to the game.": "Rende più nitide le texture viste di lato. Con 0 decide il gioco.",
   "Short codes are switched off for now.": "I codici brevi per ora sono disattivati.",
   "Short codes aren't working right now.": "I codici brevi al momento non funzionano.",

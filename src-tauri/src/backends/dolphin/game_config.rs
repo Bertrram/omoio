@@ -10,7 +10,7 @@
 //! window for one game writes these same settings there (DolphinQt/Config/
 //! Graphics/GeneralWidget.cpp and EnhancementsWidget.cpp, `m_game_layer`).
 //! The keys and values are in Core/Config/GraphicsSettings.cpp lines 16, 89
-//! to 91, 110 and 213, and Core/Config/MainSettings.cpp lines 243, 244 and
+//! to 91, 110, 144 and 213, and Core/Config/MainSettings.cpp lines 243, 244 and
 //! 250. All in Dolphin 2609a, read 22, 24 and 25 December 2026.
 
 use super::{ini, packs};
@@ -32,7 +32,7 @@ struct Offered {
     values: &'static [&'static [&'static str]],
 }
 
-const OFFERED: [Offered; 7] = [
+const OFFERED: [Offered; 8] = [
     Offered {
         group: GROUP,
         section: "Video_Settings",
@@ -86,6 +86,20 @@ const OFFERED: [Offered; 7] = [
             &["4", "True"],
             &["8", "True"],
         ],
+    },
+    // As `AnisotropicFilteringMode` numbers them (VideoCommon/VideoConfig.h
+    // line 58). Dolphin's window says it "might cause issues in a small number
+    // of games" and is "disabled when Manual Texture Sampling is enabled"
+    // (DolphinQt/Config/Graphics/EnhancementsWidget.cpp lines 457 on).
+    Offered {
+        group: GROUP,
+        section: "Video_Enhancements",
+        keys: &["MaxAnisotropy"],
+        label: "Anisotropic filtering",
+        hint: "Sharpens ground and walls seen at an angle. It does nothing while Manual texture sampling is on. If \
+               something in the picture looks wrong with it, go back to default.",
+        choices: &["1x", "2x", "4x", "8x", "16x"],
+        values: &[&["0"], &["1"], &["2"], &["3"], &["4"]],
     },
     // Dolphin's window has this the other way round from its file: Manual
     // Texture Sampling ticked is `FastTextureSampling = False`, and "can fix
@@ -507,6 +521,19 @@ mod tests {
         assert_eq!(ini::get(&after, "Video_Settings", "SSAA").as_deref(), Some("True"));
         assert_eq!(chosen_in(&after), picked);
         assert_eq!(with(&after, &Chosen::new()), before, "back on default, the file is as it was");
+    }
+
+    #[test]
+    fn filtering_is_written_as_dolphin_numbers_it() {
+        const FILTERING: &str = "Video_Enhancements\nMaxAnisotropy";
+        for (choice, value) in [("1x", "0"), ("2x", "1"), ("4x", "2"), ("8x", "3"), ("16x", "4")] {
+            let after = with("", &chosen(&[(FILTERING, choice)]));
+            assert_eq!(ini::get(&after, "Video_Enhancements", "MaxAnisotropy").as_deref(), Some(value));
+        }
+        // Dolphin's own default, written out, is no choice.
+        let default = "[Video_Enhancements]\nMaxAnisotropy = -1\n";
+        assert!(chosen_in(default).is_empty());
+        assert_eq!(with(default, &Chosen::new()), default);
     }
 
     #[test]

@@ -2162,6 +2162,7 @@
   "Shader mode": "Mode des shaders",
   "Shake": "Secouer",
   "Share": "Share",
+  "Sharpens ground and walls seen at an angle. It does nothing while Manual texture sampling is on. If something in the picture looks wrong with it, go back to default.": "Rend plus nets le sol et les murs vus de biais. N'a aucun effet tant que l'option Échantillonnage manuel des textures est activée. Si quelque chose s'affiche mal, reviens à la valeur par défaut.",
   "Sharpens textures seen at an angle. 0 leaves it to the game.": "Rend plus nettes les textures vues de biais. 0 laisse le jeu décider.",
   "Short codes are switched off for now.": "Les codes courts sont désactivés pour l'instant.",
   "Short codes aren't working right now.": "Les codes courts ne marchent pas pour l'instant.",

@@ -722,6 +722,7 @@
   "Shader compilation": {},
   "Shader mode": {},
   "Shake": {},
+  "Sharpens ground and walls seen at an angle. It does nothing while Manual texture sampling is on. If something in the picture looks wrong with it, go back to default.": {},
   "Sharpens textures seen at an angle. 0 leaves it to the game.": {},
   "Short codes are switched off for now.": {},
   "Short codes aren't working right now.": {},

@@ -94,7 +94,9 @@ const CURATED: &[Curated] = &[
     choice("Video", "Shader Mode", "Shader mode", "The interpreter variants stutter less on first run and cost speed.", &["Async Recompiler with Shader Interpreter", "Async Recompiler (multi-threaded)", "Legacy Recompiler (single-threaded)", "Shader Interpreter only"]),
     choice("Video", "Output Scaling Mode", "Output scaling", "How the picture is stretched to your window.", &["FidelityFX Super Resolution", "Bilinear", "Nearest"]),
     choice("Video", "MSAA", "Anti-aliasing", "Smooths edges. Turn off if a game shows artefacts.", &["Auto", "Disabled"]),
-    number("Video", "Anisotropic Filter Override", "Anisotropic filtering", "Sharpens textures seen at an angle. 0 leaves it to the game.", 0, 16),
+    // The only values RPCS3 acts on. Any other leaves it to the game, as 0
+    // does (Emu/RSX/RSXTexture.cpp, `max_aniso`, read 25 December 2026).
+    choice("Video", "Anisotropic Filter Override", "Anisotropic filtering", "Sharpens textures seen at an angle. 0 leaves it to the game.", &["0", "1", "2", "4", "6", "8", "10", "12", "16"]),
     switch("Video", "Write Color Buffers", "Write colour buffers", "Needed by some games for effects to appear. Costs speed."),
     switch("Video", "Read Color Buffers", "Read colour buffers", "Needed by some games whose effects read back the picture. Costs speed."),
     switch("Video", "Strict Rendering Mode", "Strict rendering", "Slow, but fixes games that render wrongly otherwise."),

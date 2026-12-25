@@ -2162,6 +2162,7 @@
   "Shader mode": "Shadertilstand",
   "Shake": "Ryst",
   "Share": "Share",
+  "Sharpens ground and walls seen at an angle. It does nothing while Manual texture sampling is on. If something in the picture looks wrong with it, go back to default.": "Gør jord og vægge set fra en vinkel skarpere. Det gør ingenting, mens Manuel tekstursampling er slået til. Ser noget i billedet forkert ud, så gå tilbage til standard.",
   "Sharpens textures seen at an angle. 0 leaves it to the game.": "Gør teksturer set fra en vinkel skarpere. 0 overlader det til spillet.",
   "Short codes are switched off for now.": "Korte koder er slået fra lige nu.",
   "Short codes aren't working right now.": "Korte koder virker ikke lige nu.",
