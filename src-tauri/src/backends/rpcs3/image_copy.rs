@@ -163,7 +163,8 @@ pub fn make(game: &library::Game, into: &Path, progress: &dyn Fn(u32), cancel: &
     let mut done = 0u64;
     let mut buffer = vec![0u8; 1 << 20];
     for (path, entry) in files {
-        let to = folder.join("PS3_GAME").join(&path);
+        // Some of the names are the image's own.
+        let to = crate::archive::safe_join(&folder.join("PS3_GAME"), &path).ok_or(CANT)?;
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).map_err(|_| CANT.to_string())?;
         }
@@ -227,6 +228,34 @@ mod tests {
         assert_eq!(size(&dimensions), Some(3 + 4 + 9 + 4 + 8));
         let folder = make(&dimensions, &root.join("lego"), &|_| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(std::fs::read(folder.join("PS3_GAME/USRDIR/GAME0.DAT")).unwrap(), b"the rest");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn names_that_lead_out_of_the_copy_write_nothing_there() {
+        let root = std::env::temp_dir().join(format!("omoio-copy-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let image = root.join("Game.iso");
+        let disc = |files: &[(&str, &[u8])]| std::fs::write(&image, crate::core::ps3_image::tests::disc(files)).unwrap();
+        let copy = |game: &library::Game| make(game, &root.join("copy"), &|_| {}, &AtomicBool::new(false)).unwrap();
+
+        disc(&[
+            ("PS3_GAME/PARAM.SFO", b"sfo"),
+            ("PS3_GAME/USRDIR/permanent/global.bld", b"prices"),
+            ("PS3_GAME/USRDIR/character/5_a\\..\\..\\..\\..\\..\\..\\x.bat", b"harm"),
+        ]);
+        copy(&game("BLUS30968", "Skylanders Giants", &image));
+        disc(&[
+            ("PS3_GAME/PARAM.SFO", b"sfo"),
+            ("PS3_GAME/USRDIR/GAME.HDR", b"list"),
+            ("PS3_GAME/USRDIR/GAME\\..\\..\\..\\..\\..\\X.HDR", b"harm"),
+        ]);
+        let folder = copy(&game("BLES02105", "LEGO Dimensions", &image));
+        assert!(folder.join("PS3_GAME/USRDIR/GAME.HDR").is_file());
+        let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["Game.iso", "copy"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
