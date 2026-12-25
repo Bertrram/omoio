@@ -26,7 +26,7 @@ use crate::session::Session;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -251,8 +251,25 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
     if !id.is_some_and(figure_data::is_trap) {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-    figure_data::trapped(&<[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).ok()?)
+    let read = std::fs::read(path).map_err(|e| format!("couldn't be read: {e}"));
+    let figure = read.and_then(|bytes| {
+        <[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).map_err(|_| format!("is {} bytes, not a figure's size", bytes.len()))
+    });
+    say_once(path, id, figure.as_ref().map_or_else(String::clone, figure_data::trap_in_log));
+    figure_data::trapped(&figure.ok()?)
+}
+
+/// Writes in Omoio's log what a trap's file said, once until it says
+/// something else: the menu reads every trap twice each time it opens. A
+/// player's villain wasn't listed though the game had it in the trap
+/// (Discord, 25 December 2026), and nothing told whether it was in the file.
+fn say_once(path: &Path, id: Option<u16>, said: String) {
+    static SAID: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+    let mut last = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.get(path) != Some(&said) {
+        crate::omoio_log::line(&format!("Trap {}: {said}", id.unwrap_or_default()));
+        last.insert(path.to_path_buf(), said);
+    }
 }
 
 /// The id and variant of the figure in a file the user brought. A file that

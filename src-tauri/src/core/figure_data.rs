@@ -24,9 +24,8 @@
 //! empty), byte 17 whether it is evolved, and bytes 0 and 7 whether it is
 //! the villain's variant form. A third checksum covers the rest of a trap's
 //! area, where it keeps the villains it held before; a character's covers
-//! less, so it is only checked on traps. The villain itself sits under the
-//! second, so when neither area passes the third it is still read from the
-//! one the game wrote last, as that editor does.
+//! less. The villain itself sits under the second, so it is read from the
+//! area the game wrote last whether or not the third comes out right.
 //!
 //! What a Skylander keeps is described by several independent readers, which
 //! agree on what is used here: NefariousTechSupport's Runes, SkyReader,
@@ -155,21 +154,25 @@ fn kept(area: &[u8; AREA], at: usize) -> u16 {
     u16::from_le_bytes([area[at], area[at + 1]])
 }
 
-/// Whether an area's first 64 bytes are as the game wrote them, which every
-/// kind of figure checks. The first checksum is taken over the first 16
-/// bytes with 05 00 where it is kept.
-fn head_ok(area: &[u8; AREA]) -> bool {
+/// Whether each checksum of a trap's area comes out right: over its first 16
+/// bytes, taken with 05 00 where it is kept, over the next 48, and over the
+/// villains it held before.
+fn checks(area: &[u8; AREA]) -> [bool; 3] {
     let mut head = [0u8; BLOCK];
     head.copy_from_slice(&area[..BLOCK]);
     head[0xE..].copy_from_slice(&[0x05, 0x00]);
-    area[..BLOCK].iter().any(|&byte| byte != 0)
-        && kept(area, 0xE) == crc16(&head)
-        && kept(area, 0xC) == crc16(&area[16..64])
+    [
+        kept(area, 0xE) == crc16(&head),
+        kept(area, 0xC) == crc16(&area[16..64]),
+        kept(area, 0xA) == crc16(&area[64..]),
+    ]
 }
 
-/// Whether a trap's area is whole, the villains it held before included.
-fn trap_area_ok(area: &[u8; AREA]) -> bool {
-    head_ok(area) && kept(area, 0xA) == crc16(&area[64..])
+/// Whether an area's first 64 bytes are as the game wrote them, which every
+/// kind of figure checks.
+fn head_ok(area: &[u8; AREA]) -> bool {
+    let [head, next, _] = checks(area);
+    area[..BLOCK].iter().any(|&byte| byte != 0) && head && next
 }
 
 /// The area the game wrote last, of those that pass `ok`. `None` for a
@@ -213,12 +216,29 @@ pub fn trapped(figure: &[u8; SIZE]) -> Option<Trapped> {
         return None;
     }
     let data = decrypted(figure);
-    let area = current(&data, trap_area_ok).or_else(|| current(&data, head_ok))?;
+    let area = current(&data, head_ok)?;
     (area[16] != 0).then(|| Trapped {
         villain: 1000 + u16::from(area[16]),
         variant: area[0] == 1 && area[7] == area[16],
         evolved: area[17] == 1,
     })
+}
+
+/// What each area of a trap says, for the log: its counter, its three
+/// checksums and its villain's number, whether or not they come out right. A
+/// villain in an area that fails is a save the game never finished.
+pub fn trap_in_log(figure: &[u8; SIZE]) -> String {
+    let data = decrypted(figure);
+    AREA_STARTS
+        .map(|start| {
+            let area = area(&data, start);
+            if area.iter().all(|&byte| byte == 0) {
+                return "never written".to_string();
+            }
+            let sums = checks(&area).map(|ok| if ok { "ok" } else { "wrong" }).join(" ");
+            format!("counter {}, checksums {sums}, villain {}", area[9], area[16])
+        })
+        .join("; ")
 }
 
 /// How far a Skylander has come, from the data the game wrote to it. Each
@@ -505,7 +525,7 @@ pub(crate) mod tests {
         assert_eq!(decrypted(&figure), plain);
         assert!(number_ok(&figure));
         assert_eq!((id(&figure), variant(&figure)), (3000, 0x2000));
-        assert_eq!(current(&decrypted(&figure), trap_area_ok).map(|a| a[200]), Some(9));
+        assert_eq!(current(&decrypted(&figure), head_ok).map(|a| a[200]), Some(9));
     }
 
     #[test]
@@ -513,13 +533,13 @@ pub(crate) mod tests {
         let mut plain = made(3000, 0x2000);
         write(&mut plain, 8, 7, some_data(1));
         write(&mut plain, 36, 8, some_data(2));
-        assert_eq!(current(&decrypted(&encrypted(&plain)), trap_area_ok).map(|a| a[200]), Some(2));
+        assert_eq!(current(&decrypted(&encrypted(&plain)), head_ok).map(|a| a[200]), Some(2));
         write(&mut plain, 8, 9, some_data(3));
-        assert_eq!(current(&decrypted(&encrypted(&plain)), trap_area_ok).map(|a| a[200]), Some(3));
+        assert_eq!(current(&decrypted(&encrypted(&plain)), head_ok).map(|a| a[200]), Some(3));
         // The counter wraps round after 255.
         write(&mut plain, 8, 255, some_data(4));
         write(&mut plain, 36, 0, some_data(5));
-        assert_eq!(current(&decrypted(&encrypted(&plain)), trap_area_ok).map(|a| a[200]), Some(5));
+        assert_eq!(current(&decrypted(&encrypted(&plain)), head_ok).map(|a| a[200]), Some(5));
     }
 
     #[test]
@@ -529,12 +549,12 @@ pub(crate) mod tests {
         write(&mut plain, 36, 8, some_data(2));
         // A newer area that was cut off half way loses to the older one.
         plain[36 * BLOCK + 40] ^= 0xFF;
-        assert_eq!(current(&decrypted(&encrypted(&plain)), trap_area_ok).map(|a| a[200]), Some(1));
-        assert_eq!(current(&decrypted(&made(3000, 0x2000)), trap_area_ok), None);
+        assert_eq!(current(&decrypted(&encrypted(&plain)), head_ok).map(|a| a[200]), Some(1));
+        assert_eq!(current(&decrypted(&made(3000, 0x2000)), head_ok), None);
         // Decrypted with the wrong key, nothing checks out.
         let mut wrong = encrypted(&plain);
         wrong[0] ^= 1;
-        assert_eq!(current(&decrypted(&wrong), trap_area_ok), None);
+        assert_eq!(current(&decrypted(&wrong), head_ok), None);
     }
 
     fn trap(id: u16, variant: u16, villain: u8, variant_form: bool, evolved: bool) -> [u8; SIZE] {
@@ -562,7 +582,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_trap_tells_its_villain_when_only_the_older_ones_dont_check_out() {
+    fn a_trap_tells_its_villain_though_the_ones_before_dont_check_out() {
         let mut area = [0u8; AREA];
         area[1] = 1;
         area[16] = 11;
@@ -572,11 +592,21 @@ pub(crate) mod tests {
         let at = |n: usize| (8..).filter(|&b| !sector_end(b)).nth(n / BLOCK).unwrap() * BLOCK + n % BLOCK;
         // A byte among the villains it held before, under the third checksum only.
         plain[at(200)] ^= 0xFF;
-        assert_eq!(current(&decrypted(&encrypted(&plain)), trap_area_ok), None);
         assert_eq!(trapped(&encrypted(&plain)), Some(Trapped { villain: 1011, variant: false, evolved: false }));
+        // Nor does the empty trap it was before the catch, whole in the other
+        // area, count for more than what the game wrote last.
+        let mut before = [0u8; AREA];
+        before[1] = 1;
+        write(&mut plain, 36, 0, before);
+        assert_eq!(trapped(&encrypted(&plain)), Some(Trapped { villain: 1011, variant: false, evolved: false }));
+        assert_eq!(
+            trap_in_log(&encrypted(&plain)),
+            "counter 1, checksums ok ok wrong, villain 11; counter 0, checksums ok ok ok, villain 0"
+        );
         // The part with the villain broken too, nothing is read.
         plain[at(20)] ^= 0xFF;
         assert_eq!(trapped(&encrypted(&plain)), None);
+        assert_eq!(trap_in_log(&made(217, 0x3003)), "never written; never written");
     }
 
     /// Writes a Skylander's area as a game does, its second area with it
