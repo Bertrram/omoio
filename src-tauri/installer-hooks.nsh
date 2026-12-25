@@ -61,10 +61,46 @@ Function ForgetGoneInstall
   Pop $0
 FunctionEnd
 
+; A file that can't be written stops the install, with Retry and Cancel. The
+; third choice NSIS gives by itself, Ignore, left the old omoio.exe in place
+; under the new version's name (tried 25 December 2026): Omoio then offered
+; the same update again while Windows listed it as installed. It counts for
+; every line below it, and this file comes before all of them (NSIS 3.11,
+; "Compiler Flags").
+AllowSkipFiles off
+
+; How many times, half a second apart, omoio.exe is tried before the install
+; goes on to say it can't be written.
+!define OMOIO_TRIES 20
+
 !macro NSIS_HOOK_PREINSTALL
   !if "${OMOIO_UNINSTKEY}" != "${UNINSTKEY}"
     !error "installer-hooks.nsh names another registry key than the installer writes"
   !endif
+
+  ; An open Omoio is closed or asked about first, as the template does right
+  ; after this (line 645); it then finds none. What is left to wait for is an
+  ; Omoio on its way out, or an antivirus program reading the file. Opened to
+  ; add to, which changes nothing and which Windows refuses while anyone else
+  ; has it. Not one that isn't there: this would make it.
+  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $R8 0
+    ${Do}
+      ClearErrors
+      FileOpen $R9 "$INSTDIR\${MAINBINARYNAME}.exe" a
+      ${IfNot} ${Errors}
+        FileClose $R9
+        ${ExitDo}
+      ${EndIf}
+      IntOp $R8 $R8 + 1
+      ${If} $R8 >= ${OMOIO_TRIES}
+        ${ExitDo}
+      ${EndIf}
+      Sleep 500
+    ${Loop}
+    ClearErrors
+  ${EndIf}
 !macroend
 
 ; Uninstall behaviour, which the generated script gets wrong for this app in
