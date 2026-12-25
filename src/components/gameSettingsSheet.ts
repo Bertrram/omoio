@@ -355,6 +355,7 @@ export async function openGameSettings(
       frames.right.replaceWith(segmented(FRAMES, [["", PICTURE_NAMES.original], ...rates], String(smooth.now ?? ""), (rate) => pick(rate === "" ? null : Number(rate))));
     }
     frames.say(rateWords(smooth, smooth.now));
+    frames.row.classList.add("frames");
     sheet.appendChild(frames.row);
   }
 

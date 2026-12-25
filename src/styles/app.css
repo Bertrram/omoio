@@ -1343,6 +1343,10 @@ body.bp-on .scrim {
   color: var(--ink);
   font-size: var(--fs-small);
 }
+/* What the screen shows, there from the start, so as quiet as the hint. */
+.setting.frames .setting-said {
+  color: var(--mute);
+}
 .setting-said.bad {
   color: var(--bad-text);
 }
