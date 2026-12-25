@@ -1,0 +1,26 @@
+; What a program such as Zadig leaves: WinUSB under an inf that names the portal.
+[Version]
+Signature = "$Windows NT$"
+Class = USBDevice
+ClassGuid = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider = %Lab%
+CatalogFile = left.cat
+DriverVer = 12/25/2026,1.0.0.0
+
+[Manufacturer]
+%Lab% = Models,NTamd64
+
+[Models.NTamd64]
+%Name% = Use,USB\VID_1430&PID_0150
+
+[Use.NT]
+Include = winusb.inf
+Needs = WINUSB.NT
+
+[Use.NT.Services]
+Include = winusb.inf
+Needs = WINUSB.NT.Services
+
+[Strings]
+Lab = "Portal lab"
+Name = "Portal from another program"

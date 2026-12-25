@@ -1,0 +1,84 @@
+name: Portal question lab
+
+# Plugs a stand-in for a real portal in and pulls it out, and reads what Omoio
+# would tell its page, on a machine thrown away afterwards. Only on this branch.
+on:
+  push:
+    branches: ["060-portal-ask-lab"]
+
+permissions: {}
+
+jobs:
+  plugged:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      - run: cargo build --manifest-path src-tauri/Cargo.toml
+      - name: Keep Omoio and its tests
+        run: |
+          copy src-tauri\target\debug\omoio.exe .
+          $made = cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format json | ConvertFrom-Json
+          copy ($made | Where-Object { $_.executable -and $_.profile.test }).executable tests.exe
+      - name: Fetch and install the USB/IP client
+        timeout-minutes: 5
+        run: |
+          Invoke-WebRequest https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe -OutFile usbip-setup.exe
+          if ((Get-FileHash usbip-setup.exe).Hash -ne '38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a') { throw 'not the file it should be' }
+          $p = Start-Process .\usbip-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TYPE=compact /LOG=setup.log' -PassThru -Wait
+          "installer said $($p.ExitCode)"
+          $python = (Get-Command python).Source
+          Invoke-CimMethod Win32_Process Create -Arguments @{
+            CommandLine = "cmd /c `"`"$python`" -u lab\portal.py > portal.log 2>&1`""
+            CurrentDirectory = "$PWD"
+          }
+          Start-Sleep 3
+      - name: What Omoio tells its page
+        run: |
+          $usbip = 'C:\Program Files\USBip\usbip.exe'
+          $script:bad = 0
+          function In($from = '127.0.0.1') { & $usbip attach -r $from -b 1-1 | Out-Null }
+          function Out { & $usbip detach --all | Out-Null }
+          function Told($name, $wanted, $does) {
+            "== $name"
+            $env:OMOIO_TOLD = $wanted
+            $p = Start-Process .\tests.exe '--ignored --nocapture plugging_in_and_pulling_out_is_told' -PassThru -NoNewWindow -RedirectStandardOutput told.txt -RedirectStandardError told-err.txt
+            $null = $p.Handle
+            Start-Sleep 3
+            & $does
+            $p.WaitForExit()
+            Get-Content told.txt, told-err.txt | Where-Object { $_ -match ' s  |panicked|left|right|error' }
+            if ($p.ExitCode) { "FAILED, wanted: $wanted"; $script:bad++ } else { 'ok' }
+          }
+          Told 'plugged in for the first time' 'true needs-getting-ready' { In }
+          Told 'pulled out, in again and out' 'false not-plugged-in, true needs-getting-ready, false not-plugged-in' { Out; Start-Sleep 6; In; Start-Sleep 12; Out }
+          Told 'out and in again at once' 'true needs-getting-ready, true needs-getting-ready' { In; Start-Sleep 12; Out; In }
+          .\omoio.exe --portal-get-ready
+          Start-Sleep 3
+          Told 'ready, out and in again in the same port' 'false not-plugged-in, true ready' { Out; Start-Sleep 6; In }
+          Told 'a second portal in another port' 'true not-all-ready' { In '127.0.0.2' }
+          Out
+          Start-Sleep 5
+          if ($script:bad) { exit 1 }
+      - name: What happened
+        if: always()
+        run: Get-Content portal.log | Select-Object -Last 60
