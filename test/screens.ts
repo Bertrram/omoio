@@ -16,6 +16,7 @@ import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
+import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
@@ -889,7 +890,10 @@ test("One press gets the firmware from Sony's page into the game's emulator", as
     installed.push(path);
     return new Promise((resolve) => (finish = resolve));
   });
-  const page = onScreen(firmwareActions());
+  // In a row, as Settings and the library have it.
+  const { row: page, right } = row("PS3 firmware");
+  right.append(firmwareActions());
+  onScreen(page);
   await looksNoMore("before it is asked to");
   check(looks() === 0, "it looked before the button was pressed");
   buttonSaying("Open Sony's page").click();
@@ -899,6 +903,7 @@ test("One press gets the firmware from Sony's page into the game's emulator", as
   await until(() => page.textContent!.includes("Found firmware 4.93 in your Downloads folder. Installing it…"), "what it does");
   await until(() => installed.length > 0, "the install");
   check(buttonSaying("Open Sony's page").classList.contains("gone"), "a second install could be started");
+  check(page.querySelector(".stage")!.clientWidth > 250, "the words are squeezed once the buttons are gone");
   finish("4.93");
   await until(() => store.get().firmwareVersion === "4.93", "the version");
   check(installed.join() === READY.path, installed.join());

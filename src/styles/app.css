@@ -2417,6 +2417,10 @@ body:has(.omoio-update:not(.real-portal, [hidden])) .real-portal {
   flex: 1 0 100%;
   width: 0;
 }
+/* Room for those words once the buttons are gone during an install. */
+.row-actions > .firmware-get:has(.firmware-now:not(.gone)) {
+  min-width: 300px;
+}
 .firmware-now .bad {
   color: var(--bad-text);
 }
