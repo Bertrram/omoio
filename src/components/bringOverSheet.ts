@@ -82,7 +82,9 @@ const linesOf = (card: OldCard): Line[] => [
   {
     rows: card.packs,
     title: (n) => plural(n, "1 community pack", "{n} community packs"),
-    about: `Switched on, as in ${card.name}`,
+    about: card.packs.some((one) => one.unsure && !one.before)
+      ? `Switched on, as in ${card.name}. Not ticked for games Omoio already has, where you may have switched them off.`
+      : `Switched on, as in ${card.name}`,
   },
 ];
 
@@ -128,7 +130,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
     const from = (card: OldCard, one: OldRow) => (one.place === null ? String(card.copy) : `${card.copy}, ${one.place}`);
     const nameOf = (card: OldCard, one: OldRow) => (one.place === null ? card.name : `${card.name}, ${one.place}`);
     const tag = (card: OldCard, one: OldRow) => `${from(card, one)}/${one.key}`;
-    const isOn = (card: OldCard, one: OldRow) => ticks.get(tag(card, one)) ?? !(one.before || one.unlocked);
+    const isOn = (card: OldCard, one: OldRow) => ticks.get(tag(card, one)) ?? !(one.before || one.unlocked || one.unsure);
     /// The cards on screen, for the summary.
     let cards: OldCard[] = [];
     /// The emulators the list waits for.

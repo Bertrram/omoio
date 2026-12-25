@@ -408,11 +408,12 @@ fn load_from(shipped: &Path, data: &Path, game_id: &str, revision: Option<u16>) 
 }
 
 /// The patches and codes switched on in another Dolphin's files for a game
-/// that nobody has switched in Omoio's.
+/// that are off in Omoio's. One switched off there after it was on looks the
+/// same as one never touched (`switched`).
 fn on_elsewhere(theirs: &Files, ours: &Files) -> Vec<Pack> {
     let ours = codes(ours);
-    let untouched = |id: &str| ours.iter().any(|code| code.shipped && pack_id(code) == id && !code.on && !code.default_on);
-    list(theirs).into_iter().filter(|pack| pack.on && untouched(&pack.id)).collect()
+    let off = |id: &str| ours.iter().any(|code| code.shipped && pack_id(code) == id && !code.on && !code.default_on);
+    list(theirs).into_iter().filter(|pack| pack.on && off(&pack.id)).collect()
 }
 
 /// The patches and codes that were on in an old Dolphin, whose user folder
@@ -434,6 +435,7 @@ pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
                 id: format!("{id}|{}", change.id),
                 name: pack.name,
                 games: vec![id.to_string()],
+                unsure: true,
                 switch_on: Box::new(move |app: &AppHandle| set(app, &game, None, &change)),
             });
         }
@@ -598,6 +600,11 @@ mod tests {
         assert_eq!(found(&with(on, cheats), &with("", "")), ["Widescreen", "60 FPS"], "Dolphin's own choices and mine aren't");
         assert_eq!(found(&with(on, ""), &with("", "")), ["Widescreen"], "a code never ran with cheats off");
         assert!(found(&with(on, cheats), &with(on, cheats)).is_empty());
+        let mut ours = with("", "");
+        for on in [true, false] {
+            ours.user[ours.own] = switched(&ours, "OnFrame|Widescreen", on).unwrap();
+        }
+        assert_eq!(found(&with(on, ""), &ours), ["Widescreen"], "switched off by hand leaves no trace, hence `unsure`");
     }
 
     #[test]

@@ -870,6 +870,8 @@ export interface OldRow {
   seconds: number;
   /// Brought over once already, and Omoio's is another now.
   before: boolean;
+  /// A pack for a game Omoio has, where it may have been switched off.
+  unsure: boolean;
 }
 
 export interface OldCard extends OldEmulator {

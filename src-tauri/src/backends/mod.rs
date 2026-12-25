@@ -885,6 +885,9 @@ pub struct OldPack {
     pub name: String,
     /// The ids of the games it is for.
     pub games: Vec<String>,
+    /// Omoio's emulator keeps no trace of a pack that was switched off, so
+    /// for a game Omoio has the player may have done that.
+    pub unsure: bool,
     pub switch_on: SwitchOn,
 }
 

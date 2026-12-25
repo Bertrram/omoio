@@ -424,10 +424,17 @@ fn on_elsewhere(theirs: &Hash, list: &Hash, ours: &[[String; 5]]) -> (Vec<OnElse
     (found.into_iter().map(|((name, serial), switches)| (name, serial, switches)).collect(), unknown.len())
 }
 
+/// How many patches are on, each counted once for a game however many of its
+/// versions it is on for.
+fn patches_on(config: &Hash) -> usize {
+    let named = switched_on(config).into_iter().map(|[_, name, _, serial, _]| (name, serial));
+    named.collect::<std::collections::BTreeSet<_>>().len()
+}
+
 /// The patches that were on in an old RPCS3, whose data is in `old`.
 pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
     let Ok(Yaml::Hash(theirs)) = load(&old.join("config").join("patch_config.yml")) else { return };
-    let on = switched_on(&theirs).len();
+    let on = patches_on(&theirs);
     let Ok(path) = config_path(app) else { return };
     let Ok(Yaml::Hash(list)) = catalogue_path(app).and_then(|list| load(&list)) else {
         holds.left.extend(counted(
@@ -449,7 +456,7 @@ pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
                     }
                 })
             };
-            OldPack { id: format!("{serial}|{name}"), name, games: vec![serial], switch_on: Box::new(switch_on) }
+            OldPack { id: format!("{serial}|{name}"), name, games: vec![serial], unsure: true, switch_on: Box::new(switch_on) }
         })
         .collect();
     holds.stays.extend(counted(
@@ -886,7 +893,7 @@ PPU-e4996b3dde924372f97b4f928771a2896aadf3b4:
         let (list, theirs) = (parse(list).unwrap(), parse(theirs).unwrap());
         let (list, theirs) = (list.as_hash().unwrap(), theirs.as_hash().unwrap());
         let (found, unknown) = on_elsewhere(theirs, list, &[]);
-        assert_eq!((found.len(), unknown), (1, 1));
+        assert_eq!((found.len(), unknown, patches_on(theirs)), (1, 1, 2));
         let (name, serial, switches) = &found[0];
         assert_eq!((name.as_str(), serial.as_str(), switches.len()), ("60 FPS", "BLES00001", 2));
 
@@ -898,6 +905,10 @@ PPU-e4996b3dde924372f97b4f928771a2896aadf3b4:
         let first = leaf(&mut ours, &switches[0].0);
         assert!(last(first, "Configurable Values").is_some());
         assert!(on_elsewhere(theirs, list, &switched_on(&ours)).0.is_empty(), "on in Omoio already");
+        for (keys, _) in switches {
+            switch(&mut ours, keys, false);
+        }
+        assert_eq!(on_elsewhere(theirs, list, &switched_on(&ours)).0.len(), 1, "switched off by hand leaves no trace, hence `unsure`");
 
         let mlaa = format!("{MESH_ON}      BLES01860:\n        \"01.01\":\n          Enabled: true\n");
         let (mesh, on) = (parse(MESH).unwrap(), parse(&mlaa).unwrap());

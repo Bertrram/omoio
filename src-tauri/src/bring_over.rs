@@ -333,6 +333,8 @@ pub struct Row {
     seconds: u64,
     /// It was brought over once already, and Omoio's is another now.
     before: bool,
+    /// A pack the player may have switched off in Omoio, which can't tell.
+    unsure: bool,
 }
 
 /// One old emulator, for the list.
@@ -516,7 +518,9 @@ fn look(
             continue;
         }
         // Switched off in Omoio since.
-        let row = Row { name: format!("{game}, {}", pack.name), before: memory.has(&key, "on"), key, ..Row::default() };
+        let before = memory.has(&key, "on");
+        let unsure = pack.unsure && pack.games.iter().any(|id| in_library(omoio, library, card.console, id).is_some());
+        let row = Row { name: format!("{game}, {}", pack.name), before, unsure, key, ..Row::default() };
         offer(items, &mut packs, row, 0, Thing::Pack(pack));
     }
     (card.time, card.packs) = (time, packs);
@@ -937,10 +941,14 @@ fn bring(
             }
             Thing::Pack(pack) => {
                 from.clone_from(&copies[item.copy].data);
-                omoio.switch_on(pack).map(|()| {
-                    memory.add(&item.key, "on");
-                    brought.packs += 1;
-                })
+                let console = copies[item.copy].console;
+                match pack.games.iter().any(|id| in_library(omoio, &library, console, id).is_some()) {
+                    true => omoio.switch_on(pack).map(|()| {
+                        memory.add(&item.key, "on");
+                        brought.packs += 1;
+                    }),
+                    false => Ok(()),
+                }
             }
             Thing::Game(..) | Thing::Keys(_) => Ok(()),
         };
@@ -1367,7 +1375,7 @@ mod tests {
     fn ticked(cards: &[Card]) -> HashSet<usize> {
         let rows = |card: &Card| -> Vec<(usize, bool)> {
             let all = [&card.keys, &card.games, &card.saves, &card.trophies, &card.figures, &card.time, &card.packs];
-            all.iter().flat_map(|rows| rows.iter().map(|row| (row.id, row.before))).collect()
+            all.iter().flat_map(|rows| rows.iter().map(|row| (row.id, row.before || row.unsure))).collect()
         };
         cards.iter().flat_map(rows).filter(|(_, before)| !before).map(|(id, _)| id).collect()
     }
@@ -1922,9 +1930,10 @@ mod tests {
                 id: id.to_string(),
                 name: "60 FPS".to_string(),
                 games: vec![game.to_string()],
+                unsure: id == "unsure",
                 switch_on: Box::new(|_: &AppHandle| Ok(())),
             };
-            let holds = Holds { packs: vec![pack("one", GAME), pack("another", "BLUS30968")], ..Holds::default() };
+            let holds = Holds { packs: vec![pack("one", GAME), pack("another", "BLUS30968"), pack("unsure", GAME)], ..Holds::default() };
             let card = Card { name: "RPCS3", console: Console::Ps3, ..Card::default() };
             let library = Library::load(&here.0.join("library.json"));
             let mut items = Vec::new();
@@ -1932,12 +1941,22 @@ mod tests {
             let card = look(&here, card, holds, &[], &library, &mut items, &mut read, &mut |_, _, _| {}, &AtomicBool::new(false));
             (card.unwrap(), items)
         };
+        let run = |items: Vec<Item>| {
+            let items = items.into_iter().enumerate().take(1).collect();
+            bring(&here, &old, items, &HashSet::new(), &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap()
+        };
+        let library = here.0.join("library.json");
+        let (_, items) = looked();
+        let kept = std::fs::read(&library).unwrap();
+        std::fs::remove_file(&library).unwrap();
+        assert_eq!(run(items).packs, 0, "the game was left out");
+        assert!(!here.0.join("on").exists());
+        std::fs::write(&library, kept).unwrap();
+
         let (card, items) = looked();
-        assert_eq!(card.packs.iter().map(|row| (row.name.as_str(), row.before)).collect::<Vec<_>>(), [("One, 60 FPS", false)]);
-        let items = items.into_iter().enumerate().collect();
-        let nobody = HashSet::new();
-        let brought = bring(&here, &old, items, &nobody, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
-        assert_eq!(brought.packs, 1);
+        let said: Vec<_> = card.packs.iter().map(|row| (row.name.as_str(), row.before, row.unsure)).collect();
+        assert_eq!(said, [("One, 60 FPS", false, false), ("One, 60 FPS", false, true)]);
+        assert_eq!(run(items).packs, 1);
         assert_eq!(std::fs::read_to_string(here.0.join("on")).unwrap(), "one");
         assert!(looked().0.packs[0].before, "switched off in Omoio since");
     }

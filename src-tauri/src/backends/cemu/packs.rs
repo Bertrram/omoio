@@ -1280,6 +1280,7 @@ pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
             id: key.to_string(),
             name: rules.name.clone(),
             games: rules.title_ids.clone(),
+            unsure: false,
             switch_on: Box::new(move |app: &AppHandle| set(app, Some(&title), &change)),
         });
     }
