@@ -279,7 +279,7 @@ fn new_version(exe: &Path) -> Option<String> {
 /// How long RPCS3 gets to say its version. Screens and a game asked for wait
 /// on it, and one stuck on a message of its own would never end. One only
 /// now unpacked may have a virus scanner go through it first.
-const VERSION_LIMIT: Duration = Duration::from_secs(20);
+pub const VERSION_LIMIT: Duration = Duration::from_secs(20);
 const NEW_VERSION_LIMIT: Duration = Duration::from_secs(120);
 
 /// What a program prints, a line or two, once it has ended by itself. One

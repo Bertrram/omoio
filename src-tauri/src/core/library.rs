@@ -173,6 +173,12 @@ impl Library {
         })
     }
 
+    /// Whether the game is known to be gone. A list that couldn't be opened
+    /// doesn't say.
+    pub fn lacks(&self, title_id: &str) -> bool {
+        !self.unopened && !self.games.iter().any(|game| game.title_id == title_id)
+    }
+
     /// Re-importing a game the user already has replaces the entry instead of
     /// adding a second copy of it.
     pub fn upsert(&mut self, game: Game) {
@@ -797,6 +803,7 @@ mod tests {
         assert_eq!(kept, Some(Kept::Unopened));
         assert!(library.find("BCES00141").unwrap_err().contains("couldn't open your game list"));
         assert!(Library::default().find("BCES00141").unwrap_err().contains("isn't in the library"));
+        assert!(!library.lacks("BCES00141") && Library::default().lacks("BCES00141"));
         library.upsert(game("BCES00141", "LittleBigPlanet"));
         assert!(library.save(&path).is_err());
         let edited = Library::edit(&path, |library| {

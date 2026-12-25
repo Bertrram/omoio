@@ -115,6 +115,12 @@ fn mine(app: &AppHandle) -> Mine {
     Mine { folders, names, secrets: secrets.into_iter().filter(|key| !key.is_empty()).collect() }
 }
 
+/// A text with this user's names, folders, addresses and keys taken out, as
+/// in a report. Omoio's own log names full paths, which hold the user's name.
+pub fn without_whose(app: &AppHandle, text: &str) -> String {
+    clean(text, &mine(app))
+}
+
 fn clean(text: &str, mine: &Mine) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {

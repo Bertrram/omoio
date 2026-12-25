@@ -75,6 +75,8 @@ export async function renderHomebrew(): Promise<View> {
   });
   pick.disabled = installing;
   line.say(said);
+  // Told once. Kept only while the install it is about goes on.
+  if (!installing) said = "";
   line.right.append(pick);
   content.append(section(null, line.row));
   if (packages.length === 0) return { title: "Homebrew", subtitle: "Nothing installed", content };

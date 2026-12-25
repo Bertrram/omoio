@@ -284,6 +284,14 @@ fn known(app: &AppHandle, toy: Toy) -> Known {
     known_file(app, toy).map(|file| read_known(&file)).unwrap_or_default()
 }
 
+/// Forgets which figure the file of this name was, as when it is gone or
+/// another has come in its place.
+pub fn forget(app: &AppHandle, toy: Toy, file: &Path) {
+    if let (Ok(record), Some(name)) = (known_file(app, toy), file.file_name()) {
+        change_known(&record, |known| known.forget(&name.to_string_lossy()));
+    }
+}
+
 /// Remembers which figure a new file is, so the menu knows it and puts it
 /// only where it goes.
 pub fn made(app: &AppHandle, toy: Toy, file: &Path, figure: &ToyFigure) {
@@ -1007,10 +1015,8 @@ pub fn delete(app: &AppHandle, figure: &str) -> Result<(), String> {
         .into_iter()
         .find_map(|toy| Some((toy, saved(app, toy, path).ok()?)))
         .ok_or("That isn't one of your saved figures.")?;
-    crate::portal_menu::delete_in(path, &folder(app, toy)?.join("Backups"), crate::portal_menu::to_recycle_bin)?;
-    if let Ok(record) = known_file(app, toy) {
-        change_known(&record, |known| known.forget(&name));
-    }
+    crate::portal_menu::delete_in(path, &folder(app, toy)?.join("Backups"), words(toy), crate::portal_menu::to_recycle_bin)?;
+    forget(app, toy, path);
     if let Ok(dir) = crate::portal_menu::data_dir(app) {
         let file = dir.join("settings.json");
         let _ = Settings::edit(&file, |settings| {
