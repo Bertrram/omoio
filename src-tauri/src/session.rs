@@ -1414,7 +1414,7 @@ pub fn forget_kept(logs: &std::path::Path) -> Result<(), String> {
 /// the record written again with what Windows said.
 fn keep_session_log(
     app: &AppHandle,
-    ended: Ended,
+    mut ended: Ended,
     refused: Option<crate::backends::cemu::start_errors::Refusal>,
     (emulator_log, fresh): (String, bool),
     ended_at: std::time::SystemTime,
@@ -1464,6 +1464,22 @@ fn keep_session_log(
         events: display,
     };
 
+    // An emulator can crash without a word in its log, or before it starts
+    // one, so a crash counts by the same evidence the Logs page goes by, and
+    // only what the log says needs a log of this session.
+    let said = if fresh { emulator_log.as_str() } else { "" };
+    let told = ended
+        .process
+        .as_ref()
+        .filter(|_| evidence.refusal.is_none())
+        .and_then(|process| ended_at.duration_since(process.started()).ok())
+        .and_then(|ran| {
+            let crashed = ending::decide(&evidence) == crate::core::playlog::Ending::Crashed;
+            ending::start_trouble(console, said, ran, ours, crashed, !crate::backends::cemu::on_official(app))
+        });
+    // In the kept log too, so a report shows what the player was told.
+    ended.notes.extend(told.map(|line| format!("Omoio told the player: {line}")));
+
     let Ok(data_dir) = app.path().data_dir() else {
         return;
     };
@@ -1482,18 +1498,8 @@ fn keep_session_log(
 
     write_record(&data_dir, &logs, &record, &evidence);
     let _ = app.emit("session-kept", ());
-    let early = ended.process.as_ref().is_some_and(|process| {
-        ended_at.duration_since(process.started()).is_ok_and(|ran| ran < ending::EARLY)
-    });
-    if early && !ours {
-        // Cemu can crash without a word in its log, or before it starts one,
-        // so a crash counts by the same evidence the Logs page goes by, and
-        // only what the log says needs a log of this session.
-        let said = if fresh { emulator_log.as_str() } else { "" };
-        let crashed = ending::decide(&evidence) == crate::core::playlog::Ending::Crashed;
-        if let Some(line) = ending::early_end(console, said, crashed, !crate::backends::cemu::on_official(app)) {
-            say_refused(app, &ended.playing, line, ending::vulkan_failed(said));
-        }
+    if let Some(line) = told {
+        say_refused(app, &ended.playing, line, ending::vulkan_failed(said));
     }
 
     let waits = !ours && exit_code.is_some_and(ending::windows_reports);

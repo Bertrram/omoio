@@ -838,6 +838,10 @@ impl super::EmulatorBackend for Dolphin {
         install::user_dir(app).ok().map(|user| log::path(&user))
     }
 
+    fn refused_start(&self, app: &AppHandle, since: std::time::SystemTime) -> Option<String> {
+        log::refusal(&install::user_dir(app).ok()?, self.console, since).map(str::to_string)
+    }
+
     fn is_game_window(&self, title: &str) -> bool {
         portal::is_game_title(title)
     }

@@ -646,9 +646,75 @@ pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -
             .iter()
             .find(|(said, _)| said.iter().any(|said| log.contains(said)))
             .map(|&(_, line)| line),
-        _ => None,
+        Console::Wii | Console::GameCube => DOLPHIN_START_ERRORS
+            .iter()
+            .find(|(said, _)| log.contains(said))
+            .map(|&(_, line)| line)
+            .or(crashed.then_some("Dolphin crashed as the game started. The Logs page has the details."))
+            .or(log.contains(DOLPHIN_BOOTING).then_some(DOLPHIN_STOPPED)),
+        Console::WiiU | Console::N3ds => None,
     }
 }
+
+/// What to tell the player about a session that ran for `ran`: that Dolphin
+/// couldn't read the disc, whoever ended the game, since a game that waits
+/// for its disc is ended by its player, or why it ended as it started
+/// (`early_end`), unless Omoio ended it (`ours`).
+pub fn start_trouble(
+    console: Console,
+    log: &str,
+    ran: std::time::Duration,
+    ours: bool,
+    crashed: bool,
+    other_cemu: bool,
+) -> Option<&'static str> {
+    let dolphins = matches!(console, Console::Wii | Console::GameCube);
+    if dolphins && ran < UNREAD_WITHIN && log.contains(DOLPHIN_UNREAD) {
+        return Some(DISC_UNREAD);
+    }
+    (ran < EARLY && !ours).then(|| early_end(console, log, crashed, other_cemu)).flatten()
+}
+
+/// What Dolphin logs when it can't start a game, and what the player is told
+/// (Core/Boot/Boot.cpp lines 208 and 269, Core/Core.cpp line 604, Dolphin
+/// 2609a, read 26 December 2026). Dolphin has these as warnings, which Omoio
+/// has it keep to its log (`UsePanicHandlers`, backends/dolphin/settings.rs),
+/// so the player saw Dolphin's window come and go, or nothing at all.
+const DOLPHIN_START_ERRORS: [(&str, &str); 3] = [
+    (
+        "is an invalid GCM/ISO file, or is not a GC/Wii ISO",
+        "Dolphin couldn't open this disc image. The file may be damaged or incomplete. Copy the disc again, then import it.",
+    ),
+    ("Warning: The specified file \"", "Dolphin couldn't find the game's file. Reconnect the drive it's on, then try again."),
+    (
+        "Failed to initialize video backend!",
+        "Dolphin couldn't start its graphics. Update the graphics driver, then try again.",
+    ),
+];
+
+/// Dolphin's last word before it starts a disc's own program (Boot.cpp line
+/// 529). A disc whose game partition, or the loader in it, can't be read
+/// ends there: `EmulatedBS2_Wii` and `RunApploader` (Boot_BS2Emu.cpp lines
+/// 547 to 614 and 128 to 157) only return false, `EmuThread` (Core.cpp)
+/// returns after them, and Dolphin takes its game window away with no
+/// message and nothing at a level its log keeps. A disc image's plain
+/// header, all Omoio reads as it is imported, can be whole all the same.
+const DOLPHIN_BOOTING: &str = "Booting from disc: ";
+const DOLPHIN_STOPPED: &str =
+    "Dolphin stopped before the game started. The disc image may be damaged or incomplete. Copy the disc again, then import it.";
+
+/// A read the disc image couldn't give (Core/HW/DVD/DVDThread.cpp line 275,
+/// Dolphin 2609a), as in one cut short. A warning too, so the player saw
+/// only a game that stood still. A whole image never has one: Dolphin as it
+/// ships would stop every game with it.
+const DOLPHIN_UNREAD: &str = "The disc could not be read (at ";
+const DISC_UNREAD: &str =
+    "Dolphin couldn't read all of this game's disc image. If its drive is connected, the file is damaged or incomplete. Copy the disc again, then import it.";
+/// How long a session may have been for `DISC_UNREAD` to be said of it:
+/// room for a player to wait at a black screen before they stop the game.
+/// The Logs page shows Dolphin's own line after a longer one. Omoio's own
+/// choice.
+const UNREAD_WITHIN: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// What RPCS3 logs when it can't boot a game, and what the player is told.
 /// The lines are RPCS3's own, from Emu/System.cpp (`Emulator::Load` and
@@ -1034,6 +1100,43 @@ mod tests {
         assert!(ps3("·E SYS: The game's required firmware version is higher than the installed firmware's version")
             .is_some_and(|line| line.contains("system software")));
         assert_eq!(ps3("·S 0:00:00.1 SYS: Booting"), None);
+    }
+
+    #[test]
+    fn a_wii_game_dolphin_gives_up_on_says_why() {
+        let wii = |log: &str, crashed| early_end(Console::Wii, log, crashed, false);
+        let booting = "00:01:200 Core\\Core.cpp:279 N[CORE]: Active title: A game (SSPP52)\n\
+00:01:900 Core\\Boot\\Boot.cpp:529 N[BOOT]: Booting from disc: D:/Games/game.iso\n";
+        // A disc whose game partition can't be read: Dolphin says no more.
+        assert_eq!(wii(booting, false), Some(DOLPHIN_STOPPED));
+        assert_eq!(early_end(Console::GameCube, booting, false, false), Some(DOLPHIN_STOPPED));
+        assert!(wii(booting, true).is_some_and(|line| line.starts_with("Dolphin crashed")));
+        assert!(wii(
+            "00:00:300 Core\\Boot\\Boot.cpp:269 W[MASTER]: Warning: \"D:/Games/game.iso\" is an invalid GCM/ISO file, or is not a GC/Wii ISO.",
+            false
+        )
+        .is_some_and(|line| line.contains("couldn't open this disc image")));
+        assert!(wii("00:00:300 Core\\Boot\\Boot.cpp:208 W[MASTER]: Warning: The specified file \"D:/Games/game.iso\" does not exist", false)
+            .is_some_and(|line| line.contains("couldn't find")));
+        let no_picture = "00:01:000 Core\\Core.cpp:604 W[MASTER]: Warning: Failed to initialize video backend!";
+        assert!(wii(no_picture, false).is_some_and(|line| line.contains("graphics driver")));
+        assert_eq!(wii("00:00:100 N[CI]: Added device: XInput/0/Gamepad", false), None);
+        assert_eq!(early_end(Console::N3ds, booting, true, false), None);
+    }
+
+    #[test]
+    fn a_disc_that_cant_be_read_is_said_even_when_the_player_stopped_the_game() {
+        use std::time::Duration;
+        let unread = "00:05:000 Core\\HW\\DVD\\DVDThread.cpp:275 W[MASTER]: Warning: The disc could not be read (at 0x100000000 - 0x100008000).";
+        let said = |log, seconds, ours| start_trouble(Console::Wii, log, Duration::from_secs(seconds), ours, false, false);
+        assert_eq!(said(unread, 90, true), Some(DISC_UNREAD));
+        assert_eq!(said(unread, 90, false), Some(DISC_UNREAD));
+        assert_eq!(said(unread, 3600, true), None);
+        let booting = "N[BOOT]: Booting from disc: D:/Games/game.iso";
+        assert_eq!(said(booting, 5, false), Some(DOLPHIN_STOPPED));
+        assert_eq!(said(booting, 5, true), None, "stopped by the player");
+        assert_eq!(said(booting, 60, false), None);
+        assert_eq!(start_trouble(Console::Ps3, unread, Duration::from_secs(90), true, false, false), None);
     }
 
     // ---- exit codes -------------------------------------------------------
