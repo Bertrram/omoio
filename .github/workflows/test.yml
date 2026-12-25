@@ -50,9 +50,10 @@ jobs:
       - run: npm run build
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       - run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
+      # Opens windows, which these PCs can. This one is of the Windows 11 family.
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib a_game_that_omoio_owns -- --ignored --nocapture
 
-  # The Windows 10 family, which lets fewer windows be captured. Only the test
-  # of the game's window as it is when a friend plays along.
+  # The same on the Windows 10 family, which has less of Windows' capture.
   capture:
     runs-on: windows-2022
     timeout-minutes: 60

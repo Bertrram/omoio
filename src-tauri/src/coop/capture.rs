@@ -611,14 +611,15 @@ impl Grab {
         };
         let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.ok_or(E_FAIL)?, context.ok_or(E_FAIL)?);
         // Capture draws into its pictures from a thread of its own.
-        let _ = unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
-        let for_capture: IDirect3DDevice =
-            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?) }
-                .map_err(failed("lending the graphics card"))?
-                .cast()?;
+        let threads: ID3D11Multithread = device.cast().map_err(failed("sharing the graphics card between threads"))?;
+        let _ = unsafe { threads.SetMultithreadProtected(true) };
+        let for_capture: IDirect3DDevice = device
+            .cast::<IDXGIDevice>()
+            .and_then(|card| unsafe { CreateDirect3D11DeviceFromDXGIDevice(&card) }?.cast())
+            .map_err(failed("lending the graphics card"))?;
 
         let item = capturable(window).map_err(failed("asking for the game's window"))?;
-        let mut size = item.Size()?;
+        let mut size = item.Size().map_err(failed("asking for the window's size"))?;
         // Windows can say 0 by 0 of a window it has yet to draw, which is no
         // size for a picture. `newest` puts right what is off in this one.
         if size.Width < 1 || size.Height < 1 {
@@ -631,12 +632,14 @@ impl Grab {
         pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
             let _ = frame.lock().unwrap_or_else(PoisonError::into_inner).send(Wake::Frame);
             Ok(())
-        }))?;
+        }))
+        .map_err(failed("waiting for pictures"))?;
         let closed = Mutex::new(wake);
         item.Closed(&TypedEventHandler::new(move |_, _| {
             let _ = closed.lock().unwrap_or_else(PoisonError::into_inner).send(Wake::Closed);
             Ok(())
-        }))?;
+        }))
+        .map_err(failed("waiting for the window to close"))?;
 
         let session = pool.CreateCaptureSession(&item).map_err(failed("making the capture"))?;
         // Each fails on a Windows older than it is, which captures all the
@@ -1223,9 +1226,9 @@ mod tests {
         assert_eq!(kept.views(), [View::Sent, View::Hidden, View::Sent, View::Ended(Trouble::GameClosed)]);
     }
 
-    /// Omoio owns the game's window (`overlay::attach`), and Windows offers no
-    /// owned window for capture. The other scenes here have no owner, so none
-    /// of them showed it.
+    /// Omoio owns the game's window (`overlay::attach`), and some versions of
+    /// Windows capture no owned window. The other scenes here have no owner,
+    /// so none of them showed it.
     #[test]
     #[ignore = "opens windows"]
     fn a_game_that_omoio_owns_is_captured_and_left_as_it_was() {
@@ -1236,7 +1239,7 @@ mod tests {
         let is = || unsafe { (GetWindowLongPtrW(window, GWL_EXSTYLE), GetWindow(window, GW_OWNER).unwrap().0 as isize) };
         let before = is();
         assert_eq!(before.1, omoio.window);
-        let (wake, _woken) = channel();
+        let (wake, woken) = channel();
         let mut grab = Grab::start(game.window, wake).unwrap();
         assert_eq!(is(), before);
         let picture = shot(&mut grab, 3);
@@ -1247,6 +1250,7 @@ mod tests {
             Err(_) => println!("no graphics card, so the colours weren't looked at"),
         }
         drop(picture);
+        assert!(!woken.try_iter().any(|wake| matches!(wake, Wake::Closed)), "Windows went on with the capture");
         // The owner goes with its windows, so the game's goes first.
         drop((grab, game));
     }
