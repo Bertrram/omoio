@@ -749,7 +749,11 @@ fn bring_set(omoio: &dyn Omoio, set: &OldSet, use_theirs: bool) -> Result<(), St
         }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
         let ours = SaveFolder { kept_as: set.id.clone(), path: set.into.clone(), saves: vec![set.into.clone()] };
-        saves::fill(&[ours], &omoio.data().join(BEFORE).join(now.to_string()))?;
+        let aside = omoio.data().join(BEFORE).join(now.to_string());
+        saves::fill(&[ours], &aside).map_err(|why| {
+            let _ = std::fs::remove_dir_all(&aside);
+            logged(why)
+        })?;
     }
     let theirs = [(String::new(), set.folder.clone())];
     let before = files(&theirs).map_err(logged)?;
@@ -1912,6 +1916,13 @@ mod tests {
         };
         assert_eq!(run(false).failed[0].1, OMOIOS_TROPHIES);
         assert_eq!(std::fs::read(&played).unwrap(), mine);
+        use std::os::windows::fs::OpenOptionsExt;
+        let icon = at.file("omoio/home/trophy/NPWR00002_00/ICON0.PNG", b"");
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(icon).unwrap();
+        assert_eq!(run(true).failed[0].1, COULDNT_READ);
+        drop(held);
+        assert_eq!(std::fs::read(&played).unwrap(), mine);
+        assert!(inside(&here.0.join(BEFORE)).is_empty(), "no half copy is left");
         assert_eq!(run(true).trophies, 1);
         assert_eq!(std::fs::read(&played).unwrap(), theirs);
         let aside = inside(&inside(&here.0.join(BEFORE))[0]).remove(0).join("NPWR00002_00/TROPUSR.DAT");

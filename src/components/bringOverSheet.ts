@@ -347,8 +347,17 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
       for (const line of fresh) box.append(lineOf(card, line, shows, refresh));
       if (fresh.length === 0 && card.problems.length === 0) box.append(row("Nothing new to bring over from here.").row);
       if (card.both_trophies.length > 0) {
-        const title = plural(card.both_trophies.length, "1 game has trophies in both places", "{n} games have trophies in both places");
-        box.append(opened(title, () => trophyChoices(card, refresh)));
+        const choice = opened("", () => trophyChoices(card, refresh));
+        const title = choice.querySelector("summary span")!;
+        shows.push(() => {
+          const all = card.both_trophies.length;
+          const kept = all - card.both_trophies.filter((one) => isOn(card, one)).length;
+          title.textContent =
+            plural(all, "1 game has trophies in both places.", "{n} games have trophies in both places.") +
+            " " +
+            (kept === all ? "Omoio's stay." : kept === 0 ? `The ones from ${card.name} replace them.` : `Omoio's stay in ${kept}.`);
+        });
+        box.append(choice);
       }
       const before = lines.flatMap((line) => line.rows.filter((one) => one.before));
       if (before.length > 0) {
@@ -477,7 +486,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         line.right.append(field);
         return line.row;
       });
-      return [el("", "Omoio's stay unless you choose the others, which then replace them.", "p"), ...rows];
+      return [el("", "Omoio's stay unless you choose the others, which then replace them. This can't be undone in Omoio.", "p"), ...rows];
     }
 
     /// The games with a save in more than one place, and which to play on
@@ -579,8 +588,10 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
           ),
         ]);
       }
-      for (const { name, left, problems, refused } of cards) {
+      for (const card of cards) {
+        const { name, left, problems, refused } = card;
         const games = refused.length;
+        const trophies = card.both_trophies.filter((one) => !isOn(card, one)).length;
         stays(name, [
           ...left,
           ...problems,
