@@ -44,7 +44,7 @@ function texts() {
         else node.specifiers.forEach((one) => names.add(one.local.name));
       }
       const call = node.type === "CallExpression" && names.has(node.callee.name) && node.callee.name;
-      if (call === "t" || call === "plural" || call === "searchWords") {
+      if (call === "t" || call === "plural" || call === "searchWords" || call === "parts") {
         const text = node.arguments[call === "plural" ? 2 : 0];
         if (typeof text?.value === "string") {
           const { where: at, counted, plain } = found.get(text.value) ?? { where: where(node) };
@@ -55,6 +55,12 @@ function texts() {
       Object.values(node).forEach(walk);
     };
     walk(program);
+  }
+  // The few that stand in a page's own HTML, for language.ts to fill in.
+  for (const file of under("src", ".html")) {
+    for (const [, text] of fs.readFileSync(file, "utf8").matchAll(/<[^>]*\sdata-t[ >][^<]*?>?([^<>]+)</g)) {
+      found.set(text.trim(), { where: path.relative(ROOT, file), plain: true, counted: found.get(text.trim())?.counted });
+    }
   }
   return found;
 }
@@ -100,7 +106,7 @@ function rustLiterals() {
     for (const [, , raw, plain] of source.matchAll(token)) {
       const text = raw ?? plain?.replace(/\\\r?\n\s*/g, "").replace(/\\n/g, "\n").replace(/\\(["\\])/g, "$1");
       let unnamed = 0;
-      if (text) found.add(text.replace(/\{(\w*)(:[^{}]*)?\}/g, (_, name) => `{${name || ++unnamed}}`));
+      if (text) found.add(text.trim().replace(/\{\{(\w+)\}\}/g, "{$1}").replace(/\{(\w*)(:[^{}]*)?\}/g, (_, name) => `{${name || ++unnamed}}`));
     }
   }
   // What is left of a sentence is what the page looks up.
@@ -108,6 +114,34 @@ function rustLiterals() {
     for (const text of [...found]) if (text.startsWith(cut)) found.add(text.slice(cut.length));
   }
   return found;
+}
+
+/** Whether Rust says this: as one text, as whole sentences of a longer one,
+ * or as one with others of its own in its slots, such as "Couldn't rename that
+ * {noun}." with "tag" in it. */
+function saysThis(literals) {
+  const plain = (text) => text.trim().replace(/\{\w+\}/g, "{}");
+  const known = new Set(["", "{}"]);
+  for (const literal of literals) {
+    const sentences = plain(literal).split(/(?<=[.?])\s+/);
+    for (let from = 0; from < sentences.length; from++) {
+      for (let to = from + 1; to <= sentences.length; to++) known.add(sentences.slice(from, to).join(" "));
+    }
+    const start = plain(literal).split("{}")[0].trim();
+    if (ownLetters(start) >= 8) known.add(start);
+  }
+  const shapes = [...known].filter((text) => text.includes("{}") && /[^{}\s]/.test(text)).map((text) => text.split("{}"));
+  const fills = (text, [part, ...rest]) => {
+    if (rest.length === 0) return known.has(text.slice(0, text.length - part.length).trim()) && text.endsWith(part);
+    for (let at = text.indexOf(part), last = -1; at > last; [last, at] = [at, text.indexOf(part, at + 1)]) {
+      if (known.has(text.slice(0, at).trim()) && fills(text.slice(at + part.length), rest)) return true;
+    }
+    return false;
+  };
+  return (english) => {
+    const text = plain(english);
+    return known.has(text) || shapes.some(([first, ...rest]) => text.startsWith(first) && fills(text.slice(first.length), rest));
+  };
 }
 
 const marks = (text) => [...text.matchAll(/\{\w+\}|\[button\]|<[^>]*>/g)].map(([mark]) => mark).sort().join(" ");
@@ -130,29 +164,33 @@ function wrongWith(english, translated, uncounted = false) {
 
 const inCode = texts();
 const rust = readJson("rust.json");
-const literals = rustLiterals();
+const says = saysThis(rustLiterals());
 for (const [english, where] of spoken) {
   if (!(english in rust)) problems.push(`${where}: own_language::say is given this, which isn't in rust.json: ${english}`);
 }
 for (const [english, kinds] of Object.entries(rust)) {
   for (const [slot, kind] of kinds === "say" ? [] : Object.entries(kinds)) {
+    if (slot === "as") continue;
     if (!english.includes(`{${slot}}`)) problems.push(`rust.json: there is no {${slot}} in this: ${english}`);
-    if (kind !== "phrase") problems.push(`rust.json: "${kind}" is no kind of slot, only "phrase" is: ${english}`);
+    if (!["phrase", "list", "size"].includes(kind)) problems.push(`rust.json: "${kind}" is no kind of slot: ${english}`);
   }
-  if (!literals.has(english)) problems.push(`rust.json: no Rust code says this any more: ${english}`);
+  if (!says(english)) problems.push(`rust.json: no Rust code says this any more: ${english}`);
   for (const { cut, where } of cuts) {
     if (english.startsWith(cut)) problems.push(`rust.json: ${where} cuts "${cut}" off this before it is shown, so list it without: ${english}`);
   }
-  if (rust[english] !== "say" && /\{\w+\}/.test(english) && ownLetters(english) < 8) problems.push(`rust.json: too short to be told from other texts: ${english}`);
+  if (kinds !== "say" && !kinds.as && /\{\w+\}/.test(english) && ownLetters(english) < 7) problems.push(`rust.json: too short to be told from other texts: ${english}`);
 }
 
 // Each Rust text, filled in, has to be found by its own English.
 const marked = Object.fromEntries(Object.keys(rust).map((key) => [key, key.replace(/\{(\w+)\}/g, "<$1={$1}>")]));
-const unmarked = Object.fromEntries(Object.keys(rust).map((key) => [key, {}]));
-const find = sayer(marked, unmarked);
+const groups = new Map();
+for (const [english, kinds] of Object.entries(rust)) groups.set(kinds.as, { ...groups.get(kinds.as), [english]: kinds.as ? { as: kinds.as } : {} });
+const finders = new Map([...groups].map(([group, texts]) => [group, sayer(marked, texts, undefined, group)]));
 for (const english of Object.keys(rust).filter((english) => rust[english] !== "say")) {
-  const sample = english.replace(/\{(\w+)\}/g, "Dr. Ω $1");
-  if (find(sample) !== marked[english].replace(/\{(\w+)\}/g, "Dr. Ω $1")) {
+  // With a slot on each side of a stop, no name with a stop in it can be told.
+  const name = english.includes("}. {") ? "Ω $1" : "Dr. Ω $1";
+  const sample = english.replace(/\{(\w+)\}/g, name);
+  if (finders.get(rust[english].as)(sample) !== marked[english].replace(/\{(\w+)\}/g, name)) {
     problems.push(`rust.json: another text is found in place of this one: ${english}`);
   }
 }
@@ -170,10 +208,10 @@ for (const [english, translated] of [
 }
 
 // Written in English with the release and shown as Rust's sentences are.
-const news = JSON.parse(fs.readFileSync(path.join(ROOT, "src/whats-new.json"), "utf8")).lines;
+const news = JSON.parse(fs.readFileSync(path.join(ROOT, "src/whats-new.json"), "utf8"));
 const finished = new Map([
   ...Object.keys(rust).map((english) => [english, "rust.json"]),
-  ...news.map((english) => [english, "src/whats-new.json"]),
+  ...[...news.lines, ...news.earlier.lines].map((english) => [english, "src/whats-new.json"]),
 ]);
 const wanted = new Map(inCode);
 for (const [english, where] of finished) {

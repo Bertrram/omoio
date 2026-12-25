@@ -1316,7 +1316,7 @@ fn seen(path: &Path) -> Option<String> {
         let head = first_bytes(file, crate::core::picked::HEAD)?;
         if crate::core::picked::other_archive(&name, &head) {
             return Some(if folder {
-                format!("This folder holds an archive Omoio can't open. {OTHER_ARCHIVE}")
+                format!("{what} an archive Omoio can't open. {OTHER_ARCHIVE}")
             } else {
                 OTHER_ARCHIVE.to_string()
             });

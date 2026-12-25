@@ -70,7 +70,7 @@ export function sayer(words: Words, rust: RustTexts, forms = AS_THEY_ARE, group?
   const patterns = Object.entries(rust)
     .filter(([english, kinds]) => kinds !== "say" && kinds.as === group && english.search(SLOT) >= 0)
     .map(([english]) => english)
-    .sort((a, b) => ownLetters(b) - ownLetters(a))
+    .sort((a, b) => ownLetters(b) - ownLetters(a) || b.length - a.length)
     .map(pattern);
 
   /// The text as one of the known ones: the pattern with the fewest stops in

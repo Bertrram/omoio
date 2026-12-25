@@ -1,7 +1,7 @@
 import { icon } from "../components/icons";
 import { section } from "../components/settingRow";
 import { openPage, RAIL, type Entry } from "../components/sidebar";
-import { t } from "../language";
+import { plural, t } from "../language";
 import { store } from "../state";
 import { renderEmulators } from "./emulators";
 import { logSettings, settingsCards } from "./settings";
@@ -98,5 +98,5 @@ export async function renderSettingsSearch(): Promise<View> {
   const none = content.querySelector<HTMLElement>(".empty")!;
   none.hidden = found > 0;
   none.querySelector(".empty-t")!.textContent = t('No setting matches "{words}"', { words: settingsSearch.trim() });
-  return { title: t("Search"), subtitle: found === 0 ? "" : t("{n} found", { n: found }), content };
+  return { title: t("Search"), subtitle: found === 0 ? "" : plural(found, "1 found", "{n} found"), content };
 }

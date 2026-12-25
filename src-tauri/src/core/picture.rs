@@ -105,11 +105,13 @@ impl Sizes {
     /// original is always there.
     pub fn choices(self) -> Vec<PictureChoice> {
         let mut choices: Vec<(&'static str, Size, String)> = Vec::new();
-        for (id, size, about) in [
-            ("original", self.original, format!(", {}. Lightest on the PC.", self.original_is)),
-            ("fits", self.fits, ", sharp on this screen.".to_string()),
-            ("best", self.best, ", smoother edges and more work for the graphics card.".to_string()),
-        ] {
+        let hints = [
+            format!("{}, {}. Lightest on the PC.", self.original.words(), self.original_is),
+            format!("{}, sharp on this screen.", self.fits.words()),
+            format!("{}, smoother edges and more work for the graphics card.", self.best.words()),
+        ];
+        let sizes = [("original", self.original), ("fits", self.fits), ("best", self.best)];
+        for ((id, size), about) in sizes.into_iter().zip(hints) {
             if !choices.iter().any(|(_, had, _)| had.value == size.value) {
                 choices.push((id, size, about));
             }
@@ -124,7 +126,7 @@ impl Sizes {
             .map(|(at, (id, size, about))| PictureChoice {
                 id,
                 size: size.words(),
-                hint: format!("{}{about}{}", size.words(), held(at, &size)),
+                hint: about + &held(at, &size),
                 value: size.value,
                 what: size.what,
             })
