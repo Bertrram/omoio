@@ -1285,13 +1285,14 @@ body.bp-on .scrim {
 .sheet-h + .settings-scroll:has(> .sheet-p) {
   margin-top: var(--s2);
 }
-/* What it is set to stands over the button that changes it, on every row
-   alike. */
+/* What it is set to stands beside the button that changes it. */
 .slow-rows .row-actions {
-  flex-direction: column;
-  align-items: flex-end;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  padding: 0;
 }
 .slow-rows .cfg-v {
+  max-width: 160px;
   color: var(--mute);
   font-family: inherit;
   text-align: right;
