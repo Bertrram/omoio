@@ -106,6 +106,14 @@ struct On {
     name: String,
 }
 
+/// A Skylander that came off: one file, or a swapper's two.
+#[derive(Debug, Default)]
+struct Off {
+    files: Vec<(String, u16)>,
+    /// The Skylanders that stayed on then, by file, such as another player's.
+    beside: Vec<String>,
+}
+
 /// The player's own figures on one running game's portal, as Omoio put them
 /// there. Another emulator process starts with nothing.
 #[derive(Debug, Default)]
@@ -115,9 +123,8 @@ pub struct Portal {
     /// Every file that has been on, so none of them is started over: the
     /// game may still know the figure it was.
     been: Vec<String>,
-    /// The Skylanders that came off, the last one last: one file, or a
-    /// swapper's two.
-    off: Vec<Vec<(String, u16)>>,
+    /// The Skylanders that came off, the last one last.
+    off: Vec<Off>,
     /// Half a swapper came off, and nothing has gone on since.
     waits: bool,
 }
@@ -140,10 +147,7 @@ impl Portal {
     pub fn put_on(&mut self, slot: usize, file: &str, id: Option<u16>, name: &str) {
         self.touched(file);
         self.waits = false;
-        for one in &mut self.off {
-            one.retain(|(known, _)| !same(known, file));
-        }
-        self.off.retain(|one| !one.is_empty());
+        self.not_off(file);
         self.on.insert(slot, On { file: file.to_string(), id, name: name.to_string() });
     }
 
@@ -168,12 +172,18 @@ impl Portal {
         }
         let half = figures::half(id);
         let waited = std::mem::take(&mut self.waits);
-        if let Some(last) = self.off.last_mut().filter(|last| waited && half.is_some() && figures::half(last[0].1) != half) {
-            last.push((file, id));
+        // A half's other half may be the one it stood with, so none is
+        // counted as another Skylander.
+        let beside = self.on.values().filter(|on| {
+            on.id.is_some_and(|other| plays(other) && (half.is_none() || figures::half(other).is_none_or(|known| Some(known) == half)))
+        });
+        let beside = beside.map(|on| on.file.clone()).collect();
+        if let Some(last) = self.off.last_mut().filter(|last| waited && half.is_some() && figures::half(last.files[0].1) != half) {
+            last.files.push((file, id));
             return;
         }
         self.waits = half.is_some();
-        self.off.push(vec![(file, id)]);
+        self.off.push(Off { files: vec![(file, id)], beside });
         if self.off.len() > CAME_OFF {
             self.off.remove(0);
         }
@@ -187,7 +197,7 @@ impl Portal {
 
     pub fn renamed(&mut self, from: &str, to: &str) {
         let held = self.on.values_mut().map(|on| &mut on.file);
-        let off = self.off.iter_mut().flatten().map(|(file, _)| file);
+        let off = self.off.iter_mut().flat_map(|one| one.files.iter_mut().map(|(file, _)| file).chain(&mut one.beside));
         for file in held.chain(&mut self.been).chain(off) {
             if same(file, from) {
                 *file = to.to_string();
@@ -196,10 +206,20 @@ impl Portal {
     }
 
     pub fn gone(&mut self, file: &str) {
+        self.not_off(file);
+    }
+
+    fn not_off(&mut self, file: &str) {
         for one in &mut self.off {
-            one.retain(|(known, _)| !same(known, file));
+            one.files.retain(|(known, _)| !same(known, file));
         }
-        self.off.retain(|one| !one.is_empty());
+        self.off.retain(|one| !one.files.is_empty());
+    }
+
+    /// The files of the Skylanders that were on when the last one came off.
+    /// It goes back beside them, where it swaps with one put on since.
+    pub fn beside(&self) -> &[String] {
+        self.off.last().map_or(&[], |last| last.beside.as_slice())
     }
 
     /// The files of the Skylanders to offer to bring back, the best first:
@@ -208,7 +228,7 @@ impl Portal {
     /// used lately, the last one first.
     pub fn last(&self, recent: &[(String, u16)]) -> Vec<Vec<String>> {
         if let Some(last) = self.off.last() {
-            return vec![last.iter().map(|(file, _)| file.clone()).collect()];
+            return vec![last.files.iter().map(|(file, _)| file.clone()).collect()];
         }
         let playable: Vec<&(String, u16)> = recent.iter().filter(|(_, id)| plays(*id)).collect();
         let mut found = Vec::new();
@@ -318,6 +338,23 @@ mod tests {
         // On again from its own tile: the one before it is the last then.
         let again = played(&[(0, "Spyro", 16), (0, "", 0), (0, "Eruptor", 9), (0, "", 0), (0, "Eruptor", 9)]);
         assert_eq!(again.last(&[]), [["Spyro"]]);
+    }
+
+    #[test]
+    fn the_last_one_goes_back_beside_the_other_players() {
+        let mut portal = played(&[(0, "Spyro", 16), (1, "Elf", 26), (2, "Trap", 211), (1, "", 0)]);
+        assert_eq!((portal.last(&[]), portal.beside()), (vec![vec!["Elf".to_string()]], &["Spyro".to_string()][..]));
+        portal.renamed("Spyro", "Purple");
+        assert_eq!(portal.beside(), ["Purple"]);
+        // One put on since the last came off is swapped for it.
+        let alone = played(&[(0, "Spyro", 16), (0, "", 0), (0, "Eruptor", 9)]);
+        assert!(alone.beside().is_empty());
+        // Neither of a swapper's halves stands beside the other.
+        let half = played(&[(0, "Top", 2004), (1, "Bottom", 1004), (2, "Spyro", 16), (0, "", 0)]);
+        assert_eq!(half.beside(), ["Spyro"]);
+        let both = played(&[(0, "Top", 2004), (1, "Bottom", 1004), (2, "Spyro", 16), (0, "", 0), (1, "", 0)]);
+        assert_eq!(both.beside(), ["Spyro"]);
+        assert!(Portal::default().beside().is_empty());
     }
 
     #[test]

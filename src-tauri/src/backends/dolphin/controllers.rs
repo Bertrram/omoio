@@ -653,6 +653,13 @@ fn lines(console: Console, player: &Player, device: Option<&str>, emulated: bool
             // goes out of sight when the mouse is left alone, as with a pad.
             let relative = if keyboard { "False" } else { "True" };
             lines.push(format!("IR/Relative Input = {relative}"));
+            // The stick's push is added to the place the pointer has, so one
+            // that rests a little off the middle, as a worn one does, would
+            // carry it away by itself (`Cursor::UpdateState`, Cursor.cpp, and
+            // the setting's name in ControlGroup.cpp, in percent up to 50).
+            if !keyboard {
+                lines.push("IR/Dead Zone = 15.00".to_string());
+            }
             lines.push("IR/Auto-Hide = True".to_string());
         }
     }
@@ -1346,6 +1353,7 @@ mod tests {
              Source = 1\r\n\
              Extension = Nunchuk\r\n\
              IR/Relative Input = True\r\n\
+             IR/Dead Zone = 15.00\r\n\
              IR/Auto-Hide = True\r\n\
              Rumble/Motor = `Motor L` | `Motor R`\r\n"
         );
@@ -1785,6 +1793,7 @@ mod tests {
              Source = 1\r\n\
              Extension = Nunchuk\r\n\
              IR/Relative Input = True\r\n\
+             IR/Dead Zone = 15.00\r\n\
              IR/Auto-Hide = True\r\n"
         );
     }

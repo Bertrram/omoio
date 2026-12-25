@@ -68,9 +68,36 @@ pub fn back_up(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game) -> R
     take(&backend.save_folders(app, game), &backups_dir(app, &game.title_id)?)
 }
 
-/// What we have kept for this game, newest first.
-pub fn list(app: &AppHandle, title_id: &str) -> Vec<Backup> {
-    backups_dir(app, title_id).map(|dir| list_in(&dir)).unwrap_or_default()
+/// What we have kept for this game, newest first. Fails when the copies are
+/// there and can't be read, which must never be taken for having none.
+pub fn list(app: &AppHandle, title_id: &str) -> Result<Vec<Backup>, String> {
+    readable(&backups_dir(app, title_id)?)
+}
+
+fn readable(backups: &Path) -> Result<Vec<Backup>, String> {
+    match std::fs::read_dir(backups) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            crate::omoio_log::line(&format!("couldn't read the copies of saves in {}: {e}", backups.display()));
+            Err("Omoio couldn't read the copies it keeps of this game's saves. They haven't been deleted. Close other \
+                 programs that may be using them, then try again."
+                .to_string())
+        }
+        _ => Ok(list_in(backups)),
+    }
+}
+
+/// Whether the game has saved anything, its copies, and what to say of them.
+pub type Told = (bool, Vec<Backup>, Option<String>);
+
+/// Copies that can be read are shown even when the game can't be looked up,
+/// with why beside them. Whether it has saved anything isn't known then, so
+/// it isn't said to have none.
+pub fn told(has_saves: Result<bool, String>, copies: Vec<Backup>, not_taken: Option<&str>) -> Result<Told, String> {
+    match has_saves {
+        Ok(has_saves) => Ok((has_saves, copies, not_taken.map(str::to_string))),
+        Err(why) if copies.is_empty() => Err(why),
+        Err(why) => Ok((true, copies, Some(why))),
+    }
 }
 
 /// Puts a backup back, replacing what the game has saved under the same
@@ -813,6 +840,28 @@ mod tests {
 
     fn any(_: &str, _: &Path) -> bool {
         true
+    }
+
+    #[test]
+    fn copies_that_cant_be_read_are_not_taken_for_none() {
+        let tree = Tree::new("unread");
+        assert_eq!(readable(&tree.0.join("never")), Ok(vec![]), "none were ever kept");
+        tree.file("kept/100/00000001/SAVE/DATA.BIN", &[0; 8]);
+        assert_eq!(readable(&tree.0.join("kept")).unwrap().len(), 1);
+        // A file where the folder should be is one Windows won't list either.
+        tree.file("broken", b"");
+        assert!(readable(&tree.0.join("broken")).is_err());
+    }
+
+    #[test]
+    fn copies_are_shown_when_the_game_cant_be_looked_up() {
+        let copy = Backup { made: 100, bytes: 8, saves: 1, automatic: false, replaced: false };
+        let locked = || Err("Couldn't open the game list.".to_string());
+        let why = Some("Couldn't open the game list.".to_string());
+        assert_eq!(told(locked(), vec![copy.clone()], None), Ok((true, vec![copy.clone()], why)));
+        assert!(told(locked(), vec![], None).is_err(), "no copies is not no saves");
+        let no_room = Some("No room.".to_string());
+        assert_eq!(told(Ok(false), vec![copy.clone()], Some("No room.")), Ok((false, vec![copy], no_room)));
     }
 
     #[test]

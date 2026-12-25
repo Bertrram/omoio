@@ -1499,6 +1499,7 @@ function drawnFrom(): string {
     firmwareVersion,
     friend.session(),
     friend.canComeBack(),
+    pads.map((pad) => pad.device),
   ]);
 }
 
@@ -1511,7 +1512,10 @@ async function readPads(): Promise<void> {
     family = next;
     if (showing) drawHints();
   }
-  if (changed && showing) drawPadBadge();
+  if (!changed || !showing) return;
+  drawPadBadge();
+  for (const screen of stack) screen.padsChanged?.();
+  if (drawnFrom() !== drawnFor) render(false);
 }
 
 /// Opens the page of the game a desktop shortcut asked for and starts it, or

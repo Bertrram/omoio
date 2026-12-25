@@ -996,6 +996,14 @@ export function renderDetail(): HTMLElement {
         shownListing = picked;
         fillListing(body, hero, state.catalogueSelected);
       }
+      // The game can have come in since the panel was filled, from its tile
+      // or as an import.
+      const { owned, releases } = state.catalogueSelected.listing;
+      if (owned || state.games?.some((game) => releases.some((release) => release.title_id === game.title_id))) {
+        const add = body.querySelector<HTMLButtonElement>("#listing-add")!;
+        add.textContent = "In your library";
+        add.disabled = true;
+      }
       return;
     }
     shownListing = null;

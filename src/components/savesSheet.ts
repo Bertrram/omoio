@@ -107,7 +107,20 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       list.appendChild(said);
     }
 
-    const [hasSaves, backups, notTaken] = await gameSaves(titleId);
+    let found: Awaited<ReturnType<typeof gameSaves>>;
+    try {
+      found = await gameSaves(titleId);
+    } catch (err) {
+      backUp.disabled = true;
+      note.textContent = "Couldn't be read";
+      const again = document.createElement("button");
+      again.className = "btn";
+      again.textContent = "Try again";
+      again.onclick = () => void show();
+      list.append(message(typeof err === "string" ? err : "Couldn't read the saved games."), again);
+      return;
+    }
+    const [hasSaves, backups, notTaken] = found;
     backUp.disabled = !hasSaves;
     if (notTaken) list.append(message(notTaken));
 
@@ -115,7 +128,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       list.appendChild(
         message(
           !hasSaves
-            ? "This game hasn't saved anything yet, so there is nothing to copy."
+            ? "Omoio found no saves of this game yet, so there is nothing to copy."
             : afterPlay
               ? "No copies kept yet. Omoio makes one the next time you play, or back up now."
               : beforeUpdates
@@ -244,7 +257,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
     try {
       const made = await backUpSaves(titleId);
       onChanged();
-      await show(made ? "Copy taken." : "This game hasn't saved anything yet.");
+      await show(made ? "Copy taken." : "Omoio found no saves of this game yet.");
     } catch (err) {
       await show(typeof err === "string" ? err : "Couldn't copy the saves.");
     } finally {

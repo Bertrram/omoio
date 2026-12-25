@@ -254,8 +254,8 @@ export function launchGame(titleId: string): Promise<void> {
   return invoke("launch_game", { titleId });
 }
 
-/// Why the game would start with part of it gone, or with nobody answering
-/// player 1, asked before Play. The text says it all on its own. Null when
+/// Why the game would end another one left open, start with part of it gone,
+/// or with nobody answering player 1, asked before Play. The text says it all on its own. Null when
 /// all is well.
 export function launchWarning(titleId: string): Promise<{ title: string; text: string } | null> {
   return invoke("launch_warning", { titleId });
@@ -692,7 +692,8 @@ export function cancelImport(): Promise<void> {
 }
 
 export interface ImportProgress {
-  stage: "unpacking" | "identifying";
+  /// "checking" reads a copy unpacked before, to see that it is the same.
+  stage: "checking" | "unpacking" | "identifying";
   bytes: number;
   total: number;
 }
@@ -839,6 +840,8 @@ export interface ScanResult {
   encrypted_3ds: number;
   packages: number;
   compressed_3ds: number;
+  /// .zip, .7z and .rar files a scan met and didn't open.
+  archives: number;
   cancelled: boolean;
   /// The games added that may not run well.
   warnings: ImportWarning[];
@@ -910,7 +913,7 @@ export interface SaveBackup {
 }
 
 /// Whether the game has saved anything, the copies kept, and why Omoio took
-/// none after it was last played, if it couldn't.
+/// none after it was last played or couldn't look the game up, if so.
 export function gameSaves(titleId: string): Promise<[boolean, SaveBackup[], string | null]> {
   return invoke("game_saves", { titleId });
 }
@@ -1431,9 +1434,15 @@ export function startFigureOver(
   return invoke("start_figure_over", { path, slot, character });
 }
 
-/// The Skylanders to offer to bring back, the best first: the file of each,
-/// or a swapper's two.
-export function lastFigure(): Promise<string[][]> {
+/// A Skylander to offer to bring back: its file or a swapper's two, and the
+/// files of those that were on when it came off.
+export interface LastFigure {
+  files: string[];
+  beside: string[];
+}
+
+/// The Skylanders to offer to bring back, the best first.
+export function lastFigure(): Promise<LastFigure[]> {
   return invoke("last_figure");
 }
 
@@ -1659,6 +1668,8 @@ export interface ToyFile {
   recent: boolean;
   /// Named by the player in the menu, so its name is the one to show.
   named: boolean;
+  /// A Blank Tag the game has built on, with what not known yet.
+  built: boolean;
 }
 
 /// The running game's toy, and for Disney Infinity which game it is. Null

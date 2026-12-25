@@ -4,7 +4,10 @@
 //! Omoio's, and only marked ones are ever removed for a newer one. The game
 //! must be over and its emulator gone before one is taken: which games are
 //! owed a copy is noted as they end, and either a thread of its own or the
-//! next game's start, whichever has the turn first, takes them.
+//! next game's start, whichever has the turn first, takes them. It is noted
+//! on disk too, from when a game's window comes: Omoio can end before the copy
+//! is taken, as when Windows shuts down over a game, and the next Omoio then
+//! takes it.
 
 use crate::backends::{EmulatorBackend, SaveFolder};
 use crate::core::files::{self, free_space};
@@ -14,7 +17,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// How much Omoio keeps of its own. These numbers are Omoio's own judgement:
 /// the largest save folder seen while this was written was about 660 KB on
@@ -63,11 +66,51 @@ fn locked<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Notes that this game was played and is over, and starts taking its copy.
-pub fn owe(app: &AppHandle, title_id: &str) {
+fn wanted(app: &AppHandle) -> bool {
     let on = crate::commands::settings_path(app).map(|file| crate::core::settings::Settings::load(&file));
     // Without the settings it isn't known whether the player wants them.
-    if !on.is_ok_and(|settings| settings.copy_saves_after_play && !settings.unopened) {
+    on.is_ok_and(|settings| settings.copy_saves_after_play && !settings.unopened)
+}
+
+/// The games played whose copy isn't taken yet, for the next Omoio.
+fn owed_file(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().data_dir().ok()?.join("Omoio").join("saves-owed.json"))
+}
+
+/// Notes on disk that this game is being played, so its copy is taken even if
+/// Omoio ends with it.
+pub fn playing(app: &AppHandle, title_id: &str) {
+    if let Some(file) = owed_file(app).filter(|_| wanted(app)) {
+        let _ = files::change_list(&file, |owed| note(owed, title_id));
+    }
+}
+
+/// Takes the copies the last Omoio ended without taking.
+pub fn take_missed(app: &AppHandle) {
+    let missed: Vec<String> = owed_file(app).and_then(|file| files::read_list(&file).ok()).unwrap_or_default();
+    for title_id in missed {
+        owe(app, &title_id);
+    }
+}
+
+/// Puts the games noted on disk back among those owed a copy, for a game about
+/// to start: one that outlived the last Omoio has only now been closed, and
+/// its saves are to be copied before anything writes to them again.
+pub fn recall(app: &AppHandle) {
+    if let Some(file) = owed_file(app).filter(|_| wanted(app)) {
+        note_all(&mut locked(&OWED), &file);
+    }
+}
+
+fn note_all(owed: &mut Vec<String>, file: &Path) {
+    for title_id in files::read_list::<Vec<String>>(file).unwrap_or_default() {
+        note(owed, &title_id);
+    }
+}
+
+/// Notes that this game was played and is over, and starts taking its copy.
+pub fn owe(app: &AppHandle, title_id: &str) {
+    if !wanted(app) {
         return;
     }
     note(&mut locked(&OWED), title_id);
@@ -84,10 +127,20 @@ pub fn owe(app: &AppHandle, title_id: &str) {
     *locked(&TAKING) = Some(taking);
 }
 
-fn note(owed: &mut Vec<String>, title_id: &str) {
-    if !owed.iter().any(|had| had == title_id) {
+/// Says whether it is new.
+fn note(owed: &mut Vec<String>, title_id: &str) -> bool {
+    let new = !owed.iter().any(|had| had == title_id);
+    if new {
         owed.push(title_id.to_string());
     }
+    new
+}
+
+/// Says whether it was there.
+fn forget(owed: &mut Vec<String>, title_id: &str) -> bool {
+    let before = owed.len();
+    owed.retain(|had| had != title_id);
+    owed.len() != before
 }
 
 /// Waits until every copy owed is taken.
@@ -119,12 +172,18 @@ pub fn owed() -> bool {
 /// `patient` tries a save that changed once more, which a game about to
 /// start doesn't wait for.
 pub fn take_owed(app: &AppHandle, patient: bool) {
+    let done = |title_id: &str| {
+        if let Some(file) = owed_file(app) {
+            let _ = files::change_list(&file, |owed| forget(owed, title_id));
+        }
+    };
     for title_id in std::mem::take(&mut *locked(&OWED)) {
         let Ok((backend, game)) = crate::commands::game_and_emulator(app, &title_id) else {
+            done(&title_id);
             continue;
         };
         // One the player opened by itself counts as well: it could write at
-        // any moment.
+        // any moment. It stays noted on disk, for the next Omoio.
         if backend.is_running(app) {
             crate::omoio_log::line(&format!("no copy of the saves of {title_id}: {} was still open", backend.name()));
             continue;
@@ -139,6 +198,7 @@ pub fn take_owed(app: &AppHandle, patient: bool) {
             taken = take(&now, &backups, free_space(&backups), &LIMITS);
         }
         settle(app, backend, &title_id, taken);
+        done(&title_id);
     }
 }
 
@@ -496,6 +556,23 @@ mod tests {
         note(&mut owed, "BLES01234");
         note(&mut owed, "SSPP52");
         note(&mut owed, "BLES01234");
+        assert_eq!(owed, ["BLES01234", "SSPP52"]);
+    }
+
+    /// Windows shut down over the second game, before its copy.
+    #[test]
+    fn a_game_omoio_ended_with_is_still_owed_its_copy() {
+        let tree = Tree::new("owed");
+        std::fs::create_dir_all(&tree.0).unwrap();
+        let file = tree.0.join("saves-owed.json");
+        for title_id in ["BLES01234", "SSPP52", "SSPP52"] {
+            files::change_list(&file, |owed| note(owed, title_id)).unwrap();
+        }
+        files::change_list(&file, |owed| forget(owed, "BLES01234")).unwrap();
+        // The next game's start takes it too, beside one that just ended.
+        let mut owed = vec!["BLES01234".to_string()];
+        note_all(&mut owed, &file);
+        note_all(&mut owed, &file);
         assert_eq!(owed, ["BLES01234", "SSPP52"]);
     }
 }

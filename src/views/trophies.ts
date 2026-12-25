@@ -47,6 +47,10 @@ let sort: Sort = "last";
 let shown: Show = "all";
 /// The game on the stage, or `null` for every game.
 let open: string | null = null;
+/// How many a search shows at first and with each Show more: a few letters can
+/// match thousands across a library, and drawing them all held up the typing.
+const FOUND_AT_ONCE = 100;
+let foundShown = FOUND_AT_ONCE;
 /// The hidden trophies pressed, which show until the page is left.
 const pressed = new Set<string>();
 
@@ -183,7 +187,7 @@ function gameStage(row: Row): HTMLElement[] {
 function everyGame(): HTMLElement[] {
   const won = rows.flatMap(all);
   const earned = won.filter(({ trophy }) => trophy.unlocked).sort(newestFirst);
-  const head = stageHead("Trophies", won.length > 0 ? `${earned.length} of ${won.length} earned` : "");
+  const head = stageHead("Trophies", !read ? READING : won.length > 0 ? `${earned.length} of ${won.length} earned` : "");
   const parts: HTMLElement[] = [head, trophyGrades(won.map(({ trophy }) => trophy))];
   if (earned.length > 0) parts.push(node("h2", "tro-h2", "Latest"), trophyList(earned.slice(0, 5), true));
   const list = node("div", "tro-list");
@@ -228,12 +232,20 @@ function drawStage(top = true): void {
 function fillStage(): void {
   if (query) {
     const found = rows.flatMap(matches).sort(newestFirst);
-    stage.replaceChildren(
-      stageHead("Trophies", `${found.length} found`),
-      found.length > 0 ? trophyList(found, true) : emptyState(`No trophies match "${query}"`, "Try another word.")
-    );
+    stage.replaceChildren(stageHead("Trophies", read ? `${found.length} found` : READING));
+    if (found.length > 0) stage.append(trophyList(found.slice(0, foundShown), true));
+    else if (read) stage.append(emptyState(`No trophies match "${query}"`, "Try another word."));
+    if (found.length > foundShown) {
+      const more = node("button", "small-btn", "Show more");
+      more.onclick = () => {
+        foundShown += FOUND_AT_ONCE;
+        drawStage(false);
+      };
+      stage.append(more);
+    }
   } else if (rows.length === 0) {
-    if (read) stage.replaceChildren(stageHead("Trophies", ""), emptyState("No trophies yet", "Play a PS3 game with trophies and they show up here."));
+    stage.replaceChildren(stageHead("Trophies", read ? "" : READING));
+    if (read) stage.append(emptyState("No trophies yet", "Play a PS3 game with trophies and they show up here."));
   } else {
     const row = rows.find(({ game }) => game.title_id === open);
     stage.replaceChildren(...(row ? gameStage(row) : everyGame()));
@@ -269,28 +281,52 @@ function openGame(titleId: string | null): void {
   if (document.activeElement === document.body) list.querySelector<HTMLElement>("[aria-current]")?.focus();
 }
 
+const READING = "Reading trophies…";
+/// How often the page is drawn again while games answer the first time.
+const DRAW_EVERY = 400;
+
 let asked = 0;
 
 /// Read again each time the page comes up, since the game may have given
-/// one. What is on the screen stays until the answers are there.
+/// one. What is on the screen stays until the answers are there. The first
+/// time nothing is, so each game shows as it answers rather than waiting for
+/// one on a drive that is slow to wake.
 async function arrived(): Promise<void> {
   hide();
   const ask = ++asked;
   const games = (store.get().games ?? []).filter((game) => game.console === "ps3" && game.set_up);
-  const found = await Promise.all(
-    games.map(async (game): Promise<Row> => ({ game, trophies: await gameTrophies(game.title_id).catch(() => null) }))
+  const answered: Row[] = [];
+  const take = () => (rows = answered.filter(({ trophies }) => !trophies || hasTrophies(trophies)));
+  const first = !read;
+  let drawing = 0;
+  if (first) drawStage(false);
+  await Promise.all(
+    games.map(async (game) => {
+      answered.push({ game, trophies: await gameTrophies(game.title_id).catch(() => null) });
+      if (!first || drawing || ask !== asked) return;
+      drawing = window.setTimeout(() => {
+        drawing = 0;
+        if (ask !== asked) return;
+        take();
+        drawRail();
+        drawStage(false);
+      }, DRAW_EVERY);
+    })
   );
+  clearTimeout(drawing);
   if (ask !== asked) return;
+  // In the library's order, not the one they answered in, so the same
+  // answers are known for the same.
+  answered.sort((a, b) => games.indexOf(a.game) - games.indexOf(b.game));
   const before = JSON.stringify([rows, open]);
-  rows = found.filter(({ trophies }) => !trophies || hasTrophies(trophies));
+  take();
   // A game's page can ask for its trophies before they are read, so only
   // here is it known that a game has none.
   if (!rows.some(({ game }) => game.title_id === open)) open = null;
-  const first = !read;
   read = true;
   if (!first && JSON.stringify([rows, open]) === before) return;
   drawRail();
-  drawStage(first);
+  drawStage(false);
 }
 
 /// Hides the hidden trophies pressed again.
@@ -308,6 +344,7 @@ const stopInRail = roving(list);
 head.append(
   searchField("Search trophies", (text) => {
     query = text;
+    foundShown = FOUND_AT_ONCE;
     drawRail();
     drawStage();
   }),

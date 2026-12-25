@@ -14,14 +14,15 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_LMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsHungAppWindow,
     IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
-    GWLP_HWNDPARENT, GWL_STYLE, GW_OWNER, SHOW_WINDOW_CMD, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNA, WS_CAPTION, WS_POPUP, WS_SYSMENU,
+    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, SHOW_WINDOW_CMD, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNA, WS_CAPTION, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU,
     WS_THICKFRAME, WS_VISIBLE,
 };
 
@@ -109,21 +110,30 @@ pub fn exists(game: isize) -> bool {
     unsafe { IsWindow(Some(HWND(game as *mut _))) }.as_bool()
 }
 
-/// Asks whether F11 went down since the last time we asked, which is the low
-/// bit of GetAsyncKeyState.
-///
-/// The obvious reading, "is the key down right now", does not work here. We
-/// look every 400ms and a tap lasts around a hundred, so most presses fall
-/// between two looks and are never seen. That is not a rare miss: it means the
-/// only way out of a picture covering the screen is to hold the key down and
-/// hope, which is exactly how it behaved. The low bit is remembered by Windows
-/// until read, so a tap between polls still counts.
-///
-/// The bit is per-process and nothing else here reads this key, so one press
-/// gives exactly one event.
-pub fn fullscreen_key_pressed() -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F11};
-    unsafe { GetAsyncKeyState(VK_F11.0 as i32) as u16 & 0x0001 != 0 }
+/// Puts one of Omoio's windows right behind `front`, another program's, where
+/// it stays the size it is. On the window's own thread.
+pub fn put_behind(window: isize, front: isize) {
+    let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let _ = unsafe { SetWindowPos(HWND(window as *mut _), Some(HWND(front as *mut _)), 0, 0, 0, 0, how) };
+}
+
+/// Whether a menu above everything over the `game` covers `front`, another
+/// program's window, and so has to go behind it.
+pub fn can_be_covered(front: isize, game: Option<isize>) -> bool {
+    let window = HWND(front as *mut _);
+    let screen = |window: HWND| unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
+    let topmost = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0;
+    let same_screen = game.is_none_or(|game| screen(HWND(game as *mut _)) == screen(window));
+    covered(topmost, &crate::backends::qt::class(window), same_screen)
+}
+
+/// `can_be_covered` by what the window is. One above everything, such as the
+/// taskbar, the Start menu or the list Alt and Tab show, comes over the menu
+/// by itself, and a window placed behind it is put above everything again.
+/// Behind the desktop is behind the game as well: the menu would be gone from
+/// sight with the game still deaf.
+fn covered(topmost: bool, class: &str, same_screen: bool) -> bool {
+    !topmost && same_screen && !["Progman", "WorkerW"].contains(&class)
 }
 
 /// Whether the game or Omoio is the window being used.
@@ -326,6 +336,14 @@ pub fn place(game: isize, x: i32, y: i32, width: i32, height: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_ordinary_window_over_the_game_can_be_covered() {
+        assert!(covered(false, "Chrome_WidgetWin_1", true));
+        assert!(!covered(true, "Shell_TrayWnd", true), "above everything already");
+        assert!(!covered(false, "Chrome_WidgetWin_1", false), "on the other screen");
+        assert!(!covered(false, "Progman", true) && !covered(false, "WorkerW", true), "the desktop");
+    }
 
     #[test]
     fn alt_is_pressed_at_most_six_times_in_ten_seconds() {

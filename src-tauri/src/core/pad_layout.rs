@@ -358,6 +358,29 @@ pub fn give_lone_pad(players: &mut [Player], connected: &[Pad]) -> bool {
     true
 }
 
+/// The players with player 1 on a pad that is plugged in. With theirs not
+/// among `connected`, the first of the others on one of the pads `offered`
+/// gives it to them and takes theirs. For one start only: the layout as it is
+/// kept stays, so everyone is back in their place once their pads are on.
+pub fn player_one_first(players: &[Player], connected: &[Pad], offered: &[Pad]) -> Vec<Player> {
+    let mut players = players.to_vec();
+    let on = |player: &Player, pads: &[Pad]| pads.iter().any(|pad| pad.device == player.pad.device);
+    let waiting = players.first().filter(|first| first.pad.waits_to_be_plugged_in() && !on(first, connected)).cloned();
+    let Some(first) = waiting else {
+        return players;
+    };
+    if let Some(pad) = players.iter().find(|player| on(player, offered)).map(|player| player.pad.clone()) {
+        give(&mut players, 0, Player { pad, ..first });
+    }
+    players
+}
+
+/// The players' pads that are XInput slots, which an emulator is told of
+/// whether or not a pad is in them yet.
+pub fn xinput_pads(players: &[Player]) -> Vec<Pad> {
+    players.iter().filter(|player| player.pad.handler == "XInput").map(|player| player.pad.clone()).collect()
+}
+
 /// Gives player `at` this pad and layout. A pad another player had is swapped
 /// over, so no pad ever drives two players, and the keyboard counts as one
 /// pad. Any number of players can have no controller (`Pad::none`), so that

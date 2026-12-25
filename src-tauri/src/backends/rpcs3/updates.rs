@@ -17,6 +17,7 @@
 //!   the transport. Every one carries a SHA-1 in the manifest, and a download
 //!   that does not match it is thrown away.
 
+use crate::backends::Temporary;
 use crate::core::library::Game;
 use crate::core::sfo::{Category, Sfo};
 use serde::{Deserialize, Serialize};
@@ -270,6 +271,19 @@ pub fn chain(updates: &[Update], installed: &str, target: &str) -> Vec<Update> {
     steps
 }
 
+/// `chain`, or why there is nothing to install. An official update names the
+/// version it goes on top of, or for a first one takes only an installed
+/// version that isn't newer, so RPCS3 refuses every older one
+/// (Crypto/unpkg.cpp, `package_reader::check_target_app_version`, read
+/// 24 December 2026).
+pub fn steps(updates: &[Update], installed: &str, target: &str) -> Result<Vec<Update>, String> {
+    let steps = chain(updates, installed, target);
+    if steps.is_empty() {
+        return Err(format!("RPCS3 can't go from version {installed} to {target}. It only installs updates newer than the one a game has."));
+    }
+    Ok(steps)
+}
+
 /// The version of a game RPCS3 runs, read from its files now, so the
 /// patches, the fixes and the Updates page follow an update however it went
 /// in: through Omoio, through RPCS3's own window or copied in by hand. A run
@@ -368,21 +382,27 @@ fn downloads_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(super::install_dir(app)?.join("omoio-updates"))
 }
 
-/// Downloads one update and hands it to RPCS3 to install.
+/// Takes away packages a closed Omoio left. Only while no other is being
+/// downloaded.
+pub fn clear_downloads(app: &AppHandle) {
+    let left = downloads_dir(app).ok().and_then(|dir| std::fs::read_dir(dir).ok());
+    for path in left.into_iter().flatten().flatten().map(|entry| entry.path()) {
+        if path.extension().is_some_and(|extension| extension == "pkg") {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Downloads one update for RPCS3 to install.
 ///
 /// The file is checked against the checksum Sony published before RPCS3 is
-/// allowed near it, and thrown away afterwards either way.
-pub async fn install(
+/// allowed near it, and goes when it is let go of.
+pub async fn download(
     app: &AppHandle,
     update: &Update,
     cancel: &AtomicBool,
-    mut progress: impl FnMut(u64, u64),
-) -> Result<(), String> {
-    use crate::net::{answer, or_cancelled, stopped};
-    use futures_util::StreamExt;
-    use sha1::{Digest, Sha1};
-    use tokio::io::AsyncWriteExt;
-
+    progress: impl FnMut(u64, u64),
+) -> Result<Temporary, String> {
     let dir = downloads_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file_name = update
@@ -391,13 +411,25 @@ pub async fn install(
         .next()
         .filter(|name| name.ends_with(".pkg") && from_sony(&update.url))
         .ok_or("That update's address doesn't look right.")?;
-    let path = dir.join(file_name);
+    fetch(update, Temporary(dir.join(file_name)), cancel, progress).await
+}
+
+async fn fetch(
+    update: &Update,
+    package: Temporary,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<Temporary, String> {
+    use crate::net::{answer, or_cancelled, stopped};
+    use futures_util::StreamExt;
+    use sha1::{Digest, Sha1};
+    use tokio::io::AsyncWriteExt;
 
     let request = crate::net::client().get(&update.url).header("User-Agent", super::USER_AGENT);
     let response = or_cancelled(cancel, answer("Sony's server", "the update", request)).await.ok_or("cancelled")??;
 
     let total = response.content_length().unwrap_or(update.size);
-    let mut file = tokio::fs::File::create(&path).await.map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::create(&package.0).await.map_err(|e| e.to_string())?;
     let mut hasher = Sha1::new();
     // The published checksum covers everything but the package's own trailing
     // footer, so the last FOOTER bytes are held back and never hashed. Checked
@@ -409,8 +441,6 @@ pub async fn install(
 
     loop {
         let Some(next) = or_cancelled(cancel, stream.next()).await else {
-            drop(file);
-            let _ = std::fs::remove_file(&path);
             return Err("cancelled".into());
         };
         let Some(chunk) = next else {
@@ -434,13 +464,9 @@ pub async fn install(
 
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if !got.eq_ignore_ascii_case(&update.sha1) {
-        let _ = std::fs::remove_file(&path);
         return Err("The update didn't arrive intact. Try again.".into());
     }
-
-    let outcome = super::launch::install_package(app, &path);
-    let _ = std::fs::remove_file(&path);
-    outcome
+    Ok(package)
 }
 
 #[cfg(test)]
@@ -487,6 +513,37 @@ mod tests {
     }
 
     #[test]
+    fn a_package_is_there_only_while_it_is_whole_and_wanted() {
+        // The published checksum of "hello" and the footer it leaves out.
+        const WHOLE: &str = "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d";
+        let package = std::env::temp_dir().join(format!("omoio-update-{}.pkg", std::process::id()));
+        let get = |promised: usize, sha1: &str| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut update = published(&["01.01"]).remove(0);
+            update.url = format!("http://{}/a.pkg", listener.local_addr().unwrap());
+            update.sha1 = sha1.to_string();
+            std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 1024]);
+                let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {promised}\r\n\r\nhello").as_bytes());
+                let _ = stream.write_all(&[0; FOOTER]);
+            });
+            let go_on = AtomicBool::new(false);
+            tauri::async_runtime::block_on(fetch(&update, Temporary(package.clone()), &go_on, |_, _| {}))
+        };
+        // Broken off part way, and damaged.
+        for broken in [get(1000, WHOLE), get(5 + FOOTER, "00")] {
+            assert!(broken.is_err());
+            assert!(!package.exists());
+        }
+        let whole = get(5 + FOOTER, WHOLE).unwrap();
+        assert!(package.exists());
+        drop(whole);
+        assert!(!package.exists());
+    }
+
+    #[test]
     fn every_update_up_to_the_one_chosen_is_installed_oldest_first() {
         let all = published(&["01.01", "01.02", "01.09", "01.10", "01.26"]);
         assert_eq!(
@@ -501,7 +558,8 @@ mod tests {
         let all = published(&["01.01", "01.02", "01.09", "01.10"]);
         assert_eq!(versions(&chain(&all, "01.02", "01.10")), ["01.09", "01.10"]);
         assert!(chain(&all, "01.10", "01.10").is_empty());
-        assert!(chain(&all, "01.10", "01.02").is_empty(), "going back is not a chain");
+        assert!(steps(&all, "01.10", "01.02").is_err(), "RPCS3 refuses to go back");
+        assert_eq!(versions(&steps(&all, "01.02", "01.09").unwrap()), ["01.09"]);
     }
 
     /// A PARAM.SFO with these keys as null-terminated text, as real ones

@@ -56,9 +56,16 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
   name.textContent = name.title = playing.title;
 
   const time = bar.querySelector<HTMLElement>(".playing-time")!;
-  const started = Date.now();
+  // Added up look by look, so a PC put to sleep over the game doesn't count
+  // the night. A window out of sight may be let look only once a minute.
+  const ASLEEP = 120_000;
+  let played = 0;
+  let looked = Date.now();
   const showTime = () => {
-    time.textContent = playedFor(Date.now() - started);
+    const since = Date.now() - looked;
+    looked += since;
+    if (since > 0 && since < ASLEEP) played += since;
+    time.textContent = playedFor(played);
   };
   showTime();
   const ticking = window.setInterval(() => {

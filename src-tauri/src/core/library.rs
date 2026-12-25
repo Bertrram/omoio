@@ -2,6 +2,7 @@
 //! they already live rather than copied, so a dump on an external drive is
 //! normal and an entry whose path is missing is expected, not an error.
 
+use crate::core::catalogue::{fold, without_region_notes};
 use crate::core::console::Console;
 use crate::core::files::replace;
 use serde::{Deserialize, Serialize};
@@ -159,12 +160,52 @@ impl Library {
         &self.games
     }
 
+    /// The game with this id. A list that couldn't be opened says so, rather
+    /// than that the game is gone from it.
+    pub fn find(&self, title_id: &str) -> Result<Game, String> {
+        self.games.iter().find(|game| game.title_id == title_id).cloned().ok_or_else(|| {
+            if self.unopened {
+                "Omoio couldn't open your game list. Another program may be using it. Try again in a moment."
+            } else {
+                "That game isn't in the library any more."
+            }
+            .to_string()
+        })
+    }
+
     /// Re-importing a game the user already has replaces the entry instead of
     /// adding a second copy of it.
     pub fn upsert(&mut self, game: Game) {
         match self.games.iter_mut().find(|g| g.title_id == game.title_id) {
             Some(existing) => *existing = game,
             None => self.games.push(game),
+        }
+    }
+
+    /// Whether any game was only noted from the catalogue (`is_set_up`).
+    pub fn has_notes(&self, console: Console) -> bool {
+        self.games.iter().any(|note| note.console == console && !note.is_set_up())
+    }
+
+    /// Takes out what was noted from the catalogue for a game whose files are
+    /// here now under another id: a note goes by one region's release, and the
+    /// player's copy may be another's. `listed` is the name the catalogue has
+    /// for the copy's own id, which the note has too when they are one game
+    /// there. Never an entry with files behind it.
+    pub fn drop_notes_of(&mut self, game: &Game, listed: Option<&str>) {
+        let folded = |name: &str| fold(&without_region_notes(name));
+        let names = [Some(folded(&game.title)), listed.map(folded)];
+        let is_note = |had: &Game| {
+            let name = folded(&had.title);
+            !had.is_set_up()
+                && had.console == game.console
+                && had.title_id != game.title_id
+                && !name.is_empty()
+                && names.iter().flatten().any(|known| *known == name)
+        };
+        let gone: Vec<String> = self.games.iter().filter(|had| is_note(had)).map(|had| had.title_id.clone()).collect();
+        for title_id in gone {
+            self.remove(&title_id);
         }
     }
 
@@ -278,8 +319,8 @@ fn parse(bytes: &[u8]) -> Option<Library> {
             // One kept with an id no game has, from before that was checked
             // on import, isn't shown and stays in the file.
             Ok(mut game) if is_plain_id(&game.title_id) => {
-                // A Wii U Skylanders game imported under a name that doesn't
-                // say so, before Omoio knew it by its title id, takes its
+                // A Skylanders game imported under a name that doesn't say
+                // so, before Omoio knew it by its title id, takes its
                 // English name, so it gets its portal without being imported
                 // again (`figures::english_name`).
                 if let Some(name) = crate::core::figures::english_name(game.console, &game.title_id, &game.title) {
@@ -414,6 +455,28 @@ mod tests {
 
     fn temp_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("omoio-lib-{}-{name}.json", std::process::id()))
+    }
+
+    #[test]
+    fn a_note_from_the_catalogue_makes_way_for_another_regions_copy() {
+        let note = |id: &str, title: &str| Game::not_set_up(Console::Ps3, id.to_string(), title.to_string());
+        let mut library = Library::default();
+        for noted in [
+            note("BLES01689", "Skylanders Giants"),
+            note("BLES00001", "Listed name"),
+            note("BLES00002", "Skylanders Giants 2"),
+            note("BLES00003", "Skylanders Giants Demo"),
+            Game { console: Console::WiiU, ..note("0005000010110E00", "Skylanders Giants") },
+            game("BLUS00004", "Skylanders Giants"),
+        ] {
+            library.upsert(noted);
+        }
+        let came = game("BLUS30968", "Skylanders Giants\u{2122} (USA)");
+        library.upsert(came.clone());
+        library.drop_notes_of(&came, Some("LISTED NAME"));
+        let left: Vec<&str> = library.games().iter().map(|game| game.title_id.as_str()).collect();
+        assert_eq!(left, ["BLES00002", "BLES00003", "0005000010110E00", "BLUS00004", "BLUS30968"]);
+        assert!(library.has_notes(Console::Ps3) && !library.has_notes(Console::Wii));
     }
 
     #[test]
@@ -732,6 +795,8 @@ mod tests {
 
         let (mut library, kept) = Library::load_keeping(&path);
         assert_eq!(kept, Some(Kept::Unopened));
+        assert!(library.find("BCES00141").unwrap_err().contains("couldn't open your game list"));
+        assert!(Library::default().find("BCES00141").unwrap_err().contains("isn't in the library"));
         library.upsert(game("BCES00141", "LittleBigPlanet"));
         assert!(library.save(&path).is_err());
         let edited = Library::edit(&path, |library| {
