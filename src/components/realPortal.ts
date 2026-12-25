@@ -136,7 +136,7 @@ function renderCard(say: (words: string) => void): HTMLElement {
     box.hidden = !open || !!playing || bigPicture;
     if (box.hidden || !now) return;
     const asks = now.can === "get-ready";
-    heading.textContent = asks ? "Omoio found your Portal of Power" : `Your portal: ${now.short.toLowerCase()}`;
+    heading.textContent = asks ? "Omoio found your Portal of Power" : now.state === "ready" ? "Your portal is ready" : now.short;
     words.textContent = portalWords();
     yes.textContent = DOES["get-ready"];
     yes.hidden = !asks;

@@ -482,15 +482,14 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
             "Needs getting ready",
             format!(
                 "Omoio can switch it to a driver that comes with Windows, so your games can use it. Windows asks for \
-                 permission first. Other programs may stop finding the portal until you put Windows' usual driver \
-                 back. {UNTRIED}"
+                 permission first. {UNTRIED}"
             ),
         ),
         State::Ready => (
             "Ready",
             format!(
-                "A game plays with it when Portal is set to My own portal in its settings. Keep to this USB port: in \
-                 another one it has to be made ready again. {UNTRIED}"
+                "A game plays with it when Portal is set to My own portal in its settings. In another USB port it has \
+                 to be made ready again. If another program can't find the portal, put Windows' driver back. {UNTRIED}"
             ),
         ),
         State::Replug => (
