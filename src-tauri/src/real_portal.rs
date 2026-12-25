@@ -66,8 +66,6 @@ const USUAL_INF: &str = "input.inf";
 /// the screen is translated, so this is what it is found by.
 const ANY_DEVICE: &str = r"USB\MS_COMP_WINUSB";
 
-const UNTRIED: &str = "This hasn't been tried with a real portal yet.";
-
 /// The two things the copy with permission can be asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum To {
@@ -675,19 +673,17 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
         ),
         State::NeedsGettingReady => (
             "Needs getting ready",
-            format!(
-                "Omoio can switch it to a driver that comes with Windows, so your games can use it. Only the driver \
+            "Omoio can switch it to a driver that comes with Windows, so your games can use it. Only the driver \
                  on this PC changes. The portal itself doesn't, so it goes on working on your console. Other programs \
                  on this PC may not find it until you put Windows' driver back. Windows asks for permission first, and \
-                 says the publisher is unknown, because Omoio isn't code signed yet. {UNTRIED}"
-            ),
+                 says the publisher is unknown, because Omoio isn't code signed yet."
+                .to_string(),
         ),
         State::Ready => (
             "Ready",
-            format!(
-                "Choose My own portal under Portal in the settings of each game you want to play with it. Unplug it to \
-                 use Omoio's portal menu. {UNTRIED}"
-            ),
+            "Choose My own portal under Portal in the settings of each game you want to play with it. Unplug it to \
+                 use Omoio's portal menu."
+                .to_string(),
         ),
         State::NotAllReady => (
             "More than one portal is plugged in",
@@ -1140,8 +1136,6 @@ mod tests {
                 assert!(!words.contains("Zadig") && !words.contains("WinUSB"), "{words}");
             }
         }
-        // Until someone has tried it.
-        assert!(told((NeedsGettingReady, None)).text.contains(UNTRIED) && told((Ready, None)).text.contains(UNTRIED));
         // Before the yes: what Windows will ask, and what it costs.
         let asks = told((NeedsGettingReady, Some(Can::GetReady))).text;
         for words in ["Windows asks for permission", "publisher is unknown", "Other programs on this PC may not find it"] {

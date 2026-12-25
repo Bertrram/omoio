@@ -86,7 +86,7 @@ fn option(console: Console, title: &str) -> Setting {
         hint: format!(
             "Left on default, it is Omoio's, which the portal menu fills. Your own has to be a portal for \
              PlayStation, Wii or Wii U, made ready below and plugged in before the game starts. An Xbox portal won't \
-             work.{takes}{which} This hasn't been tried with a real portal yet."
+             work.{takes}{which}"
         ),
         kind: "choice".to_string(),
         choices: &CHOICES,
@@ -321,7 +321,6 @@ mod tests {
         for console in [Console::Ps3, Console::WiiU, Console::Wii] {
             let hint = option(console, "Skylanders: Trap Team").hint;
             assert!(!hint.contains("Zadig") && !hint.contains("driver") && !hint.contains("  "), "{hint}");
-            assert!(hint.contains("hasn't been tried with a real portal yet"));
         }
     }
 

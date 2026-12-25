@@ -267,7 +267,7 @@ function card(): Card | null {
       t("Do you want to use it in your Skylanders games on this PC?"),
       t("Only this PC's driver for it changes, so it goes on working on your console."),
       t("Other programs on this PC may not find it until you switch back in Settings, under Controllers."),
-      `${permission} ${t("This hasn't been tried with a real portal yet.")}`,
+      permission,
     ];
     const notNow = () => {
       sessionStorage.setItem(NOT_NOW, "yes");
