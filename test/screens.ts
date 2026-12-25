@@ -914,7 +914,7 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
       await until(() => on.includes(name) && notice().includes(`${name} is on the portal`), `${name} on the portal`);
       await until(() => !notice().includes("Putting"), "the end of it");
       await new Promise((done) => setTimeout(done, 50));
-      const told = notice().includes("When the game shows Join Game");
+      const told = notice().includes("when the game shows Join Game");
       check(told === (console === "wiiu" && name === "Wildfire"), `${console}, ${name}: ${notice()}`);
     }
   }

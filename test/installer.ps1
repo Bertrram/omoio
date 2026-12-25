@@ -8,8 +8,13 @@ New-Item -ItemType Directory -Force $temp | Out-Null
 $new = Join-Path $temp "new.bin"
 [IO.File]::WriteAllBytes($new, [byte[]]::new(2MB))
 $setup = Join-Path $temp "setup.exe"
-$makensis = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $makensis) { throw "NSIS isn't on this machine." }
+# The NSIS that Tauri builds the installer with, and its fingerprint (mod.rs of
+# its bundler, tauri-cli-v2.11.4).
+$zip = Join-Path $temp "nsis.zip"
+Invoke-WebRequest "https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.11/nsis-3.11.zip" -OutFile $zip
+if ((Get-FileHash $zip -Algorithm SHA1).Hash -ne "EF7FF767E5CBD9EDD22ADD3A32C9B8F4500BB10D") { throw "That isn't the NSIS Tauri uses." }
+Expand-Archive $zip $temp -Force
+$makensis = Join-Path $temp "nsis-3.11\makensis.exe"
 & $makensis /V2 /WX "/DOUT=$setup" "/DNEW=$new" (Join-Path $PSScriptRoot "installer.nsi")
 if ($LASTEXITCODE) { throw "It didn't build." }
 
