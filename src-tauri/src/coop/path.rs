@@ -110,6 +110,15 @@ const WAITING: usize = 32;
 
 const GOODBYES: u8 = 4;
 
+/// How often a session at rest is said to be so, or asked back into. It goes
+/// on for as long as it is, so none of them has to arrive.
+const CALL_EVERY: Duration = Duration::from_millis(300);
+
+/// A way that has been gone this long is looked for less often. A friend may
+/// be away all evening, and somebody else may have their address by then.
+const LONG_GONE: Duration = Duration::from_secs(360);
+const ASK_SELDOM: Duration = Duration::from_secs(5);
+
 /// Where this PC can be reached.
 pub struct Found {
     /// Empty when nothing told this PC its outside address.
@@ -178,6 +187,9 @@ struct Now {
     chosen_at: Option<Instant>,
     looked_at: Instant,
     ours: Option<Ours>,
+    /// What is said over and over while nobody plays.
+    call: Option<What>,
+    called_at: Option<Instant>,
     epoch: Option<(u16, Instant)>,
     reported_at: Instant,
     /// The bytes that came since then.
@@ -258,6 +270,8 @@ impl Path {
             chosen_at: None,
             looked_at: began,
             ours: None,
+            call: None,
+            called_at: None,
             epoch: None,
             reported_at: began,
             came: 0,
@@ -394,6 +408,17 @@ impl Path {
         }
     }
 
+    /// Says `what` to the other side, `Rests` or `Again`, until told something
+    /// else. The name and password of the last connection are said no more.
+    pub fn call(&self, what: Option<What>) {
+        let mut now = self.shared.now();
+        now.call = what;
+        now.called_at = None;
+        if what.is_some() {
+            now.ours = None;
+        }
+    }
+
     /// Tells the other side this one is leaving, and takes and sends nothing
     /// else from here on. Dropping the path right after still says it.
     pub fn bye(&self) {
@@ -514,6 +539,9 @@ impl Shared {
                 self.say(Heard::Bye);
             }
             Body::Probe { what: What::Answer, echo, .. } => self.hear_answer(&mut now, from, echo),
+            Body::Probe { what: What::Rests, .. } if now.route == Some(from) => self.say(Heard::Rests),
+            Body::Probe { what: What::Again, .. } if now.route == Some(from) && side == Side::Host => self.say(Heard::Again),
+            Body::Probe { what: What::Rests | What::Again, .. } => {}
             Body::Probe { what, sent, echo } => {
                 // Whatever address it came from is one the other PC is at,
                 // though no code named it: a router may have picked it.
@@ -668,7 +696,11 @@ impl Shared {
                 now.looked_at = Instant::now();
                 now.networks = self.wire.networks();
             }
-            let every = if now.route.is_none() && now.reached_at.elapsed() < FAST_FOR { ASK_FAST } else { ASK_SLOW };
+            let every = match now.route {
+                None if now.reached_at.elapsed() < FAST_FOR => ASK_FAST,
+                Some(_) if now.seen_at.elapsed() >= LONG_GONE => ASK_SELDOM,
+                _ => ASK_SLOW,
+            };
             if due(now.asked_at, every) {
                 now.asked_at = Some(Instant::now());
                 let all: Vec<_> = now.known.iter().map(|known| known.at).collect();
@@ -694,6 +726,10 @@ impl Shared {
                 }
             }
             _ => {}
+        }
+        if let Some(what) = now.call.filter(|_| now.up && due(now.called_at, CALL_EVERY)) {
+            now.called_at = Some(Instant::now());
+            self.probe(now, what, route, 0, 0);
         }
         let Some(ours) = &mut now.ours else { return };
         let every = if ours.since.elapsed() < FAST_FOR { SETUP_EVERY } else { SETUP_LATER };
@@ -1192,6 +1228,8 @@ mod tests {
             Body::Setup { epoch: 9, ufrag: "evil".into(), pass: "abcdefghijklmnopqrstuvwx".into() },
             Body::Probe { what: What::Bye, sent: 0, echo: 0 },
             Body::Probe { what: What::Ask, sent: 0, echo: 0 },
+            Body::Probe { what: What::Rests, sent: 0, echo: 0 },
+            Body::Probe { what: What::Again, sent: 0, echo: 0 },
             Body::Report { received: 0, mended: 0, lost: 9, delay_us: 0, kbps: 0 },
         ].into_iter().enumerate() {
             all.push(packet::write(&Signed { side: Side::Friend, counter: u64::MAX - 9 + at as u64, body }, &[8; 32]));
@@ -1208,6 +1246,7 @@ mod tests {
             Heard::Packet(_) => Some("a packet"),
             Heard::Setup { .. } => Some("a set-up"),
             Heard::Bye => Some("a goodbye"),
+            Heard::Rests | Heard::Again => Some("a session at rest"),
             Heard::Down => Some("the way gone"),
             Heard::Up { .. } | Heard::Line(_) => None,
         });
@@ -1504,6 +1543,38 @@ mod tests {
         }
         two.world.change(|way| way.cut = false);
         assert!(up(&two.host.2, Duration::from_secs(1)) && up(&two.friend.2, Duration::from_secs(1)));
+    }
+
+    /// The same friend finds the way again with the same key, and is heard to
+    /// ask. The question sent again by someone else, or made with another key,
+    /// is nothing.
+    #[test]
+    fn only_the_same_friend_can_ask_back_into_a_session_at_rest() {
+        let two = two(port_only(false), port_only(false));
+        two.join();
+        let asks = |heard: &Hears, within| next(heard, within, |heard| matches!(heard, Heard::Again).then_some(())).is_some();
+        two.host.0.call(Some(What::Rests));
+        two.friend.0.call(Some(What::Rests));
+        for (_, _, heard) in [&two.host, &two.friend] {
+            assert!(next(heard, TWO_SECONDS, |heard| matches!(heard, Heard::Rests).then_some(())).is_some());
+        }
+        two.world.left();
+        two.friend.0.call(Some(What::Again));
+        assert!(asks(&two.host.2, TWO_SECONDS));
+        two.friend.0.call(None);
+        std::thread::sleep(Duration::from_millis(100));
+        while two.host.2.try_recv().is_ok() {}
+        let friend = two.friend.1.at[0];
+        let again: Vec<_> = two.world.left().into_iter().filter(|one| {
+            one.pc == 1 && packet::read(&one.packet, &KEY, Side::Friend).is_some_and(|read| matches!(read.body, Body::Probe { what: What::Again, .. }))
+        }).collect();
+        assert!(!again.is_empty());
+        let guess = packet::write(&Signed { side: Side::Friend, counter: u64::MAX, body: Body::Probe { what: What::Again, sent: 0, echo: 0 } }, &[8; 32]);
+        for from in [friend, VICTIM.parse().unwrap()] {
+            again.iter().for_each(|one| two.world.slip_in(0, from, &one.packet));
+            two.world.slip_in(0, from, &guess);
+        }
+        assert!(!asks(&two.host.2, Duration::from_millis(500)));
     }
 
     #[test]

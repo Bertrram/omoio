@@ -1,5 +1,6 @@
 import type { FromHost, Phase, Turn, Way, Why } from "./types";
 import { t } from "../language";
+import { clock } from "./words";
 
 /// What the friend's window knows of the game on the host's PC, and every
 /// sentence it says about it. Nothing in here touches the page.
@@ -25,6 +26,8 @@ export interface Visit {
   front: boolean;
   pad: boolean;
   ended: Ended | null;
+  /// The player can leave and come back without a new code.
+  keeps: boolean;
 }
 
 export const start: Visit = {
@@ -40,6 +43,7 @@ export const start: Visit = {
   front: true,
   pad: true,
   ended: null,
+  keeps: false,
 };
 
 /// The visit after the host has said `word`. What isn't for this window
@@ -82,7 +86,7 @@ export interface Over {
 
 export function over(visit: Visit): Over | null {
   if (visit.ended) return { title: endedWords(visit.ended, visit.host), button: t("Close") };
-  if (visit.back !== null) return { title: t("Lost the connection. Trying again, {back} s", { back: visit.back }), button: t("Leave") };
+  if (visit.back !== null) return { title: visit.back > 60 ? t("Lost the connection. Trying again, {time}", { time: clock(visit.back) }) : t("Lost the connection. Trying again, {back} s", { back: visit.back }), button: t("Leave") };
   if (!visit.met) return { title: t("Connecting") };
   const host = visit.host ?? t("Your friend");
   if (visit.phase === "ending") return { title: t("{host} is stopping the game", { host }) };
@@ -142,6 +146,14 @@ export const SLOW = 100;
 export function delayWords(ms: number | null): string {
   if (ms === null) return "";
   return ms > SLOW ? t("Slow, {ms} ms", { ms }) : `${ms} ms`;
+}
+
+/// Under the question whether to leave.
+export function leaveWords({ host, keeps, phase }: Visit): string {
+  // Before the game there is nothing to come back into yet.
+  if (phase === "waiting") return t("You need a new code to come back.");
+  const goesOn = host ? t("{host} plays on.", { host }) : t("Your friend plays on.");
+  return `${goesOn} ${keeps ? t("You can ask to join again while the game runs.") : t("You need a new code to come back.")}`;
 }
 
 export type Pick = "back" | "own" | "duel" | "ask" | "give" | "leave" | "stay";

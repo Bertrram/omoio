@@ -77,6 +77,9 @@ impl Parts for Fake {
     fn show(&mut self, state: &CoopState) {
         self.0.lock().unwrap().states.push(state.clone());
     }
+    fn rest(&mut self) {
+        self.did("rest");
+    }
     fn end(&mut self, said: bool) {
         self.did(if said { "end after a word" } else { "end" });
     }
@@ -254,7 +257,8 @@ fn a_short_code_goes_from_the_code_to_the_friend_being_ready() {
     let said = one.said();
     assert!(matches!(&said[0], FromHost::Welcome { name, title, .. } if name == "Bertram" && title == "One game"));
     assert!(matches!(said[1], FromHost::Plays { way: Way::Two, figures: false }));
-    assert!(matches!(said[2], FromHost::Phase { now: Phase::Waiting }) && said.len() == 3);
+    assert!(matches!(said[2], FromHost::Keeps {}));
+    assert!(matches!(said[3], FromHost::Phase { now: Phase::Waiting }) && said.len() == 4);
 }
 
 #[test]
@@ -973,4 +977,165 @@ fn a_duel_goes_on_after_a_lost_line_and_isnt_there_where_it_isnt_offered() {
     one.said();
     one.says(FromFriend::Duel { b: words::Bytes(Box::new([1; 256])) });
     assert!(one.did().is_empty() && one.said().is_empty() && one.state().duel.is_none());
+}
+
+/// `way` with a friend in the game whose Omoio can hold a session at rest.
+fn keeping(way: Way) -> Try {
+    let mut one = Try::playing(way);
+    one.says(FromFriend::Keeps {});
+    one.did();
+    one.said();
+    one
+}
+
+fn rested() -> Try {
+    let mut one = keeping(Way::Two);
+    one.tell(Told::Heard(Heard::Rests));
+    assert!(one.state().step == Step::Away);
+    one.did();
+    one
+}
+
+#[test]
+fn a_lost_friend_is_waited_for_five_minutes_and_then_the_place_is_kept() {
+    let mut one = keeping(Way::Turns);
+    one.passes();
+    one.tell(Told::Heard(Heard::Down));
+    assert_eq!(one.state().seconds_left, Some(300));
+    one.wait(299_000);
+    assert!(one.state().step == Step::Waiting);
+    // Back in time, nobody is asked.
+    one.tell(Told::Heard(Heard::Up { rtt_us: 1 }));
+    one.greets();
+    assert!(one.state().step == Step::Playing);
+    assert_eq!(one.did(), ["connect 2"]);
+
+    one.tell(Told::Heard(Heard::Down));
+    one.wait(300_000);
+    assert!(one.state().step == Step::Away && !one.is_over());
+    assert_eq!(one.problem(), ("Mia is gone. The game goes on.".into(), Vec::new()));
+    assert_eq!(one.did(), ["rest"]);
+    assert_eq!(one.turns.lock().unwrap().now(), Turn::Host);
+    assert!(!one.presses(50));
+}
+
+/// S1: whoever comes back after that comes in only on the host's yes.
+#[test]
+fn nobody_comes_back_into_a_session_at_rest_without_the_hosts_yes() {
+    let mut one = rested();
+    assert_eq!(one.problem().0, "Mia left. The game goes on.");
+    one.tell(Told::LetIn);
+    one.tell(Told::Heard(Heard::Down));
+    one.tell(Told::Heard(Heard::Up { rtt_us: 1 }));
+    one.tell(Told::Heard(Heard::Setup { epoch: 1, ufrag: "u".into(), pass: "p".into() }));
+    one.tell(Told::Said(1, Said::Ctl(r#"{"t":"hello","v":1,"name":"Mia"}"#.into())));
+    assert!(one.state().step == Step::Away && one.did().is_empty() && one.said().is_empty(), "nothing goes out by itself");
+    one.tell(Told::Heard(Heard::Again));
+    one.wait(60_000);
+    assert!(one.state().step == Step::Asked && one.state().name.as_deref() == Some("Mia"));
+    assert!(one.did().is_empty() && !one.presses(60));
+
+    one.tell(Told::LetIn);
+    one.tell(Told::LetIn);
+    assert_eq!(one.did(), ["connect 2"], "once");
+    assert!(one.state().step == Step::Connecting);
+    // Still on its way from before the yes.
+    one.tell(Told::Heard(Heard::Again));
+    assert!(one.state().step == Step::Connecting);
+    one.greets();
+    assert!(one.state().step == Step::Playing && one.state().problem.is_none());
+    assert_eq!(one.did(), ["capture 9 of 7"]);
+    // What was held all along is let go first, as after a menu.
+    one.pad.hear(&pad::write(&PadState::rest(), false, 70), one.now);
+    one.pad.state(one.now);
+    assert!(one.presses(71));
+}
+
+#[test]
+fn a_friend_who_stops_asking_or_is_turned_away_isnt_let_in() {
+    let mut one = rested();
+    one.tell(Told::Heard(Heard::Again));
+    one.tell(Told::Heard(Heard::Rests));
+    one.tell(Told::LetIn);
+    assert!(one.state().step == Step::Away && one.did().is_empty());
+    one.tell(Told::Heard(Heard::Again));
+    one.tell(Told::Heard(Heard::Down));
+    one.tell(Told::LetIn);
+    assert!(one.state().step == Step::Away && one.did().is_empty());
+
+    one.tell(Told::Heard(Heard::Up { rtt_us: 1 }));
+    one.tell(Told::Heard(Heard::Again));
+    one.tell(Told::DontLetIn);
+    assert!(one.is_over() && one.state() == CoopState::default());
+    assert_eq!(one.did(), ["end"], "and the way with its keys is closed");
+}
+
+/// S2: what the keys are good for ends with the game, the host's word or an
+/// hour without a line.
+#[test]
+fn a_session_at_rest_ends_with_the_game_or_the_host() {
+    for end in [Why::GameEnded, Why::Removed] {
+        let mut one = rested();
+        one.tell(Told::End(end, channel().0));
+        assert!(one.is_over() && one.did() == ["end"] && one.state() == CoopState::default());
+    }
+    let mut stopped = rested();
+    stopped.tell(Told::Game(Game::NotOn));
+    assert!(stopped.is_over());
+    let mut hour = rested();
+    hour.wait(10_000_000);
+    assert!(!hour.is_over(), "the line is there");
+    hour.tell(Told::Heard(Heard::Down));
+    hour.wait(3_600_000);
+    assert!(hour.is_over());
+}
+
+/// S3: an Omoio that has never said it can isn't held at rest.
+#[test]
+fn an_older_omoio_is_waited_for_a_minute_and_ends() {
+    let mut one = Try::playing(Way::Two);
+    one.tell(Told::Heard(Heard::Down));
+    assert_eq!(one.state().seconds_left, Some(60));
+    one.wait(60_000);
+    assert!(one.is_over());
+
+    let mut early = Try::ready(Way::Two);
+    early.says(FromFriend::Keeps {});
+    early.tell(Told::Heard(Heard::Down));
+    early.wait(60_000);
+    assert!(early.is_over(), "there is no game to come back into");
+}
+
+#[test]
+fn a_friend_who_was_let_in_and_doesnt_arrive_can_ask_again() {
+    let mut one = rested();
+    one.tell(Told::Heard(Heard::Again));
+    one.tell(Told::LetIn);
+    one.did();
+    one.wait(30_000);
+    assert!(one.state().step == Step::Away && one.did() == ["rest"]);
+    one.tell(Told::Heard(Heard::Again));
+    one.tell(Told::LetIn);
+    assert_eq!(one.did(), ["connect 3"]);
+}
+
+#[test]
+fn what_a_friend_brought_and_a_duel_go_as_the_session_rests() {
+    let mut one = keeping(Way::Two);
+    one.host.about.figures = true;
+    one.host.brought = true;
+    (one.host.lent, one.host.kept) = (true, true);
+    one.host.about.duels = Some(figures::Game::Giants);
+    let (answer, answered) = channel();
+    one.tell(Told::Duel(DuelPress::Start(crate::core::duel_draw::Format::TwoRandom), answer));
+    answered.recv().unwrap().unwrap();
+    assert!(one.state().duel.is_some());
+    one.host.lent = true;
+    one.did();
+    one.tell(Told::Heard(Heard::Rests));
+    let did = one.did();
+    assert_eq!(did, ["home, stopping false, hears false", "take back, over true", "rest"]);
+    assert!(one.state().duel.is_none() && one.host.duel.id().is_none());
+    one.wait(1_000);
+    assert!(one.did().is_empty(), "once");
 }

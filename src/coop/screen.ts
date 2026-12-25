@@ -236,9 +236,16 @@ function seatBody(): HTMLElement[] {
     line(plan.seat.plays_with),
     ...(plan.way === "two" && s.hasSecondPad() ? [line(w.SECOND_PAD)] : []),
     ...(plan.driver ? [line(w.DRIVER.heard)] : []),
+    ...(s.isAway() ? awayBody() : []),
     ...saidLine(),
-    actions(button(t("Invite a friend"), () => s.invite(), "solid", "user-round")),
+    actions(button(w.INVITE, () => s.invite(), "solid", "user-round")),
   ];
+}
+
+/// Who has gone from the running game.
+function awayBody(): HTMLElement[] {
+  const problem = s.problem();
+  return [...(problem ? [line(problem.text, "fr-lead")] : []), line(w.canAsk(s.session()))];
 }
 
 function nameBody(): HTMLElement[] {
@@ -440,7 +447,7 @@ function codeBody(): HTMLElement[] {
   ];
 }
 
-const FRIEND_AT: Record<s.FriendStep, number> = { code: 0, joining: 0, waiting: 1, connecting: 1, ready: 2, playing: 3, after: 3 };
+const FRIEND_AT: Record<s.FriendStep, number> = { away: 3, code: 0, joining: 0, waiting: 1, connecting: 1, ready: 2, playing: 3, after: 3 };
 
 function friendSteps(): HTMLElement[] {
   const now = s.session();
@@ -454,7 +461,17 @@ function friendSteps(): HTMLElement[] {
     done.append(actions(button(w.JOIN, s.closeVisit, "solid"), button(t("Close"), () => (s.closeVisit(), store.setView("library")))));
     return [done];
   }
-  const cancel = () => actions(button(t("Cancel"), () => s.cancel()));
+  if (step === "away") {
+    const out = node("div", "fr-after");
+    const [lead, about] = w.awayLines(now);
+    const problem = s.problem();
+    const again = button(w.JOIN_AGAIN, s.joinAgain, "solid");
+    again.dataset.first = "";
+    out.append(node("h2", "", lead), ...(problem ? [line(problem.text, "fr-said")] : []), line(about), ...saidLine(), ...waitsLine());
+    out.append(actions(again, button(w.OTHER_CODE, s.leave)));
+    return [out];
+  }
+  const cancel = () => actions(button(t("Cancel"), () => (s.isComingBack() ? s.notNow() : s.cancel())));
   const wait: HTMLElement[] = [];
   if (step === "waiting") wait.push(working(w.WAITING_IN), cancel());
   else if (now.code) {
@@ -629,9 +646,14 @@ store.subscribe((state) => {
   } else if (games && !right.contains(document.activeElement)) draw();
 });
 
+let wasLeft = false;
 s.follow(() => {
   // The game has the screen, and its page is what to come back to.
   if (store.get().view === "friend" && s.inGame() && store.get().playing) store.setView("library");
+  // The window with the game has gone, and this is the way back into it.
+  const left = s.isAway() && s.session().side === "friend";
+  if (left && !wasLeft && !store.get().playing && !store.get().bigPicture) store.setView("friend");
+  wasLeft = left;
   draw();
 });
 

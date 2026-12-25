@@ -5,7 +5,8 @@ import { keepFocus } from "./place";
 import { rawgCredit } from "./rawgCredit";
 import { moveWithArrows } from "./sidebar";
 import { openJoin } from "../coop/screen";
-import { JOIN } from "../coop/words";
+import { follow, isAway, session } from "../coop/session";
+import { JOIN, JOIN_AGAIN } from "../coop/words";
 import { byPlay, LIBRARY_SORTS, type LibrarySort } from "../playTime";
 import { store } from "../state";
 import { t } from "../language";
@@ -59,6 +60,12 @@ export function renderLibraryRail(): HTMLElement {
   moveWithArrows(list);
   foot.append(rawgCredit());
 
+  const joinWords = () => (isAway() && session().side === "friend" ? JOIN_AGAIN : JOIN);
+  follow(() => {
+    const words = list.querySelector('[data-key="join"] .rail-name');
+    if (words) words.textContent = joinWords();
+  });
+
   let drawn: unknown[] = [];
   let shownGame: string | undefined;
   store.subscribe((state) => {
@@ -85,7 +92,7 @@ export function renderLibraryRail(): HTMLElement {
       const join = document.createElement("button");
       join.className = "rail-item";
       join.dataset.key = "join";
-      join.innerHTML = `${icon("user-round")}<span class="rail-name">${JOIN}</span>`;
+      join.innerHTML = `${icon("user-round")}<span class="rail-name">${joinWords()}</span>`;
       join.onclick = openJoin;
       const heading = document.createElement("div");
       heading.className = "rail-h";

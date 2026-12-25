@@ -2698,6 +2698,40 @@ export function coopJoin(code: string): Promise<void> {
   return invoke("coop_join", { code });
 }
 
+/// Asks to come back into the game this player left, without a code.
+export function coopAgain(): Promise<void> {
+  return invoke("coop_again");
+}
+
+/// Whether the running game has to start again before a friend can join it.
+export function coopRestarts(titleId: string, way: Way): Promise<boolean> {
+  return invoke("coop_restarts", { titleId, way });
+}
+
+/// Keeps a place for a friend in the next start of this game.
+export function coopMakeRoom(titleId: string, way: Way): Promise<void> {
+  return invoke("coop_make_room", { titleId, way });
+}
+
+/// Whether a friend can play in the running game.
+export function coopForFriends(): Promise<boolean> {
+  return invoke("coop_for_friends");
+}
+
+/// From a menu over the game: Omoio's window opens what invites a friend.
+export function coopOpenInvite(): Promise<void> {
+  return invoke("coop_open_invite");
+}
+
+export function onCoopOpenInvite(handler: () => void): Promise<UnlistenFn> {
+  return listen("coop-open-invite", () => handler());
+}
+
+/// Stops asking to come back into a game.
+export function coopNotNow(): Promise<void> {
+  return invoke("coop_not_now");
+}
+
 export function coopLeave(): Promise<void> {
   return invoke("coop_leave");
 }

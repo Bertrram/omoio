@@ -44,6 +44,12 @@ pub enum What {
     Chosen = 3,
     /// This side has ended the session.
     Bye = 4,
+    /// This side holds the session at rest: nobody plays, and the friend has
+    /// to ask before the host connects again. Said, like the next, only to an
+    /// Omoio that has said it knows them (`Keeps` in words.rs).
+    Rests = 5,
+    /// The friend asks to come back into a session at rest.
+    Again = 6,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -154,6 +160,8 @@ pub fn read(packet: &[u8], key: &[u8; 32], from: Side) -> Option<Signed> {
                 2 => What::Answer,
                 3 => What::Chosen,
                 4 => What::Bye,
+                5 => What::Rests,
+                6 => What::Again,
                 _ => return None,
             };
             Body::Probe { what, sent: rest.long()?, echo: rest.long()? }

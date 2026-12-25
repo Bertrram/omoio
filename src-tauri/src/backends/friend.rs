@@ -8,6 +8,16 @@ use crate::keyboard_pad::Aim;
 use crate::{controllers, coop, dsu, pads};
 use tauri::AppHandle;
 
+/// How a friend's pad gets in to a game that runs already and was started
+/// without a place for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayIn {
+    /// Plugged in, in the XInput slot the emulator has player 2 waiting on.
+    PluggedIn(usize),
+    /// Served (dsu.rs), once the emulator is told to connect player 2.
+    Served,
+}
+
 const NOT_SERVED: &str = "Omoio couldn't put your friend's controller in the game. Start the game again.";
 
 /// Serves the pads Omoio plays for the game about to start, before its

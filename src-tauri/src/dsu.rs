@@ -463,6 +463,11 @@ pub fn port(slot: u8) -> Option<u16> {
     running.as_ref().is_some_and(served).then_some(PORT)
 }
 
+/// Whether any pad is served now.
+pub fn is_serving() -> bool {
+    RUNNING.lock().unwrap().as_ref().is_some_and(|running| !running.thread.is_finished())
+}
+
 /// Starts serving `seats`, each a slot and who plays it (`seats`), for the
 /// game about to start. Before the emulator does, since Cemu asks only as it
 /// starts. Any pads served before stop first, and none are served when it

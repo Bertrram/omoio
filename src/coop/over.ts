@@ -8,7 +8,7 @@ import { drive, hintRow, MOVES, openedBy, readButtons, skipHeld } from "../menu/
 import { act } from "../menu/turns";
 import { MENU, openToyMenu, toyMenu } from "./toy";
 import type { CoopState } from "./types";
-import { asksLines, CANCEL_INVITE, lineWords, PLAY_WITH, removeAsk, sessionLine, STEP, turnWords } from "./words";
+import { asksLines, CANCEL_INVITE, lineWords, PLAY_WITH, removeAsk, sessionLine, SHORT_NOTE, STEP, turnWords } from "./words";
 import { t } from "../language";
 
 /// The card over the host's game: passing the controller, and what else there
@@ -28,6 +28,7 @@ let now: CoopState | null = null;
 let toy: Toy | null = null;
 let chosen = "";
 let said = "";
+let copied = false;
 let until: number | undefined;
 
 const left = () => (until === undefined ? undefined : Math.max(0, Math.round((until - Date.now()) / 1000)));
@@ -43,13 +44,23 @@ const then = (key: string, words: string, what: () => Promise<unknown>): Line =>
   },
 });
 
+const copy = (code: string): Line => ({
+  key: "copy",
+  words: copied ? t("Copied") : t("Copy code"),
+  run: async () => {
+    await navigator.clipboard.writeText(code);
+    copied = true;
+    render();
+  },
+});
+
 function lines(state: CoopState): Line[] {
   const back: Line = { key: "back", words: t("Back to the game"), run: close };
   // Nobody is in the game yet. Letting someone in is never what is chosen
   // to begin with.
   if (state.step === "asked") return [then("let-in", STEP.letIn(state), coopLetIn), then("dont", t("Don't let in"), coopDont), back];
   const menu: Line[] = toy ? [{ key: "toy", words: MENU[toy], run: openToyMenu }] : [];
-  if (state.step === "inviting" || state.step === "connecting") return [back, ...menu, then("cancel", CANCEL_INVITE, coopCancel)];
+  if (state.step === "inviting" || state.step === "connecting") return [...(state.step === "inviting" && state.code ? [copy(state.code)] : []), back, ...menu, then("cancel", CANCEL_INVITE, coopCancel)];
   const turn = turnWords(state);
   const removing = removeAsk(state);
   return [
@@ -98,6 +109,11 @@ function render(): void {
       card.append(line);
     }
     card.append(node("p", "fr-card-now", sessionLine(now, left())));
+    if (now.step === "inviting" && now.code) {
+      const code = node("div", now.code.includes("omoio1-") ? "fr-code long" : "fr-code", now.code);
+      code.setAttribute("aria-label", t("The code"));
+      card.append(code, node("p", "fr-card-line", SHORT_NOTE));
+    }
   }
   const rows = node("div", "portal-copies");
   for (const each of list) {
@@ -141,7 +157,7 @@ function take(next: CoopState): void {
   now = next;
   until = next.secondsLeft === undefined ? undefined : Date.now() + next.secondsLeft * 1000;
   // Nobody left to do anything about.
-  if (shown && next.step === "idle") {
+  if (shown && (next.step === "idle" || next.step === "away")) {
     closeAsk();
     void close();
   } else render();
@@ -152,6 +168,7 @@ async function show(): Promise<void> {
   openedBy(family);
   toy = menu;
   chosen = said = "";
+  copied = false;
   closeAsk();
   await skipHeld();
   shown = true;

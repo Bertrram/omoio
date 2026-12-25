@@ -549,6 +549,19 @@ pub trait EmulatorBackend: Sync {
     /// The installed version, or `None` when it is not installed.
     fn detect_version(&self, app: &AppHandle) -> Option<String>;
 
+    /// How a friend could be player 2 of `game` while it runs as `pid`, when
+    /// it was started without a place for them. `None` when it has to start
+    /// again first.
+    fn way_in(&self, _app: &AppHandle, _game: &Game, _pid: u32) -> Option<friend::WayIn> {
+        None
+    }
+
+    /// Connects player 2 in the emulator running as `pid`, on the friend's pad
+    /// Omoio already serves (`WayIn::Served`).
+    fn connect_player_two(&self, _app: &AppHandle, _pid: u32) -> Result<(), String> {
+        Err(NO_FRIENDS_YET.to_string())
+    }
+
     /// What a friend's place in this game plays with, as the host has it set
     /// up, or why no friend can play along in it. Refused unless an emulator
     /// says it is ready for what comes from another PC.

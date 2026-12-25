@@ -22,7 +22,8 @@ import {
 } from "./api";
 import { lines } from "./components/icons";
 import { node, svg } from "./menu/dom";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, type Hint, type Move } from "./menu/input";
+import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { notice, notify, problem, type Notice } from "./menu/notices";
 import { drawPiece, getPicturesLine, pictureOf, readPictures } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
@@ -476,10 +477,11 @@ function renderList(): HTMLElement {
 function renderFoot(): HTMLElement {
   const foot = node("div", "portal-foot");
   const entry = selected();
-  const hints: [string, string][] = [];
+  const hints: Hint[] = [];
   if (entry) hints.push(["South", t("Put on")]);
   if (places[place]) hints.push(["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
+  hints.push(...inviteHint());
   hints.push(["East", t("Close")]);
   foot.append(hintRow(hints, true));
   return foot;
@@ -720,6 +722,7 @@ function press(input: string) {
     return;
   }
   if (renaming()) return pressRename(input);
+  if (input === "Back") return openInvite();
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
   const move = MOVES[input];
@@ -869,7 +872,9 @@ async function show() {
   }
 }
 
+followFriends(render);
 void onPortalMenu((state) => {
+  if (state.open) void lookForFriends(render);
   openedBy(state.family);
   if (state.open) void show();
   else {
@@ -878,4 +883,5 @@ void onPortalMenu((state) => {
     stopRename();
   }
 });
+void lookForFriends(render);
 void show();

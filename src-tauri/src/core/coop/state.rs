@@ -34,6 +34,9 @@ pub enum Step {
     Playing,
     /// The line is gone and may come back.
     Waiting,
+    /// Nobody plays, and the friend may ask to come back without a code for as
+    /// long as the host's game runs.
+    Away,
     Ending,
 }
 
@@ -157,6 +160,12 @@ pub enum ToPage {
     Figures { on: Vec<Slot>, mine: Vec<Mine>, said: Option<String> },
     /// The duel this player is in, said at each change, or none.
     Duel { now: Option<Box<DuelShown>> },
+    /// A line that is gone is waited for this long from now on, and the player
+    /// can come back after it without a new code.
+    Waits { seconds: u32 },
+    /// The player has left for now. The page closes its connection and is as
+    /// it was at first, but for its certificate, which the host knows it by.
+    Rest {},
 }
 
 /// One of this player's own figures while it is with the host.
@@ -200,6 +209,8 @@ mod tests {
         let pad = ToPage::Pad { bytes: [0; 16] };
         assert_eq!(serde_json::to_string(&pad).unwrap(), r#"{"t":"pad","bytes":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}"#);
         assert_eq!(serde_json::to_string(&ToPage::Menu {}).unwrap(), r#"{"t":"menu"}"#);
+        assert_eq!(serde_json::to_string(&ToPage::Rest {}).unwrap(), r#"{"t":"rest"}"#);
+        assert_eq!(serde_json::to_string(&ToPage::Waits { seconds: 9 }).unwrap(), r#"{"t":"waits","seconds":9}"#);
         let hands = ToPage::Hands { family: None, opener: "Guide".into() };
         let mine = Mine { path: "a".into(), slot: None, leaving: false };
         assert_eq!(

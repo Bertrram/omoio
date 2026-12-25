@@ -97,7 +97,7 @@ pub fn run() {
                 WindowEvent::CloseRequested { api, .. }
                     if window.label() == "main"
                         && (session.playing().is_some()
-                            || coop::is_on(app)
+                            || coop::has_to_end(app)
                             || app.state::<commands::InstallState>().is_moving_saves()) =>
                 {
                     api.prevent_close();
@@ -246,6 +246,12 @@ pub fn run() {
             coop::commands::coop_start_game,
             coop::commands::coop_join,
             coop::commands::coop_joining,
+            coop::commands::coop_restarts,
+            coop::commands::coop_for_friends,
+            coop::commands::coop_make_room,
+            coop::commands::coop_open_invite,
+            coop::commands::coop_again,
+            coop::commands::coop_not_now,
             coop::commands::coop_leave,
             coop::commands::coop_turn,
             coop::commands::coop_card,

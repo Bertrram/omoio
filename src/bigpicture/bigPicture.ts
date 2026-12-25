@@ -4,6 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   coopStartGame,
+  onCoopOpenInvite,
   figurePictures,
   gameCompatibility,
   gameTrophies,
@@ -48,7 +49,7 @@ import { onePressAtATime } from "../components/settingRow";
 import { missedUpdate, onUpdateChange, readyUpdate, restartToUpdate } from "../components/omoioUpdate";
 import * as friend from "../coop/session";
 import { rawgCredit } from "../components/rawgCredit";
-import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
+import { INVITE, JOIN, JOIN_AGAIN, restartAsk, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
 import { friendScreen, type FriendAround } from "./friend";
 import { byPlay, LIBRARY_SORTS, playedText, playTimeText, lastLabel, whenText, type LibrarySort } from "../playTime";
 import { isStarting, whileStarting } from "../starts";
@@ -574,7 +575,37 @@ const aroundFriend: FriendAround = {
   menuFace: () => menuFace,
   start: (game) => void askWhichWay(game, coopStartGame, (launch) => void start(game, launch)),
   resume: () => void resume(),
+  restart: (game) =>
+    ask({
+      ...restartAsk(game.title),
+      about: game.title_id,
+      starts: true,
+      run: () => void restart(game),
+    }),
 };
+
+/// Stops the game and starts it again, now with a place for a friend.
+async function restart(game: Game): Promise<void> {
+  if (!(await friend.makeRoom())) return render(false);
+  quitting = true;
+  render(false);
+  await stopGame();
+  await new Promise<void>((done) => {
+    if (!store.get().playing) return done();
+    const stop = store.subscribe(({ playing }) => {
+      if (playing) return;
+      done();
+      queueMicrotask(() => stop());
+    });
+  });
+  await start(game);
+}
+
+void onCoopOpenInvite(() => {
+  const { playing, games } = store.get();
+  const game = games?.find((each) => each.title_id === playing?.title_id);
+  if (game) void friendAsked(game);
+});
 
 /// The friend screen while it is open.
 let friendPage: Screen | null = null;
@@ -1229,7 +1260,7 @@ function moreRow(): HTMLElement {
     ["system", t("System"), t("Computer and emulators"), "cpu", () => openSettings("system")],
   ];
   if (store.get().joining && (friend.side() !== "host" || !friend.isOn())) {
-    cards.unshift(["join", JOIN, friend.isOn() ? t("Joining a friend") : t("Type their code"), "user-round", () => openFriend(null)]);
+    cards.unshift(["join", JOIN, friend.isOn() ? t("Joining a friend") : friend.isAway() && friend.side() === "friend" ? JOIN_AGAIN : t("Type their code"), "user-round", () => openFriend(null)]);
   }
   if (store.get().showsSkylanders) {
     cards.unshift(["skylanders", "Skylanders", t("Levels and time played"), "person-standing", () => open(skylandersScreen(kit, cap))]);
@@ -1454,10 +1485,10 @@ function gamePage(titleId: string, section: Section): Screen {
         button.dataset.hint = t("Open");
         button.textContent = theirs ? (friend.inGame() ? t("Playing with {name}", { name: friendName(now) }) : sessionLine(now)) : PLAY_WITH;
         actions.append(button);
-      } else if (running && game.friend && friend.canComeBack()) {
+      } else if (running && friend.canInvite()) {
         const button = navButton("bp-btn big", "game:friend", () => openFriend(game));
         button.dataset.game = titleId;
-        button.textContent = INVITE_AGAIN;
+        button.textContent = INVITE;
         actions.append(button);
       }
 
@@ -1661,7 +1692,8 @@ function drawnFrom(): string {
     rpcs3Version,
     firmwareVersion,
     friend.session(),
-    friend.canComeBack(),
+    friend.canInvite(),
+    friend.isAway(),
     pads.map((pad) => pad.device),
   ]);
 }

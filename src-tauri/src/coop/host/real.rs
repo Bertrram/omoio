@@ -12,6 +12,7 @@ use crate::coop::lender::{self, Lend};
 use crate::coop::visitors::{self, Job};
 use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, Trouble, NO_ADDRESS};
 use crate::core::coop::code::{self, Fingerprint, Invite, Place, Reply};
+use crate::core::coop::packet::What;
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, Problem};
@@ -209,6 +210,17 @@ struct Real {
     lender: Option<Sender<Lend>>,
 }
 
+impl Real {
+    fn stop_capture(&self) {
+        let running = {
+            let mut capture = hold(&self.capture);
+            capture.asked += 1;
+            std::mem::take(&mut capture.running)
+        };
+        drop(running);
+    }
+}
+
 impl Parts for Real {
     fn press(&mut self, press: Press) {
         let _ = self.press.try_send(press);
@@ -224,6 +236,7 @@ impl Parts for Real {
     fn connect(&mut self, friend: &Fingerprint, epoch: u16) -> Result<(), String> {
         self.disconnect();
         let started = self.way.with(|path, keys| {
+            path.call(None);
             let (peer, said) = Peer::start(path.clone(), keys, friend, epoch)?;
             let peer = Arc::new(peer);
             let takes = Arc::downgrade(&peer);
@@ -344,13 +357,16 @@ impl Parts for Real {
         publish(&self.app, self.number, state);
     }
 
+    fn rest(&mut self) {
+        self.stop_capture();
+        self.disconnect();
+        // Each takes off what it has on before it goes.
+        (self.figures, self.lender) = (None, None);
+        self.way.with(|path, _| path.call(Some(What::Rests)));
+    }
+
     fn end(&mut self, said: bool) {
-        let running = {
-            let mut capture = hold(&self.capture);
-            capture.asked += 1;
-            std::mem::take(&mut capture.running)
-        };
-        drop(running);
+        self.stop_capture();
         if said {
             std::thread::sleep(LAST_WORD);
         }

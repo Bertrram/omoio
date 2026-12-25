@@ -51,6 +51,8 @@ export interface Link {
   /// Whether the host sends sound at all.
   sound(): Promise<boolean>;
   close(): void;
+  /// Closes it, and knows nothing of the host again until one comes back.
+  rest(): void;
 }
 
 export function link(video: HTMLVideoElement, last: HTMLCanvasElement, audio: HTMLAudioElement, hand: Hand, hears: Hears): Link {
@@ -202,5 +204,13 @@ export function link(video: HTMLVideoElement, last: HTMLCanvasElement, audio: HT
     },
 
     close,
+
+    rest() {
+      close();
+      waiting = [];
+      heardAt = null;
+      ever = false;
+      delay.clear();
+    },
   };
 }

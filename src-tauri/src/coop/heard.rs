@@ -22,6 +22,10 @@ pub enum Heard {
     Down,
     Line(Line),
     Bye,
+    /// The other side holds the session at rest.
+    Rests,
+    /// The friend asks to come back into it.
+    Again,
 }
 
 /// How many packets wait at most.
@@ -71,6 +75,9 @@ impl Says {
                     return;
                 }
             }
+            // Said for as long as it is so.
+            Heard::Rests if waiting.heard.iter().any(|heard| matches!(heard, Heard::Rests)) => return,
+            Heard::Again if waiting.heard.iter().any(|heard| matches!(heard, Heard::Again)) => return,
             _ => {}
         }
         waiting.heard.push_back(heard);
@@ -154,5 +161,20 @@ mod tests {
         drop(says);
         assert_eq!(hears.iter().count(), 1, "what came before the end is still there after it");
         assert_eq!(hears.recv_timeout(Duration::from_secs(5)).err(), Some(RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn a_session_at_rest_said_all_evening_waits_once() {
+        let says = Says::default();
+        let hears = says.hears();
+        for _ in 0..1_000 {
+            says.say(Heard::Rests);
+            says.say(Heard::Again);
+        }
+        assert!(matches!(hears.try_recv(), Ok(Heard::Rests)));
+        says.say(Heard::Rests);
+        assert!(matches!(hears.try_recv(), Ok(Heard::Again)));
+        assert!(matches!(hears.try_recv(), Ok(Heard::Rests)), "said again once it was taken");
+        assert_eq!(hears.try_recv().err(), Some(TryRecvError::Empty));
     }
 }

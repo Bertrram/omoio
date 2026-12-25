@@ -703,6 +703,11 @@ impl Trip {
         take_in_all(&self.data);
     }
 
+    /// The same player, for the next time the two are together.
+    pub fn afresh(&self) -> Trip {
+        Trip::new(self.data.clone())
+    }
+
     pub fn is_home(&self) -> bool {
         self.out.is_empty()
     }

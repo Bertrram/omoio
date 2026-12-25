@@ -7,6 +7,7 @@ import type { Console, Figure, Game, Listing, Offer } from "../src/api";
 import { askOverBigPicture, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
+import { friendScreen } from "../src/bigpicture/friend";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail } from "../src/components/detail";
 import { firmwareActions } from "../src/components/firmware";
@@ -17,10 +18,12 @@ import { watchForRealPortal } from "../src/components/realPortal";
 import { openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPacks } from "../src/components/packsSheet";
+import { renderPlayingBar } from "../src/components/playingBar";
 import { openPadStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
+import * as friend from "../src/coop/session";
 import { whileStarting } from "../src/starts";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
@@ -1527,6 +1530,77 @@ test("Big Picture asks about the portal, and Back is Not now", async () => {
   store.setBigPicture({ on: false, suspended: false });
   check(portalCard() !== null, "lost on the way to the window");
   await pullOut();
+});
+
+const NOBODY_THERE = { side: null, step: "idle", asked: false, figures: false, duels: false, friendPad: false, hostPad: false };
+const FOR_TWO = { title_id: "BLES00002", title: "A game for two", console: "ps3", friend: { ways: ["two"], tried: [], figures: false } } as unknown as Game;
+
+test("Invite a player is in the bar of a game started alone, and changes with who is there", async () => {
+  answer("coop_seated", () => null);
+  answer("coop_waits", () => null);
+  const playing = { title_id: FOR_TWO.title_id, title: FOR_TWO.title, console: "ps3" as Console };
+  store.setGames(null as unknown as Game[]);
+  store.setPlaying(playing);
+  const bar = onScreen(renderPlayingBar(playing));
+  const button = bar.querySelector<HTMLButtonElement>("#friend-card")!;
+  check(button.classList.contains("gone"), "nothing is known of the game yet");
+  store.setGames([FOR_TWO]);
+  check(!button.classList.contains("gone") && button.textContent === "Invite a player", "in a game started alone");
+  const host = { ...NOBODY_THERE, side: "host", way: "two", title: FOR_TWO.title };
+  const says = (state: object, words: string) => {
+    send("coop", { ...host, ...state });
+    check(button.textContent === words && !button.classList.contains("gone"), `${JSON.stringify(state)} says ${button.textContent}`);
+  };
+  says({ step: "inviting", code: "KHQ-4MP-2X1" }, "KHQ-4MP-2X1");
+  says({ step: "asked", name: "Mia" }, "Mia wants to join");
+  says({ step: "playing", name: "Mia" }, "Mia");
+  says({ step: "away", name: "Mia", problem: { text: "Mia left. The game goes on.", can: [] } }, "Invite a player");
+  check(bar.textContent!.includes("Mia left. The game goes on."), "who left");
+  send("coop", NOBODY_THERE);
+  store.setPlaying(null);
+});
+
+test("A game that has to restart for a friend asks first, and is left alone until then", async () => {
+  answer("coop_name", () => "Bertram");
+  answer("coop_seated", () => null);
+  answer("coop_waits", () => null);
+  answer("pads_connected", () => [PAD]);
+  answer("controller_view", () => controllers());
+  answer("driver_state", () => ({ state: "ready" }));
+  answer("coop_check", () => ({ plays_with: "Player 2 has a PS3 controller." }));
+  answer("coop_restarts", () => true);
+  store.setGames([FOR_TWO]);
+  store.setPlaying({ title_id: FOR_TWO.title_id, title: FOR_TWO.title, console: "ps3" });
+  friend.host(FOR_TWO);
+  const restarted: string[] = [];
+  const { kit, show } = bigPictureKit();
+  const around = { menuFace: () => "Tab", start: () => {}, resume: () => {}, restart: (game: Game) => void restarted.push(game.title_id) };
+  await until(() => friend.hostingNow()?.seat, "the friend's controller");
+  const page = show(friendScreen(kit, around, "home"));
+  check(!page.querySelector('[data-key="friend:invite"]'), "a code that nobody could use");
+  page.querySelector<HTMLElement>('[data-key="friend:restart"]')!.click();
+  check(restarted.length === 1 && !called.includes("stop_game") && !called.includes("coop_code"), "nothing stops without a yes");
+  store.setPlaying(null);
+});
+
+test("A player who left can join again, stop asking, or type another code", async () => {
+  answer("coop_seated", () => null);
+  answer("coop_waits", () => null);
+  answer("coop_again", () => null);
+  answer("coop_not_now", () => null);
+  const away = { ...NOBODY_THERE, side: "friend", step: "away", name: "Bertram", title: FOR_TWO.title, way: "two" };
+  send("coop", away);
+  const { kit, show } = bigPictureKit();
+  const around = { menuFace: () => "Tab", start: () => {}, resume: () => {}, restart: () => {} };
+  const page = () => show(friendScreen(kit, around, "home"));
+  check(!friend.isOn(), "it keeps nobody from another game");
+  page().querySelector<HTMLElement>('[data-key="friend:again"]')!.click();
+  await until(() => called.includes("coop_again") && !friend.isBusy(), "asking");
+  send("coop", { ...away, step: "asked" });
+  page().querySelector<HTMLElement>('[data-key="friend:cancel"]')!.click();
+  await until(() => called.includes("coop_not_now"), "asking no more");
+  check(!called.includes("coop_cancel"), "the way back was given up");
+  send("coop", NOBODY_THERE);
 });
 
 const results: { name: string; failed?: string }[] = [];

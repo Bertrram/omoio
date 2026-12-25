@@ -34,6 +34,7 @@ const KEYS: Record<string, string> = {
   LB: "Q",
   RB: "E",
   Start: "F2",
+  Back: "I",
   RT: "F3",
   LT: "L",
   Dpad: t("Arrows"),
@@ -272,6 +273,9 @@ export function drive(menu: Page) {
       // L for last, and F for favourite, which no button on a pad does.
       l: () => page.press("LT"),
       L: () => page.press("LT"),
+      // I for invite.
+      i: () => page.press("Back"),
+      I: () => page.press("Back"),
       f: () => page.press("Favourite"),
       F: () => page.press("Favourite"),
     };

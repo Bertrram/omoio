@@ -291,6 +291,22 @@ fn friends_pad(way: Way) -> Pad {
     }
 }
 
+/// The players the running game was started with, as its emulator was told.
+static GIVEN: Mutex<Vec<Player>> = Mutex::new(Vec::new());
+
+/// The XInput slot player 2 of the running game waits on with nothing changed
+/// about its buttons, counted from zero. An emulator that hears a pad arrive
+/// hears one plugged in there as player 2's.
+pub fn player_two_waits_on() -> Option<usize> {
+    let given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner);
+    waits_on(given.get(pad_layout::friends_place(Way::Two))?)
+}
+
+fn waits_on(player: &Player) -> Option<usize> {
+    let slot = (0..4).find(|&slot| crate::pads::xinput_slot(slot).device == player.pad.device);
+    slot.filter(|_| player.buttons.is_empty())
+}
+
 /// The game an emulator's files have a friend in, kept while they do, so the
 /// host's own players are put back even after Omoio was ended in the middle.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -436,6 +452,7 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     }
     *seated = friend.is_some();
     let given = for_this_start(&players, friend, crate::pads::apart());
+    GIVEN.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&given);
     // Someone playing alone on the keyboard isn't moved to a pad that comes,
     // though it may play as another player.
     let types = given.first().is_some_and(|first| first.pad.is_keyboard());
@@ -448,6 +465,17 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_friend_can_come_in_only_where_player_two_waits_on_an_xinput_slot() {
+        let mut two = Player::on(crate::pads::xinput_slot(1));
+        assert_eq!(waits_on(&two), Some(1));
+        two.buttons.insert("South".into(), "East".into());
+        assert_eq!(waits_on(&two), None, "the friend's own buttons were changed on their PC");
+        for pad in [Pad::none(), Pad::keyboard(), pad("DualSense Pad #2", "DualSense")] {
+            assert_eq!(waits_on(&Player::on(pad)), None);
+        }
+    }
 
     fn pad(device: &str, handler: &str) -> Pad {
         Pad {
