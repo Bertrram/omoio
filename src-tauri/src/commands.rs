@@ -2624,6 +2624,8 @@ pub struct ControllerView {
     pub unread: usize,
     /// Whether a Switch 2 controller is plugged in, which Omoio can't read.
     pub switch_2: bool,
+    /// The pads plugged in whose buttons Omoio may read as others.
+    pub in_doubt: Vec<crate::pads::Doubt>,
 }
 
 /// The game controllers Windows lists that Omoio can't read, noted in
@@ -2686,6 +2688,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         connected,
         unread,
         switch_2: crate::pads::has_switch_2(),
+        in_doubt: crate::pads::in_doubt(),
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
         consoles: crate::backends::all()
             .iter()

@@ -76,6 +76,7 @@ function controllers(more: object = {}): object {
     keyboard: { pad: { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard", family: "keyboard" }, keys: [], refused: [], defaults: {}, mouse_range: [10, 300] },
     unread: 0,
     switch_2: false,
+    in_doubt: [],
     ...more,
   };
 }
@@ -87,6 +88,16 @@ async function controllersPage(more: object = {}): Promise<HTMLElement> {
   answer("pads_connected", () => [PAD]);
   return onScreen((await renderController()).content);
 }
+
+test("A controller whose buttons may be read wrong is said, with what to do", async () => {
+  const notes = (screen: HTMLElement) => [...screen.querySelectorAll(".note.plain")].map((note) => note.textContent).join(" ");
+  const name = "HID-compliant game controller";
+  check(!notes(await controllersPage()).includes("come out wrong"), "said of a pad that is fine");
+  const unknown = notes(await controllersPage({ in_doubt: [{ name, eight_bit_do: false }] }));
+  check(unknown.includes(`Omoio doesn't know ${name}`) && unknown.includes("XInput"), "an unknown pad: " + unknown);
+  const eightBitDo = notes(await controllersPage({ in_doubt: [{ name, eight_bit_do: true }] }));
+  check(eightBitDo.includes("set the switch on the back to 2.4G"), "an 8BitDo: " + eightBitDo);
+});
 
 test("Reset all in a game's settings asks before it wipes them", async () => {
   let kept: object | null = null;
