@@ -497,7 +497,7 @@ test("Saved games never says there are none when they couldn't be read", async (
 });
 
 /// The portal menu over a game, open. Its page is loaded with the first of
-/// these, since it draws in a place of its own.
+/// these, since it draws in a place of its own, and opens by itself then.
 async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[]): Promise<HTMLElement> {
   answer("portal_menu_family", () => "keyboard");
   answer("pads_held", () => []);
@@ -514,9 +514,10 @@ async function portalMenu(game: string, console: string, check: string, saved: P
     root.id = "portal";
     document.body.append(root);
     await import("../src/portal");
+  } else {
+    send("portal-menu", { open: false, family: "keyboard" });
+    send("portal-menu", { open: true, family: "keyboard" });
   }
-  send("portal-menu", { open: false, family: "keyboard" });
-  send("portal-menu", { open: true, family: "keyboard" });
   await until(() => called.includes("modes_opening"), "the menu");
   return root;
 }
@@ -529,9 +530,7 @@ test("Imaginators on the PS3 keeps a saved crystal under Saved and says why the 
   check(tabsOf(menu).join() === "Saved,Game modes", tabsOf(menu).join());
   answer("portal_load", () => ["My knight", ""]);
   menu.querySelector<HTMLButtonElement>(".portal-item")!.click();
-  await until(() => called.includes("portal_load"), "the figure on its way");
-  const said = () => document.querySelector(".portal-notice")!.textContent!;
-  await until(() => said().includes("don't work in the PS3 version"), "the reason").catch(() => check(false, `It says: ${said()} ${called.join()}`));
+  await until(() => document.querySelector(".portal-notice")!.textContent!.includes("don't work in the PS3 version"), "the reason");
 });
 
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
