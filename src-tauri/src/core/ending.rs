@@ -1036,6 +1036,12 @@ mod tests {
         assert_eq!(ps3("·S 0:00:00.1 SYS: Booting"), None);
     }
 
+    #[test]
+    fn a_wii_game_dolphin_gives_up_on_says_why() {
+        let booting = "00:01:900 Core\\Boot\\Boot.cpp:529 N[BOOT]: Booting from disc: D:/Games/game.iso\n";
+        assert!(early_end(Console::Wii, booting, false, false).is_some());
+    }
+
     // ---- exit codes -------------------------------------------------------
 
     #[test]
