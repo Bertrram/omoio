@@ -809,6 +809,10 @@ pub struct Holds {
     /// `None` when the emulator doesn't remember where its figures are.
     pub figures: Option<PathBuf>,
     pub keys: Option<OldKeys>,
+    /// How long each game was played, by its id, in seconds.
+    pub time: Vec<(String, u64)>,
+    /// Community packs that were switched on.
+    pub packs: Vec<OldPack>,
     /// Saves and games of the player's that stay behind, each with why. Gone
     /// with the old copy, should it be deleted.
     pub left: Vec<String>,
@@ -866,6 +870,15 @@ pub struct OldSet {
     pub folder: PathBuf,
     /// Its place in Omoio's.
     pub into: PathBuf,
+}
+
+/// A community pack that was on in an old copy and isn't in Omoio's.
+pub struct OldPack {
+    pub id: String,
+    pub name: String,
+    /// The ids of the games it is for.
+    pub games: Vec<String>,
+    pub switch_on: Box<dyn Fn() -> Result<(), String> + Send + Sync>,
 }
 
 /// The disc keys an old copy has that Omoio's lacks.

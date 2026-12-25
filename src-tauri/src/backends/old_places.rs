@@ -58,6 +58,20 @@ pub fn settings(emulator: &str, file: &Path) -> Result<String, String> {
     }
 }
 
+/// The whole numbers in an ini file's `section`, by their keys.
+pub fn numbers(text: &str, section: &str) -> Vec<(String, u64)> {
+    let mut inside = false;
+    let mut found = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[') {
+            inside = name.trim_end_matches(']') == section;
+        } else if let Some((key, number)) = line.split_once('=').filter(|(key, _)| inside && !key.trim().is_empty()) {
+            found.extend(number.trim().parse().ok().map(|number| (key.trim().to_string(), number)));
+        }
+    }
+    found
+}
+
 /// Said when one of these folders is there and can't be opened, so what is
 /// in it isn't taken for nothing.
 pub fn shut(emulator: &str, folders: &[PathBuf]) -> Option<String> {
@@ -173,6 +187,12 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn only_the_numbers_under_their_heading_are_read() {
+        let text = "[Users]\r\nBLES01689=5\r\n[Playtime]\r\nBLES01689=7200000\r\nBLUS30968=@Invalid()\r\n=9\r\n[Notes]\r\nBLUS1=3\r\n";
+        assert_eq!(numbers(text, "Playtime"), [("BLES01689".to_string(), 7_200_000)]);
     }
 
     #[test]

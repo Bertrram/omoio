@@ -221,6 +221,10 @@ pub fn look(old: &OldCopy, omoio_home: &Path, has_firmware: bool) -> Result<Hold
         }
     }
 
+    // rpcs3qt/persistent_settings.h line 13, in milliseconds.
+    let kept = std::fs::read_to_string(old.data.join("GuiConfigs").join("persistent_settings.dat")).unwrap_or_default();
+    holds.time = old_places::numbers(&kept, "Playtime").into_iter().map(|(id, played)| (id, played / 1000)).collect();
+
     let mut unknown = 0;
     let mut data = false;
     if drive_is_away(&hdd0) {

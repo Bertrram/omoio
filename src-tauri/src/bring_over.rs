@@ -1,7 +1,8 @@
 //! Bringing over what a player has in the emulators they had before Omoio:
-//! their games, saves, trophies, figures and Wii U disc keys. Each emulator
-//! says where its own things are (`look_through` on `EmulatorBackend`), and
-//! the rest is the same for all of them and lives here.
+//! their games, saves, trophies, figures, play time, community packs and Wii
+//! U disc keys. Each emulator says where its own things are (`look_through`
+//! on `EmulatorBackend`), and the rest is the same for all of them and lives
+//! here.
 //!
 //! The old emulator is only ever read. Games are added from where they are.
 //! Nothing Omoio has is replaced unless the player asked for that one game,
@@ -9,12 +10,12 @@
 
 use crate::backends::cemu::NEEDS_KEYS;
 use crate::backends::old_places::{counted, drive};
-use crate::backends::{all, for_console, processes, EmulatorBackend, Holds, OldCopy, OldKeys, OldSaves, OldSet, SaveFolder, Stamp};
+use crate::backends::{all, for_console, processes, EmulatorBackend, Holds, OldCopy, OldKeys, OldPack, OldSaves, OldSet, SaveFolder, Stamp};
 use crate::commands::{self, is_inside, Known};
 use crate::core::console::Console;
 use crate::core::files::{change_list, free_space, read_list};
 use crate::core::library::{Game, Library};
-use crate::core::trophies;
+use crate::core::{playtime, trophies};
 use crate::core::types::drive_is_away;
 use crate::{portal_menu, saves};
 use serde::{Deserialize, Serialize};
@@ -35,7 +36,11 @@ trait Omoio {
     /// What the game has saved in Omoio's emulator now.
     fn saved(&self, saves: &OldSaves) -> Vec<SaveFolder>;
     fn save_folder(&self, saves: &OldSaves, kept_as: &str) -> Option<PathBuf>;
-    fn is_for(&self, saves: &OldSaves, game: &Game) -> bool;
+    /// Whether the emulator knows the game by an id starting with `id`.
+    fn has_id(&self, game: &Game, id: &str) -> bool;
+    fn is_for(&self, saves: &OldSaves, game: &Game) -> bool {
+        game.console == saves.console && self.has_id(game, &saves.id)
+    }
     /// Where the copies of the game's saves are kept.
     fn backups(&self, game: &Game) -> Result<PathBuf, String>;
     fn restore(&self, game: &Game, made: u64) -> Result<(), String>;
@@ -67,10 +72,9 @@ impl Omoio for App {
         backend.save_folder(&self.0, &game, kept_as)
     }
 
-    fn is_for(&self, saves: &OldSaves, game: &Game) -> bool {
-        let id = || for_console(game.console)?.save_id(&self.0, game);
-        game.console == saves.console
-            && id().is_some_and(|id| id.get(..saves.id.len()).is_some_and(|id| id.eq_ignore_ascii_case(&saves.id)))
+    fn has_id(&self, game: &Game, id: &str) -> bool {
+        let own = || for_console(game.console)?.save_id(&self.0, game);
+        own().is_some_and(|own| own.get(..id.len()).is_some_and(|start| start.eq_ignore_ascii_case(id)))
     }
 
     fn backups(&self, game: &Game) -> Result<PathBuf, String> {
@@ -91,6 +95,9 @@ enum Thing {
     Saves(OldSaves),
     Set(OldSet),
     Figure(PathBuf),
+    /// How long the game with this id was played, in seconds.
+    Time(String, u64),
+    Pack(OldPack),
 }
 
 struct Item {
@@ -103,7 +110,7 @@ struct Item {
     /// Omoio has a save of its own for the game.
     both: bool,
     /// Which of several goes first: when a save was last changed, or how many
-    /// trophies are unlocked in a set.
+    /// trophies are unlocked in a set, or how long a game was played.
     rank: u64,
     thing: Thing,
 }
@@ -225,6 +232,13 @@ impl Memory {
         self.held.contains(&format!("{kind}:{held}"))
     }
 
+    /// The highest number noted for this.
+    fn most(&self, kind: &str) -> u64 {
+        let start = format!("{kind}:");
+        let noted = self.held.range(start.clone()..).map_while(|key| key.strip_prefix(&start));
+        noted.filter_map(|number| number.parse().ok()).max().unwrap_or(0)
+    }
+
     fn add(&mut self, kind: &str, held: &str) {
         let key = format!("{kind}:{held}");
         if !self.held.insert(key.clone()) {
@@ -270,10 +284,22 @@ fn state(omoio: &dyn Omoio, saves: &OldSaves, theirs: &[Held], memory: &mut Memo
     Ok(State::Here)
 }
 
-/// Trophies in Omoio stay when any is unlocked there. A set RPCS3 made with
-/// none is empty of anything of the player's.
-fn omoio_has_trophies(set: &OldSet) -> bool {
-    std::fs::read(set.into.join("TROPUSR.DAT")).is_ok_and(|held| !trophies::unlocked(&held).is_empty())
+/// The trophies unlocked in Omoio's own set. A set RPCS3 made with none is
+/// empty of anything of the player's.
+fn unlocked_in_omoio(set: &OldSet) -> HashSet<u32> {
+    let held = std::fs::read(set.into.join("TROPUSR.DAT")).unwrap_or_default();
+    trophies::unlocked(&held).into_keys().collect()
+}
+
+/// Whether both are games of one emulator: Dolphin's list holds both of its
+/// consoles'.
+fn share_emulator(one: Console, other: Console) -> bool {
+    for_console(one).map(|backend| backend.name()) == for_console(other).map(|backend| backend.name())
+}
+
+fn time_key(console: Console, id: &str) -> String {
+    let name = for_console(console).map_or("", |backend| backend.name());
+    format!("time:{name}:{}", id.to_ascii_lowercase())
 }
 
 #[derive(Serialize, Debug, Default)]
@@ -289,6 +315,11 @@ pub struct Row {
     /// When a save was last changed, and Omoio's own for the same game.
     changed: u64,
     ours: Option<u64>,
+    /// How many trophies are unlocked in a set, and in Omoio's own, where
+    /// both have some.
+    unlocked: Option<(usize, usize)>,
+    /// How much longer a game was played than what was brought over before.
+    seconds: u64,
     /// It was brought over once already, and Omoio's is another now.
     before: bool,
 }
@@ -308,7 +339,11 @@ pub struct Card {
     games: Vec<Row>,
     saves: Vec<Row>,
     trophies: Vec<Row>,
+    /// Sets with trophies unlocked in Omoio too, where the player chooses.
+    both_trophies: Vec<Row>,
     figures: Vec<Row>,
+    time: Vec<Row>,
+    packs: Vec<Row>,
     /// Whether figures are played with in this emulator at all.
     portal: bool,
     /// The emulator remembers where figures are, though not every toy's.
@@ -383,7 +418,7 @@ fn look(
             }
         };
         // A folder on Dolphin's list can hold other consoles' games too.
-        if for_console(game.console).map(|backend| backend.name()) != for_console(card.console).map(|backend| backend.name()) {
+        if !share_emulator(game.console, card.console) {
             continue;
         }
         let found = items.iter().filter_map(|item| if let Thing::Game(game, _) = &item.thing { Some(game) } else { None });
@@ -433,23 +468,52 @@ fn look(
         offer(items, &mut card.saves, row, changed, Thing::Saves(saves));
     }
 
-    let (mut stay, mut unread) = (0, 0);
+    // Only for games Omoio has or is about to have.
+    let title_of = |items: &[Item], id: &str| {
+        let found = items.iter().filter_map(|item| if let Thing::Game(game, _) = &item.thing { Some(game) } else { None });
+        let mut games = library.games().iter().chain(found).filter(|game| share_emulator(game.console, card.console));
+        games.find(|game| omoio.has_id(game, id)).map(|game| game.title.clone())
+    };
+    let mut time = Vec::new();
+    for (id, played) in holds.time {
+        let key = time_key(card.console, &id);
+        let seconds = played.saturating_sub(memory.most(&key));
+        if seconds < 60 {
+            continue;
+        }
+        if let Some(name) = title_of(items, &id) {
+            offer(items, &mut time, Row { key, name, seconds, ..Row::default() }, played, Thing::Time(id, played));
+        }
+    }
+    let mut packs = Vec::new();
+    for pack in holds.packs {
+        let key = format!("pack:{}", pack.id);
+        let Some(game) = pack.games.iter().find_map(|id| title_of(items, id)) else { continue };
+        if items.iter().any(|item| item.key == key) {
+            continue;
+        }
+        // Switched off in Omoio since.
+        let row = Row { name: format!("{game}, {}", pack.name), before: memory.has(&key, "on"), key, ..Row::default() };
+        offer(items, &mut packs, row, 0, Thing::Pack(pack));
+    }
+    (card.time, card.packs) = (time, packs);
+
+    let mut unread = 0;
     for set in holds.trophies {
         let Ok(held) = std::fs::read(set.folder.join("TROPUSR.DAT")) else {
             unread += 1;
             continue;
         };
-        let (key, print) = (format!("trophies:{}", set.id), sha256(&held));
-        if omoio_has_trophies(&set) {
-            if std::fs::read(set.into.join("TROPUSR.DAT")).is_ok_and(|ours| ours == held) {
-                memory.add(&key, &print);
-            }
-            stay += usize::from(!memory.has(&key, &print));
+        let (theirs, ours) = (trophies::unlocked(&held), unlocked_in_omoio(&set));
+        // Omoio's has every one of them.
+        if !ours.is_empty() && theirs.keys().all(|trophy| ours.contains(trophy)) {
             continue;
         }
+        let key = format!("trophies:{}", set.id);
         let (name, bytes) = (set.name.clone().unwrap_or_else(|| set.id.clone()), saves::size(&set.folder));
-        let unlocked = trophies::unlocked(&held).len() as u64;
-        offer(items, &mut card.trophies, Row { key, name, bytes, ..Row::default() }, unlocked, Thing::Set(set));
+        let unlocked = (!ours.is_empty()).then_some((theirs.len(), ours.len()));
+        let rows = if ours.is_empty() { &mut card.trophies } else { &mut card.both_trophies };
+        offer(items, rows, Row { key, name, bytes, unlocked, ..Row::default() }, theirs.len() as u64, Thing::Set(set));
     }
     card.problems.extend(holds.problems);
     card.problems.extend(counted(
@@ -493,17 +557,14 @@ fn look(
         format!("Some of your games are on drive {drive}, which isn't connected. Connect it, then look again.")
     }));
     card.left = holds.left;
-    card.left.extend(counted(
-        stay,
-        "1 game has trophies in both places. Omoio's stay.",
-        "{n} games have trophies in both places. Omoio's stay.",
-    ));
     (card.stays, card.users, card.user) = (holds.stays, holds.users, holds.user);
     Ok(card)
 }
 
 /// Of a trophy set several old copies have, only the one with most unlocked
-/// is offered, since a set comes whole or not at all.
+/// is offered, since a set comes whole or not at all. Of play time only the
+/// longest: the one was often copied from the other, as Azahar does with
+/// Citra's, and the same hours would count twice.
 fn keep_fullest(cards: &mut [Card], items: &[Item]) {
     let mut fullest: HashMap<&str, (u64, usize)> = HashMap::new();
     for (id, item) in items.iter().enumerate() {
@@ -513,10 +574,13 @@ fn keep_fullest(cards: &mut [Card], items: &[Item]) {
         }
     }
     for card in cards {
-        let before = card.trophies.len();
-        card.trophies.retain(|row| fullest[row.key.as_str()].1 == row.id);
+        let sets = |card: &Card| card.trophies.len() + card.both_trophies.len();
+        let before = sets(card);
+        for rows in [&mut card.trophies, &mut card.both_trophies, &mut card.time] {
+            rows.retain(|row| fullest[row.key.as_str()].1 == row.id);
+        }
         card.left.extend(counted(
-            before - card.trophies.len(),
+            before - sets(card),
             "1 game's trophies come from another of your old copies, which has at least as many unlocked.",
             "{n} games' trophies come from another of your old copies, which has at least as many unlocked.",
         ));
@@ -536,6 +600,9 @@ pub struct Brought {
     kept: usize,
     trophies: usize,
     figures: usize,
+    /// How many games' play time came over, and how many packs are now on.
+    time: usize,
+    packs: usize,
     ps3_saves: bool,
     /// What didn't come over, each with why.
     failed: Vec<(String, String)>,
@@ -643,21 +710,44 @@ fn bring_saves(omoio: &dyn Omoio, library: &Library, item: &Item, saves: &OldSav
     Ok(done)
 }
 
-fn bring_set(omoio: &dyn Omoio, set: &OldSet, memory: &mut Memory) -> Result<(), String> {
-    if omoio_has_trophies(set) {
-        return Err(OMOIOS_TROPHIES.to_string());
+/// Where Omoio's own trophies are kept when the player chose the old ones.
+const BEFORE: &str = "trophies-before";
+
+fn bring_set(omoio: &dyn Omoio, set: &OldSet, use_theirs: bool) -> Result<(), String> {
+    if !unlocked_in_omoio(set).is_empty() {
+        if !use_theirs {
+            return Err(OMOIOS_TROPHIES.to_string());
+        }
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let ours = SaveFolder { kept_as: set.id.clone(), path: set.into.clone(), saves: vec![set.into.clone()] };
+        saves::fill(&[ours], &omoio.data().join(BEFORE).join(now.to_string()))?;
     }
     let theirs = [(String::new(), set.folder.clone())];
     let before = files(&theirs).map_err(logged)?;
-    let held = std::fs::read(set.folder.join("TROPUSR.DAT")).map_err(|why| logged(why.to_string()))?;
     let same_still = || match files(&theirs) {
         Ok(now) if now == before => Ok(()),
         _ => Err(CHANGED.to_string()),
     };
     saves::put_all_in(&omoio.data(), &[(set.folder.clone(), set.into.clone())], &same_still)
-        .map_err(|_| if same_still().is_err() { CHANGED.to_string() } else { logged("trophies couldn't be put in their place".to_string()) })?;
-    memory.add(&format!("trophies:{}", set.id), &sha256(&held));
-    Ok(())
+        .map_err(|_| if same_still().is_err() { CHANGED.to_string() } else { logged("trophies couldn't be put in their place".to_string()) })
+}
+
+/// Adds what the old emulator counted to the game's play time, less what
+/// came over before.
+fn bring_time(omoio: &dyn Omoio, library: &Library, console: Console, id: &str, played: u64, memory: &mut Memory) -> Result<bool, String> {
+    let key = time_key(console, id);
+    let seconds = played.saturating_sub(memory.most(&key));
+    if seconds == 0 {
+        return Ok(false);
+    }
+    // A game the player left out has nothing to add it to.
+    let Some(game) = library.games().iter().find(|game| share_emulator(game.console, console) && omoio.has_id(game, id)) else {
+        return Ok(false);
+    };
+    // When it was last played stays as Omoio has it: not every emulator says.
+    playtime::add(&omoio.data(), &game.title_id, seconds, 0).map_err(logged)?;
+    memory.add(&key, &played.to_string());
+    Ok(true)
 }
 
 fn bring_figure(omoio: &dyn Omoio, figure: &Path, memory: &mut Memory) -> Result<bool, String> {
@@ -687,7 +777,7 @@ fn no_room(omoio: &dyn Omoio, items: &[(usize, Item)]) -> Option<String> {
             Thing::Saves(saves) => saves.theirs.first().and_then(|folder| omoio.save_folder(saves, &folder.kept_as)),
             Thing::Set(set) => Some(set.into.clone()),
             Thing::Figure(_) => Some(omoio.data()),
-            Thing::Game(..) | Thing::Keys(_) => None,
+            Thing::Game(..) | Thing::Keys(_) | Thing::Time(..) | Thing::Pack(_) => None,
         };
         let Some(into) = into else { continue };
         needs.entry(drive(&into)).or_insert((into, 0)).1 += item.bytes;
@@ -774,6 +864,7 @@ fn bring(
     let stage = |thing: &Thing| match thing {
         Thing::Saves(_) => "saves",
         Thing::Set(_) => "trophies",
+        Thing::Time(..) | Thing::Pack(_) => "rest",
         _ => "figures",
     };
     let mut totals: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
@@ -814,11 +905,23 @@ fn bring(
             }
             Thing::Set(set) => {
                 from.clone_from(&set.folder);
-                bring_set(omoio, set, &mut memory).map(|()| brought.trophies += 1)
+                bring_set(omoio, set, use_theirs.contains(&id)).map(|()| brought.trophies += 1)
             }
             Thing::Figure(figure) => {
                 from.clone_from(figure);
                 bring_figure(omoio, figure, &mut memory).map(|came| brought.figures += usize::from(came))
+            }
+            Thing::Time(title, played) => {
+                let console = copies[item.copy].console;
+                from.clone_from(&copies[item.copy].data);
+                bring_time(omoio, &library, console, title, *played, &mut memory).map(|came| brought.time += usize::from(came))
+            }
+            Thing::Pack(pack) => {
+                from.clone_from(&copies[item.copy].data);
+                (pack.switch_on)().map(|()| {
+                    memory.add(&item.key, "on");
+                    brought.packs += 1;
+                })
             }
             Thing::Game(..) | Thing::Keys(_) => Ok(()),
         };
@@ -1149,8 +1252,8 @@ mod tests {
             Some(self.place(saves).join(kept_as))
         }
 
-        fn is_for(&self, saves: &OldSaves, game: &Game) -> bool {
-            game.console == saves.console && game.title_id.starts_with(&saves.id)
+        fn has_id(&self, game: &Game, id: &str) -> bool {
+            game.title_id.starts_with(id)
         }
 
         fn backups(&self, game: &Game) -> Result<PathBuf, String> {
@@ -1234,7 +1337,7 @@ mod tests {
     /// What is ticked when the list opens.
     fn ticked(cards: &[Card]) -> HashSet<usize> {
         let rows = |card: &Card| -> Vec<(usize, bool)> {
-            let all = [&card.keys, &card.games, &card.saves, &card.trophies, &card.figures];
+            let all = [&card.keys, &card.games, &card.saves, &card.trophies, &card.figures, &card.time, &card.packs];
             all.iter().flat_map(|rows| rows.iter().map(|row| (row.id, row.before))).collect()
         };
         cards.iter().flat_map(rows).filter(|(_, before)| !before).map(|(id, _)| id).collect()
@@ -1716,10 +1819,86 @@ mod tests {
         at.file("omoio/home/trophy/NPWR00001_00/TROPUSR.DAT", &tropusr(&[(0, None), (1, None)]));
         let played = at.file("omoio/home/trophy/NPWR00002_00/TROPUSR.DAT", &tropusr(&[(0, None), (1, Some(9))]));
         let mine = std::fs::read(&played).unwrap();
-        assert_eq!(look_at(&here, &old).0[0].left, ["1 game has trophies in both places. Omoio's stay."]);
+        let both = |cards: &[Card]| cards[0].both_trophies.iter().map(|row| (row.id, row.unlocked)).collect::<Vec<_>>();
+        assert_eq!(both(&look_at(&here, &old).0), [(2, Some((1, 1)))]);
         assert_eq!(bring_all(&at, &here, &old, false).trophies, 1);
         assert_eq!(std::fs::read(here.0.join("home/trophy/NPWR00001_00/TROPUSR.DAT")).unwrap(), theirs);
-        assert_eq!(std::fs::read(played).unwrap(), mine);
+        assert_eq!(std::fs::read(&played).unwrap(), mine);
+
+        let run = |use_theirs: bool| {
+            let (cards, items) = look_at(&here, &old);
+            let one = both(&cards)[0].0;
+            let items = items.into_iter().enumerate().filter(|(id, _)| *id == one).collect();
+            let theirs = HashSet::from_iter(use_theirs.then_some(one));
+            bring(&here, &old, items, &theirs, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap()
+        };
+        assert_eq!(run(false).failed[0].1, OMOIOS_TROPHIES);
+        assert_eq!(std::fs::read(&played).unwrap(), mine);
+        assert_eq!(run(true).trophies, 1);
+        assert_eq!(std::fs::read(&played).unwrap(), theirs);
+        let aside = inside(&inside(&here.0.join(BEFORE))[0]).remove(0).join("NPWR00002_00/TROPUSR.DAT");
+        assert_eq!(std::fs::read(aside).unwrap(), mine, "Omoio's own is kept");
+        assert!(both(&look_at(&here, &old).0).is_empty());
+    }
+
+    #[test]
+    fn a_pack_is_switched_on_for_a_game_omoio_has_and_not_again_unasked() {
+        static ON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let at = Folder::new("bring-packs");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at)];
+        here.has(a_game(&at.0));
+        let looked = || {
+            let pack = |id: &str, game: &str| OldPack {
+                id: id.to_string(),
+                name: "60 FPS".to_string(),
+                games: vec![game.to_string()],
+                switch_on: Box::new(|| {
+                    ON.fetch_add(1, Ordering::Relaxed);
+                    Ok(())
+                }),
+            };
+            let holds = Holds { packs: vec![pack("one", GAME), pack("another", "BLUS30968")], ..Holds::default() };
+            let card = Card { name: "RPCS3", console: Console::Ps3, ..Card::default() };
+            let library = Library::load(&here.0.join("library.json"));
+            let mut items = Vec::new();
+            let mut read = |path: &Path, _: bool| Ok((a_game(path), false));
+            let card = look(&here, card, holds, &[], &library, &mut items, &mut read, &mut |_, _, _| {}, &AtomicBool::new(false));
+            (card.unwrap(), items)
+        };
+        let (card, items) = looked();
+        assert_eq!(card.packs.iter().map(|row| (row.name.as_str(), row.before)).collect::<Vec<_>>(), [("One, 60 FPS", false)]);
+        let items = items.into_iter().enumerate().collect();
+        let nobody = HashSet::new();
+        let brought = bring(&here, &old, items, &nobody, &mut |_| Ok(()), &mut |_, _, _| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!((brought.packs, ON.load(Ordering::Relaxed)), (1, 1));
+        assert!(looked().0.packs[0].before, "switched off in Omoio since");
+    }
+
+    /// Two old copies often hold the same hours, one copied from the other.
+    #[test]
+    fn time_played_is_added_once_and_only_for_games_omoio_has() {
+        let at = Folder::new("bring-time");
+        let here = Here::new(&at);
+        let old = [rpcs3(&at), second_rpcs3(&at, 3_000_000)];
+        let played = |copy: &str, hours: u64| {
+            let text = format!("[Playtime]\nBLES01689={}\nBLUS30968=9000000\n", hours * 3_600_000);
+            at.file(&format!("{copy}/GuiConfigs/persistent_settings.dat"), text.as_bytes());
+        };
+        let kept = || playtime::read(&here.0).unwrap().get(GAME).map(|game| game.seconds / 3600);
+        here.has(a_game(&at.0));
+        playtime::add(&here.0, GAME, 3600, 50).unwrap();
+        played("RPCS3", 10);
+        played("Second", 12);
+        let (cards, _) = look_at(&here, &old);
+        assert_eq!((cards[0].time.len(), cards[1].time.len()), (0, 1));
+        assert_eq!(bring_all(&at, &here, &old, false).time, 1);
+        assert_eq!(kept(), Some(13));
+        assert_eq!(bring_all(&at, &here, &old, false).time, 0);
+        played("RPCS3", 14);
+        assert_eq!(bring_all(&at, &here, &old, false).time, 1);
+        assert_eq!(kept(), Some(15));
+        assert_eq!(playtime::read(&here.0).unwrap()[GAME].last, 50);
     }
 
     #[test]

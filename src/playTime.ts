@@ -44,9 +44,16 @@ export function momentText(seconds: number): string {
   });
 }
 
-/// `null` for a game never played in Omoio.
+/// When a game was last played, standing on its own. Play time brought over
+/// from an old emulator comes without a day.
+export function lastLabel(game: Game, never: string): string {
+  if (game.last_played) return whenLabel(game.last_played);
+  return game.played_seconds >= 60 ? "Before Omoio" : never;
+}
+
+/// `null` for a game never played.
 export function playedText(game: Game): string | null {
-  if (!game.last_played) return null;
+  if (!game.last_played) return game.played_seconds >= 60 ? `Play time ${playTimeText(game.played_seconds)}` : null;
   return `Play time ${playTimeText(game.played_seconds)} · Last played ${whenText(new Date(game.last_played * 1000))}`;
 }
 

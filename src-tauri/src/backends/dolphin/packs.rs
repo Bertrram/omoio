@@ -36,8 +36,10 @@
 //! it, as its cheats are for codes.
 
 use super::{ini, mods, swap_force};
+use crate::backends::old_places::counted;
+use crate::backends::{Holds, OldPack};
 use crate::core::community::{Pack, PackChange, Packs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,7 +381,12 @@ fn user_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn load(app: &AppHandle, game_id: &str, revision: Option<u16>) -> Result<Files, String> {
-    let (shipped, user) = (shipped_dir(app)?, user_dir(app)?);
+    load_from(&shipped_dir(app)?, &super::install::user_dir(app)?, game_id, revision)
+}
+
+/// `data` is the folder of a Dolphin's user, Omoio's or an old one's.
+fn load_from(shipped: &Path, data: &Path, game_id: &str, revision: Option<u16>) -> Result<Files, String> {
+    let user = data.join("GameSettings");
     // Byte for byte, as Dolphin reads them (ini::read): one of Dolphin's
     // files has a stray byte outside UTF-8 in a comment. Only the game's own
     // file is ever written, so only it must be read whole; the others are
@@ -390,7 +397,7 @@ fn load(app: &AppHandle, game_id: &str, revision: Option<u16>) -> Result<Files, 
     let own = names.iter().position(|name| *name == own_name).unwrap_or_default();
     let mut user_files: Vec<String> = names.iter().map(|name| read(user.join(name))).collect();
     user_files[own] = ini::read(&user.join(&own_name)).map_err(|_| UNREADABLE.to_string())?;
-    let config = super::install::user_dir(app)?.join("Config");
+    let config = data.join("Config");
     Ok(Files {
         shipped: names.iter().map(|name| read(shipped.join(name))).collect(),
         user: user_files,
@@ -398,6 +405,44 @@ fn load(app: &AppHandle, game_id: &str, revision: Option<u16>) -> Result<Files, 
         settings: read(config.join("Dolphin.ini")),
         graphics: read(config.join("GFX.ini")),
     })
+}
+
+/// The patches and codes switched on in another Dolphin's files for a game
+/// that nobody has switched in Omoio's.
+fn on_elsewhere(theirs: &Files, ours: &Files) -> Vec<Pack> {
+    let ours = codes(ours);
+    let untouched = |id: &str| ours.iter().any(|code| code.shipped && pack_id(code) == id && !code.on && !code.default_on);
+    list(theirs).into_iter().filter(|pack| pack.on && untouched(&pack.id)).collect()
+}
+
+/// The patches and codes that were on in an old Dolphin, whose user folder
+/// is `old`. They are kept by game, in files named by its id.
+pub fn from_old(app: &AppHandle, old: &Path, holds: &mut Holds) {
+    let Ok(shipped) = shipped_dir(app) else { return };
+    let mut own = 0;
+    for file in std::fs::read_dir(old.join("GameSettings")).into_iter().flatten().flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".ini").filter(|id| id.len() == 6 && id.bytes().all(|byte| byte.is_ascii_alphanumeric())) else {
+            continue;
+        };
+        let (Ok(theirs), Ok(ours)) = (load_from(&shipped, old, id, None), load(app, id, None)) else { continue };
+        own += usize::from(codes(&theirs).iter().any(|code| !code.shipped));
+        for pack in on_elsewhere(&theirs, &ours) {
+            let (app, game) = (app.clone(), id.to_string());
+            let change = PackChange { id: pack.id, on: true, ..PackChange::default() };
+            holds.packs.push(OldPack {
+                id: format!("{id}|{}", change.id),
+                name: pack.name,
+                games: vec![id.to_string()],
+                switch_on: Box::new(move || set(&app, &game, None, &change)),
+            });
+        }
+    }
+    holds.left.extend(counted(
+        own,
+        "Codes you added yourself for 1 game. Omoio only has the ones Dolphin comes with.",
+        "Codes you added yourself for {n} games. Omoio only has the ones Dolphin comes with.",
+    ));
 }
 
 /// The patches, codes and graphics mods that came with Dolphin and are for
@@ -542,6 +587,17 @@ mod tests {
         // not a Gecko code's.
         assert_eq!(pack(&packs, "Max money").id, "ActionReplay|Max money");
         assert_eq!(pack(&packs, "Debug menu #2").id, "Gecko|Debug menu #2");
+    }
+
+    #[test]
+    fn codes_on_in_another_dolphin_come_unless_omoio_has_them() {
+        let with = |user: &str, settings: &str| files(THREE, WHOLE, "", user, settings);
+        let on = "[OnFrame_Enabled]\n$Widescreen\n[Gecko]\n$Mine\n04000000 00000000\n[Gecko_Enabled]\n$60 FPS\n$Mine\n";
+        let found = |theirs: &Files, ours: &Files| on_elsewhere(theirs, ours).into_iter().map(|pack| pack.name).collect::<Vec<_>>();
+        let cheats = "[Core]\nEnableCheats = True\n";
+        assert_eq!(found(&with(on, cheats), &with("", "")), ["Widescreen", "60 FPS"], "Dolphin's own choices and mine aren't");
+        assert_eq!(found(&with(on, ""), &with("", "")), ["Widescreen"], "a code never ran with cheats off");
+        assert!(found(&with(on, cheats), &with(on, cheats)).is_empty());
     }
 
     #[test]

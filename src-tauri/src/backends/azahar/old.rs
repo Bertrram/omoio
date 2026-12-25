@@ -5,9 +5,9 @@
 //! Read in Azahar's source at 2127.1.1 (5f88522), 25 December 2026. The three
 //! lay out their folders alike: Azahar offers to copy the other two's over as
 //! they are (citra_qt/user_data_migration.cpp). Of the console's own storage
-//! nothing is opened: its numbers and keys are there. A save isn't tied to
-//! them, as the emulator names the SD card's folders by zeros on every PC
-//! (core/hle/service/fs/archive.h lines 22 to 24).
+//! only the time played is opened: its numbers and keys are there. A save
+//! isn't tied to them, as the emulator names the SD card's folders by zeros on
+//! every PC (core/hle/service/fs/archive.h lines 22 to 24).
 
 use super::saves;
 use crate::backends::dolphin::ini;
@@ -179,10 +179,20 @@ fn read(game: &Path) -> Option<ctr::Game> {
     ctr::read(&mut std::fs::File::open(game).ok()?).ok()
 }
 
+/// How long each title was played: its id and the seconds, eight bytes each
+/// (common/play_time_manager.cpp lines 18 to 60). An older one kept it with
+/// its log, and it moves when there is none in the new place.
+fn time_played(data: &Path) -> Vec<(String, u64)> {
+    let held = ["sysdata", "log"].iter().find_map(|part| std::fs::read(data.join(part).join("play_time.bin")).ok());
+    let number = |bytes: &[u8]| u64::from_le_bytes(bytes.try_into().unwrap());
+    let pairs = held.unwrap_or_default();
+    pairs.chunks_exact(16).map(|pair| (format!("{:016X}", number(&pair[..8])), number(&pair[8..]))).collect()
+}
+
 /// `library` holds the files of the 3DS games Omoio has.
 pub fn look(old: &OldCopy, library: &[PathBuf], cancel: &AtomicBool) -> Result<Holds, String> {
     let settings = Settings(old_places::settings(old.name, &settings_of(&old.data))?);
-    let mut holds = Holds::default();
+    let mut holds = Holds { time: time_played(&old.data), ..Holds::default() };
     for (folder, deep) in settings.folders() {
         if drive_is_away(&folder) {
             holds.away.push(folder);
@@ -341,6 +351,8 @@ pub(crate) mod tests {
         at.file(&format!("{card}/title/00040000/00005678/content/00000000.app"), &program(0x0004_0000_0000_5678));
         at.file(&format!("{card}/title/00040000/00009abc/content/00000000.app"), &[0x5A; 0x400]);
         at.file(&format!("{card}/title/0004000e/000ff0a0/content/00000000.app"), &[0; 0x400]);
+        let time: Vec<u8> = [TITLE, 7200].iter().flat_map(|number| number.to_le_bytes()).collect();
+        at.file("Citra/log/play_time.bin", &time);
         let secret = at.file("Citra/nand/private/movable.sed", b"never read");
         use std::os::windows::fs::OpenOptionsExt;
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(secret).unwrap();
@@ -353,6 +365,7 @@ pub(crate) mod tests {
         // The made up programs all name the same extra data.
         let both = [("0004000000001234", 1, false), ("0004000000005678", 1, true), ("00040000000FF0A0", 2, true)];
         assert_eq!(found, both);
+        assert_eq!(holds.time, [("00040000000FF0A0".to_string(), 7200)]);
         let left = holds.left.join("\n");
         for part in ["1 game installed in Citra in a form", "Game updates and add-ons", "What 1 game keeps beside"] {
             assert!(left.contains(part), "{part}: {left}");

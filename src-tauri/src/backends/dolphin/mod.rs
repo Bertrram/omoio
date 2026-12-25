@@ -664,7 +664,9 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     fn look_through(&self, app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
-        old::look(old, &crate::bring_over::read_out(app)?, cancel)
+        let mut holds = old::look(old, &crate::bring_over::read_out(app)?, cancel)?;
+        packs::from_old(app, &old.data, &mut holds);
+        Ok(holds)
     }
 
     /// A GameCube save is known by what it holds, and a file of the same

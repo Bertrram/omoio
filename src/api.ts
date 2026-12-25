@@ -863,6 +863,11 @@ export interface OldRow {
   /// When a save was last changed, and Omoio's own for the same game.
   changed: number;
   ours: number | null;
+  /// How many trophies are unlocked in the old set and in Omoio's, where
+  /// both have some.
+  unlocked: [number, number] | null;
+  /// How much longer a game was played than what came over before.
+  seconds: number;
   /// Brought over once already, and Omoio's is another now.
   before: boolean;
 }
@@ -875,7 +880,10 @@ export interface OldCard extends OldEmulator {
   games: OldRow[];
   saves: OldRow[];
   trophies: OldRow[];
+  both_trophies: OldRow[];
   figures: OldRow[];
+  time: OldRow[];
+  packs: OldRow[];
   /// Whether figures are played with in this emulator at all.
   portal: boolean;
   /// Whether the emulator remembers where figures are.
@@ -918,6 +926,9 @@ export interface Brought {
   kept: number;
   trophies: number;
   figures: number;
+  /// Games whose play time came over, and packs that are now on.
+  time: number;
+  packs: number;
   ps3_saves: boolean;
   failed: [string, string][];
   stopped: boolean;
@@ -932,7 +943,7 @@ export function bringOver(picked: number[], useTheirs: number[]): Promise<Brough
 }
 
 export interface BringOverProgress {
-  stage: "reading" | "games" | "saves" | "trophies" | "figures";
+  stage: "reading" | "games" | "saves" | "trophies" | "figures" | "rest";
   done: number;
   total: number;
 }

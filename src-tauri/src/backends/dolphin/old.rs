@@ -394,11 +394,19 @@ pub fn look(old: &OldCopy, out: &Path, cancel: &AtomicBool) -> Result<Holds, Str
     // SkylanderPortalWindow.cpp lines 65 to 80).
     holds.figures = Some(settings.folder("General", "SkylandersCollectionPath").unwrap_or_else(|| user.join("Skylanders")));
 
+    // In milliseconds (Core/TimePlayed.cpp).
+    let kept = std::fs::read_to_string(user.join("Config").join("TimePlayed.ini")).unwrap_or_default();
+    holds.time = old_places::numbers(&kept, "TimePlayed").into_iter().map(|(id, played)| (id, played / 1000)).collect();
+
     let anything_in = |folder: PathBuf| std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some());
     let said = |lines: &[Option<&str>]| lines.iter().flatten().map(|line| line.to_string()).collect();
     holds.left = said(&[
         anything_in(nand.join("title").join("00010001"))
             .then_some("Wii channels and WiiWare, with their saves. Omoio plays disc games."),
+        ["Textures", "GraphicMods"]
+            .iter()
+            .any(|part| anything_in(user.join("Load").join(part)))
+            .then_some("Texture packs and graphics mods. Omoio can't copy those yet."),
     ]);
     holds.stays = said(&[
         Some(old_places::CONTROLLERS),

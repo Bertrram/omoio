@@ -230,6 +230,15 @@ fn their_keys_text(bytes: &[u8]) -> Result<String, String> {
     Ok(text)
 }
 
+/// How long each title was played, which the console counts in minutes: how
+/// many there are, then 20 bytes for each, starting with the title's id and
+/// the minutes (Cafe/IOSU/PDM/iosu_pdm.cpp lines 25 to 83).
+fn time_played(held: &[u8]) -> Vec<(String, u64)> {
+    let number = |at: usize| Some(u32::from_be_bytes(held.get(at..at + 4)?.try_into().ok()?));
+    let titles = (0..number(0).unwrap_or(0).min(256) as usize).map(|index| 4 + index * 20);
+    titles.filter_map(|at| Some((format!("{:08x}{:08x}", number(at)?, number(at + 4)?), u64::from(number(at + 8)?) * 60))).collect()
+}
+
 fn keys(theirs: &Path, omoios: PathBuf) -> Option<OldKeys> {
     let (text, problem) = match their_keys(theirs) {
         Ok(text) => (text?, None),
@@ -257,6 +266,7 @@ pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Result<Holds, S
             others |= more;
         }
     }
+    holds.time = std::fs::read(mlc.join("usr/save/system/pdm/80000001/PlayStats.dat")).map_or_else(|_| Vec::new(), |held| time_played(&held));
     let more_in_storage = ["0005000e", "0005000c"].iter().any(|kind| {
         std::fs::read_dir(mlc.join("usr").join("title").join(kind)).is_ok_and(|mut titles| titles.next().is_some())
     });
@@ -300,6 +310,16 @@ pub(crate) mod tests {
 
     fn looked(at: &Folder, old: &OldCopy) -> Holds {
         look(old, &at.0.join("omoio"), &AtomicBool::new(false)).unwrap()
+    }
+
+    #[test]
+    fn time_played_is_read_as_the_wii_u_keeps_it() {
+        let words = [2u32, 0x0005_0000, 0x1017_2700, 90, 4, 1, 2, 0x0005_0000, 0x1010_1c00, 3, 1, 1, 1];
+        let held: Vec<u8> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
+        let played = [(GAME.to_string(), 5400), ("0005000010101c00".to_string(), 180)];
+        assert_eq!(time_played(&held), played);
+        assert_eq!(time_played(&held[..30]), played[..1], "one cut short");
+        assert!(time_played(&[]).is_empty());
     }
 
     #[test]

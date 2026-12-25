@@ -47,7 +47,7 @@ import * as friend from "../coop/session";
 import { rawgCredit } from "../components/rawgCredit";
 import { INVITE_AGAIN, JOIN, PLAY_WITH, friendName, joinLeft, sessionLine } from "../coop/words";
 import { friendScreen, type FriendAround } from "./friend";
-import { byPlay, LIBRARY_SORTS, playedText, playTimeText, whenLabel, whenText, type LibrarySort } from "../playTime";
+import { byPlay, LIBRARY_SORTS, playedText, playTimeText, lastLabel, whenText, type LibrarySort } from "../playTime";
 import { whileStarting } from "../starts";
 import { PAUSES_THE_RUN } from "../components/modesSheet";
 import { MODES } from "../modes/names";
@@ -1023,9 +1023,8 @@ function tile(game: Game, group: string, withMeta: boolean): HTMLButtonElement {
   if (mixed) art.append(h("span", `console-tag ${game.console}`, CONSOLE_SHORT[game.console]));
   card.append(art, h("span", "bp-tile-name", game.title));
   if (withMeta) {
-    const played = game.last_played
-      ? [whenLabel(game.last_played), playTimeText(game.played_seconds)]
-      : [game.set_up ? "Not played yet" : ""];
+    const played = [lastLabel(game, game.set_up ? "Not played yet" : "")];
+    if (game.last_played || game.played_seconds >= 60) played.push(playTimeText(game.played_seconds));
     const meta = [mixed ? "" : CONSOLE_SHORT[game.console], ...played].filter(Boolean).join(" · ");
     card.append(h("span", "bp-tile-meta", meta));
   }

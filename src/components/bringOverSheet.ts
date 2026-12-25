@@ -14,7 +14,7 @@ import {
   type OldEmulator,
   type OldRow,
 } from "../api";
-import { momentText } from "../playTime";
+import { momentText, playTimeText } from "../playTime";
 import { fileSize } from "../sizeText";
 import { store } from "../state";
 import { installer, isInstalling, onInstalls } from "./emulatorInstall";
@@ -73,7 +73,23 @@ const linesOf = (card: OldCard): Line[] => [
   { rows: card.saves, title: (n) => plural(n, "1 game's saves", "{n} games' saves") },
   { rows: card.trophies, title: (n) => plural(n, "Trophies from 1 game", "Trophies from {n} games") },
   { rows: card.figures, title: (n) => plural(n, "1 figure", "{n} figures") },
+  {
+    rows: card.time,
+    title: (n) => plural(n, "Play time for 1 game", "Play time for {n} games"),
+    about: "Added to the time Omoio has counted",
+  },
+  {
+    rows: card.packs,
+    title: (n) => plural(n, "1 community pack", "{n} community packs"),
+    about: `Switched on, as in ${card.name}`,
+  },
 ];
+
+/// Under a thing with a tick of its own.
+function factsOf(one: OldRow): string {
+  if (one.seconds > 0) return playTimeText(one.seconds);
+  return [one.bytes > 0 && fileSize(one.bytes), one.changed > 0 && momentText(one.changed)].filter(Boolean).join(" · ");
+}
 
 function el(className: string, text = "", tag = "div"): HTMLElement {
   const made = document.createElement(tag);
@@ -111,7 +127,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
     const from = (card: OldCard, one: OldRow) => (one.place === null ? String(card.copy) : `${card.copy}, ${one.place}`);
     const nameOf = (card: OldCard, one: OldRow) => (one.place === null ? card.name : `${card.name}, ${one.place}`);
     const tag = (card: OldCard, one: OldRow) => `${from(card, one)}/${one.key}`;
-    const isOn = (card: OldCard, one: OldRow) => ticks.get(tag(card, one)) ?? !one.before;
+    const isOn = (card: OldCard, one: OldRow) => ticks.get(tag(card, one)) ?? !(one.before || one.unlocked);
     /// The cards on screen, for the summary.
     let cards: OldCard[] = [];
     /// The emulators the list waits for.
@@ -185,7 +201,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         user: users.get(copy) ?? null,
         figures: figures.get(copy) ?? [],
       }));
-      const says = { reading: "Reading your games…", saves: "Looking for saved games…", games: "", trophies: "", figures: "" };
+      const says = { reading: "Reading your games…", saves: "Looking for saved games…", games: "", trophies: "", figures: "", rest: "" };
       try {
         const found = await working("Looking at what you have", "Cancel", says, () => lookOver(choices));
         if (gone) return;
@@ -237,7 +253,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
 
     function list(drive: string, free: number | null, said: string): void {
       waiting = cards.filter((card) => !card.installed).map((card) => card.console);
-      const all = cards.flatMap((card) => linesOf(card).flatMap((line) => line.rows.map((one) => ({ card, one }))));
+      const all = cards.flatMap((card) => [...linesOf(card).flatMap((line) => line.rows), ...card.both_trophies].map((one) => ({ card, one })));
       const ticked = () => all.filter(({ card, one }) => isOn(card, one));
       const note = el("cfg-v");
       const go = action("Bring over", "solid", () => void bring(ticked().map(({ one }) => one.id)));
@@ -256,7 +272,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         const fits = free === null || needed === 0 || free >= needed + KEPT_FREE;
         go.disabled = ticked().length === 0 || !fits;
         note.textContent =
-          ticked().length === 0 && all.every(({ one }) => one.before)
+          ticked().length === 0 && all.every(({ one }) => one.before || one.unlocked)
             ? "Nothing new to bring over."
             : bytes === 0 || free === null
               ? ""
@@ -322,6 +338,10 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         .filter((line) => line.rows.length > 0);
       for (const line of fresh) box.append(...lineOf(card, line, shows, refresh));
       if (fresh.length === 0 && card.problems.length === 0) box.append(row("Nothing new to bring over from here.").row);
+      if (card.both_trophies.length > 0) {
+        const title = plural(card.both_trophies.length, "1 game has trophies in both places", "{n} games have trophies in both places");
+        box.append(opened(title, () => trophyChoices(card, refresh)));
+      }
       const before = lines.flatMap((line) => line.rows.filter((one) => one.before));
       if (before.length > 0) {
         box.append(
@@ -392,7 +412,7 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
     /// Each of these with a tick of its own.
     function ticksOf(card: OldCard, rows: OldRow[], shows: (() => void)[], refresh: () => void): HTMLElement[] {
       return rows.map((one) => {
-        const own = tick(one.place === null ? one.name : `${one.name}, ${one.place}`, one.changed > 0 ? `${fileSize(one.bytes)} · ${momentText(one.changed)}` : fileSize(one.bytes));
+        const own = tick(one.place === null ? one.name : `${one.name}, ${one.place}`, factsOf(one));
         own.box.onchange = () => {
           ticks.set(tag(card, one), own.box.checked);
           refresh();
@@ -418,6 +438,29 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
         refresh();
       };
       return rows.length === 1 ? [whole.label] : [whole.label, opened("Choose which", () => ticksOf(card, rows, shows, refresh))];
+    }
+
+    /// Whose trophies to keep for each game where both have some.
+    function trophyChoices(card: OldCard, refresh: () => void): HTMLElement[] {
+      const rows = card.both_trophies.map((one) => {
+        const [theirs, ours] = one.unlocked!;
+        const line = row(one.name, `Omoio ${ours} unlocked · ${card.name} ${theirs} unlocked`);
+        const field = select(
+          [
+            { value: KEEP, label: "Keep Omoio's" },
+            { value: "old", label: `Use the ones from ${card.name}` },
+          ],
+          isOn(card, one) ? "old" : KEEP
+        );
+        field.setAttribute("aria-label", `Which trophies of ${one.name} to keep`);
+        field.onchange = () => {
+          ticks.set(tag(card, one), field.value !== KEEP);
+          refresh();
+        };
+        line.right.append(field);
+        return line.row;
+      });
+      return [el("", "Omoio's stay unless you choose the others, which then replace them.", "p"), ...rows];
     }
 
     /// The games with a save in more than one place, and which to play on
@@ -465,12 +508,14 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
       const useTheirs = choices().flatMap((game) =>
         game.old.filter(({ card, one }) => from(card, one) === chosen(game)).map(({ one }) => one.id)
       );
+      useTheirs.push(...cards.flatMap((card) => card.both_trophies.filter((one) => isOn(card, one)).map((one) => one.id)));
       const says = {
         reading: "Getting ready…",
         games: "Adding your games…",
         saves: "Copying saved games…",
         trophies: "Copying trophies…",
         figures: "Copying figures…",
+        rest: "Adding play time and community packs…",
       };
       try {
         const done = await working("Bringing over", "Stop", says, () => bringOver(picked, useTheirs));
@@ -497,6 +542,8 @@ export function openBringOver(withKeys: boolean): Promise<Brought | null> {
           ),
         done.trophies > 0 && plural(done.trophies, "Trophies from 1 game copied.", "Trophies from {n} games copied."),
         done.figures > 0 && plural(done.figures, "1 figure copied.", "{n} figures copied."),
+        done.time > 0 && plural(done.time, "Play time added for 1 game.", "Play time added for {n} games."),
+        done.packs > 0 && plural(done.packs, "1 community pack switched on.", "{n} community packs switched on."),
       ].filter((line): line is string => Boolean(line));
       const middle = said.length > 0 ? said.map((line) => el("sheet-p", line)) : [el("sheet-p", "Nothing was copied.")];
       if (done.why) middle.push(el("notice", done.why));
