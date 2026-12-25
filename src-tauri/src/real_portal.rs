@@ -21,6 +21,7 @@
 //! Tried on 25 December 2026 with a stand-in for the portal on Windows Server
 //! 2025 and 2022, both ways, and not yet with a real one.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -596,7 +597,8 @@ async fn change(app: AppHandle, to: To) -> Result<RealPortal, String> {
         }
         let window = app.get_webview_window("main").and_then(|window| window.hwnd().ok()).map(|hwnd| hwnd.0 as isize);
         omoio_log::line(&format!("Portal: asking Windows for permission, {}", to.word()));
-        let ending = with_permission(to, window)?;
+        let omoio = std::env::current_exe().map_err(|error| not_started(&error.to_string()))?;
+        let ending = with_permission(&omoio, to, window)?;
         let now = look();
         omoio_log::line(&format!("Portal: it ended with {ending:x?}, and the portal is now {:?}", now.0));
         let answer = outcome(to, ending, now)?;
@@ -609,21 +611,21 @@ async fn change(app: AppHandle, to: To) -> Result<RealPortal, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Starts this Omoio once more as administrator and waits for it to end.
-fn with_permission(to: To, window: Option<isize>) -> Result<Ending, String> {
-    let couldnt = |why: String| {
-        omoio_log::line(&format!("Portal: Omoio couldn't be started with permission: {why}"));
-        "Windows couldn't start Omoio with permission, so nothing was changed. Try again.".to_string()
-    };
-    let omoio = std::env::current_exe().map_err(|error| couldnt(error.to_string()))?;
+fn not_started(why: &str) -> String {
+    omoio_log::line(&format!("Portal: Omoio couldn't be started with permission: {why}"));
+    "Windows couldn't start Omoio with permission, so nothing was changed. Try again.".to_string()
+}
+
+/// Starts Omoio once more as administrator and waits for it to end.
+fn with_permission(omoio: &Path, to: To, window: Option<isize>) -> Result<Ending, String> {
     // Nobody can put another program in its place while Windows asks.
-    let _held = signed::hold(&omoio).map_err(|error| couldnt(error.to_string()))?;
-    let running = signed::run_elevated(&omoio, to.word(), window).map_err(|why| match why {
+    let _held = signed::hold(omoio).map_err(|error| not_started(&error.to_string()))?;
+    let running = signed::run_elevated(omoio, to.word(), window).map_err(|why| match why {
         NotStarted::SaidNo => {
             omoio_log::line("Portal: the answer to Windows was no");
             "Windows didn't get a yes, so nothing was changed.".to_string()
         }
-        NotStarted::Failed(why) => couldnt(why),
+        NotStarted::Failed(why) => not_started(&why),
     })?;
     running.ended(Duration::from_secs(180)).map(Ending::from_code).ok_or_else(|| {
         omoio_log::line("Portal: Windows hasn't finished after three minutes");
@@ -833,7 +835,28 @@ mod tests {
     /// Every Windows has it, and it has one driver for any device.
     #[test]
     fn windows_has_its_own_winusb_inf() {
-        assert!(std::path::Path::new(&String::from_utf16(&winusb_inf()).unwrap()).is_file());
+        assert!(Path::new(&String::from_utf16(&winusb_inf()).unwrap()).is_file());
+    }
+
+    /// OMOIO_EXE is a built Omoio, started through Windows' question as the
+    /// buttons do. Changes the portal's driver and changes it back.
+    #[test]
+    #[ignore = "changes a driver, only for the stand-in"]
+    fn with_permission_the_driver_goes_on_and_off() {
+        let omoio = std::path::PathBuf::from(std::env::var_os("OMOIO_EXE").unwrap());
+        for (to, state) in [(To::WinUsb, State::Ready), (To::Usual, State::NeedsGettingReady)] {
+            let ending = with_permission(&omoio, to, None).unwrap();
+            assert_eq!(ending, Ending::Done);
+            assert_eq!(outcome(to, ending, look()).unwrap().state, state);
+        }
+    }
+
+    /// Omoio is held while it runs, and is started again meanwhile.
+    #[test]
+    fn a_program_that_runs_can_be_held_and_started() {
+        let this = std::env::current_exe().unwrap();
+        let _held = signed::hold(&this).unwrap();
+        assert!(std::process::Command::new(&this).arg("--list").output().unwrap().status.success());
     }
 
     /// OMOIO_PORTAL is the state it should be in, as the page reads it.
