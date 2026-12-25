@@ -27,7 +27,11 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
     let mut lines = vec![
         "Omoio report".to_string(),
         format!("Omoio: {}", env!("CARGO_PKG_VERSION")),
-        format!("Windows: {}", sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".into())),
+        format!(
+            "Windows: {}, build {}",
+            sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".into()),
+            sysinfo::System::kernel_version().unwrap_or_else(|| "unknown".into())
+        ),
         format!("Processor: {}, {} threads", hardware.cpu.brand, hardware.cpu.logical_cores),
         format!("Memory: {} GB", gb(hardware.memory.total_bytes)),
         match &hardware.gpu {
