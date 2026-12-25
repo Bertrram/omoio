@@ -20,6 +20,7 @@ jobs:
           persist-credentials: false
       - shell: pwsh
         run: |
+          $ErrorActionPreference = "Continue"
           New-Item -ItemType Directory lab-dolphin, lab-user/Config | Out-Null
           curl.exe -fsSL -o lab-dolphin/d.7z https://dl.dolphin-emu.org/releases/2609a/dolphin-2609a-x64.7z
           $hash = (Get-FileHash lab-dolphin/d.7z).Hash.ToLower()
@@ -32,7 +33,7 @@ jobs:
           Start-Sleep 15
           $dolphin.Refresh()
           "Dolphin: $($dolphin.HasExited) '$($dolphin.MainWindowTitle)'"
-          $said = (./lab-probe.ps1 $dolphin.Id 2>&1 | Out-String)
+          $said = (powershell -ExecutionPolicy Bypass -File lab-probe.ps1 $dolphin.Id 2>&1 | Out-String)
           $said
           "::notice::" + $said.Replace("%", "%25").Replace("`r", "").Replace("`n", "%0A")
           $code = 0
