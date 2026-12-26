@@ -586,7 +586,7 @@ fn sit_down(app: &AppHandle, title_id: &str, way_in: WayIn) -> Result<(Sitting, 
 fn put_in_now(app: &AppHandle, title_id: String, seating: Seating, way_in: WayIn, pid: u32) {
     let app = app.clone();
     std::thread::spawn(move || match way_in {
-        WayIn::PluggedIn(slot) => plug_in_now(&app, &title_id, &seating, slot),
+        WayIn::PluggedIn(slot) => plug_in_now(&app, &title_id, &seating, slot, pid),
         WayIn::Served => serve_now(&app, &title_id, &seating, pid),
     });
 }
@@ -606,8 +606,8 @@ fn serve_now(app: &AppHandle, title_id: &str, seating: &Seating, pid: u32) {
     }
 }
 
-fn plug_in_now(app: &AppHandle, title_id: &str, seating: &Seating, slot: usize) {
-    let plugged = xbox_pad::XboxPad::for_running(seating, slot);
+fn plug_in_now(app: &AppHandle, title_id: &str, seating: &Seating, slot: usize, pid: u32) {
+    let plugged = xbox_pad::XboxPad::for_running(seating, slot, pid);
     let coop = app.state::<Coop>();
     let mut on = hold(&coop.on);
     let seat = on.seat.as_mut().filter(|seat| seat.title_id == title_id && Arc::ptr_eq(&seat.place.pad, &seating.friend));

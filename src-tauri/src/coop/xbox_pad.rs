@@ -274,12 +274,15 @@ impl XboxPad {
         XboxPad::plug_in(source)
     }
 
-    /// Plugs the pad in for a game that runs, where its player 2 waits on
-    /// `slot`. In any other it would be somebody else, so it is out again.
-    pub fn for_running(seating: &Seating, slot: usize) -> Result<XboxPad, String> {
+    /// Plugs the pad in for the game that runs as `pid`, where its player 2
+    /// waits on `slot`. In any other it would be somebody else, so it is out
+    /// again. The pad is at rest until it knows which game it is for
+    /// (`dsu::in_game`), which a game that starts says itself.
+    pub fn for_running(seating: &Seating, slot: usize, pid: u32) -> Result<XboxPad, String> {
         let seat = dsu::seats(&[], Some(seating), None).pop();
         let (_, source) = seat.ok_or_else(|| failed("has no seat", "nobody plays on it"))?;
         let pad = XboxPad::plug_in(source)?;
+        dsu::follow(pid);
         match pads::apart() {
             Some(got) if got == slot => Ok(pad),
             got => Err(failed("isn't where player 2 waits", number(got))),
