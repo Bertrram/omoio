@@ -116,6 +116,14 @@ pub(super) fn known(id: &str, revision: Option<u16>) -> Option<Known> {
     }
 }
 
+/// The same for a change that doesn't say the disc's revision: the one whose
+/// code is in the game's file, so the rate picked isn't lost.
+pub(super) fn known_by_code(id: &str, text: &str) -> Option<Known> {
+    let lines = ini::lines(text, "Gecko");
+    let written = |known: &Known| known.code.iter().all(|code| lines.iter().any(|line| line.trim() == *code));
+    known(id, None).or_else(|| [0, 1].into_iter().filter_map(|revision| known(id, Some(revision))).find(written))
+}
+
 /// As Dolphin's own window may have written it again.
 fn same(found: &str, wanted: &str) -> bool {
     match (found.parse::<f32>(), wanted.parse::<f32>()) {
@@ -127,9 +135,12 @@ fn same(found: &str, wanted: &str) -> bool {
 /// The groups this rate needs written, seen from what the player has.
 fn needed(files: &Files, rate: u32, code: bool) -> Vec<&'static [(&'static str, &'static str)]> {
     let unset = |section, key| ini::get(files.own_text(), section, key).is_none();
-    let fast_already = || {
+    // Dolphin's window for one game writes only what is changed in it, so a
+    // speed can be there alone, with the switch on for every game.
+    let fast_or_theirs = || {
         let speed = files.value("Core", &files.settings, "Core", "Overclock").and_then(|speed| speed.parse::<f32>().ok());
-        packs::is_on(files, "Core", &files.settings, "Core", "OverclockEnable") && speed.is_some_and(|speed| speed >= 1.5)
+        packs::is_on(files, "Core", &files.settings, "Core", "OverclockEnable")
+            && (!unset("Core", "Overclock") || speed.is_some_and(|speed| speed >= 1.5))
     };
     // With it, a rate above the screen's holds the whole game back
     // (`SwapChain::Present`, VideoBackends/D3DCommon/SwapChain.cpp).
@@ -138,7 +149,7 @@ fn needed(files: &Files, rate: u32, code: bool) -> Vec<&'static [(&'static str, 
     if code && !packs::cheats_on(files) {
         groups.push(CHEATS);
     }
-    if unset("Core", "OverclockEnable") && !fast_already() {
+    if unset("Core", "OverclockEnable") && !fast_or_theirs() {
         groups.push(PROCESSOR);
     }
     if rate > 60 {
@@ -176,18 +187,23 @@ pub(super) fn put_in(files: &Files, known: &Known, rate: u32) -> String {
 }
 
 /// The game's file as it is without what Omoio wrote for a frame rate, and
-/// the rate. A setting changed in Dolphin since is the player's and stays.
+/// the rate. A setting changed in Dolphin since is the player's and stays, and
+/// so do cheats once the player has switched a code on there: `put_in` left
+/// none on but Omoio's (`packs::asleep`), and Dolphin's window showed cheats
+/// as on.
 pub(super) fn taken_out(text: &str) -> (String, Option<u32>) {
     let note = |key: &str| ini::get(text, NOTES, key);
     let Some(rate) = note(RATE).and_then(|rate| rate.parse::<u32>().ok()) else {
         return (text.to_string(), None);
     };
+    let ours = |(section, key): &(&str, &str)| {
+        note(&format!("{HAD}{key}")).is_some() && ini::get(text, section, key).is_some_and(|now| same(&now, &value(key, rate)))
+    };
+    let omoios = format!("${NAME}");
+    let cheats_are_theirs = CHEATS.iter().all(ours) && packs::codes_left_on(text).iter().any(|(_, line)| *line != omoios);
     let mut plain = text.to_string();
     for group in GROUPS {
-        let ours = |(section, key): &(&str, &str)| {
-            note(&format!("{HAD}{key}")).is_some() && ini::get(text, section, key).is_some_and(|now| same(&now, &value(key, rate)))
-        };
-        if !group.iter().all(ours) {
+        if !group.iter().all(ours) || (group == CHEATS && cheats_are_theirs) {
             continue;
         }
         for (section, key) in group {
@@ -197,14 +213,15 @@ pub(super) fn taken_out(text: &str) -> (String, Option<u32>) {
             };
         }
     }
+    // With cheats still on, those that never ran are kept off.
     for entry in (1..).map_while(|at| note(&format!("{OFF}{at}"))) {
-        if let Some((list, line)) = entry.split_once('|') {
+        if let Some((list, line)) = entry.split_once('|').filter(|_| !cheats_are_theirs) {
             plain = ini::remove_line(&plain, list, line);
         }
     }
     plain = ini::remove_code(&plain, "Gecko", NAME);
     for list in ["Gecko_Enabled", "Gecko_Disabled"] {
-        plain = ini::remove_line(&plain, list, &format!("${NAME}"));
+        plain = ini::remove_line(&plain, list, &omoios);
     }
     (ini::remove_section(&plain, NOTES), Some(rate))
 }
@@ -256,12 +273,13 @@ pub fn set(app: &AppHandle, title_id: &str, revision: Option<u16>, rate: Option<
 
 /// Before the game starts: writes the rate picked afresh, as the player may
 /// have changed Dolphin's settings since, or put in a disc of another
-/// revision, whose code is another.
+/// revision, whose code is another. A file that can't be read is left as it
+/// is and the game starts, as it does with no rate picked.
 pub fn prepare(app: &AppHandle, title_id: &str, revision: Option<u16>) -> Result<(), String> {
     let Some(id) = super::controllers::game_id(title_id) else {
         return Ok(());
     };
-    if packs::rate(app, id)?.is_none() {
+    if !matches!(packs::rate(app, id), Ok(Some(_))) {
         return Ok(());
     }
     packs::change_own_file(app, id, revision, |files| Ok(files.own_text().to_string()))
@@ -416,6 +434,50 @@ mod tests {
         assert_eq!(packs::running(&before), ["Moon jump", "Omoio frames a second"]);
         // Trap Team turns no cheats on, so nothing has to be kept off.
         assert!(!at(&files(PLAYERS), "SK8P52", 0, 60).contains("Gecko_Disabled"));
+    }
+
+    /// Dolphin's window shows cheats as on while a rate is picked, so a code
+    /// switched on there is meant to run, now and at Original.
+    #[test]
+    fn a_code_switched_on_in_dolphin_since_runs() {
+        let before = files(&format!("{PLAYERS}[ActionReplay_Enabled]\r\n$One Dolphin no longer has\r\n"));
+        let text = at(&before, "SSPP52", 2, 60);
+        assert_eq!(taken_out(&text).0, before.own_text(), "nothing was switched on");
+
+        let new = ini::add_lines(&text, "Gecko", &["$Big heads [Me]", "04000000 00000002"]);
+        let mut now = before.clone();
+        now.user[2] = taken_out(&ini::add_line(&new, "Gecko_Enabled", "$Big heads")).0;
+        assert_eq!(packs::running(&now), ["Big heads"], "Moon jump never ran, and still doesn't");
+        // As at each start, and at Original after that.
+        now.user[2] = at(&now, "SSPP52", 2, 60);
+        assert_eq!(packs::running(&now), ["Big heads", "Omoio frames a second"]);
+        now.user[2] = taken_out(&now.user[2]).0;
+        assert_eq!(packs::running(&now), ["Big heads"]);
+
+        // One of those Omoio kept off, as Dolphin writes its lists then.
+        let mut now = before.clone();
+        now.user[2] = taken_out(&ini::remove_line(&text, "Gecko_Disabled", "$Moon jump")).0;
+        assert_eq!(packs::running(&now), ["Moon jump"]);
+    }
+
+    #[test]
+    fn a_change_without_the_revision_keeps_the_code() {
+        for (id, revision) in [("SVXP52", 0), ("SVXP52", 1), ("SK8P52", 0), ("SKNP52", 0)] {
+            let text = at(&files(""), id, revision, 120);
+            assert_eq!(known_by_code(id, &text), known(id, Some(revision)), "{id} {revision}");
+        }
+        assert_eq!(known_by_code("SVXP52", ""), None);
+        assert_eq!(known_by_code("GZLE01", ""), None);
+    }
+
+    #[test]
+    fn a_speed_set_for_the_game_with_the_switch_on_for_every_game_stays() {
+        let every = "[Core]\nOverclockEnable = True\nOverclock = 2.0\n";
+        let text = at(&with_settings("[Core]\nOverclock = 1.2\n", every, ""), "SK8P52", 0, 60);
+        assert_eq!(get(&text, "Overclock").as_deref(), Some("1.2"));
+        let off = at(&with_settings("[Core]\nOverclock = 1.2\n", "", ""), "SK8P52", 0, 60);
+        assert_eq!(get(&off, "Overclock").as_deref(), Some("1.5"), "it wasn't in use");
+        assert_eq!(taken_out(&off).0, "[Core]\nOverclock = 1.2\n");
     }
 
     #[test]

@@ -281,14 +281,38 @@ pub(super) fn cheats_on(files: &Files) -> bool {
     is_on(files, "Core", &files.settings, "Core", "EnableCheats")
 }
 
-/// The codes the lists have on that don't run, as Dolphin's cheats are off:
-/// the list that would keep each off, and its line there.
+/// The codes named as on in a game's file and not as off: the list that would
+/// keep each off, and its line there.
+pub(super) fn codes_left_on(text: &str) -> Vec<(String, String)> {
+    let mut left = Vec::new();
+    for kind in Kind::ALL.into_iter().filter(|kind| kind.is_cheat()) {
+        let list = format!("{}_Disabled", kind.section());
+        let off = ini::lines(text, &list);
+        for line in ini::lines(text, &format!("{}_Enabled", kind.section())) {
+            let line = strip(&line);
+            if line.starts_with('$') && !off.iter().any(|off| strip(off) == line) {
+                left.push((list.clone(), line.to_string()));
+            }
+        }
+    }
+    left
+}
+
+/// The codes the lists have on that don't run, as Dolphin's cheats are off,
+/// those the game's own file names without having them included. As
+/// `codes_left_on` gives them.
 pub(super) fn asleep(files: &Files) -> Vec<(String, String)> {
     if cheats_on(files) {
         return Vec::new();
     }
     let on = codes(files).into_iter().filter(|code| code.kind.is_cheat() && code.on);
-    on.map(|code| (format!("{}_Disabled", code.kind.section()), format!("${}", code.name))).collect()
+    let mut asleep: Vec<_> = on.map(|code| (format!("{}_Disabled", code.kind.section()), format!("${}", code.name))).collect();
+    for left in codes_left_on(files.own_text()) {
+        if !asleep.contains(&left) {
+            asleep.push(left);
+        }
+    }
+    asleep
 }
 
 /// The names of the codes Dolphin would run.
@@ -538,12 +562,16 @@ pub(super) fn change_own_file(
     let mut files = load(app, id, revision)?;
     let own = files.own;
     files.user[own] = change(&mut files)?;
-    let known = frames::known(id, revision);
+    let whole = whole_file(app, id)?;
+    let known = match revision {
+        Some(_) => frames::known(id, revision),
+        None => frames::known_by_code(id, &whole),
+    };
     let text = match files.rate.zip(known) {
         Some((rate, known)) => frames::put_in(&files, &known, rate),
         None => files.user.swap_remove(own),
     };
-    if text == whole_file(app, id)? {
+    if text == whole {
         return Ok(());
     }
     save_own_file(app, id, &text)
