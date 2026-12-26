@@ -275,14 +275,15 @@ fn stick_directions(values: [f32; 4]) -> Vec<&'static str> {
 /// (`mapped`), an axis taken for a stick that rests at an end shows the guess
 /// is wrong, and then every button may be another one: better none than
 /// wrong ones.
-fn trusted(held: Vec<&'static str>, mapped: bool, rests: &Rests) -> Vec<&'static str> {
-    if !mapped && rests.iter().any(Rest::is_no_stick) { Vec::new() } else { held }
+fn trusted(held: Vec<&'static str>, pushed: Pushed, mapped: bool, rests: &Rests) -> (Vec<&'static str>, Pushed) {
+    if !mapped && rests.iter().any(Rest::is_no_stick) { Default::default() } else { (held, pushed) }
 }
 
-/// What a pad gilrs reads has held, by place. Triggers are buttons on some
-/// pads and axes on others, so both are looked at. `rests` is what is known
-/// of where its sticks rest, `None` for a pad whose axes are certain.
-fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> Vec<&'static str> {
+/// What a pad gilrs reads has held, by place, and how far its sticks and
+/// triggers are pushed. Triggers are buttons on some pads and axes on
+/// others, so both are looked at. `rests` is what is known of where its
+/// sticks rest, `None` for a pad whose axes are certain.
+fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> (Vec<&'static str>, Pushed) {
     use gilrs::{Axis, Button};
     const BUTTONS: [(Button, &str); 17] = [
         (Button::South, "South"),
@@ -313,10 +314,15 @@ fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> Vec<&'static str
             held.push(name);
         }
     }
+    let pulled = |button: Button, axis: Axis| {
+        pad.button_data(button).map_or(0.0, |data| data.value()).max(pad.value(axis)).clamp(0.0, 1.0)
+    };
+    let triggers = [pulled(Button::LeftTrigger2, Axis::LeftZ), pulled(Button::RightTrigger2, Axis::RightZ)];
     let sticks = [Axis::LeftStickX, Axis::LeftStickY, Axis::RightStickX, Axis::RightStickY];
     let Some(rests) = rests else {
-        held.extend(stick_directions(sticks.map(|axis| pad.value(axis))));
-        return held;
+        let values = sticks.map(|axis| pad.value(axis));
+        held.extend(stick_directions(values));
+        return (held, Pushed { sticks: values, triggers });
     };
     let (now, mapped) = (Instant::now(), is_mapped(pad));
     let mut values = [0.0; 4];
@@ -324,7 +330,7 @@ fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> Vec<&'static str
         *value = rest.look(pad.axis_data(axis).map(|data| data.value()), mapped, now);
     }
     held.extend(stick_directions(values));
-    trusted(held, mapped, rests)
+    trusted(held, Pushed { sticks: values, triggers }, mapped, rests)
 }
 
 /// Whether gilrs has this pad on its list, rather than guessing its buttons.
@@ -347,6 +353,8 @@ struct Seen {
     /// (`Doubt`).
     guessed: bool,
     held: Vec<&'static str>,
+    /// How far gilrs says its sticks and triggers are pushed.
+    pushed: Pushed,
 }
 
 impl Seen {
@@ -419,6 +427,7 @@ fn with_unlisted(seen: &mut Vec<Seen>, found: &[(u16, u16)], held: impl Fn((u16,
             hid_only: true,
             guessed: false,
             held: held((vendor, product), nth),
+            pushed: Pushed::default(),
         });
     }
 }
@@ -826,7 +835,7 @@ fn watch() {
                         } else {
                             Some(rests.entry((device.clone(), ids.0, ids.1)).or_default())
                         };
-                        let mut held = sdl_held(&pad, rests);
+                        let (mut held, pushed) = sdl_held(&pad, rests);
                         let guessed = !certain && !is_mapped(&pad);
                         if ids == (Some(NINTENDO), Some(PRO_CONTROLLER)) {
                             if let Some(full) = crate::switch_pro::held(pros) {
@@ -856,6 +865,7 @@ fn watch() {
                             hid_only: false,
                             guessed,
                             held,
+                            pushed,
                         }
                     })
                     .collect::<Vec<Seen>>();
@@ -1152,6 +1162,23 @@ pub fn state(player: &Player) -> Option<PadState> {
     Some(through(player, &held, &pushed))
 }
 
+/// `state` while a window of Omoio's is in front, where a pad only gilrs reads
+/// is heard as well: one made for a PlayStation by someone other than Sony,
+/// or a Pro Controller nothing has switched to its full reports. A friend's
+/// game is played in such a window, and without this their pad worked
+/// everywhere in Omoio but in the game, with nothing to say so.
+pub fn state_in_front(player: &Player) -> Option<PadState> {
+    state(player).or_else(|| {
+        let seen = seen().lock().unwrap();
+        gilrs_state(player, seen.as_deref()?, apart())
+    })
+}
+
+fn gilrs_state(player: &Player, seen: &[Seen], apart: Option<usize>) -> Option<PadState> {
+    let pad = seen.iter().find(|s| s.pad.device == player.pad.device && !maybe_the_friends(s, apart))?;
+    Some(through(player, &pad.held, &pad.pushed))
+}
+
 /// What `held` and `pushed` on `player`'s pad are in a game, by the layout.
 fn through(player: &Player, held: &[&'static str], pushed: &Pushed) -> PadState {
     let [lx, ly, rx, ry] = pushed.sticks;
@@ -1358,19 +1385,22 @@ mod tests {
         let (mut rests, mut clock) = (Rests::default(), Instant::now());
         stays(&mut rests[1], 0.0, &mut clock, 500);
         stays(&mut rests[1], 1.0, &mut clock, 30_000);
-        assert_eq!(trusted(vec!["Start", "Back"], false, &rests), ["Start", "Back"]);
+        let held = |rests: &Rests| trusted(vec!["Start", "Back"], Pushed::default(), false, rests).0;
+        assert_eq!(held(&rests), ["Start", "Back"]);
         // A trigger once held half way is found out all the same.
         stays(&mut rests[1], 1.0, &mut clock, 31_000);
-        assert!(trusted(vec!["Start", "Back"], false, &rests).is_empty());
+        assert!(held(&rests).is_empty());
     }
 
     #[test]
     fn a_guess_proven_wrong_holds_nothing() {
         let mut rests = Rests::default();
-        assert_eq!(trusted(vec!["LS"], false, &rests), ["LS"]);
+        let pushed = Pushed { sticks: [0.0; 4], triggers: [1.0, 0.0] };
+        let reads = |mapped, rests: &Rests| trusted(vec!["LS"], pushed, mapped, rests);
+        assert_eq!(reads(false, &rests), (vec!["LS"], pushed));
         rests[3].end = true;
-        assert!(trusted(vec!["LS"], false, &rests).is_empty());
-        assert_eq!(trusted(vec!["LS"], true, &rests), ["LS"], "its buttons are on the list");
+        assert_eq!(reads(false, &rests), (Vec::new(), Pushed::default()));
+        assert_eq!(reads(true, &rests), (vec!["LS"], pushed), "its buttons are on the list");
     }
 
     #[test]
@@ -1629,6 +1659,7 @@ mod tests {
             hid_only: false,
             guessed: false,
             held: Vec::new(),
+            pushed: Pushed::default(),
         }
     }
 
@@ -1794,6 +1825,24 @@ mod tests {
         // pushes the right stick left.
         assert_eq!(state.buttons, 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11);
         assert_eq!(state.sticks, [128, 255, 0, 0]);
+    }
+
+    #[test]
+    fn a_pad_only_gilrs_reads_plays_in_a_window_of_omoios() {
+        // Nacon's pad for the PS4, by its line in gilrs' list.
+        let nacon = Seen {
+            held: vec!["South", "LS X+", "RT"],
+            pushed: Pushed { sticks: [1.0, 0.0, 0.0, 0.0], triggers: [0.0, 1.0] },
+            ..gilrs_listed("Revolution Pro Controller", 0, 0x146B, 0x0D01)
+        };
+        let player = Player::on(nacon.pad.clone());
+        let state = gilrs_state(&player, &[nacon], None).unwrap();
+        assert_eq!(state.buttons, 1 << 14 | 1 << 9);
+        assert_eq!((state.sticks, state.triggers), ([255, 128, 128, 128], [0, 255]));
+        assert_eq!(gilrs_state(&player, &[], None), None, "one that isn't there");
+        let xbox = xbox_seen(vec!["South"]);
+        let player = Player::on(xbox.pad.clone());
+        assert_eq!(gilrs_state(&player, &[xbox], Some(0)), None, "it may be the friend's");
     }
 
     #[test]

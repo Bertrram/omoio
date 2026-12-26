@@ -672,11 +672,15 @@ struct Seat {
     feed: Feed,
     number: u32,
     clients: Vec<Client>,
+    /// Whether it is written down that a program asked for this pad, and
+    /// that one was sent a press on it, for a report of a pad the game
+    /// doesn't hear.
+    noted: [bool; 2],
 }
 
 impl Seat {
     fn new(slot: u8, feed: Feed) -> Seat {
-        Seat { slot, feed, number: 0, clients: Vec::new() }
+        Seat { slot, feed, number: 0, clients: Vec::new(), noted: [false; 2] }
     }
 
     fn asked(&mut self, from: SocketAddr, now: Instant) {
@@ -692,6 +696,15 @@ impl Seat {
             self.clients.remove(0);
         }
         self.clients.push(Client { at: from, since: now, asked: now, gate: LetGo::default() });
+    }
+
+    fn note(&mut self, state: &PadState) {
+        let now = [true, state.is_pressed()];
+        for (at, what) in ["the emulator asks for it", "a press on it went to the emulator"].into_iter().enumerate() {
+            if now[at] && !std::mem::replace(&mut self.noted[at], true) {
+                crate::omoio_log::line(&format!("The pad Omoio plays in slot {}: {what}", self.slot + 1));
+            }
+        }
     }
 
     fn packet(&mut self, id: u32, state: &PadState, micros: u64) -> [u8; 100] {
@@ -758,6 +771,7 @@ impl Server {
             clients.retain(|client| now.saturating_duration_since(client.asked) < FORGET_AFTER);
             for client in &mut clients {
                 let seen = client.sees(&state, now);
+                seat.note(&seen);
                 send(&seat.packet(self.id, &seen, micros), client.at);
             }
             seat.clients = clients;

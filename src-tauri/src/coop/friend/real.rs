@@ -339,7 +339,7 @@ impl Hands {
     fn read(&mut self, since: Duration, in_front: bool) -> PadState {
         match self {
             Hands::None => PadState::rest(),
-            Hands::Pad(player) if in_front => crate::pads::state(player).unwrap_or_else(PadState::rest),
+            Hands::Pad(player) if in_front => crate::pads::state_in_front(player).unwrap_or_else(PadState::rest),
             Hands::Pad(_) => PadState::rest(),
             Hands::Keyboard(pad, _) => pad.step(&raw_input::take(), since.as_secs_f32(), in_front),
         }
@@ -366,6 +366,9 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
     let (mut told, mut told_at) = (PadState::rest(), Instant::now());
     let (mut last, mut was, mut number) = (Instant::now(), false, 0u32);
     let mut keys = crate::portal_menu::MenuKeys::default();
+    // Whether a press on it is written down, for a report of one that isn't
+    // heard in the game.
+    let mut heard = false;
     #[cfg(debug_assertions)]
     let mut script = crate::coop::scripted::Played::as_own_pad();
     while !stop.load(Ordering::Relaxed) {
@@ -376,6 +379,9 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
                 let _ = page.send(ToPage::Hands { family, opener: button.clone() });
             }
             if now != holds {
+                let with = now.as_ref().map_or("nothing", |player| player.pad.name.as_str());
+                crate::omoio_log::line(&format!("a friend's game: this player has {with}"));
+                heard = false;
                 std::mem::replace(&mut hands, Hands::None).let_go();
                 hands = now.clone().map_or(Hands::None, Hands::of);
                 holds = now;
@@ -405,6 +411,9 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
         last = Instant::now();
         if state.is_pressed() {
             pressed();
+            if !std::mem::replace(&mut heard, true) {
+                crate::omoio_log::line("a friend's game: heard a press on it");
+            }
         }
         if state != told || told_at.elapsed() >= SAY_EVERY {
             number = number.wrapping_add(1);
