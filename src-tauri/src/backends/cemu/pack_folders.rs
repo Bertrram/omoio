@@ -25,6 +25,8 @@ const OLD: &str = "omoio-packs-old";
 /// the player put inside one of the community's own packs can't be told there
 /// from one its makers have taken out since, so none of it is deleted.
 const BEFORE: &str = "omoio-packs-before";
+/// In that folder until the player has been told of it.
+const UNTOLD: &str = "omoio-untold.txt";
 /// Holds nothing of the player's, so it can go whenever it is seen.
 const GONE: &str = "omoio-packs-gone";
 
@@ -123,7 +125,7 @@ fn look(root: &Path, inside: &Path, ours: &Files, exact: bool, found: &mut Vec<T
         let name = plain(&at);
         let kind = entry.file_type()?;
         if !kind.is_dir() {
-            let known = name == LIST || name == VERSION || is_windows_own(&at);
+            let known = name == LIST || name == VERSION || name == UNTOLD || is_windows_own(&at);
             if !known && (kind.is_symlink() || !is_ours(root, &at, ours, exact)?) {
                 found.push(Theirs { at, pack: kind.is_symlink() });
             }
@@ -268,7 +270,8 @@ pub fn finish(data: &Path, patience: Duration) -> io::Result<()> {
     if !theirs_in(&old, &new)?.is_empty() {
         return Err(io::Error::other("something of the player's is still in the old packs"));
     }
-    if listed(&old)?.is_none() {
+    if listed(&old)?.is_none() && !all_in(&old, &new)? {
+        std::fs::write(old.join(UNTOLD), "")?;
         return move_in(&old, &data.join(BEFORE), patience);
     }
     // Under a name of its own first: half deleted, it could have lost its
@@ -276,6 +279,44 @@ pub fn finish(data: &Path, patience: Duration) -> io::Result<()> {
     rename(&old, &gone, patience)?;
     let _ = delete(&gone);
     Ok(())
+}
+
+/// Whether every file in `old` came again just as it is, so that nothing the
+/// player did can be lost with it.
+fn all_in(old: &Path, new: &Files) -> io::Result<bool> {
+    let mut found = Vec::new();
+    files_in(old, Path::new(""), &mut found)?;
+    for at in found.iter().filter(|at| !is_windows_own(at) && !["version.txt", UNTOLD].contains(&plain(at).as_str())) {
+        if !is_ours(old, at, new, true)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The folders old packs were kept in, the newest last.
+fn kept(data: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(data).into_iter().flatten().flatten();
+    let mut found: Vec<PathBuf> =
+        entries.filter(|entry| entry.file_name().to_string_lossy().starts_with(BEFORE)).map(|entry| entry.path()).collect();
+    // "(10)" after "(9)".
+    found.sort_by_key(|path| (path.as_os_str().len(), path.clone()));
+    found
+}
+
+pub fn last_kept(data: &Path) -> Option<PathBuf> {
+    kept(data).pop()
+}
+
+/// Whether old packs were kept that the player hasn't been told of.
+pub fn untold(data: &Path) -> bool {
+    kept(data).iter().any(|folder| folder.join(UNTOLD).exists())
+}
+
+pub fn told(data: &Path) {
+    for folder in kept(data) {
+        let _ = std::fs::remove_file(folder.join(UNTOLD));
+    }
 }
 
 /// Whether a swap was cut short and `finish` has something to do.
@@ -365,6 +406,21 @@ mod tests {
         // It may have been the player's, so it is out of Cemu's sight and
         // not deleted.
         assert!(data.join(BEFORE).join("Game/FPS/old.asm").is_file());
+        assert_eq!(last_kept(&data), Some(data.join(BEFORE)));
+        assert!(untold(&data));
+        told(&data);
+        assert!(!untold(&data) && last_kept(&data).is_some());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn nothing_is_kept_aside_when_the_old_packs_came_again_as_they_were() {
+        let data = scratch("same-again");
+        put(&downloaded(&data), &["version.txt", "Game/FPS/rules.txt", "Game/Mine/rules.txt"]);
+        update(&data, "v2", &["Game/FPS/rules.txt", "Game/New/rules.txt"]).unwrap();
+        assert_eq!(held(&data), ["game/fps/rules.txt", "game/mine/rules.txt", "game/new/rules.txt"]);
+        assert!(!untold(&data) && last_kept(&data).is_none());
+        nothing_beside(&data);
         let _ = std::fs::remove_dir_all(&data);
     }
 

@@ -20,6 +20,7 @@ import {
   cancelCommunity,
   onCommunityProgress,
   onSavesCopied,
+  ADDED_BY_YOU,
   refreshCommunity,
   removeCommunityPack,
   restoreSaves,
@@ -893,7 +894,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       const kinds = [...new Set(packs.map((pack) => pack.kind))];
       for (const kind of kinds) {
         const those = packs.filter((each) => each.kind === kind);
-        if (kinds.length > 1 || those[0].added) list.append(heading(said(kind)));
+        if (kinds.length > 1 || kind === ADDED_BY_YOU) list.append(heading(said(kind)));
         for (const pack of those) {
           if (!pack.applies) {
             const line = row(`pack:${pack.id}`, pack.name, t("Other version"), undefined, pack.needs ? said(pack.needs) : undefined);

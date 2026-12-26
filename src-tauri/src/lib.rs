@@ -296,6 +296,8 @@ pub fn run() {
             commands::dropped_pack,
             commands::add_community_pack,
             commands::remove_community_pack,
+            commands::open_kept_packs,
+            commands::kept_packs_told,
             commands::cancel_community,
             commands::scan_folder,
             bring_over::old_emulators,

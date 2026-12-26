@@ -48,6 +48,8 @@ commands.allow = [
     "dropped_pack",
     "add_community_pack",
     "remove_community_pack",
+    "open_kept_packs",
+    "kept_packs_told",
     "refresh_community",
     "cancel_community",
     "scan_folder",

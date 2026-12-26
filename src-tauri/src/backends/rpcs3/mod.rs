@@ -1012,6 +1012,7 @@ impl super::EmulatorBackend for Rpcs3 {
             waiting: None,
             with_emulator: false,
             can_add: false,
+            kept_aside: false,
             packs: patches::for_title(app, title_id, &version).into_iter().map(patches::as_pack).collect(),
         }
     }

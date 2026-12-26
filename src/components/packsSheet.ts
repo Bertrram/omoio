@@ -1,9 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  ADDED_BY_YOU,
   addCommunityPack,
   cancelCommunity,
   communityPacks,
+  keptPacksTold,
   onCommunityProgress,
+  openKeptPacks,
   refreshCommunity,
   removeCommunityPack,
   setCommunityPack,
@@ -194,10 +197,17 @@ export async function openPacks(titleId: string, title: string, console: Console
   foot.append(note, actions);
   sheet.appendChild(foot);
 
+  /// A sentence where the count stands, in the face sentences have.
+  const say = (text: string, bad = false) => {
+    note.className = bad ? "setting-said bad" : "setting-said";
+    note.textContent = text;
+  };
   const empty = (text: string) => body.appendChild(line("sheet-p", text));
 
   // Reads can overlap, and an older answer would put back a pack changed since.
   let reads = 0;
+  /// Told once, and then there for as long as this sheet is.
+  let keptAside = false;
   showing = show;
   async function show() {
     const mine = ++reads;
@@ -209,7 +219,13 @@ export async function openPacks(titleId: string, title: string, console: Console
     if (!busy) get.textContent = packs.have_list ? t("Check for new packs") : t("Download packs");
     // Packs that come with the emulator have nothing to download.
     get.classList.toggle("gone", packs.with_emulator);
+    note.className = "cfg-v";
     note.textContent = packCount(packs);
+    if (packs.kept_aside) {
+      keptAside = true;
+      void keptPacksTold(console).catch(() => {});
+    }
+    if (keptAside) body.appendChild(keptNotice());
     if (packs.waiting) empty(said(packs.waiting));
     else if (!packs.have_list) empty(t("Download the packs to see what has been made for this game."));
     else if (packs.packs.length === 0) empty(t("Nobody has made a pack for this game yet."));
@@ -217,13 +233,13 @@ export async function openPacks(titleId: string, title: string, console: Console
     const kinds = [...new Set(packs.packs.map((pack) => pack.kind))];
     for (const kind of kinds) {
       const those = packs.packs.filter((each) => each.kind === kind);
-      if (kinds.length > 1 || those[0].added) body.appendChild(line("sec-h pack-kind", said(kind)));
+      if (kinds.length > 1 || kind === ADDED_BY_YOU) body.appendChild(line("sec-h pack-kind", said(kind)));
       for (const pack of those) {
         const change = async (on: boolean, choices: Record<string, string>) => {
           try {
             await setCommunityPack(titleId, { id: pack.id, on, choices });
           } catch (err) {
-            note.textContent = typeof err === "string" ? err : t("Couldn't change that pack.");
+            say(typeof err === "string" ? err : t("Couldn't change that pack."), true);
             throw err;
           }
           onChanged();
@@ -233,7 +249,7 @@ export async function openPacks(titleId: string, title: string, console: Console
           try {
             await removeCommunityPack(titleId, pack.id);
           } catch (err) {
-            note.textContent = typeof err === "string" ? err : t("Couldn't remove that pack.");
+            say(typeof err === "string" ? err : t("Couldn't remove that pack."), true);
             throw err;
           }
           onChanged();
@@ -243,6 +259,20 @@ export async function openPacks(titleId: string, title: string, console: Console
       }
     }
     if (packs.can_add) body.appendChild(addRow());
+  }
+
+  function keptNotice(): HTMLElement {
+    const notice = document.createElement("div");
+    notice.className = "notice plain pack-kept";
+    const open = button(t("Open folder"), async () => {
+      try {
+        await openKeptPacks(console);
+      } catch (err) {
+        say(typeof err === "string" ? err : t("Couldn't open that folder."), true);
+      }
+    });
+    notice.append(line("", t("Omoio kept your old packs in a folder of their own. If you had changed one or put files in it, that is off now, and your files are in there. Packs you added whole are still in the list.")), open);
+    return notice;
   }
 
   /// Where the player puts in a pack they have themselves.
@@ -284,7 +314,7 @@ export async function openPacks(titleId: string, title: string, console: Console
       t("Stopped. Nothing was added."),
       t("Couldn't add that pack.")
     );
-    if (added) note.textContent = t("Added. Turn it on when you want it.");
+    if (added) say(t("Added. Turn it on when you want it."));
   }
 
   const stage = bar.querySelector<HTMLElement>(".stage")!;
@@ -331,7 +361,8 @@ export async function openPacks(titleId: string, title: string, console: Console
       await show();
       return true;
     } catch (err) {
-      note.textContent = err === "cancelled" ? stopped : typeof err === "string" ? err : failed;
+      if (err === "cancelled") say(stopped);
+      else say(typeof err === "string" ? err : failed, true);
       get.textContent = was;
       return false;
     } finally {

@@ -406,6 +406,25 @@ test("A pack of the player's own is added with progress and Cancel, and removed 
   await until(() => !sheet.querySelector(".pack"), "the pack gone");
 });
 
+test("Old packs that were kept aside are told of once, with their folder", async () => {
+  let untold = true;
+  answer("community_packs", () => packsOf([ADDED], { have_list: true, kept_aside: untold }));
+  answer("kept_packs_told", () => void (untold = false));
+  answer("open_kept_packs", () => null);
+  answer("set_community_pack", () => null);
+  await openPacks("0005000010139200", "A game", "wiiu", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  await until(() => called.includes("kept_packs_told"), "that it is told");
+  sheet.querySelector<HTMLElement>(".pack [role=switch]")!.click();
+  await until(() => called.filter((each) => each === "community_packs").length === 2, "the packs read again");
+  await new Promise((resolve) => setTimeout(resolve));
+  buttonSaying("Open folder", sheet).click();
+  await until(() => called.includes("open_kept_packs"), "the folder");
+  sheet.remove();
+  await openPacks("0005000010139200", "A game", "wiiu", () => {});
+  check(!document.querySelector(".scrim .pack-kept"), "it is told twice");
+});
+
 test("Big Picture shows a pack the player added and removes it once asked", async () => {
   let packs = [ADDED];
   answer("community_packs", () => packsOf(packs));

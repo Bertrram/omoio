@@ -59,6 +59,10 @@ pub struct Packs {
     /// Whether the player can add a pack of their own to this game.
     #[serde(default)]
     pub can_add: bool,
+    /// Whether an update kept the player's old packs in a folder of their own
+    /// and they haven't been told yet.
+    #[serde(default)]
+    pub kept_aside: bool,
     pub packs: Vec<Pack>,
 }
 

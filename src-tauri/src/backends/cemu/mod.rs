@@ -2172,6 +2172,16 @@ impl super::EmulatorBackend for Cemu {
         Ok(crate::core::community::AddedPack { name, title_id: game.title_id, title: game.title, console: game.console })
     }
 
+    fn kept_packs(&self, app: &AppHandle) -> Option<PathBuf> {
+        pack_folders::last_kept(&packs::data_dir(app).ok()?)
+    }
+
+    fn kept_packs_told(&self, app: &AppHandle) {
+        if let Ok(data) = packs::data_dir(app) {
+            pack_folders::told(&data);
+        }
+    }
+
     fn remove_pack(&self, app: &AppHandle, id: &str) -> Result<(), String> {
         packs::remove(app, id)
     }

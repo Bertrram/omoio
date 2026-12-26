@@ -72,7 +72,7 @@ struct Asset {
     digest: Option<String>,
 }
 
-fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(super::install_dir(app)?.join("portable"))
 }
 
@@ -425,7 +425,7 @@ fn read_all(data: &Path, with_download: bool) -> Vec<(String, Rules)> {
             // reason to leave the pack out.
             let mut rules = parse_rules(&String::from_utf8_lossy(&std::fs::read(dir.join("rules.txt")).ok()?))?;
             rules.from = from(dir);
-            rules.changes_code = rules.from == PutBy::Omoio && added_packs::changes_code(dir);
+            rules.changes_code = rules.from != PutBy::Download && added_packs::changes_code(dir);
             Some((key_for(dir, data)?, rules))
         }));
     };
@@ -1053,7 +1053,8 @@ fn on_because(rules: &Rules, on: bool, changed: bool) -> Option<String> {
 
 pub const NOT_PLAYED: &str = "Play this game once, and its community packs can be chosen here.";
 
-/// What an added pack stands under, whatever kind it says it is.
+/// What a pack the community's download didn't bring stands under, whatever
+/// kind it says it is.
 const ADDED_BY_YOU: &str = "Added by you";
 
 const CODE_WARNING: &str = "This pack changes the game's code. Omoio can't tell what it does, so turn it on only if you trust who made it.";
@@ -1077,6 +1078,7 @@ pub fn view(app: &AppHandle, title: Option<&str>) -> Packs {
         waiting: None,
         with_emulator: false,
         can_add: packs.is_some(),
+        kept_aside: data_dir(app).is_ok_and(|data| pack_folders::untold(&data)),
         packs: Vec::new(),
     };
     let Some(packs) = packs else {
@@ -1097,7 +1099,7 @@ pub fn view(app: &AppHandle, title: Option<&str>) -> Packs {
         answer.packs.push(Pack {
             id: key,
             name: rules.name.clone(),
-            kind: if rules.from == PutBy::Omoio { ADDED_BY_YOU } else { kind(&rules.path) }.to_string(),
+            kind: if rules.from != PutBy::Download { ADDED_BY_YOU } else { kind(&rules.path) }.to_string(),
             about: what,
             by: who,
             on,
@@ -2396,12 +2398,45 @@ $shadows = 2
             found,
             [
                 (r"graphicPacks\downloadedGraphicPacks\Game\FPS\rules.txt".to_string(), PutBy::Download, false),
-                (r"graphicPacks\downloadedGraphicPacks\Game\Mine\rules.txt".to_string(), PutBy::Hand, false),
+                (r"graphicPacks\downloadedGraphicPacks\Game\Mine\rules.txt".to_string(), PutBy::Hand, true),
                 (r"graphicPacks\downloadedGraphicPacks\Game\New\rules.txt".to_string(), PutBy::Download, false),
                 (r"graphicPacks\omoioAdded\Added\rules.txt".to_string(), PutBy::Omoio, true),
             ]
         );
         assert_eq!(read_all(&data, false).len(), 1, "added ones are there without the download");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// As a mod's own guide has players put it there, before Omoio kept a list.
+    #[test]
+    fn a_mod_put_among_the_downloads_long_ago_is_still_on_after_the_first_update() {
+        use std::io::Write;
+        let data = std::env::temp_dir().join(format!("omoio-packs-first-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mods = downloaded(&data).join("SkylandersImaginators").join("Mods");
+        for (name, rules) in [("SignaturePatch", SIGNATURE), ("Some Mod", FPS)] {
+            std::fs::create_dir_all(mods.join(name)).unwrap();
+            std::fs::write(mods.join(name).join("rules.txt"), rules).unwrap();
+        }
+        std::fs::create_dir_all(mods.join("Some Mod/content/audio")).unwrap();
+        std::fs::write(mods.join("Some Mod/content/audio/a.pak"), "voices").unwrap();
+        std::fs::write(downloaded(&data).join("version.txt"), "v1").unwrap();
+        let key = r"graphicPacks\downloadedGraphicPacks\SkylandersImaginators\Mods\Some Mod\rules.txt";
+        let settings = format!("<content><GraphicPack><Entry filename=\"{key}\"/></GraphicPack></content>");
+
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("SkylandersImaginators/Mods/SignaturePatch/rules.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(format!("{SIGNATURE}\n# newer").as_bytes()).unwrap();
+        put_in_place(&zip.finish().unwrap().into_inner(), &data, "v2").unwrap();
+
+        assert_eq!(std::fs::read_to_string(mods.join("Some Mod/content/audio/a.pak")).unwrap(), "voices");
+        let all = read_all(&data, true);
+        let (_, rules) = all.iter().find(|(found, _)| found == key).expect("it is still shown");
+        assert_eq!(rules.from, PutBy::Hand);
+        let on = |text: &str| state(rules, None, entries(text).iter().find(|entry| same_file(&entry.filename, key))).0;
+        assert!(on(&settings));
+        let written = settings_with(&settings, &all, &BTreeMap::new());
+        assert!(on(&written) && has_on(&written, key), "{written}");
         let _ = std::fs::remove_dir_all(&data);
     }
 

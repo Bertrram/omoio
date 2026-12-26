@@ -872,6 +872,14 @@ pub trait EmulatorBackend: Sync {
         Err(NO_PACKS.to_string())
     }
 
+    /// The folder an update kept the player's old packs in, if one did.
+    fn kept_packs(&self, _app: &AppHandle) -> Option<PathBuf> {
+        None
+    }
+
+    /// The player has been told of it.
+    fn kept_packs_told(&self, _app: &AppHandle) {}
+
     /// Deletes a pack that `add_pack` added.
     fn remove_pack(&self, _app: &AppHandle, _id: &str) -> Result<(), String> {
         Err(NO_PACKS.to_string())

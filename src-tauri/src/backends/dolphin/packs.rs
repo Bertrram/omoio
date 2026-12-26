@@ -474,6 +474,7 @@ pub fn view(app: &AppHandle, title_id: &str, revision: Option<u16>) -> Packs {
         waiting: (!have_list).then(|| NOT_INSTALLED.to_string()),
         with_emulator: true,
         can_add: false,
+        kept_aside: false,
         packs,
     }
 }

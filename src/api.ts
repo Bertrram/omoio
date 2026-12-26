@@ -1014,6 +1014,9 @@ export interface Packs {
   with_emulator: boolean;
   /// Whether the player can add a pack of their own.
   can_add: boolean;
+  /// An update kept the player's old packs in a folder of their own, and they
+  /// haven't been told yet.
+  kept_aside: boolean;
   packs: Pack[];
 }
 
@@ -1064,6 +1067,18 @@ export interface AddedPack {
 export function addCommunityPack(path: string, titleId: string | null): Promise<AddedPack> {
   return invoke("add_community_pack", { path, titleId });
 }
+
+export function openKeptPacks(console: Console): Promise<void> {
+  return invoke("open_kept_packs", { console });
+}
+
+export function keptPacksTold(console: Console): Promise<void> {
+  return invoke("kept_packs_told", { console });
+}
+
+/// The heading over packs the community's download didn't bring, as Rust says
+/// it in `kind`.
+export const ADDED_BY_YOU = "Added by you";
 
 export function removeCommunityPack(titleId: string, id: string): Promise<void> {
   return invoke("remove_community_pack", { titleId, id });

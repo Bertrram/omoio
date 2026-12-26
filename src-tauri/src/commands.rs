@@ -2160,6 +2160,26 @@ pub async fn add_community_pack(
     .await?
 }
 
+/// Opens the folder an update kept the player's old packs in.
+#[tauri::command]
+pub async fn open_kept_packs(app: AppHandle, console: Console) -> Result<(), String> {
+    off_the_window(move || {
+        let kept = crate::backends::for_console(console).and_then(|backend| backend.kept_packs(&app));
+        rpcs3::open_in_explorer(&kept.ok_or("That folder isn't there any more.")?)
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn kept_packs_told(app: AppHandle, console: Console) -> Result<(), String> {
+    off_the_window(move || {
+        if let Some(backend) = crate::backends::for_console(console) {
+            backend.kept_packs_told(&app);
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn remove_community_pack(app: AppHandle, state: State<'_, InstallState>, title_id: String, id: String) -> Result<(), String> {
     let _removing = Marked::begin(&state.downloading_packs)
@@ -3917,6 +3937,8 @@ mod tests {
             "dropped_pack",
             "add_community_pack",
             "remove_community_pack",
+            "open_kept_packs",
+            "kept_packs_told",
             "game_saves",
             "pending_updates",
             "figure_pictures",
