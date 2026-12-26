@@ -1,0 +1,33 @@
+The codes behind "Frames a second" for the Wii's Skylanders games
+========================================================================
+
+The Gecko codes Omoio uses for more frames a second in Skylanders: Spyro's
+Adventure, Giants, Swap Force and SuperChargers Racing on the Wii were written
+by SuperSamus and published on the Dolphin Emulator Wiki:
+
+  Skylanders: Spyro's Adventure
+  https://wiki.dolphin-emu.org/index.php?title=Skylanders:_Spyro%27s_Adventure&oldid=200502
+
+  Skylanders: Giants
+  https://wiki.dolphin-emu.org/index.php?title=Skylanders:_Giants&oldid=202927
+
+  Skylanders: Swap Force
+  https://wiki.dolphin-emu.org/index.php?title=Skylanders:_Swap_Force&oldid=203973
+
+  Skylanders: SuperChargers Racing
+  https://wiki.dolphin-emu.org/index.php?title=Skylanders:_SuperChargers_Racing&oldid=202928
+
+They are licensed under the Creative Commons Attribution-ShareAlike 3.0
+Unported licence:
+
+  https://creativecommons.org/licenses/by-sa/3.0/
+  https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+What Omoio changed: the comments beside some of the lines are left out, and
+the code has another name in Dolphin's file for the game. The code lines are
+as they are on the wiki. In Omoio's source they are in
+src-tauri/src/backends/dolphin/wiki_codes.rs, and that file stays under the
+licence above. Omoio's own MIT licence doesn't cover it.
+
+SuperSamus, the wiki and the Dolphin project have nothing to do with Omoio
+and don't endorse it. The codes come without any warranty.

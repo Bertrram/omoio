@@ -1291,9 +1291,9 @@ fn vsync_option() -> crate::core::game_settings::Setting {
         group: "Graphics".to_string(),
         name: "VSync".to_string(),
         label: "VSync".to_string(),
-        hint: "Waits for the screen before showing each picture, which stops the picture tearing. On, the game \
-               can't run faster than the screen. Left on default, it is Cemu's own setting, or off for a frame \
-               rate that needs it off."
+        hint: "Waits for the screen before showing each picture, which stops the picture tearing. On, it can \
+               keep the game from running faster than the screen. Left on default, it is Cemu's own setting, or \
+               off for a frame rate that needs it off."
             .to_string(),
         kind: "choice".to_string(),
         choices: &VSYNC_CHOICES,

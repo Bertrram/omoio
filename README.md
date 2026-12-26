@@ -103,7 +103,8 @@ Downloaded more than 15,000 times by 25 December 2026, updates included.
 - For Wii and GameCube games, disc images play where they are, and so do a
   disc's files unpacked into a folder. In a Wii game your pad is a Wii Remote
   with a Nunchuk, and Dolphin's picture is sized for your screen. A game can be
-  drawn with textures of your own.
+  drawn with textures of your own. The five Skylanders games can be set to run
+  at 60 frames a second or more, which hasn't been tried in the games yet.
 - For 3DS games, decrypted dumps play where they are, with the upper screen
   large and the lower one beside it.
 - A catalogue of PS3, Wii U, Wii and GameCube games that tells you how well
@@ -797,6 +798,27 @@ all above 120. The game's settings say what is known for each.
 </details>
 
 <details>
+<summary>Can the Wii's Skylanders games run at 60 frames a second or more?</summary>
+<br>
+
+They can be set to, but nobody has played them that way in Omoio yet. **Frames a
+second** in the game's settings offers 60 and 120 for Spyro's Adventure, Giants and
+Trap Team, and 60, 120, 144 and 240 for SWAP Force and SuperChargers Racing. The
+first three would run too fast above 120. For SWAP Force the choice is there only
+for the two revisions of the disc that have a code. A European disc that runs at 50
+gives 50, 100, 120 and 200 instead.
+
+Omoio writes a code by SuperSamus from Dolphin's wiki into the game's own settings
+in Dolphin, with the console's processor at 150% unless you have set it yourself.
+Trap Team needs no code. Above 60 it also uses Dolphin's VBI Frequency Override,
+which Dolphin's makers warn can break a game, and which makes the emulated processor
+that many times faster again, so it takes a very fast PC. Original takes out
+everything Omoio wrote and leaves what is yours. Don't load a saved state from
+before you changed it: use the game's own saves.
+
+</details>
+
+<details>
 <summary>Where do the covers come from?</summary>
 <br>
 
@@ -898,4 +920,6 @@ licence; [the notice beside them](src/icons/emulators/NOTICE.md) lists which.
 ## Licence
 
 [MIT](LICENSE). RPCS3, Cemu, Dolphin, Azahar, the ViGEmBus driver, the community packs and the emulators'
-icons keep their own licences.
+icons keep their own licences. So do the codes for more frames a second on the Wii, by
+SuperSamus on Dolphin's wiki, under CC BY-SA 3.0:
+[the notice](src-tauri/licences/dolphin-wiki-codes.txt) lists the pages.

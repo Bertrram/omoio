@@ -366,6 +366,16 @@ impl Now {
         let picture = self.picture.as_ref().and_then(|picture| picture_row(picture, self.settings.as_ref()));
         rows.extend(picture.map(|(row, _)| row));
         rows.extend(moves.iter().map(|each| &each.row).filter(|row| row.id != "picture").cloned());
+        // One that isn't a pack's is changed where it was picked.
+        let picked = self.settings.as_ref().and_then(|settings| settings.smooth.as_ref()?.now).filter(|rate| *rate >= 60);
+        if let (Some(rate), None) = (picked, &self.pack) {
+            rows.push(Row {
+                now: rate.to_string(),
+                button: "Open game settings".to_string(),
+                opens: SETTINGS.to_string(),
+                ..tells("frames", "More frames a second", "More frames are more work for the PC. At Original the game runs as it was made.")
+            });
+        }
         for eased in &self.eased {
             match rows.iter_mut().find(|row| row.id == eased.id) {
                 Some(row) if row.button.is_empty() => row.button = PUT_BACK.to_string(),

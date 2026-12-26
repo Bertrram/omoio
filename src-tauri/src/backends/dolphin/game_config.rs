@@ -347,15 +347,21 @@ fn lighter_of(chosen: &Chosen, every: &str) -> Vec<Lighter> {
     found
 }
 
-pub fn write(app: &AppHandle, title_id: &str, chosen: &Chosen) -> Result<(), String> {
+pub fn write(app: &AppHandle, title_id: &str, revision: Option<u16>, chosen: &Chosen) -> Result<(), String> {
     let id = super::controllers::game_id(title_id).ok_or(NOT_SAVED)?;
-    let _turn = packs::own_file_turn();
-    let before = packs::own_file(app, id)?;
-    let after = with(&before, chosen);
-    if after == before {
-        return Ok(());
+    packs::change_own_file(app, id, revision, |files| Ok(with(files.own_text(), chosen)))
+}
+
+/// What a frame rate picked for the game does to two of these settings.
+pub fn beside_a_frame_rate(options: &mut [Setting]) {
+    for option in options {
+        let more = match option.name.as_str() {
+            "VSync" => "On, a frame rate above the screen's slows the whole game down.",
+            "OverclockEnable" => "Left on default, it is 150% while a frame rate is picked.",
+            _ => continue,
+        };
+        option.hint = format!("{} {more}", option.hint);
     }
-    packs::save_own_file(app, id, &after).map_err(|_| NOT_SAVED.to_string())
 }
 
 #[cfg(test)]
