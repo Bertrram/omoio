@@ -89,7 +89,7 @@ const CURATED: &[Curated] = &[
     choice("Video", "Renderer", "Renderer", "Vulkan suits nearly everything. OpenGL is worth trying when a game will not draw.", &["Vulkan", "OpenGL", "Null"]),
     number("Video", "Resolution Scale", "Resolution scale", "Percent of native. Above 100 sharpens the picture and costs GPU. If a game is as slow at 50, the processor is what holds it back.", 50, 300),
     choice("Video", "Frame limit", "Frame limit", "Some games misbehave when they run faster than they expect.", &["Off", "30", "50", "60", "120", "Display", "Auto", "PS3 Native", "Infinite"]),
-    choice("Video", "VSync Mode", "VSync", "Stops tearing at the cost of a little latency.", &["Disabled", "Adaptive", "Full"]),
+    choice("Video", "VSync Mode", "VSync", "Full stops the picture tearing, with a little more delay, and can slow a game that runs below full speed. Adaptive keeps the speed better but can still tear.", &["Disabled", "Adaptive", "Full"]),
     choice("Video", "Aspect ratio", "Aspect ratio", "What the game is told the screen shape is.", &["16:9", "4:3"]),
     choice("Video", "Shader Mode", "Shader mode", "The interpreter variants stutter less on first run and cost speed.", &["Async Recompiler with Shader Interpreter", "Async Recompiler (multi-threaded)", "Legacy Recompiler (single-threaded)", "Shader Interpreter only"]),
     choice("Video", "Output Scaling Mode", "Output scaling", "How the picture is stretched to your window.", &["FidelityFX Super Resolution", "Bilinear", "Nearest"]),
