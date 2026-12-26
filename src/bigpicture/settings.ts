@@ -171,7 +171,7 @@ function languageRow(kit: Kit, screen: Screen, settings: Settings, languages: La
 function madeBy(source: string): string {
   switch (source) {
     case "the RPCS3 community":
-      return t("Fixes and changes to the game, made by the RPCS3 community.");
+      return t("Fixes and changes to the game, made by the RPCS3 community or Omoio.");
     case "the Cemu community":
       return t("Fixes and changes to the game, made by the Cemu community.");
     case "the Dolphin community":

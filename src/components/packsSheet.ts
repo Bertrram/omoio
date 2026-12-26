@@ -66,7 +66,7 @@ export function saidBy(by: string): string {
 function madeBy(source: string, title: string): string {
   switch (source) {
     case "the RPCS3 community":
-      return t("Fixes and changes to {title}, made by the RPCS3 community.", { title });
+      return t("Fixes and changes to {title}, made by the RPCS3 community or Omoio.", { title });
     case "the Cemu community":
       return t("Fixes and changes to {title}, made by the Cemu community.", { title });
     case "the Dolphin community":
