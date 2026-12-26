@@ -63,15 +63,16 @@ pub struct Survey {
     pub rules: Option<Rules>,
 }
 
-/// Whether every rules.txt in an archive is too far in to be read before most
-/// of it is unpacked, so that none has said it is a pack's.
-pub fn out_of_reach(from: &Path) -> bool {
+/// Whether no rules.txt in an archive has said it is a pack's: each is either
+/// written as something else, or too far in to be read before most of the
+/// archive is unpacked. It may be a game's then.
+pub fn none_says_a_pack(from: &Path) -> bool {
     let Some(kind) = archive::detect_kind(from) else {
         return false;
     };
     let names = archive::names(from, kind).unwrap_or_default();
     let mut rules = names.iter().filter(|name| is_rules(name)).take(MOST_PACKS).peekable();
-    rules.peek().is_some() && rules.all(|name| archive::read_small(from, kind, name).is_none())
+    rules.peek().is_some() && rules.all(|name| archive::read_small(from, kind, name).is_none_or(|bytes| !is_definition(&bytes)))
 }
 
 /// Whether anything here says that this is a pack at all, as somebody who
@@ -566,11 +567,14 @@ mod tests {
         // More than is read ahead of the unpacking.
         let long = vec![b'a'; 1024 * 1024 + 1];
         let files: [(&str, &[u8]); 2] = [("One/rules.txt", &long), ("Two/rules.txt", &long)];
-        assert!(out_of_reach(&zipped(&dir, &files)));
+        assert!(none_says_a_pack(&zipped(&dir, &files)));
+        // One that can be read and is a game's own changes nothing.
+        let files: [(&str, &[u8]); 2] = [("One/rules.txt", &long), ("Two/rules.txt", b"No running in the halls.")];
+        assert!(none_says_a_pack(&zipped(&dir, &files)));
         let files: [(&str, &[u8]); 2] = [("One/rules.txt", &long), ("Two/rules.txt", RULES.as_bytes())];
-        assert!(!out_of_reach(&zipped(&dir, &files)));
-        assert!(!out_of_reach(&zipped(&dir, &[("read me.txt", b"hello")])));
-        assert!(!out_of_reach(&dir));
+        assert!(!none_says_a_pack(&zipped(&dir, &files)));
+        assert!(!none_says_a_pack(&zipped(&dir, &[("read me.txt", b"hello")])));
+        assert!(!none_says_a_pack(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

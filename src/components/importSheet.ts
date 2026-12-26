@@ -618,10 +618,15 @@ function sheet(dropped?: string[]): void {
   }
 
   async function importSingle(path: string) {
-    const kind = await kindOf(path);
-    const why = kind === "archive" ? await noGamesFolder() : null;
-    if (why === null) return importOne(path, kind);
-    if (why) showChoices(why);
+    try {
+      const kind = await kindOf(path);
+      const why = kind === "archive" ? await noGamesFolder() : null;
+      if (why === null) return await importOne(path, kind);
+      if (why) showChoices(why);
+    } catch (err) {
+      // The buttons of a question before this are off by now.
+      showChoices(typeof err === "string" ? err : t("Couldn't import that game."));
+    }
   }
 
   /// One question or answer of a pack's, filled in by text: its name is its

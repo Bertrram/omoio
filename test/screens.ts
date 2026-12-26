@@ -485,6 +485,20 @@ test("What can't be added as a pack may still be a game", async () => {
   await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
 });
 
+test("An import that can't start says why and can be tried again", async () => {
+  answer("dropped_pack", () => ({ name: "", games: [], game_unknown: true, why: null }));
+  answer("dropped_kind", () => {
+    throw "Couldn't read that file.";
+  });
+  importDropped(["C:\\Games\\one.7z"]);
+  await until(() => document.querySelector(".scrim.on .sheet")?.textContent!.includes("looks like a community pack"), "the question");
+  buttonSaying("Import as a game", document.querySelector(".scrim.on")!).click();
+  await until(() => document.querySelector("#import-note")?.textContent === "Couldn't read that file.", "why it didn't start");
+  check(!document.querySelector<HTMLButtonElement>("#pick-archive")!.disabled, "nothing can be picked");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+});
+
 test("Old packs kept aside are not told of on a sheet that is closed", async () => {
   let give = (_: unknown) => {};
   answer("community_packs", () => new Promise((resolve) => (give = resolve)));

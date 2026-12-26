@@ -1612,7 +1612,7 @@ pub fn dropped(app: &AppHandle, from: &Path, games: &[(Game, String)], unknown: 
         // What can't be read may be a game's, whatever else is wrong with it
         // as a pack.
         Err(why) => {
-            answer.game_unknown = added_packs::out_of_reach(from);
+            answer.game_unknown = added_packs::none_says_a_pack(from);
             answer.why = Some(why);
         }
         Ok(found) => match found.rules {
