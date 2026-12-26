@@ -34,8 +34,11 @@
 //! are offered after the patches and codes (mods.rs), and Dolphin's
 //! graphics mods are turned on in the game's own file while one is on for
 //! it, as its cheats are for codes.
+//!
+//! What Omoio wrote in the file for a frame rate (frames.rs) is out of it
+//! wherever it is read here, and put back in as it is written.
 
-use super::{ini, mods, swap_force};
+use super::{frames, ini, mods, swap_force};
 use crate::backends::old_places::counted;
 use crate::backends::{Holds, OldPack};
 use crate::core::community::{Pack, PackChange, Packs};
@@ -108,15 +111,32 @@ struct Code {
 /// for the game, each in the order Dolphin reads them, and Dolphin's
 /// settings for every game (Dolphin.ini).
 #[derive(Debug, Clone)]
-struct Files {
-    shipped: Vec<String>,
-    user: Vec<String>,
+pub(super) struct Files {
+    pub(super) shipped: Vec<String>,
+    pub(super) user: Vec<String>,
     /// Which of `user` is the file for the game's whole id, the one Omoio
     /// writes, as Dolphin's own window does.
-    own: usize,
-    settings: String,
+    pub(super) own: usize,
+    pub(super) settings: String,
     /// GFX.ini, Dolphin's graphics settings for every game.
-    graphics: String,
+    pub(super) graphics: String,
+    /// The frame rate picked for the game in Omoio, which isn't in `user`.
+    pub(super) rate: Option<u32>,
+}
+
+impl Files {
+    pub(super) fn own_text(&self) -> &str {
+        &self.user[self.own]
+    }
+
+    /// What `key` under `section` is for the game, or under `every_section`
+    /// in `every_game`, the settings for every game. The user's files for the
+    /// game come first, then Dolphin's own, then the settings for every game
+    /// (`SEARCH_ORDER`, Common/Config/Enums.h).
+    pub(super) fn value(&self, section: &str, every_game: &str, every_section: &str, key: &str) -> Option<String> {
+        let mut texts = self.user.iter().rev().chain(self.shipped.iter().rev());
+        texts.find_map(|text| ini::get(text, section, key)).or_else(|| ini::get(every_game, every_section, key))
+    }
 }
 
 const SOURCE: &str = "the Dolphin community";
@@ -245,30 +265,61 @@ fn codes(files: &Files) -> Vec<Code> {
 }
 
 /// Dolphin's reading of a yes or no (`TryParse`, Common/StringUtil.cpp).
-fn is_true(value: &str) -> bool {
+pub(super) fn is_true(value: &str) -> bool {
     value.eq_ignore_ascii_case("true") || value.parse::<f32>().is_ok_and(|number| number == 1.0)
 }
 
-/// Whether one of Dolphin's switches is on for the game: `key` under
-/// `section` in the game's files, and under `every_section` in `every_game`,
-/// the settings for every game. The user's files for it come first, then
-/// Dolphin's own, then the settings for every game, and the first that sets
-/// it decides (`SEARCH_ORDER`, Common/Config/Enums.h); a value Dolphin can't
-/// read counts as off (`GetUncached`, Common/Config/Config.h).
-fn is_on(files: &Files, section: &str, every_game: &str, every_section: &str, key: &str) -> bool {
-    files
-        .user
-        .iter()
-        .rev()
-        .chain(files.shipped.iter().rev())
-        .find_map(|text| ini::get(text, section, key))
-        .or_else(|| ini::get(every_game, every_section, key))
-        .is_some_and(|value| is_true(&value))
+/// Whether one of Dolphin's switches is on for the game (`Files::value`). A
+/// value Dolphin can't read counts as off (`GetUncached`,
+/// Common/Config/Config.h).
+pub(super) fn is_on(files: &Files, section: &str, every_game: &str, every_section: &str, key: &str) -> bool {
+    files.value(section, every_game, every_section, key).is_some_and(|value| is_true(&value))
 }
 
 /// Whether Dolphin's cheats are on for the game.
-fn cheats_on(files: &Files) -> bool {
+pub(super) fn cheats_on(files: &Files) -> bool {
     is_on(files, "Core", &files.settings, "Core", "EnableCheats")
+}
+
+/// The codes named as on in a game's file and not as off: the list that would
+/// keep each off, and its line there.
+pub(super) fn codes_left_on(text: &str) -> Vec<(String, String)> {
+    let mut left = Vec::new();
+    for kind in Kind::ALL.into_iter().filter(|kind| kind.is_cheat()) {
+        let list = format!("{}_Disabled", kind.section());
+        let off = ini::lines(text, &list);
+        for line in ini::lines(text, &format!("{}_Enabled", kind.section())) {
+            let line = strip(&line);
+            if line.starts_with('$') && !off.iter().any(|off| strip(off) == line) {
+                left.push((list.clone(), line.to_string()));
+            }
+        }
+    }
+    left
+}
+
+/// The codes the lists have on that don't run, as Dolphin's cheats are off,
+/// those the game's own file names without having them included. As
+/// `codes_left_on` gives them.
+pub(super) fn asleep(files: &Files) -> Vec<(String, String)> {
+    if cheats_on(files) {
+        return Vec::new();
+    }
+    let on = codes(files).into_iter().filter(|code| code.kind.is_cheat() && code.on);
+    let mut asleep: Vec<_> = on.map(|code| (format!("{}_Disabled", code.kind.section()), format!("${}", code.name))).collect();
+    for left in codes_left_on(files.own_text()) {
+        if !asleep.contains(&left) {
+            asleep.push(left);
+        }
+    }
+    asleep
+}
+
+/// The names of the codes Dolphin would run.
+#[cfg(test)]
+pub(super) fn running(files: &Files) -> Vec<String> {
+    let on = codes(files).into_iter().filter(|code| code.kind.is_cheat() && code.on && cheats_on(files));
+    on.map(|code| code.name).collect()
 }
 
 /// Whether Dolphin's graphics mods are on for the game: `[Settings]
@@ -398,7 +449,9 @@ fn load_from(shipped: &Path, data: &Path, game_id: &str, revision: Option<u16>) 
     let own_name = format!("{game_id}.ini");
     let own = names.iter().position(|name| *name == own_name).unwrap_or_default();
     let mut user_files: Vec<String> = names.iter().map(|name| read(user.join(name))).collect();
-    user_files[own] = ini::read(&user.join(&own_name)).map_err(|_| UNREADABLE.to_string())?;
+    let whole = ini::read(&user.join(&own_name)).map_err(|_| UNREADABLE.to_string())?;
+    let (plain, rate) = frames::taken_out(&whole);
+    user_files[own] = plain;
     let config = data.join("Config");
     Ok(Files {
         shipped: names.iter().map(|name| read(shipped.join(name))).collect(),
@@ -406,6 +459,7 @@ fn load_from(shipped: &Path, data: &Path, game_id: &str, revision: Option<u16>) 
         own,
         settings: read(config.join("Dolphin.ini")),
         graphics: read(config.join("GFX.ini")),
+        rate,
     })
 }
 
@@ -484,18 +538,40 @@ pub fn view(app: &AppHandle, title_id: &str, revision: Option<u16>) -> Packs {
 /// starts.
 pub fn set(app: &AppHandle, title_id: &str, revision: Option<u16>, change: &PackChange) -> Result<(), String> {
     let id = super::controllers::game_id(title_id).ok_or(GONE)?;
-    let _turn = own_file_turn();
-    let files = load(app, id, revision)?;
-    let text = match change.id.strip_prefix(mods::ID) {
+    change_own_file(app, id, revision, |files| match change.id.strip_prefix(mods::ID) {
         Some(path) => {
             let found = mods::load(app, id)?;
             let (list, any_on) = mods::switched(&found, path, change.on)?;
             mods::save(app, &found, &list)?;
-            mods_switched(&files, any_on)
+            Ok(mods_switched(files, any_on))
         }
-        None => switched(&files, &change.id, change.on)?,
+        None => switched(files, &change.id, change.on),
+    })
+}
+
+/// Changes the user's file for the game to what `change` makes of it, with
+/// the frame rate picked for the game in it. For a disc that has no such rate
+/// it is left out.
+pub(super) fn change_own_file(
+    app: &AppHandle,
+    id: &str,
+    revision: Option<u16>,
+    change: impl FnOnce(&mut Files) -> Result<String, String>,
+) -> Result<(), String> {
+    let _turn = own_file_turn();
+    let mut files = load(app, id, revision)?;
+    let own = files.own;
+    files.user[own] = change(&mut files)?;
+    let whole = whole_file(app, id)?;
+    let known = match revision {
+        Some(_) => frames::known(id, revision),
+        None => frames::known_by_code(id, &whole),
     };
-    if text == files.user[files.own] {
+    let text = match files.rate.zip(known) {
+        Some((rate, known)) => frames::put_in(&files, &known, rate),
+        None => files.user.swap_remove(own),
+    };
+    if text == whole {
         return Ok(());
     }
     save_own_file(app, id, &text)
@@ -503,19 +579,29 @@ pub fn set(app: &AppHandle, title_id: &str, revision: Option<u16>, change: &Pack
 
 /// Held from reading that file to writing it back, so a pack and a setting
 /// changed at the same moment never lose one another.
-pub(super) fn own_file_turn() -> std::sync::MutexGuard<'static, ()> {
+fn own_file_turn() -> std::sync::MutexGuard<'static, ()> {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The user's file for the game's whole id, which this and the game's
 /// settings (game_config.rs) both change. Empty when there is none.
-pub(super) fn own_file(app: &AppHandle, id: &str) -> Result<String, String> {
+fn whole_file(app: &AppHandle, id: &str) -> Result<String, String> {
     ini::read(&user_dir(app)?.join(format!("{id}.ini"))).map_err(|_| UNREADABLE.to_string())
 }
 
+/// That file without the frame rate Omoio wrote in it.
+pub(super) fn own_file(app: &AppHandle, id: &str) -> Result<String, String> {
+    Ok(frames::taken_out(&whole_file(app, id)?).0)
+}
+
+/// The frame rate picked for the game.
+pub(super) fn rate(app: &AppHandle, id: &str) -> Result<Option<u32>, String> {
+    Ok(frames::taken_out(&whole_file(app, id)?).1)
+}
+
 /// Writes that file, or takes it away once nothing is left in it.
-pub(super) fn save_own_file(app: &AppHandle, id: &str, text: &str) -> Result<(), String> {
+fn save_own_file(app: &AppHandle, id: &str, text: &str) -> Result<(), String> {
     let failed = |_: std::io::Error| "Couldn't save that in Dolphin's settings for this game.".to_string();
     let path = user_dir(app)?.join(format!("{id}.ini"));
     if text.trim().is_empty() {
@@ -537,6 +623,7 @@ mod tests {
             own: 2,
             settings: settings.to_string(),
             graphics: String::new(),
+            rate: None,
         }
     }
 
@@ -732,6 +819,7 @@ mod tests {
                 own: 2,
                 settings: String::new(),
                 graphics: String::new(),
+                rate: None,
             };
             let packs = list(&files);
             // Every patch Dolphin's file for the game switches on by name is
@@ -758,6 +846,7 @@ mod tests {
                 own: 2,
                 settings: String::new(),
                 graphics: String::new(),
+                rate: None,
             };
             let packs = list(&files);
             let count = |kind: Kind| packs.iter().filter(|pack| pack.kind == kind.label()).count();

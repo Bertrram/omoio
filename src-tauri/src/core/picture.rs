@@ -51,7 +51,8 @@ pub struct PictureChoice {
     pub what: String,
 }
 
-/// A community pack that runs a game at more frames a second than its own.
+/// Running a game at more frames a second than its own: with a community pack
+/// on the Wii U, with codes and settings of Dolphin's on the Wii.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Smooth {
     /// What it runs at now, `None` at the game's own rate.
@@ -60,8 +61,8 @@ pub struct Smooth {
     pub rates: Vec<u32>,
     /// The most the screen Omoio is on shows. `None` when Windows doesn't say.
     pub screen: Option<u32>,
-    /// What in the game goes wrong with it: the makers' own words about the
-    /// pack, whole, or Omoio's where theirs are more than a row holds.
+    /// What in the game goes wrong with it: a pack's makers' own words about
+    /// it, whole, or Omoio's where theirs are more than a row holds.
     pub about: String,
 }
 

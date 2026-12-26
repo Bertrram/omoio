@@ -17,6 +17,7 @@ pub mod controllers;
 pub mod copy;
 pub mod disc;
 mod figure_list;
+mod frames;
 pub mod game_config;
 pub mod infinity;
 pub mod ini;
@@ -31,6 +32,7 @@ pub mod saves;
 pub mod settings;
 mod swap_force;
 mod textures;
+mod wiki_codes;
 
 pub use install::install;
 
@@ -505,6 +507,7 @@ impl super::EmulatorBackend for Dolphin {
         crate::fps_counter::prepare(app, &config.join("GFX.ini"), &settings::COUNTER);
         let _ = log::prepare(&user);
         swap_force::prepare(app, &game.title_id);
+        frames::prepare(app, &game.title_id, revision(game))?;
         if self.toy(game) == Some(Toy::Skylanders) {
             if let Ok(data) = app.path().data_dir() {
                 let kept = figures::characters_file_for(self.console, figures::game_from_title(&game.title));
@@ -633,6 +636,10 @@ impl super::EmulatorBackend for Dolphin {
     fn game_settings(&self, app: &AppHandle, game: &Game) -> Result<GameSettings, String> {
         let mut options = game_config::options();
         let mut chosen = game_config::read(app, &game.title_id)?;
+        let smooth = frames::smooth(app, &game.title_id, revision(game));
+        if smooth.is_some() {
+            game_config::beside_a_frame_rate(&mut options);
+        }
         if self.console == Console::Wii {
             options.push(remote_option());
             if let Some(choice) = omoio_settings(app).wii_remotes.get(&game.title_id) {
@@ -647,8 +654,12 @@ impl super::EmulatorBackend for Dolphin {
             omoio_defaults: Vec::new(),
             common_groups: [game_config::GROUP, game_config::PROCESSOR, "Controls"].map(String::from).to_vec(),
             picture: None,
-            smooth: None,
+            smooth,
         })
+    }
+
+    fn set_smooth(&self, app: &AppHandle, game: &Game, rate: Option<u32>) -> Result<(), String> {
+        frames::set(app, &game.title_id, revision(game), rate)
     }
 
     fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {
@@ -666,7 +677,7 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     fn set_game_settings(&self, app: &AppHandle, game: &Game, chosen: &Chosen) -> Result<(), String> {
-        game_config::write(app, &game.title_id, chosen)?;
+        game_config::write(app, &game.title_id, revision(game), chosen)?;
         let choice = chosen.get(WII_REMOTE).filter(|choice| controllers::REMOTE_CHOICES.contains(&choice.as_str()));
         if omoio_settings(app).wii_remotes.get(&game.title_id) == choice {
             return Ok(());

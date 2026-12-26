@@ -165,6 +165,12 @@ pub fn add_line(text: &str, section: &str, line: &str) -> String {
     if lines(text, section).iter().any(|kept| kept.trim() == line.trim()) {
         return text.to_string();
     }
+    add_lines(text, section, &[line])
+}
+
+/// The same for lines that belong together, such as a code, added whichever
+/// of them the section already has.
+pub fn add_lines(text: &str, section: &str, lines: &[&str]) -> String {
     let ending = line_ending(text);
     let mut all: Vec<String> = text.lines().map(str::to_string).collect();
     let start = all
@@ -179,11 +185,11 @@ pub fn add_line(text: &str, section: &str, line: &str) -> String {
             while at > start + 1 && all[at - 1].trim().is_empty() {
                 at -= 1;
             }
-            all.insert(at, line.to_string());
+            all.splice(at..at, lines.iter().map(|line| line.to_string()));
         }
         None => {
             all.push(format!("[{section}]"));
-            all.push(line.to_string());
+            all.extend(lines.iter().map(|line| line.to_string()));
         }
     }
     let mut out = all.join(ending);
@@ -221,6 +227,60 @@ pub fn remove_line(text: &str, section: &str, line: &str) -> String {
     let mut out = kept.join(ending);
     out.push_str(ending);
     out
+}
+
+/// The text without the sections `goes` picks by their name and the lines
+/// under it.
+fn without_sections(text: &str, goes: impl Fn(&str, &[&str]) -> bool) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept: Vec<&str> = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let next = lines[at + 1..].iter().position(|line| section_name(line).is_some()).map_or(lines.len(), |next| at + 1 + next);
+        if !section_name(lines[at]).is_some_and(|name| goes(name, &lines[at + 1..next])) {
+            kept.extend(&lines[at..next]);
+        }
+        at = next;
+    }
+    if kept.is_empty() {
+        return String::new();
+    }
+    let ending = line_ending(text);
+    kept.join(ending) + ending
+}
+
+/// The text without `section`.
+pub fn remove_section(text: &str, section: &str) -> String {
+    without_sections(text, |name, _| name.eq_ignore_ascii_case(section))
+}
+
+/// The text without `section` if nothing is in it.
+pub fn drop_if_empty(text: &str, section: &str) -> String {
+    without_sections(text, |name, lines| name.eq_ignore_ascii_case(section) && lines.iter().all(|line| line.trim().is_empty()))
+}
+
+/// The text without the code of this name in `section`: its `$Name` line,
+/// whoever is named as its maker after it, and the lines under it up to the
+/// next code or empty line.
+pub fn remove_code(text: &str, section: &str, name: &str) -> String {
+    let ending = line_ending(text);
+    let (mut inside, mut going) = (false, false);
+    let mut kept: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        if let Some(found) = section_name(line) {
+            inside = found.eq_ignore_ascii_case(section);
+            going = false;
+        } else if inside && line.starts_with(['$', '+']) {
+            let title = line.trim_start_matches(['$', '+']);
+            going = title.split('[').next().unwrap_or_default().trim() == name;
+        } else if line.trim().is_empty() {
+            going = false;
+        }
+        if !going {
+            kept.push(line);
+        }
+    }
+    drop_if_empty(&(kept.join(ending) + ending), section)
 }
 
 /// The text with each of `sections`, a name and its lines, written afresh in
@@ -504,5 +564,26 @@ mod tests {
         assert_eq!(decode("a\u{F7F8}b".as_bytes()), None);
         assert_eq!(decode(b"plain").as_deref(), Some("plain"));
         assert_eq!(encode(&decode(b"R\xF8d \xC3\xB8").unwrap()), b"R\xF8d \xC3\xB8");
+    }
+
+    #[test]
+    fn a_code_and_its_section_come_out_as_they_went_in() {
+        let before = "[Gecko]\r\n$Mine\r\n04000000 00000001\r\n\r\n[Core]\r\nEnableCheats = True\r\n";
+        let code = ["$Omoio's [Someone]", "04000000 00000001", "04000004 00000002"];
+        let with = add_lines(before, "Gecko", &code);
+        assert_eq!(lines(&with, "Gecko").len(), 5, "also the line the other code has");
+        assert_eq!(remove_code(&with, "Gecko", "Omoio's"), before);
+        assert_eq!(remove_code(before, "Gecko", "Omoio's"), before);
+        assert_eq!(remove_code(&add_lines("", "Gecko", &code), "Gecko", "Omoio's"), "");
+        assert_eq!(remove_code(&with, "Gecko", "Mine").matches('$').count(), 1);
+    }
+
+    #[test]
+    fn a_section_goes_whole_and_an_empty_one_only_when_empty() {
+        let text = "# top\n[A]\nx = 1\n[B]\n\n[C]\ny = 2\n";
+        assert_eq!(remove_section(text, "a"), "# top\n[B]\n\n[C]\ny = 2\n");
+        assert_eq!(drop_if_empty(text, "B"), "# top\n[A]\nx = 1\n[C]\ny = 2\n");
+        assert_eq!(drop_if_empty(text, "A"), text);
+        assert_eq!(remove_section("[A]\nx = 1\n", "A"), "");
     }
 }
