@@ -1307,9 +1307,10 @@ fn vsync_option() -> crate::core::game_settings::Setting {
 /// Writes the VSync chosen for the game about to start into Cemu's
 /// settings.xml, keeping Cemu's own value from before, and puts that back
 /// for a game with none chosen. Cemu's VSync is one setting for every game.
-fn tune_vsync(settings: &Path, chosen: Option<&str>, kept: &mut Option<String>) -> std::io::Result<()> {
+fn tune_vsync(settings: &Path, chosen: Option<&str>, omoio: &mut Settings) -> std::io::Result<()> {
     let before = std::fs::read_to_string(settings)?;
-    let text = vsync_in(&before, chosen, kept);
+    let text = vsync_in(&before, chosen, &mut omoio.vsync_kept);
+    omoio.vsync_put = omoio.vsync_kept.as_ref().and(vsync_number(chosen));
     if text != before {
         crate::core::files::replace(settings, text)?;
     }
@@ -1324,12 +1325,21 @@ fn tune_vsync(settings: &Path, chosen: Option<&str>, kept: &mut Option<String>) 
 /// packs ask up to twice the rate of (`vsyncFrequency` in their rules.txt), and a
 /// screen gives at most its own (SwapchainInfoVk.cpp `ChoosePresentMode`,
 /// LatteTiming.cpp `LatteTiming_NotifyHostVSync`, read 25 December 2026).
+/// A game held at the screen's rate by `past_screen`'s little is slower by
+/// less than anyone sees, and doesn't tear.
 fn vsync_holds(vsync: &str, vulkan: bool, rate: u32, screen: u32) -> bool {
     match (vsync.trim().parse::<u32>().unwrap_or(0), vulkan) {
         (2, true) => false,
         (3, true) => true,
-        (each, _) => rate * each > screen,
+        (each, _) => past_screen(rate * each, screen),
     }
+}
+
+/// Whether a rate is more than the screen shows, by more than 2 in 100: the
+/// packs' 244 is meant for a screen of 240 (packs.rs, `STEPS`). `pastScreen`
+/// in gameSettingsSheet.ts says the same.
+fn past_screen(rate: u32, screen: u32) -> bool {
+    rate * 50 > screen * 51
 }
 
 /// The VSync a game starts with: the player's choice for it, else off where
@@ -1350,11 +1360,32 @@ fn vsync_for(app: &AppHandle, game: &Game, settings: &Path, omoio: &Settings, sc
     vsync_holds(&own, vulkan, rate, screen).then(|| "Off".to_string())
 }
 
+/// Forgets the value kept from before Omoio changed it where the player has
+/// picked another in Cemu since, which is Cemu's own from then on. Omoio
+/// before 0.6.0 didn't keep what it wrote, which was always 0 or 1.
+fn forget_replaced_vsync(text: &str, omoio: &mut Settings) {
+    let Some(now) = setting(text, &["Graphic"], "VSync") else {
+        return;
+    };
+    let ours = match &omoio.vsync_put {
+        Some(put) => now.trim() == put,
+        None => matches!(now.trim(), "0" | "1"),
+    };
+    if !ours {
+        omoio.vsync_kept = None;
+        omoio.vsync_put = None;
+    }
+}
+
+fn vsync_number(chosen: Option<&str>) -> Option<String> {
+    let chosen = chosen?;
+    VSYNC_CHOICES.iter().position(|&choice| choice == chosen).map(|value| value.to_string())
+}
+
 fn vsync_in(text: &str, chosen: Option<&str>, kept: &mut Option<String>) -> String {
     let had = setting(text, &["Graphic"], "VSync").map(|value| value.trim().to_string());
-    match chosen.and_then(|chosen| VSYNC_CHOICES.iter().position(|&choice| choice == chosen)) {
+    match vsync_number(chosen) {
         Some(value) => {
-            let value = value.to_string();
             if had.as_deref() == Some(value.as_str()) {
                 return text.to_string();
             }
@@ -1680,19 +1711,22 @@ impl super::EmulatorBackend for Cemu {
         let toy = plugged_in(app, game);
         let omoio_file = settings_file(app);
         let mut omoio = omoio_file.as_deref().map(Settings::load).unwrap_or_default();
-        let kept = (omoio.language_kept.clone(), omoio.vsync_kept.clone());
+        let kept = |omoio: &Settings| (omoio.language_kept.clone(), omoio.vsync_kept.clone(), omoio.vsync_put.clone());
+        let before = kept(&omoio);
         let tuned = tune_settings(&portable.join("settings.xml"), toy, portal::server_port(toy.is_some()), &mut omoio)
             .and_then(|()| {
+                forget_replaced_vsync(&std::fs::read_to_string(portable.join("settings.xml"))?, &mut omoio);
                 let chosen = vsync_for(app, game, &portable.join("settings.xml"), &omoio, screen_rate.unwrap_or(60));
-                tune_vsync(&portable.join("settings.xml"), chosen.as_deref(), &mut omoio.vsync_kept)
+                tune_vsync(&portable.join("settings.xml"), chosen.as_deref(), &mut omoio)
             });
         // Only once Cemu's file holds the change, so a value is never
         // forgotten that wasn't put back.
         if let (Ok(()), Ok(file)) = (tuned, &omoio_file) {
-            if (omoio.language_kept.clone(), omoio.vsync_kept.clone()) != kept {
+            if kept(&omoio) != before {
                 let _ = Settings::edit(file, |settings| {
                     settings.language_kept = omoio.language_kept;
                     settings.vsync_kept = omoio.vsync_kept;
+                    settings.vsync_put = omoio.vsync_put;
                 });
             }
         }
@@ -2262,6 +2296,8 @@ mod tests {
             assert!(!vsync_holds("1", vulkan, 60, 60));
             assert!(!vsync_holds("1", vulkan, 144, 144));
             assert!(vsync_holds("1", vulkan, 120, 100));
+            assert!(!vsync_holds("1", vulkan, 244, 240), "the packs' rate for that screen");
+            assert!(vsync_holds("1", vulkan, 244, 165));
         }
         assert!(!vsync_holds("2", true, 244, 60), "mailbox waits for nothing");
         assert!(vsync_holds("2", false, 60, 60), "every second picture");
@@ -2275,6 +2311,38 @@ mod tests {
         let off = vsync_in(cemu, Some("Off"), &mut kept);
         assert_eq!(setting(&off, &["Graphic"], "VSync").as_deref(), Some("0"));
         assert_eq!(vsync_in(&off, None, &mut kept), cemu);
+    }
+
+    #[test]
+    fn a_vsync_the_player_picks_in_cemu_since_is_cemus_own_from_then_on() {
+        let file = std::env::temp_dir().join(format!("omoio-vsync-{}.xml", std::process::id()));
+        let is_at = |value: &str| std::fs::write(&file, format!("<content><Graphic><VSync>{value}</VSync></Graphic></content>")).unwrap();
+        let now = || setting(&std::fs::read_to_string(&file).unwrap(), &["Graphic"], "VSync").unwrap();
+        let play = |chosen: Option<&str>, omoio: &mut Settings| {
+            forget_replaced_vsync(&std::fs::read_to_string(&file).unwrap(), omoio);
+            tune_vsync(&file, chosen, omoio).unwrap();
+        };
+        let mut omoio = Settings::default();
+        is_at("1");
+        play(Some("Off"), &mut omoio);
+        assert_eq!((now().as_str(), omoio.vsync_kept.as_deref(), omoio.vsync_put.as_deref()), ("0", Some("1"), Some("0")));
+        is_at("2");
+        play(None, &mut omoio);
+        assert_eq!((now().as_str(), &omoio.vsync_kept, &omoio.vsync_put), ("2", &None, &None));
+        // Also when the next game changes it again, and one that both have.
+        play(Some("On"), &mut omoio);
+        is_at("0");
+        play(Some("On"), &mut omoio);
+        play(None, &mut omoio);
+        assert_eq!(now(), "0");
+        // Left as Omoio wrote it, it is put back, from an older Omoio too.
+        for put in [Some("0".to_string()), None] {
+            is_at("0");
+            let mut omoio = Settings { vsync_kept: Some("3".to_string()), vsync_put: put, ..Settings::default() };
+            play(None, &mut omoio);
+            assert_eq!(now(), "3");
+        }
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

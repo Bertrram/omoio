@@ -387,7 +387,7 @@ export interface Refused {
 }
 
 export function onGameRefused(handler: (refused: Refused) => void): Promise<UnlistenFn> {
-  return listen<Refused>("game-refused", (event) => handler(event.payload));
+  return listen<Refused>("game-refused", ({ payload }) => handler({ ...payload, message: said(payload.message) }));
 }
 
 /// A game whose window is long in coming, with its emulator stuck before it.
@@ -1635,6 +1635,8 @@ export interface ControllerView {
   /// pressing Play will set up.
   saved: boolean;
   own: boolean;
+  /// Every game with a layout of its own, by title id.
+  own_layouts: string[];
   /// The emulator this game plays on a layout made in, in place of these
   /// players.
   made_in: string | null;

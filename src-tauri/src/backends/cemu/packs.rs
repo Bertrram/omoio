@@ -813,6 +813,15 @@ struct Kept {
     choices: BTreeMap<String, String>,
 }
 
+impl Kept {
+    /// Every choice is written out, picked or not, so Cemu uses exactly what
+    /// Omoio shows rather than working out its own. One switched off keeps
+    /// them for when it is on again.
+    fn of(rules: &Rules, change: &PackChange) -> Self {
+        Self { on: change.on, choices: settle(rules, &change.choices).0 }
+    }
+}
+
 fn kept_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().data_dir().map_err(|e| e.to_string())?.join("Omoio").join("cemu-packs.json"))
 }
@@ -1475,13 +1484,7 @@ pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<
         .into_iter()
         .find(|(key, _)| *key == change.id)
         .ok_or("That pack isn't in the download any more. Download the packs again.")?;
-    // Every choice is written out, picked or not, so Cemu uses exactly what
-    // Omoio shows rather than working out its own.
-    let (choices, _) = settle(&rules, &change.choices);
-    let chosen = Kept {
-        on: change.on,
-        choices: if change.on { choices } else { BTreeMap::new() },
-    };
+    let chosen = Kept::of(&rules, change);
     crate::core::files::change_list(&kept_path(app)?, |kept: &mut BTreeMap<String, Kept>| {
         if let Some(own) = own(&rules) {
             kept.insert(own.path.to_string(), chosen.clone());
@@ -1998,6 +2001,20 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
         let asked = picks(&[("Blur", "On"), ("FPS Limit", "60 FPS")]);
         assert_eq!(at_rate(&rules, &asked, 144), Some(picks(&[("Blur", "On"), ("FPS Limit", "144 FPS")])));
         assert_eq!(at_rate(&rules, &asked, 240), None, "the pack has 244");
+    }
+
+    #[test]
+    fn a_pack_switched_off_keeps_its_choices_and_cemu_is_told_only_that_it_is_off() {
+        let more = "[Preset]\nname = Off\ncategory = Blur\ndefault = 1\n[Preset]\nname = On\ncategory = Blur\n\n[Control]";
+        let rules = parse_rules(&TRAP_TEAM.replacen("[Control]", more, 1)).unwrap();
+        let change = |on, choices| PackChange { id: "fps".to_string(), on, choices };
+        let off = Kept::of(&rules, &change(false, picks(&[("Blur", "On"), ("FPS Limit", "144 FPS")])));
+        let (on, asked, _) = state(&rules, Some(&off), None);
+        assert_eq!(smooth_of(&rules, on, &asked).unwrap().now, None, "at the game's own rate");
+        let again = Kept::of(&rules, &change(true, at_rate(&rules, &asked, 120).unwrap()));
+        assert_eq!(again, Kept { on: true, choices: picks(&[("Blur", "On"), ("FPS Limit", "120 FPS")]) });
+        assert!(with_entry(SETTINGS, "fps", true, &off).contains(r#"<Entry filename="fps" disabled="true"/>"#));
+        assert_eq!(with_entry(SETTINGS, "fps", false, &off), SETTINGS);
     }
 
     #[test]

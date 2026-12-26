@@ -1678,7 +1678,7 @@ pub async fn game_settings(app: AppHandle, title_id: String) -> Result<crate::co
 
 /// Saves only what was chosen. Clearing everything puts the game back on its
 /// emulator's own settings.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_game_settings(
     app: AppHandle,
     title_id: String,
@@ -1687,22 +1687,27 @@ pub fn set_game_settings(
     let (backend, game) = game_and_emulator(&app, &title_id)?;
     let portal = crate::own_portal::take(&mut chosen);
     backend.set_game_settings(&app, &game, &chosen)?;
+    crate::slow::changed_elsewhere(&app, backend, &game);
     crate::own_portal::keep(&app, &title_id, portal)
 }
 
 /// Draws a game at one of the sizes offered, where that isn't one of its
 /// settings.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_picture(app: AppHandle, title_id: String, value: String) -> Result<(), String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
-    backend.set_picture(&app, &game, &value)
+    backend.set_picture(&app, &game, &value)?;
+    crate::slow::changed_elsewhere(&app, backend, &game);
+    Ok(())
 }
 
 /// Runs a game at one of the rates offered, or at its own.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_smooth(app: AppHandle, title_id: String, rate: Option<u32>) -> Result<(), String> {
     let (backend, game) = game_and_emulator(&app, &title_id)?;
-    backend.set_smooth(&app, &game, rate)
+    backend.set_smooth(&app, &game, rate)?;
+    crate::slow::changed_elsewhere(&app, backend, &game);
+    Ok(())
 }
 
 /// How many texture files of the player's own a game has.
@@ -2096,7 +2101,9 @@ pub async fn set_community_pack(
     off_the_window(move || {
         let _turn = CHANGING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (backend, game) = game_and_emulator(&app, &title_id)?;
-        backend.set_community_pack(&app, &game, &change)
+        backend.set_community_pack(&app, &game, &change)?;
+        crate::slow::changed_elsewhere(&app, backend, &game);
+        Ok(())
     })
     .await?
 }
@@ -2903,6 +2910,8 @@ pub struct ControllerView {
     /// Whether this game has a layout of its own. For a game, false means it
     /// is using the layout for every game.
     pub own: bool,
+    /// Every game with a layout of its own, by title id.
+    pub own_layouts: Vec<String>,
     /// The emulator this game plays on a layout made in, in place of the
     /// players here.
     pub made_in: Option<&'static str>,
@@ -2976,6 +2985,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         pads,
         saved: current.saved,
         own: current.own,
+        own_layouts: current.own_layouts,
         made_in,
         connected,
         unread,

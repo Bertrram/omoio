@@ -16,7 +16,7 @@ import { PadJoin, isPress } from "./padJoin";
 import { keyNames, keyboardLayout, type KeyLayout } from "./padNames";
 import { consoleWords } from "./padStage";
 import { openSheet } from "./sheet";
-import { said, t } from "../language";
+import { list, said, t } from "../language";
 
 export const PAD_STEP = t("Press a button on your controller");
 
@@ -400,8 +400,9 @@ function keyRows(
   return [...rows, more];
 }
 
-/// The same step from the Controllers page, for later.
-export function openPadStep(closed: () => void): void {
+/// The same step from the Controllers page, for later. `ownLayouts` are the
+/// games it changes nothing for.
+export function openPadStep(closed: () => void, ownLayouts: string[] = []): void {
   const { sheet, close } = openSheet(PAD_STEP, leave, "wide");
   const installed = new Set((store.get().emulators ?? []).filter((one) => one.version).map((one) => one.console));
   function leave(): void {
@@ -418,7 +419,8 @@ export function openPadStep(closed: () => void): void {
     </div>
   `;
   sheet.querySelector(".sheet-h")!.textContent = PAD_STEP;
-  sheet.querySelector(".sheet-p")!.textContent = padStepLine(installed);
+  const kept = ownLayouts.length > 0 ? t("Games with a layout of their own keep it: {games}. To change one, pick it under Layout for.", { games: list(ownLayouts) }) : "";
+  sheet.querySelector(".sheet-p")!.textContent = `${padStepLine(installed)} ${kept}`.trim();
   sheet.querySelector(".note")!.textContent = t("Changes take effect the next time a game starts.");
   sheet.querySelector<HTMLButtonElement>(".btn")!.onclick = leave;
   sheet.querySelector(".settings-scroll")!.append(padStep(installed, () => {}));

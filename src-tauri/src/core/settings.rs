@@ -139,6 +139,10 @@ pub struct Settings {
     /// words the game settings sheet shows. Only games someone chose for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub portals: std::collections::BTreeMap<String, String>,
+    /// What was chosen there before every game was set to the player's own
+    /// at once, for when that is switched off again.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub portals_before: std::collections::BTreeMap<String, String>,
     /// Who has the GamePad in a Wii U game, by title id, in the words the
     /// game settings sheet shows. Only games someone chose for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -147,6 +151,10 @@ pub struct Settings {
     /// for the next game that has none chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vsync_kept: Option<String>,
+    /// What Omoio wrote over it, so one the player picks in Cemu since is told
+    /// from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vsync_put: Option<String>,
     /// The language games start in on every console but the 3DS, by core::language's
     /// id. None leaves every emulator as it is and writes nothing anywhere,
     /// so nothing changes for someone who never picks one.
@@ -255,8 +263,10 @@ impl Default for Settings {
             vsyncs: Default::default(),
             wii_remotes: Default::default(),
             portals: Default::default(),
+            portals_before: Default::default(),
             gamepads: Default::default(),
             vsync_kept: None,
+            vsync_put: None,
             game_language: None,
             omoio_language: None,
             language_kept: Default::default(),
@@ -406,8 +416,10 @@ mod tests {
             vsyncs: [("0005000010181f00".to_string(), "On".to_string())].into(),
             wii_remotes: [("SUKE01".to_string(), "Remote held sideways".to_string())].into(),
             portals: [("SSPP52".to_string(), "My own portal".to_string())].into(),
+            portals_before: [("SSPP52".to_string(), "Omoio's portal".to_string())].into(),
             gamepads: [("0005000010181f00".to_string(), "Player 2".to_string())].into(),
             vsync_kept: Some("0".to_string()),
+            vsync_put: Some("1".to_string()),
             game_language: Some("de".to_string()),
             omoio_language: Some("de".to_string()),
             language_kept: [("rpcs3".to_string(), "English (UK)".to_string())].into(),
@@ -444,6 +456,8 @@ mod tests {
         assert_eq!(loaded.mouse_aims["0005000010181f00"], "Right stick");
         assert_eq!(loaded.wii_remotes["SUKE01"], "Remote held sideways");
         assert_eq!(loaded.portals["SSPP52"], "My own portal");
+        assert_eq!(loaded.portals_before["SSPP52"], "Omoio's portal");
+        assert_eq!(loaded.vsync_put.as_deref(), Some("1"));
         assert_eq!(loaded.gamepads["0005000010181f00"], "Player 2");
         assert_eq!(loaded.recent_figures, ["Whirlwind.sky"]);
         assert_eq!(loaded.recent_infinity, ["Mr. Incredible.bin"], "each menu's own");
