@@ -272,10 +272,11 @@ impl Session {
     }
 
     /// Puts the game picture back, and with `activate` gives it the keyboard.
+    /// Not the one of a game being stopped.
     pub fn show_game(&self, activate: bool) {
         let window = {
             let mut inner = self.inner.lock().unwrap();
-            let Some(running) = inner.as_mut() else {
+            let Some(running) = inner.as_mut().filter(|r| !r.stopped_by_us) else {
                 return;
             };
             running.hidden = false;
@@ -1018,6 +1019,10 @@ pub fn quiet_game(app: &AppHandle) {
         };
         let portal = crate::portal_menu::showing(&app);
         let over = portal || session.is_hidden();
+        // Cemu's input settings window would keep it from closing.
+        if over && session.stopped_by_us() {
+            return;
+        }
         // The pads Omoio plays itself go quiet first, since that takes no
         // answer from the emulator, and are heard again last.
         if over {
