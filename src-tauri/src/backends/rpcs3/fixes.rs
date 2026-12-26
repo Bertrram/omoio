@@ -4,8 +4,11 @@
 //! without being asked. Anything that changes a game rather than fixing it waits for
 //! the user. Every entry here was measured on a real session, reported by
 //! players and in RPCS3's own issue for the game, or is in RPCS3's own
-//! settings or patch notes for it, and its reason says what was seen. A fix is applied once per game, so one the user
-//! switches off afterwards stays off.
+//! settings or patch notes for it, and its reason says what was seen. Omoio's
+//! own patches are the exception: they come from reading the game's program, and
+//! their reasons say what they are meant to do. A fix is applied once per game,
+//! and not at all once the user has switched it themselves, so one they switch
+//! off stays off.
 
 use crate::session::Session;
 use tauri::{AppHandle, Manager};
@@ -230,6 +233,12 @@ pub fn patch_reason(title_id: &str, hash: &str, name: &str, applies: bool) -> Op
     })
 }
 
+/// The fix that switches this patch on for this game, if there is one.
+pub fn id_of(title_id: &str, hash: &str, name: &str) -> Option<&'static str> {
+    let is_it = |fix: &&Fix| matches!(fix.change, Change::Patch { hash: h, name: n, .. } if h == hash && n == name);
+    for_game(title_id).into_iter().find(is_it).map(|fix| fix.id)
+}
+
 /// The settings Omoio sets for this game, each with its reason, keyed the way
 /// `game_config` keys them.
 pub fn setting_reasons(title_id: &str) -> Vec<(&'static str, &'static str)> {
@@ -370,6 +379,8 @@ mod tests {
         assert!(for_game("BLUS30968").is_empty());
         let one = due("BLES01689", &["giants-load-mark-eu".to_string()], 100);
         assert_eq!(ids(&one), ["giants-wake-spus-eu"], "each stays off by itself");
+        assert_eq!(id_of("BLES01689", GIANTS_EU, "Wake the SPUs again while waiting"), Some("giants-wake-spus-eu"));
+        assert_eq!(id_of("BLUS30968", GIANTS_EU, "Wake the SPUs again while waiting"), None);
         assert!(needs_the_list("BLUS31076", for_game("BLUS31076")[0]), "RPCS3's own");
     }
 
