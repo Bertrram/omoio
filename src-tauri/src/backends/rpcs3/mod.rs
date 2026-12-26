@@ -1026,6 +1026,7 @@ impl super::EmulatorBackend for Rpcs3 {
             source: "the RPCS3 community".to_string(),
             waiting: None,
             with_emulator: false,
+            can_add: false,
             packs: patches::for_title(app, title_id, &version).into_iter().map(patches::as_pack).collect(),
         }
     }

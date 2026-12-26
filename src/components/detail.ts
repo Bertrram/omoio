@@ -810,7 +810,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     const value = valueOf("packs");
     // Not downloaded yet, the row offers it rather than reporting a lack.
     // Packs that come with the emulator can't be downloaded on their own.
-    const offer = !packs.have_list && !packs.with_emulator;
+    const offer = !packs.have_list && !packs.with_emulator && packs.packs.length === 0;
     value.classList.toggle("ask", offer);
     value.textContent = offer ? t("Download") : packCount(packs);
   };

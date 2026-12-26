@@ -318,6 +318,7 @@ fn list(files: &Files) -> Vec<Pack> {
                 needs: None,
                 on_because: (on && code.default_on).then(|| ON_BY_DOLPHIN.to_string()),
                 warning: None,
+                added: false,
                 choices: Vec::new(),
                 name: code.name,
             }
@@ -472,6 +473,7 @@ pub fn view(app: &AppHandle, title_id: &str, revision: Option<u16>) -> Packs {
         source: SOURCE.to_string(),
         waiting: (!have_list).then(|| NOT_INSTALLED.to_string()),
         with_emulator: true,
+        can_add: false,
         packs,
     }
 }

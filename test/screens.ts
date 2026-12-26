@@ -364,6 +364,95 @@ test("A pack that can change a figure for good says so before it is on", async (
   await until(() => page.textContent!.includes(WARNING), "the same in Big Picture");
 });
 
+const ADDED = { id: "mine", name: "Mine & <b>more</b>", kind: "Added by you", about: "", by: "", on: false, applies: true, needs: null, on_because: null, warning: null, added: true, choices: [] };
+const packsOf = (packs: object[], rest = {}) => ({ have_list: false, source: "the Cemu community", waiting: null, with_emulator: false, can_add: true, packs, ...rest });
+
+test("A pack of the player's own is added with progress and Cancel, and removed again", async () => {
+  let packs: object[] = [];
+  let given: unknown;
+  let stop = (_: string) => {};
+  answer("community_packs", () => packsOf(packs));
+  answer("plugin:dialog|open", () => "C:\\Downloads\\mine.7z");
+  answer("add_community_pack", (args) => {
+    given = args;
+    return new Promise((_, fail) => (stop = fail));
+  });
+  answer("cancel_community", () => stop("cancelled"));
+  await openPacks("0005000010139200", "A game", "wiiu", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  buttonSaying("Choose a file", sheet).click();
+  await until(() => called.includes("add_community_pack"), "the pack being added");
+  check(JSON.stringify(given) === JSON.stringify({ path: "C:\\Downloads\\mine.7z", titleId: "0005000010139200" }), JSON.stringify(given));
+  send("community-progress", { stage: "extracting", bytes: 50, total: 100 });
+  check(sheet.textContent!.includes("50%"), "how far it is");
+  check(buttonSaying("Choose a folder", sheet).disabled, "a second could be added at once");
+  buttonSaying("Cancel", sheet).click();
+  await until(() => sheet.textContent!.includes("Nothing was added."), "that it stopped");
+
+  answer("add_community_pack", () => {
+    packs = [ADDED];
+    return { name: ADDED.name, title_id: "0005000010139200", title: "A game", console: "wiiu" };
+  });
+  buttonSaying("Choose a file", sheet).click();
+  await until(() => sheet.textContent!.includes("Added by you") && sheet.textContent!.includes(ADDED.name), "the pack in the list");
+  check(sheet.querySelector(".pack [role=switch]")!.getAttribute("aria-checked") === "false", "it is off");
+  await until(() => sheet.textContent!.includes("Turn it on when you want it."), "what to do next");
+
+  answer("remove_community_pack", () => void (packs = []));
+  buttonSaying("Remove", sheet).click();
+  check(!called.includes("remove_community_pack"), "it is asked first");
+  buttonSaying("Delete for good?", sheet).click();
+  await until(() => !sheet.querySelector(".pack"), "the pack gone");
+});
+
+test("Big Picture shows a pack the player added and removes it once asked", async () => {
+  let packs = [ADDED];
+  answer("community_packs", () => packsOf(packs));
+  answer("remove_community_pack", () => void (packs = []));
+  const { kit, show } = bigPictureKit();
+  const page = show(packsScreen(kit, OWNED, "home"));
+  await until(() => page.textContent!.includes(ADDED.name), "the pack");
+  const remove = () => page.querySelector<HTMLElement>('[data-key="pack:mine:remove"]')!;
+  remove().click();
+  await new Promise((resolve) => setTimeout(resolve));
+  check(!called.includes("remove_community_pack"), "it went without a yes");
+  kit.pick = async () => "remove";
+  remove().click();
+  await until(() => !page.textContent!.includes(ADDED.name), "the pack gone");
+});
+
+test("A pack dropped on the window goes to its game after one question", async () => {
+  answer("dropped_pack", () => ({ name: ADDED.name, games: ["A game"], game_unknown: false, why: null }));
+  answer("add_community_pack", ({ titleId }) => {
+    check(titleId === null, "the backend finds the game");
+    return { name: ADDED.name, title_id: "0005000010139200", title: "A game", console: "wiiu" };
+  });
+  answer("list_games", () => []);
+  answer("community_packs", () => packsOf([ADDED]));
+  importDropped(["C:\\Downloads\\mine"]);
+  await until(() => document.querySelector(".sheet")?.textContent!.includes(`${ADDED.name} is a community pack for A game.`), "the question");
+  check(!called.includes("add_community_pack") && !called.includes("import_game"), "nothing before the yes");
+  buttonSaying("Add pack", document.querySelector(".sheet")!).click();
+  await until(() => document.querySelector(".sheet")!.textContent!.includes("Pack added"), "that it is in");
+  buttonSaying("Open Community packs", document.querySelector(".sheet")!).click();
+  await until(() => document.querySelector(".scrim .pack"), "the game's packs");
+});
+
+test("A dropped pack for no game says which, and one among games is left out by name", async () => {
+  const WHY = "This pack is for Another game, and no game in your library fits it.";
+  answer("dropped_pack", () => ({ name: "Mine", games: [], game_unknown: false, why: WHY }));
+  importDropped(["C:\\Downloads\\mine.zip"]);
+  await until(() => document.querySelector(".sheet")?.textContent!.includes(WHY), "why not");
+  buttonSaying("Done", document.querySelector(".sheet")!).click();
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+
+  const done = severalDropped({}, ["one", "mine.zip"]);
+  answer("dropped_pack", ({ path }) => (path.endsWith("mine.zip") ? { name: "Mine", games: ["A game"], game_unknown: false, why: null } : null));
+  await until(() => document.querySelector(done), "what came of it");
+  const said = document.querySelector(".sheet")!.textContent!;
+  check(said.includes("1 game added.") && said.includes("mine.zip") && said.includes("not a game"), said);
+});
+
 test("Big Picture's list of players follows the pads", async () => {
   answer("portal_button", () => "Guide");
   answer("get_settings", () => ({ buttons_shown_as: "" }));

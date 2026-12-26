@@ -21,6 +21,7 @@ import {
   onCommunityProgress,
   onSavesCopied,
   refreshCommunity,
+  removeCommunityPack,
   restoreSaves,
   setBigPictureText,
   setButtonsShownAs,
@@ -878,7 +879,9 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
           `${madeBy(source)} ${t("Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.")}`
         )
       );
-      if (!have_list && with_emulator) {
+      if (!have_list && packs.length > 0) {
+        // The player's own are there without the download.
+      } else if (!have_list && with_emulator) {
         list.append(row("pack:none", t("Not installed"), "", undefined, waiting ?? undefined));
       } else if (!have_list) {
         list.append(row("pack:none", t("Not downloaded yet"), "", undefined, t("Download them to see what has been made for this game.")));
@@ -889,8 +892,9 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       }
       const kinds = [...new Set(packs.map((pack) => pack.kind))];
       for (const kind of kinds) {
-        if (kinds.length > 1) list.append(heading(said(kind)));
-        for (const pack of packs.filter((each) => each.kind === kind)) {
+        const those = packs.filter((each) => each.kind === kind);
+        if (kinds.length > 1 || those[0].added) list.append(heading(said(kind)));
+        for (const pack of those) {
           if (!pack.applies) {
             const line = row(`pack:${pack.id}`, pack.name, t("Other version"), undefined, pack.needs ? said(pack.needs) : undefined);
             line.classList.add("spare");
@@ -915,6 +919,21 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
               (pack.warning && said(pack.warning)) ?? (pack.on_because && said(pack.on_because)) ?? (pack.about || pack.by || undefined)
             )
           );
+          if (pack.added) {
+            const line = row(`pack:${pack.id}:remove`, t("Remove"), "", async () => {
+              const keep: Choice = { value: "keep", label: t("Keep it") };
+              const picked = await kit.pick(t("Remove {name}?", { name: pack.name }), [keep, { value: "remove", label: t("Remove") }], "keep");
+              if (picked !== "remove") return;
+              try {
+                await removeCommunityPack(game.title_id, pack.id);
+              } catch (err) {
+                kit.say(problem(err, t("Couldn't remove that pack.")));
+              }
+              await read();
+            });
+            line.classList.add("sub");
+            list.append(line);
+          }
           // A pack's own choices, such as its frame rate, while it is on.
           if (!pack.on) continue;
           for (const choice of pack.choices) {
@@ -974,6 +993,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
         getting ? t("Press again to stop.") : undefined
       );
       list.append(get);
+      if (found.can_add) list.append(h("p", "bp-list-note", t("A pack of your own is added on the desktop: drop it onto Omoio's window, or use Community packs on the game's page.")));
       return page;
     },
   };

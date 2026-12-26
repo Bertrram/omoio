@@ -27,6 +27,9 @@ pub struct Pack {
     /// What it can do that switching it off doesn't undo, when it can.
     #[serde(default)]
     pub warning: Option<String>,
+    /// Whether the player added it through Omoio, which can then remove it.
+    #[serde(default)]
+    pub added: bool,
     /// Choices within the pack, such as a frame rate.
     pub choices: Vec<PackChoice>,
 }
@@ -53,6 +56,9 @@ pub struct Packs {
     /// interface offers neither.
     #[serde(default)]
     pub with_emulator: bool,
+    /// Whether the player can add a pack of their own to this game.
+    #[serde(default)]
+    pub can_add: bool,
     pub packs: Vec<Pack>,
 }
 
@@ -64,6 +70,28 @@ pub fn is_more_frames(name: &str) -> bool {
     let name: String = name.to_lowercase().split_whitespace().collect();
     ["60fps", "120fps", "unlockfps"].iter().any(|more| name.contains(more))
         && !["30fps", "fix"].iter().any(|other| name.contains(other))
+}
+
+/// A pack among what was dropped on the window.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DroppedPack {
+    /// Empty when it can't be told before it is unpacked.
+    pub name: String,
+    /// The games in the library it is for.
+    pub games: Vec<String>,
+    /// Which game it is for shows only once it is unpacked.
+    pub game_unknown: bool,
+    /// Why it can't be added, when it can't.
+    pub why: Option<String>,
+}
+
+/// A pack that was added, and one of the games it is for.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AddedPack {
+    pub name: String,
+    pub title_id: String,
+    pub title: String,
+    pub console: super::console::Console,
 }
 
 /// A pack switched on or off, with the choices made within it.

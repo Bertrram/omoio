@@ -1521,6 +1521,16 @@ body.bp-on .scrim {
 .pack-words {
   min-width: 0;
 }
+/* The buttons stay whole beside the words, and go below them in a narrow sheet. */
+.pack-add {
+  flex-wrap: wrap;
+}
+.pack-add .pack-words {
+  flex: 1 1 260px;
+}
+.pack-add .row-actions {
+  flex: none;
+}
 .pack-kind {
   margin: 18px 0 2px;
 }

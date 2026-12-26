@@ -107,7 +107,7 @@ impl InstallState {
         if self.is_moving_saves() {
             return Some("copying saves".to_string());
         }
-        self.downloading_packs.load(Ordering::Relaxed).then(|| "downloading community packs".to_string())
+        self.downloading_packs.load(Ordering::Relaxed).then(|| "busy with community packs".to_string())
     }
 
     pub fn is_busy(&self) -> bool {
@@ -2102,11 +2102,73 @@ pub async fn set_community_pack(
 #[tauri::command]
 pub async fn refresh_community(app: AppHandle, state: State<'_, InstallState>, console: Console) -> Result<usize, String> {
     let _downloading = Marked::begin(&state.downloading_packs)
-        .ok_or("Omoio is already downloading community packs. Wait for it to finish.")?;
+        .ok_or("Omoio is already busy with community packs. Wait for it to finish.")?;
     state.cancel_community.store(false, Ordering::Relaxed);
     let cancel = state.cancel_community.clone();
     let backend = crate::backends::for_console(console).ok_or("There are no community packs for this console.")?;
     backend.refresh_community(&app, &cancel).await
+}
+
+/// The library's games one emulator runs.
+fn games_of(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend) -> Result<Vec<Game>, String> {
+    let library = Library::load(&library_path(app)?);
+    Ok(library.games().iter().filter(|game| game.console == backend.console()).cloned().collect())
+}
+
+/// Whether what was dropped on the window is a community pack rather than a
+/// game, and for which game.
+#[tauri::command]
+pub async fn dropped_pack(app: AppHandle, path: PathBuf) -> Result<Option<crate::core::community::DroppedPack>, String> {
+    off_the_window(move || {
+        for backend in crate::backends::all() {
+            if let Some(pack) = backend.dropped_pack(&app, &path, &games_of(&app, *backend)?) {
+                return Ok(Some(pack));
+            }
+        }
+        Ok(None)
+    })
+    .await?
+}
+
+/// Adds a pack of the player's own to a game, or, without one, to whichever
+/// game in the library it is for. Its progress and its Cancel are the
+/// download's.
+#[tauri::command]
+pub async fn add_community_pack(
+    app: AppHandle,
+    state: State<'_, InstallState>,
+    path: PathBuf,
+    title_id: Option<String>,
+) -> Result<crate::core::community::AddedPack, String> {
+    let _adding = Marked::begin(&state.downloading_packs)
+        .ok_or("Omoio is already busy with community packs. Wait for it to finish.")?;
+    state.cancel_community.store(false, Ordering::Relaxed);
+    let cancel = state.cancel_community.clone();
+    off_the_window(move || {
+        if let Some(title_id) = title_id {
+            let (backend, game) = game_and_emulator(&app, &title_id)?;
+            return backend.add_pack(&app, &path, &[game], true, &cancel);
+        }
+        for backend in crate::backends::all() {
+            let games = games_of(&app, *backend)?;
+            if backend.dropped_pack(&app, &path, &games).is_some() {
+                return backend.add_pack(&app, &path, &games, false, &cancel);
+            }
+        }
+        Err("There is no pack in this that Omoio can add.".to_string())
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn remove_community_pack(app: AppHandle, state: State<'_, InstallState>, title_id: String, id: String) -> Result<(), String> {
+    let _removing = Marked::begin(&state.downloading_packs)
+        .ok_or("Omoio is already busy with community packs. Wait for it to finish.")?;
+    off_the_window(move || {
+        let (backend, _) = game_and_emulator(&app, &title_id)?;
+        backend.remove_pack(&app, &id)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -3852,6 +3914,9 @@ mod tests {
             "reveal_folder",
             "community_packs",
             "set_community_pack",
+            "dropped_pack",
+            "add_community_pack",
+            "remove_community_pack",
             "game_saves",
             "pending_updates",
             "figure_pictures",
@@ -4071,7 +4136,7 @@ mod tests {
         assert_eq!(state.busy(None).as_deref(), Some("copying saves"));
         drop(moving);
         let packs = Marked::begin(&state.downloading_packs).unwrap();
-        assert_eq!(state.busy(None).as_deref(), Some("downloading community packs"));
+        assert_eq!(state.busy(None).as_deref(), Some("busy with community packs"));
         drop(packs);
         assert_eq!(state.busy(None), None);
     }

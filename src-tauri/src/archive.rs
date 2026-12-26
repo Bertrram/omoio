@@ -194,6 +194,62 @@ pub fn names(path: &Path, kind: Kind) -> Result<Vec<String>, String> {
     }
 }
 
+/// Something in an archive or a folder, as it is told of before any of it is
+/// let in.
+pub struct Entry {
+    pub name: String,
+    pub size: u64,
+    pub is_dir: bool,
+    /// A link to somewhere else, or anything else that is no plain file.
+    pub is_link: bool,
+}
+
+/// Everything an archive says it holds, folders and links too, for one that
+/// must be judged before a byte of it is unpacked.
+pub fn listing(path: &Path, kind: Kind) -> Result<Vec<Entry>, String> {
+    let mut found = Vec::new();
+    match kind {
+        Kind::SevenZip => {
+            // Windows' own mark for a link, and the Unix file type 7-Zip
+            // keeps in the upper half when it says there is one.
+            const REPARSE_POINT: u32 = 0x400;
+            const HAS_UNIX: u32 = 0x8000;
+            let is_link = |entry: &sevenz_rust2::ArchiveEntry| {
+                let marks = if entry.has_windows_attributes { entry.windows_attributes } else { 0 };
+                let unix = (marks & HAS_UNIX != 0).then_some((marks >> 16) & 0o170000);
+                marks & REPARSE_POINT != 0 || unix.is_some_and(|unix| ![0, 0o040000, 0o100000].contains(&unix)) || entry.is_anti_item
+            };
+            for entry in &open_7z(path)?.archive().files {
+                found.push(Entry { name: entry.name.clone(), size: entry.size, is_dir: entry.is_directory, is_link: is_link(entry) });
+            }
+        }
+        Kind::Zip => {
+            let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+            let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+            for i in 0..archive.len() {
+                let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+                found.push(Entry { name: entry.name().to_string(), size: entry.size(), is_dir: entry.is_dir(), is_link: entry.is_symlink() });
+            }
+        }
+        Kind::Package => return Err("a package".to_string()),
+    }
+    found.retain(|entry| !is_mac_leftover(&entry.name));
+    Ok(found)
+}
+
+/// The path of an archive's file below one of its folders, `None` for one
+/// outside it. No folder is all of it.
+pub fn below(name: &str, folder: &str) -> Option<String> {
+    let real = |part: &&str| !part.is_empty() && *part != ".";
+    let mut parts = name.split(['/', '\\']).filter(real);
+    for wanted in folder.split('/').filter(real) {
+        if !parts.next()?.eq_ignore_ascii_case(wanted) {
+            return None;
+        }
+    }
+    Some(parts.collect::<Vec<_>>().join("/"))
+}
+
 /// One small file out of the archive, such as the PARAM.SFO that says which
 /// game it holds, when that takes a moment. `None` when getting it would mean
 /// unpacking much of the archive first, as it can in a solid 7z, where a file
@@ -218,7 +274,8 @@ fn read_within(path: &Path, kind: Kind, name: &str, most_ahead: u64) -> Option<V
                 return None;
             }
             let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes).ok()?;
+            // It may hold more than it says.
+            (&mut entry).take(LARGEST).read_to_end(&mut bytes).ok()?;
             Some(bytes)
         }
         Kind::SevenZip => {
@@ -295,7 +352,7 @@ pub enum Failure {
 /// How long a virus scanner or the search indexer gets to let go of a game
 /// that was only now unpacked. A disc image of 25 GB on a slow drive takes
 /// one some minutes to read, and giving up throws the whole game away.
-const PATIENCE: Duration = Duration::from_secs(15 * 60);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(15 * 60);
 
 /// What the folder an archive is unpacked into is called until all of it is
 /// out. A part of a game can hold everything an import looks for, so one left
@@ -427,6 +484,18 @@ pub(crate) fn extract(
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Result<(), Cancelled>, Failure> {
+    extract_folder(path, kind, "", dest, cancel, progress)
+}
+
+/// `extract`, for one folder of the archive and nothing beside it.
+pub(crate) fn extract_folder(
+    path: &Path,
+    kind: Kind,
+    folder: &str,
+    dest: &Path,
+    cancel: &Arc<AtomicBool>,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Result<(), Cancelled>, Failure> {
     std::fs::create_dir_all(dest).map_err(Failure::Drive)?;
 
     // Game dumps nest deeply enough to pass Windows' 260-character path limit:
@@ -434,8 +503,8 @@ pub(crate) fn extract(
     // the destination lifts that limit; the plain path is what we hand back.
     let write_root = extended_length(dest);
     let result = match kind {
-        Kind::SevenZip => extract_7z(path, &write_root, cancel, progress),
-        Kind::Zip => extract_zip(path, &write_root, cancel, progress),
+        Kind::SevenZip => extract_7z(path, folder, &write_root, cancel, progress),
+        Kind::Zip => extract_zip(path, folder, &write_root, cancel, progress),
         Kind::Package => extract_program(path, &write_root, cancel, progress),
     };
 
@@ -464,6 +533,7 @@ fn open_7z(
 
 fn extract_7z(
     path: &Path,
+    folder: &str,
     dest: &Path,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
@@ -486,15 +556,20 @@ fn extract_7z(
             stopped = true;
             return Ok(false);
         }
-        let leftover = is_mac_leftover(entry.name());
-        let Some(target) = safe_join(dest, entry.name()).filter(|_| !leftover) else {
-            if !leftover {
-                skipped(entry.name());
-            }
+        let Some(target) = place_of(entry.name(), folder, dest) else {
             // Read past: the next file in the block starts where this one's
             // bytes end, and would otherwise get them.
-            std::io::copy(data, &mut std::io::sink())?;
-            return Ok(true);
+            return match copy_watching_cancel(data, &mut std::io::sink(), cancel, &mut 0, &mut |_| {}) {
+                Ok(Completed::Whole) => Ok(true),
+                Ok(Completed::Stopped) => {
+                    stopped = true;
+                    Ok(false)
+                }
+                Err(why) => {
+                    failure = Some(why);
+                    Ok(false)
+                }
+            };
         };
         if entry.is_directory() {
             let _ = std::fs::create_dir_all(&target);
@@ -540,6 +615,7 @@ fn extract_7z(
 
 fn extract_zip(
     path: &Path,
+    folder: &str,
     dest: &Path,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(u64),
@@ -553,11 +629,7 @@ fn extract_zip(
             return Ok(Err(Cancelled));
         }
         let mut entry = archive.by_index(i).map_err(|e| Failure::Archive(e.to_string()))?;
-        if is_mac_leftover(entry.name()) {
-            continue;
-        }
-        let Some(target) = safe_join(dest, entry.name()) else {
-            skipped(entry.name());
+        let Some(target) = place_of(entry.name(), folder, dest) else {
             continue;
         };
         if entry.is_dir() {
@@ -578,8 +650,17 @@ fn extract_zip(
     Ok(Ok(()))
 }
 
-fn skipped(name: &str) {
-    crate::omoio_log::line(&format!("Import: left {name:?} out of an archive: its name leads outside the game's folder"));
+/// Where a file of the archive is unpacked to, `None` for one that isn't.
+fn place_of(name: &str, folder: &str, dest: &Path) -> Option<PathBuf> {
+    if is_mac_leftover(name) {
+        return None;
+    }
+    let inside = below(name, folder).filter(|inside| folder.is_empty() || !inside.is_empty())?;
+    let place = safe_join(dest, &inside);
+    if place.is_none() {
+        crate::omoio_log::line(&format!("Import: left {name:?} out of an archive: its name leads outside the game's folder"));
+    }
+    place
 }
 
 /// A package's program, and the package open to read it from.
@@ -662,7 +743,7 @@ pub fn extended_length(path: &Path) -> PathBuf {
 /// A folder in `parent` to unpack an archive called `name` into that nothing
 /// uses yet: the name itself, then "name (2)", "name (3)" and so on. One
 /// game's versions for two consoles often come in archives named alike.
-fn free_folder(parent: &Path, name: &str) -> PathBuf {
+pub(crate) fn free_folder(parent: &Path, name: &str) -> PathBuf {
     let free = |folder: &PathBuf| !folder.exists() && !partial(folder).exists();
     folders_for(parent, name).find(free).unwrap_or_else(|| parent.join(windows_name(name)))
 }
@@ -729,7 +810,7 @@ pub fn archives_inside(folder: &Path) -> Vec<PathBuf> {
 /// Linux may carry a colon or a question mark, as in "Skylanders: Trap Team",
 /// which Windows refuses. A dot or a space at the end is kept when written
 /// through a `\\?\` path and then can't be opened by an ordinary one.
-fn windows_name(name: &str) -> String {
+pub(crate) fn windows_name(name: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
@@ -782,6 +863,17 @@ mod tests {
 
         assert_eq!(detect_kind(Path::new("no-such-archive.7z")), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_path_below_a_folder_of_the_archive_is_told_from_one_beside_it() {
+        assert_eq!(below("Mod\\Pack/content/a.pak", "mod/pack").as_deref(), Some("content/a.pak"));
+        assert_eq!(below("./Mod/Pack/", "Mod/Pack").as_deref(), Some(""));
+        assert_eq!(below("Mod/Packs/a.pak", "Mod/Pack"), None);
+        assert_eq!(below("Mod", "Mod/Pack"), None);
+        assert_eq!(below("a/b", "").as_deref(), Some("a/b"));
+        assert_eq!(place_of("Mod/../../a", "Mod", Path::new("C:/x")), None);
+        assert_eq!(place_of("Mod/", "Mod", Path::new("C:/x")), None);
     }
 
     #[test]

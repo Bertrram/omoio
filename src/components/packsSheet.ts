@@ -1,14 +1,18 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import {
+  addCommunityPack,
   cancelCommunity,
   communityPacks,
   onCommunityProgress,
   refreshCommunity,
+  removeCommunityPack,
   setCommunityPack,
   type Console,
   type InstallProgress,
   type Pack,
   type Packs,
 } from "../api";
+import { button, confirming } from "./settingRow";
 import { openSheet } from "./sheet";
 import { plural, said, saidAs, t } from "../language";
 
@@ -18,6 +22,7 @@ const STAGE: Record<InstallProgress["stage"], string> = {
   downloading: t("Downloading…"),
   verifying: t("Checking the download…"),
   extracting: t("Unpacking…"),
+  copying: t("Copying…"),
   done: t("Done"),
 };
 
@@ -41,7 +46,7 @@ function line(className: string, text: string): HTMLElement {
 
 /// The packs that are on, of those that can be: "1 of 4 on".
 export function packCount({ have_list, waiting, with_emulator, packs }: Packs): string {
-  if (!have_list) return with_emulator ? t("Not installed") : t("Not downloaded");
+  if (!have_list && packs.length === 0) return with_emulator ? t("Not installed") : t("Not downloaded");
   if (waiting) return t("After first play");
   const fits = packs.filter((pack) => pack.applies);
   const on = fits.filter((pack) => pack.on).length;
@@ -68,7 +73,11 @@ function madeBy(source: string, title: string): string {
   }
 }
 
-function packRow(pack: Pack, change: (on: boolean, choices: Record<string, string>) => Promise<void>): HTMLElement {
+function packRow(
+  pack: Pack,
+  change: (on: boolean, choices: Record<string, string>) => Promise<void>,
+  remove: () => Promise<void>
+): HTMLElement {
   const row = document.createElement("div");
   row.className = pack.applies ? "setting pack" : "setting pack spare";
   const left = document.createElement("div");
@@ -106,6 +115,11 @@ function packRow(pack: Pack, change: (on: boolean, choices: Record<string, strin
 
   const right = document.createElement("div");
   right.className = "row-actions";
+  if (pack.added) {
+    const gone = confirming(t("Remove"), t("Delete for good?"), t("Removing…"), remove);
+    gone.setAttribute("aria-description", pack.name);
+    right.appendChild(gone);
+  }
   if (pack.applies) {
     const control = toggle(pack.on);
     control.setAttribute("aria-label", pack.name);
@@ -127,12 +141,22 @@ function packRow(pack: Pack, change: (on: boolean, choices: Record<string, strin
   return row;
 }
 
+/// The sheet on the screen, to read its packs again when one is dropped on
+/// the window over it.
+let showing: (() => Promise<void>) | null = null;
+
+export async function packsChanged(): Promise<void> {
+  await showing?.();
+}
+
 export async function openPacks(titleId: string, title: string, console: Console, onChanged: () => void): Promise<void> {
   const { sheet, close: takeAway } = openSheet(t("Community packs"), close, "wide");
 
-  let downloading = false;
+  /// Set while packs are downloaded or one is added, which share the bar.
+  let busy = false;
   function close() {
-    if (downloading) void cancelCommunity();
+    if (busy) void cancelCommunity();
+    if (showing === show) showing = null;
     takeAway();
   }
 
@@ -157,6 +181,7 @@ export async function openPacks(titleId: string, title: string, console: Console
   foot.className = "sheet-foot";
   const note = document.createElement("span");
   note.className = "cfg-v";
+  note.setAttribute("role", "status");
   const actions = document.createElement("div");
   actions.className = "sheet-actions";
   const get = document.createElement("button");
@@ -173,67 +198,125 @@ export async function openPacks(titleId: string, title: string, console: Console
 
   // Reads can overlap, and an older answer would put back a pack changed since.
   let reads = 0;
+  showing = show;
   async function show() {
     const mine = ++reads;
     const packs = await communityPacks(titleId, console);
     if (mine !== reads) return;
     body.textContent = "";
     intro.textContent = `${madeBy(packs.source, title)} ${t("Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.")}`;
-    get.textContent = packs.have_list ? t("Check for new packs") : t("Download packs");
+    // While something runs it is the Cancel for it.
+    if (!busy) get.textContent = packs.have_list ? t("Check for new packs") : t("Download packs");
     // Packs that come with the emulator have nothing to download.
     get.classList.toggle("gone", packs.with_emulator);
     note.textContent = packCount(packs);
-    if (!packs.have_list) {
-      empty(packs.waiting ? said(packs.waiting) : t("Download the packs to see what has been made for this game."));
-      return;
-    }
-    if (packs.waiting) {
-      empty(said(packs.waiting));
-      return;
-    }
-    if (packs.packs.length === 0) {
-      empty(t("Nobody has made a pack for this game yet."));
-      return;
-    }
+    if (packs.waiting) empty(said(packs.waiting));
+    else if (!packs.have_list) empty(t("Download the packs to see what has been made for this game."));
+    else if (packs.packs.length === 0) empty(t("Nobody has made a pack for this game yet."));
     // Grouped by kind, with a heading once there is more than one.
     const kinds = [...new Set(packs.packs.map((pack) => pack.kind))];
     for (const kind of kinds) {
-      if (kinds.length > 1) body.appendChild(line("sec-h pack-kind", said(kind)));
-      for (const pack of packs.packs.filter((each) => each.kind === kind)) {
-        body.appendChild(
-          packRow(pack, async (on, choices) => {
-            try {
-              await setCommunityPack(titleId, { id: pack.id, on, choices });
-            } catch (err) {
-              note.textContent = typeof err === "string" ? err : t("Couldn't change that pack.");
-              throw err;
-            }
-            onChanged();
-            await show();
-          })
-        );
+      const those = packs.packs.filter((each) => each.kind === kind);
+      if (kinds.length > 1 || those[0].added) body.appendChild(line("sec-h pack-kind", said(kind)));
+      for (const pack of those) {
+        const change = async (on: boolean, choices: Record<string, string>) => {
+          try {
+            await setCommunityPack(titleId, { id: pack.id, on, choices });
+          } catch (err) {
+            note.textContent = typeof err === "string" ? err : t("Couldn't change that pack.");
+            throw err;
+          }
+          onChanged();
+          await show();
+        };
+        const remove = async () => {
+          try {
+            await removeCommunityPack(titleId, pack.id);
+          } catch (err) {
+            note.textContent = typeof err === "string" ? err : t("Couldn't remove that pack.");
+            throw err;
+          }
+          onChanged();
+          await show();
+        };
+        body.appendChild(packRow(pack, change, remove));
       }
     }
+    if (packs.can_add) body.appendChild(addRow());
+  }
+
+  /// Where the player puts in a pack they have themselves.
+  function addRow(): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "setting pack-add";
+    const left = document.createElement("div");
+    left.className = "pack-words";
+    left.append(
+      line("setting-k", t("Add a pack of your own")),
+      line("setting-hint", t("A Cemu graphic pack you have as a .zip, a .7z or a folder. Omoio checks that it is for this game, but can't tell what it does. It is off until you turn it on."))
+    );
+    const right = document.createElement("div");
+    right.className = "row-actions";
+    const file = button(t("Choose a file"), async () => {
+      const picked = await open({
+        multiple: false,
+        directory: false,
+        title: t("Choose a pack"),
+        filters: [{ name: t("Packs"), extensions: ["zip", "7z"] }],
+      });
+      if (typeof picked === "string") await add(picked);
+    });
+    const folder = button(t("Choose a folder"), async () => {
+      const picked = await open({ multiple: false, directory: true, title: t("Choose the pack's folder") });
+      if (typeof picked === "string") await add(picked);
+    });
+    file.disabled = folder.disabled = busy;
+    right.append(file, folder);
+    row.append(left, right);
+    return row;
+  }
+
+  async function add(path: string) {
+    if (busy) return;
+    const added = await run(
+      t("Looking through the pack…"),
+      () => addCommunityPack(path, titleId),
+      t("Stopped. Nothing was added."),
+      t("Couldn't add that pack.")
+    );
+    if (added) note.textContent = t("Added. Turn it on when you want it.");
   }
 
   const stage = bar.querySelector<HTMLElement>(".stage")!;
   const pct = bar.querySelector<HTMLElement>(".pct")!;
   const fill = bar.querySelector<HTMLElement>(".progress-fill")!;
   get.onclick = async () => {
-    if (downloading) {
+    if (busy) {
       await cancelCommunity();
       return;
     }
-    downloading = true;
+    await run(
+      STAGE.checking,
+      () => refreshCommunity(console),
+      t("Stopped. The packs you had are as they were."),
+      t("Couldn't download the packs.")
+    );
+  };
+
+  /// Runs one of the two long jobs with its progress and its Cancel, and says
+  /// whether it was done.
+  async function run(first: string, job: () => Promise<unknown>, stopped: string, failed: string): Promise<boolean> {
+    busy = true;
     const was = get.textContent;
+    body.querySelectorAll<HTMLButtonElement>(".pack-add button").forEach((each) => (each.disabled = true));
     get.textContent = t("Cancel");
-    stage.textContent = STAGE.checking;
+    stage.textContent = first;
     pct.textContent = "";
     fill.style.width = "0%";
     bar.classList.remove("gone");
     const unlisten = onCommunityProgress((progress) => {
-      stage.textContent = STAGE[progress.stage];
-      if (progress.stage === "downloading" && progress.total > 0) {
+      stage.textContent = progress.stage === "checking" ? first : STAGE[progress.stage];
+      if (progress.total > 0 && ["downloading", "extracting", "copying"].includes(progress.stage)) {
         const share = Math.min(100, Math.round((progress.bytes / progress.total) * 100));
         fill.style.width = `${share}%`;
         pct.textContent = t("{share}%", { share });
@@ -242,19 +325,22 @@ export async function openPacks(titleId: string, title: string, console: Console
       }
     });
     try {
-      await refreshCommunity(console);
+      await job();
+      busy = false;
       onChanged();
       await show();
+      return true;
     } catch (err) {
-      note.textContent =
-        err === "cancelled" ? t("Stopped. The packs you had are as they were.") : typeof err === "string" ? err : t("Couldn't download the packs.");
+      note.textContent = err === "cancelled" ? stopped : typeof err === "string" ? err : failed;
       get.textContent = was;
+      return false;
     } finally {
-      downloading = false;
+      busy = false;
+      body.querySelectorAll<HTMLButtonElement>(".pack-add button").forEach((each) => (each.disabled = false));
       bar.classList.add("gone");
       void unlisten.then((stop) => stop());
     }
-  };
+  }
 
   await show();
 }

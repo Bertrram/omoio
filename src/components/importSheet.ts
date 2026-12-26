@@ -1,8 +1,11 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  addCommunityPack,
   beginImport,
+  cancelCommunity,
   cancelImport,
   droppedKind,
+  droppedPack,
   extrasLast,
   gameWarning,
   getGamesFolder,
@@ -12,11 +15,14 @@ import {
   importGame,
   importRoom,
   listGames,
+  onCommunityProgress,
   onImportProgress,
   onScanProgress,
   scanFolder,
   setGamesFolder,
+  type AddedPack,
   type Console,
+  type DroppedPack,
   type ImportCheck,
   type Imported,
   type ImportProgress,
@@ -26,6 +32,7 @@ import {
 } from "../api";
 import { store } from "../state";
 import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
+import { openPacks, packsChanged } from "./packsSheet";
 import { helpFor, importHelp, onlyConsole } from "./importHelp";
 import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
@@ -352,8 +359,7 @@ function sheet(dropped?: string[]): void {
 
   async function pickFolder() {
     const picked = await open({ directory: true, multiple: false, title: t("Choose a game folder") });
-    if (typeof picked !== "string") return;
-    await importOne(picked, "other");
+    if (typeof picked === "string") await runDropped([picked]);
   }
 
   /// Unpacking needs somewhere to put 19 GB, so that is settled before an
@@ -599,6 +605,86 @@ function sheet(dropped?: string[]): void {
     });
   }
 
+  /// One question or answer of a pack's, filled in by text: its name is its
+  /// maker's own.
+  function packSheet(title: string, lines: string[], ...actions: [label: string, look: "ghost" | "solid", run: () => void][]) {
+    busy = false;
+    const heading = document.createElement("div");
+    heading.className = "sheet-h";
+    heading.textContent = title;
+    const words = lines.map((text) => {
+      const line = document.createElement("div");
+      line.className = "sheet-p";
+      line.textContent = text;
+      return line;
+    });
+    const row = document.createElement("div");
+    row.className = "sheet-actions";
+    for (const [label, look, run] of actions) {
+      const button = document.createElement("button");
+      button.className = `btn ${look}`;
+      button.textContent = label;
+      button.onclick = run;
+      row.append(button);
+    }
+    sheet.replaceChildren(heading, ...words, row);
+    row.querySelector<HTMLButtonElement>(".solid")!.focus();
+  }
+
+  /// A community pack rather than a game: which game it is for, one question,
+  /// and in it goes.
+  function offerPack(path: string, pack: DroppedPack) {
+    if (pack.why) return packSheet(t("Couldn't add this pack"), [pack.why], [t("Done"), "solid", close]);
+    packSheet(
+      t("Add this pack?"),
+      [
+        pack.game_unknown
+          ? t("This is a community pack for a Wii U game. Which one shows once it is unpacked.")
+          : t("{name} is a community pack for {games}.", { name: pack.name, games: pack.games.join(", ") }),
+        t("It is off until you turn it on, and you can remove it again. Omoio looks for programs in it, but can't tell what it does to the game."),
+      ],
+      [t("Cancel"), "ghost", close],
+      [t("Add pack"), "solid", () => void addPack(path)]
+    );
+  }
+
+  async function addPack(path: string) {
+    busy = true;
+    const show = (doing: string, percent: number | null = null) =>
+      showRun(sheet, { title: t("Adding the pack"), doing, far: percent === null ? "" : t("{percent}%", { percent }), percent }, () => void cancelCommunity());
+    show(t("Looking through the pack…"));
+    const unlisten = await onCommunityProgress(({ stage, bytes, total }) => {
+      if (stage !== "extracting" && stage !== "copying") return;
+      const percent = total > 0 ? Math.min(100, Math.round((bytes / total) * 100)) : null;
+      show(stage === "copying" ? t("Copying…") : t("Unpacking…"), percent);
+    });
+    let added: AddedPack;
+    try {
+      added = await addCommunityPack(path, null);
+    } catch (err) {
+      busy = false;
+      if (err === "cancelled") return close();
+      return packSheet(t("Couldn't add this pack"), [typeof err === "string" ? err : t("Couldn't add that pack.")], [t("Done"), "solid", close]);
+    } finally {
+      unlisten();
+    }
+    store.setGames(await listGames().catch(() => store.get().games ?? []));
+    await packsChanged().catch(() => {});
+    packSheet(
+      t("Pack added"),
+      [t("{name} is with {game} now, and off until you turn it on under Community packs.", { name: added.name, game: added.title })],
+      [t("Done"), "ghost", close],
+      [
+        t("Open Community packs"),
+        "solid",
+        () => {
+          close();
+          void openPacks(added.title_id, added.title, added.console, () => {});
+        },
+      ]
+    );
+  }
+
   /// Imports what was dropped, one at a time so a failure part way through
   /// still leaves everything before it in the library. One game gets its
   /// warning before it is imported; several are not stopped for one by one,
@@ -616,6 +702,8 @@ function sheet(dropped?: string[]): void {
       : dropped;
 
     if (paths.length === 1) {
+      const pack = await droppedPack(paths[0]).catch(() => null);
+      if (pack) return offerPack(paths[0], pack);
       const kind = await kindOf(paths[0]);
       const why = kind === "archive" ? await noGamesFolder() : null;
       if (why !== null) {
@@ -629,6 +717,10 @@ function sheet(dropped?: string[]): void {
     busy = true;
     showProgress({ stage: "identifying", bytes: 0, total: 0 });
     await beginImport();
+    // A pack is asked about by itself, so among games it is only named.
+    const packs = await Promise.all(paths.map((path) => droppedPack(path).catch(() => null)));
+    const leftOut = paths.filter((_, at) => packs[at]);
+    paths = paths.filter((_, at) => !packs[at]);
     paths = await extrasLast(paths).catch(() => paths);
     const kinds = await Promise.all(paths.map(kindOf));
     if (kinds.includes("archive")) {
@@ -648,7 +740,9 @@ function sheet(dropped?: string[]): void {
     let added = 0;
     const extras: NonNullable<Imported["added"]>[] = [];
     let stopped = false;
-    const missed: Missed[] = [];
+    // A drive's path ends in a slash: D:\ is named D:.
+    const nameOf = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!;
+    const missed: Missed[] = leftOut.map((path) => ({ file: nameOf(path), why: t("This is a community pack, not a game. Drop it on Omoio by itself to add it.") }));
     const warnings: ImportWarning[] = [];
 
     for (const [at, path] of paths.entries()) {
@@ -671,9 +765,7 @@ function sheet(dropped?: string[]): void {
           stopped = true;
           break;
         }
-        // A drive's path ends in a slash: D:\ is named D:.
-        const file = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!;
-        missed.push({ file, why: typeof err === "string" ? err : t("Couldn't import that game.") });
+        missed.push({ file: nameOf(path), why: typeof err === "string" ? err : t("Couldn't import that game.") });
       } finally {
         unlisten();
       }
