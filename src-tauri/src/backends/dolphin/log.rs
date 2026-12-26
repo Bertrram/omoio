@@ -10,7 +10,10 @@
 //! game, and what Omoio keeps afterwards is that game's alone.
 
 use super::ini;
+use crate::core::console::Console;
+use crate::core::{ending, files};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 /// Notices, errors and warnings (`LogLevel`, Common/Logging/Log.h: 1 to 3).
 const VERBOSITY: &str = "3";
@@ -22,9 +25,11 @@ const VERBOSITY: &str = "3";
 /// log, where Dolphin puts the warnings it no longer shows as boxes
 /// (settings.rs; `ShowMessageAlert`, Common/MsgHandler.cpp, writes each one
 /// there as a warning), and its controller interface, which notes each pad
-/// it finds (`added_devices`). Each is the short name Dolphin files it
+/// it finds (`added_devices`), and its reading of disc images, which says
+/// what is wrong with one ("DIO", DiscIO/VolumeWii.cpp and
+/// CompressedBlob.cpp). Each is the short name Dolphin files it
 /// under (`LogManager::LogManager`, the controller interface's "CI").
-const KINDS: [&str; 8] = ["BOOT", "CORE", "COMMON", "Video", "IOS_USB", "Audio", "MASTER", "CI"];
+const KINDS: [&str; 9] = ["BOOT", "CORE", "COMMON", "Video", "IOS_USB", "Audio", "MASTER", "CI", "DIO"];
 
 pub fn path(user: &Path) -> PathBuf {
     user.join("Logs").join("dolphin.log")
@@ -47,6 +52,23 @@ pub fn added_devices(log: &str) -> Vec<&str> {
         .map(|(_, device)| device.trim_end())
         .filter(|device| !device.is_empty())
         .collect()
+}
+
+/// Why Dolphin won't start the game, asked while its window hasn't come.
+/// Dolphin shows the game's window before it starts the disc
+/// (`MainWindow::StartGame`, DolphinQt/MainWindow.cpp line 1218,
+/// Dolphin 2609a, read 26 December 2026), so a log that has it starting one
+/// with no window there is of a start that failed. Started with its main
+/// window, for the portal, Dolphin then stays up, out of sight, and the game
+/// would be waited for without end. `since` is when Omoio began to wait, a
+/// moment after Dolphin started.
+pub fn refusal(user: &Path, console: Console, since: SystemTime) -> Option<&'static str> {
+    let path = path(user);
+    let written = std::fs::metadata(&path).ok()?.modified().ok()?;
+    if written + Duration::from_secs(5) < since {
+        return None;
+    }
+    ending::early_end(console, &files::read_ends(&path, files::LOG_END).ok()?, false, false)
 }
 
 /// Has Dolphin write the log, and empties the last game's.
@@ -78,6 +100,20 @@ mod tests {
         assert_eq!(ini::get(&text, "Logs", "Audio").as_deref(), Some("True"), "sound that couldn't start");
         assert_eq!(ini::get(&text, "Logs", "CI").as_deref(), Some("True"), "the pads Dolphin finds");
         prepare(&user).unwrap();
+        let _ = std::fs::remove_dir_all(&user);
+    }
+
+    #[test]
+    fn a_start_that_failed_is_read_from_this_games_log_only() {
+        let user = std::env::temp_dir().join(format!("omoio-dolphin-refusal-{}", std::process::id()));
+        std::fs::create_dir_all(user.join("Logs")).unwrap();
+        let now = SystemTime::now();
+        assert_eq!(refusal(&user, Console::Wii, now), None, "no log yet");
+        std::fs::write(path(&user), "00:00:100 a.cpp:1 N[CI]: Added device: XInput/0/Gamepad\n").unwrap();
+        assert_eq!(refusal(&user, Console::Wii, now), None, "still starting");
+        std::fs::write(path(&user), "00:00:300 Boot.cpp:269 W[MASTER]: Warning: \"D:/a.iso\" is an invalid GCM/ISO file, or is not a GC/Wii ISO.\n").unwrap();
+        assert!(refusal(&user, Console::Wii, now).is_some_and(|line| line.contains("disc image")));
+        assert_eq!(refusal(&user, Console::Wii, now + Duration::from_secs(60)), None, "an earlier game's");
         let _ = std::fs::remove_dir_all(&user);
     }
 
