@@ -746,7 +746,8 @@ mod tests {
                     for title in titles {
                         let known = figures::offers_portal_menu(features, console, title)
                             && !(console == WiiU && ["Skylanders: Spyro's Adventure", "Skylanders Giants"].contains(&title))
-                            && !(console == Wii && title == "Skylanders Giants");
+                            && !(console == Ps3 && ["Skylanders SuperChargers", "Skylanders Imaginators"].contains(&title))
+                            && !(console == Wii && title != "Skylanders: Spyro's Adventure");
                         assert_eq!(offered(features, console, id, title), known, "{console:?} {title} {id}");
                     }
                 }

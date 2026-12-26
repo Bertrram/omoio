@@ -74,16 +74,16 @@ pub const PICKS: [Pick; 8] = [
         name: "Skylanders SuperChargers",
         console: Console::WiiU,
         tried: true,
-        why: "It is the only version the portal menu works in.",
-        source: "figures.rs, `has_portal_menu`: played by Bertram on 7 October 2026.",
+        why: "It is the only version the portal menu has been tested in.",
+        source: "Played by Bertram on 7 October 2026. The PS3 version is untested (figures.rs, `MENUS`).",
     },
     Pick {
         toy: Toy::Skylanders,
         name: "Skylanders Imaginators",
         console: Console::WiiU,
         tried: true,
-        why: "It is the only version the portal menu works in.",
-        source: "figures.rs, `has_portal_menu` and `made_figures_note`, and tested.rs.",
+        why: "It is the only version the portal menu has been tested in.",
+        source: "tested.rs, and figures.rs, `made_figures_note`. The PS3 version is untested (`MENUS`).",
     },
     // Each menu was tried once, in Infinity 1.0 and LEGO Dimensions, and
     // neither game was played through (toys.rs).
@@ -309,7 +309,6 @@ mod tests {
     /// The menu's own line says where it works, right above.
     #[test]
     fn a_version_without_the_menu_is_only_told_which_one_to_play() {
-        assert_eq!(known(Wii, "Skylanders Trap Team").says, "Omoio recommends the Wii U version.");
         assert_eq!(known(WiiU, "LEGO\u{ae} DIMENSIONS\u{2122}").says, "Omoio recommends the PS3 version.");
         assert_eq!(advice(WiiU, "00050000101AC900", "").unwrap().says, "Omoio recommends the PS3 version.");
     }
@@ -348,8 +347,13 @@ mod tests {
         let infinity = owned(Ps3, "Disney Infinity 3.0", false).unwrap();
         assert!(infinity.problem.contains("blocky squares") && infinity.says.is_empty());
         assert!(!owned(Wii, "Skylanders Trap Team", false).unwrap().says.is_empty());
-        // Their menu's line names the one version already.
-        assert_eq!(owned(Ps3, "Skylanders Imaginators", false), None);
+        for title in ["Skylanders SuperChargers", "Skylanders Imaginators"] {
+            assert_eq!(
+                owned(Ps3, title, false).unwrap().says,
+                "Omoio recommends the Wii U version. It is the only version the portal menu has been tested in."
+            );
+        }
+        // Its menu's line names the one version already.
         assert_eq!(owned(WiiU, "LEGO Dimensions", false), None);
 
         let own_portal = owned(Ps3, "Skylanders Spyro's Adventure", true).unwrap();

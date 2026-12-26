@@ -246,7 +246,9 @@ pub struct Figure {
     pub been_on: bool,
 }
 
-/// The villain in a trap file. Only a trap is opened, and only read.
+/// The villain in a trap file. Only a trap is opened, and only read. One that
+/// is on Dolphin's portal is read as it was when it went on (`as_it_was`), so
+/// a villain caught since shows once the trap is off.
 fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
     if !id.is_some_and(figure_data::is_trap) {
         return None;
@@ -255,8 +257,15 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
     let figure = read.and_then(|bytes| {
         <[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).map_err(|_| format!("is {} bytes, not a figure's size", bytes.len()))
     });
-    say_once(path, id, figure.as_ref().map_or_else(String::clone, figure_data::trap_in_log));
-    figure_data::trapped(&figure.ok()?)
+    let (said, figure) = match figure {
+        Ok(figure) => (figure_data::trap_in_log(&figure), Some(figure)),
+        Err(why) => match as_it_was(path) {
+            Some(copy) => (format!("{why}. Its newest copy: {}", figure_data::trap_in_log(&copy)), Some(copy)),
+            None => (why, None),
+        },
+    };
+    say_once(path, id, said);
+    figure_data::trapped(&figure?)
 }
 
 /// Writes in Omoio's log what a trap's file said, once until it says
@@ -1899,6 +1908,25 @@ mod tests {
         assert_eq!(brought(&figure), Some([16, 0]));
         drop(held);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_trap_on_dolphins_portal_shows_what_it_held_when_it_went_on() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = scratch("held-trap");
+        let file = folder.join("Aqua Axe.sky");
+        std::fs::write(&file, figure_data::tests::trap(211, 0x300B, 9, false, false)).unwrap();
+        let on = || std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        let villain = || held(&file, Some(211)).map(|holds| holds.villain);
+        let before = villain();
+        assert!(before.is_some());
+        let dolphin = on();
+        assert_eq!(villain(), None, "a trap made new has no copy yet");
+        drop(dolphin);
+        back_up_into(&file, &folder.join("Backups"), 1).unwrap();
+        let dolphin = on();
+        assert_eq!(villain(), before);
+        drop(dolphin);
     }
 
     #[test]

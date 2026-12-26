@@ -345,6 +345,7 @@ let game: SkylandersGame | null = null;
 /// the Wii.
 let racing = false;
 let onWiiU = false;
+let onWii = false;
 /// Whether the player was told how player 2 joins Trap Team, once until the
 /// menu opens over an empty portal.
 let toldJoining = false;
@@ -1735,6 +1736,9 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
     }
     card.appendChild(row);
   }
+  if (onWii && filled().some(({ slot }) => holds(slot, "trap"))) {
+    card.appendChild(node("p", "portal-villain-note", t("A villain you catch shows here once its trap is off the portal.")));
+  }
   return card;
 }
 
@@ -2679,6 +2683,7 @@ function freeSlot(): number {
 async function takeOffSlot(slot: number, name: string): Promise<boolean> {
   const picture = pictureNamed(name);
   const called = calledIn(slot) || name;
+  const trap = holds(slot, "trap");
   const done = await change(
     { kind: "working", title: t("Taking {called} off…", { called }), picture },
     async () => ({ names: await portalClear(slot) }),
@@ -2686,6 +2691,7 @@ async function takeOffSlot(slot: number, name: string): Promise<boolean> {
   );
   // A figure that couldn't be saved is a problem to tell of, and off all the same.
   if (done || onPortal[slot] === "") await modes.tookOff(slot, name);
+  if (trap) await readVillains();
   return done;
 }
 
@@ -3579,10 +3585,14 @@ async function ownFigures(): Promise<Figure[]> {
   return (await listFigures(true)).map(withKaos);
 }
 
-/// A game mode's own traps, and the villains in them, are there only while
-/// it is on.
+/// Lists the villains again. A game mode's own traps, and the villains in
+/// them, are there only while it is on, and Dolphin lets a trap's file be
+/// read only once the trap is off, with the villain caught in it.
 async function readVillains() {
   villainList = await listVillains().catch(() => villainList);
+  const caught = villainList.filter((villain) => villain.caught).map((villain) => villain.id);
+  for (const id of caught) if (caughtBefore && !caughtBefore.has(id)) caughtNew.add(id);
+  if (caughtBefore) caughtBefore = new Set(caught);
   buildTabs();
   render();
 }
@@ -3820,7 +3830,8 @@ async function show() {
     }
     game = await portalGame().catch(() => null);
     const console = (await playingGame().catch(() => null))?.console;
-    racing = game === "superchargers" && console === "wii";
+    onWii = console === "wii";
+    racing = game === "superchargers" && onWii;
     onWiiU = console === "wiiu";
     const wasOn = modes.running();
     await modes.load();
