@@ -35,6 +35,8 @@ pub struct Session {
     /// whether the player has called that off.
     starting: AtomicBool,
     called_off: AtomicBool,
+    /// Held while a game is stopped, so no emulator is asked by two at once.
+    stopping: Mutex<()>,
 }
 
 /// A game being started, until this is dropped (`Session::start`).
@@ -270,10 +272,11 @@ impl Session {
     }
 
     /// Puts the game picture back, and with `activate` gives it the keyboard.
+    /// Not the one of a game being stopped.
     pub fn show_game(&self, activate: bool) {
         let window = {
             let mut inner = self.inner.lock().unwrap();
-            let Some(running) = inner.as_mut() else {
+            let Some(running) = inner.as_mut().filter(|r| !r.stopped_by_us) else {
                 return;
             };
             running.hidden = false;
@@ -384,37 +387,55 @@ impl Session {
         !still_running(pid)
     }
 
-    /// Ends the game if one is running. An emulator that writes out what it
-    /// holds only as it closes, as Dolphin does, is asked to close the way
-    /// its own Stop does, and killed only if it hasn't within a few seconds
-    /// (`backends::close`), which this waits for. Any other is killed at
-    /// once: that is how RPCS3 is stopped from outside, and it keeps nothing
-    /// of ours that a clean exit would save.
+    /// Ends the game if one is running. The emulator is asked to close the
+    /// way its own Stop does, so a save or a figure being written is written
+    /// whole, and killed only if it hasn't closed within some seconds
+    /// (`backends::close`), which this waits for. The picture goes at once,
+    /// so a stop is seen the moment it is asked for.
     pub fn stop(&self) -> bool {
+        self.stop_within(std::time::Duration::MAX)
+    }
+
+    fn stop_within(&self, limit: std::time::Duration) -> bool {
         let Some(pid) = self.pid() else {
             return false;
         };
+        let _turn = self.stopping.lock().unwrap_or_else(PoisonError::into_inner);
+        // Stopped by whoever had the turn before.
+        if self.pid() != Some(pid) || self.stopped_by_us() && self.has_ended(pid) {
+            return true;
+        }
         let backend = self.playing().and_then(|playing| crate::backends::for_console(playing.console));
         if let Some(running) = self.inner.lock().unwrap().as_mut() {
             running.stopped_by_us = true;
         }
-        if !backend.is_some_and(|backend| crate::backends::close(backend, pid)) {
+        self.hide_game();
+        let asked = std::time::Instant::now();
+        let closed = backend.is_some_and(|backend| crate::backends::close(backend, pid, limit));
+        let took = asked.elapsed().as_secs_f32();
+        if closed {
+            self.note(&format!("stopped: the emulator closed in {took:.1} seconds"));
+        } else {
+            self.note(&format!("stopped: the emulator was ended after {took:.1} seconds, as it couldn't be asked to close or didn't"));
             kill(pid);
+            let give_up = std::time::Instant::now() + GONE_WITHIN;
+            while !self.has_ended(pid) && std::time::Instant::now() < give_up {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
         }
         true
     }
 
-    /// Stops the emulator started as `pid` and waits for it to be gone. One
-    /// that has ended by itself is left alone, so a crash isn't kept as a
-    /// stop from Omoio.
-    fn stop_and_wait(&self, pid: u32) {
-        if self.has_ended(pid) {
-            return;
-        }
-        self.stop();
-        let give_up = std::time::Instant::now() + GONE_WITHIN;
-        while !self.has_ended(pid) && std::time::Instant::now() < give_up {
-            std::thread::sleep(std::time::Duration::from_millis(20));
+    fn stopped_by_us(&self) -> bool {
+        self.inner.lock().unwrap().as_ref().is_some_and(|r| r.stopped_by_us)
+    }
+
+    /// Stops the emulator started as `pid`, as `stop` does. One that has
+    /// ended by itself is left alone, so a crash isn't kept as a stop from
+    /// Omoio.
+    fn stop_and_wait(&self, pid: u32, limit: std::time::Duration) {
+        if !self.has_ended(pid) {
+            self.stop_within(limit);
         }
     }
 }
@@ -428,6 +449,10 @@ const GONE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 /// session, or Omoio closing, would come before it and lose the play time
 /// and the log. Never on the window's thread, as `stop` can wait.
 pub fn end_game(app: &AppHandle) {
+    end_game_within(app, std::time::Duration::MAX);
+}
+
+fn end_game_within(app: &AppHandle, limit: std::time::Duration) {
     // One that ended by itself may still be being closed off, which stops the
     // pads and puts the players back: done now, that would be the next game's.
     drop(CLOSING_OFF.lock().unwrap_or_else(PoisonError::into_inner));
@@ -435,10 +460,14 @@ pub fn end_game(app: &AppHandle) {
     if let Some(pid) = session.pid() {
         // While the game still runs, so a friend in it is told and gone first.
         crate::coop::wind_down(app, Why::GameEnded);
-        session.stop_and_wait(pid);
+        session.stop_and_wait(pid, limit);
         close_off(app, pid);
     }
 }
+
+/// How long an emulator gets to close as Windows shuts down, which gives
+/// Omoio about five seconds for everything (lib.rs, `RunEvent::Exit`).
+const WINDOWS_WAITS: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// Ends the running game, if there is one, as Omoio ends, and keeps what is
 /// to be kept of it. The play time first, since Windows may not wait for the
@@ -449,7 +478,7 @@ pub fn end_with_omoio(app: &AppHandle) {
         session.count_play(app, pid);
     }
     crate::coop::close(app);
-    end_game(app);
+    end_game_within(app, WINDOWS_WAITS);
     finish_keeping();
 }
 
@@ -762,7 +791,8 @@ pub fn watch(app: AppHandle, pid: u32) {
                 // (`portal_menu::write_down`).
                 let over = crate::portal_menu::showing(&app) || session.is_hidden();
                 let covers = session.is_hidden() || crate::portal_menu::card_showing(&app);
-                if covers != covered {
+                // A stop hides the picture as well, and has a note of its own.
+                if covers != covered && !session.stopped_by_us() {
                     covered = covers;
                     session.note(if covers {
                         "Big Picture or the friend's card came over the game"
@@ -989,6 +1019,10 @@ pub fn quiet_game(app: &AppHandle) {
         };
         let portal = crate::portal_menu::showing(&app);
         let over = portal || session.is_hidden();
+        // Cemu's input settings window would keep it from closing.
+        if over && session.stopped_by_us() {
+            return;
+        }
         // The pads Omoio plays itself go quiet first, since that takes no
         // answer from the emulator, and are heard again last.
         if over {
@@ -1915,11 +1949,25 @@ mod tests {
         let pid = child.id();
         session.begin(crate::process_watch::Launched::from_child(&child), a_ps3_game());
 
-        session.stop_and_wait(pid);
+        session.stop_and_wait(pid, std::time::Duration::MAX);
         let ended = session.end(pid).expect("still there to be closed off");
         assert!(ended.stopped_by_us);
         assert_eq!(ended.process.and_then(|process| process.exit_code()), Some(1), "gone before the next one starts");
         assert!(session.end(pid).is_none(), "its watcher finds nothing left to close off");
+    }
+
+    #[test]
+    fn a_second_stop_leaves_a_stopped_game_alone() {
+        let session = Session::default();
+        let child = ping("30");
+        let pid = child.id();
+        session.begin(crate::process_watch::Launched::from_child(&child), a_ps3_game());
+        std::thread::scope(|both| {
+            both.spawn(|| session.stop_and_wait(pid, std::time::Duration::MAX));
+            both.spawn(|| session.stop_and_wait(pid, std::time::Duration::MAX));
+        });
+        let notes = session.end(pid).unwrap().notes;
+        assert_eq!(notes.iter().filter(|note| note.contains("stopped: ")).count(), 1, "{notes:?}");
     }
 
     #[test]
@@ -1942,7 +1990,7 @@ mod tests {
         session.begin(crate::process_watch::Launched::from_child(&child), a_ps3_game());
         child.wait().unwrap();
 
-        session.stop_and_wait(pid);
+        session.stop_and_wait(pid, std::time::Duration::MAX);
         assert!(!session.end(pid).unwrap().stopped_by_us);
     }
 

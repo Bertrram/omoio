@@ -342,10 +342,6 @@ impl super::EmulatorBackend for Azahar {
 
     /// Azahar writes its settings and how long the game was played as it
     /// closes, and shuts the game down first (`GMainWindow::closeEvent`).
-    fn closes_when_asked(&self) -> bool {
-        true
-    }
-
     fn ask_to_close(&self, pid: u32) -> bool {
         window::ask_to_close(pid)
     }

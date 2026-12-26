@@ -1515,12 +1515,28 @@ impl super::EmulatorBackend for Cemu {
         exe_path(app)
     }
 
-    /// Only for a Cemu an Omoio before this one left running, whose save may
-    /// be half written: Cemu shuts its game down as its window is closed
-    /// (`MainWindow::OnClose`, src/gui/MainWindow.cpp, v2.6). Stop still ends
-    /// Cemu at once, so `closes_when_asked` stays as it is.
+    /// Cemu asks nothing as its window is closed. It shuts the game down and
+    /// quits (`MainWindow::OnClose`, src/gui/MainWindow.cpp, and
+    /// `CafeSystem::Shutdown`, src/Cafe/CafeSystem.cpp, v2.6-4, read 26
+    /// December 2026), and waits for the game's threads on the way
+    /// (`OSSchedulerEnd`, coreinit_Thread.cpp), so a write to a save or a
+    /// figure's file under way is finished. The game isn't told, so a save
+    /// made of several writes can still end between two of them. Cemu also
+    /// writes its settings.xml then, from what it read as it started; what
+    /// Omoio has in there is written before every start (`tune_settings`,
+    /// packs.rs), so nothing picked meanwhile is lost.
     fn ask_to_close(&self, pid: u32) -> bool {
         portal::ask_to_close(pid)
+    }
+
+    /// Asked once, since it is busy closing from then on. The wait is
+    /// Omoio's own choice: nothing in Cemu says how long closing may take.
+    fn patience(&self) -> super::Patience {
+        super::Patience { ask_again: None, give_up: std::time::Duration::from_secs(6) }
+    }
+
+    fn asks_back(&self, pid: u32) -> bool {
+        portal::asks_back(pid)
     }
 
     fn features(&self) -> Features {

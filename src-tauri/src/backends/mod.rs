@@ -31,10 +31,11 @@ use crate::process_watch::Launched;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+use windows::Win32::UI::WindowsAndMessaging::{IsHungAppWindow, PostMessageW, WM_CLOSE};
 
 /// A file an install needs only while it runs, deleted however it ends, so a
 /// failed one doesn't go on filling the drive. Made before the file is
@@ -533,17 +534,21 @@ pub trait EmulatorBackend: Sync {
     /// (`Launched::from_child`), so the session reads how it ended.
     fn launch(&self, app: &AppHandle, game: &Game) -> Result<Launched, String>;
 
-    /// Whether a game is stopped by asking the emulator to close the way its
-    /// own Stop does (`ask_to_close`), rather than by ending its process at
-    /// once: one that holds what the game wrote and writes it out only as it
-    /// closes. Asking takes seconds (`close`).
-    fn closes_when_asked(&self) -> bool {
+    /// Asks the emulator running as `pid` to stop its game and close, the
+    /// way its own Stop does, and says whether it was asked. One that wasn't
+    /// is ended at once.
+    fn ask_to_close(&self, _pid: u32) -> bool {
         false
     }
 
-    /// Asks the emulator running as `pid` to stop its game and close, and
-    /// says whether it was asked.
-    fn ask_to_close(&self, _pid: u32) -> bool {
+    /// How long the emulator gets to close once asked.
+    fn patience(&self) -> Patience {
+        Patience { ask_again: Some(ASK_AGAIN), give_up: GIVE_UP }
+    }
+
+    /// Whether the emulator, asked to close, has put a question or a message
+    /// up instead. Nobody is there to answer it, so it is ended.
+    fn asks_back(&self, _pid: u32) -> bool {
         false
     }
 
@@ -1130,12 +1135,38 @@ pub fn for_console(console: Console) -> Option<&'static dyn EmulatorBackend> {
 const ASK_AGAIN: Duration = Duration::from_secs(3);
 const GIVE_UP: Duration = Duration::from_secs(8);
 
-/// Asks the emulator running as `pid` to close, when it is one that is
-/// asked (`closes_when_asked`), and waits for it to. Says whether it closed;
-/// one that didn't is left for the caller to end. Takes up to `GIVE_UP`, so
-/// it is never done on the window's thread.
-pub fn close(backend: &dyn EmulatorBackend, pid: u32) -> bool {
-    backend.closes_when_asked() && close_within(pid, &|| backend.ask_to_close(pid), ASK_AGAIN, GIVE_UP)
+/// How long an emulator gets to close: when it is asked a second time, if a
+/// second ask means anything to it, and when it is ended.
+#[derive(Clone, Copy)]
+pub struct Patience {
+    pub ask_again: Option<Duration>,
+    pub give_up: Duration,
+}
+
+/// Asks the emulator running as `pid` to close and waits for it to, for no
+/// longer than `limit`. Says whether it closed; one that didn't is left for
+/// the caller to end. Takes seconds, so it is never done on the window's
+/// thread while Omoio runs on.
+pub fn close(backend: &dyn EmulatorBackend, pid: u32, limit: Duration) -> bool {
+    let patience = backend.patience();
+    let patience = Patience { give_up: patience.give_up.min(limit), ..patience };
+    close_within(pid, &|| backend.ask_to_close(pid), &|| backend.asks_back(pid), patience)
+}
+
+/// Asks a window to close, as its own button does, and says whether it was
+/// asked. One a dialog is open over is waited for, as Omoio's own errands in
+/// an emulator open one for a moment. One still held up then, or that has
+/// hung, wouldn't take it.
+fn ask_window(window: HWND) -> bool {
+    const FREE_WITHIN: Duration = Duration::from_secs(1);
+    let free = || rpcs3::overlay::enabled(window.0 as isize);
+    let until = Instant::now() + FREE_WITHIN;
+    while !free() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    free()
+        && !unsafe { IsHungAppWindow(window) }.as_bool()
+        && unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
 }
 
 /// Ends every copy of the emulator still open before a game starts: the game
@@ -1157,7 +1188,7 @@ pub fn end_left_open(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<(
 /// writes out what it holds, and ended if it doesn't. Says whether all are
 /// gone.
 fn end_copies(backend: &dyn EmulatorBackend, exe: &Path) -> bool {
-    processes::end_all(exe, &|pid| close_within(pid, &|| backend.ask_to_close(pid), ASK_AGAIN, GIVE_UP))
+    processes::end_all(exe, &|pid| close(backend, pid, Duration::MAX))
 }
 
 /// Another console's emulator with a game in it that isn't `known`: one an
@@ -1178,7 +1209,8 @@ pub fn game_left_open(app: &AppHandle, starting: &dyn EmulatorBackend, known: Op
     })
 }
 
-fn close_within(pid: u32, ask: &dyn Fn() -> bool, ask_again: Duration, give_up: Duration) -> bool {
+fn close_within(pid: u32, ask: &dyn Fn() -> bool, asks_back: &dyn Fn() -> bool, patience: Patience) -> bool {
+    const LOOK: Duration = Duration::from_millis(100);
     // Held from before the ask, so the wait is for this process even if its
     // id passes to another once it has gone.
     let Some(process) = Process::open(pid) else {
@@ -1187,11 +1219,20 @@ fn close_within(pid: u32, ask: &dyn Fn() -> bool, ask_again: Duration, give_up: 
     if !ask() {
         return false;
     }
-    if process.ends_within(ask_again) {
-        return true;
+    let asked = Instant::now();
+    let mut ask_again = patience.ask_again;
+    loop {
+        if process.ends_within(LOOK) {
+            return true;
+        }
+        if asked.elapsed() >= patience.give_up || asks_back() {
+            return false;
+        }
+        if ask_again.is_some_and(|after| asked.elapsed() >= after) {
+            ask_again = None;
+            ask();
+        }
     }
-    ask();
-    process.ends_within(give_up.saturating_sub(ask_again))
 }
 
 /// A process held by its handle, for waiting on its end.
@@ -1900,6 +1941,10 @@ mod tests {
             .unwrap()
     }
 
+    fn patience(ask_again: Option<u64>, give_up: u64) -> Patience {
+        Patience { ask_again: ask_again.map(Duration::from_millis), give_up: Duration::from_millis(give_up) }
+    }
+
     #[test]
     fn an_emulator_that_closes_when_asked_is_waited_for() {
         let child = std::sync::Mutex::new(long_process());
@@ -1909,7 +1954,7 @@ mod tests {
             asked.set(asked.get() + 1);
             child.lock().unwrap().kill().is_ok()
         };
-        assert!(close_within(pid, &ask, Duration::from_secs(5), Duration::from_secs(10)));
+        assert!(close_within(pid, &ask, &|| false, patience(Some(5000), 10_000)));
         assert_eq!(asked.get(), 1);
     }
 
@@ -1921,8 +1966,10 @@ mod tests {
             asked.set(asked.get() + 1);
             true
         };
-        assert!(!close_within(child.id(), &ask, Duration::from_millis(50), Duration::from_millis(150)));
+        assert!(!close_within(child.id(), &ask, &|| false, patience(Some(50), 400)));
         assert_eq!(asked.get(), 2);
+        assert!(!close_within(child.id(), &ask, &|| false, patience(None, 400)));
+        assert_eq!(asked.get(), 3, "one that takes a second ask for another is asked once");
         child.kill().unwrap();
         child.wait().unwrap();
     }
@@ -1931,8 +1978,9 @@ mod tests {
     fn one_that_couldnt_be_asked_is_left_at_once() {
         let mut child = long_process();
         let started = std::time::Instant::now();
-        assert!(!close_within(child.id(), &|| false, Duration::from_secs(5), Duration::from_secs(10)));
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(!close_within(child.id(), &|| false, &|| false, patience(Some(5000), 10_000)));
+        assert!(!close_within(child.id(), &|| true, &|| true, patience(None, 10_000)), "one with a question of its own up");
+        assert!(started.elapsed() < Duration::from_secs(2));
         child.kill().unwrap();
         child.wait().unwrap();
     }
@@ -1967,12 +2015,35 @@ mod tests {
     }
 
     #[test]
-    fn only_dolphin_and_azahar_are_asked_to_close() {
-        assert!(!rpcs3::Rpcs3.closes_when_asked());
-        assert!(!cemu::Cemu.closes_when_asked());
-        assert!(dolphin::WII.closes_when_asked());
-        assert!(dolphin::GAMECUBE.closes_when_asked());
-        assert!(azahar::Azahar.closes_when_asked());
+    fn rpcs3_is_ended_before_it_asks_whether_to_wait() {
+        // "PS3 Game/Application Is Unresponsive" comes ten seconds into a stop.
+        assert!(rpcs3::Rpcs3.patience().give_up < Duration::from_secs(10));
+        for once in [rpcs3::Rpcs3.patience(), cemu::Cemu.patience()] {
+            assert!(once.ask_again.is_none());
+        }
+    }
+
+    /// A window with a message over it, as an emulator's is, takes no close.
+    #[test]
+    fn a_window_is_asked_only_while_it_can_be_used() {
+        use windows::core::w;
+        use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, PeekMessageW, MSG, PM_REMOVE, WINDOW_EX_STYLE, WS_POPUP,
+        };
+        let window = unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), w!("Omoio test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None)
+        }
+        .unwrap();
+        let told = || {
+            let mut message = MSG::default();
+            unsafe { PeekMessageW(&mut message, Some(window), WM_CLOSE, WM_CLOSE, PM_REMOVE) }.as_bool()
+        };
+        let _ = unsafe { EnableWindow(window, false) };
+        assert!(!ask_window(window) && !told());
+        let _ = unsafe { EnableWindow(window, true) };
+        assert!(ask_window(window) && told());
+        unsafe { DestroyWindow(window) }.unwrap();
     }
 
     #[test]

@@ -470,6 +470,31 @@ pub fn close_after_game(pid: u32) -> bool {
     main_window(pid).is_some_and(|main| unsafe { PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
 }
 
+/// The window whose close stops the game and has RPCS3 quit: the main one,
+/// hidden or not (`main_window::closeEvent`), and in a game started with
+/// --no-gui, which has none, the game's (`gs_frame::event`). With a main
+/// window there, closing the game's would only bring RPCS3 back to its list
+/// (`Emulator::Quit`, `try_to_quit`; v0.0.44, read 26 December 2026).
+fn window_to_close(pid: u32) -> Option<HWND> {
+    main_window(pid).or_else(|| {
+        all_windows(pid)
+            .into_iter()
+            .find(|&window| !owned_by_rpcs3(pid, window) && title(window).starts_with(GAME_TITLE))
+    })
+}
+
+/// Asks RPCS3 to stop the game and quit. Its question about that is off
+/// (launch.rs, `with_exit_unasked`).
+pub fn ask_to_close(pid: u32) -> bool {
+    window_to_close(pid).is_some_and(crate::backends::ask_window)
+}
+
+/// Whether one of RPCS3's questions or messages is up: Qt turns off the
+/// windows behind one, and drops a close meant for them.
+pub fn asks_back(pid: u32) -> bool {
+    window_to_close(pid).is_some_and(|window| !crate::backends::rpcs3::overlay::enabled(window.0 as isize))
+}
+
 fn check(slot: usize) -> Result<(), String> {
     if slot < SLOTS {
         Ok(())

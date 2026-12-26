@@ -870,10 +870,6 @@ impl super::EmulatorBackend for Dolphin {
     /// card is written a second after the game's last change, or as the game
     /// stops (`GCMemcardDirectory`, Core/HW/GCMemcard/GCMemcardDirectory.cpp).
     /// Ended at once, Dolphin would lose them all.
-    fn closes_when_asked(&self) -> bool {
-        true
-    }
-
     fn ask_to_close(&self, pid: u32) -> bool {
         portal::ask_to_close(pid)
     }
