@@ -343,6 +343,7 @@ pub(crate) fn in_log(character: Option<[u16; 2]>) -> String {
 /// Remembers which character a new figure is, so the menu files it under
 /// its element and uses it again rather than making another.
 pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
+    made_new(figure);
     let (Ok(file), Some(name)) = (made_file(app), figure.file_name()) else {
         return;
     };
@@ -353,6 +354,15 @@ pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
     if let Err(why) = kept {
         crate::omoio_log::line(&format!("Couldn't note which character {} is: {why}", name.to_string_lossy()));
     }
+}
+
+/// Figures made since Omoio started that no copy has been taken of yet. A
+/// deleted figure's copies stay under its name, and a new one often gets that
+/// name, so until it has a copy of its own the copies there aren't its.
+static NO_COPY_YET: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn made_new(figure: &Path) {
+    NO_COPY_YET.lock().unwrap_or_else(PoisonError::into_inner).insert(figure.to_path_buf());
 }
 
 /// Where a figure's file is copied before its variant is put right, inside
@@ -855,7 +865,9 @@ pub(crate) fn back_up_into(figure: &Path, backups: &Path, taken: u64) -> std::io
         return Ok(None);
     };
     let bytes = std::fs::read(figure)?;
-    keep_copy(name, extension, &bytes, backups, taken)
+    let copy = keep_copy(name, extension, &bytes, backups, taken)?;
+    NO_COPY_YET.lock().unwrap_or_else(PoisonError::into_inner).remove(figure);
+    Ok(copy)
 }
 
 /// The second half of `back_up_into`, for bytes already read.
@@ -985,9 +997,13 @@ fn second_of(copy: &Path) -> Option<u64> {
 
 /// A saved figure's bytes, for showing what it has done. Dolphin keeps the
 /// file of one on the portal to itself, so that one is read from its newest
-/// copy, taken as it went on (`back_up`).
+/// copy, taken as it went on (`back_up`). `None` for one made there, which has
+/// none yet.
 pub(crate) fn as_it_was(figure: &Path) -> Option<[u8; figure_data::SIZE]> {
     let bytes = std::fs::read(figure).ok().or_else(|| {
+        if NO_COPY_YET.lock().unwrap_or_else(PoisonError::into_inner).contains(figure) {
+            return None;
+        }
         let copies = copies_in(&figure.parent()?.join("Backups").join(figure.file_name()?));
         std::fs::read(copies.last()?).ok()
     })?;
@@ -1927,6 +1943,19 @@ mod tests {
         let dolphin = on();
         assert_eq!(villain(), before);
         drop(dolphin);
+
+        // Deleted, its copies stay, and a new trap gets its name.
+        std::fs::write(&file, figure_data::tests::trap(211, 0x300B, 0, false, false)).unwrap();
+        made_new(&file);
+        let dolphin = on();
+        assert_eq!(villain(), None, "the deleted trap's villain isn't in the new one");
+        drop(dolphin);
+        std::fs::write(&file, figure_data::tests::trap(211, 0x300B, 9, false, false)).unwrap();
+        back_up_into(&file, &folder.join("Backups"), 2).unwrap();
+        let dolphin = on();
+        assert_eq!(villain(), before, "put on again, it has a copy of its own");
+        drop(dolphin);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

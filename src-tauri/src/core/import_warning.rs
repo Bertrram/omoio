@@ -143,8 +143,8 @@ pub struct Warning {
     pub console: Console,
     pub console_name: &'static str,
     /// "Omoio's portal menu doesn't work in Skylanders SuperChargers on the
-    /// 3DS, so you can't put figures on the portal." Said first. Empty for a game the menu works in, or
-    /// one with no portal.
+    /// 3DS, so you can't put figures on the portal." Said first. Empty for a game
+    /// the menu is offered in, or one with no portal.
     pub portal: String,
     /// "RPCS3 rates it Ingame: it starts, but you may hit problems before the
     /// end." Empty when it plays well, has been played in Omoio, or nobody
