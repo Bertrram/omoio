@@ -372,7 +372,7 @@ onGameFullscreen((on) => store.setGameFullscreen(on));
 onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,
 // until the next game starts.
-onGameRefused(({ message, opengl }) => store.setNotice(said(message), opengl));
+onGameRefused(({ message, opengl }) => store.setNotice(message, opengl));
 watchForHeldUp();
 onGameStopped((ended) => {
   // The game before this one, stopped to make room for it.

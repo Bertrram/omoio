@@ -10,6 +10,7 @@ import {
   settingsToCome,
   type ChosenSettings,
   type GameOption,
+  type GameSettings,
   type Picture,
   type Smooth,
 } from "../api";
@@ -52,8 +53,10 @@ export function onlySixty(smooth: Smooth): boolean {
   return smooth.rates.join() === "60";
 }
 
+/// Not by a rate so near the screen's that nobody sees it: the packs' 244 is
+/// meant for a screen of 240. As `past_screen` has it (backends/cemu/mod.rs).
 export function pastScreen(smooth: Smooth, rate: number | null): boolean {
-  return rate !== null && smooth.screen !== null && rate > smooth.screen;
+  return rate !== null && smooth.screen !== null && rate * 50 > smooth.screen * 51;
 }
 
 /// What the screen and the PC make of that rate.
@@ -68,6 +71,31 @@ export const PICTURE_NAMES = { original: t("Original"), fits: t("Fits your scree
 /// What the picture stands on with these settings chosen, by its value.
 export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
   return picture.key === null ? picture.now : chosen[picture.key] ?? picture.standard;
+}
+
+/// Whether the picture was changed somewhere the settings don't hold it.
+const sizeKept = ({ picture }: GameSettings) => picture !== null && picture.key === null && picture.now !== picture.standard;
+
+/// How many things are changed for this game, the picture and the frame rate
+/// among them.
+export function changedCount(settings: GameSettings): number {
+  const kept = [sizeKept(settings), settings.smooth !== null && settings.smooth.now !== null];
+  return Object.keys(settings.chosen).length + kept.filter(Boolean).length;
+}
+
+/// Puts all of that back, and `settings` with it.
+export async function putAllBack(titleId: string, settings: GameSettings): Promise<void> {
+  const { picture, smooth } = settings;
+  await setGameSettings(titleId, {});
+  settings.chosen = {};
+  if (picture && sizeKept(settings)) {
+    await setPicture(titleId, picture.standard);
+    picture.now = picture.standard;
+  }
+  if (smooth && smooth.now !== null) {
+    await setSmooth(titleId, null);
+    smooth.now = null;
+  }
 }
 
 /// The name and the line about it for that value. One the player set
@@ -173,7 +201,7 @@ function settingRow(
   if (why) {
     const set = document.createElement("div");
     set.className = "setting-hint";
-    set.textContent = t("Omoio sets this for this game. {why}", { why });
+    set.textContent = t("Omoio sets this for this game. {why}", { why: said(why) });
     left.appendChild(set);
   }
 
@@ -290,12 +318,16 @@ export async function openGameSettings(
     t("Only for {title}. Anything left on default is left to {emulator}.", { title, emulator });
   sheet.appendChild(head);
 
-  const changedCount = document.createElement("span");
-  changedCount.className = "cfg-v";
+  const countLine = document.createElement("span");
+  countLine.className = "cfg-v";
   function refreshCount() {
-    const picked = [sizePicked !== null && sizePicked !== picture?.now, smoothPicked !== undefined && smoothPicked !== smooth?.now];
-    const n = Object.keys(chosen).length + picked.filter(Boolean).length;
-    changedCount.textContent = n === 0 ? t("Nothing changed") : t("{n} changed", { n });
+    const n = changedCount({
+      ...settings,
+      chosen,
+      picture: picture && { ...picture, now: sizePicked ?? picture.now },
+      smooth: smooth && { ...smooth, now: smoothPicked === undefined ? smooth.now : smoothPicked },
+    });
+    countLine.textContent = n === 0 ? t("Nothing changed") : t("{n} changed", { n });
     showSize();
   }
 
@@ -443,7 +475,7 @@ export async function openGameSettings(
   const reset = document.createElement("button");
   reset.className = "btn ghost";
   reset.textContent = t("Reset all");
-  asksFirst(reset, t("Put every setting back?"), t("Resetting…"), () => keep({}, t("Couldn't reset these settings.")));
+  asksFirst(reset, t("Put every setting back?"), t("Resetting…"), () => keep(() => putAllBack(titleId, settings), t("Couldn't reset these settings.")));
   const cancel = document.createElement("button");
   cancel.className = "btn ghost";
   cancel.textContent = t("Cancel");
@@ -451,7 +483,12 @@ export async function openGameSettings(
   const save = document.createElement("button");
   save.className = "btn solid";
   save.textContent = t("Save");
-  save.onclick = () => void keep(chosen, t("Couldn't save these settings.")).catch(() => {});
+  const saveAll = async () => {
+    await setGameSettings(titleId, chosen);
+    if (sizePicked !== null) await setPicture(titleId, sizePicked);
+    if (smoothPicked !== undefined) await setSmooth(titleId, smoothPicked);
+  };
+  save.onclick = () => void keep(saveAll, t("Couldn't save these settings.")).catch(() => {});
 
   const failed = document.createElement("div");
   failed.className = "note gone";
@@ -459,16 +496,11 @@ export async function openGameSettings(
 
   /// The sheet stays open with what was picked in it when it can't be saved,
   /// and says why before this fails.
-  async function keep(settings: Record<string, string>, otherwise: string) {
+  async function keep(change: () => Promise<void>, otherwise: string) {
     save.disabled = reset.disabled = true;
     failed.classList.add("gone");
     try {
-      await setGameSettings(titleId, settings);
-      // Neither is one of the settings, so putting those back leaves them.
-      if (settings === chosen) {
-        if (sizePicked !== null) await setPicture(titleId, sizePicked);
-        if (smoothPicked !== undefined) await setSmooth(titleId, smoothPicked);
-      }
+      await change();
     } catch (err) {
       failed.textContent = typeof err === "string" ? err : otherwise;
       failed.classList.remove("gone");
@@ -481,7 +513,7 @@ export async function openGameSettings(
 
   const foot = document.createElement("div");
   foot.className = "sheet-foot";
-  foot.append(changedCount, actions);
+  foot.append(countLine, actions);
   actions.append(reset, cancel, save);
   sheet.append(failed, foot);
 

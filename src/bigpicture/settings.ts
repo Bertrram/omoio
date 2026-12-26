@@ -61,7 +61,7 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
+import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
 import {
   ASK_HINT,
   ASK_LABEL,
@@ -98,7 +98,7 @@ import { momentText } from "../playTime";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
-import { number, plural, said, t } from "../language";
+import { LANGUAGES, language, number, plural, said, t } from "../language";
 
 /// Settings in Big Picture: the ones a controller can change. Anything that
 /// needs typing, a folder or a file stays on the desktop, and says so rather
@@ -325,7 +325,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           kit.redraw(screen);
         },
         t("For a small screen, or a TV far away.")
-      )
+      ),
+      row("gen:omoio-language", t("Omoio's language"), LANGUAGES[language], undefined, t("Changed in Settings on the desktop."))
     );
 
     rows.push(
@@ -420,7 +421,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
     const rows: HTMLElement[] = [heading(t("Players"))];
     view.players.forEach((player, at) => {
       const none = player.pad.handler === "None";
-      const state = h("span", `bp-row-value${player.connected ? " live" : ""}`, player.connected || none ? player.pad.name : t("Not plugged in"));
+      const state = h("span", `bp-row-value${player.connected ? " live" : ""}`, player.connected || none ? said(player.pad.name) : t("Not plugged in"));
       const line = row(
         `pad:${at}`,
         t("Player {n}", { n: at + 1 }),
@@ -431,11 +432,21 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           asked.delete("controllers");
           kit.open(padScreen(kit, cap, at));
         },
-        none ? t("Pick a pad") : player.connected ? t("Buttons and pad") : t("{name}, buttons and pad", { name: player.pad.name })
+        none ? t("Pick a pad") : player.connected ? t("Buttons and pad") : t("{name}, buttons and pad", { name: said(player.pad.name) })
       );
       line.dataset.hint = t("Open");
       rows.push(line);
     });
+
+    rows.push(
+      row(
+        "pad:press",
+        t("Set up by pressing a button"),
+        t("On the desktop"),
+        undefined,
+        t("In Settings, under Controllers. The first controller you press there becomes player 1.")
+      )
+    );
 
     rows.push(heading(t("Buttons")));
     const buttons = controllers;
@@ -611,7 +622,7 @@ function padFriendly(option: GameOption): boolean {
 function shown(option: GameOption, value: string | undefined, fallback: string): string {
   if (value === undefined) return fallback;
   if (option.kind === "switch") return value === "true" ? t("On") : t("Off");
-  return value;
+  return said(value);
 }
 
 export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Screen {
@@ -716,7 +727,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         list.append(line);
         if (option.key === OWN_PORTAL) list.append(portalRow(kit, screen));
       }
-      if (Object.keys(known.chosen).length > 0) {
+      if (changedCount(known) > 0) {
         list.append(
           row("opt:reset", t("Put everything back to {fallback}", { fallback }), "", () =>
             kit.ask({
@@ -728,8 +739,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
               confirm: t("Put back"),
               run: async () => {
                 try {
-                  await setGameSettings(game.title_id, {});
-                  known.chosen = {};
+                  await putAllBack(game.title_id, known);
                   store.setGames(await listGames());
                 } catch (err) {
                   kit.say(problem(err, t("Couldn't put the settings back.")));
@@ -883,11 +893,11 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
       if (!have_list && packs.length > 0) {
         // The player's own are there without the download.
       } else if (!have_list && with_emulator) {
-        list.append(row("pack:none", t("Not installed"), "", undefined, waiting ?? undefined));
+        list.append(row("pack:none", t("Not installed"), "", undefined, waiting ? said(waiting) : undefined));
       } else if (!have_list) {
         list.append(row("pack:none", t("Not downloaded yet"), "", undefined, t("Download them to see what has been made for this game.")));
       } else if (waiting) {
-        list.append(row("pack:none", waiting, ""));
+        list.append(row("pack:none", said(waiting), ""));
       } else if (packs.length === 0) {
         list.append(row("pack:none", t("No packs for this game"), "", undefined, t("Nobody has made one yet.")));
       }

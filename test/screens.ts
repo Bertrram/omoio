@@ -91,6 +91,7 @@ function controllers(more: object = {}): object {
     pads: [PAD],
     saved: true,
     own: false,
+    own_layouts: [],
     made_in: null,
     inputs: PLACES,
     consoles: [{ console: "ps3", name: "PS3", buttons: { South: "Cross", East: "Circle" } }],
@@ -133,6 +134,69 @@ test("Reset all in a game's settings asks before it wipes them", async () => {
   reset.click();
   await until(() => kept, "the reset");
   check(Object.keys(kept!).length === 0, "the second press resets them");
+});
+
+test("Putting every setting back takes the frame rate and the picture with it", async () => {
+  const picture = { key: null, standard: "720", now: "1440", now_size: "2560 x 1440", choices: [{ id: "original", value: "720", size: "1280 x 720", hint: "", what: "" }, { id: "best", value: "1440", size: "2560 x 1440", hint: "", what: "" }] };
+  const facts = () => ({
+    emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: { ...picture },
+    smooth: { now: 244, rates: [60, 120, 244], screen: 240, about: "" },
+  });
+  const set: unknown[] = [];
+  answer("game_settings", facts);
+  answer("set_game_settings", ({ chosen }) => void set.push(chosen));
+  answer("set_picture", ({ value }) => void set.push(value));
+  answer("set_smooth", ({ rate }) => void set.push(rate));
+  await openGameSettings("00050000101F4D00", "A game", () => {});
+  const sheet = document.querySelector(".scrim")!;
+  check(sheet.querySelector(".sheet-foot .cfg-v")!.textContent === "2 changed", "both count as changed");
+  check(!sheet.textContent!.includes("won't look smoother"), "244 is the rate for a screen of 240");
+  const reset = buttonSaying("Reset all", sheet);
+  reset.click();
+  reset.click();
+  await until(() => set.length === 3, "all three going back");
+  check(JSON.stringify(set) === '[{},"720",null]', JSON.stringify(set));
+
+  const { kit, show } = bigPictureKit();
+  kit.ask = ({ run }) => void run?.();
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  answer("list_games", () => []);
+  set.length = 0;
+  const page = show(gameOptionsScreen(kit, OWNED, "home"));
+  const back = () => [...page.querySelectorAll<HTMLElement>("button, [tabindex]")].find((each) => each.textContent!.includes("Put everything back"));
+  await until(back, "the row in Big Picture");
+  back()!.click();
+  await until(() => !back(), "the row going");
+  check(JSON.stringify(set) === '[{},"720",null]', `in Big Picture: ${JSON.stringify(set)}`);
+});
+
+test("The controller step names the games it changes nothing for, and Big Picture says where it is", async () => {
+  answer("controller_view", () => controllers());
+  answer("pads_to_press", () => []);
+  answer("steam_running", () => false);
+  store.setGames([{ ...OWNED, set_up: true }, { ...OWNED, title_id: "BLES00009", title: "Another", set_up: true }] as Game[]);
+  const page = await controllersPage({ own_layouts: [OWNED.title_id, "GONE"] });
+  buttonSaying("Set up by pressing a button", page).click();
+  const line = document.querySelector(".scrim .sheet-p")!.textContent!;
+  check(line.includes("keep it: A game (PS3)."), line);
+
+  answer("portal_button", () => "Guide");
+  const { show, kit } = bigPictureKit();
+  const screen = show(settingsScreen(kit, () => "", "controllers"));
+  await until(() => screen.textContent!.includes("The first controller you press there"), "where it is");
+  store.setGames([]);
+});
+
+test("Big Picture's settings say which language Omoio is in and where to change it", async () => {
+  answer("get_settings", () => ({ big_picture_text: "standard" }));
+  answer("get_account", () => ({ username: "", region: "" }));
+  answer("list_regions", () => []);
+  answer("list_languages", () => []);
+  const { kit, show } = bigPictureKit();
+  const page = show(settingsScreen(kit, () => ""));
+  await until(() => page.textContent!.includes("Omoio's language"), "the row");
+  check(page.textContent!.includes("English") && page.textContent!.includes("Changed in Settings on the desktop."), "what it is and where");
 });
 
 test("A reset of a game's settings that fails says why", async () => {

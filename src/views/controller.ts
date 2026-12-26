@@ -12,6 +12,7 @@ import {
   setUpController,
   steamRunning,
   type ControllerView,
+  type Game,
   type Pad,
   type PlayerSetup,
 } from "../api";
@@ -173,6 +174,12 @@ function subtitleOf(view: ControllerView): string {
     : plural(view.connected.length, "1 controller plugged in", "{n} controllers plugged in");
 }
 
+const scopeName = (game: Game) => `${game.title} (${CONSOLE_SHORT[game.console]})`;
+
+/// Those of these games that are among the picker's.
+const scopeNames = (ids: string[]) =>
+  (store.get().games ?? []).filter((game) => game.set_up && ids.includes(game.title_id)).map(scopeName);
+
 function scopePicker(scope: string): HTMLElement {
   const games = (store.get().games ?? []).filter((game) => game.set_up);
   const label = document.createElement("label");
@@ -181,7 +188,7 @@ function scopePicker(scope: string): HTMLElement {
   const select = document.createElement("select");
   select.className = "select";
   select.add(new Option(t("Every game"), ""));
-  for (const game of games) select.add(new Option(`${game.title} (${CONSOLE_SHORT[game.console]})`, game.title_id));
+  for (const game of games) select.add(new Option(scopeName(game), game.title_id));
   select.value = scope;
   select.onchange = () => store.setControllerScope(select.value);
   label.append(select);
@@ -693,7 +700,7 @@ export async function renderController(): Promise<View> {
       openPadStep(() => {
         refocus = press.dataset.key!;
         store.redraw();
-      });
+      }, scopeNames(view.own_layouts));
     actions.append(press);
   }
   const checked = document.createElement("div");

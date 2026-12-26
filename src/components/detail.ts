@@ -39,7 +39,7 @@ import { icon, type IconName } from "./icons";
 import { openHost } from "../coop/screen";
 import { PLAY_WITH } from "../coop/words";
 import type { CatalogueSelection } from "../state";
-import { GRAPHICS_COME_BACK, openGameSettings } from "./gameSettingsSheet";
+import { changedCount, GRAPHICS_COME_BACK, openGameSettings } from "./gameSettingsSheet";
 import { asksFirst, button } from "./settingRow";
 import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
@@ -821,9 +821,8 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const settingsRow = body.querySelector<HTMLButtonElement>("#detail-settings")!;
   const showSettingsCount = async () => {
     try {
-      const { chosen } = await gameSettings(game.title_id);
+      const changed = changedCount(await gameSettings(game.title_id));
       if (left()) return;
-      const changed = Object.keys(chosen).length;
       settingsRow.disabled = settingsTop.disabled = false;
       valueOf("settings").textContent = changed === 0 ? t("Default") : t("{changed} changed", { changed });
     } catch (err) {
