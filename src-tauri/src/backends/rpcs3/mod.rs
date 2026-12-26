@@ -683,6 +683,27 @@ impl super::EmulatorBackend for Rpcs3 {
         portal::close_after_game(pid)
     }
 
+    /// RPCS3 tells the game to exit, as the PS3 does, and gives it a second
+    /// to hear that and about five more to end by itself. Then it stops the
+    /// game's threads and quits (`Emulator::GracefulShutdown` and
+    /// `Emulator::Kill`, Emu/System.cpp, v0.0.44, read 26 December 2026).
+    fn ask_to_close(&self, pid: u32) -> bool {
+        portal::ask_to_close(pid)
+    }
+
+    /// Asked once: a second close would tell the game to exit again. Longer
+    /// than the six seconds a game can take, and short of the ten after which
+    /// RPCS3 asks whether to keep waiting ("PS3 Game/Application Is
+    /// Unresponsive", `on_emulation_stop_no_response`,
+    /// rpcs3qt/gui_application.cpp).
+    fn patience(&self) -> super::Patience {
+        super::Patience { ask_again: None, give_up: Duration::from_secs(9) }
+    }
+
+    fn asks_back(&self, pid: u32) -> bool {
+        portal::asks_back(pid)
+    }
+
     fn first_start(&self, app: &AppHandle, title_id: &str) -> Option<String> {
         launch::first_start(app, title_id).map(str::to_string)
     }

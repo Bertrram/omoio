@@ -121,8 +121,8 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
 
   const stopButton = bar.querySelector<HTMLButtonElement>("#stop-game")!;
   stopButton.onclick = async () => {
-    // Dolphin takes a moment to close, as it writes out the figures first,
-    // and Azahar as it shuts the game down.
+    // The emulator is given a few seconds to finish what it is writing and
+    // close by itself.
     stopButton.textContent = t("Stopping…");
     await stopGame();
     store.setGameFullscreen(false);

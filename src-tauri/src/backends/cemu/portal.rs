@@ -825,9 +825,22 @@ pub(super) fn main_window(pid: u32) -> Option<HWND> {
     })
 }
 
-/// Asks Cemu to close, as its window's own button does.
+/// Asks Cemu to close, as its window's own button does. The input settings
+/// window that keeps the game deaf behind Big Picture is modal, so it goes
+/// first (`hush`).
 pub fn ask_to_close(pid: u32) -> bool {
-    main_window(pid).is_some_and(|main| unsafe { PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
+    {
+        let mut quiet = quiet();
+        quiet.deaf = false;
+        close_shown(pid, &mut quiet);
+    }
+    until(GONE_WAIT, || quiet().settled(Instant::now(), exists));
+    main_window(pid).is_some_and(crate::backends::ask_window)
+}
+
+/// Whether a message is up over Cemu's window, which Cemu then can't close.
+pub fn asks_back(pid: u32) -> bool {
+    main_window(pid).is_some_and(|main| !crate::backends::rpcs3::overlay::enabled(main.0 as isize))
 }
 
 /// Learns the commands Omoio uses from Cemu's menu bar, then takes the bar off

@@ -82,6 +82,14 @@ fn with_welcome_disabled(existing: &str) -> String {
     with_setting(existing, "[main_window]", "infoBoxEnabledWelcome", "false")
 }
 
+/// RPCS3 asks "Do you really want to exit the game?" as one of its windows is
+/// closed over a game, which is how Omoio stops it (portal.rs,
+/// `ask_to_close`). Turned off as its "Don't show again" would
+/// (`ib_confirm_exit`, rpcs3qt/gui_settings.h line 169, v0.0.44).
+fn with_exit_unasked(existing: &str) -> String {
+    with_setting(existing, "[main_window]", "confirmationBoxExitGame", "false")
+}
+
 /// The game window's own keys that Omoio uses or takes care of itself
 /// (`rpcs3qt/shortcut_settings.cpp`). F11 started a recording of the game
 /// as Omoio filled the screen with it, and Alt+Enter put the game in RPCS3's
@@ -274,7 +282,7 @@ fn prepare_gui_settings(app: &AppHandle, keyboard: bool) -> Result<(), String> {
     let file = dir.join("CurrentSettings.ini");
     let existing =
         crate::core::files::read_text(&file).map_err(|_| "Couldn't read RPCS3's window settings.".to_string())?;
-    let updated = with_cursor_for(&with_english(&with_keys_freed(&with_welcome_disabled(&existing))), keyboard);
+    let updated = with_cursor_for(&with_english(&with_keys_freed(&with_exit_unasked(&with_welcome_disabled(&existing)))), keyboard);
     if updated == existing {
         return Ok(());
     }
@@ -626,6 +634,12 @@ mod tests {
         let out = with_welcome_disabled("");
         assert!(out.contains("[main_window]"));
         assert!(out.contains("infoBoxEnabledWelcome=false"));
+    }
+
+    #[test]
+    fn stopping_a_game_is_never_asked_about() {
+        let out = with_exit_unasked("[main_window]\nconfirmationBoxExitGame=true\nconfirmationBoxBootGame=true\n\n[Meta]\nx=2\n");
+        assert_eq!(out.trim_end(), "[main_window]\nconfirmationBoxExitGame=false\nconfirmationBoxBootGame=true\n\n[Meta]\nx=2");
     }
 
     #[test]
