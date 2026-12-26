@@ -186,7 +186,7 @@ fn put_in_place(zip: &[u8], data: &Path, release: &str) -> Result<usize, String>
     *read = None;
     pack_folders::swap(data, release).map_err(|why| {
         crate::omoio_log::line(&format!("Packs: couldn't put the new ones in place: {why}"));
-        HELD.to_string()
+        if why.kind() == std::io::ErrorKind::CrossesDevices { added_packs::ON_ANOTHER_DRIVE } else { HELD }.to_string()
     })?;
     let mut found = Vec::new();
     walk(&downloaded(data), &mut found);
@@ -300,7 +300,8 @@ fn vars(options: &[(String, String)]) -> Vec<(String, f64)> {
 }
 
 pub fn parse_rules(text: &str) -> Option<Rules> {
-    let all = sections(text);
+    // Notepad may have put a mark first, which Cemu reads past too.
+    let all = sections(text.trim_start_matches('\u{feff}'));
     let (first, definition) = all.first()?;
     if !first.eq_ignore_ascii_case("Definition") {
         return None;
@@ -435,7 +436,7 @@ fn read_all(data: &Path, with_download: bool) -> Vec<(String, Rules)> {
         read(&packs, &|dir: &Path| {
             let rules = dir.join("rules.txt");
             let own = rules.strip_prefix(&packs).ok().zip(listed.as_ref());
-            match own.is_some_and(|(rules, listed)| !listed.contains(&pack_folders::plain(rules))) {
+            match own.is_some_and(|(rules, listed)| !listed.contains_key(&pack_folders::plain(rules))) {
                 true => PutBy::Hand,
                 false => PutBy::Download,
             }
@@ -975,7 +976,9 @@ fn settings_with(text: &str, packs: &[(String, Rules)], kept: &BTreeMap<String, 
     for (key, rules) in packs {
         let entry = before.iter().find(|entry| same_file(&entry.filename, key));
         if let Some(wanted) = wanted(rules, kept_for(kept, key, rules), entry) {
-            text = with_entry(&text, key, rules.default_on, &wanted);
+            // Without an entry Cemu goes by its own reading of the pack's
+            // rules.txt, which could differ from Omoio's on one written to.
+            text = with_entry(&text, key, rules.default_on || rules.from == PutBy::Omoio, &wanted);
         }
     }
     text
@@ -1494,16 +1497,14 @@ pub fn add(
     let found = added_packs::survey(from, titles, cancel)?;
     let not_written = |why: std::io::Error| {
         crate::omoio_log::line(&format!("Packs: couldn't add one: {why}"));
-        added_packs::NOT_WRITTEN.to_string()
+        let another = why.kind() == std::io::ErrorKind::CrossesDevices;
+        if another { added_packs::ON_ANOTHER_DRIVE } else { added_packs::NOT_WRITTEN }.to_string()
     };
     std::fs::create_dir_all(&data).map_err(not_written)?;
     // Noted while it is there, so one Omoio is closed in the middle of goes
     // at the next start (`tidy_unpacking`).
     let note = crate::commands::unpacking_note(app)?;
-    let part = archive::partial(&data.join("pack"));
-    if part.exists() && !archive::clear(&part) {
-        return Err(added_packs::NOT_WRITTEN.to_string());
-    }
+    let part = part_in(&data);
     crate::leftovers::add(&note, &part);
     let stage = if from.is_dir() { "copying" } else { "extracting" };
     let fits = |rules: &Rules| added_packs::check_game(rules, titles, refusal);
@@ -1515,6 +1516,8 @@ pub fn add(
             // Off before it is there, also where one of that name was on once.
             let place = archive::free_folder(&folder, &name);
             let key = key_for(&place, &data).ok_or(added_packs::NOT_WRITTEN)?;
+            // In Cemu's settings too, should a game start this very moment.
+            set_entry(&data, &key, true);
             keep(app, |kept| {
                 kept.insert(key, Kept::default());
             })?;
@@ -1532,6 +1535,25 @@ pub fn add(
     read_again();
     write(app);
     added
+}
+
+/// A name no other pack on its way in or out has, so the clean-up at the
+/// start never takes one for another.
+fn part_in(data: &Path) -> PathBuf {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    archive::partial(&data.join(format!("pack-{}", now.as_nanos())))
+}
+
+/// Has Cemu's settings say a pack is off, or nothing of it.
+fn set_entry(data: &Path, key: &str, said: bool) {
+    let _turn = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let settings = data.join("settings.xml");
+    if let Ok(before) = std::fs::read_to_string(&settings) {
+        let text = with_entry(&before, key, said, &Kept::default());
+        if text != before {
+            let _ = crate::core::files::replace(&settings, &text);
+        }
+    }
 }
 
 fn keep(app: &AppHandle, change: impl FnOnce(&mut BTreeMap<String, Kept>)) -> Result<(), String> {
@@ -1553,10 +1575,7 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
         return Err(HELD.to_string());
     }
     let note = crate::commands::unpacking_note(app)?;
-    let gone = archive::partial(&data.join("removed-pack"));
-    if gone.exists() && !archive::clear(&gone) {
-        return Err(HELD.to_string());
-    }
+    let gone = part_in(&data);
     // Out of Cemu's sight whole, and only then deleted.
     crate::leftovers::add(&note, &gone);
     let moved = crate::core::files::move_folder(&pack, &gone);
@@ -1569,24 +1588,15 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
     let _ = keep(app, |kept| {
         kept.remove(id);
     });
-    let _turn = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let settings = data.join("settings.xml");
-    if let Ok(before) = std::fs::read_to_string(&settings) {
-        let text = with_entry(&before, id, false, &Kept::default());
-        if text != before {
-            let _ = crate::core::files::replace(&settings, &text);
-        }
-    }
+    set_entry(&data, id, false);
     Ok(())
 }
 
 /// What a file or folder dropped on the window is, when it is a pack: for
 /// which of `games`, each with its Cemu title id, or why it can't go in.
+/// Asked once it looks like one (`added_packs::looks_like_one`).
 /// `unknown` says that some game's id isn't known until it is played.
 pub fn dropped(app: &AppHandle, from: &Path, games: &[(Game, String)], unknown: bool) -> Option<DroppedPack> {
-    if !added_packs::looks_like_one(from) {
-        return None;
-    }
     let titles: Vec<String> = games.iter().map(|(_, title)| title.clone()).collect();
     let mut answer = DroppedPack::default();
     if data_dir(app).is_ok_and(|data| added_packs::already_there(from, &data)) {
@@ -1595,7 +1605,8 @@ pub fn dropped(app: &AppHandle, from: &Path, games: &[(Game, String)], unknown: 
     }
     match added_packs::survey(from, &titles, &AtomicBool::new(false)) {
         // Somebody's rules.txt, and no pack's: the import says what it is.
-        Err(why) if why == added_packs::NOT_A_PACK => return None,
+        // So for a game with a pack beside it.
+        Err(why) if why == added_packs::NOT_A_PACK || why == added_packs::WHOLE_GAME => return None,
         Err(why) => answer.why = Some(why),
         Ok(found) => match found.rules {
             None => answer.game_unknown = true,
@@ -2342,6 +2353,16 @@ $shadows = 2
         let empty = "<content>\n\t<GraphicPack/>\n</content>\n";
         let text = settings_with(empty, &packs, &BTreeMap::new());
         assert!(text.contains(&format!("filename=\"{key}\" disabled=\"true\"")), "{text}");
+        // Cemu ends a line at a lone carriage return and skips a value with
+        // half a quote, so it has either of these on.
+        for hidden in ["\ndescription = x\rdefault = 1", "\ndefault = \"0\ndefault = 1"] {
+            let mut rules = parse_rules(&format!("{SIGNATURE}{hidden}")).unwrap();
+            assert!(!rules.default_on);
+            rules.from = PutBy::Omoio;
+            let text = settings_with(empty, &[(key.to_string(), rules)], &BTreeMap::new());
+            assert!(text.contains("disabled=\"true\""), "{text}");
+        }
+        assert!(parse_rules(&format!("\u{feff}{SIGNATURE}")).is_some());
         let on = BTreeMap::from([(key.to_string(), Kept { on: true, choices: BTreeMap::new() })]);
         assert!(has_on(&settings_with(&text, &packs, &on), key));
         assert_eq!(made_figures(&packs, &BTreeMap::new(), "").check, Check::Off);

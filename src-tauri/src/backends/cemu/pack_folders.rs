@@ -9,8 +9,8 @@
 //! carries on from wherever Omoio was closed. What is on its way stands
 //! beside `graphicPacks`, never in it: Cemu reads every pack it finds there.
 
-use crate::core::files::move_folder_while;
-use std::collections::BTreeSet;
+use crate::core::files::{move_folder_while, sha256_hex};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -21,16 +21,20 @@ pub const DOWNLOADED: [&str; 2] = ["graphicPacks", "downloadedGraphicPacks"];
 
 const FRESH: &str = "omoio-packs-new";
 const OLD: &str = "omoio-packs-old";
+/// The packs from before Omoio kept a list, once their update is in. A file
+/// the player put inside one of the community's own packs can't be told there
+/// from one its makers have taken out since, so none of it is deleted.
+const BEFORE: &str = "omoio-packs-before";
 /// Holds nothing of the player's, so it can go whenever it is seen.
 const GONE: &str = "omoio-packs-gone";
 
-/// Every file of a download, kept in its folder, so what the player put
-/// there since can be told from it.
+/// Every file of a download with its SHA-256, kept in its folder, so what the
+/// player put there or changed since can be told from it.
 const LIST: &str = "omoio-files.txt";
 const VERSION: &str = "version.txt";
 
-/// The files of a download, as `plain` writes them.
-pub type Files = BTreeSet<String>;
+/// The files of a download, as `plain` writes them, with their SHA-256.
+pub type Files = BTreeMap<String, String>;
 
 pub fn downloaded(data: &Path) -> PathBuf {
     data.join(DOWNLOADED[0]).join(DOWNLOADED[1])
@@ -46,7 +50,7 @@ pub fn plain(inside: &Path) -> String {
 /// count, or one Cemu made itself.
 pub fn listed(packs: &Path) -> io::Result<Option<Files>> {
     match std::fs::read_to_string(packs.join(LIST)) {
-        Ok(text) => Ok(Some(text.lines().map(str::to_string).collect())),
+        Ok(text) => Ok(Some(text.lines().filter_map(|line| line.split_once(' ')).map(|(sum, name)| (name.to_string(), sum.to_string())).collect())),
         Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(why) => Err(why),
     }
@@ -78,7 +82,7 @@ fn files_in(root: &Path, inside: &Path, found: &mut Vec<PathBuf>) -> io::Result<
 fn count(root: &Path) -> io::Result<Files> {
     let mut found = Vec::new();
     files_in(root, Path::new(""), &mut found)?;
-    Ok(found.iter().map(|at| plain(at)).collect())
+    found.iter().map(|at| Ok((plain(at), sha256_hex(&root.join(at))?))).collect()
 }
 
 /// What Windows itself leaves in a folder somebody looked into.
@@ -96,11 +100,20 @@ struct Theirs {
 
 /// What in `root` isn't the download's: packs it didn't come with, loose
 /// files, and, where `exact` says that `ours` is the list of this very
-/// download, a pack of its own that somebody put more files in.
+/// download, a pack of its own that somebody put more files in or changed.
 fn theirs(root: &Path, ours: &Files, exact: bool) -> io::Result<Vec<Theirs>> {
     let mut found = Vec::new();
     look(root, Path::new(""), ours, exact, &mut found)?;
     Ok(found)
+}
+
+/// Whether the file at `at` is the download's own, and unchanged where that
+/// can be told.
+fn is_ours(root: &Path, at: &Path, ours: &Files, exact: bool) -> io::Result<bool> {
+    match ours.get(&plain(at)) {
+        Some(sum) if exact => Ok(sha256_hex(&root.join(at))? == *sum),
+        known => Ok(known.is_some()),
+    }
 }
 
 fn look(root: &Path, inside: &Path, ours: &Files, exact: bool, found: &mut Vec<Theirs>) -> io::Result<()> {
@@ -110,16 +123,18 @@ fn look(root: &Path, inside: &Path, ours: &Files, exact: bool, found: &mut Vec<T
         let name = plain(&at);
         let kind = entry.file_type()?;
         if !kind.is_dir() {
-            let known = ours.contains(&name) || name == LIST || name == VERSION || is_windows_own(&at);
-            if !known {
+            let known = name == LIST || name == VERSION || is_windows_own(&at);
+            if !known && (kind.is_symlink() || !is_ours(root, &at, ours, exact)?) {
                 found.push(Theirs { at, pack: kind.is_symlink() });
             }
         } else if is_there(&root.join(&at).join("rules.txt"))? {
-            let mut added = !ours.contains(&format!("{name}/rules.txt"));
+            let mut added = !ours.contains_key(&format!("{name}/rules.txt"));
             if !added && exact {
                 let mut files = Vec::new();
                 files_in(root, &at, &mut files)?;
-                added = files.iter().any(|file| !ours.contains(&plain(file)) && !is_windows_own(file));
+                for file in files.iter().filter(|file| !is_windows_own(file)) {
+                    added = added || !is_ours(root, file, ours, exact)?;
+                }
             }
             if added {
                 found.push(Theirs { at, pack: true });
@@ -211,7 +226,7 @@ pub fn swap(data: &Path, release: &str) -> io::Result<()> {
         }
         make_way(&fresh, &theirs_in(&into, &count(&fresh)?)?)?;
     }
-    let files: Vec<String> = count(&fresh)?.into_iter().collect();
+    let files: Vec<String> = count(&fresh)?.into_iter().map(|(name, sum)| format!("{sum} {name}")).collect();
     std::fs::write(fresh.join(LIST), files.join("\n"))?;
     std::fs::write(fresh.join(VERSION), release)?;
     if let Some(parent) = into.parent() {
@@ -252,6 +267,9 @@ pub fn finish(data: &Path, patience: Duration) -> io::Result<()> {
     // before the moving.
     if !theirs_in(&old, &new)?.is_empty() {
         return Err(io::Error::other("something of the player's is still in the old packs"));
+    }
+    if listed(&old)?.is_none() {
+        return move_in(&old, &data.join(BEFORE), patience);
     }
     // Under a name of its own first: half deleted, it could have lost its
     // list, and the rest of it would then be taken for the player's.
@@ -294,8 +312,8 @@ mod tests {
     /// What is in the packs' folder, but for Omoio's own two files.
     fn held(data: &Path) -> Vec<String> {
         let mut all = count(&downloaded(data)).unwrap();
-        assert!(all.remove(LIST) && all.remove(VERSION));
-        all.into_iter().collect()
+        assert!(all.remove(LIST).is_some() && all.remove(VERSION).is_some());
+        all.into_keys().collect()
     }
 
     fn nothing_beside(data: &Path) {
@@ -324,11 +342,29 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_of_the_communitys_the_player_changed_is_kept_as_they_have_it() {
+        let data = scratch("changed");
+        update(&data, "v1", &["Game/FPS/rules.txt", "Game/FPS/a.asm", "Game/Same/rules.txt"]).unwrap();
+        let changed = downloaded(&data).join("Game/FPS/a.asm");
+        std::fs::write(&changed, "faster").unwrap();
+        for release in ["v2", "v3"] {
+            update(&data, release, &["Game/FPS/rules.txt", "Game/FPS/a.asm"]).unwrap();
+            assert_eq!(std::fs::read_to_string(&changed).unwrap(), "faster");
+            assert_eq!(held(&data), ["game/fps/a.asm", "game/fps/rules.txt"]);
+        }
+        nothing_beside(&data);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
     fn packs_from_before_the_list_are_kept_unless_the_new_download_has_them() {
         let data = scratch("no-list");
         put(&downloaded(&data), &["version.txt", "Game/FPS/rules.txt", "Game/FPS/old.asm", "Game/Mine/rules.txt"]);
         update(&data, "v2", &["Game/FPS/rules.txt"]).unwrap();
         assert_eq!(held(&data), ["game/fps/rules.txt", "game/mine/rules.txt"]);
+        // It may have been the player's, so it is out of Cemu's sight and
+        // not deleted.
+        assert!(data.join(BEFORE).join("Game/FPS/old.asm").is_file());
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -375,7 +411,8 @@ mod tests {
         // Closed with the new ones in and one of the player's two moved.
         std::fs::rename(&packs, &old).unwrap();
         put(&packs, &["Game/FPS/rules.txt", "Game/New/rules.txt"]);
-        std::fs::write(packs.join(LIST), "game/fps/rules.txt\ngame/new/rules.txt").unwrap();
+        let list: Vec<String> = count(&packs).unwrap().into_iter().map(|(name, sum)| format!("{sum} {name}")).collect();
+        std::fs::write(packs.join(LIST), list.join("\n")).unwrap();
         std::fs::write(packs.join(VERSION), "v2").unwrap();
         std::fs::create_dir_all(packs.join("Game")).unwrap();
         std::fs::rename(old.join("Game/Mine"), packs.join("Game/Mine")).unwrap();

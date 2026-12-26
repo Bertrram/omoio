@@ -176,6 +176,9 @@ function sheet(dropped?: string[]): void {
 
   /// `counter` is set only when more than one thing was dropped, so a single
   /// import does not get a needless "1 of 1".
+  /// Whether Cancel was pressed since the last thing was picked or dropped.
+  let cancelled = false;
+
   function showProgress(progress: ImportProgress, counter = "", room = "") {
     const pct =
       progress.stage !== "identifying" && progress.total > 0
@@ -192,7 +195,10 @@ function sheet(dropped?: string[]): void {
               ? t("Checking the files already unpacked… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) })
               : t("Unpacking… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) });
     const title = counter ? t("Importing {counter}", { counter }) : t("Importing");
-    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : t("{percent}%", { percent: pct }), percent: pct }, () => void cancelImport());
+    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : t("{percent}%", { percent: pct }), percent: pct }, () => {
+      cancelled = true;
+      void cancelImport();
+    });
   }
 
   /// One game's warning, filled in by text so a game's own name never goes
@@ -702,7 +708,14 @@ function sheet(dropped?: string[]): void {
       : dropped;
 
     if (paths.length === 1) {
+      // Nothing is imported yet, but the sheet is taken until it is known
+      // what this is.
+      busy = true;
+      cancelled = false;
+      showProgress({ stage: "identifying", bytes: 0, total: 0 });
       const pack = await droppedPack(paths[0]).catch(() => null);
+      busy = false;
+      if (cancelled) return close();
       if (pack) return offerPack(paths[0], pack);
       const kind = await kindOf(paths[0]);
       const why = kind === "archive" ? await noGamesFolder() : null;

@@ -280,6 +280,7 @@
   "Cemu's base isn't ready yet. Try again in a moment.": "La base de Cemu aún no está lista. Vuelve a intentarlo en un momento.",
   "Cemu's figure maker is still opening. Try again in a minute.": "El creador de figuras de Cemu aún se está abriendo. Vuelve a intentarlo en un minuto.",
   "Cemu's file window looks different from what Omoio knows.": "La ventana de archivos de Cemu no es como la conoce Omoio.",
+  "Cemu's folder of graphic packs is a link to another drive, and Omoio can't put packs in place across drives. Move the folder back, then try again.": "La carpeta de packs gráficos de Cemu es un enlace a otra unidad, y Omoio no puede colocar packs de una unidad a otra. Devuelve la carpeta a su sitio y vuelve a intentarlo.",
   "Cemu's input settings didn't open.": "Los ajustes de entrada de Cemu no se abrieron.",
   "Cemu's packs are here": "Los packs de Cemu ya están aquí",
   "Cemu's packs aren't here yet": "Los packs de Cemu aún no están aquí",

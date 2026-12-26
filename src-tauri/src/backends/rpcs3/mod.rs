@@ -35,8 +35,6 @@ use crate::net::{answer, or_cancelled, stopped};
 use crate::prepared_graphics::{folders_named, Prepared};
 use futures_util::StreamExt;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -366,7 +364,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     }
 
     emit(&app, "verifying", 0, 1);
-    let actual = sha256_hex(&archive_path).map_err(|e| not_written("RPCS3", &e))?;
+    let actual = crate::core::files::sha256_hex(&archive_path).map_err(|e| not_written("RPCS3", &e))?;
     if actual != build.sha256 {
         return Err("The RPCS3 download wasn't the file its makers published. Try again.".to_string());
     }
@@ -479,20 +477,6 @@ pub fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
             total,
         },
     );
-}
-
-fn sha256_hex(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 8192];
-    loop {
-        let n = file.read(&mut buffer)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buffer[..n]);
-    }
-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// RPCS3 as the PS3's emulator, for the parts of Omoio that work across

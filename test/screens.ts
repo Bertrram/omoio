@@ -449,7 +449,8 @@ test("A dropped pack for no game says which, and one among games is left out by 
   const done = severalDropped({}, ["one", "mine.zip"]);
   answer("dropped_pack", ({ path }) => (path.endsWith("mine.zip") ? { name: "Mine", games: ["A game"], game_unknown: false, why: null } : null));
   await until(() => document.querySelector(done), "what came of it");
-  const said = document.querySelector(".sheet")!.textContent!;
+  // The first sheet may still be fading out.
+  const said = document.querySelector(done)!.closest(".sheet")!.textContent!;
   check(said.includes("1 game added.") && said.includes("mine.zip") && said.includes("not a game"), said);
 });
 

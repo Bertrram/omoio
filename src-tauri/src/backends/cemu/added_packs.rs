@@ -25,7 +25,7 @@ pub const NOT_AN_ARCHIVE: &str = "Omoio takes a pack as a .zip, a .7z or a folde
 const OLD_PACK: &str = "This pack is made for a Cemu older than 2, and Omoio's Cemu can't read it.";
 pub const OTHER_GAME: &str = "This pack is for another game, or for this game from another region.";
 const SEVERAL: &str = "There is more than one pack in this. Unpack it, then choose the folder of the one you want.";
-const WHOLE_GAME: &str = "This has a game or a game's own program in it, not only a graphic pack, so Omoio won't add it.";
+pub const WHOLE_GAME: &str = "This has a game or a game's own program in it, not only a graphic pack, so Omoio won't add it.";
 const PROGRAM: &str = "This pack has a Windows program in it, which a graphic pack never needs, so Omoio won't add it.";
 const LINK: &str = "This pack has a link to another place in it, so Omoio won't add it.";
 const LEADS_OUT: &str = "This has files in it that would land outside the pack's folder, so Omoio won't add it.";
@@ -36,12 +36,16 @@ const UNREADABLE: &str =
 const UNREADABLE_FOLDER: &str = "Couldn't read everything in this folder. Close any program that uses it, then try again.";
 const MORE_THAN_SAID: &str = "This file holds more than it says it does, so Omoio stopped and added nothing.";
 pub const ALREADY_THERE: &str = "This pack is in Cemu's own folder already, so there is nothing to add.";
+pub const ON_ANOTHER_DRIVE: &str =
+    "Cemu's folder of graphic packs is a link to another drive, and Omoio can't put packs in place across drives. Move the folder back, then try again.";
 pub const NOT_WRITTEN: &str =
     "Couldn't put the pack in place. Another program, such as a virus scanner, may be in the way. Try again.";
 const DRIVE_FULL: &str = "The drive Omoio is on is full. Free some room and try again.";
 
 /// More files than any pack has, and few enough to look through at once.
 const MOST_FILES: usize = 100_000;
+/// More packs than anybody means to choose between, each of which is read.
+const MOST_PACKS: usize = 50;
 const LONGEST_RULES: u64 = 1024 * 1024;
 /// The largest of the community's has some hundred.
 const MOST_PRESETS: usize = 1000;
@@ -61,15 +65,37 @@ pub struct Survey {
 
 /// Whether anything here says that this is a pack at all, as somebody who
 /// drops one on the window hasn't said it. A game may have a rules.txt of its
-/// own, so one with a game's files beside it is left to the import.
+/// own, so one with a game's files beside it is left to the import, and so is
+/// one whose rules.txt isn't written as a pack's.
 pub fn looks_like_one(from: &Path) -> bool {
-    let names = match archive::detect_kind(from) {
+    let kind = archive::detect_kind(from);
+    let names = match kind {
         Some(archive::Kind::Package) => return false,
         Some(kind) => archive::names(from, kind).unwrap_or_default(),
         None if from.is_dir() => near_the_top(from),
         None => return false,
     };
-    names.iter().any(|name| is_rules(name)) && !names.iter().any(|name| is_of_a_game(name))
+    // One that can't be read before most of a .7z is unpacked may be a pack's.
+    let may_be_a_packs = |name: &&String| {
+        let bytes = match kind {
+            Some(kind) => archive::read_small(from, kind, name),
+            None => some_of(&from.join(name)).ok(),
+        };
+        bytes.is_none_or(|bytes| is_definition(&bytes))
+    };
+    !names.iter().any(|name| is_of_a_game(name)) && names.iter().filter(|name| is_rules(name)).take(MOST_PACKS).any(|name| may_be_a_packs(&name))
+}
+
+fn is_definition(rules: &[u8]) -> bool {
+    String::from_utf8_lossy(rules).to_ascii_lowercase().contains("[definition]")
+}
+
+/// As much of a rules.txt as is ever taken, and one byte that says there is
+/// too much.
+fn some_of(rules: &Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(rules)?.take(LONGEST_RULES + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// The names in a folder and the three below it, and no more of them than it
@@ -111,11 +137,12 @@ fn ends_in(file: &str, endings: &[&str]) -> bool {
 
 /// A whole game, its program, or what one is installed from.
 fn is_of_a_game(name: &str) -> bool {
-    const FILES: &[&str] = [
+    const FILES: &[&str] = &[
         "meta.xml", "app.xml", "cos.xml", "title.tmd", "title.tik", "param.sfo", "ps3_disc.sfb", "eboot.bin", "main.dol",
     ];
-    const ENDINGS: &[&str] = [
-        "wua", "wud", "wux", "rpx", "rpl", "iso", "wbfs", "rvz", "gcm", "gcz", "wad", "pkg", "3ds", "cci", "cia", "cxi",
+    const ENDINGS: &[&str] = &[
+        "wua", "wud", "wux", "rpx", "rpl", "iso", "wbfs", "rvz", "gcm", "gcz", "wia", "ciso", "tgc", "wad", "pkg", "3ds", "3dsx", "cci",
+        "cia", "cxi",
     ];
     let file = file_of(name);
     FILES.contains(&file.as_str()) || ends_in(&file, ENDINGS)
@@ -123,7 +150,7 @@ fn is_of_a_game(name: &str) -> bool {
 
 /// What Windows runs, or opens as something other than data, by its name.
 fn is_program(name: &str) -> bool {
-    const ENDINGS: &[&str] = [
+    const ENDINGS: &[&str] = &[
         "exe", "dll", "com", "scr", "pif", "cpl", "sys", "drv", "ocx", "msi", "msp", "msix", "appx", "bat", "cmd", "ps1", "psm1",
         "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "lnk", "reg", "scf", "chm", "gadget", "appref-ms",
     ];
@@ -217,8 +244,7 @@ fn rules_from(bytes: &[u8]) -> Result<Rules, String> {
         return Err(NOT_A_PACK.to_string());
     }
     let Some(rules) = parse_rules(&text) else {
-        let is_one = text.to_ascii_lowercase().contains("[definition]");
-        return Err(if is_one { OLD_PACK } else { NOT_A_PACK }.to_string());
+        return Err(if is_definition(bytes) { OLD_PACK } else { NOT_A_PACK }.to_string());
     };
     if rules.presets.len() > MOST_PRESETS {
         return Err(NOT_A_PACK.to_string());
@@ -227,10 +253,8 @@ fn rules_from(bytes: &[u8]) -> Result<Rules, String> {
 }
 
 fn read_rules(folder: &Path) -> Result<Rules, String> {
-    let mut bytes = Vec::new();
-    let read = std::fs::File::open(folder.join("rules.txt")).and_then(|file| file.take(LONGEST_RULES + 1).read_to_end(&mut bytes));
-    match read {
-        Ok(_) if bytes.len() as u64 <= LONGEST_RULES => rules_from(&bytes),
+    match some_of(&folder.join("rules.txt")) {
+        Ok(bytes) if bytes.len() as u64 <= LONGEST_RULES => rules_from(&bytes),
         _ => Err(NOT_A_PACK.to_string()),
     }
 }
@@ -268,9 +292,13 @@ pub fn survey(from: &Path, titles: &[String], cancel: &AtomicBool) -> Result<Sur
         let own = entries.iter().find(|entry| archive::below(&entry.name, folder).is_some_and(|name| name.eq_ignore_ascii_case("rules.txt")))?;
         archive::read_small(from, kind, &own.name).map(|bytes| rules_from(&bytes))
     };
+    if entries.iter().filter(|entry| !entry.is_dir && is_rules(&entry.name)).count() > MOST_PACKS {
+        return Err(SEVERAL.to_string());
+    }
     let mut folders = pack_folders(&entries);
     if folders.len() > 1 {
-        folders.retain(|folder| matches!(rules_in(folder), Some(Ok(rules)) if fits(&rules, titles)));
+        folders.retain(|folder| not_cancelled(cancel).is_ok() && matches!(rules_in(folder), Some(Ok(rules)) if fits(&rules, titles)));
+        not_cancelled(cancel)?;
         if folders.len() != 1 {
             return Err(SEVERAL.to_string());
         }
@@ -461,7 +489,7 @@ pub fn is_ours(pack: &Path, added: &Path) -> bool {
 /// Whether what was picked is among Cemu's packs already.
 pub fn already_there(from: &Path, data: &Path) -> bool {
     let packs = std::fs::canonicalize(data.join(ADDED[0]));
-    matches!((std::fs::canonicalize(from), packs), (Ok(from), Ok(packs)) if from.starts_with(packs))
+    matches!((&std::fs::canonicalize(from), &packs), (Ok(from), Ok(packs)) if from.starts_with(packs))
 }
 
 pub fn added(data: &Path) -> PathBuf {
@@ -661,15 +689,25 @@ mod tests {
     }
 
     #[test]
+    fn a_collection_is_not_read_pack_by_pack() {
+        let names: Vec<String> = (0..60).map(|number| format!("{number}/rules.txt")).collect();
+        let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), b"x".as_slice())).collect();
+        assert_eq!(tried(&files).unwrap_err(), SEVERAL);
+    }
+
+    #[test]
     fn a_dropped_game_isnt_taken_for_a_pack() {
         let dir = scratch("dropped");
-        assert!(looks_like_one(&zipped(&dir, &[("Mine/rules.txt", b"x")])));
+        assert!(looks_like_one(&zipped(&dir, &[("Mine/rules.txt", RULES.as_bytes())])));
+        assert!(!looks_like_one(&zipped(&dir, &[("Game/rules.txt", b"Take turns."), ("Game/build.bat", b"x")])));
         assert!(!looks_like_one(&zipped(&dir, &[("Game/a.bin", b"x")])));
-        assert!(!looks_like_one(&zipped(&dir, &[("Game/PS3_GAME/PARAM.SFO", b"x"), ("Game/PS3_GAME/USRDIR/rules.txt", b"x")])));
+        assert!(!looks_like_one(&zipped(&dir, &[("Game/PS3_GAME/PARAM.SFO", b"x"), ("Game/PS3_GAME/USRDIR/rules.txt", RULES.as_bytes())])));
         let folder = dir.join("a").join("b");
         std::fs::create_dir_all(&folder).unwrap();
         assert!(!looks_like_one(&dir.join("a")));
-        std::fs::write(folder.join("Rules.txt"), "x").unwrap();
+        std::fs::write(folder.join("Rules.txt"), "Take turns.").unwrap();
+        assert!(!looks_like_one(&folder));
+        std::fs::write(folder.join("Rules.txt"), RULES).unwrap();
         assert!(looks_like_one(&dir.join("a")) && looks_like_one(&folder));
         std::fs::write(dir.join("a").join("EBOOT.BIN"), "x").unwrap();
         assert!(!looks_like_one(&dir.join("a")));

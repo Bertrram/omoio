@@ -2140,6 +2140,11 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn dropped_pack(&self, app: &AppHandle, from: &Path, games: &[Game]) -> Option<crate::core::community::DroppedPack> {
+        // First, since every game dropped is asked of here, and finding out
+        // Cemu's ids can mean reading its old logs.
+        if !added_packs::looks_like_one(from) {
+            return None;
+        }
         let known = with_titles(app, games);
         packs::dropped(app, from, &known, known.len() < games.len())
     }
