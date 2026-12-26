@@ -1279,8 +1279,11 @@ pub fn open_card(app: &AppHandle) -> Result<(), String> {
     let (done, opened) = std::sync::mpsc::channel();
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        // From the button in Omoio's window, as in `open_by_button`.
-        *FAMILY.lock().unwrap() = BY_KEYBOARD.to_string();
+        // From the button in Omoio's window, or chosen in the menu that is up,
+        // as in `open_by_button`.
+        if !showing(&handle) {
+            *FAMILY.lock().unwrap() = BY_KEYBOARD.to_string();
+        }
         let _ = done.send(open_page(&handle, Page::Friend, IN_OMOIO));
     })
     .map_err(|_| FAILED)?;
