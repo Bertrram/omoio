@@ -1,4 +1,4 @@
-//! The community patches RPCS3 publishes, per game.
+//! The community patches RPCS3 publishes, per game, and Omoio's own few.
 //!
 //! Two files, both RPCS3's, both in its install:
 //!
@@ -9,6 +9,15 @@
 //!   patches that are enabled or have values of their own chosen, so switching
 //!   one off means removing `Enabled`, not writing `false`, and the entry too
 //!   once nothing else is in it.
+//!
+//! Omoio's own patches (`OWN`) are one file for each game beside `patch.yml`,
+//! `patches/<title id>_patch.yml`. RPCS3 reads it as it starts the game, and
+//! nothing downloads over it: its own download and Omoio's write only
+//! `patch.yml`, and patches imported in RPCS3 go in `imported_patch.yml`. The
+//! name has to be the game's: until a3ec620b3 of 17 December 2026 RPCS3 read
+//! no other when a game started, and any `*_patch.yml` since
+//! (Utilities/bin_patch.cpp, `load_patches`, read 26 December 2026). They are
+//! switched in `patch_config.yml` as the others are.
 //!
 //! Both shapes were read out of RPCS3's bin_patch.cpp rather than guessed, and
 //! a test loads the real published file to check this still reads it.
@@ -33,6 +42,9 @@ const PATCH_ENGINE_VERSION: &str = "1.2";
 fn patch_url() -> String {
     format!("https://rpcs3.net/compatibility?patch&api=v1&v={PATCH_ENGINE_VERSION}")
 }
+
+/// The patches Omoio made itself, by the one game each file is for.
+const OWN: &[(&str, &str)] = &[("BLES01689", include_str!("own_patches/BLES01689_patch.yml"))];
 
 /// Keys as RPCS3 spells them, from patch_key in bin_patch.h.
 const K_GAMES: &str = "Games";
@@ -139,6 +151,48 @@ pub fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 pub fn have_catalogue(app: &AppHandle) -> bool {
     catalogue_path(app).is_ok_and(|p| p.exists())
+}
+
+fn own_text(title_id: &str) -> Option<&'static str> {
+    OWN.iter().find(|(serial, _)| *serial == title_id).map(|(_, text)| *text)
+}
+
+/// Whether Omoio may write its own patches at `path`: nothing is there, or an
+/// earlier copy of Omoio's, told by its first line. The name is one players
+/// use for patches of their own too, and theirs stays.
+fn is_ours_to_write(path: &Path, text: &str) -> bool {
+    let first = |text: &str| text.lines().next().map(str::to_string);
+    crate::core::files::read_text(path).is_ok_and(|held| held.is_empty() || first(&held) == first(text))
+}
+
+/// Omoio's own patches for this game and where they go. None where the player
+/// has a file of their own there, so none is offered that RPCS3 can't read.
+fn own_file(app: &AppHandle, title_id: &str) -> Option<(PathBuf, &'static str)> {
+    let text = own_text(title_id)?;
+    let path = catalogue_path(app).ok()?.with_file_name(format!("{title_id}_patch.yml"));
+    is_ours_to_write(&path, text).then_some((path, text))
+}
+
+/// Puts Omoio's own patches for this game where RPCS3 reads them, as this
+/// version of Omoio has them.
+pub fn put_own(app: &AppHandle, title_id: &str) -> Result<(), String> {
+    match own_file(app, title_id) {
+        Some((path, text)) if !std::fs::read(&path).is_ok_and(|held| held == text.as_bytes()) => {
+            crate::core::files::replace(&path, text).map_err(|why| crate::backends::not_written("Omoio's own patches", &why))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether this patch is one Omoio made itself, which needs no download.
+pub fn is_own(title_id: &str, hash: &str, name: &str) -> bool {
+    own_text(title_id).is_some_and(|text| in_text(text, title_id, "", &[]).iter().any(|patch| patch.hash == hash && patch.name == name))
+}
+
+fn in_text(text: &str, title_id: &str, app_version: &str, switched_on: &[[String; 5]]) -> Vec<Patch> {
+    let root = parse(text).ok();
+    let top = root.as_ref().and_then(Yaml::as_hash);
+    top.map(|top| match_title(top, title_id, app_version, switched_on)).unwrap_or_default()
 }
 
 /// A scalar as it was written. Version numbers like `01.33` would come back
@@ -262,17 +316,22 @@ fn parse(raw: &str) -> Result<Yaml, String> {
     Ok(docs.remove(0))
 }
 
-/// Every patch published for this game, whether or not it fits the copy
-/// installed. One that needs another version is still worth showing, because
+/// Every patch published for this game and Omoio's own, whether or not it fits
+/// the copy installed. One that needs another version is still worth showing, because
 /// otherwise it looks like no patch exists.
 pub fn for_title(app: &AppHandle, title_id: &str, app_version: &str) -> Vec<Patch> {
-    let Ok(root) = catalogue_path(app).and_then(|p| load(&p)) else {
-        return Vec::new();
-    };
-    let Some(top) = root.as_hash() else {
-        return Vec::new();
-    };
-    match_title(top, title_id, app_version, &read_enabled(app))
+    let on = read_enabled(app);
+    let own = own_file(app, title_id).map(|(_, text)| in_text(text, title_id, app_version, &on));
+    let published = catalogue_path(app).and_then(|p| load(&p)).ok();
+    let published = published.as_ref().and_then(Yaml::as_hash).map(|top| match_title(top, title_id, app_version, &on));
+    let mut found: Vec<Patch> = published.into_iter().chain(own).flatten().collect();
+    in_order(&mut found);
+    found
+}
+
+/// Ones that fit first, then by name, so the list does not reshuffle.
+fn in_order(found: &mut [Patch]) {
+    found.sort_by(|a, b| b.applies.cmp(&a.applies).then_with(|| a.name.cmp(&b.name)));
 }
 
 /// The patches in the list for one game.
@@ -344,8 +403,7 @@ fn match_title(
         patch.one_of = names(others.iter().map(|keys| keys[1].clone()).chain([patch.name.clone()]));
     }
 
-    // Ones that fit first, then by name, so the list does not reshuffle.
-    found.sort_by(|a, b| b.applies.cmp(&a.applies).then_with(|| a.name.cmp(&b.name)));
+    in_order(&mut found);
     found
 }
 
@@ -575,6 +633,7 @@ fn entry_keys(patch: &Patch, title_id: &str, app_version: &str) -> [String; 5] {
 
 /// Switches one patch on or off for one game, leaving every other entry in
 /// RPCS3's file alone, but for the ones among `all` it can't be on beside.
+/// One of Omoio's own is put where RPCS3 reads it first.
 pub fn set_enabled(
     app: &AppHandle,
     all: &[Patch],
@@ -583,6 +642,9 @@ pub fn set_enabled(
     app_version: &str,
     on: bool,
 ) -> Result<(), String> {
+    if on && is_own(title_id, &patch.hash, &patch.name) {
+        put_own(app, title_id)?;
+    }
     let off = if on { ruled_out(all, patch, title_id, app_version) } else { Vec::new() };
     set_in_file(&config_path(app)?, &entry_keys(patch, title_id, app_version), on, &off)
 }
@@ -1197,6 +1259,74 @@ PPU-abc:
         let mut old = parse("PPU-abc:\n  \"Unlock FPS\":\n    \"LittleBigPlanet 3\":\n      BCES01663:\n        01.26: true\n").unwrap().into_hash().unwrap();
         switch(&mut old, &keys, false);
         assert!(old.is_empty());
+    }
+
+    const GIANTS: &str = "BLES01689";
+
+    fn giants(version: &str, on: &[[String; 5]]) -> Vec<Patch> {
+        in_text(own_text(GIANTS).unwrap(), GIANTS, version, on)
+    }
+
+    #[test]
+    fn omoios_own_patches_are_whole_and_only_for_the_disc_they_were_made_for() {
+        for (serial, text) in OWN {
+            assert!(text.starts_with("# Omoio's own patches"), "says whose it is");
+            assert_eq!(parse(text).unwrap()["Version"].as_f64(), PATCH_ENGINE_VERSION.parse().ok());
+            let fixed = super::super::fixes::for_game(serial).len();
+            let patches = in_text(text, serial, "", &[]);
+            assert_eq!(patches.len(), fixed, "each is on the list of fixes");
+            for patch in &patches {
+                assert_eq!((patch.serial.as_str(), patch.author.as_str()), (*serial, "Omoio"));
+                assert!(patch.fix.is_some() && patch.group.is_empty(), "{}", patch.name);
+                assert!(is_own(serial, &patch.hash, &patch.name));
+            }
+        }
+        let root = parse(own_text(GIANTS).unwrap()).unwrap();
+        let changes = |name: &str| root["PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639"][name]["Patch"].as_vec().unwrap().len();
+        assert_eq!(changes("Mark a load as running before it starts"), 10);
+        assert_eq!(changes("Wake the SPUs again while waiting"), 1);
+        // The American disc has another program, whose addresses nobody has.
+        assert!(own_text("BLUS30968").is_none());
+        assert!(in_text(own_text(GIANTS).unwrap(), "BLUS30968", "01.00", &[]).is_empty());
+    }
+
+    #[test]
+    fn omoios_own_patches_switch_apart_and_only_for_their_version() {
+        let on = |config: &Hash, version: &str| {
+            giants(version, &switched_on(config)).into_iter().filter(|patch| patch.enabled).map(|patch| patch.name).collect::<Vec<_>>()
+        };
+        let mut config = Hash::new();
+        let both = giants("01.00", &[]);
+        assert!(both.iter().all(|patch| patch.applies && !patch.enabled));
+        for patch in &both {
+            switch(&mut config, &entry_keys(patch, GIANTS, "01.00"), true);
+        }
+        assert_eq!(on(&config, "01.00").len(), 2);
+        // An update is another program, so neither fits it nor shows as on.
+        assert!(on(&config, "01.01").is_empty());
+        let updated = as_pack(giants("01.01", &switched_on(&config)).remove(0));
+        assert!(!updated.applies && updated.on_because.is_none());
+        assert_eq!(updated.needs.as_deref(), Some("Written for version 01.00."));
+
+        switch(&mut config, &entry_keys(&both[0], GIANTS, "01.00"), false);
+        assert_eq!(on(&config, "01.00"), [both[1].name.clone()]);
+        let packs: Vec<_> = giants("01.00", &switched_on(&config)).into_iter().map(as_pack).collect();
+        assert!(packs.iter().all(|pack| pack.on_because.is_some() && pack.by == "by Omoio · v1.0"));
+    }
+
+    #[test]
+    fn a_players_own_patch_file_is_never_written_over() {
+        let folder = std::env::temp_dir().join(format!("omoio-own-patches-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("BLES01689_patch.yml");
+        let text = own_text(GIANTS).unwrap();
+        assert!(is_ours_to_write(&file, text), "nothing there");
+        std::fs::write(&file, format!("{}\nVersion: 1.2\n", text.lines().next().unwrap())).unwrap();
+        assert!(is_ours_to_write(&file, text), "from an earlier Omoio");
+        std::fs::write(&file, "Version: 1.2\n").unwrap();
+        assert!(!is_ours_to_write(&file, text));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

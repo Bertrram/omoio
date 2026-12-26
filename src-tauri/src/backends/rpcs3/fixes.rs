@@ -13,12 +13,14 @@ use tauri::{AppHandle, Manager};
 /// What a fix changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
-    /// Switches on a patch from RPCS3's own patch list.
+    /// Switches on a patch from RPCS3's own patch list, or one Omoio made
+    /// itself (`OWN` in patches.rs).
     Patch {
         hash: &'static str,
         name: &'static str,
         /// Said while the game doesn't run a version the patch is for: how
-        /// it gets there. Empty for a patch made for every version.
+        /// it gets there. Empty for a patch made for every version, or for one
+        /// the game doesn't get back to.
         waits: &'static str,
     },
     /// Sets one of the game's own RPCS3 settings, keyed the way
@@ -97,7 +99,35 @@ const UPDATE_ON_THE_DISC: &str = "That update is on the game's disc, and RPCS3 i
      Above 100% resolution, Omoio turns this on at the start after that. If the game stays on 01.00, the update is \
      missing from your copy of the disc.";
 
+/// The program of the European Skylanders Giants, BLES01689 01.00, as RPCS3
+/// names it in its log. Omoio's own patches for it are for two races in the
+/// game's code that a PS3's strict order of threads hides (read in the program
+/// under RPCS3 0.0.44-20783, 26 December 2026). For the load, the mark was
+/// still on in a stuck game whose load was over, and the game went on once it
+/// was taken off by hand. The other is read in the code only. The American
+/// disc, BLUS30968, has another program and gets neither. An update of the
+/// game would be another program too.
+const GIANTS_EU: &str = "PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639";
+
 pub const FIXES: &[Fix] = &[
+    Fix {
+        id: "giants-load-mark-eu",
+        serials: &["BLES01689"],
+        change: Change::Patch { hash: GIANTS_EU, name: "Mark a load as running before it starts", waits: "" },
+        scaled_up: false,
+        reason: "Omoio made this patch and turns it on for this game. It is meant to stop loads that never end while \
+                 the picture still moves. The game can mark a load as running when it is already over, and then wait \
+                 for it for good.",
+    },
+    Fix {
+        id: "giants-wake-spus-eu",
+        serials: &["BLES01689"],
+        change: Change::Patch { hash: GIANTS_EU, name: "Wake the SPUs again while waiting", waits: "" },
+        scaled_up: false,
+        reason: "Omoio made this patch and turns it on for this game. It is meant to stop the picture standing still \
+                 for good. The notice of a new job can get lost in the game, which then waits for a job that never \
+                 starts.",
+    },
     Fix {
         id: "swap-force-mesh-trimming",
         serials: &["BLUS31076"],
@@ -221,6 +251,11 @@ pub fn due(title_id: &str, applied: &[String], scale: u32) -> Vec<&'static Fix> 
         .collect()
 }
 
+/// Whether the fix is a patch from RPCS3's list, which has to be downloaded.
+fn needs_the_list(title_id: &str, fix: &Fix) -> bool {
+    matches!(fix.change, Change::Patch { hash, name, .. } if !super::patches::is_own(title_id, hash, name))
+}
+
 /// How long the start of a game waits for the patch list, unless the player
 /// stops it first.
 const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -230,13 +265,17 @@ const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// A patch is only switched on when the patch list is downloaded and the
 /// patch covers the version that runs. Otherwise it is left for the next
 /// launch rather than recorded as done. RPCS3 comes without the list, so a
-/// game with a patch due fetches it here if nobody has yet.
+/// game with a patch due fetches it here if nobody has yet. Omoio's own
+/// patches need no list, and are written again at each start, so RPCS3 has
+/// them as this version of Omoio does.
 pub fn apply(app: &AppHandle, title_id: &str, app_version: &str, applied: &[String]) -> Vec<&'static str> {
     let scale = super::game_config::in_use(app, title_id).remove(super::game_config::RESOLUTION);
     let due = due(title_id, applied, scale.and_then(|scale| scale.parse().ok()).unwrap_or(100));
-    if due.iter().any(|fix| matches!(fix.change, Change::Patch { .. })) && !super::patches::have_catalogue(app) {
+    if due.iter().any(|fix| needs_the_list(title_id, fix)) && !super::patches::have_catalogue(app) {
         let _ = app.state::<Session>().wait_for(LIST_WAIT, super::patches::refresh(app));
     }
+    // One that can't be written is tried again when its patch is switched on.
+    let _ = super::patches::put_own(app, title_id);
     let mut done = Vec::new();
     for fix in due {
         let ok = match fix.change {
@@ -321,6 +360,17 @@ mod tests {
             assert_eq!(ids(&due(disc, &[], 150)), [id]);
             assert!(due(disc, &[id.to_string()], 150).is_empty(), "switched off afterwards, it stays off");
         }
+    }
+
+    #[test]
+    fn giants_gets_omoios_two_patches_without_the_list_and_only_in_europe() {
+        let two = due("BLES01689", &[], 100);
+        assert_eq!(ids(&two), ["giants-load-mark-eu", "giants-wake-spus-eu"]);
+        assert!(two.iter().all(|fix| !needs_the_list("BLES01689", fix)));
+        assert!(for_game("BLUS30968").is_empty());
+        let one = due("BLES01689", &["giants-load-mark-eu".to_string()], 100);
+        assert_eq!(ids(&one), ["giants-wake-spus-eu"], "each stays off by itself");
+        assert!(needs_the_list("BLUS31076", for_game("BLUS31076")[0]), "RPCS3's own");
     }
 
     #[test]

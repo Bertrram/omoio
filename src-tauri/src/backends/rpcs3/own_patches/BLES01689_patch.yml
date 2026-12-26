@@ -1,0 +1,39 @@
+# Omoio's own patches for Skylanders Giants, BLES01689 01.00.
+#
+# Written for Omoio (omoio.app), not from RPCS3's patch list. They hold only
+# Omoio's own few instructions and where they go, nothing from the game.
+# Omoio writes this file again when it starts the game, so changes made here
+# are lost. Switch a patch off in Omoio, under Community packs, or in RPCS3.
+Version: 1.2
+
+PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639:
+  # A load's thread clears the load's "running" mark when it ends. The game sets
+  # the mark after it starts the thread, so a thread that ends first leaves it
+  # on. This sets it before, and takes it off if the thread can't be made.
+  "Mark a load as running before it starts":
+    Games:
+      "Skylanders Giants":
+        BLES01689: [ 01.00 ]
+    Author: Omoio
+    Patch Version: 1.0
+    Patch:
+      - [ be32, 0x00146168, 0x39600001 ] # li r11,1
+      - [ be32, 0x00146184, 0x608a0000 ] # mr r10,r4
+      - [ be32, 0x00146188, 0x60690000 ] # mr r9,r3
+      - [ be32, 0x00146194, 0x61460000 ] # mr r6,r10
+      - [ be32, 0x001461a0, 0x997f0010 ] # stb r11,16(r31)
+      - [ be32, 0x001461b0, 0x41820010 ] # beq 0x1461c0
+      - [ be32, 0x001461b4, 0x9bdf0010 ] # stb r30,16(r31)
+      - [ be32, 0x001461b8, 0x38600001 ] # li r3,1
+      - [ be32, 0x001461bc, 0x4800000c ] # b 0x1461c8
+      - [ be32, 0x001461c4, 0x60000000 ] # nop
+  # An SPU that finishes a job can write an old count of waiting jobs over a new
+  # one. This has the main thread's wait write the count again each time round.
+  "Wake the SPUs again while waiting":
+    Games:
+      "Skylanders Giants":
+        BLES01689: [ 01.00 ]
+    Author: Omoio
+    Patch Version: 1.0
+    Patch:
+      - [ be32, 0x001d31dc, 0x408201ec ] # bne 0x1d33c8
