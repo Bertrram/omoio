@@ -825,13 +825,15 @@ fn tries_a_pad(app: &AppHandle) -> bool {
     kept.1.side == Some(Who::Friend) && kept.1.step == Step::Ready
 }
 
-/// Whether a friend who is ready takes turns in this game.
-pub fn takes_turns(app: &AppHandle, title_id: &str) -> bool {
+/// How a friend plays in this game if it starts now: one who is ready, or one
+/// it is started again for. As `starting` seats them.
+pub fn plays_in(app: &AppHandle, title_id: &str) -> Option<Way> {
     let step = state(app).step;
-    hold(&app.state::<Coop>().on)
-        .host
-        .as_ref()
-        .is_some_and(|host| sits_in(step, &host.title_id, title_id) && host.place.way == Way::Turns)
+    let coop = app.state::<Coop>();
+    let on = hold(&coop.on);
+    let ready = on.host.as_ref().filter(|host| sits_in(step, &host.title_id, title_id)).map(|host| host.place.way);
+    let next = on.next.as_ref().filter(|(next, _, asked)| next == title_id && asked.elapsed() < STARTS_AGAIN);
+    ready.or(next.map(|(_, way, _)| *way))
 }
 
 /// Whether the friend invited to `hosted` gets a place in `game` as it

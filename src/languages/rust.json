@@ -1243,6 +1243,8 @@
   "Your friend isn't ready yet.": {},
   "Your friend isn't there.": {},
   "Your friend sees 30 pictures a second, since this PC's graphics card isn't making the video.": {},
+  "Your friend takes player 2's place": {},
+  "Your friend takes player 2's place, so player 2's controller, {1}, won't do anything in this game. If you want to play on it, choose it for player 1 in Settings, under Controllers.": {},
   "Your friend's Omoio stopped answering. Ask for a new code.": {},
   "Your game list was missing, so Omoio brought it back from the copy it kept.": {},
   "Your games folder isn't there. Reconnect the drive it's on, or choose another folder in Settings.": {},
