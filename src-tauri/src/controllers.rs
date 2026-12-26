@@ -93,6 +93,8 @@ pub struct Current {
     pub players: Vec<Player>,
     /// Whether this game has a layout of its own.
     pub own: bool,
+    /// Every game that has one, by title id.
+    pub own_layouts: Vec<String>,
     /// Whether the players shown have been kept, rather than being who
     /// pressing Play would set up.
     pub saved: bool,
@@ -126,7 +128,7 @@ pub fn current(app: &AppHandle, title_id: &str, connected: &[Pad]) -> Current {
     // plugged in as well, the pad isn't alone, and player 1 may have chosen
     // vJoy by hand.
     let lone = seatable.len() == connected.len() && pad_layout::give_lone_pad(&mut players, connected);
-    Current { players, own, saved, lone }
+    Current { players, own, own_layouts: layouts.games.into_keys().collect(), saved, lone }
 }
 
 /// Gives player `number`, counted from 1, this pad and layout, and the mouse
@@ -422,7 +424,7 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     crate::pads::rescan();
     let connected = crate::pads::connected();
     crate::pads::note_steam();
-    let Current { mut players, own, saved, lone } = current(app, title_id, &connected);
+    let Current { mut players, own, saved, lone, .. } = current(app, title_id, &connected);
     let moved = seat(&mut players, &connected);
     let scope = if own { title_id } else { "" };
     if moved || lone || !saved {
@@ -490,6 +492,7 @@ mod tests {
         Current {
             players: vec![Player::on(pad("PS5 Controller 0", "SDL"))],
             own,
+            own_layouts: Vec::new(),
             saved: true,
             lone: false,
         }

@@ -34,7 +34,7 @@ use crate::core::picture::Picture;
 use crate::hardware::{self, Power};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use tauri::AppHandle;
 
@@ -155,6 +155,47 @@ struct Now {
     eased: Vec<Eased>,
 }
 
+/// Held while what was changed here is looked at or changed, so nothing is
+/// forgotten between being kept and being done.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+/// What was changed in a game and still stands. The rest is forgotten, or it
+/// would be put back over a value the player came to later by themselves.
+fn standing(file: &Path, title_id: &str, stands: impl Fn(&What) -> bool) -> Vec<Eased> {
+    let mut eased = read_list::<Kept>(file).ok().and_then(|mut kept| kept.remove(title_id)).unwrap_or_default();
+    let had = eased.len();
+    eased.retain(|eased| stands(&eased.what));
+    if eased.len() < had {
+        let _ = keep(file, title_id, eased.clone());
+    }
+    eased
+}
+
+fn still_eased(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, settings: Option<&GameSettings>) -> Vec<Eased> {
+    let Ok(file) = kept_path(app) else {
+        return Vec::new();
+    };
+    let packs = std::cell::OnceCell::new();
+    standing(&file, &game.title_id, |what| {
+        let packs = match what {
+            What::Pack { .. } => packs.get_or_init(|| backend.community_packs(app, &game.title_id, Some(game)).packs).as_slice(),
+            What::Setting { .. } => &[],
+        };
+        what.stands(settings, packs)
+    })
+}
+
+/// Called when the player has changed a game's settings or packs elsewhere in
+/// Omoio.
+pub fn changed_elsewhere(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game) {
+    let _turn = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = kept_path(app).ok().and_then(|file| read_list::<Kept>(&file).ok()).is_some_and(|kept| kept.contains_key(&game.title_id));
+    if known {
+        still_eased(app, backend, game, backend.game_settings(app, game).ok().as_ref());
+    }
+}
+
+/// Only with `CHANGING` held.
 fn look(app: &AppHandle, backend: &'static dyn EmulatorBackend, game: &Game) -> Now {
     let (settings, unread) = match backend.game_settings(app, game) {
         Ok(settings) => (Some(settings), String::new()),
@@ -170,13 +211,7 @@ fn look(app: &AppHandle, backend: &'static dyn EmulatorBackend, game: &Game) -> 
         let owned = library.iter().flat_map(|library| library.games()).find(is_it).map(|other| other.title_id.clone());
         (says, console, owned)
     });
-    let mut eased =
-        kept_path(app).ok().and_then(|file| read_list::<Kept>(&file).ok()?.remove(&game.title_id)).unwrap_or_default();
-    let packs = match eased.iter().any(|eased| matches!(eased.what, What::Pack { .. })) {
-        true => backend.community_packs(app, &game.title_id, Some(game)).packs,
-        false => Vec::new(),
-    };
-    eased.retain(|eased| eased.what.stands(settings.as_ref(), &packs));
+    let eased = still_eased(app, backend, game, settings.as_ref());
     Now {
         emulator: backend.name(),
         power: hardware::power(),
@@ -246,7 +281,7 @@ fn picture_row(picture: &Picture, settings: Option<&GameSettings>) -> Option<(Ro
 
 fn pack_move(name: &str, pack: &PackChange) -> Move {
     let id = format!("pack:{}", pack.id);
-    let put = PackChange { id: pack.id.clone(), ..PackChange::default() };
+    let put = PackChange { on: false, ..pack.clone() };
     Move {
         eased: Eased { id: id.clone(), name: name.to_string(), now: "Off".to_string(), what: What::Pack { had: pack.clone(), put } },
         row: Row {
@@ -403,8 +438,8 @@ fn kept_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(settings_path(app)?.with_file_name("eased.json"))
 }
 
-fn keep(app: &AppHandle, title_id: &str, list: Vec<Eased>) -> Result<(), String> {
-    change_list(&kept_path(app)?, |kept: &mut Kept| {
+fn keep(file: &Path, title_id: &str, list: Vec<Eased>) -> Result<(), String> {
+    change_list(file, |kept: &mut Kept| {
         match list.is_empty() {
             true => kept.remove(title_id),
             false => kept.insert(title_id.to_string(), list),
@@ -441,9 +476,9 @@ fn undo(app: &AppHandle, backend: &dyn EmulatorBackend, game: &Game, what: &What
 }
 
 fn change(app: &AppHandle, title_id: &str, id: &str) -> Result<Slow, String> {
-    static CHANGING: Mutex<()> = Mutex::new(());
     let _turn = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
     let (backend, game) = game_and_emulator(app, title_id)?;
+    let file = kept_path(app)?;
     let now = look(app, backend, &game);
     let mut list = now.eased.clone();
     // What is put back is forgotten. Where that fails it no longer stands,
@@ -451,7 +486,7 @@ fn change(app: &AppHandle, title_id: &str, id: &str) -> Result<Slow, String> {
     let mut put_back = |eased: &Eased| {
         undo(app, backend, &game, &eased.what)?;
         list.retain(|had| had.id != eased.id);
-        let _ = keep(app, title_id, list.clone());
+        let _ = keep(&file, title_id, list.clone());
         Ok::<(), String>(())
     };
     let said = if id == BACK {
@@ -461,9 +496,9 @@ fn change(app: &AppHandle, title_id: &str, id: &str) -> Result<Slow, String> {
     } else if let Some(Move { eased, done, .. }) = now.moves().into_iter().find(|each| each.row.id == id) {
         list.retain(|had| had.id != eased.id);
         list.push(eased.clone());
-        keep(app, title_id, list)?;
+        keep(&file, title_id, list)?;
         if let Err(why) = ease(app, backend, &game, &now, &eased.what) {
-            let _ = keep(app, title_id, now.eased);
+            let _ = keep(&file, title_id, now.eased);
             return Err(why);
         }
         done
@@ -480,6 +515,7 @@ fn change(app: &AppHandle, title_id: &str, id: &str) -> Result<Slow, String> {
 #[tauri::command]
 pub async fn slow_steps(app: AppHandle, title_id: String) -> Result<Slow, String> {
     off_the_window(move || {
+        let _turn = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
         let (backend, game) = game_and_emulator(&app, &title_id)?;
         Ok(look(&app, backend, &game).answer(String::new()))
     })
@@ -661,6 +697,22 @@ mod tests {
     }
 
     #[test]
+    fn what_the_player_changed_is_forgotten_even_when_they_come_back_to_it() {
+        let file = std::env::temp_dir().join(format!("omoio-eased-{}.json", std::process::id()));
+        let (after, eased) = press(&now(&[], Some(picture(Some(SCALE), "200", "200"))), "picture");
+        keep(&file, "A", vec![eased.clone()]).unwrap();
+        keep(&file, "B", vec![eased.clone()]).unwrap();
+        let look = |title: &str, chosen: &Chosen| standing(&file, title, |what| stands(chosen, &Eased { what: what.clone(), ..eased.clone() }));
+        assert_eq!(look("A", &after), [eased.clone()]);
+        let mut own = after.clone();
+        own.insert(SCALE.to_string(), "150".to_string());
+        assert!(look("A", &own).is_empty());
+        assert!(look("A", &after).is_empty(), "the player's own by now");
+        assert_eq!(look("B", &after), [eased.clone()], "another game keeps its own");
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
     fn a_step_that_is_done_cant_be_pressed_again() {
         let done = now(&[(SCALE, "100")], Some(picture(Some(SCALE), "200", "100")));
         assert!(done.moves().is_empty(), "so Omoio's own value is never kept as the player's");
@@ -717,7 +769,7 @@ mod tests {
         game.pack = Some(("Unlock FPS".into(), PackChange { id: "fps".into(), on: true, choices: choices.clone() }));
         let step = game.moves().remove(0);
         let had = PackChange { id: "fps".into(), on: true, choices };
-        assert_eq!(step.eased.what, What::Pack { had: had.clone(), put: change_of("fps", false, &[]) });
+        assert_eq!(step.eased.what, What::Pack { had: had.clone(), put: change_of("fps", false, &[("FPS", "90 FPS")]) });
         assert_eq!(row(&game.answer(String::new()), "pack:fps").now, "Unlock FPS");
         // Off, whatever its choices then are, and back on with its own.
         let off = pack_as(&change_of("fps", false, &[("FPS", "60 FPS")]));

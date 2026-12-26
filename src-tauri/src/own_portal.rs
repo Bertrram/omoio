@@ -206,11 +206,17 @@ pub fn keep(app: &AppHandle, title_id: &str, choice: Option<String>) -> Result<(
     if kept(app).portals.get(title_id) == choice.as_ref() {
         return Ok(());
     }
-    Settings::edit(&crate::commands::settings_path(app)?, |settings| match choice {
+    Settings::edit(&crate::commands::settings_path(app)?, |settings| chose(settings, title_id, choice))
+    .map_err(|_| "Couldn't save this game's settings.".to_string())
+}
+
+/// A choice made for this one game, which is what counts from then on.
+fn chose(settings: &mut Settings, title_id: &str, choice: Option<String>) {
+    settings.portals_before.remove(title_id);
+    match choice {
         Some(choice) => settings.portals.insert(title_id.to_string(), choice),
         None => settings.portals.remove(title_id),
-    })
-    .map_err(|_| "Couldn't save this game's settings.".to_string())
+    };
 }
 
 /// The Skylanders games in the library, for the one press that sets them all.
@@ -239,10 +245,15 @@ fn count(games: &[Game], settings: &Settings) -> Games {
 
 fn set_all(games: &[Game], settings: &mut Settings, own: bool) {
     for game in games {
-        if own {
-            settings.portals.insert(game.title_id.clone(), OWN.to_string());
-        } else {
-            settings.portals.remove(&game.title_id);
+        let was = picks(settings, &game.title_id);
+        if own && !was {
+            // One set to Omoio's by hand is so again after.
+            if let Some(before) = settings.portals.insert(game.title_id.clone(), OWN.to_string()) {
+                settings.portals_before.insert(game.title_id.clone(), before);
+            }
+        } else if !own && was {
+            let before = settings.portals_before.remove(&game.title_id);
+            chose(settings, &game.title_id, before);
         }
     }
 }
@@ -252,8 +263,8 @@ pub fn own_portal_games(app: AppHandle) -> Result<Games, String> {
     Ok(count(&skylanders_games(&app)?, &kept(&app)))
 }
 
-/// Sets every Skylanders game to the player's own portal, or back to default,
-/// as its own settings sheet would.
+/// Sets every Skylanders game to the player's own portal, or back to what it
+/// was on before.
 #[tauri::command(async)]
 pub fn set_own_portal_games(app: AppHandle, own: bool) -> Result<Games, String> {
     let games = skylanders_games(&app)?;
@@ -296,7 +307,18 @@ mod tests {
         assert_eq!(count(&games, &settings).own, 3);
         set_all(&games, &mut settings, false);
         assert_eq!(count(&games, &settings).own, 0);
-        assert_eq!(settings.portals.len(), 1, "a game that isn't in the library any more is left as it was");
+        assert_eq!(settings.portals["A"], CHOICES[0], "Omoio's, as chosen for it by hand");
+        assert_eq!(settings.portals.len(), 2, "a game that isn't in the library any more is left as it was");
+        assert!(settings.portals_before.is_empty());
+        // One chosen by itself in between is what counts.
+        set_all(&games, &mut settings, true);
+        chose(&mut settings, "A", Some(OWN.to_string()));
+        set_all(&games, &mut settings, false);
+        assert!(!settings.portals.contains_key("A"));
+        // Switching off again takes no choice away.
+        settings.portals.insert("B".to_string(), CHOICES[0].to_string());
+        set_all(&games, &mut settings, false);
+        assert_eq!(settings.portals["B"], CHOICES[0]);
     }
 
     #[test]
