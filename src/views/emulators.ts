@@ -20,6 +20,7 @@ import { aboutOld, KEYS_ARE_FOR, openBringOver, pickOldEmulator } from "../compo
 import { installer } from "../components/emulatorInstall";
 import { updateEmulators } from "../components/emulatorUpdates";
 import { firmwareActions } from "../components/firmware";
+import { icon } from "../components/icons";
 import { button, row, section, toggle, value } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
@@ -40,7 +41,8 @@ type Emulator = {
   console: string;
   /// The emulator's own icon, unchanged from its project. Each keeps its
   /// project's licence; src/icons/emulators/NOTICE.md says whose and which.
-  icon: string;
+  /// A console whose emulator isn't chosen yet has none.
+  icon?: string;
   needs?: string;
   /// The console Omoio runs it for, when Omoio can install it. Dolphin is
   /// known by the Wii, the first of its two.
@@ -58,6 +60,9 @@ type Emulator = {
 /// without decryption keys, which Omoio never handles. shadPS4, the PS4's, is
 /// left out too: it runs only games already decrypted, and a PS4 game someone
 /// bought is locked to Sony's keys (Bertram dropped it, 2 October 2026).
+///
+/// The Xbox 360 comes last and under its own name: it waits for the Linux
+/// version, and its emulator isn't chosen yet (Bertram, 26 December 2026).
 const EMULATORS: Emulator[] = [
   { name: "RPCS3", console: "PlayStation 3", icon: rpcs3Icon, runs: "ps3" },
   { name: "PCSX2", console: "PlayStation 2", icon: pcsx2Icon, needs: t("Your own BIOS") },
@@ -69,17 +74,22 @@ const EMULATORS: Emulator[] = [
   { name: t("Vita3K"), console: t("PS Vita"), icon: vita3kIcon, needs: t("Your own firmware") },
   { name: "melonDS", console: "Nintendo DS", icon: melondsIcon },
   { name: "Azahar", console: "Nintendo 3DS", icon: azaharIcon, runs: "n3ds" },
+  { name: "Xbox 360", console: t("Once the Linux version runs") },
 ];
 
 /// The emulator's icon on one plain tile, so the icons bring the colour.
 function badge(emulator: Emulator): HTMLElement {
   const tile = document.createElement("div");
   tile.className = "emu-badge";
-  const icon = document.createElement("img");
-  icon.src = emulator.icon;
+  if (!emulator.icon) {
+    tile.innerHTML = icon("gamepad-2");
+    return tile;
+  }
+  const picture = document.createElement("img");
+  picture.src = emulator.icon;
   // The name sits right beside it, so the picture says nothing more.
-  icon.alt = "";
-  tile.appendChild(icon);
+  picture.alt = "";
+  tile.appendChild(picture);
   return tile;
 }
 
