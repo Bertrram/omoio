@@ -810,6 +810,25 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
         .map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())
 }
 
+/// Whether nobody can be playing on the controller Cemu has for `player`,
+/// counted from 0: an Xbox slot with no pad in it, as `plugged` lists them.
+/// The usual layout gives every player a slot, so most games start with
+/// three such controllers. With no file it is one a friend had before.
+pub fn is_nobodys(app: &AppHandle, player: usize, plugged: &[usize]) -> bool {
+    profile_dir(app).is_ok_and(|dir| is_nobodys_in(&dir, player, plugged))
+}
+
+fn is_nobodys_in(dir: &Path, player: usize, plugged: &[usize]) -> bool {
+    match std::fs::read_to_string(dir.join(format!("controller{player}.xml"))) {
+        Ok(file) => {
+            let slot = file.split("<uuid>").nth(1).and_then(|rest| rest.split("</uuid>").next());
+            let slot = slot.and_then(|slot| slot.trim().parse::<usize>().ok());
+            file.contains("<api>XInput</api>") && slot.is_some_and(|slot| !plugged.contains(&slot))
+        }
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Writes the friend's Pro Controller where Cemu reads the one for `player`,
 /// counted from 0, for a Cemu that is about to be told to (`portal.rs`,
 /// `connect_controller`). The host's own players keep their files.
@@ -1066,6 +1085,19 @@ mod tests {
         write_all(&dir, &players, &readers).unwrap();
         assert_eq!(seat_in(&dir, Some(0), false, false).unwrap(), PLAYERS);
         assert_eq!(files_in(&dir), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_xbox_slot_with_no_pad_in_it_is_nobodys() {
+        let dir = scratch("nobodys");
+        let players = [Player::on(xinput(1)), Player::on(xinput(2)), Player::on(Pad::none())];
+        let readers: Vec<Option<Reader>> = players.iter().map(|p| xinput_slot(&p.pad).map(Reader::XInput)).collect();
+        write_all(&dir, &players, &readers).unwrap();
+        assert!(is_nobodys_in(&dir, 1, &[0]));
+        assert!(!is_nobodys_in(&dir, 1, &[0, 1]), "a second pad on this PC");
+        assert!(!is_nobodys_in(&dir, 0, &[0]));
+        assert!(is_nobodys_in(&dir, 3, &[0]), "no file, so no player of the host's");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

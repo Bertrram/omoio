@@ -2065,11 +2065,15 @@ impl super::EmulatorBackend for Cemu {
     fn way_in(&self, app: &AppHandle, game: &Game, pid: u32) -> Option<super::friend::WayIn> {
         let two = crate::core::pad_layout::friends_place(Way::Two);
         let free = !gamepad_only(app, game) && gamepad_in(app, game) != Some(two) && !crate::dsu::is_serving();
-        (free && portal::lacks_a_controller(pid, two)).then_some(super::friend::WayIn::Served)
+        let nobodys = || controllers::is_nobodys(app, two, &crate::pads::xinput_in_use());
+        (free && portal::has_place_for(pid, two, nobodys)).then_some(super::friend::WayIn::Served)
     }
 
     fn connect_player_two(&self, app: &AppHandle, pid: u32) -> Result<(), String> {
         let two = crate::core::pad_layout::friends_place(Way::Two);
+        // Cemu deletes the file of a controller it takes away, so this comes
+        // before the friend's is written.
+        portal::free_place(pid, two)?;
         let file = controllers::write_friend(app, two)?;
         let connected = portal::connect_controller(pid, two);
         // Cemu has read it. Left there, it would be an idle player 2 for
