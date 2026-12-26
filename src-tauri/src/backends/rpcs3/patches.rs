@@ -615,9 +615,10 @@ fn change_file(path: &Path, change: impl FnOnce(&mut Hash)) -> Result<(), String
 
     change(&mut root);
 
+    let not_written = |why: std::io::Error| crate::backends::not_written("RPCS3's list of patches", &why);
     if root.is_empty() {
         if path.exists() {
-            std::fs::remove_file(path).map_err(|e| e.to_string())?;
+            std::fs::remove_file(path).map_err(not_written)?;
         }
         return Ok(());
     }
@@ -626,7 +627,7 @@ fn change_file(path: &Path, change: impl FnOnce(&mut Hash)) -> Result<(), String
     YamlEmitter::new(&mut out)
         .dump(&Yaml::Hash(root))
         .map_err(|e| e.to_string())?;
-    crate::core::files::replace(path, out).map_err(|e| e.to_string())
+    crate::core::files::replace(path, out).map_err(not_written)
 }
 
 fn leaf<'a>(root: &'a mut Hash, [hash, name, game, serial, version]: &[String; 5]) -> &'a mut Hash {
@@ -709,10 +710,8 @@ pub async fn refresh(app: &AppHandle) -> Result<usize, String> {
     }
 
     let path = catalogue_path(app)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, yaml).map_err(|e| e.to_string())?;
+    // Whole or not at all: half a list would lose the patches it had.
+    crate::core::files::replace(&path, yaml).map_err(|why| crate::backends::not_written("The patch list", &why))?;
 
     Ok(count_entries(yaml))
 }

@@ -404,7 +404,7 @@ pub async fn download(
     progress: impl FnMut(u64, u64),
 ) -> Result<Temporary, String> {
     let dir = downloads_dir(app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(not_written)?;
     let file_name = update
         .url
         .rsplit('/')
@@ -412,6 +412,10 @@ pub async fn download(
         .filter(|name| name.ends_with(".pkg") && from_sony(&update.url))
         .ok_or("That update's address doesn't look right.")?;
     fetch(update, Temporary(dir.join(file_name)), cancel, progress).await
+}
+
+fn not_written(why: std::io::Error) -> String {
+    crate::backends::not_written("A game update", &why)
 }
 
 async fn fetch(
@@ -429,7 +433,7 @@ async fn fetch(
     let response = or_cancelled(cancel, answer("Sony's server", "the update", request)).await.ok_or("cancelled")??;
 
     let total = response.content_length().unwrap_or(update.size);
-    let mut file = tokio::fs::File::create(&package.0).await.map_err(|e| e.to_string())?;
+    let mut file = tokio::fs::File::create(&package.0).await.map_err(not_written)?;
     let mut hasher = Sha1::new();
     // The published checksum covers everything but the package's own trailing
     // footer, so the last FOOTER bytes are held back and never hashed. Checked
@@ -447,7 +451,7 @@ async fn fetch(
             break;
         };
         let chunk = chunk.map_err(|why| stopped("The update", why))?;
-        file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).await.map_err(not_written)?;
         done += chunk.len() as u64;
 
         // Only bytes that can no longer turn out to be the footer are hashed.
@@ -459,7 +463,7 @@ async fn fetch(
         }
         progress(done, total);
     }
-    file.flush().await.map_err(|e| e.to_string())?;
+    file.flush().await.map_err(not_written)?;
     drop(file);
 
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();

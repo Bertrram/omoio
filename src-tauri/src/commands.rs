@@ -478,9 +478,13 @@ pub fn tidy_unpacking(app: &AppHandle) {
         return;
     };
     let left = left_unpacking(&note);
-    if !left.is_empty() {
+    let aside = crate::game_extras::any_left_aside(app);
+    if !left.is_empty() || aside {
         let app = app.clone();
         std::thread::spawn(move || {
+            if aside {
+                crate::game_extras::put_back_left_aside(&app);
+            }
             for place in &left {
                 // Only a folder named the way Omoio names one it unpacks
                 // into is ever deleted on the note's word.
