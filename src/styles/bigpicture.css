@@ -929,6 +929,8 @@ body.bp-on .bp {
   letter-spacing: -0.02em;
 }
 .bp-starting-note {
+  max-width: 44em;
+  line-height: 1.5;
   color: var(--mute);
 }
 .bp-starting .bp-chord {

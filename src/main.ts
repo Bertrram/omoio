@@ -28,6 +28,7 @@ import {
   showsSkylanders,
 } from "./api";
 import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "./bigpicture/bigPicture";
+import { watchForHeldUp } from "./components/heldUpSheet";
 import { watchPadBatteries } from "./components/padBattery";
 import { showButtonsAs } from "./components/padNames";
 import { dropFirstStart, noticeStarting, showPlayingNote } from "./components/playingBar";
@@ -372,6 +373,7 @@ onPadNotFound(showPlayingNote);
 // Said over the library, which is what shows once the emulator has gone,
 // until the next game starts.
 onGameRefused(({ message, opengl }) => store.setNotice(said(message), opengl));
+watchForHeldUp();
 onGameStopped((ended) => {
   // The game before this one, stopped to make room for it.
   const { playing } = store.get();

@@ -390,6 +390,20 @@ export function onGameRefused(handler: (refused: Refused) => void): Promise<Unli
   return listen<Refused>("game-refused", (event) => handler(event.payload));
 }
 
+/// A game whose window is long in coming, with its emulator stuck before it.
+/// Nothing is stopped until the player says so, with `stopGame`. Sent again
+/// after as long a wait. The message is worded for the person playing.
+export interface HeldUp {
+  title_id: string;
+  title: string;
+  emulator: string;
+  message: string;
+}
+
+export function onGameHeldUp(handler: (heldUp: HeldUp) => void): Promise<UnlistenFn> {
+  return listen<HeldUp>("game-held-up", ({ payload }) => handler({ ...payload, message: said(payload.message) }));
+}
+
 /// Puts one Wii U game on OpenGL. Its settings can put it back.
 export function useOpenGl(titleId: string): Promise<void> {
   return invoke("use_opengl", { titleId });

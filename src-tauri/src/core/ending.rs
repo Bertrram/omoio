@@ -699,7 +699,7 @@ const DOLPHIN_START_ERRORS: [(&str, &str); 3] = [
 /// returns after them, and Dolphin takes its game window away with no
 /// message and nothing at a level its log keeps. A disc image's plain
 /// header, all Omoio reads as it is imported, can be whole all the same.
-const DOLPHIN_BOOTING: &str = "Booting from disc: ";
+pub const DOLPHIN_BOOTING: &str = "Booting from disc: ";
 const DOLPHIN_STOPPED: &str =
     "Dolphin stopped before the game started. The disc image may be damaged or incomplete. Copy the disc again, then import it.";
 
