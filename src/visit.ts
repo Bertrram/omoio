@@ -384,7 +384,7 @@ function openDuel() {
     close: closeCard,
   });
   const hints = node("p", "visit-hints");
-  hints.append(node("kbd", "visit-cap", named("South")), t("Choose"), node("kbd", "visit-cap", named("East")), "Back");
+  hints.append(node("kbd", "visit-cap", named("South")), t("Choose"), node("kbd", "visit-cap", named("East")), t("Back"));
   inner.append(node("h1", "visit-card-title", title), page.box, hints);
   box.append(inner);
   view.append(box);

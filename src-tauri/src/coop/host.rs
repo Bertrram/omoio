@@ -383,6 +383,12 @@ impl<P: Parts> Host<P> {
 
     fn press_duel(&mut self, press: DuelPress) -> Result<(), String> {
         let game = self.about.duels.filter(|_| self.state.step == Step::Playing).ok_or("Your friend has to be in the game for a duel.")?;
+        // Up to 0.5.2 the friend is told of a race in a vehicle Omoio lends,
+        // and it lends none here any more. Those don't say they keep a session.
+        let older = matches!(&self.stage, Stage::Linked(linked) if !linked.keeps);
+        if older && game == figures::Game::Imaginators && matches!(press, DuelPress::Start(_)) {
+            return Err("You and your friend have different versions of Omoio. Update both, then try again.".into());
+        }
         let words = self.duel.press(game, press)?;
         self.lend_said = None;
         self.say_duel(words);

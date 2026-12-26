@@ -1843,6 +1843,98 @@ test("A player who left can join again, stop asking, or type another code", asyn
   send("coop", NOBODY_THERE);
 });
 
+test("A player who left a friend's game can still host their own, and finds the way back", async () => {
+  answer("coop_seated", () => null);
+  answer("coop_waits", () => null);
+  answer("coop_name", () => "Bertram");
+  answer("pads_connected", () => [PAD]);
+  answer("controller_view", () => controllers());
+  answer("driver_state", () => ({ state: "ready" }));
+  answer("coop_check", () => ({ plays_with: "Player 2 has a PS3 controller." }));
+  answer("coop_restarts", () => false);
+  store.setGames([FOR_TWO]);
+  send("coop", { ...NOBODY_THERE, side: "friend", step: "playing", name: "Mia", title: "Hers", way: "turns" });
+  send("coop", { ...NOBODY_THERE, side: "friend", step: "away", name: "Mia", title: "Hers", way: "turns" });
+  const { kit, show } = bigPictureKit();
+  const around = { menuFace: () => "Tab", start: () => {}, resume: () => {}, restart: () => {} };
+  const page = () => show(friendScreen(kit, around, "home"));
+  check(page().querySelector('[data-key="friend:again"]') !== null, "the way back comes first");
+  friend.host(FOR_TWO);
+  await until(() => friend.hostingNow()?.seat, "the friend's controller");
+  const hosting = page();
+  check(hosting.querySelector('[data-key="friend:invite"]') !== null && !hosting.textContent!.includes("Mia"), "inviting: " + hosting.textContent);
+  await friend.cancel();
+  check(!called.includes("coop_cancel"), "the way back was given up");
+  friend.openJoin();
+  check(page().querySelector('[data-key="friend:again"]') !== null, "the way back is where friends are joined");
+  send("coop", NOBODY_THERE);
+});
+
+test("Cancel stops a friend the host has let in again", async () => {
+  answer("coop_seated", () => null);
+  answer("coop_waits", () => null);
+  answer("coop_cancel", () => null);
+  store.setGames([FOR_TWO]);
+  friend.host(FOR_TWO);
+  const host = { ...NOBODY_THERE, side: "host", name: "Mia", title: FOR_TWO.title, way: "two" };
+  for (const step of ["playing", "away", "asked", "connecting"]) send("coop", { ...host, step });
+  const { kit, show } = bigPictureKit();
+  const around = { menuFace: () => "Tab", start: () => {}, resume: () => {}, restart: () => {} };
+  show(friendScreen(kit, around, "home")).querySelector<HTMLElement>('[data-key="friend:cancel"]')!.click();
+  await until(() => called.includes("coop_cancel"), "the end of it");
+  check(!called.includes("coop_not_now"), "that is the friend's");
+  send("coop", NOBODY_THERE);
+});
+
+test("A restart for a friend makes one code, and none once somebody is in", async () => {
+  let seated: string | null = null;
+  answer("coop_seated", () => seated);
+  answer("coop_waits", () => null);
+  answer("coop_name", () => "Bertram");
+  answer("pads_connected", () => [PAD]);
+  answer("controller_view", () => controllers());
+  answer("driver_state", () => ({ state: "ready" }));
+  answer("coop_check", () => ({ plays_with: "Player 2 has a PS3 controller." }));
+  answer("coop_restarts", () => true);
+  answer("coop_make_room", () => null);
+  answer("coop_code", () => null);
+  const playing = { title_id: FOR_TWO.title_id, title: FOR_TWO.title, console: "ps3" as Console };
+  const codes = () => called.filter((command) => command === "coop_code").length;
+  /// Long enough for a code to be asked for.
+  const looked = () => new Promise((resolve) => setTimeout(resolve, 50));
+  store.setGames([FOR_TWO]);
+  store.setPlaying(playing);
+  friend.host(FOR_TWO);
+  await until(() => friend.hostingNow()?.seat, "the friend's controller");
+
+  seated = FOR_TWO.title_id;
+  check(await friend.makeRoom(), "a place in the next start");
+  send("coop", { ...NOBODY_THERE, side: "host", step: "away", name: "Mia", title: FOR_TWO.title, way: "two" });
+  send("coop", NOBODY_THERE);
+  await looked();
+  check(codes() === 0, "a code for the game that is about to stop");
+  seated = null;
+  store.setPlaying(null);
+  await looked();
+  seated = FOR_TWO.title_id;
+  store.setPlaying(playing);
+  await until(() => codes() === 1, "the code");
+  await looked();
+
+  check(await friend.makeRoom(), "a place once more");
+  seated = null;
+  store.setPlaying(null);
+  await looked();
+  // That start came to nothing. Later Mia is ready before the game is on.
+  send("coop", { ...NOBODY_THERE, side: "host", step: "ready", name: "Mia", title: FOR_TWO.title, way: "two" });
+  seated = FOR_TWO.title_id;
+  store.setPlaying(playing);
+  await looked();
+  check(codes() === 1, "a new code, which ends it for Mia");
+  store.setPlaying(null);
+  send("coop", NOBODY_THERE);
+});
+
 /// The portal menu around the game modes, with `on` in its slots and, with
 /// `friend`, a figure of a friend's own beside them.
 function portal(on: string[], friend = false): string[] {

@@ -120,6 +120,9 @@ pub(super) struct Friend<P> {
     /// The host's Omoio can hold a session at rest.
     keeps: bool,
     away: Option<Away>,
+    /// It was at rest before, so there is a game to come back into, also
+    /// before the host has said again that it is on.
+    rested: bool,
     told_delay: Option<Instant>,
     state: CoopState,
     shown: Option<CoopState>,
@@ -160,6 +163,7 @@ impl<P: Parts> Friend<P> {
             watching: false,
             keeps: false,
             away: None,
+            rested: false,
             told_delay: None,
             state,
             shown: None,
@@ -240,7 +244,7 @@ impl<P: Parts> Friend<P> {
                 let _ = answer.send(done);
             }
             Told::Leave(done) => {
-                if self.keeps && self.watching && self.away.is_none() {
+                if self.can_rest() && self.away.is_none() {
                     self.go(true, true, None);
                 } else {
                     self.over(true, None);
@@ -267,6 +271,11 @@ impl<P: Parts> Friend<P> {
                 self.once_gone(done);
             }
         }
+    }
+
+    /// Whether the player can come back without a new code.
+    fn can_rest(&self) -> bool {
+        self.keeps && (self.watching || self.rested)
     }
 
     fn once_gone(&mut self, done: Sender<()>) {
@@ -456,8 +465,8 @@ impl<P: Parts> Friend<P> {
                 return self.over(true, Some(Problem { text, can }));
             }
             if let Some(down) = self.down.filter(|_| self.welcome) {
-                let rests = self.keeps && self.watching;
-                let left = if rests { WAITS_IN_GAME } else { WAITS }.saturating_sub(now.saturating_duration_since(down));
+                let rests = self.can_rest();
+                let left = if self.keeps && self.watching { WAITS_IN_GAME } else { WAITS }.saturating_sub(now.saturating_duration_since(down));
                 if left.is_zero() && rests {
                     let text = format!("Lost the connection to {name}.");
                     return self.go(false, true, Some(Problem { text, can: Vec::new() }));
@@ -576,6 +585,7 @@ impl<P: Parts> Friend<P> {
         (self.duel, self.told_duel) = (Table::new(Side::Guest), None);
         (self.welcome, self.watching, self.told_delay) = (false, false, None);
         self.away = Some(Away { asks: None });
+        self.rested = true;
         let before = std::mem::take(&mut self.state);
         self.state = CoopState {
             side: before.side,

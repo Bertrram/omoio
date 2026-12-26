@@ -1313,7 +1313,7 @@ function moreRow(): HTMLElement {
     ["system", t("System"), t("Computer and emulators"), "cpu", () => openSettings("system")],
   ];
   if (store.get().joining && (friend.side() !== "host" || !friend.isOn())) {
-    cards.unshift(["join", JOIN, friend.isOn() ? t("Joining a friend") : friend.isAway() && friend.side() === "friend" ? JOIN_AGAIN : t("Type their code"), "user-round", () => openFriend(null)]);
+    cards.unshift(["join", JOIN, friend.isOn() ? t("Joining a friend") : friend.isAway() && friend.session().side === "friend" ? JOIN_AGAIN : t("Type their code"), "user-round", () => openFriend(null)]);
   }
   if (store.get().showsSkylanders) {
     cards.unshift(["skylanders", "Skylanders", t("Levels and time played"), "person-standing", () => open(skylandersScreen(kit, cap))]);
