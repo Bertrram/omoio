@@ -49,6 +49,9 @@ const AUTHOR: &str = "SuperSamus";
 const TO_120: &[u32] = &[60, 120];
 const TO_240: &[u32] = &[60, 120, 144, 240];
 
+/// Discs whose rate has been seen to hold in play: Spyro's Adventure, Europe,
+/// at 60 on 26 December 2026.
+const TRIED: &[&str] = &["SSPP52"];
 const UNTRIED: &str = "This hasn't been tried in the game yet.";
 const CAN_BREAK: &str =
     "Dolphin's makers warn that going above 60 can break a game. If something goes wrong, pick Original and start the game again.";
@@ -226,8 +229,8 @@ pub(super) fn taken_out(text: &str) -> (String, Option<u32>) {
     (ini::remove_section(&plain, NOTES), Some(rate))
 }
 
-fn about(known: &Known, hardcore: bool) -> String {
-    let mut says = vec![UNTRIED, CAN_BREAK];
+fn about(id: &str, known: &Known, hardcore: bool) -> String {
+    let mut says = if TRIED.contains(&id) { vec![CAN_BREAK] } else { vec![UNTRIED, CAN_BREAK] };
     if known.rates == TO_120 {
         says.push(STOPS_AT_120);
     }
@@ -255,7 +258,7 @@ pub fn smooth(app: &AppHandle, title_id: &str, revision: Option<u16>) -> Option<
     let known = known(id, revision)?;
     let now = packs::rate(app, id).ok()?.filter(|rate| known.rates.contains(rate));
     let config = super::install::user_dir(app).ok()?.join("Config");
-    Some(Smooth { now, rates: known.rates.to_vec(), screen: None, about: about(&known, hardcore(&config)) })
+    Some(Smooth { now, rates: known.rates.to_vec(), screen: None, about: about(id, &known, hardcore(&config)) })
 }
 
 /// Runs the game at this rate from its next start, or at its own.
@@ -517,8 +520,9 @@ mod tests {
 
     #[test]
     fn the_row_says_what_is_known() {
-        let says = |id: &str, hardcore| about(&known(id, Some(0)).unwrap(), hardcore);
+        let says = |id: &str, hardcore| about(id, &known(id, Some(0)).unwrap(), hardcore);
         assert_eq!(says("SVXP52", false), format!("{UNTRIED} {CAN_BREAK}"));
+        assert_eq!(says("SSPP52", false), format!("{CAN_BREAK} {STOPS_AT_120}"), "it was tried");
         assert_eq!(says("SK8P52", true), format!("{UNTRIED} {CAN_BREAK} {STOPS_AT_120}"), "it needs no code");
         assert_eq!(says("SSPJGD", true), format!("{UNTRIED} {CAN_BREAK} {STOPS_AT_120} {JAPANS_CUTSCENES} {HARDCORE}"));
     }
