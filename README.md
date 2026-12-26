@@ -62,7 +62,8 @@ Downloaded more than 15,000 times by 25 December 2026, updates included.
 - A Skylanders portal menu that puts figures, traps, vehicles and crystals on
   the portal from your controller, in Spyro's Adventure, Giants, SWAP Force and
   Trap Team on PS3, in SWAP Force, Trap Team, SuperChargers and Imaginators on
-  Wii U and in Spyro's Adventure on Wii.
+  Wii U and in Spyro's Adventure on Wii. The other PS3, Wii U and Wii versions
+  have it too, but nobody has tested it in them yet.
 - An Infinity Base menu for Disney Infinity and a Toy Pad menu for LEGO
   Dimensions, on PS3, with each figure's own picture read from your copy of the
   game.
@@ -246,10 +247,10 @@ better than the others.
 |---|---|---|
 | Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
 | Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
-| SWAP Force | **Wii U.** Played with the portal menu, and as both host and friend, and in duels, on one PC. | PS3: played with the portal menu too. Wii: no menu yet. |
-| Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: no menu yet. |
-| SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet. |
-| Imaginators | **Wii U.** Played with the portal menu, a Sensei and new Creation Crystals, and in duels on one PC. | PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work. |
+| SWAP Force | **Wii U.** Played with the portal menu, and as both host and friend, and in duels, on one PC. | PS3: played with the portal menu too. Wii: has the menu, not tested. |
+| Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: has the menu, not tested. |
+| SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: has the menu, not tested. Wii: a different game, SuperChargers Racing, which has the menu, not tested. |
+| Imaginators | **Wii U.** Played with the portal menu, a Sensei and new Creation Crystals, and in duels on one PC. | PS3: has the menu, not tested. Senseis and Creation Crystals made in an emulator don't work there, so play it with Skylanders from the earlier games. Nobody knows yet whether the story starts without a crystal. |
 
 Omoio also says which version to play when you set it up, in the catalogue and
 on a game's page.
@@ -370,15 +371,19 @@ stay on your computer.
 </details>
 
 <details>
-<summary>Where the menu doesn't work yet</summary>
+<summary>Where the menu isn't tested</summary>
 <br>
 
-In Giants on Wii and Wii U the menu shows Omoio's own drawings, as its pictures
-can't be read there yet. The menu isn't in SuperChargers and Imaginators on PS3 or in SWAP Force, Trap
-Team and SuperChargers on Wii yet, and the other Skylanders games aren't
-supported. In the catalogue, Skylanders games show whether the portal menu works
-in them, and importing one where it doesn't warns you and names the version
-where it does.
+All six games have the menu on PS3, Wii U and Wii, wherever they came out, but
+nobody has played some of them with it: SuperChargers and Imaginators on PS3,
+Spyro's Adventure and Giants on Wii U, and Giants, SWAP Force, Trap Team and
+SuperChargers Racing on Wii. The game's page and the catalogue say so. If you
+have one of them, tell us how it goes. In those versions the menu shows Omoio's
+own drawings, or the pictures it has read from another of your games.
+
+In Trap Team on Wii, a villain you catch shows in the menu once its trap is off
+the portal. The 3DS games and the other Skylanders games aren't supported, and
+importing one warns you and names the version where the menu works.
 
 </details>
 
@@ -843,7 +848,7 @@ date.
 
 **Next**
 
-- The portal menu in the Skylanders versions that don't have it yet
+- Testing the portal menu in the Skylanders versions nobody has tried it in
 - The Disney Infinity and LEGO Dimensions menus on Wii U
 - A signed installer
 - A Mac version, after Linux

@@ -455,15 +455,19 @@ mod tests {
             ps3("BLES01784", "Batman: Arkham Origins", "EU", "go"),
             titled(Console::WiiU, "superchargers", "Skylanders: SuperChargers", vec!["US", "EU"], "go"),
             titled(Console::WiiU, "giants", "Skylanders: Giants", vec!["US", "EU"], "go"),
+            titled(Console::N3ds, "swapforce", "Skylanders SWAP Force", vec!["US", "EU"], "go"),
         ]);
         let find = |console: Console, name: &str| {
             listings.iter().find(|l| l.console == console && l.name == name).unwrap()
         };
         let superchargers = find(Console::Ps3, "Skylanders SuperChargers");
-        assert_eq!(superchargers.portal_menu, Some(false));
+        assert_eq!(superchargers.portal_menu, Some(true));
+        assert!(superchargers.portal_note.as_deref().is_some_and(|note| note.starts_with("Nobody has tested")));
+        let on_3ds = find(Console::N3ds, "Skylanders SWAP Force");
+        assert_eq!(on_3ds.portal_menu, Some(false));
         assert_eq!(
-            superchargers.portal_note.as_deref(),
-            Some("The portal menu doesn't work in this version yet. It works in the Wii U version.")
+            on_3ds.portal_note.as_deref(),
+            Some("The portal menu doesn't work in this version yet. It works in the PS3 and Wii U versions.")
         );
         let trap_team = find(Console::Ps3, "Skylanders Trap Team");
         assert_eq!((trap_team.portal_menu, trap_team.portal_note.as_deref()), (Some(true), None));

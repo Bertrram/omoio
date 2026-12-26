@@ -206,9 +206,6 @@ enum Menu {
     /// Offered so players can say how it goes, and the game's page says that
     /// nobody has tested it (`portal_menu_note`).
     Untried,
-    /// Built and not offered, until somebody has the game to try it in.
-    /// Changing the word to `Untried` switches it on.
-    Waiting,
 }
 
 /// Every version of a Skylanders game Omoio runs, with where the menu stands
@@ -221,16 +218,20 @@ const MENUS: [(Console, Game, Menu); 17] = [
     (Console::Ps3, Game::Giants, Menu::Works),
     (Console::Ps3, Game::SwapForce, Menu::Works),
     (Console::Ps3, Game::TrapTeam, Menu::Works),
-    // RPCS3 answers the game as Cemu does, where the menu works in it. Not
-    // known: whether the game gets past its opening films, where it stopped
-    // on a black screen for some (RPCS3 issue 15088, open on 25 December
-    // 2026), and whether a driver and a vehicle go through a Land gate.
-    (Console::Ps3, Game::SuperChargers, Menu::Waiting),
+    // RPCS3 answers the game as Cemu does, where the menu works in it. After
+    // its opening films it stopped on a black screen for some (RPCS3 issue
+    // 15088). One of RPCS3's developers puts that down to a fault with a
+    // processor's TSX, mended in pull request 17702 on 17 November 2025, so
+    // 0.0.44 has it, but no player has said so. Not known: whether a driver
+    // and a vehicle go through a Land gate.
+    (Console::Ps3, Game::SuperChargers, Menu::Untried),
     // The same black screen. The Senseis and Creation Crystals an emulator
     // makes don't work here (`made_figures_note`), so none are offered
-    // (`offers`). Not known: whether the story starts with an older
-    // Skylander and no crystal. If it doesn't, this stays off.
-    (Console::Ps3, Game::Imaginators, Menu::Waiting),
+    // (`offers`). Skylanders from the earlier games do (RPCS3 issue 10713),
+    // and Activision says any of them can finish the game (its Imaginators
+    // Toy FAQ). Not known: whether the story starts with no crystal at all,
+    // which `no_crystal_note` says.
+    (Console::Ps3, Game::Imaginators, Menu::Untried),
     // Sold in Japan only, and nobody has played it with the menu yet (GitHub
     // issue 27, October 2026).
     (Console::WiiU, Game::Spyro, Menu::Untried),
@@ -243,35 +244,31 @@ const MENUS: [(Console, Game, Menu); 17] = [
     (Console::Wii, Game::Spyro, Menu::Works),
     (Console::Wii, Game::Giants, Menu::Untried),
     // Dolphin 2609a lists every top and bottom half and holds sixteen
-    // figures. Not known: whether the game takes a swapper from it.
-    (Console::Wii, Game::SwapForce, Menu::Waiting),
+    // figures. Not known: whether the game takes a swapper from it. It loses
+    // the portal when the console's processor runs at less than half its
+    // speed (Dolphin issue 13282), which Omoio doesn't offer.
+    (Console::Wii, Game::SwapForce, Menu::Untried),
     // Dolphin lists the traps and plays the portal's speaker. Not known:
-    // whether a trap goes on, catches a villain and shows it in the menu.
-    (Console::Wii, Game::TrapTeam, Menu::Waiting),
+    // whether a trap goes on and catches a villain. Dolphin keeps a trap's
+    // file to itself while it is on, so the villain shows once it is off.
+    (Console::Wii, Game::TrapTeam, Menu::Untried),
     // SuperChargers Racing, a game of its own, of races only. Dolphin lists
-    // all twenty vehicles. Not known: anything of how it plays with the menu.
-    // Once it is on, a figure's page on the Skylanders screen can say that
-    // Nintendo's four work on the Wii too (views/skylanders.ts).
-    (Console::Wii, Game::SuperChargers, Menu::Waiting),
+    // all twenty vehicles. The game lost the portal after each race (Dolphin
+    // issue 13282), which Dolphin's pull request 13172 mended on 5 November
+    // 2024, before the release Omoio installs. Not known: anything of how it
+    // plays with the menu.
+    (Console::Wii, Game::SuperChargers, Menu::Untried),
 ];
-
-/// Offers the menu in every version in a debug build, to try one that is
-/// still waiting.
-const EVERYWHERE: &str = "OMOIO_PORTAL_EVERYWHERE";
 
 fn menu(console: Console, title: &str) -> Option<Menu> {
     let game = game_from_title(title).filter(|_| is_skylanders(title))?;
-    let &(.., menu) = MENUS.iter().find(|&&(on, of, _)| (on, of) == (console, game))?;
-    if menu == Menu::Waiting && cfg!(debug_assertions) && std::env::var_os(EVERYWHERE).is_some() {
-        return Some(Menu::Untried);
-    }
-    Some(menu)
+    MENUS.iter().find(|&&(on, of, _)| (on, of) == (console, game)).map(|&(.., menu)| menu)
 }
 
 /// Whether the portal menu is offered in this game on this console, played
 /// or untried (`MENUS`).
 pub fn has_portal_menu(console: Console, title: &str) -> bool {
-    matches!(menu(console, title), Some(Menu::Works | Menu::Untried))
+    menu(console, title).is_some()
 }
 
 /// Whether the menu is offered in a version nobody has played with it yet.
@@ -299,15 +296,15 @@ pub fn offers_portal_menu(features: Features, console: Console, title: &str) -> 
 }
 
 /// For a Skylanders game the portal menu doesn't work in on this console,
-/// the consoles whose version of it has the menu, which may be none. `None`
-/// for a game the menu works in, and for one that isn't Skylanders, which
-/// has no portal. Asked of `has_portal_menu` console by console, so that
-/// stays the one place that says where the menu works.
+/// such as the 3DS, the consoles whose version of it the menu was played in,
+/// which may be none. `None` for a game the menu is offered in, and for one
+/// that isn't Skylanders, which has no portal. A version nobody has tried
+/// isn't named, since the line says the menu works there.
 pub fn portal_menu_elsewhere(console: Console, title: &str) -> Option<Vec<Console>> {
     if !is_skylanders(title) || has_portal_menu(console, title) {
         return None;
     }
-    Some(Console::ALL.into_iter().filter(|&other| has_portal_menu(other, title)).collect())
+    Some(Console::ALL.into_iter().filter(|&other| menu(other, title) == Some(Menu::Works)).collect())
 }
 
 /// "the Wii U version", "the PS3 and Wii U versions".
@@ -327,6 +324,13 @@ pub fn one_player_note(console: Console, title: &str) -> Option<&'static str> {
         .then_some("Only player 1 can play it on the Wii U for now. Two can play the PS3 version.")
 }
 
+/// What Imaginators' page on the PS3 says beside `made_figures_note`: which
+/// Skylanders to play it with, and what nobody has seen.
+fn no_crystal_note(console: Console, title: &str) -> Option<&'static str> {
+    (console == Console::Ps3 && is_skylanders(title) && game_from_title(title) == Some(Game::Imaginators))
+        .then_some("Play it with Skylanders from the earlier games. Nobody knows yet whether the story starts without a Creation Crystal.")
+}
+
 /// The line a Skylanders game's page shows when the portal menu doesn't
 /// work in it: "The portal menu doesn't work in this version yet. It works
 /// in the Wii U version." `None` when the menu works, or there is no portal,
@@ -334,8 +338,8 @@ pub fn one_player_note(console: Console, title: &str) -> Option<&'static str> {
 pub fn portal_menu_note(console: Console, title: &str) -> Option<String> {
     if menu_untried(console, title) {
         let untried = "Nobody has tested the portal menu in this version yet. Tell us how it goes.";
-        return Some(match one_player_note(console, title) {
-            Some(alone) => format!("{untried} {alone}"),
+        return Some(match one_player_note(console, title).or_else(|| no_crystal_note(console, title)) {
+            Some(more) => format!("{untried} {more}"),
             None => untried.to_string(),
         });
     }
@@ -1361,28 +1365,28 @@ mod tests {
         assert!(has_portal_menu(Console::WiiU, "Skylanders Spyro's Adventure"), "untested, sold in Japan only");
 
         assert!(has_portal_menu(Console::WiiU, "Skylanders: Giants"), "untested");
+        assert!(has_portal_menu(Console::Wii, "Skylanders SuperChargers Racing"), "untested");
+        assert!(!has_portal_menu(Console::N3ds, "Skylanders Giants"), "no portal in Azahar");
         assert!(!has_portal_menu(Console::GameCube, "Skylanders Spyro's Adventure"), "no such release");
         assert!(!has_portal_menu(Console::Ps3, "Giants: Citizen Kabuto"), "not a Skylanders game");
     }
 
     #[test]
-    fn every_version_is_in_the_table_once_and_the_untried_five_wait() {
+    fn every_version_is_in_the_table_once_and_offered() {
         let mut seen = std::collections::HashSet::new();
         assert!(MENUS.iter().all(|&(console, game, _)| seen.insert((console.short(), game.name()))));
-        let waiting: Vec<_> =
-            MENUS.iter().filter(|&&(.., menu)| menu == Menu::Waiting).map(|&(console, game, _)| (console, game)).collect();
-        assert_eq!(
-            waiting,
-            [
-                (Console::Ps3, Game::SuperChargers),
-                (Console::Ps3, Game::Imaginators),
-                (Console::Wii, Game::SwapForce),
-                (Console::Wii, Game::TrapTeam),
-                (Console::Wii, Game::SuperChargers),
-            ]
-        );
-        for (console, game) in waiting {
-            assert!(!has_portal_menu(console, game.name()), "{console:?} {game:?}");
+        for (console, game, menu) in MENUS {
+            assert!(has_portal_menu(console, game.name()), "{console:?} {game:?}");
+            assert_eq!(menu_untried(console, game.name()), menu == Menu::Untried, "{console:?} {game:?}");
+        }
+        for (console, game) in [
+            (Console::Ps3, Game::SuperChargers),
+            (Console::Ps3, Game::Imaginators),
+            (Console::Wii, Game::SwapForce),
+            (Console::Wii, Game::TrapTeam),
+            (Console::Wii, Game::SuperChargers),
+        ] {
+            assert!(menu_untried(console, game.name()), "nobody has played {console:?} {game:?} with the menu");
         }
     }
 
@@ -1432,16 +1436,6 @@ mod tests {
     }
 
     #[test]
-    fn the_other_skylanders_games_have_no_portal_menu_yet() {
-        assert!(has_portal_menu(Console::Wii, "Skylanders Giants"));
-        assert!(!has_portal_menu(Console::Wii, "Skylanders SWAP Force"));
-        assert!(!has_portal_menu(Console::Ps3, "Skylanders SuperChargers"));
-        assert!(!has_portal_menu(Console::Ps3, "Skylanders: SuperChargers"));
-        assert!(!has_portal_menu(Console::Ps3, "Skylanders Imaginators"));
-        assert!(!has_portal_menu(Console::Ps3, "Skylanders: Imaginators"));
-    }
-
-    #[test]
     fn titles_are_read_whatever_their_case() {
         assert!(has_portal_menu(Console::WiiU, "SKYLANDERS SWAP FORCE"));
         assert!(has_portal_menu(Console::WiiU, "Skylanders Trap Team™"));
@@ -1456,21 +1450,19 @@ mod tests {
         assert!(offers_portal_menu(portal, Console::Ps3, "Skylanders Giants"));
         assert!(offers_portal_menu(portal, Console::WiiU, "Skylanders SWAP Force"));
         assert!(!offers_portal_menu(none, Console::Ps3, "Skylanders Giants"));
-        assert!(!offers_portal_menu(portal, Console::Ps3, "Skylanders SuperChargers"));
+        assert!(!offers_portal_menu(portal, Console::N3ds, "Skylanders SuperChargers"));
         assert!(!offers_portal_menu(portal, Console::WiiU, "Mario Kart 8"));
     }
 
     #[test]
-    fn a_game_without_the_menu_names_every_version_that_has_it() {
+    fn a_game_without_the_menu_names_every_version_it_was_played_in() {
         use Console::*;
         let elsewhere = |console, title| portal_menu_elsewhere(console, title);
-        assert_eq!(elsewhere(Ps3, "Skylanders SuperChargers™"), Some(vec![WiiU]));
-        assert_eq!(elsewhere(Ps3, "Skylanders Imaginators"), Some(vec![WiiU]));
+        assert_eq!(elsewhere(N3ds, "Skylanders SuperChargers™"), Some(vec![WiiU]));
+        assert_eq!(elsewhere(N3ds, "Skylanders Giants"), Some(vec![Ps3]), "nobody has tried the others");
+        assert_eq!(elsewhere(N3ds, "Skylanders SWAP Force"), Some(vec![Ps3, WiiU]));
         assert_eq!(elsewhere(Wii, "Skylanders Giants"), None);
         assert_eq!(elsewhere(WiiU, "Skylanders Giants"), None);
-        assert_eq!(elsewhere(Wii, "Skylanders SWAP Force"), Some(vec![Ps3, WiiU]));
-        assert_eq!(elsewhere(Wii, "Skylanders Trap Team"), Some(vec![Ps3, WiiU]));
-        assert_eq!(elsewhere(Wii, "Skylanders SuperChargers Racing"), Some(vec![WiiU]));
         assert_eq!(elsewhere(Ps3, "Skylanders Battlecast"), Some(vec![]), "a game Omoio can't tell");
 
         // Where the menu works, or there is no portal, there is nothing to say.
@@ -1537,11 +1529,11 @@ mod tests {
     #[test]
     fn the_game_page_says_where_the_menu_works() {
         assert_eq!(
-            portal_menu_note(Console::Ps3, "Skylanders SuperChargers").as_deref(),
+            portal_menu_note(Console::N3ds, "Skylanders SuperChargers").as_deref(),
             Some("The portal menu doesn't work in this version yet. It works in the Wii U version.")
         );
         assert_eq!(
-            portal_menu_note(Console::Wii, "Skylanders SWAP Force").as_deref(),
+            portal_menu_note(Console::N3ds, "Skylanders SWAP Force").as_deref(),
             Some("The portal menu doesn't work in this version yet. It works in the PS3 and Wii U versions.")
         );
         assert_eq!(
@@ -1559,6 +1551,10 @@ mod tests {
         for (console, title) in [
             (Console::WiiU, "Skylanders Spyro's Adventure"),
             (Console::Wii, "Skylanders Giants"),
+            (Console::Wii, "Skylanders SWAP Force"),
+            (Console::Wii, "Skylanders Trap Team"),
+            (Console::Wii, "Skylanders SuperChargers Racing"),
+            (Console::Ps3, "Skylanders SuperChargers"),
         ] {
             assert_eq!(
                 portal_menu_note(console, title).as_deref(),
@@ -1566,6 +1562,14 @@ mod tests {
                 "{console:?} {title}"
             );
         }
+        assert_eq!(
+            portal_menu_note(Console::Ps3, "Skylanders Imaginators").as_deref(),
+            Some(
+                "Nobody has tested the portal menu in this version yet. Tell us how it goes. \
+                 Play it with Skylanders from the earlier games. \
+                 Nobody knows yet whether the story starts without a Creation Crystal."
+            )
+        );
         assert_eq!(portal_menu_note(Console::Wii, "Skylanders Spyro's Adventure"), None);
         assert_eq!(portal_menu_note(Console::WiiU, "Mario Kart 8"), None);
         assert_eq!(
@@ -1578,11 +1582,11 @@ mod tests {
     fn the_menu_key_shows_the_game_pages_line_where_the_menu_isnt_offered() {
         let portal = Features { portal: true, ..Features::default() };
         assert_eq!(
-            menu_note(portal, Console::Wii, "Skylanders SWAP Force").as_deref(),
+            menu_note(portal, Console::N3ds, "Skylanders SWAP Force").as_deref(),
             Some("The portal menu doesn't work in this version yet. It works in the PS3 and Wii U versions.")
         );
         assert_eq!(
-            menu_note(portal, Console::Ps3, "Skylanders SuperChargers").as_deref(),
+            menu_note(portal, Console::N3ds, "Skylanders SuperChargers").as_deref(),
             Some("The portal menu doesn't work in this version yet. It works in the Wii U version.")
         );
         // An emulator that can't fill the portal has no menu to offer either.
@@ -1595,7 +1599,16 @@ mod tests {
         assert_eq!(menu_note(portal, Console::Wii, "Skylanders Spyro's Adventure"), None);
         assert_eq!(menu_note(portal, Console::WiiU, "Skylanders SWAP Force"), None);
         assert_eq!(menu_note(portal, Console::WiiU, "Skylanders Giants"), None);
-        assert_eq!(menu_note(portal, Console::Wii, "Skylanders Giants"), None);
+        for (console, title) in [
+            (Console::Wii, "Skylanders Giants"),
+            (Console::Wii, "Skylanders SWAP Force"),
+            (Console::Wii, "Skylanders Trap Team"),
+            (Console::Wii, "Skylanders SuperChargers Racing"),
+            (Console::Ps3, "Skylanders SuperChargers"),
+            (Console::Ps3, "Skylanders Imaginators"),
+        ] {
+            assert_eq!(menu_note(portal, console, title), None, "{console:?} {title}");
+        }
         assert_eq!(menu_note(portal, Console::WiiU, "Mario Kart 8"), None);
         // A name that doesn't say which game keeps the menu with every figure.
         assert_eq!(menu_note(portal, Console::WiiU, "Skylanders_Trap_Team"), None);

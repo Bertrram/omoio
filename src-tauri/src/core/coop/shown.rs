@@ -168,6 +168,15 @@ mod tests {
         assert_eq!(duels(Console::Ps3, "Skylanders - Swap Force", Way::Two, true), None);
         assert_eq!(duels(Console::Wii, "Skylanders Giants", Way::Two, true), None);
         assert_eq!(duels(Console::WiiU, "Skylanders - SuperChargers", Way::Two, true), None);
+        for (console, title) in [
+            (Console::Ps3, "Skylanders SuperChargers"),
+            (Console::Ps3, "Skylanders Imaginators"),
+            (Console::Wii, "Skylanders SWAP Force"),
+            (Console::Wii, "Skylanders Trap Team"),
+            (Console::Wii, "Skylanders SuperChargers Racing"),
+        ] {
+            assert_eq!(duels(console, title, Way::Two, true), None, "nobody has played {title} there");
+        }
     }
 
     /// By what each game itself has and where its portal menu works.
@@ -176,10 +185,10 @@ mod tests {
         use figures::Game::*;
         let games = [Spyro, Giants, SwapForce, TrapTeam, SuperChargers, Imaginators];
         for (console, there) in [
-            (Console::Ps3, vec![Spyro, Giants, SwapForce]),
+            (Console::Ps3, vec![Spyro, Giants, SwapForce, SuperChargers, Imaginators]),
             // Two can't play Giants there.
             (Console::WiiU, vec![Spyro, SwapForce, SuperChargers, Imaginators]),
-            (Console::Wii, vec![Spyro, Giants]),
+            (Console::Wii, vec![Spyro, Giants, SwapForce, SuperChargers]),
         ] {
             let can: Vec<_> = games.into_iter().filter_map(|game| can_duel(console, game.name(), Way::Two, figures::has_portal_menu(console, game.name()))).collect();
             assert_eq!(can, there, "{console:?}");

@@ -39,14 +39,15 @@
 
 - Spyro's Adventure: Wii. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested.
 - Giants: PS3. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck, see below. Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.
-- SWAP Force: Wii U. Played with the portal menu, and as both host and friend, and in duels, on one PC. PS3: played with the portal menu too. Wii: no menu yet.
-- Trap Team: Wii U. Played with the portal menu and its villains. Player 2 joins with a button first, see below. PS3: has the menu, but the game runs poorly in RPCS3. Wii: no menu yet.
-- SuperChargers: Wii U. Played with the portal menu. Rated Perfect in Cemu. PS3: no menu yet. Wii: a different game, SuperChargers Racing, with no menu yet.
-- Imaginators: Wii U. Played with the portal menu, a Sensei and new Creation Crystals, and in duels on one PC. Imaginators checks for a factory signature, so Omoio switches on Cemu's Signature Patch, a community pack that can be switched off. PS3: no menu yet, and Senseis and Creation Crystals made in an emulator don't work.
+- SWAP Force: Wii U. Played with the portal menu, and as both host and friend, and in duels, on one PC. PS3: played with the portal menu too. Wii: has the menu, not tested.
+- Trap Team: Wii U. Played with the portal menu and its villains. Player 2 joins with a button first, see below. PS3: has the menu, but the game runs poorly in RPCS3. Wii: has the menu, not tested.
+- SuperChargers: Wii U. Played with the portal menu. Rated Perfect in Cemu. PS3: has the menu, not tested. Wii: a different game, SuperChargers Racing, which has the menu, not tested.
+- Imaginators: Wii U. Played with the portal menu, a Sensei and new Creation Crystals, and in duels on one PC. Imaginators checks for a factory signature, so Omoio switches on Cemu's Signature Patch, a community pack that can be switched off. PS3: has the menu, not tested. Senseis and Creation Crystals made in an emulator don't work there, so play it with Skylanders from the earlier games. Nobody knows yet whether the story starts without a crystal.
 
 ## What isn't working, and what to do
 
 - Giants on PS3: some players get stuck after a level or after changing figures. The cause isn't known yet. Close the game and start it again, and if the save won't load, put back an older copy under Saved games.
+- In Trap Team on Wii, a villain you catch shows in Omoio's menu once its trap is off the portal. Not tested.
 - In Trap Team on Wii U, player 2 joins with a button first: when the game shows Join Game, press B on an Xbox controller, or Circle on a PlayStation one, and then put the second figure on. Leave Who has the GamePad on its default there.
 - Giants on Wii U: it closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but one player has seen a white screen since, and the cause isn't found.
 - Wii U games that crash as they start: players reported that Cemu closed. 0.5.1 has a new build of Cemu, and the crash should be gone, but it couldn't be made to happen on the maker's own PC to check. If a Wii U game still crashes, switch to the official Cemu under Emulators in Settings. Saves stay. The portal menu is slower there, Trap Team's portal is silent, Imaginators lacks its Mystery Chests and last two level pieces, and Wii U games can't be played with a friend.
@@ -89,7 +90,7 @@
 
 ## Plan
 
-- Next, without dates: the portal menu in the versions without it, the Disney Infinity and LEGO Dimensions menus on Wii U, a signed installer, Xbox 360 games once the Linux version runs, and PS2, PSP, PS1, Game Boy Advance, PS Vita and DS.
+- Next, without dates: testing the portal menu in the versions nobody has tried it in, the Disney Infinity and LEGO Dimensions menus on Wii U, a signed installer, Xbox 360 games once the Linux version runs, and PS2, PSP, PS1, Game Boy Advance, PS Vita and DS.
 - Not planned: PS4, because its games are locked to Sony's keys.
 
 ## Links
