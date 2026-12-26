@@ -213,6 +213,11 @@ pub fn fresh(data: &Path) -> io::Result<PathBuf> {
     Ok(fresh)
 }
 
+/// Deletes a download that never got its place.
+pub fn drop_fresh(data: &Path) {
+    let _ = delete(&data.join(FRESH));
+}
+
 /// Puts the download in `fresh` in the place of the one before it, with
 /// everything of the player's. An error before the new one is in place
 /// leaves the old one there as it was.

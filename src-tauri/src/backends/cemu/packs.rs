@@ -158,33 +158,46 @@ async fn download_into(data: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64
 /// leaves the old ones as they were. What the player put among them comes
 /// along.
 fn put_in_place(zip: &[u8], data: &Path, release: &str) -> Result<usize, String> {
+    let placed = unpack_and_swap(zip, data, release);
+    if placed.is_err() {
+        pack_folders::drop_fresh(data);
+    }
+    placed
+}
+
+fn unpack_and_swap(zip: &[u8], data: &Path, release: &str) -> Result<usize, String> {
     const HELD: &str = "Couldn't replace the old graphic packs. Close Cemu and try again.";
-    let fresh = pack_folders::fresh(data).map_err(|e| e.to_string())?;
+    const DAMAGED: &str = "The graphic packs download is damaged. Try again.";
+    let not_written = |why: std::io::Error| crate::backends::not_written("The graphic packs", &why);
+    let fresh = pack_folders::fresh(data).map_err(not_written)?;
     // Where versions up to 0.5.1 unpacked, and Cemu would read it.
     let _ = std::fs::remove_dir_all(downloaded(data).with_extension("new"));
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip))
-        .map_err(|_| "The graphic packs download is damaged. Try again.".to_string())?;
+        .map_err(|_| DAMAGED.to_string())?;
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let mut entry = archive.by_index(i).map_err(|_| DAMAGED.to_string())?;
         // enclosed_name already refuses anything that climbs out of the folder.
         let Some(name) = entry.enclosed_name() else {
             continue;
         };
         let target = fresh.join(name);
         if entry.is_dir() {
-            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&target).map_err(not_written)?;
             continue;
         }
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(not_written)?;
         }
-        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        let mut out = std::fs::File::create(&target).map_err(not_written)?;
+        std::io::copy(&mut entry, &mut out).map_err(not_written)?;
     }
     // Nobody reads the packs while they change places.
     let mut read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     *read = None;
     pack_folders::swap(data, release).map_err(|why| {
+        if why.kind() == std::io::ErrorKind::StorageFull {
+            return not_written(why);
+        }
         crate::omoio_log::line(&format!("Packs: couldn't put the new ones in place: {why}"));
         if why.kind() == std::io::ErrorKind::CrossesDevices { added_packs::ON_ANOTHER_DRIVE } else { HELD }.to_string()
     })?;
@@ -2610,6 +2623,29 @@ $shadows = 2
         println!("{} packs, {} not read: {:?}", found.len(), unread.len(), unread);
         println!("{kinds:?}");
         assert!(found.len() > 300);
+    }
+
+    #[test]
+    fn packs_that_cant_be_unpacked_leave_nothing_behind_and_say_so_plainly() {
+        let data = std::env::temp_dir().join(format!("omoio-packs-stopped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let zipped = |names: &[&str]| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for name in names {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(FPS.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        put_in_place(&zipped(&["Game/FPS/rules.txt"]), &data, "v1").unwrap();
+        // Unpacks its first pack, and then a file stands where a folder goes.
+        let broken = zipped(&["Game/New/rules.txt", "Game/New/rules.txt/rules.txt"]);
+        let said = put_in_place(&broken, &data, "v2").unwrap_err();
+        assert!(said.starts_with("Couldn't write the files."), "{said}");
+        let left: Vec<_> = std::fs::read_dir(&data).unwrap().flatten().map(|entry| entry.file_name()).collect();
+        assert_eq!(left, ["graphicPacks"]);
+        assert!(downloaded(&data).join("Game/FPS/rules.txt").is_file(), "the old ones stay");
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// Downloads the real packs from GitHub into a scratch folder, checked
