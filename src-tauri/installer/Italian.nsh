@@ -1,5 +1,5 @@
-﻿; The words of English.nsh, in the same order. NSIS needs the mark at the start
-; of the file to read the letters English has not got.
+; The words of English.nsh, in the same order. No byte order mark at the start:
+; Tauri puts one in its copy, and NSIS takes a second one for a command.
 LangString addOrReinstall ${LANG_ITALIAN} "Aggiungi o reinstalla componenti"
 LangString alreadyInstalled ${LANG_ITALIAN} "Già installato"
 LangString alreadyInstalledLong ${LANG_ITALIAN} "${PRODUCTNAME} ${VERSION} è già installato. Scegli cosa vuoi fare e fai clic su Avanti."

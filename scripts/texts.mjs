@@ -250,6 +250,12 @@ for (const file of fs.readdirSync(LANGUAGES).filter((name) => /^..\.json$/.test(
   }
 }
 
+// Tauri puts a byte order mark in its copy of each, and NSIS stops at a second one.
+const INSTALLER = path.join(ROOT, "src-tauri/installer");
+for (const file of fs.readdirSync(INSTALLER).filter((name) => name.endsWith(".nsh"))) {
+  if (fs.readFileSync(path.join(INSTALLER, file), "utf8").startsWith("\uFEFF")) problems.push(`${file}: starts with a byte order mark, so the installer can't be built`);
+}
+
 if (!asked) {
   problems.forEach((problem) => console.error(problem));
   console.log(problems.length ? `${problems.length} to put right.` : `${wanted.size} texts, all in order.`);
