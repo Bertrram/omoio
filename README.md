@@ -99,13 +99,15 @@ Downloaded more than 15,000 times by 25 December 2026, updates included.
   have.
 - For Wii U games, Cemu's settings for each game, VSync included, and a choice of
   up to 244 frames a second where a community pack has it, as for all six
-  Skylanders games. Unpacked folders and .wua
-  files work as they are, and disc images are read with your own keys.
+  Skylanders games. SWAP Force, Trap Team and Imaginators held 60 in 4K on our PC.
+  Unpacked folders and .wua files work as they are, and disc images are read with
+  your own keys.
 - For Wii and GameCube games, disc images play where they are, and so do a
   disc's files unpacked into a folder. In a Wii game your pad is a Wii Remote
   with a Nunchuk, and Dolphin's picture is sized for your screen. A game can be
   drawn with textures of your own. The five Skylanders games can be set to run
-  at 60 frames a second or more, which hasn't been tried in the games yet.
+  at 60 frames a second or more. Spyro's Adventure held 60 on our PC, and the
+  others haven't been tried.
 - For 3DS games, decrypted dumps play where they are, with the upper screen
   large and the lower one beside it.
 - A catalogue of PS3, Wii U, Wii and GameCube games that tells you how well
@@ -205,6 +207,8 @@ home networks can't connect to each other, so tell us how it goes.
 
 - **Two players:** your friend is player 2. This works in games with two players
   on one TV.
+- **Your controller:** you keep yours when a friend joins, also when it was set up as
+  player 2's. If player 1 is set to the keyboard, Omoio says how to change that.
 - **Take turns:** you share one controller and pass it with a button. This works
   in one-player games too, and you can always take it back.
 - **A friend who drops out:** Omoio tries to get them back for five minutes. After
@@ -247,7 +251,7 @@ better than the others.
 | Game | Play this one | The others |
 |---|---|---|
 | Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
-| Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
+| Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. On the European disc Omoio turns on two patches of its own against one cause. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
 | SWAP Force | **Wii U.** Played with the portal menu, and as both host and friend, and in duels, on one PC. | PS3: played with the portal menu too. Wii: has the menu, not tested. |
 | Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: has the menu, not tested. |
 | SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: has the menu, not tested. Wii: a different game, SuperChargers Racing, which has the menu, not tested. |
@@ -791,8 +795,11 @@ folder** shows. Omoio comes with none.
 Yes, when a community pack for the game has it, and all six Skylanders games have
 one. Download the packs once under Community packs. Then **Frames a second** in the
 game's settings lets you pick 60, 120, 144, 165 or 244. The packs for Spyro's
-Adventure and Giants start at 120. Your screen decides how much of it you see, and
-high rates need a fast PC.
+Adventure and Giants start at 120. Your screen decides how much of it you see.
+
+On our PC, SWAP Force, Trap Team and Imaginators held 60 in 4K. Above that, SWAP
+Force and Imaginators ran at 60 to 115 while playing, at the right speed, so higher
+rates need a very fast PC.
 
 It can change how the game plays. In Imaginators three parts can't be finished
 above the original rate: the wrecking ball in Sky Fortress, target shooting in
@@ -806,9 +813,9 @@ all above 120. The game's settings say what is known for each.
 <summary>Can the Wii's Skylanders games run at 60 frames a second or more?</summary>
 <br>
 
-They can be set to, but nobody has played them that way in Omoio yet. **Frames a
-second** in the game's settings offers 60 and 120 for Spyro's Adventure, Giants and
-Trap Team, and 60, 120, 144 and 240 for SWAP Force and SuperChargers Racing. The
+Yes. Spyro's Adventure held 60 on our PC, at the right speed. At 120 the game ran slow
+there, and the other four haven't been tried yet. **Frames a second** in the game's
+settings offers 60 and 120 for Spyro's Adventure, Giants and Trap Team, and 60, 120, 144 and 240 for SWAP Force and SuperChargers Racing. The
 first three would run too fast above 120. For SWAP Force the choice is there only
 for the two revisions of the disc that have a code. A European disc that runs at 50
 gives 50, 100, 120 and 200 instead.
@@ -866,7 +873,8 @@ date.
 
 - Playing with a friend, which is in beta
 - A Linux version
-- The fault in Giants on PS3 that leaves some players stuck
+- Giants on PS3, where some players get stuck. The European disc has patches against
+  one cause, and the American disc has none yet
 
 **Next**
 
