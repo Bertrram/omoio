@@ -255,5 +255,6 @@ commands.allow = [
     "put_portal_back",
     "ask_about_portal",
     "own_portal_games",
+    "own_portal_left_out",
     "set_own_portal_games",
 ]
