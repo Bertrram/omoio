@@ -187,9 +187,102 @@ pub fn apart() -> Option<usize> {
     Some(APART.load(Ordering::SeqCst)).filter(|&slot| slot != NO_SLOT)
 }
 
+/// Where one axis taken for half a stick rests. gilrs knows a pad's axes by
+/// a list of pads, and guesses for one not on it (`Mapping::default`,
+/// gilrs 0.11.2), so a trigger can be taken for a stick. A trigger rests at
+/// one end, and read as a stick it is pushed all the way for as long as
+/// nobody touches it: an 8BitDo Ultimate 2C had the right stick up at all
+/// times, and each button someone chose came out as a direction (Discord, 25
+/// December 2026).
+#[derive(Debug, Default)]
+struct Rest {
+    /// The value it last moved to, and when.
+    at: Option<(f32, Instant)>,
+    /// Whether it has stayed near the middle, as a stick nobody touches does.
+    middle: bool,
+    /// Whether it rests at an end, and so is no stick.
+    end: bool,
+}
+
+/// Still for this long near the middle, an axis rests there.
+const RESTS_IN_MIDDLE: Duration = Duration::from_millis(300);
+/// Still for this long at an end, it rests there. One that has rested in the
+/// middle needs longer: that is a stick held over, or a trigger someone held
+/// half way. So does one on gilrs' list, which is nearly always the stick it
+/// says.
+const RESTS_AT_END: Duration = Duration::from_secs(2);
+const RESTS_AT_END_FOR_A_STICK: Duration = Duration::from_secs(15);
+/// Nobody holds a stick this still for this long, so it never rested in the
+/// middle after all.
+const NEVER_A_STICK: Duration = Duration::from_secs(60);
+
+impl Rest {
+    /// Learns from where the axis is, `None` before gilrs has heard it move,
+    /// and says how far it counts as pushed: not at all when it rests at an
+    /// end. `mapped` is whether gilrs has the pad on its list.
+    fn look(&mut self, value: Option<f32>, mapped: bool, now: Instant) -> f32 {
+        let Some(value) = value else { return 0.0 };
+        // A stick leaves the middle through values near it. One first heard
+        // near an end was resting there. One first heard all the way over may
+        // be a stick with nothing between its middle and its ends, as on an
+        // arcade stick, so that one is left to time.
+        if self.at.is_none() && (0.8..0.999).contains(&value.abs()) {
+            self.end = true;
+        }
+        let since = match self.at {
+            Some((at, since)) if (at - value).abs() < 0.05 => since,
+            _ => {
+                self.at = Some((value, now));
+                now
+            }
+        };
+        let still = now.saturating_duration_since(since);
+        if value.abs() < 0.25 && still >= RESTS_IN_MIDDLE {
+            self.middle = true;
+            self.end = false;
+        }
+        let long = if self.middle || mapped { RESTS_AT_END_FOR_A_STICK } else { RESTS_AT_END };
+        if value.abs() > 0.9 && still >= long {
+            self.end = true;
+            self.middle &= still < NEVER_A_STICK;
+        }
+        if self.end { 0.0 } else { value }
+    }
+
+    /// Whether this can't be a stick. One that has rested in the middle may
+    /// only be held over, as when someone runs across a level.
+    fn is_no_stick(&self) -> bool {
+        self.end && !self.middle
+    }
+}
+
+/// The sticks of one pad: left and right, across and up.
+type Rests = [Rest; 4];
+
+/// The directions held on the sticks, `values` in the order of `Rests`.
+fn stick_directions(values: [f32; 4]) -> Vec<&'static str> {
+    const DIRECTIONS: [(&str, &str); 4] =
+        [("LS X+", "LS X-"), ("LS Y+", "LS Y-"), ("RS X+", "RS X-"), ("RS Y+", "RS Y-")];
+    let pushed = |(value, (plus, minus)): (f32, (&'static str, &'static str))| match value {
+        v if v > 0.5 => Some(plus),
+        v if v < -0.5 => Some(minus),
+        _ => None,
+    };
+    values.into_iter().zip(DIRECTIONS).filter_map(pushed).collect()
+}
+
+/// What counts as held on a pad gilrs reads. On a pad it has no mapping for
+/// (`mapped`), an axis taken for a stick that rests at an end shows the guess
+/// is wrong, and then every button may be another one: better none than
+/// wrong ones.
+fn trusted(held: Vec<&'static str>, mapped: bool, rests: &Rests) -> Vec<&'static str> {
+    if !mapped && rests.iter().any(Rest::is_no_stick) { Vec::new() } else { held }
+}
+
 /// What a pad gilrs reads has held, by place. Triggers are buttons on some
-/// pads and axes on others, so both are looked at.
-fn sdl_held(pad: &gilrs::Gamepad) -> Vec<&'static str> {
+/// pads and axes on others, so both are looked at. `rests` is what is known
+/// of where its sticks rest, `None` for a pad whose axes are certain.
+fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> Vec<&'static str> {
     use gilrs::{Axis, Button};
     const BUTTONS: [(Button, &str); 17] = [
         (Button::South, "South"),
@@ -220,20 +313,23 @@ fn sdl_held(pad: &gilrs::Gamepad) -> Vec<&'static str> {
             held.push(name);
         }
     }
-    for (axis, plus, minus) in [
-        (Axis::LeftStickX, "LS X+", "LS X-"),
-        (Axis::LeftStickY, "LS Y+", "LS Y-"),
-        (Axis::RightStickX, "RS X+", "RS X-"),
-        (Axis::RightStickY, "RS Y+", "RS Y-"),
-    ] {
-        let value = pad.value(axis);
-        if value > 0.5 {
-            held.push(plus);
-        } else if value < -0.5 {
-            held.push(minus);
-        }
+    let sticks = [Axis::LeftStickX, Axis::LeftStickY, Axis::RightStickX, Axis::RightStickY];
+    let Some(rests) = rests else {
+        held.extend(stick_directions(sticks.map(|axis| pad.value(axis))));
+        return held;
+    };
+    let (now, mapped) = (Instant::now(), is_mapped(pad));
+    let mut values = [0.0; 4];
+    for ((value, axis), rest) in values.iter_mut().zip(sticks).zip(rests.iter_mut()) {
+        *value = rest.look(pad.axis_data(axis).map(|data| data.value()), mapped, now);
     }
-    held
+    held.extend(stick_directions(values));
+    trusted(held, mapped, rests)
+}
+
+/// Whether gilrs has this pad on its list, rather than guessing its buttons.
+fn is_mapped(pad: &gilrs::Gamepad) -> bool {
+    pad.mapping_source() == gilrs::MappingSource::SdlMappings
 }
 
 /// A pad as gilrs last saw it.
@@ -247,6 +343,9 @@ struct Seen {
     /// A pad Omoio reads over HID itself that gilrs doesn't list
     /// (`with_unlisted`).
     hid_only: bool,
+    /// Whether gilrs guesses its buttons, so they may be read as others
+    /// (`Doubt`).
+    guessed: bool,
     held: Vec<&'static str>,
 }
 
@@ -318,6 +417,7 @@ fn with_unlisted(seen: &mut Vec<Seen>, found: &[(u16, u16)], held: impl Fn((u16,
             product: Some(product),
             xbox_like: false,
             hid_only: true,
+            guessed: false,
             held: held((vendor, product), nth),
         });
     }
@@ -438,6 +538,36 @@ pub fn switch_2s(connected: &[Pad]) -> Vec<Pad> {
     let seen = seen().lock().unwrap();
     let is_one = |pad: &&Pad| seen.iter().flatten().any(|s| s.pad.device == pad.device && s.is_switch_2());
     connected.iter().filter(is_one).cloned().collect()
+}
+
+/// 8BitDo's USB vendor id.
+const EIGHT_BIT_DO: u16 = 0x2DC8;
+
+/// A pad plugged in whose buttons Omoio may read as others, for the
+/// Controller screen to say so and how to put that right.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Doubt {
+    pub name: String,
+    /// An 8BitDo pad outside its XInput mode. Cemu and Dolphin can't be told
+    /// of one (backends/cemu/sdl.rs, `KNOWN`), so it is one even when its
+    /// buttons are known.
+    pub eight_bit_do: bool,
+}
+
+/// The pads in doubt among those plugged in.
+pub fn in_doubt() -> Vec<Doubt> {
+    watch();
+    doubts(seen().lock().unwrap().as_deref().unwrap_or_default())
+}
+
+fn doubts(seen: &[Seen]) -> Vec<Doubt> {
+    seen.iter()
+        .filter(|s| !(s.hid_only || s.is_switch_2() || is_virtual_joystick(s.vendor, s.product)))
+        .filter(|s| !answers_through_xinput(s.vendor, s.xbox_like))
+        .map(|s| (s, s.vendor == Some(EIGHT_BIT_DO)))
+        .filter(|(s, eight_bit_do)| s.guessed || *eight_bit_do)
+        .map(|(s, eight_bit_do)| Doubt { name: s.pad.name.clone(), eight_bit_do })
+        .collect()
 }
 
 fn may_seat(pad: &Seen, xinput: bool) -> bool {
@@ -567,7 +697,10 @@ fn describe(
             let listed: Vec<String> = seen
                 .iter()
                 .filter(|s| !s.hid_only)
-                .map(|s| format!("{} ({})", s.pad.name, ids(s.vendor, s.product)))
+                .map(|s| {
+                    let guessed = if s.guessed { ", buttons guessed" } else { "" };
+                    format!("{} ({}{guessed})", s.pad.name, ids(s.vendor, s.product))
+                })
                 .collect();
             format!("gilrs lists [{}]", listed.join(", "))
         }
@@ -587,6 +720,11 @@ fn describe(
         shown.join(", ")
     )
 }
+
+/// Pads the controller list in gilrs 0.11.2 came out too early for, such as
+/// the 8BitDo Ultimate 2C that is 2dc8:310a. gilrs keeps its own line where it
+/// has one (`GilrsBuilder::build` adds its list last).
+const MORE_MAPPINGS: &str = include_str!("more_mappings.txt");
 
 /// Starts the thread that owns gilrs the first time a pad is asked about, and
 /// waits a moment for its first look so that question gets a real answer.
@@ -610,6 +748,7 @@ fn watch() {
             let start = || {
                 gilrs::GilrsBuilder::new()
                     .with_force_feedback(false)
+                    .add_mappings(MORE_MAPPINGS)
                     .build()
                     .map_err(|e| e.to_string())
             };
@@ -619,6 +758,10 @@ fn watch() {
             // Each Sony pad's `Hearing`, by device, kept while gilrs is
             // started again, since the pad is the same.
             let mut hearings: HashMap<String, Hearing> = HashMap::new();
+            // Where each other pad's sticks rest, by device and ids. Kept
+            // once the pad is gone too: gilrs started again hears nothing of
+            // an axis until it moves.
+            let mut rests: HashMap<(String, Option<u16>, Option<u16>), Rests> = HashMap::new();
             let mut logged = String::new();
             let mut looks: u32 = 0;
             loop {
@@ -658,8 +801,20 @@ fn watch() {
                         let device = format!("{name} {at}");
                         *at += 1;
                         let xbox_like = pad.uuid() == [0; 16];
-                        let mut held = sdl_held(&pad);
-                        if (pad.vendor_id(), pad.product_id()) == (Some(NINTENDO), Some(PRO_CONTROLLER)) {
+                        let ids = (pad.vendor_id(), pad.product_id());
+                        // XInput's pads come laid out by Windows, and
+                        // Omoio knows Sony's and the Pro Controller.
+                        let certain = xbox_like
+                            || ids == (Some(NINTENDO), Some(PRO_CONTROLLER))
+                            || crate::sony_pad::reads(ids.0, ids.1).is_some();
+                        let rests = if certain {
+                            None
+                        } else {
+                            Some(rests.entry((device.clone(), ids.0, ids.1)).or_default())
+                        };
+                        let mut held = sdl_held(&pad, rests);
+                        let guessed = !certain && !is_mapped(&pad);
+                        if ids == (Some(NINTENDO), Some(PRO_CONTROLLER)) {
                             if let Some(full) = crate::switch_pro::held(pros) {
                                 held = full;
                             }
@@ -685,6 +840,7 @@ fn watch() {
                             product: pad.product_id(),
                             xbox_like,
                             hid_only: false,
+                            guessed,
                             held,
                         }
                     })
@@ -1096,6 +1252,121 @@ mod tests {
         assert_eq!(decode(0x0020 | 0x0010, 0, 0, [0; 4]), ["Start", "Back"]);
     }
 
+    /// Looks at an axis every 16 ms, as `watch` does, for `ms`.
+    fn stays(rest: &mut Rest, value: f32, clock: &mut Instant, ms: u64) -> f32 {
+        stays_on(rest, value, false, clock, ms)
+    }
+
+    fn stays_on(rest: &mut Rest, value: f32, mapped: bool, clock: &mut Instant, ms: u64) -> f32 {
+        let mut counts = 0.0;
+        for _ in 0..=ms / 16 {
+            *clock += Duration::from_millis(16);
+            counts = rest.look(Some(value), mapped, *clock);
+        }
+        counts
+    }
+
+    #[test]
+    fn a_trigger_taken_for_a_stick_never_counts_as_a_push() {
+        // The 8BitDo in the video: nothing until the trigger is first pulled,
+        // then all the way up for good.
+        let (mut rest, mut clock) = (Rest::default(), Instant::now());
+        assert_eq!(rest.look(None, false, clock), 0.0);
+        for value in [0.97, 0.4, -0.3, -1.0, -0.5, 0.6, 1.0] {
+            assert_eq!(stays(&mut rest, value, &mut clock, 32), 0.0, "at {value}");
+        }
+        assert_eq!(stays(&mut rest, 1.0, &mut clock, 60_000), 0.0);
+        assert!(rest.end);
+        assert!(stick_directions([0.0, 0.0, 0.0, rest.look(Some(1.0), false, clock)]).is_empty());
+    }
+
+    #[test]
+    fn a_trigger_first_heard_part_way_is_known_once_it_rests() {
+        let (mut rest, mut clock) = (Rest::default(), Instant::now());
+        stays(&mut rest, 0.5, &mut clock, 32);
+        assert_eq!(stays(&mut rest, 1.0, &mut clock, 1000), 1.0, "too soon to tell");
+        assert_eq!(stays(&mut rest, 1.0, &mut clock, 1500), 0.0);
+        // Held half way for a moment, it is known again after a while.
+        stays(&mut rest, 0.0, &mut clock, 500);
+        assert_eq!(stays(&mut rest, 1.0, &mut clock, 16_000), 0.0);
+    }
+
+    #[test]
+    fn a_stick_is_heard_however_it_is_pushed() {
+        let (mut rest, mut clock) = (Rest::default(), Instant::now());
+        for value in [0.3, 0.7, 1.0] {
+            assert_eq!(stays(&mut rest, value, &mut clock, 32), value);
+        }
+        assert_eq!(stays(&mut rest, 0.01, &mut clock, 500), 0.01);
+        assert_eq!(stays(&mut rest, -1.0, &mut clock, 10_000), -1.0, "held to scroll a long list");
+        // Taken for resting at the end after all, it is a stick again once let go.
+        assert_eq!(stays(&mut rest, -1.0, &mut clock, 10_000), 0.0);
+        stays(&mut rest, 0.0, &mut clock, 500);
+        assert_eq!(stays(&mut rest, -0.8, &mut clock, 100), -0.8);
+    }
+
+    #[test]
+    fn a_stick_with_only_ends_is_heard_from_its_first_push() {
+        for mapped in [true, false] {
+            let (mut rest, mut clock) = (Rest::default(), Instant::now());
+            assert_eq!(stays_on(&mut rest, -1.0, mapped, &mut clock, 500), -1.0);
+        }
+        // One on the list may be held from the start to scroll.
+        let (mut rest, mut clock) = (Rest::default(), Instant::now());
+        assert_eq!(stays_on(&mut rest, -1.0, true, &mut clock, 10_000), -1.0);
+    }
+
+    #[test]
+    fn running_across_a_level_keeps_a_guessed_pads_buttons() {
+        let (mut rests, mut clock) = (Rests::default(), Instant::now());
+        stays(&mut rests[1], 0.0, &mut clock, 500);
+        stays(&mut rests[1], 1.0, &mut clock, 30_000);
+        assert_eq!(trusted(vec!["Start", "Back"], false, &rests), ["Start", "Back"]);
+        // A trigger once held half way is found out all the same.
+        stays(&mut rests[1], 1.0, &mut clock, 31_000);
+        assert!(trusted(vec!["Start", "Back"], false, &rests).is_empty());
+    }
+
+    #[test]
+    fn a_guess_proven_wrong_holds_nothing() {
+        let mut rests = Rests::default();
+        assert_eq!(trusted(vec!["LS"], false, &rests), ["LS"]);
+        rests[3].end = true;
+        assert!(trusted(vec!["LS"], false, &rests).is_empty());
+        assert_eq!(trusted(vec!["LS"], true, &rests), ["LS"], "its buttons are on the list");
+    }
+
+    #[test]
+    fn the_screen_hears_of_the_pads_in_doubt() {
+        let guessed = |vendor, product| Seen { guessed: true, ..gilrs_listed("HID-compliant game controller", 0, vendor, product) };
+        let doubt = |name: &str, eight_bit_do| Doubt { name: name.to_string(), eight_bit_do };
+        assert_eq!(doubts(&[guessed(0x2DC8, 0x3019)]), [doubt("HID-compliant game controller", true)]);
+        assert_eq!(doubts(&[guessed(0x0079, 0x1234)]), [doubt("HID-compliant game controller", false)]);
+        assert_eq!(doubts(&[gilrs_listed("8BitDo Ultimate 2C", 0, 0x2DC8, 0x310A)]), [doubt("8BitDo Ultimate 2C", true)]);
+        let fine = [
+            gilrs_listed("PowerA Nintendo Switch Controller", 0, 0x20D6, 0xA713),
+            gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6),
+            // In its XInput mode, and in its Switch mode.
+            Seen { xbox_like: true, ..guessed(0x2DC8, 0x310A) },
+            gilrs_listed("Nintendo Switch Pro Controller", 0, NINTENDO, PRO_CONTROLLER),
+            guessed(VJOY, VJOY_PRODUCTS[0]),
+            guessed(NINTENDO, 0x2069),
+        ];
+        assert!(doubts(&fine).is_empty());
+    }
+
+    #[test]
+    fn the_added_mappings_are_whole_and_for_windows() {
+        let lines: Vec<&str> = MORE_MAPPINGS.lines().filter(|line| !line.starts_with('#') && !line.is_empty()).collect();
+        for line in &lines {
+            let id = line.split(',').next().unwrap();
+            assert!(id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()), "{line}");
+            assert!(line.ends_with("platform:Windows,"), "{line}");
+        }
+        // The id gilrs makes for 2dc8:310a (`Gamepad::new`, gilrs-core 0.6.8).
+        assert!(lines.iter().any(|line| line.starts_with("03000000c82d00000a31000000000000,8BitDo Ultimate 2C,")));
+    }
+
     #[test]
     fn steam_is_known_by_its_own_program() {
         let running = |names: &[&str]| names.iter().map(|name| (1, name.to_string())).collect::<Vec<_>>();
@@ -1301,6 +1572,7 @@ mod tests {
             product: Some(product),
             xbox_like: false,
             hid_only: false,
+            guessed: false,
             held: Vec::new(),
         }
     }
