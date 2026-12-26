@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>The portal menu's pictures, tested</title>
+  </head>
+  <body>
+    <div id="portal"></div>
+    <script type="module">
+      // Opened first, on a page of its own since the portal menu keeps to
+      // one. When it is right the other tests follow.
+      const said = (err) =>
+        fetch("/results", { method: "POST", body: JSON.stringify([{ name: "A picture that won't load gives way to the drawing", failed: String(err) }]) });
+      import("./pictures.ts").then(() => location.replace("/"), said);
+    </script>
+  </body>
+</html>
