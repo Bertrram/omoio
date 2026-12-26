@@ -77,15 +77,16 @@ Downloaded more than 15,000 times by 25 December 2026, updates included.
   sorted by either.
 - Play with a friend over the internet, in beta, in PS3, Wii U and Wii games. The
   game runs on your PC, and your friend sees and hears it on theirs and plays with
-  their own controller, or keyboard and mouse.
+  their own controller, or keyboard and mouse. You can invite them in the middle of
+  a game, and duel in four of the Skylanders games.
 - Omoio in English, German, Spanish, French, Italian or Danish, chosen in Settings.
 - One game language for PS3, Wii U, Wii and GameCube. Games start in it when
   they have it. 3DS games keep the language set in Azahar.
 - When a game ends unexpectedly, Logs in Settings says so, with what
   the emulator and Windows reported.
 - Community packs: RPCS3's patches for PS3 games and Cemu's graphic packs for
-  Wii U games, like 60 fps for Skylanders SWAP Force, downloaded with one
-  press. Wii and GameCube games get the patches and cheat codes that come with
+  Wii U games, downloaded with one press, and packs and mods of your own for Wii U
+  games. Wii and GameCube games get the patches and cheat codes that come with
   Dolphin, ready to switch on, and the graphics mods Dolphin comes with too. For
   Skylanders: Spyro's Adventure and Giants that's Bloom Removal, Bloom Blurred
   and Native Resolution Bloom.
@@ -95,11 +96,14 @@ Downloaded more than 15,000 times by 25 December 2026, updates included.
 - For PS3 games, official updates and RPCS3's settings for each game. Saves are
   backed up before every update. Homebrew installs from a .pkg you already
   have.
-- For Wii U games, Cemu's settings for each game, VSync included. Unpacked folders and .wua
+- For Wii U games, Cemu's settings for each game, VSync included, and a choice of
+  up to 244 frames a second where a community pack has it, as for all six
+  Skylanders games. Unpacked folders and .wua
   files work as they are, and disc images are read with your own keys.
 - For Wii and GameCube games, disc images play where they are, and so do a
   disc's files unpacked into a folder. In a Wii game your pad is a Wii Remote
-  with a Nunchuk, and Dolphin's picture is sized for your screen.
+  with a Nunchuk, and Dolphin's picture is sized for your screen. A game can be
+  drawn with textures of your own.
 - For 3DS games, decrypted dumps play where they are, with the upper screen
   large and the lower one beside it.
 - A catalogue of PS3, Wii U, Wii and GameCube games that tells you how well
@@ -185,6 +189,10 @@ controller, or keyboard and mouse. It works in PS3, Wii U and Wii games, and onl
 2. Your friend chooses **Join a friend** in their Omoio and types it.
 3. You say yes, and start the game.
 
+Already playing? Press **Invite a player** in Omoio's window. A PS3 game goes on
+while your friend gets in. Other games may have to restart first, so save before
+you say yes.
+
 There are no accounts. You both need Omoio 0.5.0 or newer. This is new. We've
 played it with two copies of Omoio on one PC, not between two homes, and some
 home networks can't connect to each other, so tell us how it goes.
@@ -197,11 +205,14 @@ home networks can't connect to each other, so tell us how it goes.
   on one TV.
 - **Take turns:** you share one controller and pass it with a button. This works
   in one-player games too, and you can always take it back.
+- **A friend who drops out:** Omoio tries to get them back for five minutes. After
+  that, or if they left, they press **Join again** and you let them in, without a
+  new code, while the game runs and within an hour. For this you both need 0.6.0 or newer.
 
 In a Skylanders game on PS3 or Wii, you put on the figures for both of you. In
 the Wii U games, as two players, your friend can also put their own Skylanders on
 your portal, and what they earn goes home with them. This has been tried in SWAP
-Force.
+Force and Imaginators.
 
 You can also duel: best of three, with fully upgraded Skylanders that Omoio
 lends you both. You fight in Spyro's Adventure on Wii, Giants on PS3 and SWAP
@@ -440,11 +451,21 @@ or help you find them.
 PS3 through RPCS3, Wii U through Cemu, Wii and GameCube through Dolphin, and
 3DS through Azahar.
 Emulators in Settings lists what comes next: PS2, PSP, PS1, Game Boy Advance,
-PS Vita and DS. Each one is added once its download and its licence have been
-checked. Xbox 360 is on the plan too, after the Linux version. PS4 isn't among them: its emulator runs only games that are already
-decrypted, and a PS4 game you bought is locked to Sony's keys.
+PS Vita and DS, and Xbox 360 once the Linux version runs. Each one is added once
+its download and its licence have been checked. PS4 isn't among them: its emulator
+runs only games that are already decrypted, and a PS4 game you bought is locked to
+Sony's keys.
 
 ![Emulators in Settings, with RPCS3, Dolphin and Cemu installed](design/screenshots/emulators.png)
+
+</details>
+
+<details>
+<summary>Does Omoio run the PC version of Skylanders?</summary>
+<br>
+
+No. Omoio plays the console versions of Skylanders, for PS3, Wii U and Wii, not the
+PC version.
 
 </details>
 
@@ -638,8 +659,8 @@ minutes. A long code, sent in a private chat, doesn't use it. The
 <summary>Can I use my own Portal of Power?</summary>
 <br>
 
-Omoio can get one for PlayStation, Wii or Wii U ready, but nobody has tried it
-with a real portal yet. An Xbox portal won't work. Plug it in and Omoio asks
+Omoio can get one for PlayStation, Wii or Wii U ready. Players have written that
+theirs works in Omoio, but we haven't tested it with one ourselves. An Xbox portal won't work. Plug it in and Omoio asks
 whether to get it ready. Press **Get it ready** and say yes to Windows, then
 **Play them on it** to use it in all your Skylanders games. **Portal** in a
 game's settings changes just that one. The portal menu doesn't work while your
@@ -706,8 +727,11 @@ most of its shortcuts, lays the two screens out for a wide display and sizes the
 picture, unless you've chosen those yourself, and pauses the game while Big
 Picture is over it. Everything else stays at the emulator's defaults, and for PS3
 and Wii U games you can change any setting for each game. A Wii or GameCube game
-has its own resolution, VSync, shader compilation, anti-aliasing, manual texture
-sampling, graphics backend and CPU speed.
+has its own resolution, VSync, shader compilation, anti-aliasing, anisotropic
+filtering, manual texture sampling, textures of your own, graphics backend and CPU
+speed. When you pick more frames a second for a Wii U game than your screen shows,
+Omoio turns Cemu's VSync off for that game if it would hold the game back, unless
+you have chosen VSync there yourself.
 
 </details>
 
@@ -734,6 +758,41 @@ in it, and each is switched on for that game alone. Omoio turns on Dolphin's
 graphics mods for the game while one of them is on. In Skylanders: Spyro's
 Adventure and Giants that's Bloom Removal, Bloom Blurred and Native Resolution
 Bloom.
+
+</details>
+
+<details>
+<summary>Can I add my own mods?</summary>
+<br>
+
+Yes, to a Wii U game, as a Cemu graphic pack: a folder with a file called rules.txt
+in it, or a .zip or .7z of one. Drop it onto Omoio, or open the game's Community
+packs and choose **Add a pack of your own**. It stays off until you turn it on, you
+can remove it again, and it stays when you check for new packs. Omoio looks for
+programs in it and checks that it is for the game, but can't tell what it does, so
+only add one you trust. A mod can still make a game crash.
+
+A Wii or GameCube game can be drawn with textures of your own. Turn on **Your own
+textures** in the game's settings, and put the files in the folder that **Open
+folder** shows. Omoio comes with none.
+
+</details>
+
+<details>
+<summary>Can a Wii U game run at 60 frames a second or more?</summary>
+<br>
+
+Yes, when a community pack for the game has it, and all six Skylanders games have
+one. Download the packs once under Community packs. Then **Frames a second** in the
+game's settings lets you pick 60, 120, 144, 165 or 244. The packs for Spyro's
+Adventure and Giants start at 120. Your screen decides how much of it you see, and
+high rates need a fast PC.
+
+It can change how the game plays. In Imaginators three parts can't be finished
+above the original rate: the wrecking ball in Sky Fortress, target shooting in
+Golden Arcade and the water cannon near the end of Enchanted Elven Forest. Pick
+Original for those and start the game again. SWAP Force can have faults, most of
+all above 120. The game's settings say what is known for each.
 
 </details>
 

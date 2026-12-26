@@ -3610,6 +3610,11 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   object-fit: contain;
   filter: drop-shadow(0 1px 4px rgb(var(--shadow) / 0.5));
 }
+.emu-badge .ico {
+  width: 50%;
+  height: 50%;
+  color: var(--mute);
+}
 /* An installed emulator, at the top of the card with what it has to set. */
 .emu-head {
   display: flex;
