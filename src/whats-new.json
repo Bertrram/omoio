@@ -1,15 +1,12 @@
 {
   "version": "0.5.1",
   "lines": [
-    "More than 100 fixes, many of them for things you reported.",
-    "New figures in PS3 Skylanders games go on the portal the first time, and a new swapper gets both halves.",
-    "Changing figures quickly no longer puts one figure's progress in another's file.",
-    "The home button opens the portal menu more reliably, and a controller on its own plays as player 1.",
-    "A crash that closed Cemu as a Wii U game started should be gone.",
-    "Lines across the cutscenes of Spyro's Adventure, Giants and Trap Team on the Wii should be gone on NVIDIA and Intel graphics cards with more than 3 GB of memory.",
-    "Leave a game mode from its own page and pause it or end it, or play normally for a while and go back to it.",
-    "Shutting down Windows during a game keeps your play time and a copy of your saves.",
-    "A deleted figure leaves a copy in your figures folder, under Backups.",
-    "A disc image made to do harm could write files outside Omoio's folder when figure pictures were read from it. That is fixed."
+    "Spyro's Adventure, Giants and Trap Team on the Wii no longer start with a setting that could make them very slow. If you see lines across the cutscenes, turn on Manual texture sampling in the game's settings.",
+    "A game mode starts for two when Omoio sees two of you playing, and one you have started for one player can be made for two.",
+    "When a Skylander comes off because a game mode is for one player, Omoio says so.",
+    "A friend with no figures of their own now reads who puts one on for them.",
+    "On some versions of Windows a friend couldn't see the host's game. That should work now.",
+    "A controller Omoio doesn't know should no longer have a direction held down all the time, and the Controllers page says what you can try.",
+    "When Dolphin can't start a Wii or GameCube game, Omoio tells you why."
   ]
 }
