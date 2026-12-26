@@ -228,7 +228,7 @@ function driverBody(): HTMLElement[] {
 function seatBody(): HTMLElement[] {
   const plan = s.hostingNow()!;
   if (plan.refused) {
-    return [line(plan.refused, "fr-said"), actions(button(t("Look again"), s.lookAgain, "solid"), link("Back", () => void s.changeWay()))];
+    return [line(plan.refused, "fr-said"), actions(button(t("Look again"), s.lookAgain, "solid"), link(t("Back"), () => void s.changeWay()))];
   }
   if (plan.driver && plan.driver.state !== "ready") return driverBody();
   if (!plan.seat) return [working(t("Looking at the controllers"))];
@@ -236,7 +236,7 @@ function seatBody(): HTMLElement[] {
     line(plan.seat.plays_with),
     ...(plan.way === "two" && s.hasSecondPad() ? [line(w.SECOND_PAD)] : []),
     ...(plan.driver ? [line(w.DRIVER.heard)] : []),
-    ...(s.isAway() ? awayBody() : []),
+    ...(s.friendIsAway() ? awayBody() : []),
     ...saidLine(),
     actions(button(w.INVITE, () => s.invite(), "solid", "user-round")),
   ];
@@ -399,7 +399,7 @@ const HOST_AT: Record<s.HostStep, number> = { way: 0, seat: 1, invite: 2, "let-i
 
 function hostSteps(game: Game): HTMLElement[] {
   const plan = s.hostingNow();
-  const now = s.session();
+  const now = s.sessionOf("host");
   const way = now.way ?? plan?.way ?? null;
   const step = s.hostStep();
   const list: Step[] = [
@@ -450,7 +450,7 @@ function codeBody(): HTMLElement[] {
 const FRIEND_AT: Record<s.FriendStep, number> = { away: 3, code: 0, joining: 0, waiting: 1, connecting: 1, ready: 2, playing: 3, after: 3 };
 
 function friendSteps(): HTMLElement[] {
-  const now = s.session();
+  const now = s.sessionOf("friend");
   const step = s.friendStep();
   if (step === "after") {
     const done = node("div", "fr-after");
@@ -572,8 +572,8 @@ function drawSide(game: Game | undefined, title: string | undefined, words: stri
 
 function draw(): void {
   if (!shown) return;
-  const now = s.session();
   const joining = s.side() === "friend";
+  const now = s.sessionOf(joining ? "friend" : "host");
   const plan = s.hostingNow();
   const games = store.get().games ?? [];
   // On the friend's PC it is their own picture of the same game, if they have

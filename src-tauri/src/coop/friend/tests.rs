@@ -417,6 +417,26 @@ fn a_player_who_left_comes_back_with_one_press_and_the_same_keys() {
     assert!(one.state().step == Step::Playing);
 }
 
+/// Let in again, and the line or the player goes before the host has said that
+/// the game is on.
+#[test]
+fn a_player_let_in_again_can_come_back_from_the_start() {
+    for leaves in [false, true] {
+        let mut one = left();
+        one.tell(Told::Again);
+        one.setup(2);
+        one.hears(welcome());
+        assert!(one.state().step == Step::Ready);
+        if leaves {
+            one.tell(Told::Leave(channel().0));
+        } else {
+            one.tell(Told::Heard(Heard::Down));
+            one.wait(60_000);
+        }
+        assert!(one.state().step == Step::Away && !one.friend.over);
+    }
+}
+
 #[test]
 fn asking_can_be_stopped_and_stops_by_itself() {
     let mut one = left();

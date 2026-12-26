@@ -702,6 +702,10 @@ fn the_host_is_told_once_when_the_friends_pad_has_gone_and_the_session_goes_on()
         let shown = one.fake.0.lock().unwrap().states.len();
         one.tell(Told::PadOut(Some(Out::Gone)));
         assert_eq!(one.fake.0.lock().unwrap().states.len(), shown);
+        // The picture starts well after that, and the pad is still out.
+        one.tell(Told::Sending(Vec::new()));
+        one.tell(Told::PadOut(Some(Out::Gone)));
+        assert_eq!(one.problem().0, text);
         assert!(one.state().step == Step::Playing);
     }
 }
@@ -977,6 +981,24 @@ fn a_duel_goes_on_after_a_lost_line_and_isnt_there_where_it_isnt_offered() {
     one.said();
     one.says(FromFriend::Duel { b: words::Bytes(Box::new([1; 256])) });
     assert!(one.did().is_empty() && one.said().is_empty() && one.state().duel.is_none());
+}
+
+#[test]
+fn an_older_omoio_isnt_offered_a_duel_it_would_describe_another_way() {
+    let start = DuelPress::Start(crate::core::duel_draw::Format::TwoRandom);
+    for (game, keeps, offered) in [
+        (figures::Game::Imaginators, false, false),
+        (figures::Game::Imaginators, true, true),
+        (figures::Game::Giants, false, true),
+    ] {
+        let mut one = Try::playing(Way::Two);
+        one.host.about.duels = Some(game);
+        if keeps {
+            one.says(FromFriend::Keeps {});
+        }
+        assert_eq!(press_duel(&mut one, start).is_ok(), offered, "{game:?}");
+        assert_eq!(one.state().duel.is_some(), offered);
+    }
 }
 
 /// `way` with a friend in the game whose Omoio can hold a session at rest.

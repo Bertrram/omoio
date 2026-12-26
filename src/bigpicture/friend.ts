@@ -155,7 +155,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
     }
     if (plan.driver && plan.driver.state !== "ready") return driver();
     if (!plan.seat) return [working(t("Looking at the controllers"))];
-    const gone = s.isAway() ? [...(s.problem() ? [line(s.problem()!.text, "bp-fr-lead")] : []), line(w.canAsk(s.session()))] : [];
+    const gone = s.friendIsAway() ? [...(s.problem() ? [line(s.problem()!.text, "bp-fr-lead")] : []), line(w.canAsk(s.session()))] : [];
     if (plan.restarts) {
       // Asked before the game goes, since the code comes over it.
       if (s.ownName() === null) {
@@ -413,8 +413,8 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
 
   function draw(): HTMLElement {
     const page = h("div", "bp-screen bp-scroll bp-fr");
-    const now = s.session();
     const joining = s.side() === "friend";
+    const now = s.sessionOf(joining ? "friend" : "host");
     const game = store.get().games?.find((each) => each.title_id === s.hostingNow()?.titleId);
     const head = h("div", "bp-listpage-head");
     const over = joining ? (s.friendStep() === "away" ? (now.title ?? "") : now.title ? w.invitedTo(now) : t("No account needed.")) : (game?.title ?? "");

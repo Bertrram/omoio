@@ -338,12 +338,27 @@ struct Seated {
     /// How the friend's pad gets in once someone is let in, in a game that was
     /// started alone. Until then nobody has a controller lying idle.
     waits_on: Option<WayIn>,
+    /// It couldn't get in, and isn't tried again in this game.
+    never_in: bool,
     said_out: Option<xbox_pad::Out>,
 }
 
 impl Seated {
     fn new(title_id: &str, place: Sitting) -> Seated {
-        Seated { title_id: title_id.to_string(), place, game: Now::NotOn, taken_at: None, plugged: None, waits_on: None, said_out: None }
+        Seated { title_id: title_id.to_string(), place, game: Now::NotOn, taken_at: None, plugged: None, waits_on: None, never_in: false, said_out: None }
+    }
+
+    /// Why the friend's pad isn't in the game, for as long as it isn't.
+    fn out(&self) -> Option<xbox_pad::Out> {
+        if self.never_in {
+            return Some(xbox_pad::Out::Gone);
+        }
+        self.plugged.as_ref().and_then(xbox_pad::XboxPad::out)
+    }
+
+    /// Whether a friend can be let in to the running game to play `way`.
+    fn takes(&self, way: Way) -> bool {
+        self.place.way == way && !self.never_in
     }
 }
 
@@ -382,6 +397,11 @@ impl On {
     fn tell_friend(&self, told: friend::Told) -> Result<(), String> {
         let friend = self.friend.as_ref().ok_or(NONE_ON)?;
         friend.send(told).map_err(|_| NONE_ON.to_string())
+    }
+
+    /// The seat `seating` was made for, unless its game has stopped since.
+    fn seat_of(&mut self, title_id: &str, seating: &Seating) -> Option<&mut Seated> {
+        self.seat.as_mut().filter(|seat| seat.title_id == title_id && Arc::ptr_eq(&seat.place.pad, &seating.friend))
     }
 
     /// Keeps what the game is doing, and passes it on.
@@ -543,7 +563,7 @@ fn has_to_restart(app: &AppHandle, title_id: &str, way: Way) -> Result<bool, Str
     if app.state::<Session>().playing().is_none_or(|running| running.title_id != title_id) {
         return Ok(false);
     }
-    let has_a_place = hold(&app.state::<Coop>().on).seat.as_ref().is_some_and(|seat| seat.place.way == way);
+    let has_a_place = hold(&app.state::<Coop>().on).seat.as_ref().is_some_and(|seat| seat.takes(way));
     let (backend, game) = crate::commands::game_and_emulator(app, title_id)?;
     Ok(!has_a_place && free_place(app, backend, &game, way).is_none())
 }
@@ -602,7 +622,9 @@ fn serve_now(app: &AppHandle, title_id: &str, seating: &Seating, pid: u32) {
     if let Err(why) = connected {
         crate::omoio_log::line(&format!("The friend's pad isn't in the running game: {why}"));
         crate::dsu::stop();
-        let _ = hold(&app.state::<Coop>().on).tell_host(host::Told::PadOut(Some(xbox_pad::Out::Gone)));
+        if let Some(seat) = hold(&app.state::<Coop>().on).seat_of(title_id, seating) {
+            seat.never_in = true;
+        }
     }
 }
 
@@ -610,15 +632,15 @@ fn plug_in_now(app: &AppHandle, title_id: &str, seating: &Seating, slot: usize, 
     let plugged = xbox_pad::XboxPad::for_running(seating, slot, pid);
     let coop = app.state::<Coop>();
     let mut on = hold(&coop.on);
-    let seat = on.seat.as_mut().filter(|seat| seat.title_id == title_id && Arc::ptr_eq(&seat.place.pad, &seating.friend));
+    let seat = on.seat_of(title_id, seating);
     // Without a seat the game has stopped meanwhile. Taking the pad out
     // again waits, so it goes after the lock.
     let left = match (plugged, seat) {
         (Ok(pad), Some(seat)) => seat.plugged.replace(pad),
         (Ok(pad), None) => Some(pad),
         (Err(_), None) => None,
-        (Err(_), Some(_)) => {
-            let _ = on.tell_host(host::Told::PadOut(Some(xbox_pad::Out::Gone)));
+        (Err(_), Some(seat)) => {
+            seat.never_in = true;
             None
         }
     };
@@ -839,13 +861,14 @@ pub fn phase(app: &AppHandle, phase: Phase) {
             put_in_now(app, seat.title_id.clone(), Seating { way, friend: pad, turns }, way_in, pid);
         }
     }
-    let out = seat.plugged.as_ref().and_then(xbox_pad::XboxPad::out);
+    let out = seat.out();
     let before = std::mem::replace(&mut seat.said_out, out);
     let way = seat.place.way;
     if out.is_none() && before.is_none() {
         return;
     }
-    // Said each time, since a friend invited back wasn't there for the first.
+    // Said each time, since a friend invited back wasn't there for the first,
+    // and the picture's own trouble takes its place.
     let session = on.tell_host(host::Told::PadOut(out)).is_ok();
     drop(on);
     // With no session, this is still the host's only controller when the two
@@ -954,6 +977,15 @@ mod tests {
         for step in [Step::Inviting, Step::Asked, Step::Connecting, Step::Playing, Step::Ending] {
             assert!(!sits_in(step, "BLES01234", "BLES01234"));
         }
+    }
+
+    #[test]
+    fn a_pad_that_never_went_in_is_said_until_the_game_starts_again() {
+        let mut seat = Seated::new("BLES01234", Sitting { way: Way::Two, pad: Arc::default(), turns: Arc::default() });
+        assert!(seat.takes(Way::Two) && !seat.takes(Way::Turns) && seat.out().is_none());
+        seat.never_in = true;
+        assert!(!seat.takes(Way::Two), "the next friend needs the game to start again");
+        assert!(seat.out() == Some(xbox_pad::Out::Gone) && seat.out() == Some(xbox_pad::Out::Gone));
     }
 
     #[test]
