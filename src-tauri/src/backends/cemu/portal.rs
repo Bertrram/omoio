@@ -488,15 +488,36 @@ fn deafen(server: &Server) -> Deaf {
 }
 
 /// Whether the Cemu running as `pid` can connect a controller for `player`,
-/// counted from 0, who has none. A build from before it could answers
+/// counted from 0, who has none or one that is `nobodys`. A build from before it could answers
 /// "unknown command" (`HandleController`, the build's SkylanderPortalIPC.cpp,
 /// branch 060-player-two), and one with no server for this game nothing.
-pub fn lacks_a_controller(pid: u32, player: usize) -> bool {
-    answered(pid).is_some_and(|server| is_empty(&server, player))
+pub fn has_place_for(pid: u32, player: usize, nobodys: impl Fn() -> bool) -> bool {
+    answered(pid).is_some_and(|server| can_seat(&server, player, nobodys))
 }
 
-fn is_empty(server: &Server, player: usize) -> bool {
-    server.ask("controller status").is_ok_and(|lines| lines.contains(&format!("player{player} empty")))
+fn can_seat(server: &Server, player: usize, nobodys: impl Fn() -> bool) -> bool {
+    match is_empty(server, player) {
+        Some(empty) => empty || nobodys(),
+        None => false,
+    }
+}
+
+/// `None` for a Cemu that can't say.
+fn is_empty(server: &Server, player: usize) -> Option<bool> {
+    let lines = server.ask("controller status").ok()?;
+    if lines.contains(&format!("player{player} empty")) {
+        return Some(true);
+    }
+    lines.contains(&format!("player{player} connected")).then_some(false)
+}
+
+/// Has Cemu take `player`'s controller away, if they have one.
+pub fn free_place(pid: u32, player: usize) -> Result<(), String> {
+    let server = answered(pid).ok_or("Cemu doesn't answer")?;
+    if is_empty(&server, player) != Some(false) {
+        return Ok(());
+    }
+    server.ask(&format!("controller remove {player}")).map(drop).map_err(|why| format!("Cemu couldn't free the place: {why:?}"))
 }
 
 /// Has Cemu read `controller<player>.xml` and connect it, which the game
@@ -1762,7 +1783,7 @@ mod tests {
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).unwrap();
                 let answer = match line.trim_end() {
-                    "controller status" if connects => "player0 connected\nplayer1 empty\nok\n",
+                    "controller status" if connects => "player0 connected\nplayer1 empty\nplayer2 connected\nok\n",
                     _ => "error unknown command\n",
                 };
                 let _ = (&stream).write_all(answer.as_bytes());
@@ -1772,10 +1793,11 @@ mod tests {
     }
 
     #[test]
-    fn a_friend_comes_in_to_a_running_game_only_where_cemu_says_the_place_is_empty() {
-        assert!(is_empty(&seating_two(true), 1));
-        assert!(!is_empty(&seating_two(true), 0), "the host's own");
-        assert!(!is_empty(&seating_two(false), 1), "a Cemu from before it could");
+    fn a_friend_comes_in_to_a_running_game_only_where_nobody_plays() {
+        assert!(can_seat(&seating_two(true), 1, || false));
+        assert!(!can_seat(&seating_two(true), 2, || false), "someone's own");
+        assert!(can_seat(&seating_two(true), 2, || true), "a controller nobody has plugged in");
+        assert!(!can_seat(&seating_two(false), 1, || true), "a Cemu from before it could");
     }
 
     // One test, since what is asked for is counted for the whole program.

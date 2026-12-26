@@ -417,7 +417,12 @@ impl<P: Parts> Friend<P> {
         }
         if let Some(leaving) = &mut self.leaving {
             let late = now >= *leaving.until.get_or_insert(now + HOME_IN);
-            if late || self.down.is_some() || self.trip.as_ref().is_none_or(Trip::is_home) {
+            let home = self.trip.as_ref().is_none_or(Trip::is_home);
+            if !home && (late || self.down.is_some()) {
+                let why = if late { "the host didn't answer in time" } else { "the line is gone" };
+                crate::omoio_log::line(&format!("Left without the last of this player's own: {why}"));
+            }
+            if late || self.down.is_some() || home {
                 self.leave(true);
             }
             return;
