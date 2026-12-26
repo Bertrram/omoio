@@ -626,6 +626,15 @@ pub fn vulkan_failed(log: &str) -> bool {
     log.contains("Unrecoverable error in Vulkan ")
 }
 
+/// Whether Cemu went down on a pack's own shader for the whole screen
+/// (output.glsl and its like). Those have no number of their own, so the log
+/// gives them as zeros. Cemu 2.6 hands such a shader an OpenGL one under
+/// Vulkan and crashes on it, the official build too (GraphicPack2.cpp,
+/// `GetOuputShader`), so another Cemu is no help.
+fn screen_effect_failed(log: &str) -> bool {
+    log.contains("GLSL parsing failed for 0000000000000000_0000000000000000")
+}
+
 /// One line for the player when a game ended within `EARLY` of starting and
 /// it crashed (`decide`), or the emulator's log says why. Players whose game
 /// closed at once couldn't tell what was wrong (Discord, Koveo, 8 December
@@ -638,6 +647,9 @@ pub fn vulkan_failed(log: &str) -> bool {
 pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -> Option<&'static str> {
     match console {
         Console::WiiU if vulkan_failed(log) => Some(VULKAN_FAILED),
+        Console::WiiU if crashed && screen_effect_failed(log) => Some(
+            "Cemu couldn't use the screen effect in one of the game's community packs. Turn off the pack you turned on last under Community packs, then start the game again.",
+        ),
         Console::WiiU if crashed && other_cemu => Some(
             "Cemu crashed as the game started. If it happens every time, switch to the official Cemu in Settings, under Emulators. Your saves stay. The Logs page has the details.",
         ),
@@ -1113,6 +1125,8 @@ mod tests {
         assert!(early_end(Console::WiiU, "", crashed, true).is_some_and(|line| line.contains("official Cemu")));
         let vulkan = "[20:31:39.880] Unrecoverable error in Vulkan swapchain\n[20:31:39.880] Msg: x";
         assert_eq!(early_end(Console::WiiU, vulkan, true, true), Some(VULKAN_FAILED), "not a reason to change Cemu");
+        let effect = "[19:24:52.027] GLSL parsing failed for 0000000000000000_0000000000000000: \"ERROR: 0:2: 'location'";
+        assert!(early_end(Console::WiiU, effect, true, true).is_some_and(|line| line.contains("community packs")));
         let ps3 = |log: &str| early_end(Console::Ps3, log, false, false);
         assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
         assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")
