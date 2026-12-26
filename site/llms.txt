@@ -2,7 +2,7 @@
 
 > Omoio is a free, open source app for 64-bit Windows: one library for the PS3, Wii U, Wii, GameCube and 3DS games you own. It installs RPCS3, Cemu, Dolphin and Azahar, sets up your controller and starts the game. It has a menu that puts Skylanders on the portal without a real one, and a friend can play along online, in beta.
 
-- Current version: 0.5.1, released 25 December 2026. The first version came out on 2 October 2026. What each one changed: https://github.com/Bertrram/omoio/releases
+- Current version: 0.5.2, released 26 December 2026. The first version came out on 2 October 2026. What each one changed: https://github.com/Bertrram/omoio/releases
 - Downloaded more than 15,000 times by 25 December 2026, updates included.
 - Made by one person and in early development. What isn't working is listed below and at https://omoio.app/skylanders#problems
 
@@ -44,10 +44,11 @@
 
 - Giants on PS3: some players get stuck after a level or after changing figures. The cause isn't known yet. Close the game and start it again, and if the save won't load, put back an older copy under Saved games.
 - In Trap Team on Wii U, player 2 joins with a button first: when the game shows Join Game, press B on an Xbox controller, or Circle on a PlayStation one, and then put the second figure on. Leave Who has the GamePad on its default there.
-- Giants on Wii U: it closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but nobody has tried it yet.
+- Giants on Wii U: it closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but one player has seen a white screen since, and the cause isn't found.
 - Wii U games that crash as they start: players reported that Cemu closed. 0.5.1 has a new build of Cemu, and the crash should be gone, but it couldn't be made to happen on the maker's own PC to check. If a Wii U game still crashes, switch to the official Cemu under Emulators in Settings. Saves stay. The portal menu is slower there, Trap Team's portal is silent, Imaginators lacks its Mystery Chests and last two level pieces, and Wii U games can't be played with a friend.
-- Lines across the cutscenes on Wii: some NVIDIA and Intel graphics cards draw them in Spyro's Adventure, Giants and Trap Team. If you see them, turn on Manual texture sampling in the game's settings. It can make the game very slow, so set it back to Off if it does. Omoio 0.5.1 turned it on by itself on many of those cards. If one of these games is slow there, set it to Off.
+- Lines across the cutscenes on Wii: some NVIDIA and Intel graphics cards draw them in Spyro's Adventure, Giants and Trap Team. If you see them, turn on Manual texture sampling in the game's settings. It can make the game very slow, so set it back to Off if it does. Omoio 0.5.1 turned it on by itself on many of those cards, which made these games slow for some. 0.5.2 leaves it off.
 - Villains caught in a Trap Team game mode weren't counted under Villains in 0.5.0. They should be in 0.5.1, also the ones caught before.
+- A friend who couldn't see the host's game: on some versions of Windows, Omoio wasn't allowed to capture the game's window. 0.5.2 gets around that.
 - A friend's controller in a PS3 game: 0.5.0 could miss it when the host's own Xbox controller was on. 0.5.1 should find it.
 - Some home networks can't connect to a friend's. Try with the friend as the host, or on another network.
 

@@ -53,8 +53,8 @@
         "url": "https://omoio.app/",
         "applicationCategory": "GameApplication",
         "operatingSystem": "Windows (64-bit)",
-        "softwareVersion": "0.5.1",
-        "dateModified": "2026-12-25",
+        "softwareVersion": "0.5.2",
+        "dateModified": "2026-12-26",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -161,7 +161,7 @@
           Download for Windows
         </a>
         <!-- The newest version, written here at each release, and in the data above. site.js brings this line up to date in between. -->
-        <p id="download-meta" class="meta">Version 0.5.1 · 25 December 2026 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.5.1">What's new</a></p>
+        <p id="download-meta" class="meta">Version 0.5.2 · 26 December 2026 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.5.2">What's new</a></p>
         <p class="note">The installer isn't signed yet, so Windows may warn you. <a href="/#windows-warning">The steps are here</a>.</p>
         <p id="elsewhere" class="note" hidden>Omoio runs on Windows only, so download it on a Windows PC.</p>
       </div>
@@ -298,8 +298,9 @@
         <div id="giants"><dt>Giants on PS3: some players get stuck</dt><dd>It happens after a level or after changing figures, and the cause isn't known yet. Close the game and start it again. If your save won't load, put back an older copy under Saved games on the game's page. The report from Save a report, under Logs in Settings, helps find the cause. (<a href="https://github.com/Bertrram/omoio/issues/42">Issue 42</a>)</dd></div>
         <div id="trap-team"><dt>Trap Team on Wii U: player 2 does nothing</dt><dd>Player 2 has to join first. Connect both controllers before you press Play. When the game shows Join Game in the corner, press B on player 2's Xbox controller, or Circle on a PlayStation one, and then put the second figure on. Put it on before that, and the game says there are too many Skylanders. Leave Who has the GamePad on its default in the game's settings: with Player 2 there, the game didn't hear player 2 when we tried it. (<a href="https://github.com/Bertrram/omoio/issues/25">Issue 25</a>)</dd></div>
         <div id="wiiu-crash"><dt>A Wii U game that crashes as it starts</dt><dd>Players reported that Cemu closed as a game started. 0.5.1 has a new build of Cemu, and the crash should be gone, but we couldn't make it happen on our own PC to check. If a game still crashes, choose Switch to the official Cemu, under Emulators in Settings. Your saves stay. The portal menu is slower there, Trap Team's portal is silent, Imaginators lacks its Mystery Chests and last two level pieces, and you can't play Wii U games with a friend. (<a href="https://github.com/Bertrram/omoio/issues/43">Issue 43</a>)</dd></div>
-        <div id="giants-wiiu"><dt>Giants on Wii U: one player for now</dt><dd>It closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but nobody has tried it yet. Two can play the PS3 version.</dd></div>
-        <div id="cutscene-lines"><dt>Lines across the cutscenes on Wii</dt><dd>Some NVIDIA and Intel graphics cards draw them in Spyro's Adventure, Giants and Trap Team. If you see them, turn on Manual texture sampling in the game's settings. It can make the game very slow, so set it back to Off if it does. Omoio 0.5.1 turned it on by itself on many of those cards. If one of these games is slow there, set it to Off.</dd></div>
+        <div id="giants-wiiu"><dt>Giants on Wii U: one player for now</dt><dd>It closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but one player has seen a white screen since, and the cause isn't found. Two can play the PS3 version.</dd></div>
+        <div id="cutscene-lines"><dt>Lines across the cutscenes on Wii</dt><dd>Some NVIDIA and Intel graphics cards draw them in Spyro's Adventure, Giants and Trap Team. If you see them, turn on Manual texture sampling in the game's settings. It can make the game very slow, so set it back to Off if it does. Omoio 0.5.1 turned it on by itself on many of those cards, which made these games slow for some. 0.5.2 leaves it off.</dd></div>
+        <div><dt>A friend who can't see the game</dt><dd>On some versions of Windows, Omoio wasn't allowed to capture the game's window. 0.5.2 gets around that. If it still happens, send a report from Logs in Settings.</dd></div>
         <div><dt>A friend's controller that isn't found in a PS3 game</dt><dd>In 0.5.0 this could happen when your own Xbox controller was on. 0.5.1 should find it.</dd></div>
         <div><dt>A friend who can't connect</dt><dd>Some home networks block it. Try with your friend as the host, or on another network.</dd></div>
       </dl>
