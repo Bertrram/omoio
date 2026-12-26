@@ -90,6 +90,7 @@ const COPY_NOTE: &str = "picture-copy.txt";
 
 const NO_COPY: &str = "Omoio can't read the pictures from this copy of the game.";
 const NOT_YET: &str = "Omoio can't read this game's pictures yet.";
+const NONE_FOUND: &str = "Omoio found no figure pictures in this copy of the game. Any from before are kept.";
 
 /// The reader while it runs, so it can be stopped.
 static RUNNING: Mutex<Option<Child>> = Mutex::new(None);
@@ -540,12 +541,24 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         return Err(why_it_failed(ended.and_then(|status| status.code()), &said));
     }
     crate::omoio_log::line(&read_said(&game.title_id, written, &skipped));
+    if !has_figures(&fresh) {
+        let _ = std::fs::remove_dir_all(&fresh);
+        crate::omoio_log::line(&format!("None of them is of a figure, so {}'s pictures from before are kept", game.title_id));
+        return Err(NONE_FOUND.to_string());
+    }
     if READS_UPGRADES {
         crate::upgrades::note_none(game, &fresh);
     }
     let _ = std::fs::remove_dir_all(folder);
     std::fs::rename(&fresh, folder).map_err(|_| "Couldn't keep the pictures in Omoio's folder.".to_string())?;
     Ok(written)
+}
+
+/// Whether a read got a picture of any figure. The reader also ends well
+/// with only the elements' symbols, or with nothing. A figure's picture is
+/// named by its number, every other by a word.
+fn has_figures(folder: &Path) -> bool {
+    png_names(folder).iter().any(|name| name.starts_with(|first: char| first.is_ascii_digit()))
 }
 
 /// Stops the reader if it is running, or the copy it would read from.
@@ -584,6 +597,25 @@ mod tests {
         let said = read_said("BLES02055", 60, &skipped);
         assert!(said.starts_with("Read 60 pictures from BLES02055, 30 left out: 462-3000 A picture"), "{said}");
         assert_eq!(said.matches("462-3000").count(), 10, "only the first few");
+    }
+
+    #[test]
+    fn a_read_counts_only_with_a_figure_in_it() {
+        let dir = std::env::temp_dir().join(format!("omoio-has-figures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!has_figures(&dir), "no folder");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!has_figures(&dir), "an empty folder");
+        for other in ["element-fire.png", "villain-12.png", "movement-dig.png", "upgrades.json"] {
+            std::fs::write(dir.join(other), b"").unwrap();
+        }
+        assert!(!has_figures(&dir), "symbols and villains alone");
+        for figure in ["16-0000.png", "1000001.png"] {
+            std::fs::write(dir.join(figure), b"").unwrap();
+            assert!(has_figures(&dir), "{figure}");
+            std::fs::remove_file(dir.join(figure)).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
