@@ -7,7 +7,7 @@ import { enterCode } from "./code";
 import { startDraw } from "./draw";
 import { elementName, frame, here, host, take, turnTo, type Page } from "./host";
 import { GAME_NAMES, MODES, RULES } from "./names";
-import { getAhead, playNow, starters } from "./run";
+import { getAhead, playNow, playsAlone, starters } from "./run";
 
 /// Setting a run up: one sentence that says what will happen, whose words
 /// can be changed.
@@ -96,6 +96,12 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
   const draft: Draft = { ...DEFAULTS, own: mode === "one_element" };
   if (mode === "unboxing") draft.falls = "rests";
   if (mode === "one_element") draft.falls = "nothing";
+  // Two who are here already play as two, unless they say otherwise.
+  const two = facts.two || host.friendOn() || host.skylanders().length > 1;
+  if (two) {
+    const players = sentence(mode, draft, facts).find((each): each is Choice => typeof each !== "string" && each.key === "players");
+    players?.options[1].pick(draft);
+  }
   if (code) Object.assign(draft, { team: code.team, falls: code.falls, minutes: code.minutes, players: code.players, element: code.element });
   /// The word picked, by what it settles: changing one can take another out
   /// of the sentence, which would move the rest along.
@@ -147,6 +153,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     notify(null);
     host.show();
     const run = here.run!;
+    if (two && !code && draft.players === "one") playsAlone(run);
     // Someone who picked their element has nothing to be drawn.
     if (mode === "one_element" && (draft.element || code)) return turnTo(null);
     const alone = mode === "one_element";

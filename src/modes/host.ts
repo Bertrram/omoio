@@ -34,6 +34,10 @@ export interface Host {
   /// Whether a slot holds a Skylander that plays, and not a trap, an item or
   /// a Sidekick that only follows.
   plays(slot: number): boolean;
+  /// The player's own Skylanders on the portal that play, a swapper once.
+  skylanders(): { slots: number[]; name: string }[];
+  /// Whether a friend has one of their own on.
+  friendOn(): boolean;
   /// Takes every Skylander off, or everything there is. `false` when one
   /// didn't come off.
   clearPortal(everything: boolean): Promise<boolean>;
@@ -63,7 +67,9 @@ export function borrow(from: Host) {
   host = from;
 }
 
-export let here: Here = { run: null, slots: [], others: [], unread: 0 };
+const NOTHING: Here = { run: null, slots: [], others: [], unread: 0, two: false };
+
+export let here: Here = NOTHING;
 
 /// Takes in what Omoio says of the runs, and gets the pictures it doesn't
 /// have yet.
@@ -74,7 +80,7 @@ export function take(now: Here) {
 }
 
 export async function reload() {
-  take(await runHere().catch(() => ({ run: null, slots: [], others: [], unread: 0 })));
+  take(await runHere().catch(() => NOTHING));
 }
 
 /// Does `action` to the run that is on, and gives the run as it was before.
@@ -194,6 +200,11 @@ export function frame(title: string, className: string) {
 export function duration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/// "Spyro and Bash".
+export function listed(names: string[]): string {
+  return names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 export function counted(many: number, one: string): string {

@@ -633,6 +633,12 @@ pub fn is_seated(app: &AppHandle) -> bool {
     hold(&app.state::<Coop>().on).seat.is_some()
 }
 
+/// Whether a friend is in the running game as player 2, or is waited for.
+pub fn plays_along(app: &AppHandle) -> bool {
+    let now = state(app);
+    is_seated(app) && now.way == Some(Way::Two) && matches!(now.step, Step::Ready | Step::Playing | Step::Waiting)
+}
+
 /// The running game a friend has a place in, so that one can be invited back
 /// into it.
 fn seated_in(app: &AppHandle) -> Option<String> {

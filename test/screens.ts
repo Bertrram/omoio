@@ -3,7 +3,8 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Game, Listing } from "../src/api";
+import "../src/styles/modes.css";
+import type { Game, Listing, Mode, ModesSetup, Run, RunMember } from "../src/api";
 import { renderBigPicture } from "../src/bigpicture/bigPicture";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
@@ -14,6 +15,14 @@ import { importDropped, openImportSheet } from "../src/components/importSheet";
 import { openSaves } from "../src/components/savesSheet";
 import { renderTitlebar } from "../src/components/titlebar";
 import { openUpdates } from "../src/components/updatesSheet";
+import { figureMenu, hostPuts, type Figures } from "../src/coop/toyFigures";
+import { start } from "../src/coop/visitWords";
+import { pressAsk } from "../src/menu/ask";
+import { notify } from "../src/menu/notices";
+import { borrow, here, page as modePage, reload, turnTo, type Host } from "../src/modes/host";
+import { arrived, claims, forgetGuest } from "../src/modes/modes";
+import { playNow, putOn, runBody } from "../src/modes/run";
+import { setUp } from "../src/modes/setup";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
@@ -505,6 +514,212 @@ test("Saved games never says there are none when they couldn't be read", async (
   answer("game_saves", () => [true, [], null]);
   buttonSaying("Try again", sheet).click();
   await until(() => !buttonSaying("Back up now", sheet).disabled, "the saves once they can be read");
+});
+
+/// The portal menu around the game modes, with `on` in its slots and, with
+/// `friend`, a figure of a friend's own beside them.
+function portal(on: string[], friend = false): string[] {
+  onScreen(document.createElement("div")).id = "portal";
+  const names = ["", "", "", ""].map((_, slot) => on[slot] ?? "");
+  borrow({
+    draw: () => {},
+    names: () => names,
+    skylanders: () => names.flatMap((name, slot) => (name ? [{ name, slots: [slot] }] : [])),
+    friendOn: () => friend,
+    close: () => {},
+    show: () => {},
+    plays: (slot: number) => Boolean(names[slot]),
+    clearPortal: async () => (names.fill(""), true),
+    change: async (_: object, job: () => Promise<{ names: string[] }>, said: () => Parameters<typeof notify>[0]) => {
+      const now = await job();
+      names.splice(0, names.length, ...now.names);
+      notify(said());
+      return true;
+    },
+    emblem: () => {},
+    classCorner: () => null,
+    elementOf: () => null,
+  } as unknown as Host);
+  return names;
+}
+
+const member = (id: number, name: string) =>
+  ({ id, bottom: null, seat: null, name, versions: [id], element: "magic", class: null, state: "ready", words: null, on: false }) as unknown as RunMember;
+
+/// An Unboxing of Spyro and Bash for one player, with Spyro on and the portal
+/// menu that shows it. `two` is what Omoio knows of a second player.
+async function unboxing(two: boolean, friend = false): Promise<{ names: string[]; did: unknown[]; bash: RunMember }> {
+  const names = portal(["Spyro"], friend);
+  const [spyro, bash] = [member(16, "Spyro"), member(4, "Bash")];
+  const run = {
+    id: String(Math.random()), title: "Unboxing", count: "2 of 60", setup: { mode: "unboxing", players: "one" }, own: false, guests_allowed: true,
+    members: [spyro, bash], chapters: 0, seconds: 0, guests: 0, pack: null, last: 16, undo: null, can_fall: true, ended: null, rule: null,
+  } as unknown as Run;
+  const did: unknown[] = [];
+  const now = () => ({ run, slots: names.flatMap((name, slot) => (name ? [[slot, name === "Spyro" ? 16 : 4, name]] : [])), others: [], unread: 0, two });
+  answer("run_here", now);
+  answer("run_pictures", ({ members }) => members.map(() => []));
+  answer("run_do", ({ action }) => {
+    did.push(action);
+    if (action === "for_two") run.setup.players = "one_team";
+    return now();
+  });
+  answer("run_put_on", ({ slots }) => {
+    const after = names.map((name, slot) => (slot === slots[0] ? "Bash" : name));
+    return { names: after, note: null, here: { ...now(), slots: [[slots[0], 4, "Bash"]] } };
+  });
+  await reload();
+  return { names, did, bash };
+}
+
+const said = () => document.querySelector(".portal-notice")!.textContent!;
+
+test("A second figure in a game mode for one player says why the first came off", async () => {
+  const { names, bash } = await unboxing(false);
+  check(runBody().textContent!.includes("One player"), "the page doesn't say for how many it is");
+  check(await putOn(bash), "Bash goes on");
+  check(names.filter(Boolean).join() === "Bash", names.join());
+  check(said().includes("Spyro came off, as Unboxing is set to one player."), said());
+  check(said().includes("choose More under Game modes, then Two players"), said());
+});
+
+test("With a second player there, a second figure can stay beside the first", async () => {
+  const { names, did, bash } = await unboxing(true);
+  const going = putOn(bash);
+  await until(() => document.querySelector(".portal-rename-title")?.textContent === "Is Bash for player 2?", "the question");
+  check(names[0] === "Spyro", "Spyro came off before the answer");
+  pressAsk("South");
+  check(await going, "Bash goes on");
+  check(did.join() === "for_two" && names.slice(0, 2).join() === "Spyro,Bash", `${did} ${names}`);
+});
+
+test("One who says no is not asked again, and one who leaves changes nothing", async () => {
+  const { names, did, bash } = await unboxing(true);
+  let going = putOn(bash);
+  await until(() => document.querySelector(".portal-rename-title"), "the question");
+  pressAsk("East");
+  check(!(await going) && names[0] === "Spyro", "leaving the question changed the portal");
+  going = putOn(bash);
+  await until(() => document.querySelector(".portal-rename-title"), "the question again");
+  pressAsk("Down");
+  pressAsk("South");
+  check(await going, "Bash goes on");
+  check(did.length === 0 && names.filter(Boolean).join() === "Bash", `${did} ${names}`);
+  names.splice(0, 2, "Spyro", "");
+  await reload();
+  check(await putOn(bash), "Bash goes on without a question");
+});
+
+test("One that has fallen makes way without a question or a lesson", async () => {
+  const { names, did, bash } = await unboxing(true);
+  here.run!.members[0].state = "rests";
+  check(await putOn(bash), "Bash goes on");
+  check(did.length === 0 && names.filter(Boolean).join() === "Bash", `${did} ${names}`);
+  check(!said().includes("one player"), said());
+});
+
+test("A fallen one that goes by another name makes way without a question too", async () => {
+  const { names, did, bash } = await unboxing(true);
+  here.run!.members[0].state = "rests";
+  here.run!.members[0].name = "Dark Spyro";
+  check(await putOn(bash), "Bash goes on");
+  check(did.length === 0 && names.filter(Boolean).join() === "Bash", `${did} ${names}`);
+});
+
+test("With a friend's own figure on, the host's next one takes only the host's place", async () => {
+  const one = await unboxing(true, true);
+  check(await putOn(one.bash), "Bash goes on without a question");
+  check(one.did.length === 0 && one.names.filter(Boolean).join() === "Bash", `${one.did} ${one.names}`);
+  check(said().includes("Spyro came off") && !said().includes("For two"), said());
+
+  const two = await unboxing(true, true);
+  here.run!.setup.players = "one_team";
+  const going = putOn(two.bash);
+  await until(() => document.querySelector(".portal-rename-title")?.textContent === "Who comes off for Bash?", "who makes way");
+  check(two.names.filter(Boolean).join() === "Spyro", "a third went on");
+  pressAsk("East");
+  check(!(await going), "leaving the question put it on");
+
+  two.names.fill("");
+  await reload();
+  await playNow([here.run!.members[1], here.run!.members[0]]);
+  check(two.names.filter(Boolean).join() === "Bash", `the draw put on ${two.names}`);
+});
+
+test("A guest in a game mode for one player asks who it is for, and says who came off", async () => {
+  const { names } = await unboxing(true);
+  const bring = () => claims([99], "character", "Eruptor");
+  forgetGuest();
+  check(await bring(), "the first press brought the guest");
+  let going = bring();
+  await until(() => document.querySelector(".portal-rename-title")?.textContent === "Is Eruptor for player 2?", "the question");
+  pressAsk("Down");
+  pressAsk("South");
+  check(!(await going) && names.every((name) => !name), "the guest doesn't take the place");
+  check((await arrived([99]))!.startsWith("Spyro came off, as Unboxing"), "why Spyro came off");
+
+  await unboxing(true);
+  check(await bring(), "the first press brought the guest");
+  going = bring();
+  await until(() => document.querySelector(".portal-rename-title"), "the question");
+  pressAsk("South");
+  check(!(await going) && here.run!.setup.players !== "one", "it isn't for two");
+  check((await arrived([99])) === null, "nobody came off");
+});
+
+test("One player chosen with two there is not asked about again", async () => {
+  const { names, bash } = await unboxing(true);
+  const run = here.run!;
+  answer("run_start", () => ({ run, slots: [], others: [], unread: 0, two: true }));
+  setUp("unboxing", setupFacts(true));
+  const word = [...modePage!.element.querySelectorAll<HTMLElement>(".modes-word")].find((each) => each.textContent!.startsWith("Two players"))!;
+  word.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+  modePage!.press("South");
+  await until(() => !modePage?.element.querySelector(".modes-sentence"), "the start");
+  turnTo(null);
+  names.splice(0, 2, "Spyro", "");
+  await reload();
+  check(await putOn(bash), "Bash goes on without a question");
+  check(names.filter(Boolean).join() === "Bash", names.join());
+});
+
+const setupFacts = (two: boolean) =>
+  ({ game: "trap_team", without_senseis: false, elements: ["magic"], saved: 20, timed: true, two, daily: { day: 1, rule: "in_order", next_at: 0, tried: false } }) as unknown as ModesSetup;
+
+test("A game mode is set to two players when two play, and can be changed", async () => {
+  const words = (mode: Mode, two: boolean) => {
+    setUp(mode, setupFacts(two));
+    return modePage!.element.querySelector(".modes-sentence")!.textContent!;
+  };
+  for (const mode of ["last_standing", "unboxing", "surprise", "one_element", "daily"] as Mode[]) {
+    portal(["Spyro"]);
+    check(words(mode, false).includes("One player"), `${mode} for one`);
+    check(words(mode, true).includes("Two players"), `${mode} with a second player`);
+    portal(["Spyro", "Bash"]);
+    check(words(mode, false).includes("Two players"), `${mode} with two on the portal`);
+  }
+  const word = [...modePage!.element.querySelectorAll<HTMLElement>(".modes-word")].find((each) => each.textContent!.startsWith("Two players"))!;
+  word.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+  check(modePage!.element.querySelector(".modes-sentence")!.textContent!.includes("One player"), "it can't be changed back");
+  turnTo(null);
+});
+
+test("A friend with no figures of their own reads who puts one on", async () => {
+  answer("visit_figures", () => []);
+  const now: Figures = { t: "figures", on: [], mine: [], said: null };
+  const menu = figureMenu(now, { host: "Mia" }, () => {}, () => {});
+  onScreen(menu.box);
+  await until(() => menu.box.textContent!.includes("none for this game yet"), "what the menu is for");
+  check(menu.box.textContent!.includes("Mia puts one on for you"), menu.box.textContent!);
+  check(!menu.box.textContent!.includes("Then yours can go on"), "it says two things at once");
+  check(menu.does() === "", "a button that does nothing is offered");
+});
+
+test("A friend whose game takes no figures of theirs is told who puts them on", async () => {
+  const visit = { ...start, host: "Mia", title: "Skylanders Giants", way: "two" as const, phase: "playing" as const };
+  check(hostPuts(visit)!.startsWith("Mia puts the figures on for both of you."), "who puts them on");
+  check(hostPuts({ ...visit, figures: true }) === null, "they have a menu for it");
+  check(hostPuts({ ...visit, title: "Tekken 6" }) === null, "a game without figures");
 });
 
 const results: { name: string; failed?: string }[] = [];

@@ -5,7 +5,7 @@ import { MOVES, named, opener, type Hint } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act, inTurn } from "../menu/turns";
 import { startDraw } from "./draw";
-import { counted, does, duration, elementLine, face, here, host, layers, LOCK, MOON, shape, slotsOf, take } from "./host";
+import { counted, does, duration, elementLine, face, here, host, layers, listed, LOCK, MOON, shape, slotsOf, take } from "./host";
 import { RULES } from "./names";
 import { showFall } from "./fall";
 import { openPack } from "./pack";
@@ -77,7 +77,7 @@ function buttons(run: Run): { words: string; press: () => Promise<unknown>; off?
 export function runBody(): HTMLElement {
   const run = here.run!;
   const body = node("div", "portal-body modes-run");
-  const facts = [run.title, `Chapter ${run.chapters + 1}`, duration(run.seconds)];
+  const facts = [run.title, run.setup.players === "one" ? "One player" : "Two players", `Chapter ${run.chapters + 1}`, duration(run.seconds)];
   if (run.guests > 0) facts.push(counted(run.guests, "guest"));
   const line = node("div", "modes-count", run.count);
   line.appendChild(node("small", "", facts.join(" · ")));
@@ -185,10 +185,52 @@ export function runPress(input: string) {
 
 // ---- the portal ----
 
-/// Puts a Skylander of the run on. With one player whoever is on comes off
-/// for it, a guest too; two players have two on, and a third asks which it replaces.
-export async function putOn(one: RunMember): Promise<boolean> {
+/// The run whose player said that only one plays, so they aren't asked again.
+let alone: string | null = null;
+
+/// The Skylanders a new one would take the portal from in a run for one. One
+/// that has fallen or made way comes off anyway, whoever plays.
+export function standing(): string[] {
+  const done = here.run!.members.filter((one) => one.state !== "ready").flatMap((one) => slotsOf(one.id));
+  return host.skylanders().filter(({ slots }) => !slots.some((slot) => done.includes(slot))).map(({ name }) => name);
+}
+
+/// Told of a run that was set to one player though two seem to play.
+export function playsAlone(run: Run) {
+  alone = run.id;
+}
+
+/// For how many the run is as `name` goes on. With one player it would take
+/// the place of whoever is on, so when two seem to play Omoio asks first. A
+/// friend with a figure of their own on has a place already.
+/// `null` when the player leaves the question.
+export async function playersFor(name: string): Promise<"one" | "two" | null> {
   const run = here.run!;
+  if (run.setup.players !== "one") return "two";
+  if (standing().length === 0 || alone === run.id || !here.two || host.friendOn()) return "one";
+  const picked = await ask(
+    `Is ${name} for player 2?`,
+    `${run.title} is set to one player, so one Skylander is on at a time.`,
+    ["Yes, play as two", "No, swap them"],
+    "Choose",
+  );
+  if (picked === 0) return (await tell("for_two")) ? "two" : null;
+  if (picked === 1) alone = run.id;
+  return picked === 1 ? "one" : null;
+}
+
+/// Why `gone` came off for another, and what to do when two play.
+export function madeWay(gone: string[]): string | null {
+  if (gone.length === 0) return null;
+  const { id, title } = here.run!;
+  const why = `${listed(gone)} came off, as ${title} is set to one player.`;
+  return alone === id || host.friendOn() ? why : `${why} For two, choose More under Game modes, then Two players.`;
+}
+
+/// Puts a Skylander of the run on. With one player whoever is on comes off
+/// for it, a guest too; two players have two on, a friend's own among them,
+/// and a third asks which it replaces.
+export async function putOn(one: RunMember): Promise<boolean> {
   const picture = layers(one);
   if (slotsOf(one.id).length > 0) {
     notify({ kind: "done", title: `${one.name} is already on the portal`, picture });
@@ -198,15 +240,19 @@ export async function putOn(one: RunMember): Promise<boolean> {
     notify({ kind: "info", title: `${one.name} can't go on now`, detail: one.words ?? undefined, picture });
     return false;
   }
+  const players = await playersFor(one.name);
+  if (players === null) return false;
+  const run = here.run!;
   const on = playing(run);
-  const alone = run.setup.players === "one";
-  let leaving = alone ? on : one.seat === null ? [] : on.filter((each) => each.seat === one.seat);
-  if (run.setup.players === "one_team" && on.length > 1) {
+  const swaps = players === "one";
+  const gone = swaps ? standing() : [];
+  let leaving = swaps ? on : one.seat === null ? [] : on.filter((each) => each.seat === one.seat);
+  if (run.setup.players === "one_team" && on.length >= (host.friendOn() ? 1 : 2)) {
     const which = await ask(`Who comes off for ${one.name}?`, null, on.map((each) => each.name), "Take off");
     if (which === null) return false;
     leaving = [on[which]];
   }
-  if (alone) {
+  if (swaps) {
     if (!(await host.clearPortal(false))) return false;
   } else for (const each of leaving) if (!(await takeOff(each))) return false;
   const seat = one.seat ?? Math.min(1, on.length - leaving.length);
@@ -214,6 +260,8 @@ export async function putOn(one: RunMember): Promise<boolean> {
     const slots = await host.putSaved(one);
     if (!slots) return false;
     take(await runWentOn(run.id, one.id, seat, slots, host.names()));
+    const why = madeWay(gone);
+    if (why) notify({ kind: "info", title: `${one.name} is on the portal`, detail: why, picture });
     host.draw();
     return true;
   }
@@ -234,7 +282,10 @@ export async function putOn(one: RunMember): Promise<boolean> {
       note = put.note;
       return put;
     },
-    () => ({ kind: "done", title: `${one.name} is on the portal`, detail: note ?? undefined, picture }),
+    () => {
+      const why = madeWay(gone);
+      return { kind: why ? "info" : "done", title: `${one.name} is on the portal`, detail: [why, note].filter(Boolean).join(" ") || undefined, picture };
+    },
   );
   if (done) {
     chosen = one.id;
@@ -377,9 +428,11 @@ export function starters(): RunMember[] {
   return ready.slice(0, run.setup.players === "one" ? 1 : 2);
 }
 
-/// Puts `who` on and gives the game back.
+/// Puts `who` on and gives the game back. With a friend's own figure on there
+/// is a place for one, player 1's.
 export async function playNow(who: RunMember[]) {
-  for (const one of who) if (!(await putOn(one))) return host.draw();
+  const going = host.friendOn() ? [who.find((one) => one.seat === 0) ?? who[0]].filter(Boolean) : who;
+  for (const one of going) if (!(await putOn(one))) return host.draw();
   host.close();
 }
 
@@ -419,6 +472,7 @@ async function more() {
   const run = here.run!;
   const one = selected(run);
   const all: [string, () => Promise<unknown>][] = [["Finished the game", finished]];
+  if (run.setup.players === "one") all.unshift(["Two players", forTwo]);
   if (run.can_redraw && one && slotsOf(one.id).length === 0) all.push([`Draw another for ${one.name}, once`, () => again(one)]);
   if (run.code) {
     const code = run.code;
@@ -426,6 +480,14 @@ async function more() {
   }
   const picked = await ask(run.title, null, all.map(([words]) => words), "Choose");
   if (picked !== null) await all[picked][1]();
+}
+
+async function forTwo() {
+  const before = await tell("for_two");
+  if (!before) return;
+  const waits = here.run!.members.some((one) => one.state === "ready" && slotsOf(one.id).length === 0);
+  notify({ kind: "done", title: `${before.title} is for two players now`, detail: waits ? "Put one on for player 2." : undefined });
+  await after(before);
 }
 
 async function again(one: RunMember) {

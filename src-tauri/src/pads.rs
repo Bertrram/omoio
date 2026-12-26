@@ -939,6 +939,29 @@ static AT_START: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// them has it.
 pub fn note_start(connected: &[Pad], given: &[&Pad], later: &[Pad]) {
     *AT_START.lock().unwrap() = at_start(&without_idle(connected), connected, given, later);
+    *GIVEN.lock().unwrap() = given.iter().map(|&pad| pad.clone()).collect();
+}
+
+/// The players' pads the running game started with, in their order.
+static GIVEN: Mutex<Vec<Pad>> = Mutex::new(Vec::new());
+
+/// Whether more than one player has something here to play the running game
+/// with. A friend's pad isn't here (`keep_apart`).
+pub fn several_play() -> bool {
+    let given = GIVEN.lock().unwrap().clone();
+    given.len() > 1 && playing(&given, &without_idle(&connected_lately())) > 1
+}
+
+/// A pad read through DS4Windows or Steam is here twice, as itself and as the
+/// Xbox pad made of it, and each is given to a player. So pads of the two
+/// kinds count as the same ones: two people with one of each are missed, which
+/// is better than taking everyone who plays alone that way for two.
+fn playing(given: &[Pad], here: &[Pad]) -> usize {
+    let theirs = |xinput: bool| {
+        let of_kind = here.iter().filter(|pad| (pad.handler == "XInput") == xinput);
+        of_kind.filter(|pad| given.iter().any(|had| had.device == pad.device)).count()
+    };
+    usize::from(given.iter().any(Pad::is_keyboard)) + theirs(true).max(theirs(false))
 }
 
 fn at_start(on: &[Pad], connected: &[Pad], given: &[&Pad], later: &[Pad]) -> Vec<String> {
@@ -1467,6 +1490,24 @@ mod tests {
         let (on, connected) = ([xbox.clone()], [xbox.clone(), adapter.clone()]);
         assert!(!at_start(&on, &connected, &[&xbox], &[]).contains(&adapter.device));
         assert!(at_start(&on, &connected, &[&xbox, &adapter], &[]).contains(&adapter.device), "player 2 has it");
+    }
+
+    #[test]
+    fn a_player_waiting_for_a_pad_does_not_play() {
+        let given = xinput_slots();
+        assert_eq!(playing(&given, &[xinput_slot(0)]), 1, "three wait on empty slots");
+        assert_eq!(playing(&given, &[xinput_slot(0), xinput_slot(1)]), 2);
+        assert_eq!(playing(&[Pad::keyboard(), xinput_slot(0)], &[xinput_slot(0)]), 2, "the keyboard is always here");
+        assert_eq!(playing(&[xinput_slot(0), Pad::none()], &[xinput_slot(0)]), 1);
+    }
+
+    #[test]
+    fn a_pad_here_twice_is_one_player() {
+        let own = |device: &str| Pad { device: device.to_string(), handler: "SDL".to_string(), ..xinput_slot(0) };
+        let twice = [own("DualSense Pad #1"), xinput_slot(0)];
+        assert_eq!(playing(&twice, &twice), 1);
+        let two = [own("DualSense Pad #1"), own("DualSense Pad #2")];
+        assert_eq!(playing(&two, &two), 2);
     }
 
     #[test]

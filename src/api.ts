@@ -2113,12 +2113,16 @@ export interface Here {
   others: Run[];
   /// How many runs there are whose file can't be read.
   unread: number;
+  /// Whether two play now, as far as Omoio can tell: a friend is player 2, or
+  /// a second controller is.
+  two: boolean;
 }
 
 export type RunAction =
   | "chapter"
   | "undo"
   | "pause"
+  | "for_two"
   | { again: { id: number } }
   | { pick: { id: number } }
   | { fell: { id: number } }
@@ -2134,6 +2138,8 @@ export interface ModesSetup {
   /// How many Skylanders can be drawn from the player's saved figures.
   saved: number;
   timed: boolean;
+  /// `Here.two`.
+  two: boolean;
   daily: { day: number; rule: DailyRule; next_at: number; tried: boolean };
 }
 
