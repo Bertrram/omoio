@@ -815,10 +815,11 @@ all above 120. The game's settings say what is known for each.
 
 Yes. Spyro's Adventure held 60 on our PC, at the right speed. At 120 the game ran slow
 there, and the other four haven't been tried yet. **Frames a second** in the game's
-settings offers 60 and 120 for Spyro's Adventure, Giants and Trap Team, and 60, 120, 144 and 240 for SWAP Force and SuperChargers Racing. The
-first three would run too fast above 120. For SWAP Force the choice is there only
-for the two revisions of the disc that have a code. A European disc that runs at 50
-gives 50, 100, 120 and 200 instead.
+settings offers 60 and 120 for Spyro's Adventure, Giants and Trap Team, and 60, 120,
+144 and 240 for SWAP Force and SuperChargers Racing. The first three would run too
+fast above 120. For SWAP Force the choice is there only for the two revisions of the
+disc that have a code. A European disc that runs at 50 gives 50, 100, 120 and 200
+instead.
 
 Omoio writes a code by SuperSamus from Dolphin's wiki into the game's own settings
 in Dolphin, with the console's processor at 150% unless you have set it yourself.
