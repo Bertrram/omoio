@@ -3215,6 +3215,8 @@
   "Your friend sees 30 pictures a second, since this PC's graphics card isn't making the video.": "Ton ami voit 30 images par seconde, car la carte graphique de ce PC ne crée pas la vidéo.",
   "Your friend sends a code back. Copy it, then paste it here.": "Ton ami renvoie un code. Copie-le, puis colle-le ici.",
   "Your friend stopped the game.": "Ton ami a arrêté le jeu.",
+  "Your friend takes player 2's place": "Ton ami prend la place du joueur 2",
+  "Your friend takes player 2's place, so player 2's controller, {1}, won't do anything in this game. If you want to play on it, choose it for player 1 in Settings, under Controllers.": "Ton ami prend la place du joueur 2, donc la manette du joueur 2, {1}, ne fera rien dans ce jeu. Si tu veux jouer avec, choisis-la pour le joueur 1 dans Paramètres, sous Manettes.",
   "Your friend's Omoio stopped answering. Ask for a new code.": "L'Omoio de ton ami ne répond plus. Demande un nouveau code.",
   "Your friend's controller": "La manette de ton ami",
   "Your game list was missing, so Omoio brought it back from the copy it kept.": "Ta liste de jeux manquait, donc Omoio l'a remise à partir de sa copie.",

@@ -1354,21 +1354,24 @@ fn other_warning(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend
         return Some(LaunchWarning { title: "Part of the game is missing", text });
     }
     // Player 1 is then the one controller Omoio plays for both.
-    let pad = if crate::coop::takes_turns(app, &game.title_id) {
+    let pad = if crate::coop::plays_in(app, &game.title_id) == Some(crate::core::coop::turns::Way::Turns) {
         None
     } else {
-        crate::controllers::launch_warning(app, backend, &game.title_id)
+        let nobody = crate::controllers::launch_warning(app, backend, &game.title_id);
+        nobody.map(|text| ("No controller for player 1", text)).or_else(|| {
+            let left_out = crate::controllers::left_out_by_friend(app, &game.title_id)?;
+            Some(("Your friend takes player 2's place", left_out))
+        })
     };
     both_asked(crate::own_portal::start_warning(app, backend, game), pad)
 }
 
-/// One question for the portal and player 1, since Start anyway starts the
-/// game without another.
-fn both_asked(portal: Option<(&'static str, String)>, pad: Option<String>) -> Option<LaunchWarning> {
+/// One question for the portal and the players' controllers, since Start
+/// anyway starts the game without another.
+fn both_asked(portal: Option<(&'static str, String)>, pad: Option<(&'static str, String)>) -> Option<LaunchWarning> {
     match (portal, pad) {
-        (Some((title, text)), Some(pad)) => Some(LaunchWarning { title, text: format!("{text} {pad}") }),
-        (Some((title, text)), None) => Some(LaunchWarning { title, text }),
-        (None, pad) => pad.map(|text| LaunchWarning { title: "No controller for player 1", text }),
+        (Some((title, text)), Some((_, pad))) => Some(LaunchWarning { title, text: format!("{text} {pad}") }),
+        (portal, pad) => portal.or(pad).map(|(title, text)| LaunchWarning { title, text }),
     }
 }
 
@@ -4190,7 +4193,7 @@ mod tests {
     #[test]
     fn a_missing_controller_is_said_beside_the_portal() {
         let portal = || Some(("Your own portal is plugged in", "Unplug it.".to_string()));
-        let pad = || Some("Nobody answers.".to_string());
+        let pad = || Some(("No controller for player 1", "Nobody answers.".to_string()));
         let both = both_asked(portal(), pad()).unwrap();
         assert_eq!((both.title, both.text.as_str()), ("Your own portal is plugged in", "Unplug it. Nobody answers."));
         assert_eq!(both_asked(None, pad()).unwrap().title, "No controller for player 1");
