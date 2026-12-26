@@ -35,6 +35,7 @@ use crate::net::{answer, or_cancelled, stopped};
 use crate::prepared_graphics::{folders_named, Prepared};
 use futures_util::StreamExt;
 use serde::Deserialize;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
