@@ -79,7 +79,7 @@ impl Trouble {
                 "The graphics card's video encoder is taken. Stop any recording or streaming, then try again."
             }
             Trouble::NoCapture => {
-                "Windows didn't let Omoio take the game's picture. Update the graphics driver, then start the game again."
+                "Windows didn't let Omoio take the game's picture, so your friend can't see it. Start the game again. If that doesn't help, Omoio's log on the Logs page says why."
             }
             Trouble::NotTheGame => "Omoio didn't find the game's window. Start the game again.",
             Trouble::GameClosed => "The game has closed.",

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use windows::core::{factory, Interface};
+use windows::core::{factory, Error, Interface};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
@@ -35,7 +35,10 @@ use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THR
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongPtrW, GWL_EXSTYLE,
+    WS_EX_APPWINDOW,
+};
 
 /// Pictures a second. Windows' own encoder works on the processor, which the
 /// game needs more.
@@ -354,7 +357,10 @@ impl Work {
         match wake {
             Some(Wake::Frame) => match self.grab.newest() {
                 Ok(newest) => self.waiting = newest.or(self.waiting.take()),
-                Err(_) => self.begin_again()?,
+                Err(why) => {
+                    failed("the next picture")(why);
+                    self.begin_again()?
+                }
             },
             Some(Wake::Closed) => return Err(Trouble::GameClosed),
             Some(Wake::Ready(turn)) if turn == self.turn => (self.ready, self.silent) = (self.ready + 1, Instant::now()),
@@ -412,7 +418,10 @@ impl Work {
         let (next, at_us) = match self.waiting.take() {
             Some(shot) => match self.grab.read(&shot, shape) {
                 Ok(picture) => (Last { picture, given: now, shot }, None),
-                Err(_) => return self.begin_again(),
+                Err(why) => {
+                    failed("turning a picture for the video")(why);
+                    return self.begin_again();
+                }
             },
             // The window stands still, so its last picture is still right.
             None => match self.last.take() {
@@ -550,10 +559,37 @@ const POOL: i32 = 4;
 
 type Made<T> = windows::core::Result<T>;
 
+/// Writes down which step of a capture Windows turned down, and with what.
+fn failed(step: &'static str) -> impl FnOnce(Error) -> Error {
+    move |why| {
+        crate::omoio_log::line(&format!("a friend's picture: {step} failed: {why}"));
+        why
+    }
+}
+
+/// `window` as something to capture.
+///
+/// Windows Server 2022, close to Windows 10, and Server 2025 turn down a window
+/// that another owns with E_INVALIDARG, and Omoio owns the game's
+/// (`overlay::attach`). Not one marked for the taskbar, and it is only looked
+/// at in this call: the pictures go on once the mark is gone again.
+fn capturable(window: isize) -> Made<GraphicsCaptureItem> {
+    let window = HWND(window as *mut _);
+    let windows = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+    let ask = || unsafe { windows.CreateForWindow(window) };
+    ask().or_else(|_| unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_APPWINDOW.0 as isize);
+        let item = ask();
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+        item
+    })
+}
+
 impl Grab {
     fn start(window: isize, wake: Sender<Wake>) -> Made<Grab> {
-        if !GraphicsCaptureSession::IsSupported()? {
-            return Err(E_FAIL.into());
+        if !GraphicsCaptureSession::IsSupported().map_err(failed("asking for capture"))? {
+            return Err(failed("finding capture in this Windows")(E_FAIL.into()));
         }
         // The size of a window is otherwise told as it would be on a screen
         // at 100%, and its picture isn't that size.
@@ -570,38 +606,50 @@ impl Grab {
                 Some(&mut device),
                 None,
                 Some(&mut context),
-            )?
+            )
+            .map_err(failed("opening the graphics card"))?
         };
         let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.ok_or(E_FAIL)?, context.ok_or(E_FAIL)?);
         // Capture draws into its pictures from a thread of its own.
-        let _ = unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
-        let for_capture: IDirect3DDevice =
-            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)? }.cast()?;
+        let threads: ID3D11Multithread = device.cast().map_err(failed("sharing the graphics card between threads"))?;
+        let _ = unsafe { threads.SetMultithreadProtected(true) };
+        let for_capture: IDirect3DDevice = device
+            .cast::<IDXGIDevice>()
+            .and_then(|card| unsafe { CreateDirect3D11DeviceFromDXGIDevice(&card) }?.cast())
+            .map_err(failed("lending the graphics card"))?;
 
-        let item: GraphicsCaptureItem = unsafe {
-            factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?.CreateForWindow(HWND(window as *mut _))?
-        };
-        let size = item.Size()?;
-        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&for_capture, FORMAT, POOL, size)?;
+        let item = capturable(window).map_err(failed("asking for the game's window"))?;
+        let mut size = item.Size().map_err(failed("asking for the window's size"))?;
+        // Windows can say 0 by 0 of a window it has yet to draw, which is no
+        // size for a picture. `newest` puts right what is off in this one.
+        if size.Width < 1 || size.Height < 1 {
+            let mut whole = RECT::default();
+            let _ = unsafe { GetWindowRect(HWND(window as *mut _), &mut whole) };
+            size = SizeInt32 { Width: (whole.right - whole.left).max(1), Height: (whole.bottom - whole.top).max(1) };
+        }
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&for_capture, FORMAT, POOL, size).map_err(failed("making room for pictures"))?;
         let frame = Mutex::new(wake.clone());
         pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
             let _ = frame.lock().unwrap_or_else(PoisonError::into_inner).send(Wake::Frame);
             Ok(())
-        }))?;
+        }))
+        .map_err(failed("waiting for pictures"))?;
         let closed = Mutex::new(wake);
         item.Closed(&TypedEventHandler::new(move |_, _| {
             let _ = closed.lock().unwrap_or_else(PoisonError::into_inner).send(Wake::Closed);
             Ok(())
-        }))?;
+        }))
+        .map_err(failed("waiting for the window to close"))?;
 
-        let session = pool.CreateCaptureSession(&item)?;
-        session.SetIsCursorCaptureEnabled(false)?;
-        // Newer than Windows 10. Without the first there is a yellow border
-        // around the game, and without the second Windows leaves out some
-        // pictures of a game at 60 a second.
+        let session = pool.CreateCaptureSession(&item).map_err(failed("making the capture"))?;
+        // Each fails on a Windows older than it is, which captures all the
+        // same: with the mouse pointer in the picture before Windows 10 2004,
+        // with a yellow border around the game before Windows 11, and later
+        // without some pictures of a game at 60 a second.
+        let _ = session.SetIsCursorCaptureEnabled(false);
         let _ = session.SetIsBorderRequired(false);
         let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 10_000 });
-        session.StartCapture()?;
+        session.StartCapture().map_err(failed("starting the capture"))?;
         Ok(Grab { window, device, context, for_capture, pool, session, _item: item, size, turner: None })
     }
 
@@ -1176,6 +1224,35 @@ mod tests {
         assert_eq!(kept.count(), count);
         drop(running);
         assert_eq!(kept.views(), [View::Sent, View::Hidden, View::Sent, View::Ended(Trouble::GameClosed)]);
+    }
+
+    /// Omoio owns the game's window (`overlay::attach`), and some versions of
+    /// Windows capture no owned window. The other scenes here have no owner,
+    /// so none of them showed it.
+    #[test]
+    #[ignore = "opens windows"]
+    fn a_game_that_omoio_owns_is_captured_and_left_as_it_was() {
+        let omoio = Scene::open(LOOK, || 0);
+        let game = Scene::open(Look { framed: false, ..LOOK }, || 0xFFFF_0000);
+        let window = HWND(game.window as *mut _);
+        crate::backends::rpcs3::overlay::attach(game.window, omoio.window);
+        let is = || unsafe { (GetWindowLongPtrW(window, GWL_EXSTYLE), GetWindow(window, GW_OWNER).unwrap().0 as isize) };
+        let before = is();
+        assert_eq!(before.1, omoio.window);
+        let (wake, woken) = channel();
+        let mut grab = Grab::start(game.window, wake).unwrap();
+        assert_eq!(is(), before);
+        let picture = shot(&mut grab, 3);
+        assert_eq!((picture.part.right - picture.part.left, picture.part.bottom - picture.part.top), LOOK.size);
+        // GitHub's PCs have no graphics card to turn its colours.
+        match grab.device.cast::<ID3D11VideoDevice>() {
+            Ok(_) => patches_are_right(&grab.read(&picture, SHAPE).unwrap().read()),
+            Err(_) => println!("no graphics card, so the colours weren't looked at"),
+        }
+        drop(picture);
+        assert!(!woken.try_iter().any(|wake| matches!(wake, Wake::Closed)), "Windows went on with the capture");
+        // The owner goes with its windows, so the game's goes first.
+        drop((grab, game));
     }
 
     /// A minimised window is a title bar to Windows, and drawing that brings
