@@ -2627,6 +2627,7 @@ $shadows = 2
 
     #[test]
     fn packs_that_cant_be_unpacked_leave_nothing_behind_and_say_so_plainly() {
+        use std::io::Write;
         let data = std::env::temp_dir().join(format!("omoio-packs-stopped-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let zipped = |names: &[&str]| {
