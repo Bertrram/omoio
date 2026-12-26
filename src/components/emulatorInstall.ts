@@ -47,6 +47,7 @@ export const STAGE: Record<InstallProgress["stage"], string> = {
   downloading: t("Downloading"),
   verifying: t("Checking the download"),
   extracting: t("Unpacking"),
+  copying: t("Copying…"),
   done: t("Done"),
 };
 

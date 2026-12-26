@@ -17,7 +17,7 @@ export async function watchForDroppedGames(): Promise<void> {
     <div class="drop-card">
       ${icon("download")}
       <div class="drop-t">${t("Drop to import")}</div>
-      <div class="drop-s">${t("A game folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive.")}</div>
+      <div class="drop-s">${t("A game folder, a disc image, a decrypted 3DS game, or a .7z or .zip archive. A community pack for a Wii U game works too.")}</div>
     </div>
   `;
   document.body.appendChild(overlay);

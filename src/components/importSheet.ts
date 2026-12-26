@@ -1,8 +1,11 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  addCommunityPack,
   beginImport,
+  cancelCommunity,
   cancelImport,
   droppedKind,
+  droppedPack,
   extrasLast,
   gameWarning,
   getGamesFolder,
@@ -12,11 +15,14 @@ import {
   importGame,
   importRoom,
   listGames,
+  onCommunityProgress,
   onImportProgress,
   onScanProgress,
   scanFolder,
   setGamesFolder,
+  type AddedPack,
   type Console,
+  type DroppedPack,
   type ImportCheck,
   type Imported,
   type ImportProgress,
@@ -26,6 +32,7 @@ import {
 } from "../api";
 import { store } from "../state";
 import { answeredAtImport, firstToOffer, gigabytes, readOnPage } from "./figureRead";
+import { openPacks, packsChanged } from "./packsSheet";
 import { helpFor, importHelp, onlyConsole } from "./importHelp";
 import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
@@ -169,6 +176,9 @@ function sheet(dropped?: string[]): void {
 
   /// `counter` is set only when more than one thing was dropped, so a single
   /// import does not get a needless "1 of 1".
+  /// Whether Cancel was pressed since the last thing was picked or dropped.
+  let cancelled = false;
+
   function showProgress(progress: ImportProgress, counter = "", room = "") {
     const pct =
       progress.stage !== "identifying" && progress.total > 0
@@ -185,7 +195,10 @@ function sheet(dropped?: string[]): void {
               ? t("Checking the files already unpacked… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) })
               : t("Unpacking… {done} of {total}", { done: formatGB(progress.bytes), total: formatGB(progress.total) });
     const title = counter ? t("Importing {counter}", { counter }) : t("Importing");
-    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : t("{percent}%", { percent: pct }), percent: pct }, () => void cancelImport());
+    showRun(sheet, { title, about: room, doing: label, far: pct === null ? "" : t("{percent}%", { percent: pct }), percent: pct }, () => {
+      cancelled = true;
+      void cancelImport();
+    });
   }
 
   /// One game's warning, filled in by text so a game's own name never goes
@@ -352,8 +365,7 @@ function sheet(dropped?: string[]): void {
 
   async function pickFolder() {
     const picked = await open({ directory: true, multiple: false, title: t("Choose a game folder") });
-    if (typeof picked !== "string") return;
-    await importOne(picked, "other");
+    if (typeof picked === "string") await runDropped([picked]);
   }
 
   /// Unpacking needs somewhere to put 19 GB, so that is settled before an
@@ -599,15 +611,116 @@ function sheet(dropped?: string[]): void {
     });
   }
 
+  /// Anything that is not an archive goes to the emulators to read, so a file
+  /// they cannot take gets their reason rather than a general one.
+  async function kindOf(path: string): Promise<"archive" | "other"> {
+    return (await droppedKind(path)) === "archive" ? "archive" : "other";
+  }
+
+  async function importSingle(path: string) {
+    try {
+      const kind = await kindOf(path);
+      const why = kind === "archive" ? await noGamesFolder() : null;
+      if (why === null) return await importOne(path, kind);
+      if (why) showChoices(why);
+    } catch (err) {
+      // The buttons of a question before this are off by now.
+      showChoices(typeof err === "string" ? err : t("Couldn't import that game."));
+    }
+  }
+
+  /// One question or answer of a pack's, filled in by text: its name is its
+  /// maker's own.
+  function packSheet(title: string, lines: string[], ...actions: (readonly [label: string, look: "ghost" | "solid", run: () => void])[]) {
+    busy = false;
+    const heading = document.createElement("div");
+    heading.className = "sheet-h";
+    heading.textContent = title;
+    const words = lines.map((text) => {
+      const line = document.createElement("div");
+      line.className = "sheet-p";
+      line.textContent = text;
+      return line;
+    });
+    const row = document.createElement("div");
+    row.className = "sheet-actions";
+    for (const [label, look, run] of actions) {
+      const button = document.createElement("button");
+      button.className = `btn ${look}`;
+      button.textContent = label;
+      // Some look at the file first, with this sheet still up meanwhile.
+      button.onclick = () => {
+        row.querySelectorAll("button").forEach((each) => (each.disabled = true));
+        run();
+      };
+      row.append(button);
+    }
+    sheet.replaceChildren(heading, ...words, row);
+    row.querySelector<HTMLButtonElement>(".solid")!.focus();
+  }
+
+  /// A community pack rather than a game: which game it is for, one question,
+  /// and in it goes.
+  function offerPack(path: string, pack: DroppedPack) {
+    // A game can have a rules.txt of its own that can't be read yet either.
+    const orGame = pack.game_unknown ? [[t("Import as a game"), "ghost", () => void importSingle(path)] as const] : [];
+    if (pack.why) return packSheet(t("Couldn't add this pack"), [pack.why], ...orGame, [t("Done"), "solid", close]);
+    packSheet(
+      t("Add this pack?"),
+      [
+        pack.game_unknown
+          ? t("This looks like a community pack for a Wii U game. Which one shows once it is unpacked.")
+          : t("{name} is a community pack for {games}.", { name: pack.name, games: pack.games.join(", ") }),
+        t("It is off until you turn it on, and you can remove it again. Omoio looks for programs in it, but can't tell what it does to the game."),
+      ],
+      [t("Cancel"), "ghost", close],
+      ...orGame,
+      [t("Add pack"), "solid", () => void addPack(path)]
+    );
+  }
+
+  async function addPack(path: string) {
+    busy = true;
+    const show = (doing: string, percent: number | null = null) =>
+      showRun(sheet, { title: t("Adding the pack"), doing, far: percent === null ? "" : t("{percent}%", { percent }), percent }, () => void cancelCommunity());
+    show(t("Looking through the pack…"));
+    const unlisten = await onCommunityProgress(({ stage, bytes, total }) => {
+      if (stage !== "extracting" && stage !== "copying") return;
+      const percent = total > 0 ? Math.min(100, Math.round((bytes / total) * 100)) : null;
+      show(stage === "copying" ? t("Copying…") : t("Unpacking…"), percent);
+    });
+    let added: AddedPack;
+    try {
+      added = await addCommunityPack(path, null);
+    } catch (err) {
+      busy = false;
+      if (err === "cancelled") return close();
+      return packSheet(t("Couldn't add this pack"), [typeof err === "string" ? err : t("Couldn't add that pack.")], [t("Done"), "solid", close]);
+    } finally {
+      unlisten();
+    }
+    store.setGames(await listGames().catch(() => store.get().games ?? []));
+    await packsChanged().catch(() => {});
+    packSheet(
+      t("Pack added"),
+      [t("{name} is with {game} now, and off until you turn it on under Community packs.", { name: added.name, game: added.title })],
+      [t("Done"), "ghost", close],
+      [
+        t("Open Community packs"),
+        "solid",
+        () => {
+          close();
+          void openPacks(added.title_id, added.title, added.console, () => {});
+        },
+      ]
+    );
+  }
+
   /// Imports what was dropped, one at a time so a failure part way through
   /// still leaves everything before it in the library. One game gets its
   /// warning before it is imported; several are not stopped for one by one,
   /// and what may not run well is said once at the end, as a scan does.
   async function runDropped(dropped: string[]): Promise<void> {
-    // Anything that is not an archive goes to the emulators to read, so a
-    // file they cannot take gets their reason rather than a general one.
-    const kindOf = async (path: string) =>
-      (await droppedKind(path)) === "archive" ? ("archive" as const) : ("other" as const);
     // A PS3 disc image's key file dropped with it is no game of its own: it
     // only has to sit beside the image, which RPCS3 reads it from.
     const keyFile = /\.(dkey|key)$/i;
@@ -616,19 +729,26 @@ function sheet(dropped?: string[]): void {
       : dropped;
 
     if (paths.length === 1) {
-      const kind = await kindOf(paths[0]);
-      const why = kind === "archive" ? await noGamesFolder() : null;
-      if (why !== null) {
-        if (why) showChoices(why);
-        return;
-      }
-      await importOne(paths[0], kind);
-      return;
+      // Nothing is imported yet, but the sheet is taken until it is known
+      // what this is.
+      busy = true;
+      cancelled = false;
+      showProgress({ stage: "identifying", bytes: 0, total: 0 });
+      const pack = await droppedPack(paths[0]).catch(() => null);
+      busy = false;
+      if (cancelled) return close();
+      if (pack) return offerPack(paths[0], pack);
+      return importSingle(paths[0]);
     }
 
     busy = true;
     showProgress({ stage: "identifying", bytes: 0, total: 0 });
     await beginImport();
+    // A pack is asked about by itself, so among games it is only named.
+    // One that can't be told for sure is tried as the game it may be.
+    const packs = await Promise.all(paths.map((path) => droppedPack(path).then((pack) => pack !== null && !pack.game_unknown, () => false)));
+    const leftOut = paths.filter((_, at) => packs[at]);
+    paths = paths.filter((_, at) => !packs[at]);
     paths = await extrasLast(paths).catch(() => paths);
     const kinds = await Promise.all(paths.map(kindOf));
     if (kinds.includes("archive")) {
@@ -648,7 +768,9 @@ function sheet(dropped?: string[]): void {
     let added = 0;
     const extras: NonNullable<Imported["added"]>[] = [];
     let stopped = false;
-    const missed: Missed[] = [];
+    // A drive's path ends in a slash: D:\ is named D:.
+    const nameOf = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!;
+    const missed: Missed[] = leftOut.map((path) => ({ file: nameOf(path), why: t("This is a community pack, not a game. Drop it on Omoio by itself to add it.") }));
     const warnings: ImportWarning[] = [];
 
     for (const [at, path] of paths.entries()) {
@@ -671,9 +793,7 @@ function sheet(dropped?: string[]): void {
           stopped = true;
           break;
         }
-        // A drive's path ends in a slash: D:\ is named D:.
-        const file = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!;
-        missed.push({ file, why: typeof err === "string" ? err : t("Couldn't import that game.") });
+        missed.push({ file: nameOf(path), why: typeof err === "string" ? err : t("Couldn't import that game.") });
       } finally {
         unlisten();
       }

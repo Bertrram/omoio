@@ -18,14 +18,23 @@
 //! since Cemu writes its settings back and would undo a change made while
 //! it ran.
 //!
+//! The player's own packs are never deleted with the download: what they put
+//! in its folder by hand is carried over (pack_folders.rs), and what they add
+//! through Omoio has a folder of its own (added_packs.rs) and is off until
+//! they switch it on.
+//!
 //! Omoio switches on by itself only the packs on its own short list
 //! (`OWN_PACKS`), each tied to a named game with its reason written down.
 //! Every other pack waits for the user, and one of Omoio's own that the user
 //! switches off in Omoio stays off.
 
+use super::added_packs;
+use super::pack_folders::{self, downloaded};
+use crate::archive;
 use crate::backends::old_places::counted;
 use crate::backends::{Holds, OldPack};
-use crate::core::community::{is_more_frames, Check, MadeFigures, Pack, PackChange, PackChoice, Packs};
+use crate::core::community::{is_more_frames, Check, DroppedPack, MadeFigures, Pack, PackChange, PackChoice, Packs};
+use crate::core::library::Game;
 use crate::core::picture::{card_limit, Picture, Screen, Size, Sizes, Smooth};
 use crate::core::types::Progress;
 use crate::net::{answer, or_cancelled, stopped};
@@ -34,15 +43,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 
 const RELEASES_API: &str = "https://api.github.com/repos/cemu-project/cemu_graphic_packs/releases/latest";
-
-/// Where the downloaded packs sit in Cemu's data folder. settings.xml names
-/// each pack by its path from that folder, which starts with this.
-const DOWNLOADED: [&str; 2] = ["graphicPacks", "downloadedGraphicPacks"];
 
 /// Cemu reads no pack older than this (`GP_LEGACY_VERSION` in GraphicPack2.cpp).
 const OLDEST_VERSION: i32 = 3;
@@ -67,17 +72,17 @@ struct Asset {
     digest: Option<String>,
 }
 
-fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(super::install_dir(app)?.join("portable"))
-}
-
-fn folder(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(data_dir(app)?.join(DOWNLOADED[0]).join(DOWNLOADED[1]))
 }
 
 /// The release the downloaded packs came from, `None` before any were.
 pub fn installed(app: &AppHandle) -> Option<String> {
-    let text = std::fs::read_to_string(folder(app).ok()?.join("version.txt")).ok()?;
+    release_in(&data_dir(app).ok()?)
+}
+
+fn release_in(data: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(downloaded(data).join("version.txt")).ok()?;
     Some(text.trim().to_string()).filter(|name| !name.is_empty())
 }
 
@@ -95,11 +100,11 @@ fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
 /// Downloads the newest packs and puts them where Cemu keeps them. Returns
 /// how many packs there are.
 pub async fn download(app: &AppHandle, cancel: &AtomicBool) -> Result<usize, String> {
-    let into = folder(app)?;
-    download_into(&into, cancel, |stage, bytes, total| emit(app, stage, bytes, total)).await
+    let data = data_dir(app)?;
+    download_into(&data, cancel, |stage, bytes, total| emit(app, stage, bytes, total)).await
 }
 
-async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64, u64)) -> Result<usize, String> {
+async fn download_into(data: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64, u64)) -> Result<usize, String> {
     let client = crate::net::client();
     emit("checking", 0, 0);
     let request = client.get(RELEASES_API).header("User-Agent", super::USER_AGENT);
@@ -141,8 +146,8 @@ async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64
     }
 
     emit("extracting", 0, 0);
-    let (into, name) = (into.to_path_buf(), release.name.clone());
-    let count = tauri::async_runtime::spawn_blocking(move || put_in_place(&zip, &into, &name))
+    let (data, name) = (data.to_path_buf(), release.name.clone());
+    let count = tauri::async_runtime::spawn_blocking(move || put_in_place(&zip, &data, &name))
         .await
         .map_err(|e| e.to_string())??;
     emit("done", 1, 1);
@@ -150,10 +155,13 @@ async fn download_into(into: &Path, cancel: &AtomicBool, emit: impl Fn(&str, u64
 }
 
 /// Unpacks beside the old packs and swaps them over, so a failure part way
-/// leaves the old ones as they were.
-fn put_in_place(zip: &[u8], into: &Path, release: &str) -> Result<usize, String> {
-    let fresh = into.with_extension("new");
-    let _ = std::fs::remove_dir_all(&fresh);
+/// leaves the old ones as they were. What the player put among them comes
+/// along.
+fn put_in_place(zip: &[u8], data: &Path, release: &str) -> Result<usize, String> {
+    const HELD: &str = "Couldn't replace the old graphic packs. Close Cemu and try again.";
+    let fresh = pack_folders::fresh(data).map_err(|e| e.to_string())?;
+    // Where versions up to 0.5.1 unpacked, and Cemu would read it.
+    let _ = std::fs::remove_dir_all(downloaded(data).with_extension("new"));
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip))
         .map_err(|_| "The graphic packs download is damaged. Try again.".to_string())?;
     for i in 0..archive.len() {
@@ -173,33 +181,49 @@ fn put_in_place(zip: &[u8], into: &Path, release: &str) -> Result<usize, String>
         let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
         std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
     }
-    std::fs::write(fresh.join("version.txt"), release).map_err(|e| e.to_string())?;
-    if into.exists() {
-        std::fs::remove_dir_all(into).map_err(|_| "Couldn't replace the old graphic packs. Close Cemu and try again.".to_string())?;
-    }
-    std::fs::rename(&fresh, into).map_err(|e| e.to_string())?;
+    // Nobody reads the packs while they change places.
+    let mut read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *read = None;
+    pack_folders::swap(data, release).map_err(|why| {
+        crate::omoio_log::line(&format!("Packs: couldn't put the new ones in place: {why}"));
+        if why.kind() == std::io::ErrorKind::CrossesDevices { added_packs::ON_ANOTHER_DRIVE } else { HELD }.to_string()
+    })?;
     let mut found = Vec::new();
-    walk(into, &mut found);
+    walk(&downloaded(data), &mut found);
     Ok(found.len())
 }
 
 // ---- reading a pack ----
 
-#[derive(Debug, Clone, PartialEq)]
-struct Rules {
-    name: String,
-    /// The pack's place in Cemu's list, "Game/Mods/FPS", which says its kind.
-    path: String,
-    description: String,
-    version: i32,
-    default_on: bool,
-    title_ids: Vec<String>,
-    defaults: Vec<(String, f64)>,
-    presets: Vec<Preset>,
+/// Who put a pack where it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PutBy {
+    /// It came with the community's download.
+    Download,
+    /// Somebody put it in the download's folder.
+    Hand,
+    /// The player added it through Omoio.
+    Omoio,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Preset {
+pub struct Rules {
+    from: PutBy,
+    /// Whether an added pack has changes to the game's code in it.
+    changes_code: bool,
+    pub name: String,
+    /// The pack's place in Cemu's list, "Game/Mods/FPS", which says its kind.
+    pub path: String,
+    description: String,
+    version: i32,
+    default_on: bool,
+    pub title_ids: Vec<String>,
+    defaults: Vec<(String, f64)>,
+    pub presets: Vec<Preset>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Preset {
     name: String,
     category: String,
     condition: Option<String>,
@@ -275,8 +299,9 @@ fn vars(options: &[(String, String)]) -> Vec<(String, f64)> {
     found
 }
 
-fn parse_rules(text: &str) -> Option<Rules> {
-    let all = sections(text);
+pub fn parse_rules(text: &str) -> Option<Rules> {
+    // Notepad may have put a mark first, which Cemu reads past too.
+    let all = sections(text.trim_start_matches('\u{feff}'));
     let (first, definition) = all.first()?;
     if !first.eq_ignore_ascii_case("Definition") {
         return None;
@@ -298,6 +323,8 @@ fn parse_rules(text: &str) -> Option<Rules> {
         return None;
     }
     let mut rules = Rules {
+        from: PutBy::Download,
+        changes_code: false,
         name: option(definition, "name").unwrap_or_default().to_string(),
         path: option(definition, "path")?.to_string(),
         description: option(definition, "description").unwrap_or_default().to_string(),
@@ -345,39 +372,77 @@ fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
 
 /// The name settings.xml gives a pack: the path of its rules.txt from Cemu's
 /// data folder, with Windows' separators, as Cemu writes it.
-fn key_for(pack: &Path, packs: &Path) -> Option<String> {
-    let inside = pack.strip_prefix(packs).ok()?;
-    let mut parts: Vec<String> = DOWNLOADED.iter().map(|part| part.to_string()).collect();
-    parts.extend(inside.components().map(|part| part.as_os_str().to_string_lossy().into_owned()));
+fn key_for(pack: &Path, data: &Path) -> Option<String> {
+    let inside = pack.strip_prefix(data).ok()?;
+    let mut parts: Vec<String> = inside.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
     parts.push("rules.txt".to_string());
     Some(parts.join("\\"))
 }
 
-/// Every pack in the download, by its settings.xml name, read once per
-/// release: reading them all takes over half a second, and the game panel
-/// asks each time a game is picked.
-static READ: Mutex<Option<(String, Vec<(String, Rules)>)>> = Mutex::new(None);
+/// Every pack there is, by its settings.xml name, read once per release and
+/// after each pack added or removed: reading them all takes over half a
+/// second, and the game panel asks each time a game is picked. Held while
+/// packs change places, too.
+type AllPacks = (Option<String>, Vec<(String, Rules)>);
+static READ: Mutex<Option<AllPacks>> = Mutex::new(None);
+
+fn read_again() {
+    *READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
 
 fn all_packs(app: &AppHandle) -> Vec<(String, Rules)> {
-    let (Some(release), Ok(packs)) = (installed(app), folder(app)) else {
+    let Ok(data) = data_dir(app) else {
         return Vec::new();
     };
     let mut read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // A download Omoio was closed in the middle of is put right first.
+    if pack_folders::halfway(&data) {
+        *read = None;
+        if let Err(why) = pack_folders::finish(&data, std::time::Duration::ZERO) {
+            crate::omoio_log::line(&format!("Packs: couldn't finish putting the new ones in place: {why}"));
+        }
+    }
+    let release = release_in(&data);
     if let Some((seen, all)) = read.as_ref() {
         if *seen == release {
             return all.clone();
         }
     }
-    let mut found = Vec::new();
-    walk(&packs, &mut found);
-    let all: Vec<(String, Rules)> = found
-        .iter()
-        .filter_map(|dir| {
-            let rules = parse_rules(&std::fs::read_to_string(dir.join("rules.txt")).ok()?)?;
-            Some((key_for(dir, &packs)?, rules))
-        })
-        .collect();
+    let all = read_all(&data, release.is_some());
     *read = Some((release, all.clone()));
+    all
+}
+
+/// Reads the packs of both folders. The download's is left out while Cemu
+/// hasn't got a whole one.
+fn read_all(data: &Path, with_download: bool) -> Vec<(String, Rules)> {
+    let mut all = Vec::new();
+    let mut read = |folder: &Path, from: &dyn Fn(&Path) -> PutBy| {
+        let mut found = Vec::new();
+        walk(folder, &mut found);
+        all.extend(found.iter().filter_map(|dir| {
+            // Cemu reads it as bytes, so a name in an older alphabet is no
+            // reason to leave the pack out.
+            let mut rules = parse_rules(&String::from_utf8_lossy(&std::fs::read(dir.join("rules.txt")).ok()?))?;
+            rules.from = from(dir);
+            rules.changes_code = rules.from != PutBy::Download && added_packs::changes_code(dir);
+            Some((key_for(dir, data)?, rules))
+        }));
+    };
+    if with_download {
+        let packs = downloaded(data);
+        // Without the list nobody can tell, so all count as the download's.
+        let listed = pack_folders::listed(&packs).ok().flatten();
+        read(&packs, &|dir: &Path| {
+            let rules = dir.join("rules.txt");
+            let own = rules.strip_prefix(&packs).ok().zip(listed.as_ref());
+            match own.is_some_and(|(rules, listed)| !listed.contains_key(&pack_folders::plain(rules))) {
+                true => PutBy::Hand,
+                false => PutBy::Download,
+            }
+        });
+    }
+    read(&added_packs::added(data), &|_| PutBy::Omoio);
     all
 }
 
@@ -402,6 +467,7 @@ fn evaluate(text: &str, constants: &HashMap<String, f64>, whole: bool) -> Option
         at: 0,
         constants,
         whole,
+        depth: 0,
     };
     let value = parser.comparison()?;
     parser.space();
@@ -413,6 +479,9 @@ struct Expression<'a> {
     at: usize,
     constants: &'a HashMap<String, f64>,
     whole: bool,
+    /// How many brackets, signs and powers are open. A pack's maker writes a
+    /// few, and one that came from anywhere could end Omoio with thousands.
+    depth: usize,
 }
 
 impl Expression<'_> {
@@ -501,6 +570,18 @@ impl Expression<'_> {
 
     /// `^` groups from the right, as in Cemu.
     fn power(&mut self) -> Option<f64> {
+        self.deeper(Self::power_inside)
+    }
+
+    fn deeper(&mut self, part: fn(&mut Self) -> Option<f64>) -> Option<f64> {
+        const DEEPEST: usize = 64;
+        self.depth += 1;
+        let value = if self.depth > DEEPEST { None } else { part(self) };
+        self.depth -= 1;
+        value
+    }
+
+    fn power_inside(&mut self) -> Option<f64> {
         let base = self.unary()?;
         if self.take("^") {
             let exponent = self.power()?;
@@ -511,10 +592,10 @@ impl Expression<'_> {
 
     fn unary(&mut self) -> Option<f64> {
         if self.take("-") {
-            return Some(-self.unary()?);
+            return Some(-self.deeper(Self::unary)?);
         }
         if self.take("+") {
-            return self.unary();
+            return self.deeper(Self::unary);
         }
         self.atom()
     }
@@ -703,9 +784,10 @@ const OWN_PACKS: &[OwnPack] = &[OwnPack {
     when_off: "Off, so Imaginators won't take the Senseis and Creation Crystals the portal menu makes.",
 }];
 
-/// Omoio's own entry for a pack, `None` for one that waits for the user.
+/// Omoio's own entry for a pack, `None` for one that waits for the user. Only
+/// the community's own counts: any pack can write that path in its rules.txt.
 fn own(rules: &Rules) -> Option<&'static OwnPack> {
-    OWN_PACKS.iter().find(|own| rules.path.eq_ignore_ascii_case(own.path))
+    OWN_PACKS.iter().find(|own| rules.from == PutBy::Download && rules.path.eq_ignore_ascii_case(own.path))
 }
 
 // ---- which are on ----
@@ -864,6 +946,11 @@ fn wanted(rules: &Rules, kept: Option<&Kept>, entry: Option<&Entry>) -> Option<K
     if let Some(kept) = kept {
         return Some(kept.clone());
     }
+    // One the player added is off until they switch it on in Omoio, whatever
+    // its rules.txt says.
+    if rules.from == PutBy::Omoio {
+        return Some(Kept::default());
+    }
     if own(rules).is_none() || cemu_has_on(rules, entry) {
         return None;
     }
@@ -889,7 +976,9 @@ fn settings_with(text: &str, packs: &[(String, Rules)], kept: &BTreeMap<String, 
     for (key, rules) in packs {
         let entry = before.iter().find(|entry| same_file(&entry.filename, key));
         if let Some(wanted) = wanted(rules, kept_for(kept, key, rules), entry) {
-            text = with_entry(&text, key, rules.default_on, &wanted);
+            // Without an entry Cemu goes by its own reading of the pack's
+            // rules.txt, which could differ from Omoio's on one written to.
+            text = with_entry(&text, key, rules.default_on || rules.from == PutBy::Omoio, &wanted);
         }
     }
     text
@@ -908,9 +997,13 @@ pub fn apply(app: &AppHandle) {
     *STARTED_WITH.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = started_with;
 }
 
+/// Held while settings.xml is read, changed and written back.
+static WRITING: Mutex<()> = Mutex::new(());
+
 /// Writes the packs the user changed in Omoio and Omoio's own into Cemu's
 /// settings.xml. Returns the file as it now is, `None` when there is none.
 fn write(app: &AppHandle) -> Option<String> {
+    let _turn = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let settings = data_dir(app).ok()?.join("settings.xml");
     let before = std::fs::read_to_string(&settings).ok()?;
     let text = settings_with(&before, &all_packs(app), &load_kept(app));
@@ -958,22 +1051,38 @@ fn on_because(rules: &Rules, on: bool, changed: bool) -> Option<String> {
     (on && rules.default_on && !changed).then(|| "On unless you turn it off, as its makers advise for this game.".to_string())
 }
 
+pub const NOT_PLAYED: &str = "Play this game once, and its community packs can be chosen here.";
+
+/// What a pack the community's download didn't bring stands under, whatever
+/// kind it says it is.
+const ADDED_BY_YOU: &str = "Added by you";
+
+const CODE_WARNING: &str = "This pack changes the game's code. Omoio can't tell what it does, so turn it on only if you trust who made it.";
+
+fn warning(rules: &Rules) -> Option<&'static str> {
+    if DEBUG_MENUS.contains(&rules.path.as_str()) {
+        return Some(DEBUG_MENU_WARNING);
+    }
+    rules.changes_code.then_some(CODE_WARNING)
+}
+
 /// The packs for a game whose Cemu title id is `title`, `None` when it is
 /// not known until the game has been played once.
 pub fn view(app: &AppHandle, title: Option<&str>) -> Packs {
+    // Read first, since that also puts right a download that was cut short.
+    let packs = title.map(|title| packs_for(app, title));
     let have_list = installed(app).is_some();
     let mut answer = Packs {
         have_list,
         source: SOURCE.to_string(),
         waiting: None,
         with_emulator: false,
+        can_add: packs.is_some(),
+        kept_aside: data_dir(app).is_ok_and(|data| pack_folders::untold(&data)),
         packs: Vec::new(),
     };
-    if !have_list {
-        return answer;
-    }
-    let Some(title) = title else {
-        answer.waiting = Some("Play this game once, and its community packs can be chosen here.".to_string());
+    let Some(packs) = packs else {
+        answer.waiting = have_list.then(|| NOT_PLAYED.to_string());
         return answer;
     };
     let kept = load_kept(app);
@@ -982,7 +1091,7 @@ pub fn view(app: &AppHandle, title: Option<&str>) -> Packs {
         .and_then(|data| std::fs::read_to_string(data.join("settings.xml")).ok())
         .map(|text| entries(&text))
         .unwrap_or_default();
-    for (key, rules) in packs_for(app, title) {
+    for (key, rules) in packs {
         let entry = in_settings.iter().find(|entry| same_file(&entry.filename, &key));
         let (on, asked, changed) = state(&rules, kept_for(&kept, &key, &rules), entry);
         let (chosen, visible) = settle(&rules, &asked);
@@ -990,18 +1099,19 @@ pub fn view(app: &AppHandle, title: Option<&str>) -> Packs {
         answer.packs.push(Pack {
             id: key,
             name: rules.name.clone(),
-            kind: kind(&rules.path).to_string(),
+            kind: if rules.from != PutBy::Download { ADDED_BY_YOU } else { kind(&rules.path) }.to_string(),
             about: what,
             by: who,
             on,
             applies: true,
             needs: None,
             on_because: on_because(&rules, on, changed),
-            warning: DEBUG_MENUS.contains(&rules.path.as_str()).then(|| DEBUG_MENU_WARNING.to_string()),
+            warning: warning(&rules).map(str::to_string),
+            added: rules.from == PutBy::Omoio,
             choices: choices(&rules, &chosen, &visible),
         });
     }
-    const ORDER: [&str; 6] = ["Fixes", "Graphics", "Enhancements", "Mods", "Cheats", "Debug"];
+    const ORDER: [&str; 7] = ["Fixes", "Graphics", "Enhancements", "Mods", "Cheats", "Debug", ADDED_BY_YOU];
     answer.packs.sort_by_key(|pack| (ORDER.iter().position(|kind| *kind == pack.kind), pack.name.to_lowercase()));
     answer
 }
@@ -1142,7 +1252,14 @@ fn resized(rules: &Rules, on: bool, asked: &BTreeMap<String, String>, height: u3
 /// The pack that sets how large this title is drawn, whether it is on and
 /// what was chosen in it.
 fn size_pack_now(app: &AppHandle, title: &str) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
-    as_it_is(app, size_pack(packs_for(app, title))?)
+    as_it_is(app, size_pack(that_count(app, title))?)
+}
+
+/// The packs that a choice of Omoio's own can stand for: the community's, and
+/// one of the player's only while it is on. Off, it would hide that choice.
+fn that_count(app: &AppHandle, title: &str) -> Vec<(String, Rules)> {
+    let is_on = |pack: &(String, Rules)| as_it_is(app, pack.clone()).is_some_and(|(_, _, on, _)| on);
+    packs_for(app, title).into_iter().filter(|pack| pack.1.from == PutBy::Download || is_on(pack)).collect()
 }
 
 fn as_it_is(app: &AppHandle, (key, rules): (String, Rules)) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
@@ -1270,7 +1387,7 @@ fn smooth_of(rules: &Rules, on: bool, asked: &BTreeMap<String, String>) -> Optio
 
 /// The one pack with such a choice, as it is now. `None` with several.
 fn smooth_pack_now(app: &AppHandle, title: &str) -> Option<(String, Rules, bool, BTreeMap<String, String>)> {
-    let mut packs = packs_for(app, title).into_iter().filter(|(_, rules)| smooth_of(rules, false, &BTreeMap::new()).is_some());
+    let mut packs = that_count(app, title).into_iter().filter(|(_, rules)| smooth_of(rules, false, &BTreeMap::new()).is_some());
     let pack = packs.next().filter(|_| packs.next().is_none())?;
     as_it_is(app, pack)
 }
@@ -1340,7 +1457,7 @@ pub fn faster(app: &AppHandle, title: &str) -> Option<(String, PackChange)> {
 /// Switches a pack on or off with the choices made in it, keeps that, and
 /// writes it into Cemu's settings.
 pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<(), String> {
-    let title = title.ok_or("Play this game once, and its community packs can be chosen here.")?;
+    let title = title.ok_or(NOT_PLAYED)?;
     let (key, rules) = packs_for(app, title)
         .into_iter()
         .find(|(key, _)| *key == change.id)
@@ -1362,6 +1479,167 @@ pub fn set(app: &AppHandle, title: Option<&str>, change: &PackChange) -> Result<
     .map_err(|_| "Couldn't save that choice.".to_string())?;
     write(app);
     Ok(())
+}
+
+/// Adds a pack the player picked to those Cemu reads, switched off, when it is
+/// for one of `titles`, or else says `refusal` of it. Gives its name and every
+/// title it is for.
+pub fn add(
+    app: &AppHandle,
+    titles: &[String],
+    refusal: &dyn Fn(&Rules) -> String,
+    from: &Path,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(String, Vec<String>), String> {
+    emit(app, "checking", 0, 0);
+    let data = data_dir(app)?;
+    if added_packs::already_there(from, &data) {
+        return Err(added_packs::ALREADY_THERE.to_string());
+    }
+    let found = added_packs::survey(from, titles, cancel)?;
+    let not_written = |why: std::io::Error| {
+        crate::omoio_log::line(&format!("Packs: couldn't add one: {why}"));
+        let another = why.kind() == std::io::ErrorKind::CrossesDevices;
+        if another { added_packs::ON_ANOTHER_DRIVE } else { added_packs::NOT_WRITTEN }.to_string()
+    };
+    std::fs::create_dir_all(&data).map_err(not_written)?;
+    // Noted while it is there, so one Omoio is closed in the middle of goes
+    // at the next start (`tidy_unpacking`).
+    let note = crate::commands::unpacking_note(app)?;
+    let part = part_in(&data);
+    crate::leftovers::add(&note, &part);
+    let stage = if from.is_dir() { "copying" } else { "extracting" };
+    let fits = |rules: &Rules| added_packs::check_game(rules, titles, refusal);
+    let added = added_packs::bring(from, &found, &fits, &part, cancel, &mut |done, total| emit(app, stage, done, total))
+        .and_then(|rules| {
+            let folder = added_packs::added(&data);
+            std::fs::create_dir_all(&folder).map_err(not_written)?;
+            let name = added_packs::folder_name(from);
+            // Off before it is there, also where one of that name was on once.
+            let place = archive::free_folder(&folder, &name);
+            let key = key_for(&place, &data).ok_or(added_packs::NOT_WRITTEN)?;
+            // In Cemu's settings too, should a game start this very moment.
+            set_entry(&data, &key, true);
+            keep(app, |kept| {
+                kept.insert(key, Kept::default());
+            })?;
+            // A virus scanner may still be reading what was only now written.
+            let started = std::time::Instant::now();
+            let stopped = || cancel.load(Ordering::Relaxed);
+            let patient = || !stopped() && started.elapsed() < archive::PATIENCE;
+            match crate::core::files::move_folder_while(&part, &place, patient) {
+                Ok(()) => Ok((rules.name, rules.title_ids)),
+                Err(_) if stopped() => Err("cancelled".to_string()),
+                Err(why) => Err(not_written(why)),
+            }
+        });
+    crate::leftovers::remove(&note, &part);
+    read_again();
+    write(app);
+    added
+}
+
+/// A name no other pack on its way in or out has, so the clean-up at the
+/// start never takes one for another.
+fn part_in(data: &Path) -> PathBuf {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    archive::partial(&data.join(format!("pack-{}", now.as_nanos())))
+}
+
+/// Has Cemu's settings say a pack is off, or nothing of it.
+fn set_entry(data: &Path, key: &str, said: bool) {
+    let _turn = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let settings = data.join("settings.xml");
+    if let Ok(before) = std::fs::read_to_string(&settings) {
+        let text = with_entry(&before, key, said, &Kept::default());
+        if text != before {
+            let _ = crate::core::files::replace(&settings, &text);
+        }
+    }
+}
+
+fn keep(app: &AppHandle, change: impl FnOnce(&mut BTreeMap<String, Kept>)) -> Result<(), String> {
+    crate::core::files::change_list(&kept_path(app)?, |kept: &mut BTreeMap<String, Kept>| {
+        change(kept);
+        true
+    })
+    .map_err(|_| "Couldn't save that choice.".to_string())
+}
+
+/// Deletes a pack the player added, and nothing else: one that came any other
+/// way isn't Omoio's to delete.
+pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
+    const HELD: &str = "Couldn't remove that pack. Close Cemu and try again.";
+    let data = data_dir(app)?;
+    let there = all_packs(app).into_iter().any(|(key, rules)| key == id && rules.from == PutBy::Omoio);
+    let pack = data.join(id).parent().map(Path::to_path_buf).filter(|_| there).ok_or("That pack isn't there any more.")?;
+    if !added_packs::is_ours(&pack, &added_packs::added(&data)) {
+        return Err(HELD.to_string());
+    }
+    let note = crate::commands::unpacking_note(app)?;
+    let gone = part_in(&data);
+    // Out of Cemu's sight whole, and only then deleted.
+    crate::leftovers::add(&note, &gone);
+    let moved = crate::core::files::move_folder(&pack, &gone);
+    crate::leftovers::remove(&note, &gone);
+    moved.map_err(|why| {
+        crate::omoio_log::line(&format!("Packs: couldn't remove one: {why}"));
+        HELD.to_string()
+    })?;
+    read_again();
+    let _ = keep(app, |kept| {
+        kept.remove(id);
+    });
+    set_entry(&data, id, false);
+    Ok(())
+}
+
+/// What a file or folder dropped on the window is, when it is a pack: for
+/// which of `games`, each with its Cemu title id, or why it can't go in.
+/// Asked once it looks like one (`added_packs::looks_like_one`).
+/// `unknown` says that some game's id isn't known until it is played.
+pub fn dropped(app: &AppHandle, from: &Path, games: &[(Game, String)], unknown: bool) -> Option<DroppedPack> {
+    let titles: Vec<String> = games.iter().map(|(_, title)| title.clone()).collect();
+    let mut answer = DroppedPack::default();
+    if data_dir(app).is_ok_and(|data| added_packs::already_there(from, &data)) {
+        answer.why = Some(added_packs::ALREADY_THERE.to_string());
+        return Some(answer);
+    }
+    match added_packs::survey(from, &titles, &AtomicBool::new(false)) {
+        // Somebody's rules.txt, and no pack's: the import says what it is.
+        // So for a game with a pack beside it.
+        Err(why) if why == added_packs::NOT_A_PACK || why == added_packs::WHOLE_GAME => return None,
+        // What can't be read may be a game's, whatever else is wrong with it
+        // as a pack.
+        Err(why) => {
+            answer.game_unknown = added_packs::none_says_a_pack(from);
+            answer.why = Some(why);
+        }
+        Ok(found) => match found.rules {
+            None => answer.game_unknown = true,
+            Some(rules) => {
+                let fits = |title: &String| rules.title_ids.contains(title);
+                answer.games = games.iter().filter(|(_, title)| fits(title)).map(|(game, _)| game.title.clone()).collect();
+                answer.why = answer.games.is_empty().then(|| no_game(&rules, unknown));
+                answer.name = rules.name;
+            }
+        },
+    }
+    Some(answer)
+}
+
+/// Which game a pack is for, when the library has none it fits: the first
+/// part of its place in Cemu's list, where its makers put the game's name.
+pub fn no_game(rules: &Rules, unknown: bool) -> String {
+    let game = rules.path.split_once('/').map_or("", |(game, _)| game.trim());
+    let game: String = if game.is_empty() { rules.title_ids[0].as_str() } else { game }.chars().take(80).collect();
+    let mut said = format!(
+        "This pack is for {game}, and no game in your library fits it. A pack is made for a game from one region, and doesn't work with another's."
+    );
+    if unknown {
+        said.push_str(" If you have it as a disc image, play it once first, so Omoio knows which one it is.");
+    }
+    said
 }
 
 /// The packs on in another Cemu, by its settings.xml, that Omoio has in its
@@ -1443,11 +1721,13 @@ pub fn signature_patch(app: &AppHandle) -> MadeFigures {
 /// before there is one), the packs as the user left them in Omoio, and the
 /// settings.xml the game started with.
 fn made_figures(packs: &[(String, Rules)], kept: &BTreeMap<String, Kept>, started_with: &str) -> MadeFigures {
-    let found = packs.iter().find(|(_, rules)| rules.path.eq_ignore_ascii_case(SIGNATURE_PATCH));
+    // The community's own before a copy of it the player put there.
+    let named = |(_, rules): &&(String, Rules)| rules.path.eq_ignore_ascii_case(SIGNATURE_PATCH);
+    let found = packs.iter().filter(named).find(|(_, rules)| own(rules).is_some()).or_else(|| packs.iter().find(named));
     let check = match found {
-        None if packs.is_empty() => Check::NotDownloaded,
+        None if !packs.iter().any(|(_, rules)| rules.from == PutBy::Download) => Check::NotDownloaded,
         None => Check::Missing,
-        Some((key, rules)) if kept_for(kept, key, rules).is_some_and(|kept| !kept.on) => Check::Off,
+        Some((key, rules)) if kept_for(kept, key, rules).map_or(rules.from == PutBy::Omoio, |kept| !kept.on) => Check::Off,
         Some((key, rules)) => {
             let entry = entries(started_with).into_iter().find(|entry| same_file(&entry.filename, key));
             if cemu_has_on(rules, entry.as_ref()) {
@@ -1577,6 +1857,16 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
         assert_eq!(whole("(1 + 2"), None);
         assert_eq!(whole("1 / 0"), None);
         assert_eq!(real("0x10 + 0.5"), Some(16.5));
+    }
+
+    #[test]
+    fn an_endless_expression_is_given_up_on() {
+        let none = HashMap::new();
+        for endless in ["(".repeat(100_000), "-".repeat(100_000), "2^".repeat(100_000)] {
+            assert_eq!(evaluate(&endless, &none, false), None);
+        }
+        assert_eq!(evaluate(&format!("{}1{}", "(".repeat(20), ")".repeat(20)), &none, false), Some(1.0));
+        assert_eq!(evaluate(&format!("{}1", "1+".repeat(500)), &none, false), Some(501.0));
     }
 
     #[test]
@@ -1938,9 +2228,9 @@ $shadows = 2
 
     #[test]
     fn a_packs_settings_name_is_its_path_from_cemus_data_folder() {
-        let packs = Path::new("C:/x/portable/graphicPacks/downloadedGraphicPacks");
+        let data = Path::new("C:/x/portable");
         assert_eq!(
-            key_for(&packs.join("SkylandersSwapForce").join("Mods").join("FPS"), packs).unwrap(),
+            key_for(&downloaded(data).join("SkylandersSwapForce").join("Mods").join("FPS"), data).unwrap(),
             r"graphicPacks\downloadedGraphicPacks\SkylandersSwapForce\Mods\FPS\rules.txt"
         );
     }
@@ -2058,6 +2348,104 @@ $shadows = 2
     }
 
     #[test]
+    fn a_pack_the_player_added_is_off_until_they_switch_it_on() {
+        let key = r"graphicPacks\omoioAdded\Mine\rules.txt";
+        // One that asks to be on, and copies the path of Omoio's own.
+        let mut rules = parse_rules(&format!("{SIGNATURE}\ndefault = 1")).unwrap();
+        assert!(own(&rules).is_some() && rules.default_on);
+        rules.from = PutBy::Omoio;
+        assert!(own(&rules).is_none(), "only the community's is Omoio's own");
+        assert_eq!(state(&rules, None, None), (false, BTreeMap::new(), false));
+        let packs = [(key.to_string(), rules)];
+        let empty = "<content>\n\t<GraphicPack/>\n</content>\n";
+        let text = settings_with(empty, &packs, &BTreeMap::new());
+        assert!(text.contains(&format!("filename=\"{key}\" disabled=\"true\"")), "{text}");
+        // Cemu ends a line at a lone carriage return and skips a value with
+        // half a quote, so it has either of these on.
+        for hidden in ["\ndescription = x\rdefault = 1", "\ndefault = \"0\ndefault = 1"] {
+            let mut rules = parse_rules(&format!("{SIGNATURE}{hidden}")).unwrap();
+            assert!(!rules.default_on);
+            rules.from = PutBy::Omoio;
+            let text = settings_with(empty, &[(key.to_string(), rules)], &BTreeMap::new());
+            assert!(text.contains("disabled=\"true\""), "{text}");
+        }
+        assert!(parse_rules(&format!("\u{feff}{SIGNATURE}")).is_some());
+        let on = BTreeMap::from([(key.to_string(), Kept { on: true, choices: BTreeMap::new() })]);
+        assert!(has_on(&settings_with(&text, &packs, &on), key));
+        assert_eq!(made_figures(&packs, &BTreeMap::new(), "").check, Check::Off);
+        assert_eq!(made_figures(&[], &BTreeMap::new(), "").check, Check::NotDownloaded);
+    }
+
+    #[test]
+    fn a_new_download_leaves_added_packs_and_tells_whose_the_others_are() {
+        use std::io::Write;
+        let data = std::env::temp_dir().join(format!("omoio-packs-both-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let zipped = |names: &[&str]| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for name in names {
+                zip.start_file(format!("{name}/rules.txt"), zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(FPS.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        assert_eq!(put_in_place(&zipped(&["Game/FPS"]), &data, "v1").unwrap(), 1);
+        for mine in [downloaded(&data).join("Game").join("Mine"), added_packs::added(&data).join("Added")] {
+            std::fs::create_dir_all(&mine).unwrap();
+            std::fs::write(mine.join("rules.txt"), FPS).unwrap();
+            std::fs::write(mine.join("patch_fps.asm"), "x").unwrap();
+        }
+        assert_eq!(put_in_place(&zipped(&["Game/FPS", "Game/New"]), &data, "v2").unwrap(), 3);
+        assert_eq!(release_in(&data).as_deref(), Some("v2"));
+        let found: Vec<(String, PutBy, bool)> =
+            read_all(&data, true).into_iter().map(|(key, rules)| (key, rules.from, rules.changes_code)).collect();
+        assert_eq!(
+            found,
+            [
+                (r"graphicPacks\downloadedGraphicPacks\Game\FPS\rules.txt".to_string(), PutBy::Download, false),
+                (r"graphicPacks\downloadedGraphicPacks\Game\Mine\rules.txt".to_string(), PutBy::Hand, true),
+                (r"graphicPacks\downloadedGraphicPacks\Game\New\rules.txt".to_string(), PutBy::Download, false),
+                (r"graphicPacks\omoioAdded\Added\rules.txt".to_string(), PutBy::Omoio, true),
+            ]
+        );
+        assert_eq!(read_all(&data, false).len(), 1, "added ones are there without the download");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// As a mod's own guide has players put it there, before Omoio kept a list.
+    #[test]
+    fn a_mod_put_among_the_downloads_long_ago_is_still_on_after_the_first_update() {
+        use std::io::Write;
+        let data = std::env::temp_dir().join(format!("omoio-packs-first-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mods = downloaded(&data).join("SkylandersImaginators").join("Mods");
+        for (name, rules) in [("SignaturePatch", SIGNATURE), ("Some Mod", FPS)] {
+            std::fs::create_dir_all(mods.join(name)).unwrap();
+            std::fs::write(mods.join(name).join("rules.txt"), rules).unwrap();
+        }
+        std::fs::create_dir_all(mods.join("Some Mod/content/audio")).unwrap();
+        std::fs::write(mods.join("Some Mod/content/audio/a.pak"), "voices").unwrap();
+        std::fs::write(downloaded(&data).join("version.txt"), "v1").unwrap();
+        let key = r"graphicPacks\downloadedGraphicPacks\SkylandersImaginators\Mods\Some Mod\rules.txt";
+        let settings = format!("<content><GraphicPack><Entry filename=\"{key}\"/></GraphicPack></content>");
+
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("SkylandersImaginators/Mods/SignaturePatch/rules.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(format!("{SIGNATURE}\n# newer").as_bytes()).unwrap();
+        put_in_place(&zip.finish().unwrap().into_inner(), &data, "v2").unwrap();
+
+        assert_eq!(std::fs::read_to_string(mods.join("Some Mod/content/audio/a.pak")).unwrap(), "voices");
+        let all = read_all(&data, true);
+        let (_, rules) = all.iter().find(|(found, _)| found == key).expect("it is still shown");
+        assert_eq!(rules.from, PutBy::Hand);
+        let on = |text: &str| state(rules, None, entries(text).iter().find(|entry| same_file(&entry.filename, key))).0;
+        assert!(on(&settings));
+        let written = settings_with(&settings, &all, &BTreeMap::new());
+        assert!(on(&written) && has_on(&written, key), "{written}");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
     fn packs_the_user_changed_are_still_written_as_they_left_them() {
         let thirty = BTreeMap::from([("FPS Limit".to_string(), "30 FPS (Default)".to_string())]);
         let kept = BTreeMap::from([
@@ -2157,7 +2545,8 @@ $shadows = 2
         let Some(local) = std::env::var_os("LOCALAPPDATA") else {
             return;
         };
-        let packs = Path::new(&local).join("Omoio").join("cemu").join("portable").join(DOWNLOADED[0]).join(DOWNLOADED[1]);
+        let data = Path::new(&local).join("Omoio").join("cemu").join("portable");
+        let packs = downloaded(&data);
         if !packs.is_dir() {
             return;
         }
@@ -2165,7 +2554,7 @@ $shadows = 2
         walk(&packs, &mut found);
         let all: Vec<(String, Rules)> = found
             .iter()
-            .filter_map(|dir| Some((key_for(dir, &packs)?, parse_rules(&std::fs::read_to_string(dir.join("rules.txt")).ok()?)?)))
+            .filter_map(|dir| Some((key_for(dir, &data)?, parse_rules(&std::fs::read_to_string(dir.join("rules.txt")).ok()?)?)))
             .collect();
         let ours: Vec<&(String, Rules)> = all.iter().filter(|(_, rules)| own(rules).is_some()).collect();
         assert_eq!(ours.len(), 1, "one pack is Omoio's own");
@@ -2229,11 +2618,12 @@ $shadows = 2
     #[test]
     #[ignore = "downloads the graphic packs from GitHub"]
     fn a_real_download_is_checked_and_put_in_place() {
-        let into = std::env::temp_dir().join("omoio-graphic-packs-test").join("downloadedGraphicPacks");
-        let _ = std::fs::remove_dir_all(into.parent().unwrap());
+        let data = std::env::temp_dir().join("omoio-graphic-packs-test");
+        let _ = std::fs::remove_dir_all(&data);
+        let into = downloaded(&data);
         let cancel = AtomicBool::new(false);
         let stages = std::sync::Mutex::new(Vec::new());
-        let count = tauri::async_runtime::block_on(download_into(&into, &cancel, |stage, _, _| {
+        let count = tauri::async_runtime::block_on(download_into(&data, &cancel, |stage, _, _| {
             let mut seen = stages.lock().unwrap();
             if seen.last() != Some(&stage.to_string()) {
                 seen.push(stage.to_string());
@@ -2244,8 +2634,8 @@ $shadows = 2
         assert!(count > 300);
         assert!(into.join("SkylandersSwapForce").join("Mods").join("FPS").join("rules.txt").is_file());
         // A second download replaces the first rather than mixing with it.
-        let again = tauri::async_runtime::block_on(download_into(&into, &cancel, |_, _, _| {})).unwrap();
+        let again = tauri::async_runtime::block_on(download_into(&data, &cancel, |_, _, _| {})).unwrap();
         assert_eq!(again, count);
-        assert!(!into.with_extension("new").exists());
+        assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1, "nothing is left beside them");
     }
 }

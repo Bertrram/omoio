@@ -558,6 +558,7 @@ mod tests {
             needs: None,
             on_because: None,
             warning: None,
+            added: false,
             choices: change.choices.iter().map(choice).collect(),
         }
     }

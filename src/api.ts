@@ -50,7 +50,7 @@ export function getHardwareInfo(): Promise<HardwareInfo> {
 export interface InstallProgress {
   /// "runtime" while Microsoft's Visual C++ runtime, which the emulators
   /// need, is installed first.
-  stage: "checking" | "runtime" | "downloading" | "verifying" | "extracting" | "done";
+  stage: "checking" | "runtime" | "downloading" | "verifying" | "extracting" | "copying" | "done";
   bytes: number;
   total: number;
 }
@@ -990,6 +990,8 @@ export interface Pack {
   on_because: string | null;
   /// What it can do that switching it off doesn't undo.
   warning: string | null;
+  /// The player added it, and can remove it again.
+  added: boolean;
   choices: PackChoice[];
 }
 
@@ -1010,6 +1012,11 @@ export interface Packs {
   /// They come with the emulator, as Dolphin's do, so there is nothing to
   /// download or check for.
   with_emulator: boolean;
+  /// Whether the player can add a pack of their own.
+  can_add: boolean;
+  /// An update kept the player's old packs in a folder of their own, and they
+  /// haven't been told yet.
+  kept_aside: boolean;
   packs: Pack[];
 }
 
@@ -1026,6 +1033,55 @@ export function communityPacks(titleId: string, console?: Console): Promise<Pack
 
 export function setCommunityPack(titleId: string, change: PackChange): Promise<void> {
   return invoke("set_community_pack", { titleId, change });
+}
+
+/// A pack among what was dropped on the window.
+export interface DroppedPack {
+  /// Empty when it can't be told before it is unpacked.
+  name: string;
+  /// The games in the library it is for.
+  games: string[];
+  /// Which game it is for shows only once it is unpacked.
+  game_unknown: boolean;
+  /// Why it can't be added, when it can't.
+  why: string | null;
+}
+
+/// Null for anything that is no pack.
+export async function droppedPack(path: string): Promise<DroppedPack | null> {
+  const pack = await invoke<DroppedPack | null>("dropped_pack", { path });
+  return pack && { ...pack, why: pack.why && said(pack.why) };
+}
+
+/// A pack that was added, and one of the games it is for.
+export interface AddedPack {
+  name: string;
+  title_id: string;
+  title: string;
+  console: Console;
+}
+
+/// Adds a pack of the player's own, from a .zip, a .7z or a folder, to a game
+/// or, without one, to whichever game in the library it is for. Its progress
+/// comes as the download's does, and `cancelCommunity` stops it.
+export function addCommunityPack(path: string, titleId: string | null): Promise<AddedPack> {
+  return invoke("add_community_pack", { path, titleId });
+}
+
+export function openKeptPacks(console: Console): Promise<void> {
+  return invoke("open_kept_packs", { console });
+}
+
+export function keptPacksTold(console: Console): Promise<void> {
+  return invoke("kept_packs_told", { console });
+}
+
+/// The heading over packs the community's download didn't bring, as Rust says
+/// it in `kind`.
+export const ADDED_BY_YOU = "Added by you";
+
+export function removeCommunityPack(titleId: string, id: string): Promise<void> {
+  return invoke("remove_community_pack", { titleId, id });
 }
 
 /// Downloads the newest packs for a console's emulator. Returns how many

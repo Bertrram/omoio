@@ -3,6 +3,7 @@
 //! Every name here was read out of Cemu's own source at tag v2.6 or measured
 //! on its release. What was found, and how, is in docs/what-we-verified.md.
 
+pub mod added_packs;
 pub mod compat;
 pub mod controllers;
 pub mod convert;
@@ -11,6 +12,7 @@ pub mod game_profile;
 pub mod infinity;
 pub mod keys;
 pub(crate) mod old;
+pub mod pack_folders;
 pub mod packs;
 pub mod portal;
 pub mod release;
@@ -616,6 +618,12 @@ fn title_id_for(app: &AppHandle, game: &Game) -> Option<String> {
     logs.iter()
         .rev()
         .find_map(|log| std::fs::read_to_string(log).ok().and_then(|text| learn_title_id(&known_file, &game.title_id, &text)))
+}
+
+/// The games with the title ids Cemu has for them, without those it isn't
+/// known for yet.
+fn with_titles(app: &AppHandle, games: &[Game]) -> Vec<(Game, String)> {
+    games.iter().filter_map(|game| Some((game.clone(), title_id_for(app, game)?))).collect()
 }
 
 /// Cemu's ids for the disc images it has run, by the ids they have in Omoio.
@@ -2129,6 +2137,53 @@ impl super::EmulatorBackend for Cemu {
         change: &crate::core::community::PackChange,
     ) -> Result<(), String> {
         packs::set(app, title_id_for(app, game).as_deref(), change)
+    }
+
+    fn dropped_pack(&self, app: &AppHandle, from: &Path, games: &[Game]) -> Option<crate::core::community::DroppedPack> {
+        // First, since every game dropped is asked of here, and finding out
+        // Cemu's ids can mean reading its old logs.
+        if !added_packs::looks_like_one(from) {
+            return None;
+        }
+        let known = with_titles(app, games);
+        packs::dropped(app, from, &known, known.len() < games.len())
+    }
+
+    fn add_pack(
+        &self,
+        app: &AppHandle,
+        from: &Path,
+        games: &[Game],
+        chosen: bool,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<crate::core::community::AddedPack, String> {
+        let known = with_titles(app, games);
+        if chosen && known.is_empty() {
+            return Err(packs::NOT_PLAYED.to_string());
+        }
+        let titles: Vec<String> = known.iter().map(|(_, title)| title.clone()).collect();
+        let unknown = known.len() < games.len();
+        let refusal = |rules: &packs::Rules| match chosen {
+            true => added_packs::OTHER_GAME.to_string(),
+            false => packs::no_game(rules, unknown),
+        };
+        let (name, is_for) = packs::add(app, &titles, &refusal, from, cancel)?;
+        let (game, _) = known.into_iter().find(|(_, title)| is_for.contains(title)).ok_or(added_packs::OTHER_GAME)?;
+        Ok(crate::core::community::AddedPack { name, title_id: game.title_id, title: game.title, console: game.console })
+    }
+
+    fn kept_packs(&self, app: &AppHandle) -> Option<PathBuf> {
+        pack_folders::last_kept(&packs::data_dir(app).ok()?)
+    }
+
+    fn kept_packs_told(&self, app: &AppHandle) {
+        if let Ok(data) = packs::data_dir(app) {
+            pack_folders::told(&data);
+        }
+    }
+
+    fn remove_pack(&self, app: &AppHandle, id: &str) -> Result<(), String> {
+        packs::remove(app, id)
     }
 
     fn picture(&self, app: &AppHandle, game: &Game, screen: &Screen) -> Option<Picture> {

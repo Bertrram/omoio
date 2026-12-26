@@ -14,7 +14,7 @@ pub mod processes;
 pub mod qt;
 pub mod rpcs3;
 
-use crate::core::community::{is_more_frames, MadeFigures, Pack, PackChange, Packs};
+use crate::core::community::{is_more_frames, AddedPack, DroppedPack, MadeFigures, Pack, PackChange, Packs};
 use crate::core::console::{Console, Features};
 use crate::core::coop::turns::Way;
 use crate::core::dimensions::PadLight;
@@ -30,6 +30,7 @@ use crate::prepared_graphics::Prepared;
 use crate::process_watch::Launched;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
@@ -848,6 +849,39 @@ pub trait EmulatorBackend: Sync {
 
     /// Switches one pack on or off, with the choices made in it.
     fn set_community_pack(&self, _app: &AppHandle, _game: &Game, _change: &PackChange) -> Result<(), String> {
+        Err(NO_PACKS.to_string())
+    }
+
+    /// What a file or folder is, when it is a pack for this emulator, and
+    /// which of `games`, the library's own for it, it is for.
+    fn dropped_pack(&self, _app: &AppHandle, _from: &Path, _games: &[Game]) -> Option<DroppedPack> {
+        None
+    }
+
+    /// Adds a pack of the player's own, switched off, when it is for one of
+    /// `games`. `chosen` says that they picked the one game there is in it.
+    /// Reports progress as `refresh_community` does.
+    fn add_pack(
+        &self,
+        _app: &AppHandle,
+        _from: &Path,
+        _games: &[Game],
+        _chosen: bool,
+        _cancel: &Arc<AtomicBool>,
+    ) -> Result<AddedPack, String> {
+        Err(NO_PACKS.to_string())
+    }
+
+    /// The folder an update kept the player's old packs in, if one did.
+    fn kept_packs(&self, _app: &AppHandle) -> Option<PathBuf> {
+        None
+    }
+
+    /// The player has been told of it.
+    fn kept_packs_told(&self, _app: &AppHandle) {}
+
+    /// Deletes a pack that `add_pack` added.
+    fn remove_pack(&self, _app: &AppHandle, _id: &str) -> Result<(), String> {
         Err(NO_PACKS.to_string())
     }
 

@@ -4,6 +4,7 @@
 use crate::core::library::aside;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -73,6 +74,21 @@ pub fn move_folder_while(from: &Path, to: &Path, keep_trying: impl Fn() -> bool)
             done => return done,
         }
     }
+}
+
+/// A file's SHA-256, read in pieces, so its size is no matter.
+pub fn sha256_hex(path: &Path) -> io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// The room free on the drive `path` is on, whether or not `path` is there

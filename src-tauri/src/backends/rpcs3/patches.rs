@@ -120,6 +120,7 @@ pub fn as_pack(patch: Patch) -> Pack {
         }),
         on_because: patch.fix.filter(|_| patch.applies),
         warning: None,
+        added: false,
         choices: Vec::new(),
         name: patch.name,
     }

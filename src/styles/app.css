@@ -1516,10 +1516,30 @@ body.bp-on .scrim {
   align-items: flex-start;
 }
 .pack .row-actions {
+  flex: none;
   padding-top: 2px;
 }
 .pack-words {
   min-width: 0;
+}
+.pack-kept {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-top: var(--s3);
+}
+.pack-kept .small-btn {
+  flex: none;
+}
+/* The buttons stay whole beside the words, and go below them in a narrow sheet. */
+.pack-add {
+  flex-wrap: wrap;
+}
+.pack-add .pack-words {
+  flex: 1 1 260px;
+}
+.pack-add .row-actions {
+  flex: none;
 }
 .pack-kind {
   margin: 18px 0 2px;
@@ -1607,6 +1627,10 @@ body.bp-on .scrim {
 }
 .sheet-foot .cfg-v {
   text-wrap: balance;
+}
+.sheet-foot .setting-said {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .sheet-foot .note {
   margin: 0;
