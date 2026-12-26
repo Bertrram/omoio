@@ -85,8 +85,8 @@ pub struct Settings {
     /// shipped with the app.
     #[serde(default)]
     pub rawg_key: Option<String>,
-    /// The known fixes already applied, by title id. Each is applied once, so
-    /// one the user switches off afterwards stays off.
+    /// The known fixes already applied, or switched by the user, by title id.
+    /// Each is applied once, so one the user switches off stays off.
     #[serde(default)]
     pub applied_fixes: std::collections::BTreeMap<String, Vec<String>>,
     /// Figure files put on a portal lately, newest first, by file name, so

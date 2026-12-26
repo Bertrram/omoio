@@ -891,7 +891,7 @@ export function packsScreen(kit: Kit, game: Game, section: Section): Screen {
         )
       );
       if (!have_list && packs.length > 0) {
-        // The player's own are there without the download.
+        // The player's own, and Omoio's, are there without the download.
       } else if (!have_list && with_emulator) {
         list.append(row("pack:none", t("Not installed"), "", undefined, waiting ? said(waiting) : undefined));
       } else if (!have_list) {

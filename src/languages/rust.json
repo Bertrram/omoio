@@ -587,6 +587,8 @@
   "Omoio opens .zip and .7z only. Unpack it first.": {},
   "Omoio recommends the {other} version.": {},
   "Omoio takes a pack as a .zip, a .7z or a folder. Unpack anything else first, then choose the folder.": {},
+  "Omoio made this patch and turns it on for this game. It is meant to stop loads that never end while the picture still moves. The game can mark a load as running when it is already over, and then wait for it for good.": {},
+  "Omoio made this patch and turns it on for this game. It is meant to stop the picture standing still for good. The notice of a new job can get lost in the game, which then waits for a job that never starts.": {},
   "Omoio turns this on for this game. Stops LittleBigPlanet 3 freezing at a cutscene, where the picture waited on the game's edge smoothing.": {},
   "Omoio turns this on once the game is drawn above 100% resolution, where it leaves out parts of characters seen from a distance.": {},
   "Omoio was closed while it changed a game's saves, and another program keeps it from finishing. Close that program, then try again.": {},

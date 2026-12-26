@@ -1050,7 +1050,18 @@ impl super::EmulatorBackend for Rpcs3 {
             .iter()
             .find(|patch| patches::pack_id(patch) == change.id)
             .ok_or("That patch isn't in the list any more. Download the latest patches.")?;
-        patches::set_enabled(app, &all, patch, &game.title_id, &version, change.on)
+        patches::set_enabled(app, &all, patch, &game.title_id, &version, change.on)?;
+        // The player's own choice from here on, also before the first start,
+        // which would otherwise switch on one they had switched off.
+        if let Some(id) = fixes::id_of(&game.title_id, &patch.hash, &patch.name) {
+            let _ = crate::core::settings::Settings::edit(&crate::commands::settings_path(app)?, |settings| {
+                let decided = settings.applied_fixes.entry(game.title_id.clone()).or_default();
+                if !decided.iter().any(|one| one == id) {
+                    decided.push(id.to_string());
+                }
+            });
+        }
+        Ok(())
     }
 
     fn refresh_community<'a>(
