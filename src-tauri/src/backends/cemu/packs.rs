@@ -392,12 +392,23 @@ fn key_for(pack: &Path, data: &Path) -> Option<String> {
     Some(parts.join("\\"))
 }
 
-/// Every pack there is, by its settings.xml name, read once per release and
-/// after each pack added or removed: reading them all takes over half a
-/// second, and the game panel asks each time a game is picked. Held while
-/// packs change places, too.
-type AllPacks = (Option<String>, Vec<(String, Rules)>);
+/// Every pack there is, by its settings.xml name, read again only when
+/// they have changed: reading them all takes over half a second,
+/// and the game panel asks each time a game is picked. Held while packs
+/// change places, too.
+type AllPacks = (Seen, Vec<(String, Rules)>);
 static READ: Mutex<Option<AllPacks>> = Mutex::new(None);
+
+/// What tells that the packs are the ones read last: the release, and when
+/// something was last put in or taken out of the two folders. A pack copied
+/// in by hand shows without starting Omoio again, unless it goes deeper than
+/// the folder itself.
+type Seen = (Option<String>, [Option<std::time::SystemTime>; 2]);
+
+fn seen_in(data: &Path) -> Seen {
+    let changed = |folder: PathBuf| std::fs::metadata(folder).and_then(|about| about.modified()).ok();
+    (release_in(data), [changed(downloaded(data)), changed(added_packs::added(data))])
+}
 
 fn read_again() {
     *READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
@@ -415,14 +426,14 @@ fn all_packs(app: &AppHandle) -> Vec<(String, Rules)> {
             crate::omoio_log::line(&format!("Packs: couldn't finish putting the new ones in place: {why}"));
         }
     }
-    let release = release_in(&data);
+    let now = seen_in(&data);
     if let Some((seen, all)) = read.as_ref() {
-        if *seen == release {
+        if *seen == now {
             return all.clone();
         }
     }
-    let all = read_all(&data, release.is_some());
-    *read = Some((release, all.clone()));
+    let all = read_all(&data, now.0.is_some());
+    *read = Some((now, all.clone()));
     all
 }
 
@@ -2472,6 +2483,20 @@ $shadows = 2
         assert!(on(&settings));
         let written = settings_with(&settings, &all, &BTreeMap::new());
         assert!(on(&written) && has_on(&written, key), "{written}");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_pack_copied_in_by_hand_means_reading_them_again() {
+        let data = std::env::temp_dir().join(format!("omoio-packs-by-hand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(downloaded(&data)).unwrap();
+        std::fs::write(downloaded(&data).join("version.txt"), "v1").unwrap();
+        let before = seen_in(&data);
+        assert_eq!(seen_in(&data), before);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::create_dir(downloaded(&data).join("My mod")).unwrap();
+        assert_ne!(seen_in(&data), before);
         let _ = std::fs::remove_dir_all(&data);
     }
 

@@ -264,6 +264,7 @@
   "Cemu couldn't take that figure off the base.": "Cemu konnte diese Figur nicht von der Base nehmen.",
   "Cemu couldn't take that figure off the portal.": "Cemu konnte diese Figur nicht vom Portal nehmen.",
   "Cemu crashed as the game started. If it happens every time, switch to the official Cemu in Settings, under Emulators. Your saves stay. The Logs page has the details.": "Cemu ist beim Start des Spiels abgestürzt. Passiert das jedes Mal, wechsle in den Einstellungen unter Emulatoren zum offiziellen Cemu. Deine Spielstände bleiben. Einzelheiten stehen auf der Seite Logs.",
+  "Cemu couldn't use the screen effect in one of the game's community packs. Turn off the pack you turned on last under Community packs, then start the game again.": "Cemu konnte den Bildeffekt in einem Community-Pack dieses Spiels nicht verwenden. Schalte das Pack, das du zuletzt eingeschaltet hast, unter Community-Packs aus und starte das Spiel dann neu.",
   "Cemu crashed as the game started. The Logs page has the details.": "Cemu ist beim Start des Spiels abgestürzt. Einzelheiten stehen auf der Seite Logs.",
   "Cemu didn't ask for the figure. Try again.": "Cemu hat nicht nach der Figur gefragt. Versuch es noch einmal.",
   "Cemu didn't ask where to keep the figure. Try again.": "Cemu hat nicht gefragt, wohin die Figur soll. Versuch es noch einmal.",
