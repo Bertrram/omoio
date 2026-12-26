@@ -1723,6 +1723,9 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
       node("p", "portal-villain-note", villain.caught ? t("Not in one of your traps now.") : `${t("Not caught yet.")} ${catchWith(villain)}`)
     );
   }
+  if (onWii && filled().some(({ slot }) => holds(slot, "trap"))) {
+    card.appendChild(node("p", "portal-villain-note", t("A villain you catch shows here once its trap is off the portal.")));
+  }
   const kin = villainList.filter((other) => other.element === villain.element);
   if (kin.length > 1) {
     card.appendChild(node("div", "portal-label", t("{element} villains", { element: elementWords(villain.element) })));
@@ -1735,9 +1738,6 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
       row.appendChild(spot);
     }
     card.appendChild(row);
-  }
-  if (onWii && filled().some(({ slot }) => holds(slot, "trap"))) {
-    card.appendChild(node("p", "portal-villain-note", t("A villain you catch shows here once its trap is off the portal.")));
   }
   return card;
 }
