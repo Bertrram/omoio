@@ -28,7 +28,8 @@
 - A copy of a game's saves after it is played, on every console, with the newest ten kept.
 - Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games.
 - Mods of your own for Wii U games, as Cemu graphic packs (.zip, .7z or a folder with a rules.txt): dropped onto Omoio or added under Community packs, and off until turned on. Textures of your own for Wii and GameCube games.
-- Up to 244 frames a second in Wii U games where a community pack has it, which all six Skylanders games do. It needs a fast PC and screen. In Imaginators three parts can't be finished above the original rate, and SWAP Force can have faults, most of all above 120.
+- Up to 244 frames a second in Wii U games where a community pack has it, which all six Skylanders games do. On the maker's PC, SWAP Force, Trap Team and Imaginators held 60 in 4K, and higher rates need a very fast PC and screen. In Imaginators three parts can't be finished above the original rate, and SWAP Force can have faults, most of all above 120.
+- 60 frames a second or more in the five Skylanders games on Wii. Spyro's Adventure held 60 on the maker's PC, 120 was too much for it, and the other four haven't been tried.
 - PS3 trophies, play time for every game, and Big Picture for a TV and a controller.
 - Omoio is in English, German, Spanish, French, Italian or Danish, chosen in Settings.
 - Omoio keeps its emulators in folders of its own, so the ones you have stay as they are. It can bring games, saves, trophies and figures over from them.
@@ -38,7 +39,7 @@
 "Played" means that version was played in Omoio, not that its whole story was finished. Ratings come from the emulators' own compatibility lists.
 
 - Spyro's Adventure: Wii. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested.
-- Giants: PS3. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck, see below. Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.
+- Giants: PS3. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck, and the European disc has patches against one cause, see below. Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.
 - SWAP Force: Wii U. Played with the portal menu, and as both host and friend, and in duels, on one PC. PS3: played with the portal menu too. Wii: has the menu, not tested.
 - Trap Team: Wii U. Played with the portal menu and its villains. Player 2 joins with a button first, see below. PS3: has the menu, but the game runs poorly in RPCS3. Wii: has the menu, not tested.
 - SuperChargers: Wii U. Played with the portal menu. Rated Perfect in Cemu. PS3: has the menu, not tested. Wii: a different game, SuperChargers Racing, which has the menu, not tested.
@@ -46,7 +47,7 @@
 
 ## What isn't working, and what to do
 
-- Giants on PS3: some players get stuck after a level or after changing figures. The cause isn't known yet. Close the game and start it again, and if the save won't load, put back an older copy under Saved games.
+- Giants on PS3: some players get stuck after a level or after changing figures. One cause is found: the game can wait forever for a load that is already over. On the European disc, version 01.00, Omoio turns on two small patches of its own. With the game held to two processors, it came in 6 times out of 6 with them, and once in 5 without. It wasn't tested right after a level, and the American disc has no patches yet. If you get stuck, close the game and start it again, and if the save won't load, put back an older copy under Saved games.
 - In Trap Team on Wii, a villain you catch shows in Omoio's menu once its trap is off the portal. Not tested.
 - In Trap Team on Wii U, player 2 joins with a button first: when the game shows Join Game, press B on an Xbox controller, or Circle on a PlayStation one, and then put the second figure on. Leave Who has the GamePad on its default there.
 - Giants on Wii U: it closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but one player has seen a white screen since, and the cause isn't found.
@@ -62,7 +63,7 @@
 - The game runs on the host's PC. The friend sees and hears it in their own Omoio and plays with their own controller, or keyboard and mouse. Both need Omoio 0.5.0 or newer on Windows. Only the host needs the game and the emulator. There are no accounts.
 - The host chooses Play with a friend on the game's page and sends the code. The friend chooses Join a friend and types it. The host says yes.
 - Two players makes the friend player 2, in games with two players on one TV. Take turns passes one controller, which works in one-player games too.
-- A friend can be invited in the middle of a game, also one started alone. A PS3 game goes on meanwhile, others may have to restart. This was tried in Giants on PS3, Spyro's Adventure on Wii and SWAP Force on Wii U. A friend who left or lost the connection can join again without a new code while the game runs, when both have 0.6.0 or newer.
+- A friend can be invited in the middle of a game, also one started alone. A PS3 game goes on meanwhile, others may have to restart. The host keeps their own controller. This was tried in Giants on PS3, Spyro's Adventure on Wii and SWAP Force on Wii U. A friend who left or lost the connection can join again without a new code while the game runs, when both have 0.6.0 or newer.
 - For PS3, Wii U and Wii games, not GameCube or 3DS. It doesn't use the games' own online play.
 - Played both ways in SWAP Force on Wii U, Spyro's Adventure on Wii and Giants on PS3, with two copies of Omoio on one PC. The connection was tested over the internet with a test picture. The maker hasn't played a whole game between two homes yet.
 - Imaginators on Wii U was tried in duels and briefly in the story. Not played with a friend yet: Trap Team and SuperChargers. In Trap Team on Wii U the friend has to press the Join Game button first.
