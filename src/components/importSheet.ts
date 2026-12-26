@@ -611,9 +611,22 @@ function sheet(dropped?: string[]): void {
     });
   }
 
+  /// Anything that is not an archive goes to the emulators to read, so a file
+  /// they cannot take gets their reason rather than a general one.
+  async function kindOf(path: string): Promise<"archive" | "other"> {
+    return (await droppedKind(path)) === "archive" ? "archive" : "other";
+  }
+
+  async function importSingle(path: string) {
+    const kind = await kindOf(path);
+    const why = kind === "archive" ? await noGamesFolder() : null;
+    if (why === null) return importOne(path, kind);
+    if (why) showChoices(why);
+  }
+
   /// One question or answer of a pack's, filled in by text: its name is its
   /// maker's own.
-  function packSheet(title: string, lines: string[], ...actions: [label: string, look: "ghost" | "solid", run: () => void][]) {
+  function packSheet(title: string, lines: string[], ...actions: (readonly [label: string, look: "ghost" | "solid", run: () => void])[]) {
     busy = false;
     const heading = document.createElement("div");
     heading.className = "sheet-h";
@@ -645,11 +658,13 @@ function sheet(dropped?: string[]): void {
       t("Add this pack?"),
       [
         pack.game_unknown
-          ? t("This is a community pack for a Wii U game. Which one shows once it is unpacked.")
+          ? t("This looks like a community pack for a Wii U game. Which one shows once it is unpacked.")
           : t("{name} is a community pack for {games}.", { name: pack.name, games: pack.games.join(", ") }),
         t("It is off until you turn it on, and you can remove it again. Omoio looks for programs in it, but can't tell what it does to the game."),
       ],
       [t("Cancel"), "ghost", close],
+      // A game can have a rules.txt of its own that can't be read yet either.
+      ...(pack.game_unknown ? [[t("Import as a game"), "ghost", () => void importSingle(path)] as const] : []),
       [t("Add pack"), "solid", () => void addPack(path)]
     );
   }
@@ -696,10 +711,6 @@ function sheet(dropped?: string[]): void {
   /// warning before it is imported; several are not stopped for one by one,
   /// and what may not run well is said once at the end, as a scan does.
   async function runDropped(dropped: string[]): Promise<void> {
-    // Anything that is not an archive goes to the emulators to read, so a
-    // file they cannot take gets their reason rather than a general one.
-    const kindOf = async (path: string) =>
-      (await droppedKind(path)) === "archive" ? ("archive" as const) : ("other" as const);
     // A PS3 disc image's key file dropped with it is no game of its own: it
     // only has to sit beside the image, which RPCS3 reads it from.
     const keyFile = /\.(dkey|key)$/i;
@@ -717,21 +728,15 @@ function sheet(dropped?: string[]): void {
       busy = false;
       if (cancelled) return close();
       if (pack) return offerPack(paths[0], pack);
-      const kind = await kindOf(paths[0]);
-      const why = kind === "archive" ? await noGamesFolder() : null;
-      if (why !== null) {
-        if (why) showChoices(why);
-        return;
-      }
-      await importOne(paths[0], kind);
-      return;
+      return importSingle(paths[0]);
     }
 
     busy = true;
     showProgress({ stage: "identifying", bytes: 0, total: 0 });
     await beginImport();
     // A pack is asked about by itself, so among games it is only named.
-    const packs = await Promise.all(paths.map((path) => droppedPack(path).catch(() => null)));
+    // One that can't be told for sure is tried as the game it may be.
+    const packs = await Promise.all(paths.map((path) => droppedPack(path).then((pack) => pack !== null && !pack.game_unknown, () => false)));
     const leftOut = paths.filter((_, at) => packs[at]);
     paths = paths.filter((_, at) => !packs[at]);
     paths = await extrasLast(paths).catch(() => paths);

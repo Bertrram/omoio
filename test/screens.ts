@@ -438,6 +438,21 @@ test("A pack dropped on the window goes to its game after one question", async (
   await until(() => document.querySelector(".scrim .pack"), "the game's packs");
 });
 
+test("What may be a pack or a game is imported as a game on the player's word", async () => {
+  answer("dropped_pack", () => ({ name: "", games: [], game_unknown: true, why: null }));
+  answer("dropped_kind", () => "other");
+  answer("begin_import", () => null);
+  answer("import_check", () => ({ checked: true, warning: null }));
+  answer("import_game", () => ({ title_id: "GSSE01" }));
+  answer("list_games", () => []);
+  importDropped(["C:\\Games\\one.7z"]);
+  await until(() => document.querySelector(".scrim.on .sheet")?.textContent!.includes("looks like a community pack"), "the question");
+  buttonSaying("Import as a game", document.querySelector(".scrim.on")!).click();
+  await until(() => called.includes("import_game"), "the import");
+  check(!called.includes("add_community_pack"), "it was added as a pack too");
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+});
+
 test("A dropped pack for no game says which, and one among games is left out by name", async () => {
   const WHY = "This pack is for Another game, and no game in your library fits it.";
   answer("dropped_pack", () => ({ name: "Mine", games: [], game_unknown: false, why: WHY }));

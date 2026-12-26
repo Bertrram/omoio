@@ -222,7 +222,7 @@ pub fn swap(data: &Path, release: &str) -> io::Result<()> {
     if had {
         // Its files may be on another drive, where nothing can be renamed to.
         if std::fs::symlink_metadata(&into)?.is_symlink() {
-            return Err(io::Error::other("the folder of the downloaded packs is a link"));
+            return Err(io::ErrorKind::CrossesDevices.into());
         }
         make_way(&fresh, &theirs_in(&into, &count(&fresh)?)?)?;
     }
