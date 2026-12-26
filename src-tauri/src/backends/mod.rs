@@ -612,6 +612,20 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// What to say and suggest when the game's window hasn't come `waited`
+    /// after the start `since`, or after the player last chose to wait, and
+    /// the emulator is stuck before the game. The player then chooses to wait
+    /// or to close it.
+    fn held_up(&self, _app: &AppHandle, _since: std::time::SystemTime, _waited: std::time::Duration) -> Option<String> {
+        None
+    }
+
+    /// How far a start whose game's window never came got, for the log kept
+    /// of it.
+    fn start_got_to(&self, _app: &AppHandle, _since: std::time::SystemTime) -> Option<String> {
+        None
+    }
+
     /// The name a game's own image gives it, for one imported under a name
     /// that doesn't say which game it is, before Omoio read that from the
     /// image: a Wii U disc's product code. Asked as the game starts. `None`
