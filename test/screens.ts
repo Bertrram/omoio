@@ -4,7 +4,7 @@ import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
 import type { Console, Figure, Game, Listing, Mode, ModesSetup, Offer, Run, RunMember } from "../src/api";
-import { askOverBigPicture, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
+import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import "../src/styles/modes.css";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
@@ -13,6 +13,7 @@ import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../
 import { renderDetail } from "../src/components/detail";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
+import { watchForHeldUp } from "../src/components/heldUpSheet";
 import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
 import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
 import { watchForRealPortal } from "../src/components/realPortal";
@@ -492,6 +493,38 @@ test("Big Picture's page of a player follows the pads", async () => {
   screen.padsChanged!();
   await until(() => page.textContent!.includes("lights up"), "the pad plugged in since");
   check(!page.textContent!.includes("Not plugged in"), "it still says the pad isn't in");
+});
+
+// The first to draw Big Picture: each time it is drawn a key counts once more.
+test("Big Picture asks in place of the wait, and Back keeps waiting", async () => {
+  answer("pads_connected", () => [PAD]);
+  answer("portal_button", () => "Guide");
+  answer("launch_warning", () => null);
+  answer("launch_game", () => null);
+  answer("first_start", () => null);
+  answer("game_modes", () => ({ offered: false, on: null, paused: null }));
+  answer("stop_game", () => null);
+  const page = onScreen(renderBigPicture());
+  store.setPlaying(null);
+  store.setGames([{ ...OWNED, title_id: STUCK.title_id, title: STUCK.title, console: "wii", available: true, set_up: true } as Game]);
+  store.setBigPicture({ on: true, suspended: false });
+  await until(() => page.querySelector(".nav"), "Big Picture");
+  void playAsked(STUCK.title_id, "");
+  await until(() => called.includes("launch_game"), "the start");
+  const wait = page.querySelector<HTMLElement>(".bp-starting")!;
+  check(wait.textContent!.includes("Starting the game."), wait.textContent!);
+  send("game-held-up", STUCK);
+  check(wait.textContent!.includes("Giants hasn't started yet") && wait.textContent!.includes(STUCK.message), "what is asked");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await until(() => wait.textContent!.includes("Starting the game."), "the wait again");
+  check(!called.includes("stop_game"), "Back closed Dolphin");
+  send("game-held-up", STUCK);
+  buttonSaying("Close Dolphin", wait).click();
+  await until(() => called.includes("stop_game"), "Dolphin closed");
+  send("game-stopped", STARTED);
+  check(!wait.classList.contains("open"), "the wait is over");
+  store.setBigPicture({ on: false, suspended: false });
+  store.setGames([]);
 });
 
 test("Big Picture's Home names a controller switched on since it was drawn", async () => {
@@ -1655,6 +1688,31 @@ test("Big Picture asks about the portal, and Back is Not now", async () => {
   store.setBigPicture({ on: false, suspended: false });
   check(portalCard() !== null, "lost on the way to the window");
   await pullOut();
+});
+
+const STUCK = { title_id: "SKYP52", title: "Giants", emulator: "Dolphin", message: "Unplug the controller." };
+const STARTED = { title_id: STUCK.title_id, title: STUCK.title, console: "wii" as Console };
+
+test("A start that is stuck asks whether to wait, and closes nothing by itself", async () => {
+  watchForHeldUp();
+  answer("stop_game", () => null);
+  const asked = () => document.querySelector<HTMLElement>(".scrim [role=alertdialog]:not([inert] *)");
+  send("game-held-up", STUCK);
+  check(asked()!.textContent!.includes("Giants hasn't started yet") && asked()!.textContent!.includes(STUCK.message), "what is asked");
+  check(document.activeElement!.textContent === "Keep waiting", "Keep waiting has the focus");
+  send("game-held-up", STUCK);
+  check(document.querySelectorAll(".scrim [role=alertdialog]").length === 1, "asked twice at once");
+  buttonSaying("Keep waiting", asked()!).click();
+  check(!asked() && !called.includes("stop_game"), "waiting closes the question alone");
+  send("game-held-up", STUCK);
+  check(asked() !== null, "asked again later");
+  send("game-started", STARTED);
+  check(!asked() && !called.includes("stop_game"), "gone once the game is there");
+  send("game-held-up", STUCK);
+  buttonSaying("Close Dolphin", asked()!).click();
+  check(called.includes("stop_game"), "Dolphin is closed when the player says so");
+  send("game-stopped", STARTED);
+  check(!asked(), "gone once Dolphin is");
 });
 
 const NOBODY_THERE = { side: null, step: "idle", asked: false, figures: false, duels: false, friendPad: false, hostPad: false };

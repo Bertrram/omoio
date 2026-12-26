@@ -54,6 +54,11 @@ pub struct Dolphin {
     console: Console,
 }
 
+/// What the player is told when Dolphin is stuck before the game (log.rs,
+/// `held_up`). Without the controller there is only the mouse or keyboard to
+/// press Play with.
+const HELD_UP: &str = "Dolphin may be stuck on a controller. Close it, unplug or switch off the controller, press Play with the mouse or keyboard, and connect the controller again once the game shows. On a slow PC or drive it can also help to wait.";
+
 pub static WII: Dolphin = Dolphin { console: Console::Wii };
 pub static GAMECUBE: Dolphin = Dolphin { console: Console::GameCube };
 
@@ -891,6 +896,14 @@ impl super::EmulatorBackend for Dolphin {
 
     fn refused_start(&self, app: &AppHandle, since: std::time::SystemTime) -> Option<String> {
         log::refusal(&install::user_dir(app).ok()?, self.console, since).map(str::to_string)
+    }
+
+    fn held_up(&self, app: &AppHandle, since: std::time::SystemTime, waited: std::time::Duration) -> Option<String> {
+        log::held_up(&install::user_dir(app).ok()?, since, waited).then(|| HELD_UP.to_string())
+    }
+
+    fn start_got_to(&self, app: &AppHandle, since: std::time::SystemTime) -> Option<String> {
+        Some(log::got_to(&install::user_dir(app).ok()?, since))
     }
 
     fn is_game_window(&self, title: &str) -> bool {

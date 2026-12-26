@@ -13,7 +13,9 @@ import {
   gameModes,
   launchGame,
   launchWarning,
+  onGameHeldUp,
   onGameRefused,
+  onGameStarted,
   onGameStopped,
   onPadNotFound,
   padsConnected,
@@ -33,6 +35,7 @@ import {
   type Console,
   type Game,
   type GameModes,
+  type HeldUp,
   type Mode,
   type Pad,
   type PadFamily,
@@ -151,6 +154,8 @@ let starting: Game | null = null;
 /// Why the start takes minutes, when it does.
 let startingWhy = "";
 let stopping = false;
+/// The question whether to wait for the game being started, while it is asked.
+let heldUp: HeldUp | null = null;
 /// Why the emulator wouldn't start the game, kept until the game stops.
 let refused: Refused | null = null;
 let quitting = false;
@@ -323,7 +328,8 @@ function act(action: Action, from: Source): void {
       else focus(focusables(layer())[0]);
       return;
     case "back":
-      if (starting) void cancelStart();
+      if (heldUp) keepWaiting();
+      else if (starting) void cancelStart();
       else if (modal) modal.cancel();
       else if (menuOpen) closeMenu();
       else back();
@@ -551,8 +557,35 @@ async function tryOpenGl(game: Game): Promise<void> {
 async function cancelStart(): Promise<void> {
   if (!starting || stopping) return;
   stopping = true;
+  heldUp = null;
   drawStarting();
   await stopGame();
+}
+
+/// Asks whether to wait for a game whose emulator is stuck before it: in
+/// place of the wait on the screen, or over Big Picture when the game was
+/// started from the desktop.
+function askToWait(asked: HeldUp): void {
+  if (!store.get().bigPicture || stopping) return;
+  if (starting) {
+    if (starting.title_id !== asked.title_id || heldUp) return;
+    heldUp = asked;
+    drawStarting();
+    return;
+  }
+  askOverBigPicture({
+    title: t("{title} hasn't started yet", { title: asked.title }),
+    text: asked.message,
+    confirm: t("Close {emulator}", { emulator: asked.emulator }),
+    other: { label: t("Keep waiting"), run: () => {} },
+    about: asked.title_id,
+    run: () => void stopGame(),
+  });
+}
+
+function keepWaiting(): void {
+  heldUp = null;
+  drawStarting();
 }
 
 async function resume(): Promise<void> {
@@ -980,6 +1013,7 @@ const kit: Kit = {
 function drawStarting(): void {
   startingLayer.classList.toggle("open", Boolean(starting));
   if (!starting) {
+    heldUp = null;
     startingLayer.replaceChildren();
     focus(byKey(top()?.left) ?? focusables(layer())[0], false);
     return;
@@ -987,6 +1021,22 @@ function drawStarting(): void {
   const card = h("div", "bp-starting-card");
   const art = h("div", "bp-starting-art");
   fillArt(art, starting);
+  if (heldUp) {
+    const title = t("{title} hasn't started yet", { title: starting.title });
+    card.setAttribute("role", "alertdialog");
+    card.setAttribute("aria-label", title);
+    const wait = navButton("bp-btn primary", "starting:wait", keepWaiting);
+    wait.textContent = t("Keep waiting");
+    const close = navButton("bp-btn", "starting:close", () => void cancelStart());
+    close.textContent = t("Close {emulator}", { emulator: heldUp.emulator });
+    const actions = h("div", "bp-dialog-actions");
+    actions.append(close, wait);
+    card.append(art, h("div", "bp-starting-title", title), h("div", "bp-starting-note", heldUp.message), actions);
+    startingLayer.replaceChildren(card);
+    focus(wait);
+    drawHints();
+    return;
+  }
   const cancel = navButton("bp-btn", "starting:cancel", () => void cancelStart());
   cancel.textContent = stopping ? t("Stopping…") : t("Cancel");
   cancel.setAttribute("aria-disabled", String(stopping));
@@ -1000,6 +1050,7 @@ function drawStarting(): void {
   );
   startingLayer.replaceChildren(card);
   focus(cancel);
+  drawHints();
 }
 
 /// "View + Menu while you play…", with the buttons of the pad in hand.
@@ -1096,7 +1147,9 @@ function hint(input: string, words: string): HTMLElement | null {
 
 function drawHints(): void {
   const shown: (HTMLElement | null)[] = [];
-  if (starting) {
+  if (heldUp) {
+    shown.push(hint("South", t("Select")), hint("East", t("Keep waiting")));
+  } else if (starting) {
     shown.push(hint("East", t("Cancel")));
   } else if (modal?.capture) {
     shown.push(hint("East", t("Cancel")));
@@ -1849,7 +1902,14 @@ export function renderBigPicture(): HTMLElement {
     else if (!now && store.get().bigPicture) sayRefused(why);
   });
 
+  void onGameHeldUp(askToWait);
+  void onGameStarted((started) => {
+    if (waiting?.about === started.title_id) waiting = null;
+    if (outside?.isConnected && modal?.about === started.title_id) modal.cancel();
+  });
+
   void onGameStopped((stopped) => {
+    if (waiting?.about === stopped.title_id) waiting = null;
     if (modal?.about === stopped.title_id) modal.cancel();
     // Quit and play ends the game before once the new one is asked for,
     // which says nothing about the new one.

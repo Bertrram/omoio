@@ -415,6 +415,24 @@ let pictures: {
   toGet: boolean;
   firstElsewhere: Map<number, string>;
 } | null = null;
+/// Pictures that wouldn't load. Omoio's own drawings stand in for them until
+/// the menu opens again.
+const broken = new Set<string>();
+let redraw = 0;
+// An image's error doesn't bubble, so it is caught on the way down. Several
+// at once are one redraw.
+root.addEventListener(
+  "error",
+  (event) => {
+    const source = event.target instanceof HTMLImageElement && event.target.getAttribute("src");
+    if (!source || broken.has(source)) return;
+    broken.add(source);
+    console.warn("A picture in the portal menu wouldn't load:", source);
+    window.clearTimeout(redraw);
+    redraw = window.setTimeout(render, 50);
+  },
+  true
+);
 
 /// A figure's picture, or its plain version's when its variant has none of
 /// its own, or failing that any version's: Trap Team names its pictures by
@@ -444,12 +462,11 @@ function firstPictures(names: string[]): Map<number, string> {
 }
 
 /// One of the pictures Omoio read out of the game, by name, when it has it,
-/// or out of another of the user's games.
+/// or out of another of the user's games. `null` for one that wouldn't load.
 function fileOf(name: string): string | null {
-  if (!pictures) return null;
-  if (pictures.names.has(name)) return convertFileSrc(`${pictures.folder}\\${name}.png`);
-  const elsewhere = pictures.elsewhere[name];
-  return elsewhere ? convertFileSrc(elsewhere) : null;
+  const file = pictures?.names.has(name) ? `${pictures.folder}\\${name}.png` : pictures?.elsewhere[name];
+  const source = file && convertFileSrc(file);
+  return source && !broken.has(source) ? source : null;
 }
 
 function filled(): { name: string; slot: number }[] {
@@ -3812,6 +3829,7 @@ async function show() {
     zone = "grid";
     shown = true;
     // Read again each time, since pictures can be got while the game runs.
+    broken.clear();
     pictures = await figurePictures()
       .then((found) => ({
         folder: found.folder,

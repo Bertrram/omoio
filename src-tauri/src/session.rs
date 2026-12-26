@@ -211,6 +211,12 @@ impl Session {
         }
     }
 
+    /// How long ago the game was started, without the time the PC slept.
+    fn waited(&self) -> std::time::Duration {
+        let inner = self.inner.lock().unwrap();
+        std::time::Duration::from_secs(inner.as_ref().map_or(0, |running| running.started.seconds_since()))
+    }
+
     pub fn is_hidden(&self) -> bool {
         self.inner.lock().unwrap().as_ref().is_some_and(|r| r.hidden)
     }
@@ -478,6 +484,10 @@ fn close_off(app: &AppHandle, pid: u32) {
             .map(|backend| backend.session_notes(pid))
             .unwrap_or_default(),
     );
+    if !ended.opened {
+        let got_to = crate::backends::for_console(ended.playing.console).and_then(|backend| backend.start_got_to(app, ended.began));
+        ended.notes.extend(got_to.map(|far| format!("Omoio, as it ended without a game window: {far}")));
+    }
     // Read the log before anything else can overwrite it: a game started
     // again at once starts the same emulator, which writes its log afresh.
     let log = read_emulator_log(app, &ended, refused.as_ref());
@@ -596,6 +606,9 @@ pub fn watch(app: AppHandle, pid: u32) {
         // How many times the game's window has been looked for, and whether
         // the emulator's refusal to start the game has been passed on.
         let (mut looks, mut refused) = (0u32, false);
+        // How long the start had taken when the player was last asked whether
+        // to wait for it.
+        let mut asked_at = std::time::Duration::ZERO;
         // Since when the game's window has been gone with no other in its
         // place, and whether the emulator has been asked to close for it.
         let (mut gone_since, mut closed_after): (Option<std::time::Instant>, bool) = (None, false);
@@ -695,6 +708,25 @@ pub fn watch(app: AppHandle, pid: u32) {
                             say_refused(&app, &playing, &why, false);
                         }
                         session.stop();
+                    }
+                    let waited = session.waited();
+                    let held_up = backend
+                        .filter(|_| !refused)
+                        .and_then(|backend| Some((backend, backend.held_up(&app, since, waited.saturating_sub(asked_at))?)))
+                        .filter(|_| overlay::find_window(pid, &is_game).is_none());
+                    if let (Some((backend, message)), Some(playing)) = (held_up, session.playing()) {
+                        asked_at = waited;
+                        let far = backend.start_got_to(&app, since).unwrap_or_default();
+                        session.note(&format!("no game window yet, so the player was asked whether to wait. {far}"));
+                        let _ = app.emit(
+                            "game-held-up",
+                            HeldUp { title_id: &playing.title_id, title: &playing.title, emulator: backend.name(), message: &message },
+                        );
+                        // The emulator's own window can be in front of the
+                        // question.
+                        if overlay::front_belongs_to(&[pid]) {
+                            overlay::bring_to_front(host);
+                        }
                     }
                 }
             }
@@ -1323,6 +1355,16 @@ struct Refused<'a> {
 fn say_refused(app: &AppHandle, playing: &Playing, message: &str, vulkan: bool) {
     let offered = vulkan && crate::backends::cemu::can_use_opengl(app, &playing.title_id);
     let _ = app.emit("game-refused", Refused { title_id: &playing.title_id, message, opengl: offered.then_some(&playing.title_id) });
+}
+
+/// A game whose emulator is stuck before it, for the window to ask whether to
+/// wait for it or close the emulator.
+#[derive(Clone, serde::Serialize)]
+struct HeldUp<'a> {
+    title_id: &'a str,
+    title: &'a str,
+    emulator: &'a str,
+    message: &'a str,
 }
 
 /// The emulator's log of the session, read as it ended, and whether it is
