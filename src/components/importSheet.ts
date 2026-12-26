@@ -643,7 +643,11 @@ function sheet(dropped?: string[]): void {
       const button = document.createElement("button");
       button.className = `btn ${look}`;
       button.textContent = label;
-      button.onclick = run;
+      // Some look at the file first, with this sheet still up meanwhile.
+      button.onclick = () => {
+        row.querySelectorAll("button").forEach((each) => (each.disabled = true));
+        run();
+      };
       row.append(button);
     }
     sheet.replaceChildren(heading, ...words, row);
@@ -653,7 +657,9 @@ function sheet(dropped?: string[]): void {
   /// A community pack rather than a game: which game it is for, one question,
   /// and in it goes.
   function offerPack(path: string, pack: DroppedPack) {
-    if (pack.why) return packSheet(t("Couldn't add this pack"), [pack.why], [t("Done"), "solid", close]);
+    // A game can have a rules.txt of its own that can't be read yet either.
+    const orGame = pack.game_unknown ? [[t("Import as a game"), "ghost", () => void importSingle(path)] as const] : [];
+    if (pack.why) return packSheet(t("Couldn't add this pack"), [pack.why], ...orGame, [t("Done"), "solid", close]);
     packSheet(
       t("Add this pack?"),
       [
@@ -663,8 +669,7 @@ function sheet(dropped?: string[]): void {
         t("It is off until you turn it on, and you can remove it again. Omoio looks for programs in it, but can't tell what it does to the game."),
       ],
       [t("Cancel"), "ghost", close],
-      // A game can have a rules.txt of its own that can't be read yet either.
-      ...(pack.game_unknown ? [[t("Import as a game"), "ghost", () => void importSingle(path)] as const] : []),
+      ...orGame,
       [t("Add pack"), "solid", () => void addPack(path)]
     );
   }

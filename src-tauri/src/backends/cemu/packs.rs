@@ -1609,7 +1609,12 @@ pub fn dropped(app: &AppHandle, from: &Path, games: &[(Game, String)], unknown: 
         // Somebody's rules.txt, and no pack's: the import says what it is.
         // So for a game with a pack beside it.
         Err(why) if why == added_packs::NOT_A_PACK || why == added_packs::WHOLE_GAME => return None,
-        Err(why) => answer.why = Some(why),
+        // What can't be read may be a game's, whatever else is wrong with it
+        // as a pack.
+        Err(why) => {
+            answer.game_unknown = added_packs::out_of_reach(from);
+            answer.why = Some(why);
+        }
         Ok(found) => match found.rules {
             None => answer.game_unknown = true,
             Some(rules) => {

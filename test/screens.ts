@@ -467,10 +467,34 @@ test("What may be a pack or a game is imported as a game on the player's word", 
   answer("list_games", () => []);
   importDropped(["C:\\Games\\one.7z"]);
   await until(() => document.querySelector(".scrim.on .sheet")?.textContent!.includes("looks like a community pack"), "the question");
-  buttonSaying("Import as a game", document.querySelector(".scrim.on")!).click();
+  const asGame = buttonSaying("Import as a game", document.querySelector(".scrim.on")!);
+  asGame.click();
+  asGame.click();
   await until(() => called.includes("import_game"), "the import");
+  check(called.filter((each) => each === "begin_import").length === 1, "it is imported twice");
   check(!called.includes("add_community_pack"), "it was added as a pack too");
   await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+});
+
+test("What can't be added as a pack may still be a game", async () => {
+  answer("dropped_pack", () => ({ name: "", games: [], game_unknown: true, why: "There is more than one pack in this." }));
+  importDropped(["C:\\Games\\one.7z"]);
+  await until(() => document.querySelector(".scrim.on .sheet")?.textContent!.includes("more than one pack"), "why not");
+  buttonSaying("Import as a game", document.querySelector(".scrim.on")!);
+  buttonSaying("Done", document.querySelector(".scrim.on")!).click();
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+});
+
+test("Old packs kept aside are not told of on a sheet that is closed", async () => {
+  let give = (_: unknown) => {};
+  answer("community_packs", () => new Promise((resolve) => (give = resolve)));
+  answer("kept_packs_told", () => null);
+  const opening = openPacks("0005000010139200", "A game", "wiiu", () => {});
+  await until(() => called.includes("community_packs"), "the packs being read");
+  buttonSaying("Done", document.querySelector(".scrim")!).click();
+  give(packsOf([ADDED], { have_list: true, kept_aside: true }));
+  await opening;
+  check(!called.includes("kept_packs_told"), "it is told to nobody");
 });
 
 test("A dropped pack for no game says which, and one among games is left out by name", async () => {

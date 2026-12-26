@@ -63,6 +63,17 @@ pub struct Survey {
     pub rules: Option<Rules>,
 }
 
+/// Whether every rules.txt in an archive is too far in to be read before most
+/// of it is unpacked, so that none has said it is a pack's.
+pub fn out_of_reach(from: &Path) -> bool {
+    let Some(kind) = archive::detect_kind(from) else {
+        return false;
+    };
+    let names = archive::names(from, kind).unwrap_or_default();
+    let mut rules = names.iter().filter(|name| is_rules(name)).take(MOST_PACKS).peekable();
+    rules.peek().is_some() && rules.all(|name| archive::read_small(from, kind, name).is_none())
+}
+
 /// Whether anything here says that this is a pack at all, as somebody who
 /// drops one on the window hasn't said it. A game may have a rules.txt of its
 /// own, so one with a game's files beside it is left to the import, and so is
@@ -547,6 +558,20 @@ mod tests {
             walk(root, &AtomicBool::new(false)).unwrap().into_iter().filter(|entry| !entry.is_dir).map(|entry| entry.name).collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn rules_nobody_could_read_say_nothing_of_what_an_archive_is() {
+        let dir = scratch("out-of-reach");
+        // More than is read ahead of the unpacking.
+        let long = vec![b'a'; 1024 * 1024 + 1];
+        let files: [(&str, &[u8]); 2] = [("One/rules.txt", &long), ("Two/rules.txt", &long)];
+        assert!(out_of_reach(&zipped(&dir, &files)));
+        let files: [(&str, &[u8]); 2] = [("One/rules.txt", &long), ("Two/rules.txt", RULES.as_bytes())];
+        assert!(!out_of_reach(&zipped(&dir, &files)));
+        assert!(!out_of_reach(&zipped(&dir, &[("read me.txt", b"hello")])));
+        assert!(!out_of_reach(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

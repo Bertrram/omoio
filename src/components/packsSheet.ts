@@ -157,7 +157,9 @@ export async function openPacks(titleId: string, title: string, console: Console
 
   /// Set while packs are downloaded or one is added, which share the bar.
   let busy = false;
+  let closed = false;
   function close() {
+    closed = true;
     if (busy) void cancelCommunity();
     if (showing === show) showing = null;
     takeAway();
@@ -212,7 +214,8 @@ export async function openPacks(titleId: string, title: string, console: Console
   async function show() {
     const mine = ++reads;
     const packs = await communityPacks(titleId, console);
-    if (mine !== reads) return;
+    // Closed, there is nobody to tell of the old packs yet.
+    if (mine !== reads || closed) return;
     body.textContent = "";
     intro.textContent = `${madeBy(packs.source, title)} ${t("Most games play without them. A pack that is on without being asked says why; the rest stay off until you turn them on.")}`;
     // While something runs it is the Cancel for it.
