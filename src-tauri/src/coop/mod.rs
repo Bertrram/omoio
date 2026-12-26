@@ -80,7 +80,7 @@ impl Trouble {
                 "The graphics card's video encoder is taken. Stop any recording or streaming, then try again."
             }
             Trouble::NoCapture => {
-                "Windows didn't let Omoio take the game's picture. Update the graphics driver, then start the game again."
+                "Windows didn't let Omoio take the game's picture, so your friend can't see it. Start the game again. If that doesn't help, Omoio's log on the Logs page says why."
             }
             Trouble::NotTheGame => "Omoio didn't find the game's window. Start the game again.",
             Trouble::GameClosed => "The game has closed.",
@@ -781,6 +781,12 @@ pub fn button(app: &AppHandle) -> Pressed {
 /// listened for in a game without a menu of its own.
 pub fn is_seated(app: &AppHandle) -> bool {
     hold(&app.state::<Coop>().on).seat.is_some()
+}
+
+/// Whether a friend is in the running game as player 2, or is waited for.
+pub fn plays_along(app: &AppHandle) -> bool {
+    let now = state(app);
+    is_seated(app) && now.way == Some(Way::Two) && matches!(now.step, Step::Ready | Step::Playing | Step::Waiting)
 }
 
 /// The running game a friend has a place in, so that one can be invited back

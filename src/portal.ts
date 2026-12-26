@@ -2847,16 +2847,23 @@ async function pairUp() {
       detail: needed > 1 ? t("{driver} and {vehicle} need two places. Take a figure off first.", { driver: pair.driver.name, vehicle: pair.vehicle.name }) : t("Take a figure off first."),
     });
   }
+  let why: string | null = null;
   if (!driverIn) {
     if (await modes.claims([pair.driver.id], "character", pair.driver.name, "North")) {
       if (slotWith(pair.driver.id) < 0) return;
     } else {
       if (!(await putOn(pair.driver.name, pair.driver.figure, pair.driver.offer))) return;
-      await modes.arrived([pair.driver.id]);
+      why = await modes.arrived([pair.driver.id]);
     }
   }
   if (!vehicleIn && !(await putOn(pair.vehicle.name, pair.vehicle.figure, pair.vehicle.offer))) return;
   tellDriving(pair.vehicle.id, leaving);
+  addWhy(why);
+}
+
+/// Says in the notice that is up why another Skylander came off, if one did.
+function addWhy(why: string | null) {
+  if (why && notice) notify({ ...notice, kind: notice.kind === "done" ? "info" : notice.kind, detail: [why, notice.detail].filter(Boolean).join(" ") });
 }
 
 /// Both halves of a swapper, one after the other, each the saved figure when
@@ -2926,7 +2933,7 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     return notify(why && words ? { ...why, detail: why.detail ? `${why.detail} ${words}` : words } : why);
   }
   noteMates(filled().map(({ slot }) => slot).filter((slot) => stands.includes(slot) || !before.has(slot)));
-  await modes.arrived([top.id, bottom.id]);
+  const why = await modes.arrived([top.id, bottom.id]);
   const same = baseName(top.name) === baseName(bottom.name);
   if (!same) {
     await notePair({ top: [top.id, top.variant], bottom: [bottom.id, bottom.variant] }).catch(() => undefined);
@@ -2935,9 +2942,9 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     render();
   }
   notify({
-    kind: "done",
+    kind: why ? "info" : "done",
     title: t("{bottom} is on the portal", { bottom: same ? baseName(top.name) : mixedName(top, bottom) }),
-    detail: [same ? "" : t("{top} on {bottom}.", { top: baseName(top.name), bottom: baseName(bottom.name) }), off.length > 0 ? wentOff(off.map(({ called }) => called)) : ""].filter(Boolean).join(" ") || undefined,
+    detail: [why, same ? "" : t("{top} on {bottom}.", { top: baseName(top.name), bottom: baseName(bottom.name) }), off.length > 0 ? wentOff(off.map(({ called }) => called)) : ""].filter(Boolean).join(" ") || undefined,
     picture: [bottom, top].map((half) => pictureOf(half.id, half.variant)),
   });
   tellJoining();
@@ -3155,9 +3162,10 @@ async function choose() {
   const kept = new Set(mine.map((figure) => figure.path));
   const half = (entry.offer ?? (entry.figure && offerOf(entry.figure)))?.half;
   const done = half ? await putHalf(entry, half) : await putOn(entry.name, entry.figure, entry.offer);
-  if (done) await modes.arrived(id == null ? [] : [id]);
+  const why = done ? await modes.arrived(id == null ? [] : [id]) : null;
   if (done && entry.kind === "character" && !follows(classOf(entry))) tellJoining();
   if (done && id != null && pairsUp() && (vehicle || classOf(entry) === "supercharger")) tellDriving(id, leaving);
+  addWhy(why);
   if (!done && entry.fresh) findLostCrystal(kept);
   // A Sensei or crystal made before goes on whatever the patch, and the
   // game turns it away the same, so the menu says why.
@@ -3729,6 +3737,8 @@ modes.borrow({
   change: (saying, job, said) => change(saying, job, said),
   takeOffSlot,
   plays: playsIn,
+  skylanders: () => playing().filter(({ slots }) => !slots.some((slot) => guests.has(slot))),
+  friendOn: () => guests.size > 0,
   clearPortal,
   async read() {
     const names = await inTurn(portalFigures).catch(() => null);

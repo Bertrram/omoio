@@ -165,6 +165,14 @@ pub struct Here {
     others: Vec<RunView>,
     /// How many runs there are whose file can't be read.
     unread: usize,
+    /// Whether two play now, as far as Omoio can tell.
+    two: bool,
+}
+
+/// Whether a friend plays along as player 2, or a second controller was given
+/// to a player as the game started and is still here.
+fn two_play(app: &AppHandle) -> bool {
+    crate::coop::plays_along(app) || crate::pads::several_play()
 }
 
 fn playing(app: &AppHandle) -> Result<(crate::session::Playing, Game), String> {
@@ -180,7 +188,7 @@ fn here(app: &AppHandle) -> Result<Here, String> {
     let (on, others): (Vec<&Run>, Vec<&Run>) = all.iter().partition(|run| run.on_in.as_deref() == Some(&title_id));
     let run = on.first().map(|run| shown(run, &all));
     let slots = if run.is_some() { hold(&PLACED).iter().map(|one| (one.slot, one.id, one.name.clone())).collect() } else { Vec::new() };
-    Ok(Here { run, slots, others: others.into_iter().map(|run| shown(run, &all)).collect(), unread })
+    Ok(Here { run, slots, others: others.into_iter().map(|run| shown(run, &all)).collect(), unread, two: two_play(app) })
 }
 
 /// Runs work that reads files or waits on an emulator off the interface
@@ -382,6 +390,8 @@ pub struct Facts {
     saved: usize,
     /// Whether Surprise can bring someone new by itself.
     timed: bool,
+    /// `Here::two`.
+    two: bool,
     daily: Daily,
 }
 
@@ -405,6 +415,7 @@ pub async fn modes_setup(app: AppHandle) -> Result<Facts, String> {
             elements: draws::elements(game),
             saved: runs::drawable(&saved_ids(&app), game),
             timed: backend.portal_is_quiet(pid),
+            two: two_play(&app),
             daily: Daily {
                 day,
                 rule,
@@ -867,6 +878,7 @@ fn played_with(run: &Run) -> Vec<u16> {
         let members: Vec<Member> = match &step.did {
             runs::Did::Drew(members) | runs::Did::Chapter { pack: members } => members.clone(),
             runs::Did::Again { member, .. } | runs::Did::Next(member) | runs::Did::Swapped(member) => vec![*member],
+            runs::Did::Joined { member } => member.iter().copied().collect(),
             _ => continue,
         };
         for id in members.iter().filter(|member| on(member.id)).flat_map(Member::figures) {

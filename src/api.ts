@@ -1576,6 +1576,8 @@ export interface ControllerView {
   unread: number;
   /// A Switch 2 controller is plugged in, which Omoio can't read.
   switch_2: boolean;
+  /// The pads plugged in whose buttons Omoio may read as others.
+  in_doubt: { name: string; eight_bit_do: boolean }[];
 }
 
 export function controllerView(titleId: string): Promise<ControllerView> {
@@ -2466,12 +2468,16 @@ export interface Here {
   others: Run[];
   /// How many runs there are whose file can't be read.
   unread: number;
+  /// Whether two play now, as far as Omoio can tell: a friend is player 2, or
+  /// a second controller is.
+  two: boolean;
 }
 
 export type RunAction =
   | "chapter"
   | "undo"
   | "pause"
+  | "for_two"
   | { again: { id: number } }
   | { pick: { id: number } }
   | { fell: { id: number } }
@@ -2489,6 +2495,8 @@ export interface ModesSetup {
   /// How many Skylanders can be drawn from the player's saved figures.
   saved: number;
   timed: boolean;
+  /// `Here.two`.
+  two: boolean;
   daily: { day: number; rule: DailyRule; next_at: number; tried: boolean };
 }
 

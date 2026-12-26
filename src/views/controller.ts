@@ -560,6 +560,17 @@ function keyboardBoard(
   return { parts: [speed, live, groups], how };
 }
 
+/// What to do about a pad whose buttons may come out as others. How an 8BitDo
+/// gets to XInput is 8BitDo's own word: the Ultimate 2C Wireless manual
+/// (Windows: mode switch to 2.4G with the adapter, or a cable; Bluetooth is for
+/// Android), support.8bitdo.com, read 26 December 2026. Other models each have
+/// their own way, a switch or buttons held as it turns on.
+function doubtText(pad: { name: string; eight_bit_do: boolean }): string {
+  return pad.eight_bit_do
+    ? t("Your 8BitDo controller isn't in XInput mode. Its buttons can come out wrong here, and Wii U, Wii and GameCube games can't use it. For an Ultimate 2C Wireless, 8BitDo's manual says to set the switch on the back to 2.4G and use the USB adapter, or to use a cable. For another model, look for X-input in its manual.")
+    : t("Omoio doesn't know {name}, so its buttons can come out wrong or not at all. If it has an XInput or Xbox mode, switch it to that and connect it again.", { name: pad.name });
+}
+
 /// Whether the button that opens a toy's menu reaches Omoio, asked for by
 /// pressing it. Windows' Game Bar and Steam both use the home button, and
 /// neither says so. What it found goes in `said`.
@@ -704,6 +715,12 @@ export async function renderController(): Promise<View> {
     unsupported.className = "note plain";
     unsupported.textContent = SWITCH_2;
     content.append(unsupported);
+  }
+  for (const text of new Set(view.in_doubt.map(doubtText))) {
+    const doubt = document.createElement("div");
+    doubt.className = "note plain";
+    doubt.textContent = text;
+    content.append(doubt);
   }
   const steam = document.createElement("div");
   steam.className = "note plain";

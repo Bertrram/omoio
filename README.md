@@ -704,10 +704,7 @@ window is in front, so presses in Big Picture and the portal menu don't reach
 it. For 3DS games it does the same with Azahar's questions, update check and
 most of its shortcuts, lays the two screens out for a wide display and sizes the
 picture, unless you've chosen those yourself, and pauses the game while Big
-Picture is over it. Spyro's Adventure, Giants and Trap Team on the Wii start with
-Dolphin's manual texture sampling on an NVIDIA or Intel graphics card with more than
-3 GB of memory, because such cards can draw lines across their cutscenes without
-it. You can switch it off. Everything else stays at the emulator's defaults, and for PS3
+Picture is over it. Everything else stays at the emulator's defaults, and for PS3
 and Wii U games you can change any setting for each game. A Wii or GameCube game
 has its own resolution, VSync, shader compilation, anti-aliasing, manual texture
 sampling, graphics backend and CPU speed.

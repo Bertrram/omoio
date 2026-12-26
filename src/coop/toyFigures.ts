@@ -27,9 +27,18 @@ export type Figures = Extract<ToPage, { t: "figures" }>;
 
 export const NONE: Figures = { t: "figures", on: [], mine: [], said: null };
 
-/// What the host has on the portal, in a line.
-function hostHas(now: Figures, host: string): string {
+/// Who puts the figures on, for a player who can bring none into this game.
+/// `null` where they can, before the game, and in a game without figures.
+export function hostPuts(visit: Visit): string | null {
+  if (visit.figures || !visit.way || visit.phase === "waiting" || !/skylanders|disney infinity|lego dimensions/i.test(visit.title)) return null;
+  return t("{host} puts the figures on for both of you. Say which one you want.", { host: visit.host ?? t("Your friend") });
+}
+
+/// What the host has on the portal, in a line. `none` when this player has no
+/// figure to put on after it.
+function hostHas(now: Figures, host: string, none: boolean): string {
   const names = now.on.filter((slot) => slot.owner === "host").map((slot) => slot.name);
+  if (names.length === 0 && none) return t("{host} has nothing on the portal yet.", { host });
   if (names.length === 0) return t("{host} puts a Skylander on first. Then yours can go on.", { host });
   return t("{host} has {names} on the portal.", { host, names: list(names) });
 }
@@ -39,7 +48,8 @@ export interface FigureMenu {
   /// A press of a place on the pad, or of the key for it.
   press(place: string): void;
   told(now: Figures): void;
-  /// What the bottom face button does to the one picked.
+  /// What the bottom face button does to the one picked, or nothing with no
+  /// figure there.
   does(): string;
 }
 
@@ -67,7 +77,7 @@ export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: ()
   }
 
   function draw() {
-    line.textContent = hostHas(now, host);
+    line.textContent = hostHas(now, host, own?.length === 0);
     told.textContent = said(now.said ?? "");
     const tiles = (own ?? []).map((figure, index) => {
       const says = state(figure);
@@ -86,7 +96,10 @@ export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: ()
     });
     if (own === null) grid.replaceChildren(node("p", "visit-card-line", t("Reading your figures")));
     else if (tiles.length === 0) {
-      grid.replaceChildren(node("p", "visit-card-line", t("You have no saved figures for this game. {host} can put one on for you.", { host })));
+      grid.replaceChildren(
+        node("p", "visit-card-line", t("This menu shows the figures saved on your PC, and there are none for this game yet. {host} puts one on for you in the portal menu on their own PC. Say which one you want.", { host })),
+        node("p", "visit-card-line", t("To bring your own next time, play a Skylanders game in Omoio on this PC. The figures you use there are saved.")),
+      );
     } else grid.replaceChildren(...tiles);
     grid.querySelector<HTMLElement>(".sel")?.focus({ preventScroll: true });
     drawn();
@@ -143,6 +156,6 @@ export function figureMenu(first: Figures, visit: Pick<Visit, "host">, drawn: ()
       now = message;
       draw();
     },
-    does: () => (outOf(own?.[at]) ? t("Take off") : t("Put on")),
+    does: () => (!own?.length ? "" : outOf(own?.[at]) ? t("Take off") : t("Put on")),
   };
 }

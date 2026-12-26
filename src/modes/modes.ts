@@ -11,7 +11,7 @@ import { does, duration, forgetFaces, here, host, reload, shape, take, turnTo } 
 import { GAME_NAMES, MODES } from "./names";
 import { openPack } from "./pack";
 import { showResult } from "./result";
-import { leave, putOn, runBody, runHints, runPress, selectMember, tookOff } from "./run";
+import { leave, madeWay, playersFor, putOn, runBody, runHints, runPress, selectMember, standing, tookOff } from "./run";
 import { setUp } from "./setup";
 import { plural, said, saidAs, t } from "../language";
 
@@ -184,6 +184,8 @@ export function press(input: string) {
 /// The guest being asked about, brought with a second press: its figures'
 /// ids with dashes between.
 let guest: string | null = null;
+/// Who came off for the guest, in a run for one.
+let gone: string[] = [];
 
 /// Anything else was pressed, so the next press asks again.
 export function forgetGuest() {
@@ -243,7 +245,10 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
   const key = ids.join("-");
   if (guest === key) {
     // One player has one Skylander on, a guest too.
-    return run.setup.players === "one" && !(await host.clearPortal(false));
+    const players = await playersFor(name);
+    if (players === null) return true;
+    gone = players === "one" ? standing() : [];
+    return players === "one" && !(await host.clearPortal(false));
   }
   guest = key;
   notify({ kind: "hint", title: t("{name} isn't in {mode}", { name, mode: said(run.title) }), detail: t("{named} again brings it as a guest.", { named: named(place) }) });
@@ -251,11 +256,13 @@ export async function claims(ids: number[], kind: FigureKind | null | undefined,
 }
 
 /// Told of the figures that have gone on, and counts them when they are the
-/// guest asked about.
-export async function arrived(ids: number[]) {
+/// guest asked about. Gives why another came off for that guest, if one did.
+export async function arrived(ids: number[]): Promise<string | null> {
   const visits = guest !== null && guest === ids.join("-");
   guest = null;
-  if (visits && here.run) await does({ guest: { id: ids[0] } }).catch(() => null);
+  if (!visits || !here.run) return null;
+  await does({ guest: { id: ids[0] } }).catch(() => null);
+  return madeWay(gone);
 }
 
 /// The menu went away: a page with something under way stops.

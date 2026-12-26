@@ -15,9 +15,7 @@
 
 use super::{ini, packs};
 use crate::core::game_settings::{Chosen, GameSettings, Lighter, Setting};
-use crate::core::picture::{card_limit, Picture, Screen};
-use crate::core::types::GpuInfo;
-use std::collections::BTreeMap;
+use crate::core::picture::{Picture, Screen};
 use tauri::AppHandle;
 
 /// A setting on offer. Each choice is the word the sheet shows and what is
@@ -118,14 +116,27 @@ const OFFERED: [Offered; 9] = [
     // Texture Sampling ticked is `FastTextureSampling = False`, and "can fix
     // graphical issues in some games on certain GPUs, most commonly vertical
     // lines on FMVs" (DolphinQt/Config/Graphics/AdvancedWidget.cpp lines 226
-    // and 383).
+    // and 383). NVIDIA's and Intel's cards draw them in Trap Team and Spyro's
+    // Adventure (pull request 12059 to Dolphin).
+    //
+    // Only ever the player's choice. 0.5.1 had it on for the Wii Skylanders
+    // games, and a player's Spyro's Adventure crawled on an RTX 5060. Each
+    // shader then holds the whole sampling written out (VideoCommon/
+    // PixelShaderGen.cpp from line 471), which took Windows' compiler 25 times
+    // as long or more in shaders written after Dolphin's, and about 10 times
+    // or more at 1x, where Dolphin writes a shorter one
+    // (`ManualTextureSamplingWithCustomTextureSizes`, VideoCommon/
+    // VideoConfig.h). A shader that isn't ready as it is needed keeps the game
+    // waiting (`GetPipelineForUid`, VideoCommon/ShaderCache.cpp), however fast
+    // the graphics card. That player's log has over 1200 made in seven minutes,
+    // some of which may have been made in the background.
     Offered {
         group: GROUP,
         section: "Video_Hacks",
         keys: &["FastTextureSampling"],
         label: "Manual texture sampling",
-        hint: "For lines across a game's cutscenes, which some graphics cards draw. On can slow a game down, most \
-               of all at a high resolution.",
+        hint: "Try On if a game's cutscenes have lines across them, which some graphics cards draw. It can make the \
+               game very slow. If it does, set it back to Off.",
         choices: &["Off", "On"],
         values: &[&["True"], &["False"]],
     },
@@ -161,52 +172,6 @@ const OFFERED: [Offered; 9] = [
 /// The sheet's groups for them.
 pub const GROUP: &str = "Graphics";
 pub const PROCESSOR: &str = "CPU";
-
-/// The Wii games Omoio starts with manual texture sampling on, on a card that
-/// needs it and can carry it (`draws_lines`), by the first three characters of
-/// their ids, which every region's disc shares: Spyro's Adventure, Giants and
-/// Trap Team. Dolphin's wiki asks for it for each of them ("Required to remove artifacts from FMVs on some GPUs"), and pull
-/// request 12059 to Dolphin shows the lines in Trap Team's cutscenes going
-/// away with it. It was closed since the setting costs speed on every card,
-/// so Dolphin leaves it to the player, in a window Omoio doesn't show. Not
-/// SWAP Force, whose wiki page doesn't ask for it.
-const LINES_IN_CUTSCENES: [&str; 3] = ["SSP", "SKY", "SK8"];
-
-/// Whether the game is one of those, and the PC's best card one that draws the
-/// lines and has speed to spare. Dolphin asks laptops for that card
-/// (`NvOptimusEnablement`, DolphinQt/Main.cpp). The lines were seen on
-/// NVIDIA's and Intel's, while a developer of Dolphin's recalled AMD's drawing
-/// these videos right (pull request 12059). A built-in or small card, by
-/// Omoio's lowest step for a picture's size, is left as Dolphin has it: how
-/// much speed the setting costs there is unknown, and the sheet has it.
-fn draws_lines(title_id: &str, card: Option<&GpuInfo>) -> bool {
-    const NVIDIA: u32 = 0x10DE;
-    const INTEL: u32 = 0x8086;
-    LINES_IN_CUTSCENES.iter().any(|start| title_id.starts_with(start))
-        && card.is_some_and(|card| {
-            [NVIDIA, INTEL].contains(&card.vendor_id) && card_limit(card.dedicated_memory_bytes, [0, 1, 1, 1]) > 0
-        })
-}
-
-/// Dolphin's arguments that start such a game with manual texture sampling
-/// on. For that run alone and below the game's own file, as `language_args`
-/// (mod.rs) says, so nothing is written and Off in the sheet wins.
-pub fn sampling_args(title_id: &str, card: Option<&GpuInfo>) -> Vec<String> {
-    if !draws_lines(title_id, card) {
-        return Vec::new();
-    }
-    vec!["--config".to_string(), "Graphics.Hacks.FastTextureSampling=False".to_string()]
-}
-
-/// Why Omoio sets any of these for this game, by the setting's key.
-pub fn reasons(title_id: &str, card: Option<&GpuInfo>) -> BTreeMap<String, String> {
-    let why = "Omoio's choice is on, because a graphics card like yours can draw lines across this game's \
-               cutscenes without it. If the game runs slowly, try Off.";
-    draws_lines(title_id, card)
-        .then(|| ("Video_Hacks\nFastTextureSampling".to_string(), why.to_string()))
-        .into_iter()
-        .collect()
-}
 
 const NOT_SAVED: &str = "Couldn't save this game's settings.";
 
@@ -334,8 +299,7 @@ fn picture_of(own: &str, every: &str, screen: &Screen) -> Option<Picture> {
 /// The settings that can make this game lighter as it is set now.
 pub fn lighter(app: &AppHandle, settings: &GameSettings) -> Vec<Lighter> {
     let every = super::install::user_dir(app).ok().and_then(|dir| ini::read(&dir.join("Config").join("GFX.ini")).ok());
-    let by_omoio = |key: &str| settings.reasons.contains_key(key);
-    lighter_of(&settings.chosen, by_omoio, &every.unwrap_or_default())
+    lighter_of(&settings.chosen, &every.unwrap_or_default())
 }
 
 /// Manual texture sampling has "potentially worse performance, especially at
@@ -344,15 +308,15 @@ pub fn lighter(app: &AppHandle, settings: &GameSettings) -> Vec<Lighter> {
 /// made, and Hybrid "in the best case" takes that away "while having minimal
 /// performance impact, but results depend on video driver behavior"
 /// (GeneralWidget.cpp lines 287 on, 2609a, read 25 December 2026).
-fn lighter_of(chosen: &Chosen, by_omoio: impl Fn(&str) -> bool, every: &str) -> Vec<Lighter> {
-    // The game's own, then what Omoio starts it with, then every game's.
+fn lighter_of(chosen: &Chosen, every: &str) -> Vec<Lighter> {
+    // The game's own, then every game's.
     let now = |offered: &Offered, section: &str, standard: &'static str| -> String {
         let of_every = || {
             let value = ini::get(every, section, offered.keys[0])?;
             Some(offered.choices[offered.values.iter().position(|values| same(&value, values[0]))?])
         };
         let own = chosen.get(&offered.id()).map(String::as_str);
-        own.or_else(|| by_omoio(&offered.id()).then_some("On")).or_else(of_every).unwrap_or(standard).to_string()
+        own.or_else(of_every).unwrap_or(standard).to_string()
     };
     let mut found = Vec::new();
     for offered in &OFFERED {
@@ -414,22 +378,20 @@ mod tests {
     fn only_a_setting_that_would_change_something_is_offered_as_lighter() {
         const SHADERS: &str = "Video_Settings\nShaderCompilationMode";
         const SAMPLING: &str = "Video_Hacks\nFastTextureSampling";
-        let ids = |own: &[(&str, &str)], by_omoio: bool, every: &str| {
-            let found = lighter_of(&chosen(own), |key| by_omoio && key == SAMPLING, every);
+        let ids = |own: &[(&str, &str)], every: &str| {
+            let found = lighter_of(&chosen(own), every);
             for each in &found {
                 let offered = OFFERED.iter().find(|offered| offered.id() == each.key).unwrap();
                 assert!(offered.choices.contains(&each.to), "{}", each.to);
             }
             found.into_iter().map(|each| each.id).collect::<Vec<_>>().join(" ")
         };
-        assert_eq!(ids(&[], false, ""), "shaders");
-        assert_eq!(ids(&[], true, ""), "shaders cutscenes");
-        assert_eq!(ids(&[(SAMPLING, "On")], false, ""), "shaders cutscenes");
-        assert_eq!(ids(&[(SAMPLING, "Off")], true, ""), "shaders", "the player's Off wins over Omoio's choice");
-        assert_eq!(ids(&[(SHADERS, "Hybrid ubershaders")], false, ""), "");
-        assert_eq!(ids(&[(SHADERS, "Specialized")], false, ""), "shaders");
+        assert_eq!(ids(&[], ""), "shaders");
+        assert_eq!(ids(&[(SAMPLING, "On")], ""), "shaders cutscenes");
+        assert_eq!(ids(&[(SHADERS, "Hybrid ubershaders")], ""), "");
+        assert_eq!(ids(&[(SHADERS, "Specialized")], ""), "shaders");
         // Set for every game in Dolphin's own window.
-        assert_eq!(ids(&[], false, "[Settings]\nShaderCompilationMode = 2\n[Hacks]\nFastTextureSampling = False\n"), "cutscenes");
+        assert_eq!(ids(&[], "[Settings]\nShaderCompilationMode = 2\n[Hacks]\nFastTextureSampling = False\n"), "cutscenes");
     }
 
     #[test]
@@ -442,37 +404,18 @@ mod tests {
         }
     }
 
+    /// Dolphin's arguments name its graphics settings `Graphics.Section.Key`
+    /// (Common/Config/Config.cpp). Manual texture sampling given that way made
+    /// Spyro's Adventure crawl on a fast card, in 0.5.1.
     #[test]
-    fn games_with_lines_in_their_cutscenes_start_without_them() {
-        let nvidia = Some(card(0x10DE, 8));
-        let nvidia = nvidia.as_ref();
-        for id in ["SSPE52", "SSPP52", "SKYE52", "SK8E52"] {
-            assert_eq!(sampling_args(id, nvidia), ["--config", "Graphics.Hacks.FastTextureSampling=False"], "{id}");
-            // The sheet says so beside the setting itself.
-            let said = reasons(id, nvidia);
-            assert!(options().iter().any(|option| said.contains_key(&option.key)), "{id}");
+    fn a_game_starts_with_no_graphics_setting_the_player_didnt_choose() {
+        for source in [include_str!("mod.rs"), include_str!("game_config.rs")] {
+            let shipped = source.split("#[cfg(test)]").next().unwrap();
+            assert!(!shipped.contains("\"Graphics."), "one is given to Dolphin as a game starts");
         }
-        for id in ["SVXE52", "SK7E52", "GALE01", "RMCP01"] {
-            assert!(sampling_args(id, nvidia).is_empty() && reasons(id, nvidia).is_empty(), "{id}");
-        }
-    }
-
-    fn card(vendor_id: u32, gib: u64) -> GpuInfo {
-        GpuInfo { name: String::new(), vendor_id, dedicated_memory_bytes: gib << 30 }
-    }
-
-    #[test]
-    fn a_card_without_the_lines_or_the_speed_is_left_as_dolphin_has_it() {
-        let on = |card: Option<GpuInfo>| {
-            let on = !sampling_args("SK8E52", card.as_ref()).is_empty();
-            assert_eq!(on, !reasons("SK8E52", card.as_ref()).is_empty(), "the sheet says so exactly then");
-            on
-        };
-        assert!(on(Some(card(0x8086, 8))), "an Intel card of its own");
-        assert!(!on(Some(card(0x1002, 16))), "AMD");
-        assert!(!on(Some(card(0x8086, 0))), "built in");
-        assert!(!on(Some(card(0x10DE, 2))), "a small one");
-        assert!(!on(None));
+        // Nor through the file every game reads.
+        let every_game = super::super::settings::EVERY_GAME_GRAPHICS;
+        assert!(every_game.iter().all(|(_, key, _)| !OFFERED.iter().any(|offered| offered.keys.contains(key))));
     }
 
     #[test]
