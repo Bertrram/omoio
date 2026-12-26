@@ -18,6 +18,7 @@ import {
   notePair,
   onCommunityProgress,
   onPortalMenu,
+  ownPortalLeftOut,
   playingGame,
   portalClear,
   portalCreate,
@@ -3847,7 +3848,14 @@ async function show() {
     await loadOffers();
     await modes.opened();
     const late = await latePadNote().catch(() => null);
-    if (late) notify({ kind: "info", title: late, detail: t("Choose who plays on it in Settings, under Controllers.") });
+    // First, since figures put on that portal seem to do nothing.
+    if (await ownPortalLeftOut().catch(() => false)) {
+      notify({
+        kind: "info",
+        title: t("This game doesn't use your own portal, only this menu."),
+        detail: t("To play on yours, quit the game, choose My own portal under Portal in its settings, and start it with the portal plugged in."),
+      });
+    } else if (late) notify({ kind: "info", title: late, detail: t("Choose who plays on it in Settings, under Controllers.") });
   } finally {
     // Filled once, the menu draws itself from then on, a problem or not.
     if (!ready) {

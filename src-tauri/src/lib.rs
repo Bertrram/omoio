@@ -277,6 +277,7 @@ pub fn run() {
             real_portal::put_portal_back,
             real_portal::ask_about_portal,
             own_portal::own_portal_games,
+            own_portal::own_portal_left_out,
             own_portal::set_own_portal_games,
             commands::stop_game,
             commands::playing_game,

@@ -581,6 +581,8 @@ export function setAskAboutPortal(ask: boolean): Promise<void> {
 export interface OwnPortalGames {
   all: number;
   own: number;
+  /// Whether one of them can use a portal that hasn't been made ready.
+  as_it_is: boolean;
   /// Which of them turn older portals away, or empty.
   takes: string;
 }
@@ -1948,6 +1950,11 @@ export function portalGame(): Promise<SkylandersGame | null> {
 /// Said when a pad was plugged in after the running game started.
 export function latePadNote(): Promise<string | null> {
   return inWords("late_pad_note");
+}
+
+/// The player's own portal is plugged in, and the running game is on Omoio's.
+export function ownPortalLeftOut(): Promise<boolean> {
+  return invoke("own_portal_left_out");
 }
 
 export function portalMenuNote(): Promise<string | null> {

@@ -18,10 +18,10 @@ import { store } from "../state";
 import { button, row, toggle } from "./settingRow";
 import { t } from "../language";
 
-/// The player's own Portal of Power: a question when one is found that games
-/// can't use yet, and the same state and buttons on the Controllers page,
-/// under Portal in a game's settings, and in Big Picture. What the pages say
-/// is Omoio's own side's (real_portal.rs). It is looked for as Omoio starts,
+/// The player's own Portal of Power: a question when one is found that none of
+/// the player's games can use yet, and the same state and buttons on the
+/// Controllers page, under Portal in a game's settings, and in Big Picture.
+/// What the pages say is Omoio's own side's (real_portal.rs). It is looked for as Omoio starts,
 /// when Windows says one came or went, after a game, and as a page shows it.
 
 export const PORTAL_NAME = t("Your own Skylanders portal");
@@ -110,7 +110,7 @@ export async function playOnOwnPortal(own: boolean): Promise<void> {
 
 async function countGames(): Promise<void> {
   const counted = await ownPortalGames().catch(() => null);
-  if (!counted || (counted.all === games?.all && counted.own === games.own)) return;
+  if (!counted || (counted.all === games?.all && counted.own === games.own && counted.as_it_is === games.as_it_is)) return;
   games = counted;
   changed();
 }
@@ -173,7 +173,7 @@ export function realPortalRow(): HTMLElement {
 export const GAMES_LABEL = t("Use it in all your Skylanders games");
 export const GAMES_HINT = t("Off, they use Omoio's portal, which the portal menu fills. Portal in a game's own settings changes just that one.");
 export const ASK_LABEL = t("Ask when a portal is plugged in");
-export const ASK_HINT = t("When it isn't ready for your games yet, Omoio asks whether to get it ready.");
+export const ASK_HINT = t("When none of your games can use it yet, Omoio asks whether to get it ready.");
 
 /// The portal with its two settings, for the Controllers page.
 export function realPortalRows(): HTMLElement[] {
@@ -231,7 +231,9 @@ function follow(): void {
     replugging = last === "replug";
     open &&= answered;
   } else if (now.state === "needs-getting-ready") {
-    open = asks && !sessionStorage.getItem(NOT_NOW);
+    // One that may work already isn't offered a change. A game that can't use
+    // it so says that before it starts.
+    open = asks && !games?.as_it_is && !sessionStorage.getItem(NOT_NOW);
   } else {
     open = (open && answered) || (now.state === "ready" && last === "not-plugged-in" && replugging);
   }

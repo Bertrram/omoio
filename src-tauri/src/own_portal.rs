@@ -16,10 +16,13 @@
 //!   Core/IOS/USB/USBScanner.cpp, 2609a; backends/dolphin/mod.rs,
 //!   `own_portal_args`).
 //!
-//! All read on 22 December 2026, none tried with a real portal. So on RPCS3
-//! and Cemu a real portal that is plugged in is used whatever is chosen, and
-//! the hint and a question before the start say so. libusb needs the WinUSB
-//! driver on the portal, which Omoio switches it to when the player asks
+//! All read on 22 December 2026, and again on 26 December in RPCS3 v0.0.44 and
+//! Dolphin 2609a. So on RPCS3 and Cemu a real portal that is plugged in as the
+//! game starts is used whatever is chosen, and the hint and a question before
+//! the start say so. One plugged in later is left out: RPCS3 adds it behind
+//! its own, and Cemu's libusb isn't told of it. A player found the same in
+//! Giants on RPCS3 (26 December 2026). Most games need the WinUSB driver on
+//! the portal, which Omoio switches it to when the player asks
 //! (real_portal.rs).
 
 use crate::core::console::{Console, Features};
@@ -46,6 +49,11 @@ pub const NOTE: &str =
 const TOOK_IT: &str =
     "Your own portal was plugged in when this game started, so the game uses that one and the portal menu is off. To use the menu, quit the game, unplug the portal and start the game again.";
 
+/// For a game set to the player's own portal and started without it, which it
+/// doesn't take up later.
+const WASNT_THERE: &str =
+    "This game is set to your own portal, which wasn't plugged in when it started. Quit the game, plug the portal in and start the game again.";
+
 /// `NOTE` on the game's page, with who can play it where that isn't everyone.
 pub fn page_note(console: Console, title: &str) -> String {
     one_player_note(console, title).map_or(NOTE.to_string(), |alone| format!("{NOTE} {alone}"))
@@ -71,7 +79,25 @@ fn takes(title: &str) -> &'static str {
     }
 }
 
+/// Whether the game can use a portal on Windows' usual driver. These two pad
+/// their commands to the 32 bytes that driver asks for. RPCS3 checks the
+/// lengths its own portal is sent (`control_transfer`, rpcs3/Emu/Io/
+/// Skylander.cpp, v0.0.44), and took 32 when Spyro's Adventure was added
+/// (4a8a161). SWAP Force and later send short ones. For Giants there is a
+/// player's word (26 December 2026). Cemu needs WinUSB since 2.6
+/// (cemu-project/Cemu#1508), and for Dolphin nothing is known.
+fn works_as_it_is(console: Console, title: &str) -> bool {
+    console == Console::Ps3 && matches!(game_from_title(title), Some(figures::Game::Spyro | figures::Game::Giants))
+}
+
 fn option(console: Console, title: &str) -> Setting {
+    let how = if works_as_it_is(console, title) {
+        "Default is Omoio's, which the portal menu fills. To use your own, plug it in before the game starts. An Xbox \
+         portal won't work."
+    } else {
+        "Default is Omoio's, which the portal menu fills. To use your own, make it ready below and plug it in before \
+         the game starts. An Xbox portal won't work."
+    };
     let takes = takes(title);
     let which = if console == Console::Wii {
         ""
@@ -83,10 +109,7 @@ fn option(console: Console, title: &str) -> Setting {
         group: "Controls".to_string(),
         name: "Portal".to_string(),
         label: "Portal".to_string(),
-        hint: format!(
-            "Default is Omoio's, which the portal menu fills. To use your own, make it ready below and plug it in \
-             before the game starts. An Xbox portal won't work.{takes}{which}"
-        ),
+        hint: format!("{how}{takes}{which}"),
         kind: "choice".to_string(),
         choices: &CHOICES,
         default: String::new(),
@@ -144,7 +167,7 @@ pub fn start_warning(app: &AppHandle, backend: &dyn crate::backends::EmulatorBac
     let chose = settings.portals.contains_key(&game.title_id);
     let own = picks(&settings, &game.title_id);
     let start = start(game.console, own, chose, has_menu(features, game), backend.lists_real_portal(app))?;
-    real_portal::start_warning(start)
+    real_portal::start_warning(start, works_as_it_is(game.console, &game.title))
 }
 
 /// Whether the emulator would give this game the player's own portal where
@@ -156,11 +179,30 @@ fn takes_over(features: Features, game: &Game) -> bool {
 /// Notes down, as a game starts, which portal it is on.
 pub fn starting(app: &AppHandle, features: Features, game: &Game) {
     let note = if picked(app, &game.title_id) {
-        Some(NOTE)
+        Some(picked_note(game.console, real_portal::is_plugged_in()))
     } else {
         takes_over(features, game).then_some(TOOK_IT)
     };
     *IN_THIS_GAME.lock().unwrap_or_else(PoisonError::into_inner) = note;
+}
+
+/// Dolphin looks for the portal all the time the game runs.
+fn picked_note(console: Console, plugged_in: bool) -> &'static str {
+    if plugged_in || !takes_what_is_there(console) {
+        NOTE
+    } else {
+        WASNT_THERE
+    }
+}
+
+/// Whether the player's own portal is plugged in while the running game is on
+/// Omoio's, so nothing put on it gets to the game. The menu says so as it
+/// opens.
+#[tauri::command(async)]
+pub fn own_portal_left_out(app: AppHandle) -> bool {
+    app.state::<Session>().playing().is_some_and(|playing| is_skylanders(&playing.title))
+        && note_in_this_game().is_none()
+        && real_portal::is_plugged_in()
 }
 
 /// What to say in place of the menu, in a game on the player's own portal.
@@ -219,6 +261,8 @@ pub struct Games {
     all: usize,
     /// Those set to the player's own portal.
     own: usize,
+    /// Whether one of them can use a portal that hasn't been made ready.
+    as_it_is: bool,
     /// Which of them turn older portals away, or empty.
     takes: String,
 }
@@ -234,7 +278,8 @@ fn count(games: &[Game], settings: &Settings) -> Games {
     takes.sort_unstable();
     takes.dedup();
     let own = games.iter().filter(|game| picks(settings, &game.title_id)).count();
-    Games { all: games.len(), own, takes: takes.join(" ") }
+    let as_it_is = games.iter().any(|game| works_as_it_is(game.console, &game.title));
+    Games { all: games.len(), own, as_it_is, takes: takes.join(" ") }
 }
 
 fn set_all(games: &[Game], settings: &mut Settings, own: bool) {
@@ -313,6 +358,32 @@ mod tests {
         assert_eq!(start(Console::Wii, false, false, true, true), Some(Start::LeavesIt), "set up in Dolphin before");
         assert_eq!(start(Console::Wii, false, false, false, false), Some(Start::LeavesIt), "no menu to play with");
         assert_eq!(start(Console::Wii, false, true, true, true), None, "Omoio's was chosen");
+    }
+
+    #[test]
+    fn only_the_first_two_games_on_the_ps3_take_a_portal_as_it_is() {
+        for title in ["Skylanders Spyro's Adventure", "Skylanders: Giants"] {
+            assert!(works_as_it_is(Console::Ps3, title), "{title}");
+            assert!(!works_as_it_is(Console::WiiU, title) && !works_as_it_is(Console::Wii, title), "{title}");
+            assert!(!option(Console::Ps3, title).hint.contains("ready"), "{title}");
+            assert!(option(Console::Wii, title).hint.contains("make it ready below"), "{title}");
+        }
+        for title in ["Skylanders SWAP Force", "Skylanders: Trap Team", "Skylanders SuperChargers", "Skylanders", "LittleBigPlanet"] {
+            assert!(!works_as_it_is(Console::Ps3, title), "{title}");
+        }
+        let game = |id: &str, console, title: &str| Game::not_set_up(console, id.into(), title.into());
+        let wii_u = game("A", Console::WiiU, "Skylanders: Giants");
+        assert!(!count(&[wii_u.clone()], &Settings::default()).as_it_is);
+        assert!(count(&[wii_u, game("B", Console::Ps3, "Skylanders: Giants")], &Settings::default()).as_it_is);
+    }
+
+    #[test]
+    fn a_game_started_without_the_portal_it_is_set_to_says_so() {
+        for console in [Console::Ps3, Console::WiiU] {
+            assert_eq!(picked_note(console, true), NOTE);
+            assert_eq!(picked_note(console, false), WASNT_THERE);
+        }
+        assert_eq!(picked_note(Console::Wii, false), NOTE, "Dolphin finds it later");
     }
 
     #[test]

@@ -1425,8 +1425,8 @@ async function pullOut(): Promise<void> {
 
 /// Omoio with no portal plugged in, and with `own` of two Skylanders games on
 /// the player's own.
-async function portalWatched(own = 0): Promise<void> {
-  const counted = { all: 2, own, takes: "" };
+async function portalWatched(own = 0, as_it_is = false): Promise<void> {
+  const counted = { all: 2, own, as_it_is, takes: "" };
   answer("get_settings", () => ({ ask_about_portal: true }));
   answer("real_portal", () => portalHere);
   answer("own_portal_games", () => ({ ...counted }));
@@ -1468,6 +1468,19 @@ test("A portal that is ready, or that Omoio can't make ready, gets no question",
     check(!portalCard(), "it is asked about");
     await pullOut();
   }
+});
+
+test("A portal that works in one of the games as it is gets no question, and can still be got ready", async () => {
+  await portalWatched(0, true);
+  await plugIn(NEEDS);
+  check(!portalCard(), "a change is offered to a portal that works");
+  const page = await controllersPage();
+  await until(() => page.textContent!.includes("Get it ready"), "the button on the Controllers page");
+  await pullOut();
+  await portalWatched();
+  await plugIn(NEEDS);
+  check(portalCard() !== null, "not asked when no game can use it");
+  await pullOut();
 });
 
 test("The question about a portal waits until the game has ended", async () => {

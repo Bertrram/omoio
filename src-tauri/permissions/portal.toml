@@ -34,6 +34,7 @@ commands.allow = [
     "modes_setup",
     "note_pair",
     "open_portal_menu",
+    "own_portal_left_out",
     "pads_connected",
     "pads_held",
     "playing_game",

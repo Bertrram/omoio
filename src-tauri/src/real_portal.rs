@@ -1,8 +1,12 @@
 //! The player's own Portal of Power on this PC: whether one is plugged in,
 //! whether an emulator can hand it to a game, and the driver that takes.
 //!
-//! The emulators reach a portal through libusb (own_portal.rs), which wants
-//! WinUSB on it. Windows gives it the driver of any HID device, so on the
+//! The emulators reach a portal through libusb (own_portal.rs). Windows gives
+//! it the driver of any HID device, and libusb can work through that one too
+//! (`hid_driver_names`, libusb/os/windows_winusb.c), but only for what that
+//! driver lets by: Windows turns away a command shorter than the portal's 32
+//! bytes. So a few games on RPCS3 can use a portal as it is
+//! (`own_portal::works_as_it_is`), and the rest want WinUSB on it. On the
 //! player's yes Omoio puts Windows' own WinUSB on it, from the winusb.inf
 //! that is in every Windows: nothing is downloaded, brought along or signed.
 //! It is what Microsoft has a person do in Device Manager
@@ -59,6 +63,8 @@ const OTHERS: [&str; 2] = [r"USB\VID_1430&PID_1F17\", r"USB\VID_1430&PID_09AB\"]
 /// (`get_api_type`, libusb/os/windows_winusb.c). A portal on libusbK or
 /// libusb0 has it from the player, and is left as it is.
 const FOR_LIBUSB: [&str; 3] = ["WinUSB", "libusbK", "libusb0"];
+/// Windows' driver for any HID device, by the name of its service.
+const FOR_HID: &str = "HidUsb";
 const WINUSB_INF: &str = "winusb.inf";
 /// Where Windows has the driver of any HID device over USB.
 const USUAL_INF: &str = "input.inf";
@@ -665,6 +671,19 @@ fn state(devices: &[String], driver_of: impl Fn(&str) -> Driver) -> (State, Opti
     }
 }
 
+/// The same for a game that can use a portal on Windows' usual driver, where
+/// one that runs on it is as good as ready.
+fn state_as_it_is(devices: &[String], driver_of: impl Fn(&str) -> Driver) -> State {
+    let usable = |driver: &Driver| driver.runs && (driver.for_libusb() || driver.service.eq_ignore_ascii_case(FOR_HID));
+    let found = state(devices, &driver_of).0;
+    let all = portals(devices).into_iter().all(|id| usable(&driver_of(id)));
+    if all && matches!(found, State::NeedsGettingReady | State::NotAllReady) {
+        State::Ready
+    } else {
+        found
+    }
+}
+
 fn told((state, can): (State, Option<Can>)) -> RealPortal {
     let (short, text) = match state {
         State::NotPluggedIn => (
@@ -672,10 +691,10 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
             "Plug in a portal for PlayStation, Wii or Wii U to play with your real figures.".to_string(),
         ),
         State::NeedsGettingReady => (
-            "Needs getting ready",
-            "Omoio can switch it to a driver that comes with Windows, so your games can use it. Only the driver \
-                 on this PC changes. The portal itself doesn't, so it goes on working on your console. Other programs \
-                 on this PC may not find it until you put Windows' driver back. Windows asks for permission first, and \
+            "Not ready for every game",
+            "Spyro's Adventure and Giants on the PS3 should work with it as it is. For any other Skylanders game, \
+                 Omoio can switch it to a driver that comes with Windows. Only the driver on this PC changes. The portal \
+                 itself doesn't, so it goes on working on your console. Other programs on this PC may not find it until you put Windows' driver back. Windows asks for permission first, and \
                  says the publisher is unknown, because Omoio isn't code signed yet."
                 .to_string(),
         ),
@@ -749,9 +768,11 @@ pub enum Start {
 
 /// What to ask before a Skylanders game starts, title and words: its portal
 /// isn't there, or another one is than the game would use. A game's page
-/// shows the words alone.
-pub fn start_warning(start: Start) -> Option<(&'static str, String)> {
-    warning(start, look().0)
+/// shows the words alone. `as_it_is` is whether the game can use a portal on
+/// Windows' usual driver.
+pub fn start_warning(start: Start, as_it_is: bool) -> Option<(&'static str, String)> {
+    let state = if as_it_is { state_as_it_is(&usb_devices(Which::PluggedIn), driver_of) } else { look().0 };
+    warning(start, state)
 }
 
 fn warning(start: Start, state: State) -> Option<(&'static str, String)> {
@@ -1018,6 +1039,23 @@ mod tests {
         assert_eq!(with(&[HERE], "WINUSB", "winusb.inf", false), (State::Replug, Some(Can::PutBack)));
         assert_eq!(with(&[HERE], "WinUSB", "oem12.inf", true), (State::Ready, None), "the player's own, from Zadig");
         assert_eq!(with(&[HERE], "libusbK", "oem12.inf", true), (State::Ready, None));
+    }
+
+    #[test]
+    fn a_portal_on_windows_usual_driver_is_ready_for_a_game_that_takes_it_so() {
+        let as_it_is = |ids: &[&str], service: &str, runs| state_as_it_is(&names(ids), |_| driver(service, "input.inf", runs));
+        assert_eq!(as_it_is(&[HERE], "HidUsb", true), State::Ready);
+        assert_eq!(as_it_is(&[HERE], "WinUSB", true), State::Ready);
+        assert_eq!(as_it_is(&[HERE], "HidUsb", false), State::NeedsGettingReady, "it doesn't run");
+        assert_eq!(as_it_is(&[HERE], "", true), State::NeedsGettingReady, "no driver at all");
+        assert_eq!(as_it_is(&[], "HidUsb", true), State::NotPluggedIn);
+        assert_eq!(as_it_is(&[r"USB\VID_1430&PID_1F17\5&1"], "HidUsb", true), State::WrongKind);
+        let second = r"USB\VID_1430&PID_0150\5&9";
+        let one_of_each = |id: &str| driver(if id == HERE { "WinUSB" } else { "HidUsb" }, "", true);
+        assert_eq!(state_as_it_is(&names(&[HERE, second]), one_of_each), State::Ready);
+        // And then nothing is said about getting it ready.
+        assert_eq!(warning(Start::SetToIt, State::Ready), None);
+        assert!(!warning(Start::TakesIt, State::Ready).unwrap().1.contains("ready"));
     }
 
     #[test]
