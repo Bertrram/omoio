@@ -1446,7 +1446,7 @@ test("A villain in no trap gets a new one with one press, and only one", async (
   await press();
   await until(() => notice().includes("Water Tiki is on the portal"), "the trap on the portal");
   await until(() => card().includes("Empty Water trapOn the portal"), "the card saying it is on");
-  check(!hinted() && !menu.querySelector(".portal-trap-action"), "nothing more to press");
+  check(!hinted() && !menu.querySelector(".portal-card-action"), "nothing more to press");
   await press();
   check(makes === 1 && portal.filter(Boolean).length === 1, `made ${makes}: ${portal}`);
   check(notice().includes("already on the portal"), notice());

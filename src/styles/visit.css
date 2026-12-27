@@ -221,7 +221,10 @@ body {
 
 /* ---- the card ---- */
 
+/* Drawn as the figure menu on the host's PC is (portal.css), in shares of the
+   window's height, since this one is read from a sofa as well. */
 .visit-card-back {
+  --text: max(17px, 2.1vh);
   position: absolute;
   inset: 0;
   display: grid;
@@ -232,37 +235,39 @@ body {
 .visit-card {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
-  width: min(520px, 90vw);
-  padding: var(--s5);
+  gap: calc(var(--text) * 0.6);
+  width: min(var(--text) * 27, 90vw);
+  padding: calc(var(--text) * 1.2) calc(var(--text) * 1.4);
   background: var(--panel);
-  border: 1px solid var(--line2);
+  border: 1px solid var(--line);
   border-radius: var(--r-l);
   box-shadow: 0 24px 80px rgb(var(--shadow) / 0.55);
+  font-size: var(--text);
 }
 
 .visit-card-title {
-  margin: 0;
-  font-size: var(--fs-title);
+  margin: 0 0 0.2em;
+  font-size: calc(var(--text) * 1.4);
   font-weight: 700;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
 .visit-card-line {
-  margin: 0 0 var(--s2);
+  margin: 0 0 0.4em;
   color: var(--mute);
-  font-size: var(--fs-head);
+  font-size: inherit;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .visit-line {
-  padding: 12px var(--s4);
+  padding: 0.6em 0.8em;
   background: var(--raise);
-  border: 1px solid var(--line2);
+  border: 0;
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
-  font-size: 18px;
   text-align: left;
 }
 
@@ -271,17 +276,20 @@ body {
 .visit-line:focus-visible {
   outline: none;
   background: var(--raise2);
-  border-color: var(--focus);
-  box-shadow: inset 0 0 0 1px var(--focus);
+  box-shadow: inset 0 0 0 3px var(--ink);
 }
 
 .visit-line:active {
   background: var(--raise);
 }
 
-/* The portal menu, as many tiles across as fit. */
+.visit-over .visit-line {
+  font-size: 18px;
+}
+
+/* The portal menu, as many figures across as fit. */
 .visit-card.wide {
-  width: min(960px, 94vw);
+  width: min(var(--text) * 62, 94vw);
   max-height: calc(100vh - 100px);
 }
 
@@ -292,18 +300,21 @@ body {
 }
 
 .visit-said {
-  margin: 0 0 var(--s3);
-  min-height: 1.4em;
-  font-size: var(--fs-head);
+  margin: 0;
+  font-size: inherit;
   overflow-wrap: anywhere;
+}
+
+.visit-said:not(:empty) {
+  margin-bottom: 0.4em;
 }
 
 .visit-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--s3);
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--text) * 8), 1fr));
+  gap: calc(var(--text) * 0.9) calc(var(--text) * 0.7);
   min-height: 0;
-  padding: 2px;
+  padding: 6px;
   overflow-y: auto;
   scrollbar-color: var(--line2) transparent;
   scrollbar-width: thin;
@@ -313,39 +324,50 @@ body {
   grid-column: 1 / -1;
 }
 
+/* A portrait with its name under it, as on the host's shelf. */
 .visit-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--s1);
+  gap: 0.35em;
   min-width: 0;
-  padding: var(--s3) var(--s2);
-  background: var(--raise);
-  border: 1px solid var(--line2);
-  border-radius: var(--r);
+  padding: 0;
+  background: none;
+  border: 0;
   color: var(--ink);
   font: inherit;
   text-align: center;
+  scroll-margin: 6px;
 }
 
-.visit-tile.sel,
 .visit-tile:focus-visible {
   outline: none;
-  background: var(--raise2);
-  border-color: var(--focus);
-  box-shadow: inset 0 0 0 1px var(--focus);
-}
-
-.visit-tile:active {
-  background: var(--raise);
 }
 
 .visit-tile-picture {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 96px;
-  height: 84px;
+  width: calc(var(--text) * 6.4);
+  height: calc(var(--text) * 6.4);
+  border-radius: 15%;
   color: var(--tint);
+}
+
+.visit-tile-picture:not(:has(img)) {
+  background: color-mix(in srgb, var(--tint) 12%, var(--raise));
+}
+
+.visit-tile.out .visit-tile-picture {
+  box-shadow: 0 0 0 3px var(--go);
+}
+
+.visit-tile:is(.sel, :focus-visible) .visit-tile-picture {
+  box-shadow: 0 0 0 4px var(--ink);
+}
+
+.visit-tile:active .visit-tile-picture {
+  opacity: 0.8;
 }
 
 .visit-tile-picture img {
@@ -355,37 +377,55 @@ body {
 }
 
 .visit-tile-picture svg {
-  width: 48px;
-  height: 48px;
+  width: 48%;
+  height: 48%;
 }
 
 .visit-tile-name {
   max-width: 100%;
   display: -webkit-box;
   overflow: hidden;
-  font-size: var(--fs-head);
+  line-height: 1.2;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
 }
 
 .visit-tile-state {
-  min-height: 1.4em;
   color: var(--go);
-  font-size: var(--fs-base);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.visit-tile-state:empty {
+  display: none;
 }
 
 .visit-hints {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  margin: var(--s2) 0 0;
+  gap: 0.5em;
+  margin: 0.4em 0 0;
   color: var(--mute);
-  font-size: var(--fs-base);
+  font-size: inherit;
+}
+
+.visit-hints .visit-cap {
+  min-width: 0;
+  height: auto;
+  padding: 0.15em 0.5em;
+  border: 0;
+  background: var(--raise2);
+  font-size: 0.8em;
+}
+
+.visit-hints .visit-cap:first-child {
+  background: var(--ink);
+  color: var(--void);
 }
 
 .visit-hints .visit-cap:not(:first-child) {
-  margin-left: var(--s4);
+  margin-left: 1em;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -98,8 +98,9 @@ import { list, parts, plural, searchWords, t } from "./language";
 /// is chosen, and saved. After that the saved figure goes on, so it keeps
 /// what it has earned, and a vehicle the mods bought for it.
 
-/// How many tiles sit side by side, one fewer with larger text (`columns`).
-mostColumns(9);
+/// How many tiles sit side by side (`columns`): fewer with larger text, so the
+/// names under them can be read from a sofa.
+mostColumns(9, 7);
 
 /// What the sheet of how the menu looks has besides the size of its text.
 const viewRows = (): ViewRow[] =>
@@ -1850,6 +1851,17 @@ function villainTile(villain: Villain, index: number): HTMLElement {
   return tile;
 }
 
+/// What a card beside a list begins with: the picture, the name and what kind
+/// it is. With larger text or on a low screen the picture stands beside the
+/// words, which leaves the rest of the card its room.
+function cardHead(art: HTMLElement, name: string, kind: HTMLElement): HTMLElement {
+  const head = node("div", "portal-card-head");
+  const words = node("div", "portal-card-words");
+  words.append(node("div", "portal-villain-card-name", name), kind);
+  head.append(art, words);
+  return head;
+}
+
 /// The villain picked in the tray: its picture, its element, the trap that
 /// holds it, and the rest of its element.
 function renderVillain(villain: Villain | undefined): HTMLElement {
@@ -1863,7 +1875,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
   if (villain.element) emblem(line, villain.element, null);
   const kind = villain.element ? t("{element} villain", { element: elementWords(villain.element) }) : "Kaos";
   line.append(villain.trap?.variant_form ? t("{villain}, variant", { villain: kind }) : kind);
-  card.append(art, node("div", "portal-villain-card-name", villain.name), line);
+  card.append(cardHead(art, villain.name, line));
   if (villain.trap) {
     card.appendChild(node("div", "portal-label", t("In this trap")));
     const held = node("div", "portal-held");
@@ -1991,9 +2003,9 @@ function renderPlan(villain: Villain, plan: TrapPlan): HTMLElement[] {
   if (plan.does === "unsure") shown.push(node("p", "portal-villain-note", t("Omoio can't tell if it is empty while it is on. Take it off to use another.")));
   if (plan.does !== "put") return shown;
   // What comes off stays in sight with the button, however low the screen.
-  const foot = node("div", "portal-trap-foot");
+  const foot = node("div", "portal-card-foot");
   if (plan.leaves.length > 0) foot.append(node("p", "portal-villain-note", t("Takes {names} off the portal.", { names: list(plan.leaves.map(calledIn)) })));
-  const put = node("button", "portal-card-action portal-trap-action");
+  const put = node("button", "portal-card-action");
   if (zone === "grid") put.append(node("kbd", "", named("North")));
   put.append(t("Put available trap on"));
   put.onclick = (event) => {
@@ -2171,7 +2183,7 @@ function renderVehicle(entry: Entry | undefined): HTMLElement {
     element.append(ELEMENT_NAMES.get(entry.element) ?? "");
     line.appendChild(element);
   }
-  card.append(art, node("div", "portal-villain-card-name", entry.name), line);
+  card.append(cardHead(art, entry.name, line));
   const pair = pairOf(entry);
   const on = isOn(entry);
   if (pair) {
@@ -2213,7 +2225,9 @@ function renderVehicle(entry: Entry | undefined): HTMLElement {
       zone = "grid";
       void act(pairUp);
     };
-    card.appendChild(both);
+    const foot = node("div", "portal-card-foot");
+    foot.appendChild(both);
+    card.appendChild(foot);
   }
   card.appendChild(node("p", "portal-villain-note", t("Any Skylander can drive it.")));
   return card;
@@ -2381,7 +2395,7 @@ function renderCrystal(entry: Entry | undefined): HTMLElement {
   const line = node("div", "portal-kind");
   if (entry.element) line.appendChild(elementPart(entry.element, entry.fresh ? element : t("{element} Imaginator", { element })));
   if (casingOf(entry)) line.appendChild(node("span", "portal-casing", casingWords(entry)));
-  card.append(art, node("div", "portal-villain-card-name", entry.fresh ? t("New {element} crystal", { element }) : entry.name), line);
+  card.append(cardHead(art, entry.fresh ? t("New {element} crystal", { element }) : entry.name, line));
   if (entry.fresh) {
     card.appendChild(node("div", "portal-label", t("When it goes on")));
     card.appendChild(node("p", "portal-card-note", t("The game asks you to make an Imaginator in it. Its battle class is picked then, and stays for good.")));
@@ -2545,7 +2559,7 @@ function renderSensei(entry: Entry | undefined): HTMLElement {
     named.append(CLASSES[kind].words);
     line.appendChild(named);
   }
-  card.append(art, node("div", "portal-villain-card-name", entry.name), line);
+  card.append(cardHead(art, entry.name, line));
   card.appendChild(node("div", "portal-label", t("What it does")));
   const does = node("ul", "portal-does");
   for (const words of senseiDoes(entry)) does.appendChild(node("li", "", words));
@@ -2630,12 +2644,12 @@ function renderFoot(): HTMLElement {
     if (villain?.trap && trapOn(villain)) hints.push(["West", t("Take {name} off", { name: trapName(villain) })]);
     else if (villain?.trap) hints.push(["South", t("Put {name} on", { name: trapName(villain) })]);
     else if (villain && trapPlan(villain)?.does === "put") hints.push(["North", t("Put available trap on"), () => press("North")]);
-  } else {
+  } else if (entry) {
     hints.push(["South", southWords(entry)]);
-    if (entry && isOn(entry)) hints.push(["West", t("Take off")]);
+    if (isOn(entry)) hints.push(["West", t("Take off")]);
     const pair = pairOf(entry);
     if (deletable(entry)) hints.push([HOLD, t("Hold to delete")]);
-    else if (entry && pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
+    else if (pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
   if (moreEntry()) hints.push(["Start", t("More"), () => press("Start")]);
   if (!gettingPacks && !pickedTop && !searching) hints.push(...inviteHint());
