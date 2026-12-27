@@ -207,7 +207,15 @@ impl Session {
     /// game it was, so the log a player sends shows it beside the
     /// emulator's own lines.
     pub fn note(&self, what: &str) {
-        if let Some(running) = self.inner.lock().unwrap().as_mut() {
+        if let Some(pid) = self.pid() {
+            self.note_of(pid, what);
+        }
+    }
+
+    /// `note`, for the game started as `pid` only: a stop can end as the next
+    /// game has begun.
+    fn note_of(&self, pid: u32, what: &str) {
+        if let Some(running) = self.inner.lock().unwrap().as_mut().filter(|r| r.pid == pid) {
             let at = running.started.seconds_since();
             running.notes.push(format!("Omoio, {}:{:02} into the game: {what}", at / 60, at % 60));
         }
@@ -406,17 +414,20 @@ impl Session {
             return true;
         }
         let backend = self.playing().and_then(|playing| crate::backends::for_console(playing.console));
-        if let Some(running) = self.inner.lock().unwrap().as_mut() {
-            running.stopped_by_us = true;
+        let Some(window) = self.mark_stopped(pid) else {
+            return true;
+        };
+        // Outside the lock: the call waits on the emulator's window.
+        if let Some(window) = window {
+            overlay::hide(window);
         }
-        self.hide_game();
         let asked = std::time::Instant::now();
         let closed = backend.is_some_and(|backend| crate::backends::close(backend, pid, limit));
         let took = asked.elapsed().as_secs_f32();
         if closed {
-            self.note(&format!("stopped: the emulator closed in {took:.1} seconds"));
+            self.note_of(pid, &format!("stopped: the emulator closed in {took:.1} seconds"));
         } else {
-            self.note(&format!("stopped: the emulator was ended after {took:.1} seconds, as it couldn't be asked to close or didn't"));
+            self.note_of(pid, &format!("stopped: the emulator was ended after {took:.1} seconds, as it couldn't be asked to close or didn't"));
             kill(pid);
             let give_up = std::time::Instant::now() + GONE_WITHIN;
             while !self.has_ended(pid) && std::time::Instant::now() < give_up {
@@ -424,6 +435,17 @@ impl Session {
             }
         }
         true
+    }
+
+    /// Marks the game started as `pid` as stopped from Omoio and off the
+    /// screen, and gives its window, if it has one. `None` when that game is
+    /// over: one started right after it is never hidden for it.
+    fn mark_stopped(&self, pid: u32) -> Option<Option<isize>> {
+        let mut inner = self.inner.lock().unwrap();
+        let running = inner.as_mut().filter(|r| r.pid == pid)?;
+        running.stopped_by_us = true;
+        running.hidden = true;
+        Some(running.window)
     }
 
     fn stopped_by_us(&self) -> bool {
@@ -646,6 +668,8 @@ pub fn watch(app: AppHandle, pid: u32) {
         let mut pads_unasked: Option<std::time::Instant> = None;
         let mut counted_at = std::time::Instant::now();
         let (mut covered, mut behind) = (false, Behind::default());
+        // How often the game's window was found under Omoio's.
+        let mut lifted = 0u32;
         std::thread::spawn({
             let app = app.clone();
             move || note_sound_output(&app, pid)
@@ -783,6 +807,14 @@ pub fn watch(app: AppHandle, pid: u32) {
                 if let (Some(backend), Some(game)) = (backend, session.window()) {
                     backend.tidy_window(pid, game);
                 }
+                if let Some((game, _)) = session.shown() {
+                    if overlay::keep_over(game, host) {
+                        lifted += 1;
+                        if lifted <= LIFTS_NOTED {
+                            session.note("the game's window was under Omoio's, so it was put back over it");
+                        }
+                    }
+                }
                 tell_phase(&app, pid);
 
                 // For a report of sound or a pad that stopped "after a menu"
@@ -834,18 +866,23 @@ pub fn watch(app: AppHandle, pid: u32) {
     });
 }
 
+/// How many times one game's log says that its window was under Omoio's.
+const LIFTS_NOTED: u32 = 5;
+
 /// Takes the game's window into Omoio's, when it first appears or when the
 /// emulator made it again. Hidden while Big Picture is over the game, and
 /// given the front only from Omoio or the emulator, and never from the
-/// portal menu, which keeps the game deaf while it is up.
+/// portal menu, which keeps the game deaf while it is up. Looked at again for
+/// a moment afterwards (`give_game_front`), as Omoio's own window can take the
+/// front back while the emulator is still starting.
 fn take_window(app: &AppHandle, session: &Session, game: isize, host: isize, pid: u32) {
     overlay::attach(game, host);
     session.adopt_window(game);
     crate::coop::window_taken(app, game, pid);
     if session.is_hidden() {
         overlay::hide(game);
-    } else if overlay::front_belongs_to(&[std::process::id(), pid]) && !crate::portal_menu::showing(app) {
-        overlay::focus(game);
+    } else if front_is_ours(pid) && !crate::portal_menu::showing(app) {
+        give_game_front(app);
     }
 }
 
@@ -1073,7 +1110,9 @@ pub fn quiet_game(app: &AppHandle) {
         // Readying the portal can wait on the emulator for seconds, long
         // enough for the player to have gone to another program, which keeps
         // the front.
-        if backend.hush(pid, over).is_ok() && over && front_is_ours(pid) {
+        // By then that game may be over and the next one starting, which is
+        // to have the front itself.
+        if backend.hush(pid, over).is_ok() && over && session.pid() == Some(pid) && front_is_ours(pid) {
             if let Some(window) = app.get_webview_window(if portal { "portal" } else { "main" }) {
                 let _ = window.set_focus();
             }
@@ -1897,6 +1936,24 @@ mod tests {
         let ended = Ended { seconds: 2400, counted: 2340, ..session.end(1).unwrap() };
         assert!(ended.opened, "a copy of its saves is owed too");
         assert_eq!(ended.uncounted(), Some(60));
+    }
+
+    #[test]
+    fn a_stop_that_ends_late_leaves_the_next_game_alone() {
+        let session = Session::default();
+        let begin = |pid| session.begin(crate::process_watch::Launched { pid, process: None }, a_ps3_game());
+        begin(1);
+        assert_eq!(session.mark_stopped(1), Some(None));
+        assert!(session.is_hidden() && session.stopped_by_us());
+
+        // Quit, and the same game started again before the stop is through.
+        session.end(1).unwrap();
+        begin(2);
+        assert_eq!(session.mark_stopped(1), None);
+        session.note_of(1, "stopped: the emulator closed in 0.6 seconds");
+        assert!(session.end(1).is_none());
+        assert!(!session.is_hidden() && !session.stopped_by_us(), "the new game is on the screen");
+        assert!(session.end(2).unwrap().notes.is_empty());
     }
 
     #[test]
