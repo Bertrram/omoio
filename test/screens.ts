@@ -1495,6 +1495,67 @@ test("A trap that filled up since it was shown stays off, and one that can't be 
   check(other.portal.join() === "Water Tiki,,,", `${other.portal}`);
 });
 
+test("Moving on while an available trap goes on keeps the new place, and the trap is the pressed villain's", async () => {
+  const chosen = (menu: HTMLElement) => [...menu.querySelectorAll(".portal-villain")].findIndex((each) => each.classList.contains("sel"));
+  const key = (name: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+  const pair = [
+    { id: 1009, name: "The Gulper", element: "water", caught: false, trap: null },
+    { id: 1010, name: "Brawl and Chain", element: "water", caught: false, trap: null },
+  ];
+  const first = await villainsTab([water("My flask")]);
+  // Down to the other villain while the emulator takes the trap.
+  answer("villains", () => pair);
+  let go = () => {};
+  answer("portal_load", async ({ slot }) => {
+    await new Promise<void>((done) => (go = done));
+    first.portal[slot] = "My flask";
+    return [...first.portal];
+  });
+  await first.press();
+  key("ArrowDown");
+  await until(() => first.card().includes("Brawl and Chain"), "the other villain");
+  go();
+  await until(() => notice().includes("My flask is on the portal"), "the trap on");
+  await new Promise((done) => setTimeout(done, 50));
+  check(chosen(first.menu) === 1 && first.card().includes("Brawl and Chain"), first.card());
+
+  // Off to another tab before the traps are read again.
+  const second = await villainsTab([water("My flask")]);
+  let read = () => {};
+  const air = { id: 1001, name: "Dreamcatcher", element: "air", caught: false, trap: null };
+  answer("villains", async () => {
+    await new Promise<void>((done) => (read = done));
+    return [air, ...pair];
+  });
+  await second.press();
+  [...second.menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Saved")!.click();
+  read();
+  await until(() => second.portal.filter(Boolean).join() === "My flask", "the pressed villain's trap on");
+});
+
+test("A trap found to hold the villain once it is off goes back on, and no other", async () => {
+  const other = { villain: 1014, variant: false, evolved: false };
+  const figures = [water("Hourglass", { empty: false, holds: other }), water("My flask")];
+  const { menu, portal, card, press } = await villainsTab(figures);
+  await pressSaved(menu, "Hourglass");
+  await until(() => notice().includes("Hourglass is on the portal"), "the first trap");
+  [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Villains")!.click();
+  check(card().includes("Takes Hourglass off the portal."), card());
+  // Dolphin lets the file be read only now, with the villain caught in it.
+  let caught = false;
+  answer("portal_clear", ({ slot }) => {
+    caught = true;
+    portal[slot] = "";
+    return [...portal];
+  });
+  answer("villains", () => [
+    { id: 1009, name: "The Gulper", element: "water", caught, trap: caught ? { path: "C:/Hourglass.sky", id: 211, variant: 0x3006, name: "Hourglass", element: "water", of_run: false } : null },
+  ]);
+  await press();
+  await until(() => notice().includes("The Gulper, in"), "where the villain is");
+  check(portal.filter(Boolean).join() === "Hourglass", `${portal}`);
+});
+
 test("A friend's trap stays, and a game mode with new figures uses only traps of its own", async () => {
   answer("portal_guests", () => [{ slot: 1, id: 212, variant: 0x300e }]);
   const friends = await villainsTab([water("My flask")], ["", "Mia's Air Hourglass", "", ""]);

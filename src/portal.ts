@@ -3346,14 +3346,17 @@ async function putAvailableTrap() {
   const seen = planKey(trapPlan(villain));
   if (!(await portalKnown())) return;
   try {
-    [mine, villainList, modeTraps] = await Promise.all([ownFigures(), listVillains(), ownModeTraps()]);
+    const [files, found, ofMode] = await Promise.all([ownFigures(), listVillains(), ownModeTraps()]);
+    [mine, modeTraps] = [files, ofMode];
+    setVillains(found);
   } catch (err) {
     return notify(problem(err, t("Couldn't read your traps. Nothing on the portal has changed.")));
   }
   buildTabs();
-  pickVillain(villain.id);
   render();
-  const now = trayOrder()[at];
+  // The selection may be on another villain or tab by now.
+  const pressed = () => villainList.find((each) => each.id === villain.id) ?? villain;
+  const now = pressed();
   const plan = trapPlan(now);
   if (planKey(plan) !== seen) {
     if (now.trap) return notify({ kind: "info", title: t("{villain}, in {trap}", { villain: now.name, trap: trapName(now) }) });
@@ -3367,31 +3370,36 @@ async function putAvailableTrap() {
   const old = plan.leaves.map((slot) => ({ slot, name: onPortal[slot], called: calledIn(slot), ofMode: modes.holds(slot), ...trapIn(slot) }));
   const { name, figure, offer } = plan;
   const another = Boolean(offer && !modes.bringsOwn(offer.id) && savedFor(offer));
-  if (await putOn(name, figure, offer, another)) {
-    pickVillain(villain.id);
-    render();
+  // On Dolphin a trap says what was caught in it only once it is off. When
+  // that is this villain, its trap goes back on rather than an empty one.
+  const room = (await makeRoom("trap")) >= 0;
+  const caught = pressed();
+  if (room && !caught.trap && (await putOn(name, figure, offer, another))) {
     if (old.length > 0 && notice) notify({ ...notice, detail: [notice.detail, wentOff(old.map(({ called }) => called))].filter(Boolean).join(" ") });
     return;
   }
   // It didn't go on, so what made way for it goes back.
-  const why = notice;
+  const why: Notice | null = room && caught.trap ? { kind: "info", title: t("{villain}, in {trap}", { villain: caught.name, trap: trapName(caught) }) } : notice;
   const gone: string[] = [];
   for (const each of old) {
     if (onPortal[each.slot] === each.name) continue;
     const back = (each.figure || each.ofMode) && (await putOn(each.name, each.figure, each.offer));
     if (!back) gone.push(each.called);
   }
-  pickVillain(villain.id);
-  render();
   const words = gone.length > 0 ? wentOff(gone) : "";
   notify(why && words ? { ...why, detail: [why.detail, words].filter(Boolean).join(" ") } : why);
 }
 
-/// Keeps the selection on a villain once the list is read again, where one
-/// caught in another trap since has a tile more.
-function pickVillain(id: number) {
-  const index = trayOrder().findIndex((villain) => villain.id === id);
-  if (tabs[tab]?.tray && index >= 0) at = index;
+/// Takes in the villains as read again. The selection stays on the villain it
+/// was on, where one caught in another trap since has a tile more.
+function setVillains(found: Villain[]) {
+  const on = tabs[tab]?.tray ? trayOrder()[at] : undefined;
+  villainList = found;
+  if (!on) return;
+  const order = trayOrder();
+  const same = order.findIndex((villain) => villain.id === on.id && villain.trap?.path === on.trap?.path);
+  const index = same >= 0 ? same : order.findIndex((villain) => villain.id === on.id);
+  if (index >= 0) at = index;
 }
 
 async function ownModeTraps(): Promise<Figure[] | null> {
@@ -3851,7 +3859,9 @@ async function ownFigures(): Promise<Figure[]> {
 /// them, are there only while it is on, and Dolphin lets a trap's file be
 /// read only once the trap is off, with the villain caught in it.
 async function readVillains() {
-  [villainList, modeTraps] = await Promise.all([listVillains().catch(() => villainList), ownModeTraps()]);
+  const [found, ofMode] = await Promise.all([listVillains().catch(() => villainList), ownModeTraps()]);
+  modeTraps = ofMode;
+  setVillains(found);
   const caught = villainList.filter((villain) => villain.caught).map((villain) => villain.id);
   for (const id of caught) if (caughtBefore && !caughtBefore.has(id)) caughtNew.add(id);
   if (caughtBefore) caughtBefore = new Set(caught);
@@ -3952,7 +3962,9 @@ async function putBack(name: string, path: string, copy: string) {
     await restoreFigure(path, copy);
     notify({ kind: "done", title: t("The earlier copy of {name} is back", { name }), detail: t("Put it on the portal to use it.") });
     // A trap's earlier copy can hold another villain.
-    [mine, villainList] = await Promise.all([ownFigures(), listVillains()]);
+    const [files, found] = await Promise.all([ownFigures(), listVillains()]);
+    mine = files;
+    setVillains(found);
     buildTabs();
     render();
   } catch (err) {
