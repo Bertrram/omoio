@@ -1787,6 +1787,8 @@ export interface Figure {
   casing: Casing | null;
   /// The villain a Trap Team trap holds, read from the trap's own data.
   holds: Trapped | null;
+  /// A trap known to hold no villain. One that can't be read now isn't.
+  empty: boolean;
   favourite: boolean;
   /// On the running game's portal at some time since the game started.
   been_on: boolean;
@@ -1829,6 +1831,11 @@ export interface Villain {
 
 export function villains(): Promise<Villain[]> {
   return invoke("villains");
+}
+
+/// The traps of the game mode that is on, each with its emulator's name.
+export function runTraps(): Promise<Figure[]> {
+  return invoke("run_traps");
 }
 
 /// Resolves to how many were added.

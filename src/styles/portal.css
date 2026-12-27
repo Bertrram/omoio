@@ -1698,6 +1698,29 @@ body {
   cursor: pointer;
 }
 
+/* For a villain in no trap: Omoio's drawing where the trap has no picture,
+   and the button in the villain's own colour. */
+.portal-held-art.drawn {
+  display: grid;
+  place-items: center;
+  color: var(--tint);
+}
+
+.portal-held-art.drawn svg {
+  width: 50%;
+  height: 50%;
+}
+
+.portal-leaves {
+  margin-top: 10px;
+}
+
+.portal-trap-action {
+  margin-top: 12px;
+  background: color-mix(in srgb, var(--tint) 14%, var(--raise2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 40%, transparent);
+}
+
 /* A smaller picture leaves a low screen room for the lines over the button. */
 @media (max-height: 640px) {
   .portal-car-card .portal-villain-card-art {

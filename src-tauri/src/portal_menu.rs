@@ -242,23 +242,28 @@ pub struct Figure {
     pub casing: Option<Casing>,
     /// The villain a trap holds, read from the data the game wrote to it.
     pub holds: Option<Trapped>,
+    /// A trap known to hold no villain. `false` for one that can't be read
+    /// now, which may hold one.
+    pub empty: bool,
     /// Starred by the player.
     pub favourite: bool,
     /// On the running game's portal at some time since the game started.
     pub been_on: bool,
 }
 
-/// The villain in a trap file. Only a trap is opened, and only read. One that
-/// is on Dolphin's portal is read as it was when it went on (`as_it_was`), so
-/// a villain caught since shows once the trap is off.
-fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
+/// The villain in a trap file, and whether the trap is known to be empty.
+/// Only a trap is opened, and only read. One that is on Dolphin's portal is
+/// read as it was when it went on (`as_it_was`), so a villain caught since
+/// shows once the trap is off, and until then it doesn't count as empty.
+fn held(path: &Path, id: Option<u16>) -> (Option<Trapped>, bool) {
     if !id.is_some_and(figure_data::is_trap) {
-        return None;
+        return (None, false);
     }
     let read = std::fs::read(path).map_err(|e| format!("couldn't be read: {e}"));
     let figure = read.and_then(|bytes| {
         <[u8; figure_data::SIZE]>::try_from(bytes.as_slice()).map_err(|_| format!("is {} bytes, not a figure's size", bytes.len()))
     });
+    let empty = figure.as_ref().is_ok_and(figure_data::is_empty_trap);
     let (said, figure) = match figure {
         Ok(figure) => (figure_data::trap_in_log(&figure), Some(figure)),
         Err(why) => match as_it_was(path) {
@@ -267,7 +272,7 @@ fn held(path: &Path, id: Option<u16>) -> Option<Trapped> {
         },
     };
     say_once(path, id, said);
-    figure_data::trapped(&figure?)
+    (figure.and_then(|figure| figure_data::trapped(&figure)), empty)
 }
 
 /// Writes in Omoio's log what a trap's file said, once until it says
@@ -445,6 +450,7 @@ pub(crate) fn correct_file(figure: &Path, id: u16, variant: u16, right: u16) -> 
 /// knows, and what a trap holds.
 fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
     let id = character.map(|[id, _]| id);
+    let (holds, empty) = held(path, id);
     Figure {
         name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
         path: path.to_string_lossy().into_owned(),
@@ -462,7 +468,8 @@ fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
         partner: id.and_then(vehicles::partner),
         battle_class: id.and_then(imaginators::battle_class),
         casing: character.and_then(|[id, variant]| imaginators::crystal(id, variant)).map(|crystal| crystal.casing),
-        holds: held(path, id),
+        holds,
+        empty,
         favourite: false,
         been_on: false,
     }
@@ -626,11 +633,26 @@ struct Trap {
 /// A game mode's figure, called as the emulator calls it: its file's name
 /// begins with its id and variant (`runs::run_put_other`).
 fn trap_of_run(file: &Path) -> Trap {
-    let mut figure = described(file, brought(file));
+    let mut figure = described(file, brought(file).or_else(|| numbered(file)));
     if let Some(name) = figure.name.splitn(3, ' ').nth(2) {
         figure.name = name.to_string();
     }
     Trap { figure, of_run: true }
+}
+
+/// The id and variant in the name of such a file, for one that can't be read
+/// now. `None` for a Skylander's, which has none.
+fn numbered(file: &Path) -> Option<[u16; 2]> {
+    let mut words = file.file_name()?.to_str()?.splitn(3, ' ');
+    let (id, variant) = (words.next()?, words.next()?);
+    words.next().filter(|_| variant.len() == 4)?;
+    Some([id.parse().ok()?, u16::from_str_radix(variant, 16).ok()?])
+}
+
+/// The traps of the game mode that is on, for the menu to pick an empty one.
+pub fn run_traps(app: &AppHandle) -> Vec<Figure> {
+    let files = crate::runs::figures_of_runs(app).into_iter().filter(|(_, on)| *on);
+    files.map(|(file, _)| trap_of_run(&file).figure).filter(|figure| figure.id.is_some_and(figure_data::is_trap)).collect()
 }
 
 fn held_in(traps: &[Trap]) -> BTreeSet<u16> {
@@ -1953,7 +1975,7 @@ mod tests {
         let file = folder.join("Aqua Axe.sky");
         std::fs::write(&file, figure_data::tests::trap(211, 0x300B, 9, false, false)).unwrap();
         let on = || std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
-        let villain = || held(&file, Some(211)).map(|holds| holds.villain);
+        let villain = || held(&file, Some(211)).0.map(|holds| holds.villain);
         let before = villain();
         assert!(before.is_some());
         let dolphin = on();
@@ -1969,7 +1991,9 @@ mod tests {
         made_new(&file);
         let dolphin = on();
         assert_eq!(villain(), None, "the deleted trap's villain isn't in the new one");
+        assert!(!held(&file, Some(211)).1, "a villain may have gone in since");
         drop(dolphin);
+        assert!(held(&file, Some(211)).1, "empty now that it reads");
         std::fs::write(&file, figure_data::tests::trap(211, 0x300B, 9, false, false)).unwrap();
         back_up_into(&file, &folder.join("Backups"), 2).unwrap();
         let dolphin = on();
@@ -2006,6 +2030,11 @@ mod tests {
         let held = gulper[0].trap.as_ref().unwrap();
         assert_eq!((gulper[0].villain.name, held.name.as_str(), held.of_run), ("The Gulper", "Aqua Axe", true));
         assert_eq!((held.id, held.variant), (211, 0x300B));
+        // One that doesn't read is still known by its name, and never as empty.
+        std::fs::write(&file, b"broken").unwrap();
+        let broken = trap_of_run(&file).figure;
+        assert_eq!((broken.id, broken.variant, broken.empty), (Some(211), Some(0x300B), false));
+        assert_eq!(numbered(Path::new("462.sky")), None);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

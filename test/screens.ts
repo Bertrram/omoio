@@ -1293,6 +1293,8 @@ test("Imaginators on the PS3 keeps a saved crystal under Saved and says why the 
 const MADE: Partial<Offer>[] = [
   { name: "Fiesta", game: "superchargers", id: 3400, variant: 0x4100, kind: "character", element: "undead", class: "supercharger" },
   { name: "Air Hourglass", box_name: "Tempest Timer", game: "trapteam", id: 212, variant: 0x300e, kind: "trap", element: "air" },
+  { name: "Water Log Holder", box_name: "Wet Walter", game: "trapteam", id: 211, variant: 0x3002, kind: "trap", element: "water" },
+  { name: "Water Tiki", box_name: "Tidal Tiki", game: "trapteam", id: 211, variant: 0x3001, kind: "trap", element: "water" },
   { name: "Land Trophy", game: "superchargers", id: 3501, variant: 0x4000, kind: "trophy", terrain: "land", unlocks: { villains: ["Someone"], tracks: ["Somewhere"] } },
   { name: "Blast Zone (Bottom)", game: "swapforce", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
   { name: "Blast Zone (Top)", game: "swapforce", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
@@ -1335,7 +1337,7 @@ test("With only the game's own figures, those from earlier games are in a tab of
   check(tabsOf(menu).join() === `Saved,Undead,Trophies,${EARLIER},Game modes`, tabsOf(menu).join());
   check(tiles(menu) === "My Fiesta,Mystery", tiles(menu));
   open(menu, EARLIER);
-  check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Air Hourglass,Blast Zone,Wash Buckler", tiles(menu));
+  check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", tiles(menu));
   const heads = [...menu.querySelectorAll(".portal-grid .portal-shelf-head b")].map((head) => head.textContent).join();
   check(heads === "Saved,Trap Team,SWAP Force", heads);
 
@@ -1352,7 +1354,7 @@ test("With only the game's own figures, those from earlier games are in a tab of
     return { names: [...on], path: "C:/Wildfire.sky" };
   });
   menu.querySelector<HTMLButtonElement>(".portal-item.sel")!.click();
-  await until(() => tiles(menu) === "My Bash,Wildfire,My Spyro,Snap Shot,Air Hourglass,Blast Zone,Wash Buckler", "it among the saved ones");
+  await until(() => tiles(menu) === "My Bash,Wildfire,My Spyro,Snap Shot,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", "it among the saved ones");
   check(picked() === "Wildfire", `${picked()} is picked after`);
   menu.querySelector<HTMLButtonElement>(".portal-search-open")!.click();
   const field = menu.querySelector<HTMLInputElement>(".portal-search-field")!;
@@ -1403,6 +1405,94 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
       check(told === (console === "wiiu" && name === "Wildfire"), `${console}, ${name}: ${notice()}`);
     }
   }
+});
+
+const water = (name: string, more: Partial<Figure> = {}): Partial<Figure> => ({ ...saved(name, 211), variant: 0x3006, kind: "trap", element: "water", holds: null, empty: true, ...more });
+
+/// The villains tab over a portal that works, with The Gulper picked, who
+/// is in no trap.
+async function villainsTab(figures: Partial<Figure>[], on = ["", "", "", ""]) {
+  const gulper = { id: 1009, name: "The Gulper", element: "water", caught: false, trap: null };
+  answer("villains", () => [gulper]);
+  const menu = await portalMenu("trapteam", "wiiu", "none", figures, MADE, on);
+  const portal = workingPortal([...on]);
+  [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Villains")!.click();
+  const card = () => menu.querySelector(".portal-villain-card")!.textContent!;
+  await until(() => card().includes("The Gulper"), "the villain's card");
+  const hinted = () => [...menu.querySelectorAll(".portal-hint")].some((hint) => hint.textContent === "PPut available trap on");
+  const press = async () => {
+    // The press before is done with first: the menu takes one at a time.
+    await new Promise((done) => setTimeout(done, 20));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true }));
+    await new Promise((done) => setTimeout(done, 100));
+  };
+  return { menu, portal, card, hinted, press };
+}
+
+test("A villain in no trap gets a new one with one press, and only one", async () => {
+  const figures: Partial<Figure>[] = [water("Full one", { empty: false, holds: { villain: 1014, variant: false, evolved: false } })];
+  const { menu, portal, card, hinted, press } = await villainsTab(figures);
+  check(card().includes("Water TikiNew Water trap") && hinted(), card());
+  let makes = 0;
+  answer("portal_create", ({ slot, character }) => {
+    makes += 1;
+    figures.unshift(water(character.name, { id: character.id, variant: character.variant }));
+    portal[slot] = character.name;
+    return { names: [...portal], path: `C:/${character.name}.sky` };
+  });
+  menu.querySelector<HTMLButtonElement>(".portal-villain")!.click();
+  await until(() => notice().includes("isn't caught yet"), "what a press on the villain says");
+  check(makes === 0 && !portal.some(Boolean), "looking at a villain puts nothing on");
+  await press();
+  await until(() => notice().includes("Water Tiki is on the portal"), "the trap on the portal");
+  await until(() => card().includes("Empty Water trapOn the portal"), "the card saying it is on");
+  check(!hinted() && !menu.querySelector(".portal-trap-action"), "nothing more to press");
+  await press();
+  check(makes === 1 && portal.filter(Boolean).length === 1, `made ${makes}: ${portal}`);
+  check(notice().includes("already on the portal"), notice());
+});
+
+test("An available trap says what it takes off, and puts it back when it fails", async () => {
+  const figures = [{ ...water("Hourglass"), id: 212, variant: 0x300e, element: "air", empty: false } as Partial<Figure>, water("My flask")];
+  const { menu, portal, card, press } = await villainsTab(figures);
+  await pressSaved(menu, "Hourglass");
+  await until(() => notice().includes("Hourglass is on the portal"), "the first trap");
+  [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Villains")!.click();
+  check(card().includes("My flaskEmpty Water trap") && card().includes("Takes Hourglass off the portal."), card());
+  answer("portal_load", ({ slot, figure }) => {
+    if (figure.includes("flask")) throw "Cemu didn't take the figure.";
+    portal[slot] = figure.replace(/^.*\/|\.sky$/g, "");
+    return [...portal];
+  });
+  await press();
+  await until(() => notice() === "Cemu didn't take the figure.", "why it failed");
+  check(portal.filter(Boolean).join() === "Hourglass", `back as it was: ${portal}`);
+  workingPortal(portal);
+  answer("portal_load", ({ slot, figure }) => {
+    portal[slot] = figure.replace(/^.*\/|\.sky$/g, "");
+    return [...portal];
+  });
+  answer("portal_clear", ({ slot }) => {
+    portal[slot] = "";
+    return [...portal];
+  });
+  await press();
+  await until(() => notice().includes("My flask is on the portal") && notice().includes("Hourglass came off."), "what went on and off");
+  check(portal.filter(Boolean).join() === "My flask", `${portal}`);
+});
+
+test("A trap that filled up since it was shown stays off, and one that can't be read isn't called empty", async () => {
+  const figures = [water("My flask")];
+  const { portal, card, press } = await villainsTab(figures);
+  check(card().includes("My flaskEmpty Water trap"), card());
+  figures[0] = water("My flask", { empty: false });
+  await press();
+  check(!portal.some(Boolean) && notice().includes("Your traps have changed"), `${portal} ${notice()}`);
+  check(card().includes("Water TikiNew Water trap"), card());
+  const other = await villainsTab([], ["Water Tiki", "", "", ""]);
+  check(other.card().includes("can't tell if it is empty") && !other.hinted(), other.card());
+  await other.press();
+  check(other.portal.join() === "Water Tiki,,,", `${other.portal}`);
 });
 
 test("An item put on beside two Skylanders says nothing about player 2", async () => {
