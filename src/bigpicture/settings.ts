@@ -32,6 +32,7 @@ import {
   setGameSettings,
   setCommunityPack,
   setHideMenuFromCapture,
+  setOwnFiguresOnly,
   setPicture,
   setPortalButton,
   setRegion,
@@ -377,6 +378,16 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           settings.hide_menu_from_capture = next;
         },
         t("Leaves the menus out of streams and recordings. Leave it off if you play this PC over a stream.")
+      ),
+      switchRow(
+        "gen:own-figures",
+        t("Only the game's own figures"),
+        settings.own_figures_only,
+        async (next) => {
+          await setOwnFiguresOnly(next);
+          settings.own_figures_only = next;
+        },
+        t("The portal menu keeps to the figures made for the Skylanders game you play. Those from earlier games are in one tab of their own, and nothing is deleted.")
       )
     );
     const region = regions.find((choice) => choice.id === account.region);

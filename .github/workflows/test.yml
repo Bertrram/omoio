@@ -29,7 +29,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: node --test src/halves.test.mjs
+      - run: node --test src/halves.test.mjs src/ofGame.test.mjs
       - run: node --test scripts/pad-join.mjs
       - run: node scripts/texts.mjs
 

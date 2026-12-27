@@ -63,6 +63,7 @@ import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/in
 import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
+import { ownFiguresOnly, ownFiguresRow, readOwnFigures } from "./menu/ownFigures";
 import { getPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { matches } from "./menu/search";
@@ -71,6 +72,8 @@ import { act, acting, inTurn } from "./menu/turns";
 import { openView, VIEW_WORDS, type ViewRow } from "./menu/view";
 import { lockBadge, type Pick } from "./modes/host";
 import * as modes from "./modes/modes";
+import { GAME_NAMES } from "./modes/names";
+import { byGame, FIRST_GAME, gameOfAll, isBefore, isOf } from "./ofGame";
 import { list, parts, plural, searchWords, t } from "./language";
 
 /// The Skylanders menu, drawn by Omoio over the running game and used with
@@ -97,7 +100,8 @@ import { list, parts, plural, searchWords, t } from "./language";
 mostColumns(5);
 
 /// What the sheet of how the menu looks has besides the size of its text.
-const VIEW_ROWS: ViewRow[] = [];
+const viewRows = (): ViewRow[] =>
+  game && game !== FIRST_GAME ? [ownFiguresRow(() => (buildTabs(), render()))] : [];
 
 const KINDS: [FigureKind, string][] = [
   ["item", t("Items")],
@@ -154,6 +158,7 @@ const MARKS: Record<string, string> = {
   sensei: lines("graduation-cap"),
   swapper: lines("shuffle"),
   special: lines("tag"),
+  earlier: lines("history"),
   search: lines("search"),
 };
 
@@ -335,6 +340,9 @@ interface Tab {
   senseis?: true;
   /// The user's saved figures.
   mine?: true;
+  /// The figures from the games before this one, while the other tabs keep
+  /// to its own: the entries under a heading each, in the same order.
+  groups?: { label: string; entries: Entry[] }[];
   /// The game modes: the run that is on, or the modes to start one with.
   modes?: true;
 }
@@ -691,6 +699,7 @@ function rank(entry: Entry): number {
 function keyOf(entry: Entry | undefined): string | null {
   if (entry?.fresh && entry.offer) return `new-${entry.offer.id}-${entry.offer.variant}`;
   if (entry?.pair && entry.swap) return `pair-${[entry.swap.top, entry.swap.bottom].map((half) => `${half.id}-${half.variant}`).join("-")}`;
+  if (entry?.swap) return `swapper-${entry.swap.top.id}-${entry.swap.top.variant}`;
   if (entry?.offer) return `${entry.offer.id}-${entry.offer.variant}`;
   return entry?.figure ? `file-${entry.figure.path}` : null;
 }
@@ -723,14 +732,49 @@ function turnedAway(entry: Entry | undefined): boolean {
   return Boolean(entry?.offer && !entry.figure && refused(entry.offer));
 }
 
+/// The game a tile's figure was made for, `null` when Omoio doesn't know or
+/// it goes on from game to game, as the minis, magic items and adventure
+/// packs do: those are never put away as an earlier game's.
+function gameOf(entry: Entry): SkylandersGame | null {
+  if (classOf(entry) === "mini" || entry.kind === "item" || entry.kind === "adventure") return null;
+  return gameOfAll(entry.swap ? [entry.swap.top.game, entry.swap.bottom.game] : [(entry.offer ?? entry.figure)?.game]);
+}
+
+/// Leaves only the figures of `playing` in `all`, and gives those of the
+/// games before it as a tab: the saved ones first, then the rest by game, a
+/// Giant at the top of its own.
+function takeEarlier(playing: SkylandersGame, all: Tab[]): Tab {
+  const earlier = all.flatMap((each) => each.entries).filter((entry) => isBefore(playing, gameOf(entry)));
+  for (const each of all) each.entries = each.entries.filter((entry) => isOf(playing, gameOf(entry)));
+  const saved = earlier.filter((entry) => entry.pair || (entry.figure && !entry.offer));
+  const there = new Set(saved.map((entry) => entry.figure?.path));
+  // A character is in the special editions' tab as well as its element's.
+  const rest = new Map(
+    earlier.filter((entry) => !saved.includes(entry) && !(entry.figure && there.has(entry.figure.path))).map((entry) => [keyOf(entry), entry])
+  );
+  const kinds: (FigureKind | null)[] = ["character", ...KINDS.map(([kind]) => kind)];
+  const elements: (FigureElement | null)[] = ELEMENTS.map(([element]) => element);
+  const sorted = [...rest.values()].sort(
+    (a, b) =>
+      kinds.indexOf(a.kind) - kinds.indexOf(b.kind) ||
+      rank(a) - rank(b) ||
+      elements.indexOf(a.element) - elements.indexOf(b.element) ||
+      a.name.localeCompare(b.name)
+  );
+  const groups = byGame(sorted, gameOf).map((group) => ({ label: GAME_NAMES[group.game], entries: group.all }));
+  if (saved.length > 0) groups.unshift({ label: t("Saved"), entries: saved });
+  return { label: t("From earlier games"), mark: "earlier", entries: groups.flatMap((group) => group.entries), groups };
+}
+
 function buildTabs() {
   const kept = tabs[tab]?.label;
   // The garage puts saved vehicles first, so a vehicle made moves up its
   // column, a crystal made goes in front of the blank ones, and a favourite
   // or a figure put on goes in front of the other saved ones. The selection
   // stays on what it was on.
-  const follows = tabs[tab]?.garage || tabs[tab]?.crystals || tabs[tab]?.senseis || tabs[tab]?.mine;
-  const picked = zone === "grid" && follows ? keyOf(tabs[tab]?.entries[at]) : null;
+  const follows = tabs[tab]?.garage || tabs[tab]?.crystals || tabs[tab]?.senseis || tabs[tab]?.mine || tabs[tab]?.groups;
+  const selected = zone === "grid" && follows ? tabs[tab]?.entries[at] : undefined;
+  const picked = keyOf(selected);
   const byName = (a: Entry, b: Entry) => rank(a) - rank(b) || a.name.localeCompare(b.name);
   const entry = (offer: Offer): Entry => ({
     name: offer.name,
@@ -858,6 +902,7 @@ function buildTabs() {
     swapforce: [swapperTab, ...usual.filter((each) => each !== swapperTab)],
   };
   const order: (Tab | null)[] = (game && orders[game]) || usual;
+  if (ownFiguresOnly && game && game !== FIRST_GAME) order.push(takeEarlier(game, [saved, ...order.filter((each) => each !== null)]));
   tabs = [saved, ...order.filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
   // Last, out of the way of everyone who doesn't use them, and first while
   // a run is on. The modes go by chapters, and Racing has none.
@@ -885,8 +930,16 @@ function buildTabs() {
     tabs.push({ label: SEARCH, entries: found });
   }
   const again = tabs.findIndex((each) => each.label === kept);
-  tab = again >= 0 ? again : Math.min(tab, tabs.length - 1);
-  const found = again >= 0 && picked ? tabs[tab].entries.findIndex((entry) => keyOf(entry) === picked) : -1;
+  // A tab that has gone, as when the earlier games' figures go back among the
+  // others, leaves the selection at the start.
+  if (again < 0) at = 0;
+  tab = Math.max(0, again);
+  let found = again >= 0 && picked ? tabs[tab].entries.findIndex((entry) => keyOf(entry) === picked) : -1;
+  // Made just now, an earlier game's character is among the saved ones.
+  if (found < 0 && again >= 0 && selected?.offer && tabs[tab].groups) {
+    const file = savedFor(selected.offer)?.path;
+    found = tabs[tab].entries.findIndex((entry) => file && entry.figure?.path === file);
+  }
   if (found >= 0) at = found;
 }
 
@@ -1486,13 +1539,22 @@ function renderBody(): HTMLElement {
               : t("Type a name, an element or an occasion, such as Christmas.")
             : offers.length === 0
               ? t("No saved figures yet.")
-              : t("No saved figures yet. Choose a character under its element and it is saved here.")
+              : mine.length > 0
+                ? t("No saved figures made for this game yet. Your others are under From earlier games.")
+                : t("No saved figures yet. Choose a character under its element and it is saved here.")
       )
     );
     return body;
   }
   const grid = node("div", "portal-grid");
+  const heads = new Map(current.groups?.map((group) => [group.entries[0], group]));
   current.entries.forEach((entry, index) => {
+    const group = heads.get(entry);
+    if (group) {
+      const head = node("div", "portal-shelf-head");
+      head.append(node("b", "", group.label), node("span", "", plural(group.entries.length, "1 figure", "{n} figures")));
+      grid.appendChild(head);
+    }
     const on = isOn(entry);
     const chosen = Boolean(entry.swap) && pickedTop?.name === entry.name;
     const tile = node(
@@ -2537,6 +2599,11 @@ function showTab(index: number) {
   render();
 }
 
+/// How many tiles are in each row of a grid of `total`.
+function rowsOf(total: number): number[] {
+  return Array.from({ length: Math.ceil(total / columns()) }, (_, row) => Math.min(columns(), total - row * columns()));
+}
+
 function moveGrid(move: Move) {
   const total = tabs[tab]?.entries.length ?? 0;
   const lastRow = Math.floor((total - 1) / columns);
@@ -2581,11 +2648,10 @@ function moveColumns(move: Move, sizes: number[]) {
   render();
 }
 
-/// Through the Imaginators tab: across a row, and up or down to the same
-/// place in the next row, or its last crystal, and up off the top to the
-/// portal row.
-function moveRows(move: Move) {
-  const sizes = crystalRows(tabs[tab]?.entries ?? []).map((row) => row.entries.length);
+/// Through rows of `sizes` things each, counted as one list: across a row,
+/// and up or down to the same place in the next row, or its last one, and up
+/// off the top to the portal row.
+function moveRows(move: Move, sizes: number[]) {
   let row = 0;
   let column = at;
   while (row < sizes.length - 1 && column >= sizes[row]) column -= sizes[row++];
@@ -3302,7 +3368,7 @@ async function loadOffers() {
 /// portal and a pick of each half (`putSwapper`), a Skylander of an element
 /// one place and one press.
 function firstTab(): number {
-  if (mine.length > 0 || offers.length === 0) return 0;
+  if (tabs[0]?.entries.length > 0 || offers.length === 0) return 0;
   const firstElement = tabs.findIndex((each) => each.element);
   // The special editions come before the elements, and aren't where anyone
   // starts either.
@@ -3368,7 +3434,7 @@ function press(input: string) {
   if (renaming()) return pressRename(input);
   if (input === VIEW) {
     if (holding) stopHold();
-    return void openView(VIEW_ROWS, render);
+    return void openView(viewRows(), render);
   }
   const { page } = modes;
   if (page) return page.press(input);
@@ -3384,7 +3450,8 @@ function press(input: string) {
     const current = tabs[tab];
     if (current?.tray) return moveTray(move);
     if (current?.garage) return moveGarage(move);
-    if (current?.crystals) return moveRows(move);
+    if (current?.crystals) return moveRows(move, crystalRows(current.entries).map((row) => row.entries.length));
+    if (current?.groups) return moveRows(move, current.groups.flatMap((group) => rowsOf(group.entries.length)));
     if (current?.senseis) return moveDojo(move);
     if (current?.modes) return modes.press(input);
     return moveGrid(move);
@@ -3423,11 +3490,11 @@ const HOLD_TO_DELETE = 5000;
 let holding: { path: string; name: string; since: number; by: "pad" | "key" } | null = null;
 
 /// Whether holding the top face button deletes the selected tile's figure:
-/// one of the user's own, in the Saved tab or among their crystals, where
-/// the button has nothing else to do.
+/// one of the user's own, in the Saved tab, among their crystals or among
+/// those from earlier games, where the button has nothing else to do.
 function deletable(entry: Entry | undefined): entry is Entry & { figure: Figure } {
   const current = tabs[tab];
-  return zone === "grid" && Boolean(entry?.figure && !entry.fresh && (current?.mine || current?.crystals));
+  return zone === "grid" && Boolean(entry?.figure && !entry.offer && (current?.mine || current?.crystals || current?.groups));
 }
 
 /// Starts the hold, unless the figure is on the portal: the emulator writes
@@ -3627,7 +3694,7 @@ async function favourite(figure: Figure, on: boolean) {
     await readSaved();
     notify({
       kind: "done",
-      title: on ? t("{name} is first in Saved now", { name: figure.name }) : t("{name} is in its usual place again", { name: figure.name }),
+      title: on ? t("{name} is first among your saved figures now", { name: figure.name }) : t("{name} is in its usual place again", { name: figure.name }),
       picture: [pictureOf(figure.id, figure.variant)],
     });
   } catch (err) {
@@ -3854,6 +3921,7 @@ async function show() {
     const wasOn = modes.running();
     await modes.load();
     made = await portalMadeFigures().catch(() => null);
+    await readOwnFigures();
     await skipHeld();
     zone = "grid";
     shown = true;

@@ -219,6 +219,8 @@ pub struct Figure {
     /// figure Omoio knows.
     pub id: Option<u16>,
     pub variant: Option<u16>,
+    /// The game it was made for (`figures::own_game`), `None` as with `id`.
+    pub game: Option<figures::Game>,
     /// A file the user brought. Listed in every game, but for a Creation
     /// Crystal, whether or not the game reads it.
     pub brought: bool,
@@ -448,6 +450,7 @@ fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
         path: path.to_string_lossy().into_owned(),
         id,
         variant: character.map(|[_, variant]| variant),
+        game: character.map(|[id, variant]| figures::own_game(id, variant)),
         brought: false,
         plain: character.is_some_and(|[id, variant]| figures::is_plain(id, variant)),
         element: id.and_then(figures::element),
@@ -1560,6 +1563,18 @@ pub fn open_by_button(app: &AppHandle) -> Result<(), String> {
         .map_err(|_| format!("Couldn't open the {menu}."))
 }
 
+/// Says in Omoio's log and the game's own which figures the tabs show: a
+/// player who meets only one game's asks where the others went.
+pub fn note_own_figures(app: &AppHandle, on: bool) {
+    let said = if on {
+        "\"Only the game's own figures\" is on: the portal menu has the earlier games' figures under \"From earlier games\""
+    } else {
+        "\"Only the game's own figures\" is off: the portal menu has every game's figures in its tabs"
+    };
+    crate::omoio_log::line(said);
+    app.state::<Session>().note(said);
+}
+
 /// The pad button that opens the menu, as a place on the pad.
 pub fn button(app: &AppHandle) -> String {
     data_dir(app)
@@ -1806,6 +1821,11 @@ pub fn watch(app: AppHandle, pid: u32) {
             if toy && told != wanted {
                 let menu = crate::toy_menu::menu_name(running_toy(&app));
                 crate::omoio_log::line(&format!("The {menu}'s button on a controller is {wanted}"));
+                if told.is_empty() && running_toy(&app) == Toy::Skylanders {
+                    if let Ok(dir) = data_dir(&app) {
+                        note_own_figures(&app, Settings::load(&dir.join("settings.json")).own_figures_only);
+                    }
+                }
                 told.clone_from(&wanted);
             }
             // Asked for from the game's page before the game was up. It opens
