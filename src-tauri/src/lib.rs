@@ -397,6 +397,7 @@ pub fn run() {
             commands::used_skylanders,
             commands::figures,
             commands::villains,
+            commands::run_traps,
             commands::add_figures,
             commands::delete_figure,
             commands::figure_copies,

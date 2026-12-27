@@ -3445,6 +3445,12 @@ pub async fn villains(app: AppHandle) -> Vec<crate::portal_menu::VillainState> {
     crate::portal_menu::villains(&app)
 }
 
+/// The traps of the game mode that is on.
+#[tauri::command]
+pub async fn run_traps(app: AppHandle) -> Vec<crate::portal_menu::Figure> {
+    crate::portal_menu::run_traps(&app)
+}
+
 /// Copies figure files the user picked into Omoio's figures folder.
 #[tauri::command]
 pub fn add_figures(app: AppHandle, paths: Vec<String>) -> Result<usize, String> {

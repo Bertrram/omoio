@@ -63,6 +63,7 @@ commands.allow = [
     "run_read_code",
     "run_save_picture",
     "run_start",
+    "run_traps",
     "run_went_on",
     "set_big_picture_text",
     "set_own_figures_only",

@@ -224,6 +224,19 @@ pub fn trapped(figure: &[u8; SIZE]) -> Option<Trapped> {
     })
 }
 
+/// Whether a trap is known to hold no villain: no game has written to it, or
+/// everything a game wrote reads and names none. Stricter than `trapped`
+/// giving `None`, which one that doesn't read does too: a write a game never
+/// finished may be the one with the villain.
+pub fn is_empty_trap(figure: &[u8; SIZE]) -> bool {
+    let data = decrypted(figure);
+    let empty = |start| {
+        let area = area(&data, start);
+        area.iter().all(|&byte| byte == 0) || (head_ok(&area) && area[16] == 0)
+    };
+    is_trap(id(figure)) && number_ok(figure) && AREA_STARTS.into_iter().all(empty)
+}
+
 /// What each area of a trap says, for the log: its counter, its three
 /// checksums and its villain's number, whether or not they come out right. A
 /// villain in an area that fails is a save the game never finished.
@@ -579,6 +592,28 @@ pub(crate) mod tests {
         assert_eq!(trapped(&made(217, 0x3003)), None);
         // Only a trap is read.
         assert_eq!(trapped(&trap(3000, 0x2000, 11, false, false)), None);
+    }
+
+    #[test]
+    fn only_a_trap_that_reads_and_holds_nothing_is_empty() {
+        assert!(is_empty_trap(&made(217, 0x3003)), "one no game has written to");
+        assert!(is_empty_trap(&trap(217, 0x3003, 0, false, false)));
+        assert!(!is_empty_trap(&trap(217, 0x3003, 11, false, false)));
+        assert!(!is_empty_trap(&made(3000, 0x2000)), "no trap");
+        // The villain went into the other area, and that write was cut off.
+        let mut plain = made(217, 0x3003);
+        let mut area = [0u8; AREA];
+        area[1] = 1;
+        write(&mut plain, 8, 1, area);
+        area[16] = 11;
+        write(&mut plain, 36, 2, area);
+        assert!(!is_empty_trap(&encrypted(&plain)));
+        plain[36 * BLOCK + 20] ^= 0xFF;
+        assert_eq!(trapped(&encrypted(&plain)), None);
+        assert!(!is_empty_trap(&encrypted(&plain)), "it may hold the villain");
+        let mut other = trap(217, 0x3003, 0, false, false);
+        other[0] ^= 1;
+        assert!(!is_empty_trap(&other), "one whose number is off");
     }
 
     #[test]

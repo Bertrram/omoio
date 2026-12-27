@@ -32,6 +32,7 @@ import {
   refreshCommunity,
   renameFigure,
   restoreFigure,
+  runTraps,
   startFigureOver,
   swapperPairs,
   villains as listVillains,
@@ -53,6 +54,7 @@ import {
   type Terrain,
   type Villain,
 } from "./api";
+import { availableTrap, fits, soldIn } from "./availableTrap";
 import { centreHalf, image, node, svg } from "./menu/dom";
 import { icon, lines } from "./components/icons";
 import { couldChange, couldMakeWay, pairHalves, type Half } from "./halves";
@@ -385,6 +387,9 @@ let lately: LastFigure[] = [];
 let offers: Offer[] = [];
 /// Trap Team's villains, which the user has caught and which trap holds each.
 let villainList: Villain[] = [];
+/// The traps of the game mode that is on, while it brings its own. `null`
+/// when they couldn't be read.
+let modeTraps: Figure[] | null = [];
 /// The villains caught when the menu was last open, so one caught since
 /// stands out once. `null` until the menu has been open.
 let caughtBefore: Set<number> | null = null;
@@ -1796,13 +1801,19 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
       node("p", "portal-villain-note", villain.caught ? t("Not in one of your traps now.") : `${t("Not caught yet.")} ${catchWith(villain)}`)
     );
   }
-  if (onWii && filled().some(({ slot }) => holds(slot, "trap"))) {
+  const plan = trapPlan(villain);
+  if (plan) {
+    card.classList.add("with-trap");
+    if (!face) card.classList.add("no-face");
+    card.append(...renderPlan(villain, plan));
+  }
+  if (onWii && plan?.does !== "unsure" && filled().some(({ slot }) => holds(slot, "trap"))) {
     card.appendChild(node("p", "portal-villain-note", t("A villain you catch shows here once its trap is off the portal.")));
   }
   const kin = villainList.filter((other) => other.element === villain.element);
   if (kin.length > 1) {
-    card.appendChild(node("div", "portal-label", t("{element} villains", { element: elementWords(villain.element) })));
-    const row = node("div", "portal-kin");
+    card.appendChild(node("div", "portal-label portal-element-villains", t("{element} villains", { element: elementWords(villain.element) })));
+    const row = node("div", "portal-kin portal-element-villains");
     for (const other of kin) {
       const spot = node("span", other === villain ? "portal-kin-villain me" : "portal-kin-villain");
       const face = villainPicture(other);
@@ -1813,6 +1824,103 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
     card.appendChild(row);
   }
   return card;
+}
+
+/// What there is to do about a trap for a villain that is in none: one to
+/// put on, with the traps it takes the place of, or none, since the portal
+/// has an empty one that fits, one Omoio can't tell is empty, or a friend's.
+type TrapPlan =
+  | { does: "put"; name: string; figure?: Figure; offer?: Offer; id: number | null; variant: number | null; leaves: number[] }
+  | { does: "on" | "unsure" | "friends"; slot: number };
+
+/// The trap in `slot`, as its file says when Omoio knows which file it is.
+function trapIn(slot: number): { figure?: Figure; offer?: Offer } {
+  const offer = offers.find((each) => each.kind === "trap" && each.name === onPortal[slot]);
+  const file = slotFiles[slot];
+  if (file) return { figure: mine.find((figure) => figure.path === file.path), offer };
+  return { figure: modes.holds(slot) ? modeTraps?.find((trap) => trap.id === offer?.id && trap.variant === offer?.variant) : undefined, offer };
+}
+
+/// The trap to put on for a villain, picked by `availableTrap`. `null` for a
+/// villain in a trap, which that trap brings along, and when none can be made.
+function trapPlan(villain: Villain): TrapPlan | null {
+  const makes = offers.filter((offer) => fits(villain, offer));
+  if (villain.trap || makes.length === 0) return null;
+  for (const [slot, guest] of guests) {
+    if (offers.some((offer) => offer.kind === "trap" && offer.id === guest.id)) return { does: "friends", slot };
+  }
+  const leaves = filled().map(({ slot }) => slot).filter((slot) => holds(slot, "trap"));
+  let unsure = -1;
+  for (const slot of leaves) {
+    const { figure, offer } = trapIn(slot);
+    const trap = figure ?? offer;
+    if (!trap || !fits(villain, trap)) continue;
+    if (figure?.empty) return { does: "on", slot };
+    if (!(figure ? figure.holds : heldIn(slot))) unsure = slot;
+  }
+  if (unsure >= 0) return { does: "unsure", slot: unsure };
+  // A game mode with new figures takes only its own traps, one of each.
+  const own = modes.bringsOwn(makes[0].id);
+  if (own && !modeTraps) return null;
+  const saved = own ? modeTraps! : mine;
+  const picked = availableTrap(villain, saved, own ? makes.filter((offer) => !saved.some((trap) => trap.id === offer.id && trap.variant === offer.variant)) : makes);
+  if (!picked) return null;
+  if ("offer" in picked) return { does: "put", name: picked.offer.name, offer: picked.offer, id: picked.offer.id, variant: picked.offer.variant, leaves };
+  const { name, id, variant } = picked.saved;
+  return { does: "put", name, figure: picked.saved, id, variant, leaves };
+}
+
+/// What a plan comes to, to tell whether it is still the one on the screen.
+function planKey(plan: TrapPlan | null): string {
+  if (plan?.does !== "put") return plan ? `${plan.does} ${plan.slot}` : "";
+  return [plan.figure?.path ?? "new", plan.id, plan.variant, ...plan.leaves.map((slot) => onPortal[slot])].join("|");
+}
+
+/// Which trap it is before anything happens, what comes off for it, and the
+/// button that puts it on.
+function renderPlan(villain: Villain, plan: TrapPlan): HTMLElement[] {
+  if (plan.does === "friends") return [node("p", "portal-villain-note", t("A friend's trap is on the portal. The game takes one at a time."))];
+  const element = elementWords(villain.element);
+  const on = plan.does !== "put";
+  const trap = on ? (trapIn(plan.slot).figure ?? trapIn(plan.slot).offer) : plan;
+  const held = node("div", "portal-held");
+  const picture = node("span", "portal-held-art");
+  const source = pictureOf(trap?.id, trap?.variant);
+  if (source) picture.appendChild(image(source));
+  else {
+    picture.classList.add("drawn");
+    picture.innerHTML = svg(MARKS.trap);
+  }
+  const words = node("div", "portal-held-words");
+  const state = plan.does === "unsure" ? t("{element} trap", { element }) : !on && plan.offer ? t("New {element} trap", { element }) : t("Empty {element} trap", { element });
+  words.append(node("b", "", on ? calledIn(plan.slot) : plan.name), node("span", "", state));
+  if (on) {
+    const mark = node("span", "portal-held-on");
+    mark.innerHTML = svg(BADGES.on[1]);
+    mark.append(BADGES.on[0]);
+    words.appendChild(mark);
+  } else if (soldIn(villain, { ...plan, element: null, kind: "trap" })) {
+    words.appendChild(node("span", "", t("The one {villain} was sold in", { villain: villain.name })));
+  }
+  held.append(picture, words);
+  const shown: HTMLElement[] = [node("div", "portal-label", on ? t("Trap") : t("Available trap")), held];
+  if (plan.does === "unsure") shown.push(node("p", "portal-villain-note", t("Omoio can't tell if it is empty while it is on. Take it off to use another.")));
+  if (plan.does !== "put") return shown;
+  // What comes off stays in sight with the button, however low the screen.
+  const foot = node("div", "portal-trap-foot");
+  if (plan.leaves.length > 0) foot.append(node("p", "portal-villain-note", t("Takes {names} off the portal.", { names: list(plan.leaves.map(calledIn)) })));
+  const put = node("button", "portal-card-action portal-trap-action");
+  if (zone === "grid") put.append(node("kbd", "", named("North")));
+  put.append(t("Put available trap on"));
+  put.onclick = (event) => {
+    // The second click of a double-click.
+    if (event.detail > 1) return;
+    zone = "grid";
+    void act(putAvailableTrap);
+  };
+  foot.append(put);
+  shown.push(foot);
+  return shown;
 }
 
 /// The villains tab, laid out as a collector's tray: a column to each
@@ -2442,6 +2550,7 @@ function renderFoot(): HTMLElement {
     const villain = trayOrder()[at];
     if (villain?.trap && trapOn(villain)) hints.push(["West", t("Take {name} off", { name: trapName(villain) })]);
     else if (villain?.trap) hints.push(["South", t("Put {name} on", { name: trapName(villain) })]);
+    else if (villain && trapPlan(villain)?.does === "put") hints.push(["North", t("Put available trap on"), () => press("North")]);
   } else {
     hints.push(["South", southWords(entry)]);
     if (entry && isOn(entry)) hints.push(["West", t("Take off")]);
@@ -2836,6 +2945,11 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
       () => modes.putOther(own, slot),
       (names) => ({ kind: "done", title: t("{name} is on the portal", { name: names[slot] || own.name }), detail: detail ?? t("This game mode has its own. Your saved ones stay as they are."), picture })
     );
+    // One that had no file until now is told from one that can't be read.
+    if (done && kind === "trap") {
+      modeTraps = await ownModeTraps();
+      render();
+    }
   } else if (figure) {
     const called = fileName(figure.path);
     done = await change(
@@ -3222,6 +3336,76 @@ async function chooseVillain() {
   await putOn(trapName(villain), trapFigure(villain), undefined);
 }
 
+/// Puts on the trap the card shows for a villain that is in none. The traps
+/// are read again first, and when that makes it another trap than the one
+/// shown, nothing goes on: the card shows the new one, to be pressed again.
+async function putAvailableTrap() {
+  settle();
+  const villain = trayOrder()[at];
+  if (zone !== "grid" || !tabs[tab]?.tray || !villain || villain.trap) return;
+  const seen = planKey(trapPlan(villain));
+  if (!(await portalKnown())) return;
+  try {
+    const [files, found, ofMode] = await Promise.all([ownFigures(), listVillains(), ownModeTraps()]);
+    [mine, modeTraps] = [files, ofMode];
+    setVillains(found);
+  } catch (err) {
+    return notify(problem(err, t("Couldn't read your traps. Nothing on the portal has changed.")));
+  }
+  buildTabs();
+  render();
+  // The selection may be on another villain or tab by now.
+  const pressed = () => villainList.find((each) => each.id === villain.id) ?? villain;
+  const now = pressed();
+  const plan = trapPlan(now);
+  if (planKey(plan) !== seen) {
+    if (now.trap) return notify({ kind: "info", title: t("{villain}, in {trap}", { villain: now.name, trap: trapName(now) }) });
+    return notify({ kind: "hint", title: t("Your traps have changed"), detail: t("Look at which one it is now, and press again.") });
+  }
+  if (plan?.does === "on") return already(plan.slot);
+  if (plan?.does === "unsure") {
+    return notify({ kind: "info", title: t("{name} is already on the portal", { name: calledIn(plan.slot) }), detail: t("Omoio can't tell if it is empty while it is on. Take it off to use another.") });
+  }
+  if (plan?.does !== "put") return;
+  const old = plan.leaves.map((slot) => ({ slot, name: onPortal[slot], called: calledIn(slot), ofMode: modes.holds(slot), ...trapIn(slot) }));
+  const { name, figure, offer } = plan;
+  const another = Boolean(offer && !modes.bringsOwn(offer.id) && savedFor(offer));
+  // On Dolphin a trap says what was caught in it only once it is off. When
+  // that is this villain, its trap goes back on rather than an empty one.
+  const room = (await makeRoom("trap")) >= 0;
+  const caught = pressed();
+  if (room && !caught.trap && (await putOn(name, figure, offer, another))) {
+    if (old.length > 0 && notice) notify({ ...notice, detail: [notice.detail, wentOff(old.map(({ called }) => called))].filter(Boolean).join(" ") });
+    return;
+  }
+  // It didn't go on, so what made way for it goes back.
+  const why: Notice | null = room && caught.trap ? { kind: "info", title: t("{villain}, in {trap}", { villain: caught.name, trap: trapName(caught) }) } : notice;
+  const gone: string[] = [];
+  for (const each of old) {
+    if (onPortal[each.slot] === each.name) continue;
+    const back = (each.figure || each.ofMode) && (await putOn(each.name, each.figure, each.offer));
+    if (!back) gone.push(each.called);
+  }
+  const words = gone.length > 0 ? wentOff(gone) : "";
+  notify(why && words ? { ...why, detail: [why.detail, words].filter(Boolean).join(" ") } : why);
+}
+
+/// Takes in the villains as read again. The selection stays on the villain it
+/// was on, where one caught in another trap since has a tile more.
+function setVillains(found: Villain[]) {
+  const on = tabs[tab]?.tray ? trayOrder()[at] : undefined;
+  villainList = found;
+  if (!on) return;
+  const order = trayOrder();
+  const same = order.findIndex((villain) => villain.id === on.id && villain.trap?.path === on.trap?.path);
+  const index = same >= 0 ? same : order.findIndex((villain) => villain.id === on.id);
+  if (index >= 0) at = index;
+}
+
+async function ownModeTraps(): Promise<Figure[] | null> {
+  return modes.running() ? runTraps().then((traps) => traps.map(withKaos), () => null) : [];
+}
+
 /// Says the figure in `slot` is on the portal already.
 function already(slot: number) {
   notify({ kind: "done", title: t("{name} is already on the portal", { name: calledIn(slot) }), picture: pictureNamed(onPortal[slot]) });
@@ -3404,13 +3588,15 @@ async function refresh() {
 /// Lists the saved figures and the villains, marking those caught since
 /// `before`.
 async function takeLists(before: Set<number> | null) {
-  const [files, found, mixed, last] = await Promise.all([
+  const [files, found, mixed, last, ofMode] = await Promise.all([
     ownFigures(),
     listVillains().catch(() => [] as Villain[]),
     swapperPairs().catch(() => pairs),
     lastFigure().catch(() => lately),
+    ownModeTraps(),
   ]);
   mine = files;
+  modeTraps = ofMode;
   pairs = mixed;
   lately = last;
   villainList = found;
@@ -3474,7 +3660,7 @@ function press(input: string) {
   else if (input === "Favourite") void act(turnFavourite);
   else if (input === "North") {
     if (deletable(tabs[tab]?.entries[at])) startHold("pad");
-    else void act(pairUp);
+    else void act(tabs[tab]?.tray ? putAvailableTrap : pairUp);
   }
 }
 
@@ -3673,7 +3859,9 @@ async function ownFigures(): Promise<Figure[]> {
 /// them, are there only while it is on, and Dolphin lets a trap's file be
 /// read only once the trap is off, with the villain caught in it.
 async function readVillains() {
-  villainList = await listVillains().catch(() => villainList);
+  const [found, ofMode] = await Promise.all([listVillains().catch(() => villainList), ownModeTraps()]);
+  modeTraps = ofMode;
+  setVillains(found);
   const caught = villainList.filter((villain) => villain.caught).map((villain) => villain.id);
   for (const id of caught) if (caughtBefore && !caughtBefore.has(id)) caughtNew.add(id);
   if (caughtBefore) caughtBefore = new Set(caught);
@@ -3774,7 +3962,9 @@ async function putBack(name: string, path: string, copy: string) {
     await restoreFigure(path, copy);
     notify({ kind: "done", title: t("The earlier copy of {name} is back", { name }), detail: t("Put it on the portal to use it.") });
     // A trap's earlier copy can hold another villain.
-    [mine, villainList] = await Promise.all([ownFigures(), listVillains()]);
+    const [files, found] = await Promise.all([ownFigures(), listVillains()]);
+    mine = files;
+    setVillains(found);
     buildTabs();
     render();
   } catch (err) {

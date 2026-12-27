@@ -201,6 +201,7 @@ commands.allow = [
     "run_do",
     "run_put_on",
     "run_put_other",
+    "run_traps",
     "run_went_on",
     "run_make_ahead",
     "run_move_here",
