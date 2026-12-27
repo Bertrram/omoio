@@ -180,7 +180,7 @@ body {
 .portal-nav {
   display: flex;
   align-items: center;
-  gap: calc(var(--menu-line) * 0.8);
+  gap: calc(var(--menu-line) * 1.1);
   padding: 0 var(--side);
   border-bottom: 1px solid var(--line);
 }
@@ -233,8 +233,33 @@ body {
    to the next tab on pointer-down and the bar is drawn again at once, so the
    tab moving is the feedback. */
 .portal-bumper {
+  position: relative;
   color: var(--mute);
   cursor: pointer;
+}
+
+/* Every tab that way is in view already. */
+.portal-nav:has(.portal-tabs) > .portal-bumper:not(.more, .portal-search-open) {
+  color: var(--dim);
+}
+
+/* More tabs that way than there is room for. */
+.portal-bumper.more::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.45em);
+  width: 0.45em;
+  height: 0.45em;
+  border: solid var(--mute);
+  border-width: 0 0 2px 2px;
+  transform: translate(0, -50%) rotate(45deg);
+}
+
+.portal-tabs + .portal-bumper.more::after {
+  right: calc(100% + 0.45em);
+  left: auto;
+  transform: translate(0, -50%) rotate(-135deg);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -266,8 +291,8 @@ body {
 
 /* The search box takes the tabs' place and height. */
 .portal-search > svg {
-  width: 22px;
-  height: 22px;
+  width: var(--menu-line);
+  height: var(--menu-line);
   color: var(--mute);
 }
 
@@ -304,13 +329,20 @@ body {
   padding: 18px var(--side) 22px;
 }
 
-/* A wall of figures goes on under the line that says what is picked, and
-   fades into it, so a row half in view reads as more to come. */
+/* A wall of figures ends at a whole row, or under a good part of the next
+   one's pictures, which fade to say there is more (fitRows and wholeRows in
+   src/portal.ts). */
 .portal-wall {
-  --fade: calc(var(--side) * 1.6);
-  padding: calc(var(--side) * 0.6) calc(var(--side) - 10px) var(--fade) var(--side);
+  --cut: 0px;
+  --fade: 0px;
+  padding: calc(var(--side) * 0.6) calc(var(--side) - 10px) 0 var(--side);
   scrollbar-gutter: stable;
-  mask-image: linear-gradient(to bottom, transparent, currentColor calc(var(--side) * 0.4) calc(100% - var(--fade)), transparent);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    currentColor calc(var(--side) * 0.4) calc(100% - var(--cut) - var(--fade)),
+    transparent calc(100% - var(--cut))
+  );
 }
 
 .portal-grid {
@@ -610,21 +642,22 @@ body {
 }
 
 /* The Skylanders on a shelf: the games' own portraits with nothing behind
-   them, each on an edge in its element's colour with the element's symbol in
-   the middle, and its name under it. */
+   them, and under each its element's symbol and its name. */
 .portal-figures {
-  gap: calc(var(--side) * 0.75) calc(var(--side) * 0.6);
+  gap: calc(var(--side) * 0.65) calc(var(--side) * 0.6);
 }
 
 .portal-figures .portal-item {
+  align-items: center;
   gap: 0;
   text-align: center;
-  scroll-margin: calc(var(--side) * 0.6) 0 calc(var(--side) * 1.6);
+  scroll-margin: calc(var(--side) * 0.6) 0 6px;
 }
 
 .portal-figures .portal-art {
+  width: var(--art, 100%);
   aspect-ratio: 1;
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   background: none;
   border-radius: 15%;
 }
@@ -633,18 +666,27 @@ body {
   filter: none;
 }
 
-/* A figure without a picture has the portraits' own shape and room around it. */
-.portal-figures .portal-art:not(:has(> img))::before {
+/* A figure without a picture, or whose picture is on its way, has the
+   portraits' own shape and room around it. */
+.portal-figures .portal-art:is(.waiting, :not(:has(> img))) {
+  isolation: isolate;
+}
+
+.portal-figures .portal-art:is(.waiting, :not(:has(> img)))::before {
   content: "";
   position: absolute;
   inset: 4%;
   z-index: -1;
   border-radius: 14%;
+  background: var(--raise);
+}
+
+.portal-figures .portal-art:not(:has(> img))::before {
   background: color-mix(in srgb, var(--tint) 12%, var(--raise));
 }
 
-.portal-figures .portal-art:not(:has(> img)) {
-  isolation: isolate;
+.portal-art.waiting > img {
+  opacity: 0;
 }
 
 .portal-figures .portal-art > svg {
@@ -652,54 +694,59 @@ body {
 }
 
 @media (max-height: 800px) {
-  .portal-wall {
-    --fade: var(--side);
-  }
-
   .portal-figures {
     row-gap: calc(var(--side) * 0.45);
   }
-
-  .portal-figures .portal-item {
-    scroll-margin-bottom: var(--side);
-  }
 }
 
-.portal-edge {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: calc(var(--menu-line) * 1.15);
-  color: var(--tint);
-}
-
-.portal-edge::before,
-.portal-edge::after {
-  content: "";
-  flex: 1;
-  height: 2px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--tint) 45%, var(--panel));
-}
-
-.portal-edge > svg,
-.portal-edge > .portal-symbol {
-  flex: none;
-  width: calc(var(--menu-line) * 0.85);
-  height: calc(var(--menu-line) * 0.85);
+/* Two lines, whatever the name takes. A long one that is picked says a third
+   in the space between the rows. */
+.portal-under {
+  align-self: stretch;
+  margin-inline: calc(var(--side) * -0.28);
+  height: 2.4em;
+  /* As --menu-small, but on a small screen no larger than leaves two rows
+     whole. */
+  font-size: calc(var(--menu-text) * max(13px, 18px * var(--smaller)));
 }
 
 .portal-figures .portal-name {
-  min-height: 2.4em;
-  color: var(--mute);
-  /* As --menu-small, but on a small screen no larger than leaves two rows
-     whole. */
-  font-size: calc(var(--menu-text) * max(13px, 19px * var(--smaller)));
-  font-weight: 600;
+  padding-bottom: 0.15em;
+  font-size: inherit;
+  font-weight: 400;
+  text-wrap: pretty;
 }
 
 .portal-figures .portal-item.sel .portal-name {
-  color: var(--ink);
+  -webkit-line-clamp: 3;
+  /* Semibold drawn on the same letters, so a name keeps its lines when it is
+     picked. */
+  -webkit-text-stroke: 0.025em currentColor;
+}
+
+.portal-name > :is(svg, .portal-symbol) {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.3em;
+  color: var(--tint);
+  vertical-align: -0.08em;
+}
+
+.portal-name .portal-star {
+  position: static;
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: 0.3em;
+  background: none;
+  vertical-align: -0.06em;
+}
+
+.portal-name .portal-star svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .portal-figures .portal-item.sel .portal-art {
@@ -707,12 +754,14 @@ body {
   box-shadow: 0 0 0 4px var(--ink);
 }
 
-/* What a tile's corners say, as small as can be told from a sofa. The line
+/* What a tile's two top corners say: its state on the left and its class on
+   the right, inside the portrait whether it is square or round. The line
    under the shelf has the words. */
-.portal-figures :is(.portal-badge, .portal-class-corner, .portal-star) {
-  --mark: calc(var(--menu-note) * 1.35);
+.portal-figures :is(.portal-badge, .portal-class-corner) {
+  --mark: calc(var(--menu-note) * 1.6);
   display: grid;
   place-items: center;
+  top: 9%;
   width: var(--mark);
   height: var(--mark);
   padding: 0;
@@ -721,8 +770,7 @@ body {
 }
 
 .portal-figures .portal-badge {
-  top: 6%;
-  left: 6%;
+  left: 9%;
 }
 
 .portal-figures .portal-badge.on {
@@ -736,34 +784,25 @@ body {
 }
 
 .portal-figures .portal-class-corner {
-  top: 6%;
-  right: 6%;
+  right: 9%;
 }
 
-.portal-figures .portal-star {
-  bottom: 6%;
-  left: 6%;
-}
-
-.portal-figures :is(.portal-badge, .portal-class-corner, .portal-star) :is(svg, img) {
-  width: 66%;
-  height: 66%;
+.portal-figures :is(.portal-badge, .portal-class-corner) :is(svg, img) {
+  width: 68%;
+  height: 68%;
 }
 
 /* ---- what is picked ---- */
 
+/* One line of one height on every tab, so the figures over it keep theirs. */
 .portal-picked {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px var(--side) 2px;
-}
-
-.portal-picked-line {
-  display: flex;
+  flex: none;
   align-items: center;
   gap: calc(var(--menu-line) * 0.9);
-  min-height: calc(var(--menu-head) * 1.3);
+  height: calc(var(--menu-head) * 1.3 + var(--side) * 0.6);
+  padding: 0 var(--side);
+  border-top: 1px solid var(--line);
   white-space: nowrap;
 }
 
@@ -827,11 +866,22 @@ body {
   font-weight: inherit;
 }
 
+/* What it does, at the end of the line, and the first to give way. */
+.portal-picked-note {
+  flex: 1 100 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mute);
+  font-size: var(--menu-small);
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
 .portal-picked-state {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
   color: var(--mute);
   font-size: var(--menu-line);
 }
@@ -849,17 +899,9 @@ body {
   color: var(--brand-text);
 }
 
-/* Held by its foot, so one without a note leaves its room to the shelf. */
-.portal-picked.noted {
-  justify-content: flex-end;
-  min-height: calc(var(--menu-head) * 1.3 + var(--menu-small) * 1.3 + 2px);
-}
-
-.portal-picked .portal-note {
-  -webkit-line-clamp: 1;
-}
-
+/* The line and the buttons under it are one block. */
 .portal-picked + .portal-foot {
+  padding-top: 0;
   border-top: 0;
 }
 
@@ -955,6 +997,9 @@ body {
   .portal-body.portal-tray {
     zoom: 0.8;
   }
+  .portal-tray .portal-tray-columns {
+    gap: 4px;
+  }
   /* The names are drawn larger again to stay readable. */
   .portal-tray-columns .portal-villain-name {
     font-size: calc(14px * var(--menu-text));
@@ -987,6 +1032,25 @@ body {
   .portal-garage .portal-car-state,
   .portal-dojo .portal-sensei-element {
     font-size: calc(16px * var(--menu-text));
+  }
+}
+
+/* Whole rows on a full HD screen: six, or five with the largest text. */
+@media (min-height: 861px) {
+  :root:not([data-text="large"]) .portal-tray {
+    .portal-villain-art {
+      width: 59px;
+      height: 59px;
+    }
+
+    .portal-tray-main {
+      padding-block: 12px 14px;
+      mask-image: linear-gradient(to bottom, currentColor calc(100% - 14px), transparent calc(100% - 7px));
+    }
+
+    .portal-tally {
+      padding-bottom: 6px;
+    }
   }
 }
 
@@ -2530,7 +2594,7 @@ body {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
-  gap: 10px 30px;
+  gap: 10px calc(30px - 45px * (1 - var(--smaller)));
   font-size: var(--menu-line);
   color: var(--mute);
 }
@@ -2567,6 +2631,13 @@ button.portal-hint:hover {
 
 .portal-hint kbd {
   margin-right: 9px;
+}
+
+@media (max-height: 800px) {
+  .portal-hint kbd {
+    margin-right: 7px;
+    padding-inline: 6px;
+  }
 }
 
 /* ---- a game the menu isn't offered in ---- */

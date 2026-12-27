@@ -1182,11 +1182,10 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
-    for (const source of sources) {
-      const drawn = image(source!);
-      if (half && !entry.swap) centreHalf(drawn, half);
-      spot.appendChild(drawn);
-    }
+    const drawn = sources.map((source) => image(source!));
+    if (half && !entry.swap) centreHalf(drawn[0], half);
+    spot.append(...drawn);
+    untilDrawn(spot, drawn);
   } else {
     artless(spot, entry);
   }
@@ -1207,14 +1206,25 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
   if (partner != null && (entry.offer?.kind ?? entry.figure?.kind) === "vehicle") {
     spot.appendChild(cornerFace(partner, "portal-art-face"));
   }
-  if (goesOn(entry).some((figure) => figure.favourite)) spot.appendChild(starMark());
   return spot;
+}
+
+/// Keeps a plain shape in a picture's place until it can be drawn whole. One
+/// that can't be read has the menu drawn again without it.
+function untilDrawn(spot: HTMLElement, pictures: HTMLImageElement[]) {
+  const ready = () => spot.classList.toggle("waiting", !pictures.every((each) => each.complete));
+  ready();
+  for (const each of pictures) each.addEventListener("load", ready);
 }
 
 /// The saved figures a tile puts on: one, or a swapper's two.
 function goesOn(entry: Entry): Figure[] {
   const figures = entry.swap ? [savedFor(entry.swap.top), savedFor(entry.swap.bottom)] : [entry.figure];
   return figures.filter((figure) => figure !== undefined);
+}
+
+function isFavourite(entry: Entry): boolean {
+  return goesOn(entry).some((figure) => figure.favourite);
 }
 
 function starMark(): HTMLElement {
@@ -1422,26 +1432,24 @@ function pickedEntry(): Entry | undefined {
 }
 
 /// The line over the buttons that says what is picked, so the tiles can keep
-/// to a picture and a name: its name, element and kind, and whether it is on
-/// the portal. A tab whose figures have more to say has a second line for
-/// it, with its room kept on every one of them, so the grid keeps its height.
-function renderPicked(entry: Entry, onRow = zone === "portal"): HTMLElement {
-  const noted = tabs[tab].entries.some((each) => notes(each).length > 0);
-  const line = node("div", noted ? "portal-picked noted" : "portal-picked");
-  const said = node("div", "portal-picked-line");
-  said.append(node("span", "portal-picked-name", entry.name), kindLine(entry));
+/// to a picture and a name: its name, element and kind, what else there is to
+/// know of it, and whether it is on the portal.
+function renderPicked(entry: Entry): HTMLElement {
+  const line = node("div", "portal-picked");
+  line.append(node("span", "portal-picked-name", entry.name), kindLine(entry));
   const more = drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry);
-  if (more) said.appendChild(more);
-  const badge = onRow && placed()[chip] ? "on" : badgeOf(entry);
+  if (more) line.appendChild(more);
+  const said = notes(entry).join(". ");
+  const note = node("span", "portal-picked-note", said);
+  note.title = said;
+  line.appendChild(note);
+  const badge = zone === "portal" && placed()[chip] ? "on" : badgeOf(entry);
   if (badge) {
     const state = node("span", `portal-picked-state ${badge}`);
     state.innerHTML = svg(BADGES[badge][1]);
     state.append(BADGES[badge][0]);
-    said.appendChild(state);
+    line.appendChild(state);
   }
-  line.appendChild(said);
-  const note = notes(entry).join(". ");
-  if (note) line.appendChild(node("div", "portal-note", note));
   return line;
 }
 
@@ -1616,40 +1624,29 @@ function renderBody(): HTMLElement {
     const badge = badgeOf(entry);
     const tile = node("button", `portal-item${zone === "grid" && index === at ? " sel" : ""}${badge ? ` ${badge}` : ""}`);
     const kind = classOf(entry);
-    const said = [entry.name, (entry.element && ELEMENT_NAMES.get(entry.element)) ?? (entry.kind && KIND_NAMES[entry.kind]), kind && CLASSES[kind].words, badge && BADGES[badge][0]];
+    const said = [entry.name, (entry.element && ELEMENT_NAMES.get(entry.element)) ?? (entry.kind && KIND_NAMES[entry.kind]), kind && CLASSES[kind].words, badge && BADGES[badge][0], isFavourite(entry) && t("Favourite")];
     tile.setAttribute("aria-label", said.filter(Boolean).join(", "));
-    tile.append(picture(entry, badge), elementEdge(entry), node("span", "portal-name", entry.name));
+    tile.title = entry.name;
+    tile.append(picture(entry, badge), nameUnder(entry));
     lock(tile, entry);
     pressed(tile, index);
-    told(tile, entry);
     grid.appendChild(tile);
   });
   body.appendChild(grid);
   return body;
 }
 
-/// The edge a figure stands on, in its element's colour with its symbol in
-/// the middle.
-function elementEdge(entry: Entry): HTMLElement {
-  const edge = node("span", `portal-edge ${tintOf(entry.element, entry.kind, terrainOf(entry))}`);
-  if (entry.element || (entry.kind && entry.kind in MARKS)) emblem(edge, entry.element, entry.kind);
-  return edge;
-}
-
-/// The line under the shelf says what the mouse is on while it moves there.
-/// Resting on a tile, it leaves the line to the pad and the keys.
-function told(tile: HTMLElement, entry: Entry) {
-  const say = (what: Entry | undefined, onRow?: boolean) => what && root.querySelector(".portal-picked")?.replaceWith(renderPicked(what, onRow));
-  tile.onpointermove = (event) => {
-    if (event.pointerType !== "mouse" || (event.movementX === 0 && event.movementY === 0) || tile.dataset.told) return;
-    tile.dataset.told = "yes";
-    say(entry, false);
-  };
-  tile.onpointerleave = () => {
-    if (!tile.dataset.told) return;
-    delete tile.dataset.told;
-    say(pickedEntry());
-  };
+/// What stands under a figure's picture: its element's symbol, its name and
+/// a favourite's star. The place is the same height whatever the name, so
+/// the rows are even.
+function nameUnder(entry: Entry): HTMLElement {
+  const name = node("span", `portal-name ${tintOf(entry.element, entry.kind, terrainOf(entry))}`);
+  if (entry.element || (entry.kind && entry.kind in MARKS)) emblem(name, entry.element, entry.kind);
+  name.append(entry.name);
+  if (isFavourite(entry)) name.appendChild(starMark());
+  const place = node("span", "portal-under");
+  place.appendChild(name);
+  return place;
 }
 
 /// A click on a tile does what the bottom face button does, and a right
@@ -1693,6 +1690,15 @@ function lock(tile: HTMLElement, entry: Entry) {
 }
 
 // ---- the villains ----
+
+/// A villain's name of three words kept to two lines, however narrow its
+/// column, so the rows line up across the tray: the shorter two stay together.
+function inTwoLines(name: string): string {
+  const words = name.split(" ");
+  if (words.length !== 3) return name;
+  const [first, middle, last] = words;
+  return first.length <= last.length ? `${first}\u00a0${middle} ${last}` : `${first} ${middle}\u00a0${last}`;
+}
 
 /// A villain not caught yet: the shape the villains go by, empty.
 const SLOT = icon("hexagon", "portal-slot");
@@ -1834,7 +1840,7 @@ function villainTile(villain: Villain, index: number): HTMLElement {
   }
   if (fresh) art.appendChild(node("span", "portal-villain-new", t("New")));
   else if (villain.trap?.variant_form) art.appendChild(node("span", "portal-villain-new", t("Variant")));
-  tile.append(art, node("span", "portal-villain-name", villain.name));
+  tile.append(art, node("span", "portal-villain-name", inTwoLines(villain.name)));
   pressed(tile, index);
   return tile;
 }
@@ -2229,7 +2235,7 @@ function crystalTile(entry: Entry, index: number): HTMLElement {
   const tile = node("button", `portal-item${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}`);
   const element = entry.element ? ELEMENT_NAMES.get(entry.element) : null;
   tile.setAttribute("aria-label", [entry.name, element && t("{element} Imaginator", { element }), on ? t("On the portal") : t("Saved ## a vehicle, crystal or Sensei you have")].filter(Boolean).join(", "));
-  tile.append(picture(entry, on ? "on" : null), elementEdge(entry), node("span", "portal-name", entry.name));
+  tile.append(picture(entry, on ? "on" : null), nameUnder(entry));
   pressed(tile, index);
   return tile;
 }
@@ -2544,27 +2550,95 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
-/// Moves a scrolled wall of figures on to where a whole row, or its heading,
-/// is the first thing in view.
-function wholeRowFirst() {
+/// The least of a picture that is worth showing of the row below.
+const PEEK = 0.4;
+
+/// Fits the rows of a wall to its height: whole ones, or whole ones and
+/// enough of the next to see what is in it. The pictures give up a little for
+/// that, and what is left goes between the rows.
+function fitRows() {
   const wall = root.querySelector<HTMLElement>(".portal-wall");
   const grid = wall?.querySelector<HTMLElement>(".portal-grid");
-  if (!wall || !grid || wall.scrollTop === 0) return;
-  const top = wall.getBoundingClientRect().top + parseFloat(getComputedStyle(wall).paddingTop) * (grid.currentCSSZoom ?? 1);
-  const first = [...grid.children].find((each) => each.getBoundingClientRect().top >= top - 1);
-  if (first) wall.scrollTop += (first.getBoundingClientRect().top - top) / (grid.currentCSSZoom ?? 1);
+  const tile = grid?.querySelector<HTMLElement>(".portal-item");
+  const art = tile?.querySelector<HTMLElement>(".portal-art")?.offsetHeight;
+  if (!wall || !grid || !tile || !art) return;
+  const gap = parseFloat(getComputedStyle(grid).rowGap);
+  const pitch = tile.offsetHeight + gap;
+  const height = wall.clientHeight - parseFloat(getComputedStyle(wall).paddingTop);
+  let rows = Math.floor(height / pitch);
+  if (rows === 0) return;
+  let left = height - rows * pitch;
+  let less = 0;
+  let more = 0;
+  const forPeek = (art * PEEK - left) / (rows + PEEK);
+  if (left > art) {
+    rows += 1;
+    less = pitch - height / rows;
+    left = 0;
+  } else if (forPeek > 0 && forPeek <= art * 0.1) {
+    less = forPeek;
+    left += rows * less;
+  } else if (forPeek > 0) {
+    more = left / rows;
+    left = 0;
+  }
+  if (less > 0) grid.style.setProperty("--art", `${art - less}px`);
+  grid.style.rowGap = `${gap + more}px`;
+  // Room for the last rows to stand where any others do.
+  wall.style.paddingBottom = `${gap + more + left}px`;
+}
+
+/// Moves a scrolled wall of figures on to where a whole row, or its heading,
+/// is the first thing in view, and ends it at a whole row or under a good
+/// part of the next one's pictures, never through a name.
+function wholeRows() {
+  const wall = root.querySelector<HTMLElement>(".portal-wall");
+  const grid = wall?.querySelector<HTMLElement>(".portal-grid");
+  if (!wall || !grid) return;
+  const zoom = grid.currentCSSZoom ?? 1;
+  const inView = [...grid.children];
+  if (wall.scrollTop > 0) {
+    const top = wall.getBoundingClientRect().top + parseFloat(getComputedStyle(wall).paddingTop) * zoom;
+    const first = inView.find((each) => each.getBoundingClientRect().top >= top - 1);
+    if (first) wall.scrollTop += (first.getBoundingClientRect().top - top) / zoom;
+  }
+  const end = wall.getBoundingClientRect().bottom;
+  const last = inView.findIndex((each) => each.getBoundingClientRect().bottom > end + 1);
+  if (last < 0) return;
+  const row = inView[last];
+  const picture = row.querySelector(".portal-art")?.getBoundingClientRect();
+  const seen = picture ? (end - picture.top) / picture.height : 0;
+  // A heading goes with the row under it.
+  const from = last > 0 && inView[last - 1].matches(".portal-shelf-head") ? inView[last - 1] : row;
+  const until = !picture || seen < PEEK - 0.02 ? from.getBoundingClientRect().top : Math.min(end, picture.bottom);
+  wall.style.setProperty("--cut", `${Math.max(0, end - until) / zoom}px`);
+  wall.style.setProperty("--fade", picture && until > picture.top && seen < 1 ? `${((until - picture.top) / zoom) * 0.6}px` : "0px");
 }
 
 /// Leaves out a tab that is only partly in the bar, rather than cutting it
-/// mid-word. The search has its field in the bar's place.
+/// mid-word. The label for the next tab stands right after the last whole
+/// one, and an arrow by a label says there are more tabs that way. The search
+/// has its field in the bar's place.
 function trimTabs() {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
   const start = bar.scrollLeft - 1;
   const end = bar.scrollLeft + bar.clientWidth + 1;
+  let before = false;
+  let after = false;
+  let last = end;
   for (const each of bar.querySelectorAll<HTMLElement>(".portal-tab")) {
-    each.classList.toggle("cut", each.offsetLeft < start || each.offsetLeft + each.offsetWidth > end);
+    const early = each.offsetLeft < start;
+    const late = each.offsetLeft + each.offsetWidth > end;
+    each.classList.toggle("cut", early || late);
+    before ||= early;
+    after ||= late;
+    if (!early && !late) last = each.offsetLeft + each.offsetWidth;
   }
+  const [previous, next] = bar.parentElement!.querySelectorAll<HTMLElement>(".portal-bumper:not(.portal-search-open)");
+  previous.classList.toggle("more", before);
+  next.classList.toggle("more", after);
+  next.style.transform = `translateX(${Math.min(0, last - end)}px)`;
 }
 
 /// Brings the picked tab into the bar, with a whole tab at its start.
@@ -2607,6 +2681,7 @@ function render() {
   const picked = isWall(tabs[tab]) && count() > 0 && pickedEntry();
   panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), picked ? renderPicked(picked) : "", renderFoot());
   root.replaceChildren(panel);
+  fitRows();
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
   if (typing) field.focus();
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
@@ -2615,12 +2690,15 @@ function render() {
   panel
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
-  wholeRowFirst();
+  wholeRows();
   showPickedTab(tabsScrolled);
   drawHold();
   attachAsk(root);
   attachRename(root);
 }
+
+// The rows and the tabs are fitted to the window as they are drawn.
+window.addEventListener("resize", render);
 
 /// The picture of a figure on the portal, by the name the portal gives it.
 function pictureNamed(name: string): (string | null)[] {
