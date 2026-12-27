@@ -67,7 +67,7 @@ import { ownFiguresOnly, ownFiguresRow, readOwnFigures } from "./menu/ownFigures
 import { getPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { matches } from "./menu/search";
-import { columns, mostColumns } from "./menu/text";
+import { columns, mostColumns, textSize } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
 import { openView, VIEW_WORDS, type ViewRow } from "./menu/view";
 import { lockBadge, type Pick } from "./modes/host";
@@ -97,7 +97,7 @@ import { list, parts, plural, searchWords, t } from "./language";
 /// what it has earned, and a vehicle the mods bought for it.
 
 /// How many tiles sit side by side, one fewer with larger text (`columns`).
-mostColumns(5);
+mostColumns(9);
 
 /// What the sheet of how the menu looks has besides the size of its text.
 const viewRows = (): ViewRow[] =>
@@ -1192,13 +1192,16 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
   }
   const kind = classOf(entry);
   const corner = kind && classCorner(kind);
+  // A swapper's tile has the badge of how it moves there, since that is what
+  // a player looks through them for.
+  const moves = movesOf(entry);
+  const way = moves && fileOf(`movement-${moves}`);
   if (corner) spot.appendChild(corner);
+  else if (way) spot.appendChild(node("span", "portal-class-corner")).appendChild(image(way));
   if (badge) {
-    const [words, shape] = BADGES[badge];
-    const corner = node("span", `portal-badge ${badge}`);
-    corner.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
-    corner.append(words);
-    spot.appendChild(corner);
+    const mark = node("span", `portal-badge ${badge}`);
+    mark.innerHTML = svg(BADGES[badge][1]);
+    spot.appendChild(mark);
   }
   const partner = partnerOf(entry);
   if (partner != null && (entry.offer?.kind ?? entry.figure?.kind) === "vehicle") {
@@ -1222,7 +1225,11 @@ function starMark(): HTMLElement {
   return star;
 }
 
-/// The line under a tile's name: the element in its colour and shape, or
+function movesOf(entry: Entry): Movement | null | undefined {
+  return entry.swap ? entry.swap.bottom.movement : (entry.offer?.movement ?? entry.figure?.movement);
+}
+
+/// The line under a figure's name: the element in its colour and shape, or
 /// the kind of figure when it has no element, the series where the name
 /// doesn't give it, how a swapper moves, which its bottom decides, and
 /// where a vehicle goes or what races a trophy is for.
@@ -1245,7 +1252,7 @@ function kindLine(entry: Entry): HTMLElement {
   }
   const series = entry.offer?.series ?? entry.figure?.series;
   if (series) line.appendChild(node("span", "portal-series", t("Series {series}", { series })));
-  const moves = entry.swap ? entry.swap.bottom.movement : (entry.offer?.movement ?? entry.figure?.movement);
+  const moves = movesOf(entry);
   if (moves) line.appendChild(movement(moves));
   const terrain = terrainOf(entry);
   if (terrain) line.appendChild(terrainPart(terrain));
@@ -1383,14 +1390,65 @@ const NOTES: Partial<Record<SkylandersGame, (entry: Entry) => string[]>> = {
   imaginators: doesInImaginators,
 };
 
-/// What a tile says under its figure's name: what an older piece does, what
-/// a special edition was made for, and that one looks like any other.
-function noteLines(entry: Entry): HTMLElement[] {
+/// What there is to say of a figure beyond its kind: what an older piece
+/// does, what a special edition was made for, and that one looks like any
+/// other.
+function notes(entry: Entry): string[] {
   const lines = [...((game && NOTES[game]?.(entry)) || [])];
   const edition = editionOf(entry);
   if (edition && EDITIONS[edition].line) lines.push(EDITIONS[edition].line);
   if ((entry.offer ?? entry.swap?.top)?.same_look) lines.push(t("Looks like the ordinary one in the game"));
-  return lines.map((words) => node("span", "portal-note", words));
+  return lines;
+}
+
+/// The state of a tile's figure, as its corner shows it.
+function badgeOf(entry: Entry): keyof typeof BADGES | null {
+  if (entry.swap && pickedTop?.name === entry.name) return "picked";
+  if (isOn(entry)) return "on";
+  return entry.offer && entry.figure ? "saved" : null;
+}
+
+/// What the selection is on: a tile, or a figure in the portal row.
+function pickedEntry(): Entry | undefined {
+  if (zone === "grid") return tabs[tab]?.entries[at];
+  const figure = placed()[chip];
+  if (!figure) {
+    const last = toBringBack();
+    return last ? { name: nameOf(last), element: last[0].element, kind: last[0].kind, figure: last[0] } : undefined;
+  }
+  const guest = guests.get(figure.slot);
+  const offer = offers.find((each) => (guest ? each.id === guest.id && each.variant === guest.variant : each.name === figure.name));
+  return { name: calledIn(figure.slot), element: offer?.element ?? null, kind: offer?.kind ?? null, offer };
+}
+
+/// The line over the buttons that says what is picked, so the tiles can keep
+/// to a picture and a name: its name, element and kind, and whether it is on
+/// the portal. A tab whose figures have more to say has a second line for
+/// it, with its room kept on every one of them, so the grid keeps its height.
+function renderPicked(entry: Entry, onRow = zone === "portal"): HTMLElement {
+  const noted = tabs[tab].entries.some((each) => notes(each).length > 0);
+  const line = node("div", noted ? "portal-picked noted" : "portal-picked");
+  const said = node("div", "portal-picked-line");
+  said.append(node("span", "portal-picked-name", entry.name), kindLine(entry));
+  const more = drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry);
+  if (more) said.appendChild(more);
+  const badge = onRow && placed()[chip] ? "on" : badgeOf(entry);
+  if (badge) {
+    const state = node("span", `portal-picked-state ${badge}`);
+    state.innerHTML = svg(BADGES[badge][1]);
+    state.append(BADGES[badge][0]);
+    said.appendChild(state);
+  }
+  line.appendChild(said);
+  const note = notes(entry).join(". ");
+  if (note) line.appendChild(node("div", "portal-note", note));
+  return line;
+}
+
+/// Whether a tab is a wall of tiles, with the line that says what is picked,
+/// rather than one with a card beside its list.
+function isWall(shown: Tab | undefined): boolean {
+  return Boolean(shown && !shown.tray && !shown.garage && !shown.crystals && !shown.senseis && !shown.modes);
 }
 
 function renderHead(): HTMLElement {
@@ -1487,7 +1545,7 @@ function renderTabs(): HTMLElement {
   if (searching) return renderSearch();
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
-  bar.onscroll = fadeTabs;
+  bar.onscroll = trimTabs;
   bar.setAttribute("role", "tablist");
   tabs.forEach((each, index) => {
     const button = node("button", index === tab ? "portal-tab sel" : "portal-tab");
@@ -1524,7 +1582,7 @@ function renderBody(): HTMLElement {
   if (tabs[tab]?.crystals) return renderCrystals();
   if (tabs[tab]?.senseis) return renderSenseis();
   if (tabs[tab]?.modes) return modes.body();
-  const body = node("div", "portal-body");
+  const body = node("div", "portal-body portal-wall");
   const current = tabs[tab];
   if (!current || current.entries.length === 0) {
     body.appendChild(
@@ -1546,7 +1604,7 @@ function renderBody(): HTMLElement {
     );
     return body;
   }
-  const grid = node("div", "portal-grid");
+  const grid = node("div", "portal-grid portal-figures");
   const heads = new Map(current.groups?.map((group) => [group.entries[0], group]));
   current.entries.forEach((entry, index) => {
     const group = heads.get(entry);
@@ -1555,23 +1613,43 @@ function renderBody(): HTMLElement {
       head.append(node("b", "", group.label), node("span", "", plural(group.entries.length, "1 figure", "{n} figures")));
       grid.appendChild(head);
     }
-    const on = isOn(entry);
-    const chosen = Boolean(entry.swap) && pickedTop?.name === entry.name;
-    const tile = node(
-      "button",
-      `portal-item${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}${chosen ? " picked" : ""}`
-    );
-    const badge = chosen ? "picked" : on ? "on" : entry.offer && entry.figure ? "saved" : null;
-    tile.append(picture(entry, badge), node("span", "portal-name", entry.name), kindLine(entry));
+    const badge = badgeOf(entry);
+    const tile = node("button", `portal-item${zone === "grid" && index === at ? " sel" : ""}${badge ? ` ${badge}` : ""}`);
+    const kind = classOf(entry);
+    const said = [entry.name, (entry.element && ELEMENT_NAMES.get(entry.element)) ?? (entry.kind && KIND_NAMES[entry.kind]), kind && CLASSES[kind].words, badge && BADGES[badge][0]];
+    tile.setAttribute("aria-label", said.filter(Boolean).join(", "));
+    tile.append(picture(entry, badge), elementEdge(entry), node("span", "portal-name", entry.name));
     lock(tile, entry);
-    const drives = drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry);
-    if (drives) tile.appendChild(drives);
-    tile.append(...noteLines(entry));
     pressed(tile, index);
+    told(tile, entry);
     grid.appendChild(tile);
   });
   body.appendChild(grid);
   return body;
+}
+
+/// The edge a figure stands on, in its element's colour with its symbol in
+/// the middle.
+function elementEdge(entry: Entry): HTMLElement {
+  const edge = node("span", `portal-edge ${tintOf(entry.element, entry.kind, terrainOf(entry))}`);
+  if (entry.element || (entry.kind && entry.kind in MARKS)) emblem(edge, entry.element, entry.kind);
+  return edge;
+}
+
+/// The line under the shelf says what the mouse is on while it moves there.
+/// Resting on a tile, it leaves the line to the pad and the keys.
+function told(tile: HTMLElement, entry: Entry) {
+  const say = (what: Entry | undefined, onRow?: boolean) => what && root.querySelector(".portal-picked")?.replaceWith(renderPicked(what, onRow));
+  tile.onpointermove = (event) => {
+    if (event.pointerType !== "mouse" || (event.movementX === 0 && event.movementY === 0) || tile.dataset.told) return;
+    tile.dataset.told = "yes";
+    say(entry, false);
+  };
+  tile.onpointerleave = () => {
+    if (!tile.dataset.told) return;
+    delete tile.dataset.told;
+    say(pickedEntry());
+  };
 }
 
 /// A click on a tile does what the bottom face button does, and a right
@@ -2116,7 +2194,7 @@ function renderCrystals(): HTMLElement {
   );
   main.appendChild(yours);
   if (saved.length > 0) {
-    const shelf = node("div", "portal-shelf");
+    const shelf = node("div", "portal-shelf portal-figures");
     saved.forEach((entry, index) => shelf.appendChild(crystalTile(entry, index)));
     main.appendChild(shelf);
   }
@@ -2151,12 +2229,7 @@ function crystalTile(entry: Entry, index: number): HTMLElement {
   const tile = node("button", `portal-item${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}`);
   const element = entry.element ? ELEMENT_NAMES.get(entry.element) : null;
   tile.setAttribute("aria-label", [entry.name, element && t("{element} Imaginator", { element }), on ? t("On the portal") : t("Saved ## a vehicle, crystal or Sensei you have")].filter(Boolean).join(", "));
-  const line = node("span", `portal-kind ${tintOf(entry.element, entry.kind)}`);
-  if (entry.element && element) {
-    emblem(line, entry.element, null);
-    line.append(t("{element} Imaginator", { element }));
-  }
-  tile.append(picture(entry, on ? "on" : null), node("span", "portal-name", entry.name), line);
+  tile.append(picture(entry, on ? "on" : null), elementEdge(entry), node("span", "portal-name", entry.name));
   pressed(tile, index);
   return tile;
 }
@@ -2223,7 +2296,7 @@ function renderCrystal(entry: Entry | undefined): HTMLElement {
 /// one row would each be too narrow to read from a sofa, so they go in rows
 /// of six, or five with larger text, and the last place shows the Senseis on
 /// the portal.
-const band = () => columns + 1;
+const band = () => (textSize === "standard" ? 6 : 5);
 
 /// Imaginators' Senseis, a column to each battle class, so "I need a
 /// Knight" takes one look, and the Sensei picked beside.
@@ -2471,13 +2544,40 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
-/// Fades the ends of the tab bar with more tabs past them. The search has
-/// its field in the bar's place.
-function fadeTabs() {
+/// Moves a scrolled wall of figures on to where a whole row, or its heading,
+/// is the first thing in view.
+function wholeRowFirst() {
+  const wall = root.querySelector<HTMLElement>(".portal-wall");
+  const grid = wall?.querySelector<HTMLElement>(".portal-grid");
+  if (!wall || !grid || wall.scrollTop === 0) return;
+  const top = wall.getBoundingClientRect().top + parseFloat(getComputedStyle(wall).paddingTop) * (grid.currentCSSZoom ?? 1);
+  const first = [...grid.children].find((each) => each.getBoundingClientRect().top >= top - 1);
+  if (first) wall.scrollTop += (first.getBoundingClientRect().top - top) / (grid.currentCSSZoom ?? 1);
+}
+
+/// Leaves out a tab that is only partly in the bar, rather than cutting it
+/// mid-word. The search has its field in the bar's place.
+function trimTabs() {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
-  bar.classList.toggle("more-before", bar.scrollLeft > 1);
-  bar.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+  const start = bar.scrollLeft - 1;
+  const end = bar.scrollLeft + bar.clientWidth + 1;
+  for (const each of bar.querySelectorAll<HTMLElement>(".portal-tab")) {
+    each.classList.toggle("cut", each.offsetLeft < start || each.offsetLeft + each.offsetWidth > end);
+  }
+}
+
+/// Brings the picked tab into the bar, with a whole tab at its start.
+function showPickedTab(scrolled: number) {
+  const bar = root.querySelector<HTMLElement>(".portal-tabs");
+  const picked = bar?.querySelector<HTMLElement>(".portal-tab.sel");
+  if (!bar || !picked) return;
+  bar.classList.toggle("full", bar.scrollWidth > bar.clientWidth + 1);
+  bar.scrollLeft = scrolled;
+  picked.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const first = [...bar.querySelectorAll<HTMLElement>(".portal-tab")].find((each) => each.offsetLeft >= bar.scrollLeft - 1);
+  if (first) bar.scrollLeft = first.offsetLeft;
+  trimTabs();
 }
 
 /// Draws the whole menu again, keeping where the grid and tabs were
@@ -2504,10 +2604,10 @@ function render() {
   const panel = node("div", "portal-panel");
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", t("Portal"));
-  panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), renderFoot());
+  const picked = isWall(tabs[tab]) && count() > 0 && pickedEntry();
+  panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), picked ? renderPicked(picked) : "", renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
-  panel.querySelector(".portal-tabs")?.scrollTo({ left: tabsScrolled });
   if (typing) field.focus();
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
     column.scrollTo(columnsScrolled.get(column.dataset.scroll) ?? {});
@@ -2515,8 +2615,8 @@ function render() {
   panel
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
-  panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  fadeTabs();
+  wholeRowFirst();
+  showPickedTab(tabsScrolled);
   drawHold();
   attachAsk(root);
   attachRename(root);
