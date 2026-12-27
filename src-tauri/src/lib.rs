@@ -29,6 +29,7 @@ mod net;
 mod pad_battery;
 mod pad_driver;
 mod pads;
+mod page_watch;
 mod figure_pictures;
 mod fps_counter;
 mod portal_lock;
@@ -169,8 +170,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .on_page_load(|webview, load| {
+            use tauri::Manager;
             if webview.label() == "main" && load.event() == tauri::webview::PageLoadEvent::Finished {
                 omoio_log::opened();
+                page_watch::start(webview.app_handle());
             }
         })
         // The window is there before this runs (`setup`, tauri 2.11.5,
